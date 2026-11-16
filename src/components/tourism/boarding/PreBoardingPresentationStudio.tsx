@@ -35,12 +35,12 @@ import {
   type PresentationPageDTO,
 } from "@/services/travel-pre-boarding-and-commissions.functions";
 import { DocumentExportMenu } from "@/components/documents/DocumentExportMenu";
-import { exportStudioDocument } from "@/lib/documents/document-export";
+import { exportDocumentBundle } from "@/lib/documents/document-export";
 import {
   BRAND_COLOR_PRESETS,
   resolveProposalCanvasTheme,
 } from "@/lib/tourism/proposal-theme-palettes";
-import { useAgency } from "@/contexts/AgencyContext";
+import { useAgency } from "@/lib/agency-context";
 import { resolveTenantDocumentIdentity } from "@/lib/documents/document-studio-catalog";
 
 const EMPTY_TRIP_INPUT: PreBoardingTripInput = {
@@ -88,17 +88,16 @@ export function PreBoardingPresentationStudio({
   brandColor?: string | null;
   visualVariant?: "editorial_deck" | "dark_luxury_deck" | "corporate_pitch_deck";
 }) {
-  const { currentAgency } = useAgency();
-  const tenantIdentity = useMemo(
-    () =>
-      resolveTenantDocumentIdentity({
-        agency: currentAgency,
-        overrideCompanyName: agencyName || initialTripInput?.agencyName,
-        overrideLogoUrl: agencyLogoUrl,
-        overrideBrandColor: brandColor,
-      }),
-    [currentAgency, agencyName, initialTripInput?.agencyName, agencyLogoUrl, brandColor],
-  );
+  const { agency, brandKit, companyProfile } = useAgency();
+  const tenantIdentity = useMemo(() => {
+    const base = resolveTenantDocumentIdentity({ agency, brandKit, companyProfile });
+    return {
+      ...base,
+      companyName: agencyName || initialTripInput?.agencyName || base.companyName,
+      logoUrl: agencyLogoUrl || base.logoUrl,
+      brandColor: brandColor || base.brandColor,
+    };
+  }, [agency, brandKit, companyProfile, agencyName, initialTripInput?.agencyName, agencyLogoUrl, brandColor]);
 
   const [presentationMode, setPresentationMode] = useState<"pre_boarding_guide" | "commercial_quote">(
     initialTripInput?.presentationType || "pre_boarding_guide",
@@ -252,16 +251,24 @@ export function PreBoardingPresentationStudio({
 
   const brandTheme = useMemo(
     () =>
-      resolveProposalCanvasTheme({
-        templateTheme:
-          activeVisualStyle === "dark_luxury_deck"
-            ? "dark-premium"
-            : activeVisualStyle === "corporate_pitch_deck"
-              ? "executivo-b2b"
-              : "editorial-flat",
-        brandColor: selectedBrandColor || tenantIdentity.brandColor || undefined,
-      }),
-    [activeVisualStyle, selectedBrandColor, tenantIdentity.brandColor],
+      resolveProposalCanvasTheme(
+        {
+          templateId:
+            activeVisualStyle === "dark_luxury_deck"
+              ? "dark-premium"
+              : activeVisualStyle === "corporate_pitch_deck"
+                ? "executivo-b2b"
+                : "editorial-flat",
+          custom_fields: {
+            canvas_brand_color: selectedBrandColor || tenantIdentity.brandColor || undefined,
+          },
+        },
+        {
+          name: tenantIdentity.companyName,
+          brand_color: selectedBrandColor || tenantIdentity.brandColor,
+        },
+      ),
+    [activeVisualStyle, selectedBrandColor, tenantIdentity.brandColor, tenantIdentity.companyName],
   );
 
   const effectivePages = useMemo<PresentationPageDTO[]>(() => {
@@ -405,7 +412,8 @@ export function PreBoardingPresentationStudio({
   };
 
   const handleQuickDownloadPdf = async () => {
-    await exportStudioDocument("pdf", {
+    await exportDocumentBundle({
+      format: "pdf",
       filenameBase: `${activeTripInput.tripTitle || "apresentacao"}-${locale}`,
       title: activeTripInput.tripTitle || "Apresentação Executiva",
       subtitle: `${activeTripInput.destinations[0] || ""} · ${effectivePages.length} Slides`,
@@ -1034,15 +1042,15 @@ export function PreBoardingPresentationStudio({
                 style={
                   {
                     "--dyn-bg": brandTheme.canvasBg,
-                    "--dyn-fg": brandTheme.canvasFg,
-                    "--dyn-bdr": brandTheme.surfaceBorder,
+                    "--dyn-fg": brandTheme.ink,
+                    "--dyn-bdr": brandTheme.border,
                   } as React.CSSProperties
                 }
               >
                 {/* Cabeçalho Institucional Brand Kit com Logo da Empresa em Todo Slide */}
                 <div
                   className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b waesy-dyn-bdr"
-                  style={{ "--dyn-bdr": brandTheme.surfaceBorder } as React.CSSProperties}
+                  style={{ "--dyn-bdr": brandTheme.border } as React.CSSProperties}
                 >
                   <div className="flex items-center gap-3">
                     {resolvedLogoUrl ? (
@@ -1085,8 +1093,8 @@ export function PreBoardingPresentationStudio({
                       className="px-3 py-1 rounded-full text-2xs font-bold uppercase tracking-wider waesy-dyn-bg waesy-dyn-fg"
                       style={
                         {
-                          "--dyn-bg": brandTheme.brandSoftBg,
-                          "--dyn-fg": brandTheme.brandSoftFg,
+                          "--dyn-bg": brandTheme.brandSoft,
+                          "--dyn-fg": brandTheme.brandColor,
                         } as React.CSSProperties
                       }
                     >
@@ -1100,7 +1108,7 @@ export function PreBoardingPresentationStudio({
 
                 <div
                   className="space-y-2 border-b pb-4 waesy-dyn-bdr"
-                  style={{ "--dyn-bdr": brandTheme.surfaceBorder } as React.CSSProperties}
+                  style={{ "--dyn-bdr": brandTheme.border } as React.CSSProperties}
                 >
                   <h3 className="text-xl sm:text-2xl font-bold break-words leading-tight">
                     {slide.title}
@@ -1114,8 +1122,8 @@ export function PreBoardingPresentationStudio({
                   className="p-4 rounded-lg border text-sm leading-relaxed break-words waesy-dyn-bg waesy-dyn-bdr"
                   style={
                     {
-                      "--dyn-bg": brandTheme.surfaceBg,
-                      "--dyn-bdr": brandTheme.surfaceBorder,
+                      "--dyn-bg": brandTheme.surfaceCard,
+                      "--dyn-bdr": brandTheme.border,
                     } as React.CSSProperties
                   }
                 >
@@ -1235,7 +1243,7 @@ export function PreBoardingPresentationStudio({
                 {/* Rodapé Institucional do Slide */}
                 <div
                   className="pt-4 border-t flex flex-wrap items-center justify-between gap-2 text-2xs opacity-75 waesy-dyn-bdr"
-                  style={{ "--dyn-bdr": brandTheme.surfaceBorder } as React.CSSProperties}
+                  style={{ "--dyn-bdr": brandTheme.border } as React.CSSProperties}
                 >
                   <span>
                     {resolvedAgencyName} • {activeTripInput.tripTitle || "Apresentação Executiva"}

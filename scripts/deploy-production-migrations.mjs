@@ -53,6 +53,12 @@ const migrationsToApply = [
   "supabase/migrations/20261115000000_crawler_resilience_and_mined_products.sql",
   "supabase/migrations/20261116000000_support_tickets_rls_and_bilateral.sql",
   "supabase/migrations/20260926150000_classifieds_rls_zero_crash.sql",
+  "supabase/migrations/20270330000000_whatsapp_realtime_rls_and_replica_identity.sql",
+  "supabase/migrations/20270411000000_travel_proposals_visibility_security_and_quote_sync.sql",
+  "supabase/migrations/20270415000000_whatsapp_permissions_groups_overflow_history.sql",
+  "supabase/migrations/20270416000000_travel_quotes_proposals_e2e_hardening.sql",
+  "supabase/migrations/20270417000000_kanban_multiniche_stages_and_pixel_tags.sql",
+  "supabase/migrations/20270418000000_public_lead_intake_and_customer_documents_e2e.sql",
 ];
 
 async function run() {
@@ -99,10 +105,17 @@ async function run() {
     }
 
     const baseName = path.basename(relPath);
+    const version = baseName.split("_")[0];
+    const migName = baseName.replace(/^\d+_/, "").replace(/\.sql$/, "");
     console.log(`\nAplicando migração: ${baseName}...`);
     try {
       await client.unsafe(sql);
-      console.log(`✓ SUCESSO: ${baseName} aplicada com sucesso!`);
+      await client`
+        INSERT INTO supabase_migrations.schema_migrations (version, name, statements)
+        VALUES (${version}, ${migName}, ARRAY[]::text[])
+        ON CONFLICT (version) DO NOTHING
+      `;
+      console.log(`✓ SUCESSO: ${baseName} aplicada e registrada com sucesso!`);
     } catch (err) {
       console.error(`! Nota/Aviso em ${baseName}:`, err.message);
     }

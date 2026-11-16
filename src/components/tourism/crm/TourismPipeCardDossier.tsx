@@ -4553,7 +4553,7 @@ export function TourismPipeCardDossier({
                   type="button"
                   variant="outline"
                   onClick={() =>
-                    handleOpenUniversalDocStudio("presentation_deck", "apresentacao_comercial_169")
+                    openUnifiedDocumentStudio("presentation_deck", "apresentacao_comercial_169")
                   }
                   className="h-11 min-h-11 text-2xs font-bold px-2.5 justify-start gap-1.5 cursor-pointer"
                 >
@@ -4564,7 +4564,7 @@ export function TourismPipeCardDossier({
                   type="button"
                   variant="outline"
                   onClick={() =>
-                    handleOpenUniversalDocStudio("presentation_deck", "apresentacao_bento_169")
+                    openUnifiedDocumentStudio("presentation_deck", "apresentacao_bento_169")
                   }
                   className="h-11 min-h-11 text-2xs font-bold px-2.5 justify-start gap-1.5 cursor-pointer"
                 >
@@ -4575,7 +4575,7 @@ export function TourismPipeCardDossier({
                   type="button"
                   variant="outline"
                   onClick={() =>
-                    handleOpenUniversalDocStudio("presentation_deck", "apresentacao_luxo_dark_169")
+                    openUnifiedDocumentStudio("presentation_deck", "apresentacao_luxo_dark_169")
                   }
                   className="h-11 min-h-11 text-2xs font-bold px-2.5 justify-start gap-1.5 cursor-pointer"
                 >
@@ -4586,7 +4586,7 @@ export function TourismPipeCardDossier({
                   type="button"
                   variant="outline"
                   onClick={() =>
-                    handleOpenUniversalDocStudio("presentation_deck", "guia_pre_embarque_169")
+                    openUnifiedDocumentStudio("presentation_deck", "guia_pre_embarque_169")
                   }
                   className="h-11 min-h-11 text-2xs font-bold px-2.5 justify-start gap-1.5 cursor-pointer"
                 >

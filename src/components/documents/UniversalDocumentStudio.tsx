@@ -42,7 +42,7 @@ import { ProposalEditorialAgency } from "@/components/documents/templates/Propos
 import { TemplateVoucherA4 } from "@/components/tourism/vouchers/templates/template-voucher-a4";
 import { TemplateVoucherStory } from "@/components/tourism/vouchers/templates/template-voucher-story";
 import { DocumentExportMenu } from "@/components/documents/DocumentExportMenu";
-import { exportStudioDocument } from "@/lib/documents/document-export";
+import { exportDocumentBundle } from "@/lib/documents/document-export";
 import {
   BRAND_COLOR_PRESETS,
   CANVAS_BG_PRESETS,
@@ -623,7 +623,8 @@ export function UniversalDocumentStudio({
   const totalReaisInput = formState.totalCents > 0 ? (formState.totalCents / 100).toFixed(2) : "";
 
   const handleQuickDownloadPdf = async () => {
-    await exportStudioDocument("pdf", {
+    await exportDocumentBundle({
+      format: "pdf",
       filenameBase: `${formState.title}-${formState.clientName || formState.protocolCode}`,
       title: formState.title,
       subtitle: `${formState.destination || ""} · ${formattedPeriod}`,
@@ -1925,17 +1926,17 @@ export function UniversalDocumentStudio({
                             key={slide.id}
                             className={cn(
                               "presentation-page w-full min-h-full p-8 sm:p-10 flex flex-col justify-between gap-6 waesy-dyn-bg waesy-dyn-fg",
-                              cmsConfig.fontPreset === "editorial_serif"
+                              cmsConfig.fontPreset === "editorial" || cmsConfig.fontPreset === "luxury"
                                 ? "font-serif"
-                                : cmsConfig.fontPreset === "technical_mono"
+                                : cmsConfig.fontPreset === "corporate"
                                   ? "font-mono"
                                   : "font-sans",
                             )}
                             style={
                               {
                                 "--dyn-bg": resolvedTheme.canvasBg,
-                                "--dyn-fg": resolvedTheme.canvasFg,
-                                "--dyn-bdr": resolvedTheme.surfaceBorder,
+                                "--dyn-fg": resolvedTheme.ink,
+                                "--dyn-bdr": resolvedTheme.border,
                               } as React.CSSProperties
                             }
                           >
@@ -2001,8 +2002,8 @@ export function UniversalDocumentStudio({
                                       className="px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider waesy-dyn-bg waesy-dyn-fg"
                                       style={
                                         {
-                                          "--dyn-bg": resolvedTheme.brandSoftBg,
-                                          "--dyn-fg": resolvedTheme.brandSoftFg,
+                                          "--dyn-bg": resolvedTheme.brandSoft,
+                                          "--dyn-fg": resolvedTheme.brandColor,
                                         } as React.CSSProperties
                                       }
                                     >
@@ -2046,8 +2047,8 @@ export function UniversalDocumentStudio({
                                   className="p-4 rounded-xl border text-sm leading-relaxed waesy-dyn-bg waesy-dyn-bdr"
                                   style={
                                     {
-                                      "--dyn-bg": resolvedTheme.surfaceBg,
-                                      "--dyn-bdr": resolvedTheme.surfaceBorder,
+                                      "--dyn-bg": resolvedTheme.surfaceCard,
+                                      "--dyn-bdr": resolvedTheme.border,
                                     } as React.CSSProperties
                                   }
                                 >
@@ -2064,8 +2065,8 @@ export function UniversalDocumentStudio({
                                       className="p-4 rounded-xl border space-y-2 flex flex-col justify-between waesy-dyn-bg waesy-dyn-bdr"
                                       style={
                                         {
-                                          "--dyn-bg": resolvedTheme.surfaceBg,
-                                          "--dyn-bdr": resolvedTheme.surfaceBorder,
+                                          "--dyn-bg": resolvedTheme.surfaceCard,
+                                          "--dyn-bdr": resolvedTheme.border,
                                         } as React.CSSProperties
                                       }
                                     >
@@ -2108,8 +2109,8 @@ export function UniversalDocumentStudio({
                                       className="p-4 rounded-xl border space-y-1.5 waesy-dyn-bg waesy-dyn-bdr"
                                       style={
                                         {
-                                          "--dyn-bg": resolvedTheme.surfaceBg,
-                                          "--dyn-bdr": resolvedTheme.surfaceBorder,
+                                          "--dyn-bg": resolvedTheme.surfaceCard,
+                                          "--dyn-bdr": resolvedTheme.border,
                                         } as React.CSSProperties
                                       }
                                     >
@@ -2138,7 +2139,7 @@ export function UniversalDocumentStudio({
                             <footer
                               className="pt-4 border-t flex items-center justify-between gap-4 text-xs opacity-80 waesy-dyn-bdr"
                               style={
-                                { "--dyn-bdr": resolvedTheme.surfaceBorder } as React.CSSProperties
+                                { "--dyn-bdr": resolvedTheme.border } as React.CSSProperties
                               }
                             >
                               <div className="space-y-0.5">
