@@ -2,6 +2,8 @@ import * as React from "react";
 import { QrCode, Download, Printer, UtensilsCrossed, Smartphone, Check } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { sanitizeBrandedAppHref } from "@/lib/branded-app-links";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 
 export interface TableOrderComandaProps {
  tableNumber?: string | number;
@@ -20,10 +22,16 @@ export function TableOrderComandaSection({
  wifiName = "Wi-Fi Clientes",
  wifiPassword,
 }: TableOrderComandaProps) {
+ const brandScope = useBrandedAppScope();
  const activeStoreName = storeName || "Restaurante & Gastronomia";
+ const safeOrderUrl = brandScope.isBrandedApp
+ ? sanitizeBrandedAppHref(orderUrl, { storeSlug: brandScope.storeSlug })
+ : orderUrl;
  const activeOrderUrl =
- orderUrl ||
- (typeof window !== "undefined"
+ safeOrderUrl ||
+ (brandScope.isBrandedApp
+ ? (typeof window !== "undefined" ? window.location.href : "https://waesy.com.br")
+ : typeof window !== "undefined"
  ? `${window.location.origin}/mesa/${tableNumber}`
  : `https://usewaesy.com/mesa/${tableNumber}`);
  const activeQrCode =
@@ -99,8 +107,18 @@ export function TableOrderComandaSection({
  <Button
  type="button"
  size="sm"
- onClick={() => window.open(orderUrl, "_blank")}
- className="flex-1 rounded-lg text-xs font-bold gap-2 bg-primary text-primary-foreground"
+ onClick={() => {
+ if (brandScope.isBrandedApp) {
+ if (safeOrderUrl) {
+ window.open(safeOrderUrl, "_blank", "noopener,noreferrer");
+ } else {
+ brandScope.onOpenCatalog?.();
+ }
+ return;
+ }
+ window.open(orderUrl, "_blank", "noopener,noreferrer");
+ }}
+ className="flex-1 min-h-11 rounded-lg text-xs font-bold gap-2 bg-primary text-primary-foreground cursor-pointer"
  >
  <Smartphone className="size-3.5" />
  <span>Abrir Cardápio</span>

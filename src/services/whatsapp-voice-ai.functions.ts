@@ -102,7 +102,7 @@ export const analyzeChatMediaWithAi = createServerFn({ method: "POST" })
     assertStoreAccess(identity, STAFF_ROLES, thread.store_id);
 
     const [{ data: storeRow }, { data: productRows }, { data: classifiedRows }] = await Promise.all([
-      db.from("stores").select("id, niche").eq("id", thread.store_id).maybeSingle(),
+      db.from("stores").select("id, primary_niche_id, settings").eq("id", thread.store_id).maybeSingle(),
       db
         .from("products")
         .select("title")
@@ -121,6 +121,10 @@ export const analyzeChatMediaWithAi = createServerFn({ method: "POST" })
       .map((l: any) => String(l.title || "").trim())
       .filter(Boolean);
 
+    const storeSettings = (storeRow?.settings && typeof storeRow.settings === "object" ? storeRow.settings : {}) as Record<string, any>;
+    const resolvedStoreNiche =
+      String((storeRow as any)?.primary_niche_id || storeSettings.niche || storeSettings.segment || "generic").trim() || "generic";
+
     const extraction = await extractMediaAndChatToLeadAndKnowledge({
       db,
       storeId: thread.store_id,
@@ -130,7 +134,7 @@ export const analyzeChatMediaWithAi = createServerFn({ method: "POST" })
       ownerId: identity.id,
       mediaUrl: data.mediaUrl ?? null,
       caption: data.caption ?? null,
-      storeNiche: storeRow?.niche ?? null,
+      storeNiche: resolvedStoreNiche,
       availableCatalogTitles: availableTitles,
     });
 
@@ -318,6 +322,21 @@ export const sendAiVoiceNoteToWhatsApp = createServerFn({ method: "POST" })
       sender_name: identity.fullName || "Atendente",
     };
 
+    // 0. Valida módulos Atendimento/WhatsApp + IA Copilot e instância REALMENTE conectada ANTES de gravar mensagem
+    const { requireStoreModuleAccess } = await import("@/lib/auth-guards.server");
+    const { requireStoreConnectedWhatsApp } = await import(
+      "@/lib/whatsapp/whatsapp-connection-ssot.server"
+    );
+    await requireStoreModuleAccess("module_omnichannel_whatsapp", storeId, { db, identity });
+    await requireStoreModuleAccess("module_ai_copilot_voice", storeId, { db, identity });
+    const connectedInstance = await requireStoreConnectedWhatsApp(
+      db,
+      storeId,
+      thread.channel_instance_id || null,
+    );
+    const resolvedInstanceId = connectedInstance.id;
+    const resolvedProvider = connectedInstance.provider || "evolution_api";
+
     // 1. Grava a mensagem em chat_messages
     const { data: insertedMsg, error: msgErr } = await db
       .from("chat_messages")
@@ -335,64 +354,55 @@ export const sendAiVoiceNoteToWhatsApp = createServerFn({ method: "POST" })
 
     if (msgErr || !insertedMsg) throw new Error(`Falha ao registrar mensagem de áudio: ${msgErr?.message}`);
 
-    let resolvedInstanceId: string | null = thread.channel_instance_id || null;
-    let resolvedProvider: string | null = null;
-    if (resolvedInstanceId) {
-      const { data: inst } = await db
-        .from("whatsapp_channel_instances")
-        .select("id, provider, is_active")
-        .eq("id", resolvedInstanceId)
-        .eq("store_id", storeId)
-        .maybeSingle();
-      if (inst?.is_active) resolvedProvider = inst.provider;
-      else resolvedInstanceId = null;
-    }
-    if (!resolvedInstanceId) {
-      const { data: defInst } = await db
-        .from("whatsapp_channel_instances")
-        .select("id, provider")
-        .eq("store_id", storeId)
-        .eq("is_active", true)
-        .order("is_default", { ascending: false })
-        .order("updated_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      if (defInst) {
-        resolvedInstanceId = defInst.id;
-        resolvedProvider = defInst.provider;
-      }
-    }
-    if (!resolvedInstanceId || !resolvedProvider) {
-      throw new Error("Nenhuma instância WhatsApp ativa configurada para enviar nota de voz.");
-    }
-
     // 2. Enfileira na outbox para entrega como Nota de Voz Nativa PTT (Evolution API /message/sendWhatsAppAudio)
     const idempotencyKey = `voice_note:${insertedMsg.id}:${Date.now()}`;
-    const { error: outboxErr } = await db.from("whatsapp_outbox").insert({
-      store_id: storeId,
-      thread_id: threadId,
-      channel_instance_id: resolvedInstanceId,
-      provider: resolvedProvider,
-      idempotency_key: idempotencyKey,
-      recipient_phone: recipientPhone,
-      message_type: "audio",
-      payload: {
-        media_url: resolvedAudioUrl,
-        voice_note: true,
-        encoding: true,
-        text,
-        chat_message_id: insertedMsg.id,
-      },
-      status: "pending",
-    });
+    const { data: outboxRow, error: outboxErr } = await db
+      .from("whatsapp_outbox")
+      .insert({
+        store_id: storeId,
+        thread_id: threadId,
+        channel_instance_id: resolvedInstanceId,
+        provider: resolvedProvider,
+        idempotency_key: idempotencyKey,
+        recipient_phone: recipientPhone,
+        message_type: "audio",
+        payload: {
+          media_url: resolvedAudioUrl,
+          voice_note: true,
+          encoding: true,
+          text,
+          chat_message_id: insertedMsg.id,
+        },
+        status: "pending",
+      })
+      .select("id")
+      .single();
     if (outboxErr) throw new Error(`Falha ao enfileirar nota de voz: ${outboxErr.message}`);
 
-    // 3. Disparo imediato da outbox e atualização dos timestamps da thread
+    // 3. Disparo imediato da outbox e verificação real da entrega
+    let workerError: string | null = null;
     try {
       const { runWhatsAppOutboxWorker } = await import("./whatsapp-outbox.worker");
       await runWhatsAppOutboxWorker({ batchSize: 3 });
-    } catch (workerErr) {
+    } catch (workerErr: any) {
+      workerError = workerErr?.message || "Falha ao executar worker da outbox.";
       console.warn("[whatsapp-voice-ai] Falha ao executar worker imediato da outbox:", workerErr);
+    }
+
+    if (outboxRow?.id) {
+      const { data: outboxCheck } = await db
+        .from("whatsapp_outbox")
+        .select("status, last_error_message")
+        .eq("id", outboxRow.id)
+        .maybeSingle();
+      const outStatus = String(outboxCheck?.status || "").toLowerCase();
+      if (outStatus === "failed" || outStatus === "dead_letter") {
+        throw new Error(
+          outboxCheck?.last_error_message ||
+            workerError ||
+            "O provedor WhatsApp rejeitou o envio da nota de voz.",
+        );
+      }
     }
 
     await db

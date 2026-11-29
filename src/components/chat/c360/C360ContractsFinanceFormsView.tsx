@@ -14,13 +14,39 @@
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { formatBRL, cn } from "@/lib/utils";
+import { formatCents, cn } from "@/lib/utils";
 import { formatDate } from "@/lib/datetime";
 import { toast } from "sonner";
+
+export function resolveC360EffectiveNiche(niche?: string | null, storeNiche?: string | null): string {
+  return String(niche || storeNiche || "generic").trim().toLowerCase() || "generic";
+}
+
+export function isC360TourismNiche(effectiveNiche: string): boolean {
+  const n = String(effectiveNiche || "").toLowerCase();
+  return n === "tourism" || n === "turismo" || n.includes("travel") || n.includes("viag");
+}
+
+export function isC360HealthOrWellnessNiche(effectiveNiche: string): boolean {
+  const n = String(effectiveNiche || "").toLowerCase();
+  return /(health|saude|saúde|clinica|clínica|medic|médic|odonto|dent|fisio|psico|terap|nutri|wellness|bem[-_ ]?estar|estetica|estética|beauty|beleza|spa)/i.test(
+    n,
+  );
+}
+
+export function shouldShowClinicalRecordsSection(params: {
+  isHealthOrWellness: boolean;
+  isTourism: boolean;
+  clinicalRecordsCount: number;
+}): boolean {
+  return params.isHealthOrWellness || params.isTourism || params.clinicalRecordsCount > 0;
+}
 
 interface C360ContractsFinanceFormsViewProps {
   mode: "contracts" | "finance" | "forms" | "support";
   data: any;
+  niche?: string;
+  isTourism?: boolean;
   onQuickSendMessage?: (text: string) => void;
   onOpenQuickComposerModal?: (modal: "invoice" | "boleto" | "contract" | "quote" | "image_card") => void;
 }
@@ -28,11 +54,21 @@ interface C360ContractsFinanceFormsViewProps {
 export function C360ContractsFinanceFormsView({
   mode,
   data,
+  niche,
+  isTourism: isTourismProp,
   onQuickSendMessage,
   onOpenQuickComposerModal,
 }: C360ContractsFinanceFormsViewProps) {
+  const effectiveNiche = resolveC360EffectiveNiche(niche, data?.storeInfo?.niche);
+  const isTourism = typeof isTourismProp === "boolean" ? isTourismProp : isC360TourismNiche(effectiveNiche);
+  const isHealthOrWellness = isC360HealthOrWellnessNiche(effectiveNiche);
   const contracts: any[] = Array.isArray(data?.contracts) ? data.contracts : [];
   const clinicalRecords: any[] = Array.isArray(data?.clinicalRecords) ? data.clinicalRecords : [];
+  const showClinicalRecords = shouldShowClinicalRecordsSection({
+    isHealthOrWellness,
+    isTourism,
+    clinicalRecordsCount: clinicalRecords.length,
+  });
   const invoices: any[] = Array.isArray(data?.invoices) ? data.invoices : [];
   const installmentPlans: any[] = Array.isArray(data?.installmentPlans) ? data.installmentPlans : [];
   const debts: any[] = Array.isArray(data?.debts) ? data.debts : [];
@@ -81,10 +117,10 @@ export function C360ContractsFinanceFormsView({
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <span className="font-semibold text-foreground block truncate">
-                        {c.title || "Contrato de PrestaÃ§Ã£o de ServiÃ§os"}
+                        {c.title || "Contrato de Prestação de Serviços"}
                       </span>
                       <span className="text-muted-foreground">
-                        {c.contract_number ? `#${c.contract_number} Â· ` : ""}
+                        {c.contract_number ? `#${c.contract_number} · ` : ""}
                         {formatDate(c.created_at)}
                       </span>
                     </div>
@@ -126,10 +162,10 @@ export function C360ContractsFinanceFormsView({
                             onClick={() => {
                               onQuickSendMessage(
                                 isSigned
-                                  ? `Segue a cÃ³pia do seu contrato (${c.title || "Contrato"}):\n${signUrl}`
-                                  : `OlÃ¡! Segue o link para assinatura digital do seu contrato (${c.title || "Contrato"}):\n${signUrl}`,
+                                  ? `Segue a cópia do seu contrato (${c.title || "Contrato"}):\n${signUrl}`
+                                  : `Olá! Segue o link para assinatura digital do seu contrato (${c.title || "Contrato"}):\n${signUrl}`,
                               );
-                              toast.success(isSigned ? "CÃ³pia enviada no chat!" : "SolicitaÃ§Ã£o de assinatura enviada!");
+                              toast.success(isSigned ? "Cópia enviada no chat!" : "Solicitação de assinatura enviada!");
                             }}
                             className="min-h-11 sm:min-h-8 h-8 rounded-lg text-xs"
                           >
@@ -157,32 +193,34 @@ export function C360ContractsFinanceFormsView({
           </div>
         )}
 
-        {/* Anamnese & ProntuÃ¡rio / RestriÃ§Ãµes */}
-        <div className="space-y-2 pt-2 border-t border-border/60">
-          <span className="text-xs font-semibold text-foreground flex items-center gap-2">
-            <HeartPulse className="size-3.5 text-primary" />
-            Anamnese & RestriÃ§Ãµes ({clinicalRecords.length})
-          </span>
-          {clinicalRecords.length === 0 ? (
-            <p className="text-xs text-muted-foreground">Sem fichas de anamnese registradas.</p>
-          ) : (
-            <div className="space-y-2">
-              {clinicalRecords.map((rec) => (
-                <div key={rec.id} className="rounded-xl border border-border bg-card p-3 text-xs space-y-1">
-                  <div className="flex items-center justify-between">
-                    <Badge variant="outline" className="text-xs uppercase">
-                      {rec.record_type}
-                    </Badge>
-                    <span className="text-muted-foreground">{formatDate(rec.created_at)}</span>
+        {/* Anamnese / Registros Clínicos */}
+        {showClinicalRecords && (
+          <div className="space-y-2 pt-2 border-t border-border/60">
+            <span className="text-xs font-semibold text-foreground flex items-center gap-2">
+              <HeartPulse className="size-3.5 text-primary" />
+              Anamnese / Registros Clínicos ({clinicalRecords.length})
+            </span>
+            {clinicalRecords.length === 0 ? (
+              <p className="text-xs text-muted-foreground">Sem fichas de anamnese registradas.</p>
+            ) : (
+              <div className="space-y-2">
+                {clinicalRecords.map((rec) => (
+                  <div key={rec.id} className="rounded-xl border border-border bg-card p-3 text-xs space-y-1">
+                    <div className="flex items-center justify-between">
+                      <Badge variant="outline" className="text-xs uppercase">
+                        {rec.record_type}
+                      </Badge>
+                      <span className="text-muted-foreground">{formatDate(rec.created_at)}</span>
+                    </div>
+                    <p className="text-foreground whitespace-pre-line break-words">
+                      {typeof rec.content === "string" ? rec.content : JSON.stringify(rec.content)}
+                    </p>
                   </div>
-                  <p className="text-foreground whitespace-pre-line break-words">
-                    {typeof rec.content === "string" ? rec.content : JSON.stringify(rec.content)}
-                  </p>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
     );
   }
@@ -194,20 +232,20 @@ export function C360ContractsFinanceFormsView({
         {/* Resumo Financeiro Real */}
         <div className="grid grid-cols-2 gap-2">
           <div className="rounded-xl border border-border bg-card p-3">
-            <span className="text-xs text-muted-foreground block">Em Aberto / DÃ­vida</span>
+            <span className="text-xs text-muted-foreground block">Em Aberto / Dívida</span>
             <span className={cn("text-sm font-semibold", pendingDebtCents > 0 ? "text-destructive" : "text-foreground")}>
-              {formatBRL(pendingDebtCents)}
+              {formatCents(pendingDebtCents)}
             </span>
           </div>
           <div className="rounded-xl border border-border bg-card p-3">
-            <span className="text-xs text-muted-foreground block">CrÃ©dito em Loja</span>
+            <span className="text-xs text-muted-foreground block">Crédito em Loja</span>
             <span className="text-sm font-semibold text-emerald-600 dark:text-emerald-400">
-              {formatBRL(creditBalanceCents)}
+              {formatCents(creditBalanceCents)}
             </span>
           </div>
         </div>
 
-        {/* AÃ§Ãµes RÃ¡pidas de CobranÃ§a */}
+        {/* Ações Rápidas de Cobrança */}
         <div className="grid grid-cols-2 gap-2">
           <Button
             type="button"
@@ -226,15 +264,15 @@ export function C360ContractsFinanceFormsView({
             className="min-h-11 sm:min-h-8 h-8 rounded-lg text-xs"
           >
             <Wallet className="size-3.5 mr-1" />
-            Boleto / CarnÃª
+            Boleto / Carnê
           </Button>
         </div>
 
-        {/* CarnÃªs / Parcelamentos */}
+        {/* Carnês / Parcelamentos */}
         {installmentPlans.length > 0 && (
           <div className="space-y-2">
             <span className="text-xs font-semibold text-foreground block">
-              CarnÃªs & Parcelamentos ({installmentPlans.length})
+              Carnês & Parcelamentos ({installmentPlans.length})
             </span>
             {installmentPlans.map((plan) => {
               const parcels: any[] = Array.isArray(plan.installments) ? plan.installments : [];
@@ -243,7 +281,7 @@ export function C360ContractsFinanceFormsView({
                 <div key={plan.id} className="rounded-xl border border-border bg-card p-3 space-y-2 text-xs">
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-foreground">
-                      CarnÃª {formatBRL(plan.total_cents || 0)}
+                      Carnê {formatCents(plan.total_cents || 0)}
                     </span>
                     <Badge variant="outline" className="text-xs">
                       {paidCount}/{parcels.length} pagas
@@ -254,7 +292,7 @@ export function C360ContractsFinanceFormsView({
                       <div key={p.id || idx} className="flex items-center justify-between text-muted-foreground">
                         <span>Venc. {formatDate(p.due_date)}</span>
                         <span className={p.status === "paid" ? "text-emerald-600 font-medium" : "text-foreground"}>
-                          {formatBRL(p.amount_cents || 0)} Â· {p.status === "paid" ? "Pago" : "Pendente"}
+                          {formatCents(p.amount_cents || 0)} · {p.status === "paid" ? "Pago" : "Pendente"}
                         </span>
                       </div>
                     ))}
@@ -265,10 +303,10 @@ export function C360ContractsFinanceFormsView({
           </div>
         )}
 
-        {/* Faturas & CobranÃ§as */}
+        {/* Faturas & Cobranças */}
         <div className="space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-foreground">Faturas & LanÃ§amentos ({invoices.length})</span>
+            <span className="text-xs font-semibold text-foreground">Faturas & Lançamentos ({invoices.length})</span>
             <a
               href="/workspace/financeiro/faturas"
               target="_blank"
@@ -295,12 +333,12 @@ export function C360ContractsFinanceFormsView({
                           {inv.description || inv.invoice_code || "Fatura"}
                         </span>
                         <span className="text-muted-foreground">
-                          {inv.due_date ? formatDate(inv.due_date) : "â€”"}
+                          {inv.due_date ? formatDate(inv.due_date) : "—"}
                         </span>
                       </div>
                       <div className="text-right shrink-0">
                         <span className="font-semibold text-foreground block">
-                          {formatBRL(inv.amount_cents || 0)}
+                          {formatCents(inv.amount_cents || 0)}
                         </span>
                         <Badge variant="outline" className="text-xs">
                           {inv.status || "aberta"}
@@ -324,7 +362,7 @@ export function C360ContractsFinanceFormsView({
                             type="button"
                             size="sm"
                             onClick={() => {
-                              onQuickSendMessage(`Segue o link da sua fatura (${formatBRL(inv.amount_cents || 0)}):\n${invUrl}`);
+                              onQuickSendMessage(`Segue o link da sua fatura (${formatCents(inv.amount_cents || 0)}):\n${invUrl}`);
                               toast.success("Fatura enviada no chat!");
                             }}
                             className="min-h-11 sm:min-h-8 h-8 rounded-lg text-xs"
@@ -342,16 +380,16 @@ export function C360ContractsFinanceFormsView({
           )}
         </div>
 
-        {/* CrÃ©ditos de Passagens (se houver) */}
-        {airCredits.length > 0 && (
+        {/* Créditos de Passagens (exclusivo nicho Turismo) */}
+        {isTourism && airCredits.length > 0 && (
           <div className="space-y-2 pt-2 border-t border-border/60">
-            <span className="text-xs font-semibold text-foreground block">CrÃ©ditos AÃ©reos Ativos</span>
+            <span className="text-xs font-semibold text-foreground block">Créditos Aéreos Ativos</span>
             {airCredits.map((cr) => (
               <div key={cr.id} className="rounded-lg border border-border bg-card p-2 flex items-center justify-between text-xs">
                 <span>
-                  {cr.airline} Â· PNR {cr.original_pnr}
+                  {cr.airline} · PNR {cr.original_pnr}
                 </span>
-                <span className="font-semibold text-emerald-600">{formatBRL(cr.remaining_amount_cents || 0)}</span>
+                <span className="font-semibold text-emerald-600">{formatCents(cr.remaining_amount_cents || 0)}</span>
               </div>
             ))}
           </div>
@@ -365,11 +403,11 @@ export function C360ContractsFinanceFormsView({
       <div className="space-y-3">
         <span className="text-xs font-semibold text-foreground flex items-center gap-2">
           <ClipboardList className="size-3.5 text-primary" />
-          FormulÃ¡rios & Landing Pages ({formSubmissions.length})
+          Formulários & Landing Pages ({formSubmissions.length})
         </span>
         {formSubmissions.length === 0 ? (
           <div className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
-            Nenhum preenchimento de formulÃ¡rio ou landing page identificado para este contato.
+            Nenhum preenchimento de formulário ou landing page identificado para este contato.
           </div>
         ) : (
           <div className="space-y-2">
@@ -379,7 +417,7 @@ export function C360ContractsFinanceFormsView({
                 <div key={sub.id} className="rounded-xl border border-border bg-card p-3 space-y-2 text-xs">
                   <div className="flex items-start justify-between gap-2">
                     <span className="font-semibold text-foreground">
-                      {sub.form_name || sub.form_type || "FormulÃ¡rio"}
+                      {sub.form_name || sub.form_type || "Formulário"}
                     </span>
                     <span className="text-muted-foreground shrink-0">{formatDate(sub.created_at)}</span>
                   </div>

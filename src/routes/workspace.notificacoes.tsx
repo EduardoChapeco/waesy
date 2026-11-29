@@ -5,6 +5,8 @@ import { toast } from "sonner";
 import { Bell, BellRing, CheckCheck, ShoppingBag, MessageCircle, AlertTriangle, Info, CheckCircle2, ExternalLink, ShieldCheck, Sliders, Volume2, VolumeX } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { AtendimentoSubmoduleHeader } from "@/components/atendimento/AtendimentoSubmoduleHeader";
+import { SegmentedControl } from "@/design-system/components/segmented-control";
 import { listUserNotifications, markNotificationAsRead, markAllNotificationsAsRead, type NotificationItemDTO } from "@/services/notifications.functions";
 import { playMessageChime, isSoundMuted, setSoundMuted } from "@/lib/audio-chimes";
 import { cn } from "@/lib/utils";
@@ -129,87 +131,67 @@ export default function WorkspaceNotificationsPage() {
   const unreadCount = notifications.filter((n: NotificationItemDTO) => !n.isRead).length;
 
   return (
-    <div className="w-full px-0 sm:px-4 md:px-0 py-6 space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/40 pb-5">
-        <div>
-          <div className="flex items-center gap-2 mb-1">
-            <span className="p-2 rounded-lg bg-primary/10 text-primary">
-              <Bell className="w-5 h-5" />
-            </span>
-            <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-              Notificações
-            </h1>
-            {unreadCount > 0 && (
-              <Badge variant="default" className="text-xs">
-                {unreadCount} novas
-              </Badge>
-            )}
-          </div>
-          <p className="text-sm text-muted-foreground">
-            Acompanhe alertas de pedidos, estoque, mensagens e ative notificações em segundo plano no navegador.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={toggleSound}
-            className="rounded-lg h-10 px-3 text-xs gap-2 min-h-11 sm:min-h-0"
-            title={soundMuted ? "Ativar som de alertas" : "Silenciar som de alertas"}
-          >
-            {soundMuted ? (
-              <VolumeX className="w-4 h-4 text-muted-foreground" />
-            ) : (
-              <Volume2 className="w-4 h-4 text-emerald-500" />
-            )}
-            <span className="hidden sm:inline">{soundMuted ? "Mudo" : "Sons Ativos"}</span>
-          </Button>
-
-          {unreadCount > 0 && (
+    <div className="w-full px-0 sm:px-4 space-y-6">
+      <AtendimentoSubmoduleHeader
+        activeKey="notificacoes"
+        title={unreadCount > 0 ? `Notificações (${unreadCount})` : "Notificações"}
+        showPrimaryChatCta={false}
+        rightSlot={
+          <>
             <Button
               variant="outline"
               size="sm"
-              onClick={() => markAllAsReadMutation.mutate()}
-              disabled={markAllAsReadMutation.isPending}
-              className="rounded-lg h-10 px-4 text-xs gap-2 min-h-11 sm:min-h-0"
+              onClick={toggleSound}
+              className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg text-xs gap-2"
+              title={soundMuted ? "Ativar som de alertas" : "Silenciar som de alertas"}
             >
-              <CheckCheck className="w-4 h-4" />
-              <span>Marcar todas como lidas</span>
+              {soundMuted ? (
+                <VolumeX className="size-4 text-muted-foreground" />
+              ) : (
+                <Volume2 className="size-4 text-emerald-500" />
+              )}
+              <span className="hidden sm:inline">{soundMuted ? "Mudo" : "Sons Ativos"}</span>
             </Button>
-          )}
-        </div>
-      </div>
+
+            {unreadCount > 0 && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => markAllAsReadMutation.mutate()}
+                disabled={markAllAsReadMutation.isPending}
+                className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg text-xs gap-2"
+              >
+                <CheckCheck className="size-4" />
+                <span>Marcar Lidas</span>
+              </Button>
+            )}
+          </>
+        }
+      />
 
       {/* Banner de Status Web Push */}
-      <div className="bg-card border border-border/60 rounded-lg p-5 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-4">
-          <div className="p-3 rounded-lg bg-muted text-foreground">
-            <BellRing className="w-5 h-5 text-primary" />
+      <div className="bg-card border border-border/60 rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div className="p-2 rounded-lg bg-muted text-foreground">
+            <BellRing className="size-5 text-primary" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h3 className="text-sm font-semibold text-foreground">
-                Notificações Nativas no Navegador (Web Push)
-              </h3>
-              {pushPermission === "granted" ? (
-                <Badge variant="outline" className="text-xs border-emerald-500/40 text-emerald-600 bg-emerald-500/10">
-                  Ativas
-                </Badge>
-              ) : pushPermission === "denied" ? (
-                <Badge variant="outline" className="text-xs border-rose-500/40 text-rose-600 bg-rose-500/10">
-                  Bloqueadas
-                </Badge>
-              ) : (
-                <Badge variant="secondary" className="text-xs">
-                  Desativadas
-                </Badge>
-              )}
-            </div>
-            <p className="text-xs text-muted-foreground mt-1">
-              Receba alertas sonoros e notificações de vendas na tela do computador ou celular mesmo com a aba em segundo plano.
-            </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-sm font-semibold text-foreground">
+              Alertas no Navegador
+            </h2>
+            {pushPermission === "granted" ? (
+              <Badge variant="outline" className="text-xs border-emerald-500/40 text-emerald-600 bg-emerald-500/10">
+                Ativas
+              </Badge>
+            ) : pushPermission === "denied" ? (
+              <Badge variant="outline" className="text-xs border-rose-500/40 text-rose-600 bg-rose-500/10">
+                Bloqueadas
+              </Badge>
+            ) : (
+              <Badge variant="secondary" className="text-xs">
+                Desativadas
+              </Badge>
+            )}
           </div>
         </div>
 
@@ -219,72 +201,38 @@ export default function WorkspaceNotificationsPage() {
               variant="outline"
               size="sm"
               onClick={handleTestNotification}
-              className="rounded-lg h-9 text-xs px-4 gap-2 min-h-11 sm:min-h-0"
+              className="rounded-lg h-11 min-h-11 sm:h-9 sm:min-h-0 text-xs px-4 gap-2"
             >
-              <span>Testar Notificação</span>
+              <span>Testar Alerta</span>
             </Button>
           ) : (
             <Button
               size="sm"
               onClick={handleRequestPush}
-              className="rounded-lg h-9 text-xs px-4 gap-2 shadow-xs min-h-11 sm:min-h-0"
+              className="rounded-lg h-11 min-h-11 sm:h-9 sm:min-h-0 text-xs px-4 gap-2"
             >
-              <span>Ativar Notificações</span>
+              <span>Ativar Alertas</span>
             </Button>
           )}
         </div>
       </div>
 
       {/* Filtros por Categoria */}
-      <div className="flex items-center gap-2 overflow-x-auto scroll-area-carousel pb-1 text-xs">
-        <button
-          type="button"
-          onClick={() => setActiveFilter("all")}
-          className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
-            "px-4 py-2 rounded-lg font-medium transition-colors whitespace-nowrap",
-            activeFilter === "all"
-              ? "bg-foreground text-background font-semibold"
-              : "bg-muted/60 text-muted-foreground hover:text-foreground"
-          )}
-        >
-          Todas ({notifications.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveFilter("order")}
-          className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
-            "px-4 py-2 rounded-lg font-medium transition-colors whitespace-nowrap",
-            activeFilter === "order"
-              ? "bg-foreground text-background font-semibold"
-              : "bg-muted/60 text-muted-foreground hover:text-foreground"
-          )}
-        >
-          Pedidos & Vendas ({notifications.filter((n: any) => n.type === "order").length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveFilter("interaction")}
-          className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
-            "px-4 py-2 rounded-lg font-medium transition-colors whitespace-nowrap",
-            activeFilter === "interaction"
-              ? "bg-foreground text-background font-semibold"
-              : "bg-muted/60 text-muted-foreground hover:text-foreground"
-          )}
-        >
-          Atendimento & Chat ({notifications.filter((n: any) => n.type === "interaction").length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveFilter("system")}
-          className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
-            "px-4 py-2 rounded-lg font-medium transition-colors whitespace-nowrap",
-            activeFilter === "system"
-              ? "bg-foreground text-background font-semibold"
-              : "bg-muted/60 text-muted-foreground hover:text-foreground"
-          )}
-        >
-          Avisos do Sistema ({notifications.filter((n: any) => n.type === "system" || n.type === "opportunity").length})
-        </button>
+      <div className="waesy-tab-strip">
+        <SegmentedControl
+          size="sm"
+          value={activeFilter}
+          onChange={(next) => setActiveFilter(next as "all" | "order" | "interaction" | "system")}
+          options={[
+            { id: "all", label: `Todas (${notifications.length})` },
+            { id: "order", label: `Pedidos (${notifications.filter((n: any) => n.type === "order").length})` },
+            { id: "interaction", label: `Atendimento (${notifications.filter((n: any) => n.type === "interaction").length})` },
+            {
+              id: "system",
+              label: `Sistema (${notifications.filter((n: any) => n.type === "system" || n.type === "opportunity").length})`,
+            },
+          ]}
+        />
       </div>
 
       {/* Lista de Notificações */}

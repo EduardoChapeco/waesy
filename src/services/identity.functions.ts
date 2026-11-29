@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerIdentity, clearIdentityCache, getSSRClient } from "@/lib/server-access";
+import { isPlatformAdminIdentity } from "@/lib/identity-core";
 import { getServerClient } from "@/lib/supabase";
 import { resolveUniqueStoreSlug } from "@/lib/slug-utils";
 
@@ -88,11 +89,7 @@ export const setTenantContext = createServerFn({ method: "POST" })
     // 3. Validação estrita de autorização de tenant:
     // O usuário DEVE possuir registro legítimo em workspace_members para este store_id,
     // a menos que seja um platform_admin / master global.
-    const isPlatformAdmin =
-      identity.role === "platform_admin" ||
-      identity.role === "master" ||
-      identity.role === "superadmin" ||
-      identity.isPlatformAdmin === true;
+    const isPlatformAdmin = isPlatformAdminIdentity(identity);
 
     if (!isPlatformAdmin) {
       const { data: membership, error: memErr } = await adminDb
@@ -117,7 +114,13 @@ export const setTenantContext = createServerFn({ method: "POST" })
       await clearIdentityCache();
     } catch (err) { console.warn("[identity] caught notice:", err); }
 
-    return { success: true, store_id, storeName: targetStore.name };
+    return {
+      success: true,
+      store_id,
+      storeName: targetStore.name,
+      isPlatformAdmin,
+      isMaster: isPlatformAdmin,
+    };
   });
 
 export const createStoreSchema = z.object({
@@ -195,14 +198,12 @@ export const createStore = createServerFn({ method: "POST" })
     // 1. Resolver slug único e limpo sem números aleatórios espúrios (DEC-297 / Microfase 2)
     const storeSlug = await resolveUniqueStoreSlug(adminDb, data.name, data.slug);
 
-    // 2. Criar Organização com slug correspondente
+    // 2. Criar Organização com slug correspondente (colunas reais: id, name, slug, created_at, updated_at)
     const { data: org, error: orgError } = await adminDb
       .from("organizations")
       .insert({
-        name: data.name,
+        name: data.name.trim().slice(0, 120),
         slug: storeSlug,
-        cnpj: data.document || null,
-        status: "active",
       })
       .select("id")
       .single();

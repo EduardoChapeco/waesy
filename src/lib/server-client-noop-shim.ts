@@ -163,3 +163,43 @@ export class AsYouType {
     return undefined;
   }
 }
+
+export const WaesyDocumentEditor = NoopComponent;
+export const WaesyStudioShell = NoopComponent;
+export const HelpdeskTriPaneWorkspace = NoopComponent;
+export const TaskListSpreadsheet = NoopComponent;
+export const TaskDocumentsPanel = NoopComponent;
+export const C360ProfileAndDocsView = NoopComponent;
+export const C360AttributionJourneyCard = NoopComponent;
+export const LiveCompanyPreview = NoopComponent;
+export const OnboardingMapPicker = NoopComponent;
+export const AiAutonomousAgentsConfigPanel = NoopComponent;
+export const ProspectingCsvCampaignPanel = NoopComponent;
+export const AtendimentoOverviewView = NoopComponent;
+export const SeasonalMarketingCalendarWidget = NoopComponent;
+export const ProductBrandModal = NoopComponent;
+export const StructuredMessageView = NoopComponent;
+export const InfotravelIntegrationPanel = NoopComponent;
+export const WhatsAppOperationsMetricsPanel = NoopComponent;
+export const OmniAppMarketModal = NoopComponent;
+export const TransferChatThreadModal = NoopComponent;
+export const WaesyCopilotDrawer = NoopComponent;
+export const ProductEditorLayout = NoopComponent;
+export const ProductEditGeneralForm = NoopComponent;
+export const VitrineBlockInspector = NoopComponent;
+export const BidirectionalDeviceStylingFields = NoopComponent;
+export const VITRINE_APP_BLOCK_TYPES = new Set<string>();
+export const isVitrineAppBlock = () => false;
+export const BuilderGlobalThemePanel = NoopComponent;
+export const AIChatShell = NoopComponent;
+export const getArtifactTableRows = () => [] as unknown[][];
+export const artifactCellToText = () => "";
+export const buildArtifactCsv = () => "";
+export const ProductPricingTab = NoopComponent;
+export const VariantMatrixGrid = NoopComponent;
+export const ChatComposer = NoopComponent;
+export const LeadInspirationMoodboard = NoopComponent;
+export const NICHE_INSPIRATION_FOLDER_PRESETS: Record<string, unknown[]> = {};
+export const DEFAULT_DOCUMENT_VARIABLES: unknown[] = [];
+export const sanitizeDocumentHtml = (rawHtml?: string | null) => rawHtml || "";
+export const normalizeInitialDocumentContent = (raw?: string | null) => raw || "";

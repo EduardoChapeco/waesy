@@ -96,6 +96,7 @@ describe("OPERAÇÃO VERDADE CANÔNICA — Bateria de Provas E2E (MF-01 a MF-04)
                       destination_city: "Maragogi",
                       total_cents: 1200000,
                       total_value_cents: 1200000,
+                      created_by: "user-truth-1",
                       lead_id: null, // Sem lead prévio
                     },
                     error: null,
@@ -139,14 +140,15 @@ describe("OPERAÇÃO VERDADE CANÔNICA — Bateria de Provas E2E (MF-01 a MF-04)
           }
 
           if (table === "contracts") {
+            const contractSelectChain: any = {
+              eq: () => contractSelectChain,
+              or: () => contractSelectChain,
+              order: () => contractSelectChain,
+              limit: () => contractSelectChain,
+              maybeSingle: async () => ({ data: null }),
+            };
             return {
-              select: () => ({
-                eq: () => ({
-                  or: () => ({
-                    maybeSingle: async () => ({ data: null }),
-                  }),
-                }),
-              }),
+              select: () => contractSelectChain,
               insert: (record: any) => {
                 contractCreated = true;
                 return {
@@ -162,7 +164,14 @@ describe("OPERAÇÃO VERDADE CANÔNICA — Bateria de Provas E2E (MF-01 a MF-04)
             return {
               insert: () => {
                 envelopeCreated = true;
-                return Promise.resolve({ data: null, error: null });
+                const result = { data: { id: "env-truth-1", signing_token: "tok-env-1" }, error: null };
+                return {
+                  select: () => ({
+                    maybeSingle: async () => result,
+                    single: async () => result,
+                  }),
+                  then: (resolve: any, reject?: any) => Promise.resolve(result).then(resolve, reject),
+                };
               },
             };
           }
@@ -180,10 +189,29 @@ describe("OPERAÇÃO VERDADE CANÔNICA — Bateria de Provas E2E (MF-01 a MF-04)
             };
           }
 
+          const defaultSelectChain: any = {
+            eq: () => defaultSelectChain,
+            neq: () => defaultSelectChain,
+            in: () => defaultSelectChain,
+            or: () => defaultSelectChain,
+            order: () => defaultSelectChain,
+            limit: () => defaultSelectChain,
+            maybeSingle: async () => ({ data: null, error: null }),
+            single: async () => ({ data: null, error: null }),
+          };
           return {
-            select: () => ({ maybeSingle: async () => ({ data: null }) }),
-            insert: () => Promise.resolve({ data: null, error: null }),
-            update: () => Promise.resolve({ data: null, error: null }),
+            select: () => defaultSelectChain,
+            insert: () => {
+              const res = { data: { id: "new-version-uuid" }, error: null };
+              return {
+                select: () => ({
+                  maybeSingle: async () => res,
+                  single: async () => res,
+                }),
+                then: (resolve: any, reject?: any) => Promise.resolve(res).then(resolve, reject),
+              };
+            },
+            update: () => ({ eq: () => Promise.resolve({ data: null, error: null }) }),
           };
         },
         rpc: (fn: string, params: any) => {
@@ -226,7 +254,7 @@ describe("OPERAÇÃO VERDADE CANÔNICA — Bateria de Provas E2E (MF-01 a MF-04)
       expect(res.success).toBe(true);
       expect(res.acceptanceId).toBe("acc-uuid-truth-123");
       expect(createdLead).not.toBeNull();
-      expect(createdLead.name).toBe("Marina Santos");
+      expect(createdLead.full_name || createdLead.name).toBe("Marina Santos");
       expect(createdLead.status).toBe("won");
       expect(proposalUpdatedWithLead).toBe(true);
       expect(contractCreated).toBe(true);
@@ -337,10 +365,29 @@ describe("OPERAÇÃO VERDADE CANÔNICA — Bateria de Provas E2E (MF-01 a MF-04)
             };
           }
 
+          const defaultSelectChain: any = {
+            eq: () => defaultSelectChain,
+            neq: () => defaultSelectChain,
+            in: () => defaultSelectChain,
+            or: () => defaultSelectChain,
+            order: () => defaultSelectChain,
+            limit: () => defaultSelectChain,
+            maybeSingle: async () => ({ data: null, error: null }),
+            single: async () => ({ data: null, error: null }),
+          };
           return {
-            select: () => ({ maybeSingle: async () => ({ data: null }) }),
-            insert: () => Promise.resolve({ data: null, error: null }),
-            update: () => Promise.resolve({ data: null, error: null }),
+            select: () => defaultSelectChain,
+            insert: () => {
+              const res = { data: { id: "new-version-uuid" }, error: null };
+              return {
+                select: () => ({
+                  maybeSingle: async () => res,
+                  single: async () => res,
+                }),
+                then: (resolve: any, reject?: any) => Promise.resolve(res).then(resolve, reject),
+              };
+            },
+            update: () => ({ eq: () => Promise.resolve({ data: null, error: null }) }),
           };
         },
       };
@@ -437,7 +484,13 @@ describe("OPERAÇÃO VERDADE CANÔNICA — Bateria de Provas E2E (MF-01 a MF-04)
           }
 
           if (table === "financial_transactions") {
+            const txChain: any = {
+              eq: () => txChain,
+              maybeSingle: async () => ({ data: null }),
+            };
             return {
+              select: () => txChain,
+              insert: () => Promise.resolve({ error: null }),
               upsert: () => Promise.resolve({ error: null }),
             };
           }

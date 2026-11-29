@@ -14,7 +14,9 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 
 import { WorkspaceCanonicalToolbar } from "./workspace-canonical-toolbar";
+import { ViewModeSwitcher } from "./view-modes/view-mode-switcher";
 import { Button } from "@/components/ui/button";
+import { SegmentedControl } from "@/design-system/components";
 import { BuilderViewportProvider, useEffectiveViewport } from "@/design-system/vitrine";
 
 describe("WorkspaceCanonicalToolbar & Bidirectional Proportional Layout Suite", () => {
@@ -222,5 +224,59 @@ describe("WorkspaceCanonicalToolbar & Bidirectional Proportional Layout Suite", 
         "useWindowSizeClass",
       );
     }
+  });
+
+  it("impõe contrato único de controles: zero metricsBadge em botão, SegmentedControl/ViewModeSwitcher rounded-lg e hierarquia única em viagens", () => {
+    // 1. WorkspaceCanonicalToolbar nunca renderiza badge decorativo R$ 0,00 dentro do botão Métricas
+    const toolbarHtml = renderToStaticMarkup(
+      <WorkspaceCanonicalToolbar
+        tabs={[{ id: "all", label: "Todas" }]}
+        activeTab="all"
+        onTabChange={() => {}}
+        onMetricsClick={() => {}}
+        metricsBadge="R$ 0,00"
+      />,
+    );
+    expect(toolbarHtml).toContain("Métricas");
+    expect(toolbarHtml).not.toContain("R$ 0,00");
+
+    // 2. SegmentedControl canônico: rounded-lg no trilho, rounded-md nos itens, sem shadow-xs, piso h-11 mobile e focus-visible:ring-2
+    const segHtml = renderToStaticMarkup(
+      <SegmentedControl
+        size="sm"
+        value="confirmed"
+        onChange={() => {}}
+        options={[
+          { id: "all", label: "Todas" },
+          { id: "confirmed", label: "Confirmadas", badge: "3" },
+        ]}
+      />,
+    );
+    expect(segHtml).toContain("rounded-lg");
+    expect(segHtml).toContain("rounded-md");
+    expect(segHtml).toContain("h-11 min-h-11 sm:h-9 sm:min-h-9");
+    expect(segHtml).toContain("focus-visible:ring-2");
+    expect(segHtml).not.toContain("rounded-xl");
+    expect(segHtml).not.toContain("shadow-xs");
+
+    // 3. ViewModeSwitcher canônico: rounded-lg no trilho, rounded-md nos itens, sem shadow-xs
+    const switcherHtml = renderToStaticMarkup(
+      <ViewModeSwitcher value="table" onChange={() => {}} size="sm" enableKeyboardShortcuts={false} />,
+    );
+    expect(switcherHtml).toContain("rounded-lg");
+    expect(switcherHtml).toContain("rounded-md");
+    expect(switcherHtml).not.toContain("rounded-xl");
+    expect(switcherHtml).not.toContain("shadow-xs");
+
+    // 4. workspace.turismo.viagens.index.tsx: Nova Reserva primária, Importar Operadora (OCR) outline, zero raw <button role="tab"> e zero ModuleTourTrigger
+    const viagensCode = fs.readFileSync(
+      path.resolve(process.cwd(), "src/routes/workspace.turismo.viagens.index.tsx"),
+      "utf8",
+    );
+    expect(viagensCode).toContain('label: "Nova Reserva"');
+    expect(viagensCode).toContain('variant: "outline"');
+    expect(viagensCode).not.toContain('role="tab"');
+    expect(viagensCode).not.toContain("ModuleTourTrigger");
+    expect(viagensCode).not.toContain("metricsBadge=");
   });
 });

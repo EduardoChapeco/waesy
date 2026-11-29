@@ -264,164 +264,162 @@ export function OperatorBillingPanel({
       </div>
 
       {operators.length === 0 ? (
-        <Card>
-          <CardContent className="py-12 text-center space-y-2">
-            <Building2 className="w-8 h-8 text-muted-foreground mx-auto" />
-            <p className="text-sm font-medium text-foreground">
-              Nenhuma venda vinculada a operadoras nesta competência.
-            </p>
-          </CardContent>
-        </Card>
+        <div className="border-t border-border/60 py-10 text-center space-y-2">
+          <Building2 className="size-6 text-muted-foreground mx-auto" />
+          <p className="text-xs text-muted-foreground">
+            Nenhuma venda vinculada a operadoras nesta competência.
+          </p>
+        </div>
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-6">
           {operators.map((op) => (
-            <Card key={op.operatorName}>
-              <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3">
-                <div>
-                  <CardTitle className="text-base font-semibold flex items-center gap-2">
-                    <Building2 className="w-4 h-4 text-primary" />
-                    {op.operatorName}
-                    <Badge variant="secondary">{op.salesCount} reserva(s)</Badge>
-                  </CardTitle>
-                  <CardDescription>
-                    {op.operatorDocument ? `CNPJ: ${op.operatorDocument} • ` : ""}
-                    Ciclo: {op.billingCycle} •{" "}
-                    {op.nfseRequired ? "Exige NFS-e s/ Receita Agência" : "Sem NFS-e"}
-                  </CardDescription>
+            <section key={op.operatorName} className="border-t border-border/60 pt-4 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h4 className="text-sm font-semibold text-foreground">{op.operatorName}</h4>
+                    <Badge variant="secondary" className="tabular-nums">
+                      {op.salesCount} reserva(s)
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {op.operatorDocument ? `CNPJ ${op.operatorDocument} · ` : ""}
+                    {op.billingCycle} · {op.nfseRequired ? "Exige NFS-e" : "Sem NFS-e"}
+                  </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
                   <div className="text-right">
-                    <p className="text-xs text-muted-foreground">Saldo Pendente</p>
-                    <p className="text-sm font-bold tabular-nums text-foreground">
+                    <p className="text-xs text-muted-foreground">Pendente</p>
+                    <p className="text-sm font-semibold tabular-nums text-foreground">
                       {formatMoney(op.pendingReceivableCents)}
                     </p>
                   </div>
                   <Button
                     type="button"
                     variant="outline"
-                    className="h-11 min-h-11 focus-visible:ring-2"
+                    className="h-11 min-h-11 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     onClick={() => handleOpenBatchModal(op)}
                   >
-                    <FileSpreadsheet className="w-4 h-4 mr-2" />
+                    <FileSpreadsheet className="size-4 mr-2" />
                     Gerar Borderô
                   </Button>
                 </div>
-              </CardHeader>
-              <CardContent className="pt-0">
-                <div className="overflow-x-auto table border border-border rounded-xl">
-                  <table className="w-full text-sm">
-                    <thead className="bg-muted/50 text-xs text-muted-foreground">
-                      <tr>
-                        <th className="text-left px-3 py-2 font-medium">Código / Loc</th>
-                        <th className="text-left px-3 py-2 font-medium">Cliente</th>
-                        <th className="text-right px-3 py-2 font-medium">Bruto</th>
-                        <th className="text-right px-3 py-2 font-medium">Receita Agência</th>
-                        <th className="text-right px-3 py-2 font-medium">Recebido</th>
-                        <th className="text-left px-3 py-2 font-medium">NFS-e / Status</th>
-                        <th className="text-right px-3 py-2 font-medium">Ação</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border">
-                      {op.sheets.map((sheet: any) => {
-                        const isSettled = sheet.receivable_status === "recebido";
-                        return (
-                          <tr key={sheet.id}>
-                            <td className="px-3 py-2 font-mono text-xs">
-                              <div>{sheet.internal_code}</div>
-                              {sheet.locator_code && (
-                                <div className="text-muted-foreground">LOC: {sheet.locator_code}</div>
-                              )}
-                            </td>
-                            <td className="px-3 py-2 font-medium text-foreground">
-                              {sheet.client_name}
-                            </td>
-                            <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">
-                              {formatMoney(sheet.gross_sale_cents)}
-                            </td>
-                            <td className="px-3 py-2 text-right tabular-nums font-semibold text-foreground">
-                              {formatMoney(sheet.agency_revenue_cents)}
-                            </td>
-                            <td className="px-3 py-2 text-right tabular-nums text-emerald-700 dark:text-emerald-300">
-                              {formatMoney(sheet.received_cents)}
-                            </td>
-                            <td className="px-3 py-2">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <Badge variant={isSettled ? "secondary" : "outline"}>
-                                  {isSettled ? "Recebido" : sheet.receivable_status}
-                                </Badge>
-                                <span className="text-xs text-muted-foreground">
-                                  {sheet.invoice_number ? `NF ${sheet.invoice_number}` : sheet.invoice_status}
-                                </span>
-                              </div>
-                            </td>
-                            <td className="px-3 py-2 text-right">
-                              <Button
-                                type="button"
-                                variant={isSettled ? "ghost" : "outline"}
-                                className="h-11 min-h-11 focus-visible:ring-2"
-                                onClick={() => openReconcileModal(sheet)}
-                              >
-                                <CheckCircle2 className="w-4 h-4 mr-2" />
-                                {isSettled ? "Ajustar" : "Dar Baixa"}
-                              </Button>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </CardContent>
-            </Card>
+              </div>
+
+              <div className="overflow-x-auto table-container">
+                <table className="w-full text-sm border-collapse">
+                  <thead className="border-b border-border/60 text-xs text-muted-foreground">
+                    <tr>
+                      <th className="text-left px-3 py-3 font-medium">Código</th>
+                      <th className="text-left px-3 py-3 font-medium">Cliente</th>
+                      <th className="text-right px-3 py-3 font-medium">Bruto</th>
+                      <th className="text-right px-3 py-3 font-medium">Receita</th>
+                      <th className="text-right px-3 py-3 font-medium">Recebido</th>
+                      <th className="text-left px-3 py-3 font-medium">NFS-e</th>
+                      <th className="text-right px-3 py-3 font-medium">Ação</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/50">
+                    {op.sheets.map((sheet: any) => {
+                      const isSettled = sheet.receivable_status === "recebido";
+                      return (
+                        <tr key={sheet.id} className="hover:bg-muted/30 transition-colors">
+                          <td className="px-3 py-3 font-mono text-xs">
+                            <div>{sheet.internal_code}</div>
+                            {sheet.locator_code && (
+                              <div className="text-muted-foreground">{sheet.locator_code}</div>
+                            )}
+                          </td>
+                          <td className="px-3 py-3 font-medium text-foreground">
+                            {sheet.client_name}
+                          </td>
+                          <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">
+                            {formatMoney(sheet.gross_sale_cents)}
+                          </td>
+                          <td className="px-3 py-3 text-right tabular-nums font-medium text-foreground">
+                            {formatMoney(sheet.agency_revenue_cents)}
+                          </td>
+                          <td
+                            className={
+                              (sheet.received_cents || 0) > 0
+                                ? "px-3 py-3 text-right tabular-nums text-emerald-700 dark:text-emerald-400"
+                                : "px-3 py-3 text-right tabular-nums text-muted-foreground"
+                            }
+                          >
+                            {formatMoney(sheet.received_cents)}
+                          </td>
+                          <td className="px-3 py-3">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Badge variant={isSettled ? "secondary" : "outline"}>
+                                {isSettled ? "Recebido" : sheet.receivable_status}
+                              </Badge>
+                              <span className="text-xs text-muted-foreground">
+                                {sheet.invoice_number ? `NF ${sheet.invoice_number}` : sheet.invoice_status}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="px-3 py-3 text-right">
+                            <Button
+                              type="button"
+                              variant={isSettled ? "ghost" : "outline"}
+                              className="h-11 min-h-11 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              onClick={() => openReconcileModal(sheet)}
+                            >
+                              <CheckCircle2 className="size-4 mr-2" />
+                              {isSettled ? "Ajustar" : "Baixar"}
+                            </Button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </section>
           ))}
         </div>
       )}
 
       {batches.length > 0 && (
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base font-semibold flex items-center gap-2">
-              <Receipt className="w-4 h-4 text-primary" />
-              Borderôs e Lotes Emitidos
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="pt-0 overflow-x-auto table">
-            <table className="w-full text-sm">
-              <thead className="bg-muted/50 text-xs text-muted-foreground">
+        <section className="border-t border-border/60 pt-4 space-y-3">
+          <h4 className="text-sm font-semibold text-foreground">Borderôs Emitidos</h4>
+          <div className="overflow-x-auto table-container">
+            <table className="w-full text-sm border-collapse">
+              <thead className="border-b border-border/60 text-xs text-muted-foreground">
                 <tr>
-                  <th className="text-left px-3 py-2 font-medium">Lote</th>
-                  <th className="text-left px-3 py-2 font-medium">Operadora</th>
-                  <th className="text-left px-3 py-2 font-medium">Direção</th>
-                  <th className="text-right px-3 py-2 font-medium">Valor Lote</th>
-                  <th className="text-left px-3 py-2 font-medium">Vencimento</th>
-                  <th className="text-left px-3 py-2 font-medium">NFS-e</th>
+                  <th className="text-left px-3 py-3 font-medium">Lote</th>
+                  <th className="text-left px-3 py-3 font-medium">Operadora</th>
+                  <th className="text-left px-3 py-3 font-medium">Direção</th>
+                  <th className="text-right px-3 py-3 font-medium">Valor</th>
+                  <th className="text-left px-3 py-3 font-medium">Vencimento</th>
+                  <th className="text-left px-3 py-3 font-medium">NFS-e</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border">
+              <tbody className="divide-y divide-border/50">
                 {batches.map((b: any) => (
-                  <tr key={b.id}>
-                    <td className="px-3 py-2 font-mono text-xs">{b.batch_code}</td>
-                    <td className="px-3 py-2 font-medium">{b.operator_name}</td>
-                    <td className="px-3 py-2 text-xs text-muted-foreground">
+                  <tr key={b.id} className="hover:bg-muted/30 transition-colors">
+                    <td className="px-3 py-3 font-mono text-xs">{b.batch_code}</td>
+                    <td className="px-3 py-3 font-medium">{b.operator_name}</td>
+                    <td className="px-3 py-3 text-xs text-muted-foreground">
                       {b.direction === "payable_net_to_operator"
-                        ? "Repasse Net à Operadora"
-                        : "Cobrança Comissão + Over"}
+                        ? "Repasse à operadora"
+                        : "Cobrança de comissão"}
                     </td>
-                    <td className="px-3 py-2 text-right font-semibold tabular-nums">
+                    <td className="px-3 py-3 text-right font-medium tabular-nums text-foreground">
                       {formatMoney(b.total_due_cents)}
                     </td>
-                    <td className="px-3 py-2 text-xs text-muted-foreground">
-                      {b.due_date ? new Date(b.due_date).toLocaleDateString("pt-BR") : "-"}
+                    <td className="px-3 py-3 text-xs text-muted-foreground tabular-nums">
+                      {b.due_date ? new Date(b.due_date).toLocaleDateString("pt-BR") : "—"}
                     </td>
-                    <td className="px-3 py-2 text-xs">
+                    <td className="px-3 py-3 text-xs">
                       {b.nfse_number ? `NF ${b.nfse_number}` : b.nfse_status}
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
-          </CardContent>
-        </Card>
+          </div>
+        </section>
       )}
 
       <Dialog

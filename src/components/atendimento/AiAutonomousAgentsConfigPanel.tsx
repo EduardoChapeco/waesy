@@ -10,6 +10,7 @@ import {
   type StoreAiAutomationConfig,
 } from "@/services/chat.functions";
 import { listSkillsForNiche } from "@/lib/ai/niche-agent-engine";
+import { getUnifiedNicheSpec, resolveUnifiedNicheId } from "@/lib/niches/niche-ssot";
 
 const MODE_OPTIONS: Array<{ value: StoreAiAutomationConfig["mode"]; label: string; summary: string }> = [
   { value: "disabled", label: "Desativado", summary: "IA não responde nem gera sugestões automáticas" },
@@ -22,7 +23,7 @@ export function AiAutonomousAgentsConfigPanel() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [nicheId, setNicheId] = useState("general");
+  const [nicheId, setNicheId] = useState("generic");
   const [config, setConfig] = useState<StoreAiAutomationConfig>({
     mode: "disabled",
     enabled_agents: [],
@@ -39,7 +40,7 @@ export function AiAutonomousAgentsConfigPanel() {
     getStoreAiAutomationConfigFn()
       .then((res) => {
         if (!active) return;
-        setNicheId(res.nicheId || "general");
+        setNicheId(resolveUnifiedNicheId(res.nicheId || "generic"));
         setConfig(res.config);
         setSandboxPhonesText((res.config.sandbox_allowed_phones || []).join(", "));
         setLoadError(null);
@@ -56,16 +57,27 @@ export function AiAutonomousAgentsConfigPanel() {
     };
   }, []);
 
-  const availableSkills = listSkillsForNiche(nicheId);
+  const resolvedNicheId = resolveUnifiedNicheId(nicheId || "generic");
+  const nicheLabel = getUnifiedNicheSpec(resolvedNicheId).label;
+  const availableSkills = listSkillsForNiche(resolvedNicheId);
+  const availableSkillSlugs = new Set(availableSkills.map((s) => s.slug));
+  const activeSkillSlugs = config.enabled_agents.filter((slug) => availableSkillSlugs.has(slug));
 
   const toggleSkill = (slug: string) => {
     setConfig((prev) => {
-      const exists = prev.enabled_agents.includes(slug);
+      const currentValid = prev.enabled_agents.filter((s) => availableSkillSlugs.has(s));
+      if (currentValid.length === 0) {
+        // Estava em "todas habilitadas": desmarca apenas a clicada mantendo as demais ativas
+        return {
+          ...prev,
+          enabled_agents: availableSkills.map((s) => s.slug).filter((s) => s !== slug),
+        };
+      }
+      const exists = currentValid.includes(slug);
+      const next = exists ? currentValid.filter((s) => s !== slug) : [...currentValid, slug];
       return {
         ...prev,
-        enabled_agents: exists
-          ? prev.enabled_agents.filter((s) => s !== slug)
-          : [...prev.enabled_agents, slug],
+        enabled_agents: next.length === availableSkills.length ? [] : next,
       };
     });
   };
@@ -77,8 +89,10 @@ export function AiAutonomousAgentsConfigPanel() {
         .split(/[,;\n]+/)
         .map((p) => p.replace(/\D/g, "").trim())
         .filter((p) => p.length >= 8);
+      const sanitizedAgents = config.enabled_agents.filter((s) => availableSkillSlugs.has(s));
       const payload: StoreAiAutomationConfig = {
         ...config,
+        enabled_agents: sanitizedAgents.length === availableSkills.length ? [] : sanitizedAgents,
         sandbox_allowed_phones: parsedPhones,
       };
       const res = await saveStoreAiAutomationConfigFn({ data: payload });
@@ -121,7 +135,7 @@ export function AiAutonomousAgentsConfigPanel() {
           <div className="flex items-center gap-2">
             <Bot className="size-4 text-primary" />
             <h2 className="text-base font-semibold text-foreground">Agentes WhatsApp IA</h2>
-            <Badge variant="outline" className="text-xs uppercase">{nicheId}</Badge>
+            <Badge variant="outline" className="text-xs">{nicheLabel}</Badge>
           </div>
           <p className="text-xs text-muted-foreground">
             Modo de operação, skills por nicho, humanização e guarda de turnos
@@ -167,7 +181,7 @@ export function AiAutonomousAgentsConfigPanel() {
             Skills Especialistas Ativas
           </h3>
           <span className="text-xs text-muted-foreground">
-            {config.enabled_agents.length === 0 ? "Todas habilitadas" : `${config.enabled_agents.length} selecionadas`}
+            {activeSkillSlugs.length === 0 ? "Todas habilitadas" : `${activeSkillSlugs.length} selecionadas`}
           </span>
         </div>
         {availableSkills.length === 0 ? (
@@ -175,7 +189,7 @@ export function AiAutonomousAgentsConfigPanel() {
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
             {availableSkills.map((skill) => {
-              const selected = config.enabled_agents.length === 0 || config.enabled_agents.includes(skill.slug);
+              const selected = activeSkillSlugs.length === 0 || activeSkillSlugs.includes(skill.slug);
               return (
                 <button
                   key={skill.slug}

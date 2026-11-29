@@ -394,7 +394,7 @@ function WorkspaceSitesHubPage() {
         <Button
           variant="outline"
           onClick={() => navigate({ to: "/workspace/configuracoes/pwa", search: { tab: undefined } })}
-          className="h-11 min-h-11 px-4 rounded-xl text-xs font-bold gap-2 cursor-pointer shrink-0"
+          className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold gap-2 cursor-pointer shrink-0"
         >
           <Smartphone className="size-4" />
           <span>Configurar App Oficial</span>

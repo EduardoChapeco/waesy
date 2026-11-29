@@ -35,6 +35,7 @@ export interface BookingDrawerSheetProps {
   isSuccess: boolean;
   onSubmit: (e: React.FormEvent) => void;
   isPending: boolean;
+  onViewAppointments?: () => void;
 }
 
 export function BookingDrawerSheet({
@@ -63,6 +64,7 @@ export function BookingDrawerSheet({
   isSuccess,
   onSubmit,
   isPending,
+  onViewAppointments,
 }: BookingDrawerSheetProps) {
   return (
     <Sheet open={isOpen} onOpenChange={onOpenChange}>
@@ -99,9 +101,22 @@ export function BookingDrawerSheet({
                 </strong>.
               </p>
               <div className="pt-4 flex flex-col gap-2">
-                <Button asChild className="rounded-lg font-bold text-xs h-11 min-h-11">
-                  <Link to="/conta/agendamentos">Ver Meus Agendamentos</Link>
-                </Button>
+                {onViewAppointments ? (
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      onOpenChange(false);
+                      onViewAppointments();
+                    }}
+                    className="rounded-lg font-bold text-xs h-11 min-h-11 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    Ver Meus Agendamentos
+                  </Button>
+                ) : (
+                  <Button asChild className="rounded-lg font-bold text-xs h-11 min-h-11">
+                    <Link to="/conta/agendamentos">Ver Meus Agendamentos</Link>
+                  </Button>
+                )}
                 <Button
                   variant="outline"
                   onClick={() => onOpenChange(false)}

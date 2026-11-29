@@ -655,7 +655,7 @@ function StepByStepAuthPage() {
 
  <Button
  type="submit"
- className="w-full h-11 min-h-11 rounded-xl font-semibold text-xs gap-2 cursor-pointer bg-foreground text-background hover:bg-foreground/90"
+ className="w-full h-11 min-h-11 rounded-lg font-semibold text-xs gap-2 cursor-pointer bg-foreground text-background hover:bg-foreground/90"
  >
  <span>Prosseguir</span>
  <ArrowRight className="size-4" />
@@ -686,7 +686,7 @@ function StepByStepAuthPage() {
  type="button"
  variant="outline"
  onClick={() => { setIdentifier(""); setPassword(""); setPortalSlug(""); setView("portal-step1"); }}
- className="w-full h-11 min-h-11 rounded-xl text-xs font-semibold border-border/80 text-foreground hover:bg-muted/40 transition-colors cursor-pointer"
+ className="w-full h-11 min-h-11 rounded-lg text-xs font-semibold border-border/80 text-foreground hover:bg-muted/40 transition-colors cursor-pointer"
  >
  Entrar no Workspace
  </Button>
@@ -716,7 +716,7 @@ function StepByStepAuthPage() {
 
  <Button
  type="submit"
- className="w-full h-11 min-h-11 rounded-xl font-semibold text-xs cursor-pointer bg-primary text-primary-foreground hover:bg-primary/90"
+ className="w-full h-11 min-h-11 rounded-lg font-semibold text-xs cursor-pointer bg-primary text-primary-foreground hover:bg-primary/90"
  >
  Continuar
  </Button>
@@ -770,7 +770,7 @@ function StepByStepAuthPage() {
  <Button
  type="submit"
  disabled={isLoading}
- className="w-full h-11 min-h-11 rounded-xl font-semibold text-xs cursor-pointer bg-primary text-primary-foreground hover:bg-primary/90"
+ className="w-full h-11 min-h-11 rounded-lg font-semibold text-xs cursor-pointer bg-primary text-primary-foreground hover:bg-primary/90"
  >
  {isLoading ? "Verificando..." : "Continuar"}
  </Button>
@@ -822,7 +822,7 @@ function StepByStepAuthPage() {
  <Button
  type="submit"
  disabled={isLoading}
- className="w-full h-11 min-h-11 rounded-xl font-semibold text-xs cursor-pointer bg-primary text-primary-foreground hover:bg-primary/90"
+ className="w-full h-11 min-h-11 rounded-lg font-semibold text-xs cursor-pointer bg-primary text-primary-foreground hover:bg-primary/90"
  >
  {isLoading ? "Acessando..." : "Entrar no Workspace"}
  </Button>
@@ -899,7 +899,7 @@ function StepByStepAuthPage() {
  type="button"
  variant="outline"
  onClick={() => setView("login-step1")}
- className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold gap-2 cursor-pointer shrink-0"
+ className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 cursor-pointer shrink-0"
  >
  <ArrowLeft className="size-4" />
  <span>Voltar</span>
@@ -908,7 +908,7 @@ function StepByStepAuthPage() {
  <Button
  type="submit"
  disabled={isLoading}
- className="flex-1 h-11 min-h-11 rounded-xl font-semibold text-xs gap-2 cursor-pointer bg-foreground text-background hover:bg-foreground/90"
+ className="flex-1 h-11 min-h-11 rounded-lg font-semibold text-xs gap-2 cursor-pointer bg-foreground text-background hover:bg-foreground/90"
  >
  <span>{isLoading ? "Entrando..." : "Entrar na Conta"}</span>
  <ArrowRight className="size-4" />
@@ -938,7 +938,7 @@ function StepByStepAuthPage() {
 
  <Button
  type="submit"
- className="w-full h-11 min-h-11 rounded-xl font-semibold text-xs gap-2 cursor-pointer bg-foreground text-background hover:bg-foreground/90"
+ className="w-full h-11 min-h-11 rounded-lg font-semibold text-xs gap-2 cursor-pointer bg-foreground text-background hover:bg-foreground/90"
  >
  <span>Prosseguir</span>
  <ArrowRight className="size-4" />
@@ -958,7 +958,7 @@ function StepByStepAuthPage() {
  variant="outline"
  onClick={handleGoogleAuth}
  disabled={isOAuthLoading}
- className="w-full h-11 min-h-11 rounded-xl font-semibold text-xs gap-3 cursor-pointer border-border/70 hover:bg-muted/50 bg-background/50"
+ className="w-full h-11 min-h-11 rounded-lg font-semibold text-xs gap-3 cursor-pointer border-border/70 hover:bg-muted/50 bg-background/50"
  >
  <GoogleLogo size={18} weight="bold" className="shrink-0" />
  <span>Cadastrar com Google</span>
@@ -1000,7 +1000,7 @@ function StepByStepAuthPage() {
  type="button"
  variant="outline"
  onClick={() => setView("register-step1")}
- className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold gap-2 cursor-pointer shrink-0"
+ className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 cursor-pointer shrink-0"
  >
  <ArrowLeft className="size-4" />
  <span>Voltar</span>
@@ -1008,7 +1008,7 @@ function StepByStepAuthPage() {
 
  <Button
  type="submit"
- className="flex-1 h-11 min-h-11 rounded-xl font-semibold text-xs gap-2 cursor-pointer bg-foreground text-background hover:bg-foreground/90"
+ className="flex-1 h-11 min-h-11 rounded-lg font-semibold text-xs gap-2 cursor-pointer bg-foreground text-background hover:bg-foreground/90"
  >
  <span>Continuar</span>
  <ArrowRight className="size-4" />
@@ -1068,7 +1068,7 @@ function StepByStepAuthPage() {
  type="button"
  variant="outline"
  onClick={() => setView("register-step2")}
- className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold gap-2 cursor-pointer shrink-0"
+ className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 cursor-pointer shrink-0"
  >
  <ArrowLeft className="size-4" />
  <span>Voltar</span>
@@ -1077,7 +1077,7 @@ function StepByStepAuthPage() {
  <Button
  type="submit"
  disabled={isLoading}
- className="flex-1 h-11 min-h-11 rounded-xl font-semibold text-xs gap-2 cursor-pointer bg-foreground text-background hover:bg-foreground/90"
+ className="flex-1 h-11 min-h-11 rounded-lg font-semibold text-xs gap-2 cursor-pointer bg-foreground text-background hover:bg-foreground/90"
  >
  <span>{isLoading ? "Criando Conta..." : "Finalizar Cadastro"}</span>
  <ArrowRight className="size-4" />
@@ -1104,7 +1104,7 @@ function StepByStepAuthPage() {
  setForgotSentSuccess(false);
  setView("login-step1");
  }}
- className="w-full h-11 min-h-11 rounded-xl text-xs font-semibold mt-2 focus-visible:ring-2 focus-visible:ring-primary"
+ className="w-full h-11 min-h-11 rounded-lg text-xs font-semibold mt-2 focus-visible:ring-2 focus-visible:ring-primary"
  >
  Voltar para o Login
  </Button>
@@ -1131,7 +1131,7 @@ function StepByStepAuthPage() {
  type="button"
  variant="outline"
  onClick={() => setView("login-step1")}
- className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold gap-2 cursor-pointer shrink-0"
+ className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 cursor-pointer shrink-0"
  >
  <ArrowLeft className="size-4" />
  <span>Voltar</span>
@@ -1140,7 +1140,7 @@ function StepByStepAuthPage() {
  <Button
  type="submit"
  disabled={isSendingReset}
- className="flex-1 h-11 min-h-11 rounded-xl font-semibold text-xs gap-2 cursor-pointer bg-foreground text-background hover:bg-foreground/90"
+ className="flex-1 h-11 min-h-11 rounded-lg font-semibold text-xs gap-2 cursor-pointer bg-foreground text-background hover:bg-foreground/90"
  >
  <span>{isSendingReset ? "Enviando..." : "Enviar Instruções"}</span>
  <ArrowRight className="size-4" />
@@ -1193,7 +1193,7 @@ function StepByStepAuthPage() {
  setShowPwaBanner(false);
  }
  }}
- className="w-full h-11 min-h-11 rounded-xl text-xs font-semibold mt-3 bg-foreground text-background hover:bg-foreground/90 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
+ className="w-full h-11 min-h-11 rounded-lg text-xs font-semibold mt-3 bg-foreground text-background hover:bg-foreground/90 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
  >
  Instalar Agora
  </Button>

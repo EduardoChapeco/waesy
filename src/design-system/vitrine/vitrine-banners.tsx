@@ -11,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 import {
   isVideoAssetUrl,
   resolveBidirectionalMedia,
@@ -138,6 +139,7 @@ export function VitrineMetamorphicBanner({
   className,
 }: VitrineMetamorphicBannerProps) {
   const { isMobile, isMedium, isEditorCanvas } = useEffectiveViewport();
+  const brandScope = useBrandedAppScope();
   const [activeIndex, setActiveIndex] = React.useState(0);
 
   const resolvedSlides = React.useMemo(() => {
@@ -206,7 +208,7 @@ export function VitrineMetamorphicBanner({
       isMobile,
     );
     const videoSrc = slide.videoUrl?.trim() || (isVideoAssetUrl(mediaSrc, slide.mediaType) ? mediaSrc : "");
-    const safeHref = isEditorCanvas ? undefined : resolveSafeLinkHref(slide.href);
+    const safeHref = isEditorCanvas ? undefined : resolveSafeLinkHref(slide.href, brandScope);
     const hasEditorialText = Boolean(
       (slide.showOverlay ?? true) &&
         (slide.title || slide.subtitle || slide.badge || slide.ctaLabel),
@@ -479,6 +481,7 @@ export function VitrineBentoTetris({
   className,
 }: VitrineBentoTetrisProps) {
   const { isMobile, isMedium, isEditorCanvas } = useEffectiveViewport();
+  const brandScope = useBrandedAppScope();
 
   if (!tiles || tiles.length === 0) {
     if (!isEditorCanvas) return null;
@@ -539,7 +542,7 @@ export function VitrineBentoTetris({
             },
             isMobile,
           );
-          const safeHref = isEditorCanvas ? undefined : resolveSafeLinkHref(tile.href);
+          const safeHref = isEditorCanvas ? undefined : resolveSafeLinkHref(tile.href, brandScope);
 
           let spanClass = "col-span-1 row-span-1";
           if (isMobile) {
@@ -679,12 +682,13 @@ export function VitrineCouponStrip({
   className,
 }: VitrineCouponStripProps) {
   const { isMobile, isEditorCanvas } = useEffectiveViewport();
+  const brandScope = useBrandedAppScope();
   const [dismissed, setDismissed] = React.useState(false);
   const [copied, setCopied] = React.useState(false);
 
   if (dismissed && !isEditorCanvas) return null;
 
-  const safeHref = isEditorCanvas ? undefined : resolveSafeLinkHref(href);
+  const safeHref = isEditorCanvas ? undefined : resolveSafeLinkHref(href, brandScope);
 
   const handleCopyCoupon = () => {
     if (!couponCode) return;

@@ -160,39 +160,36 @@ export function EmployeeCommercialProfilePanel({
   }
 
   const tier = data.tier;
-  const growthPositive = data.growthPct >= 0;
+  const hasGrowthDelta = Number(data.growthPct || 0) !== 0;
+  const growthPositive = data.growthPct > 0;
 
   return (
-    <div className="space-y-5 motion-reduce:transition-none">
+    <div className="space-y-6 motion-reduce:transition-none">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="outline" className="gap-2">
-            <Award className="w-3.5 h-3.5 text-primary" />
+          <Badge variant="outline" className="font-normal">
             {tier?.tierName || "Faixa Base"}
           </Badge>
-          <Badge
-            variant="secondary"
-            className={
-              growthPositive
-                ? "text-emerald-700 dark:text-emerald-300"
-                : "text-destructive"
-            }
-          >
-            <TrendingUp className="w-3.5 h-3.5 mr-1" />
-            {growthPositive ? "+" : ""}
-            {data.growthPct.toFixed(1)}% vs mês anterior
-          </Badge>
-          <Badge variant="outline" className="gap-2 text-emerald-700 dark:text-emerald-300">
-            <ShieldCheck className="w-3.5 h-3.5" />
-            Pago Por Fora da Folha CLT
-          </Badge>
+          {hasGrowthDelta && (
+            <Badge
+              variant="secondary"
+              className={
+                growthPositive
+                  ? "text-emerald-700 dark:text-emerald-400 tabular-nums"
+                  : "text-destructive tabular-nums"
+              }
+            >
+              {growthPositive ? "+" : ""}
+              {data.growthPct.toFixed(1)}%
+            </Badge>
+          )}
         </div>
 
         <div className="flex items-center gap-2">
           <Input
             type="month"
             aria-label="Competência mensal"
-            className="h-11 w-44"
+            className="h-11 min-h-11 w-44 rounded-lg tabular-nums"
             value={competenceMonth}
             onChange={(e) => setCompetenceMonth(e.target.value)}
           />
@@ -200,93 +197,103 @@ export function EmployeeCommercialProfilePanel({
             <Button
               type="button"
               variant="secondary"
-              className="h-11 min-h-11 focus-visible:ring-2"
+              className="h-11 min-h-11 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               onClick={() => setPayoutOpen(true)}
             >
-              <Receipt className="w-4 h-4 mr-2" />
-              Gerar Recibo Por Fora
+              <Receipt className="size-4 mr-2" />
+              Gerar Recibo
             </Button>
           )}
         </div>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Vendas Brutas ({competenceMonth})</CardDescription>
-            <CardTitle className="text-lg tabular-nums">{formatMoney(data.totalGrossCents)}</CardTitle>
-          </CardHeader>
-          <CardContent className="pt-0 text-xs text-muted-foreground">
-            {data.salesCount} reserva(s) confirmadas
-          </CardContent>
-        </Card>
+      <div className="grid grid-cols-2 lg:grid-cols-4 border-y border-border/60 divide-y sm:divide-y-0 sm:divide-x divide-border/50">
+        <div className="py-4 px-3 space-y-1">
+          <p className="text-xs text-muted-foreground">Vendas brutas</p>
+          <p className="text-lg font-semibold tabular-nums text-foreground">
+            {formatMoney(data.totalGrossCents)}
+          </p>
+          <p className="text-xs text-muted-foreground tabular-nums">
+            {data.salesCount} reserva(s)
+          </p>
+        </div>
 
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Prêmio Variável Total</CardDescription>
-            <CardTitle className="text-lg tabular-nums">{formatMoney(data.totalAwardCents)}</CardTitle>
-          </CardHeader>
-          <CardContent className="pt-0 text-xs text-muted-foreground">
-            {tier ? `${tier.basePct}% líq. + ${tier.overPct}% Over` : "Regra ativa"}
-          </CardContent>
-        </Card>
+        <div className="py-4 px-3 space-y-1">
+          <p className="text-xs text-muted-foreground">Premiação</p>
+          <p className="text-lg font-semibold tabular-nums text-foreground">
+            {formatMoney(data.totalAwardCents)}
+          </p>
+          <p className="text-xs text-muted-foreground tabular-nums">
+            {tier ? `${tier.basePct}% Base · ${tier.overPct}% Over` : "Regra ativa"}
+          </p>
+        </div>
 
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Liberado p/ Recibo</CardDescription>
-            <CardTitle className="text-lg tabular-nums text-blue-700 dark:text-blue-300">
-              {formatMoney(data.eligibleAwardCents)}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="pt-0 text-xs text-muted-foreground">
-            {eligibleSheets.length} venda(s) elegível(is)
-          </CardContent>
-        </Card>
+        <div className="py-4 px-3 space-y-1">
+          <p className="text-xs text-muted-foreground">Liberado</p>
+          <p
+            className={
+              (data.eligibleAwardCents || 0) > 0
+                ? "text-lg font-semibold tabular-nums text-primary"
+                : "text-lg font-semibold tabular-nums text-foreground"
+            }
+          >
+            {formatMoney(data.eligibleAwardCents)}
+          </p>
+          <p className="text-xs text-muted-foreground tabular-nums">
+            {eligibleSheets.length} elegível(is)
+          </p>
+        </div>
 
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Já Pago Por Fora</CardDescription>
-            <CardTitle className="text-lg tabular-nums text-emerald-700 dark:text-emerald-300">
-              {formatMoney(data.paidAwardCents)}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="pt-0 text-xs text-muted-foreground">
-            {data.receipts.length} recibo(s) emitido(s)
-          </CardContent>
-        </Card>
+        <div className="py-4 px-3 space-y-1">
+          <p className="text-xs text-muted-foreground">Pago</p>
+          <p
+            className={
+              (data.paidAwardCents || 0) > 0
+                ? "text-lg font-semibold tabular-nums text-emerald-700 dark:text-emerald-400"
+                : "text-lg font-semibold tabular-nums text-foreground"
+            }
+          >
+            {formatMoney(data.paidAwardCents)}
+          </p>
+          <p className="text-xs text-muted-foreground tabular-nums">
+            {data.receipts.length} recibo(s)
+          </p>
+        </div>
       </div>
 
       {tier?.nextTier && (
-        <div className="p-3 rounded-xl bg-muted/40 border border-border text-xs text-muted-foreground flex flex-wrap items-center justify-between gap-2">
+        <div className="p-3 rounded-lg bg-muted/40 border border-border/50 text-xs text-muted-foreground flex flex-wrap items-center justify-between gap-2">
           <span>
-            Faltam <strong className="text-foreground">{formatMoney(tier.remainingToNextTierCents)}</strong>{" "}
-            para atingir a faixa <strong className="text-foreground">{tier.nextTier.tierName}</strong>
+            Próxima faixa ({tier.nextTier.tierName}): faltam{" "}
+            <strong className="text-foreground tabular-nums">
+              {formatMoney(tier.remainingToNextTierCents)}
+            </strong>
           </span>
-          <span className="font-mono">
-            {tier.nextTier.baseCommissionPct}% líq. + {tier.nextTier.overCommissionPct}% Over
+          <span className="tabular-nums">
+            {tier.nextTier.baseCommissionPct}% Base · {tier.nextTier.overCommissionPct}% Over
           </span>
         </div>
       )}
 
-      <div className="space-y-2">
-        <h4 className="text-sm font-semibold text-foreground">Vendas da Competência</h4>
-        <div className="border border-border rounded-xl overflow-x-auto table">
-          <table className="w-full text-sm">
-            <thead className="bg-muted/50 text-xs text-muted-foreground">
+      <div className="space-y-3">
+        <h4 className="text-sm font-semibold text-foreground">Lançamentos</h4>
+        <div className="overflow-x-auto table-container">
+          <table className="w-full text-sm border-collapse">
+            <thead className="border-b border-border/60 text-xs text-muted-foreground">
               <tr>
-                <th className="text-left px-3 py-2 font-medium">Data / Código</th>
-                <th className="text-left px-3 py-2 font-medium">Cliente / Destino</th>
-                <th className="text-left px-3 py-2 font-medium">Operadora</th>
-                <th className="text-right px-3 py-2 font-medium">Bruto</th>
-                <th className="text-right px-3 py-2 font-medium">Prêmio Agente</th>
-                <th className="text-left px-3 py-2 font-medium">Situação</th>
+                <th className="text-left px-3 py-3 font-medium">Data</th>
+                <th className="text-left px-3 py-3 font-medium">Cliente</th>
+                <th className="text-left px-3 py-3 font-medium">Operadora</th>
+                <th className="text-right px-3 py-3 font-medium">Bruto</th>
+                <th className="text-right px-3 py-3 font-medium">Premiação</th>
+                <th className="text-left px-3 py-3 font-medium">Status</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border">
+            <tbody className="divide-y divide-border/50">
               {data.sales.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-3 py-6 text-center text-muted-foreground text-xs">
-                    Nenhuma venda registrada nesta competência.
+                  <td colSpan={6} className="px-3 py-8 text-center text-muted-foreground text-xs">
+                    Nenhuma venda nesta competência.
                   </td>
                 </tr>
               ) : (

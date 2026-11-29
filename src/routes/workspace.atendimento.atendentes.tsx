@@ -19,7 +19,6 @@ import {
 import {
   Sheet,
   SheetContent,
-  SheetDescription,
   SheetFooter,
   SheetHeader,
   SheetTitle,
@@ -41,10 +40,17 @@ import {
   type WhatsAppChannelInstanceDTO,
 } from "@/services/whatsapp-channel-instances.functions";
 import { getAttendanceBusinessIntelligence } from "@/services/whatsapp-operations-metrics.functions";
+import { ConcurrencyLimitField } from "@/components/atendimento/ConcurrencyLimitField";
+import {
+  formatConcurrencyTicketsSummary,
+  formatConcurrencyUsage,
+  normalizeConcurrencyLimit,
+  type ConcurrencyLimitValue,
+} from "@/lib/atendimento/concurrency-limits";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/workspace/atendimento/atendentes")({
-  head: () => ({ meta: [{ title: "Atendentes & Presença — Atendimento" }] }),
+  head: () => ({ meta: [{ title: "Atendentes — Atendimento" }] }),
   loader: async () => {
     try {
       const store = await getStoreSettings();
@@ -104,16 +110,10 @@ function WorkspaceAtendimentoAtendentesPage() {
     let debounceTimer: number | null = null;
     const refreshLive = () => {
       if (debounceTimer !== null) window.clearTimeout(debounceTimer);
-      debounceTimer = window.setTimeout(async () => {
+      debounceTimer = window.setTimeout(() => {
         debounceTimer = null;
-        const [freshMembers, freshPerms] = await Promise.all([
-          listTeamMembers().catch(() => null),
-          listInstanceMemberPermissions({ data: { storeId } }).catch(() => null),
-        ]);
-        if (freshMembers) setMembers(freshMembers);
-        if (freshPerms) setInstancePermissions(freshPerms as InstanceMemberPermissionDTO[]);
         void router.invalidate();
-      }, 600);
+      }, 800);
     };
     const filter = `store_id=eq.${storeId}`;
     const { channel, unsubscribe } = getRealtimeChannel(`atendimento-atendentes:${storeId}`);
@@ -136,10 +136,12 @@ function WorkspaceAtendimentoAtendentesPage() {
   }, [loaderData.bi]);
 
   const [editingMember, setEditingMember] = useState<any | null>(null);
+  const [failedAvatarIds, setFailedAvatarIds] = useState<Record<string, boolean>>({});
   const [editDepartmentId, setEditDepartmentId] = useState<string>("none");
   const [editWhatsappId, setEditWhatsappId] = useState<string>("none");
   const [editIsAgent, setEditIsAgent] = useState(true);
-  const [editMaxConcurrent, setEditMaxConcurrent] = useState(10);
+  const [editMaxConcurrent, setEditMaxConcurrent] = useState<ConcurrencyLimitValue>(10);
+  const [editMaxConcurrentTickets, setEditMaxConcurrentTickets] = useState<ConcurrencyLimitValue>(10);
   const [editCanTransfer, setEditCanTransfer] = useState(true);
   const [editCanClose, setEditCanClose] = useState(true);
   const [editCanManageQr, setEditCanManageQr] = useState(false);
@@ -177,7 +179,8 @@ function WorkspaceAtendimentoAtendentesPage() {
     setEditDepartmentId(m.department_id || "none");
     setEditWhatsappId(initialWa);
     setEditIsAgent(m.is_attendance_agent ?? true);
-    setEditMaxConcurrent(Number(m.max_concurrent_chats || 10));
+    setEditMaxConcurrent(normalizeConcurrencyLimit(m.max_concurrent_chats));
+    setEditMaxConcurrentTickets(normalizeConcurrencyLimit(m.max_concurrent_tickets));
     setEditCanTransfer(m.can_transfer_chats ?? true);
     setEditCanClose(m.can_close_chats ?? true);
     setEditCanManageQr(Boolean(m.can_manage_whatsapp_qr));
@@ -214,7 +217,9 @@ function WorkspaceAtendimentoAtendentesPage() {
           departmentId: editDepartmentId === "none" ? null : editDepartmentId,
           whatsappInstanceId: editWhatsappId === "none" ? null : editWhatsappId,
           isAttendanceAgent: editIsAgent,
-          maxConcurrentChats: Math.max(1, Math.min(200, Number(editMaxConcurrent) || 10)),
+          maxConcurrentChats: editMaxConcurrent === null ? null : normalizeConcurrencyLimit(editMaxConcurrent),
+          maxConcurrentTickets:
+            editMaxConcurrentTickets === null ? null : normalizeConcurrencyLimit(editMaxConcurrentTickets),
           canTransferChats: editCanTransfer,
           canCloseChats: editCanClose,
           canManageWhatsappQr: editCanManageQr,
@@ -249,6 +254,7 @@ function WorkspaceAtendimentoAtendentesPage() {
       setMembers(updatedList || []);
       setInstancePermissions((updatedPerms || []) as InstanceMemberPermissionDTO[]);
       setEditingMember(null);
+      void router.invalidate();
       toast.success("Vínculos operacionais atualizados.");
     } catch (err: any) {
       toast.error(err?.message || "Erro ao atualizar vínculos do atendente.");
@@ -261,16 +267,15 @@ function WorkspaceAtendimentoAtendentesPage() {
     <div className="w-full px-0 sm:px-4 space-y-6">
       <AtendimentoSubmoduleHeader
         activeKey="atendentes"
-        title="Atendentes & Presença"
-        subtitle="Gerencie presença em tempo real, capacidade simultânea, setor e canal WhatsApp por colaborador"
+        title="Atendentes"
         showPrimaryChatCta
         rightSlot={
           <Button
             asChild
             variant="outline"
-            className="h-11 min-h-11 px-4 rounded-lg text-xs font-medium border-border/60 focus-visible:ring-2 focus-visible:ring-primary"
+            className="h-11 min-h-11 px-4 rounded-lg text-xs font-medium border-border/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <Link to={"/workspace/configuracoes/equipe" as any}>Gerenciar Equipe & RH</Link>
+            <Link to={"/workspace/configuracoes/equipe" as any}>Equipe</Link>
           </Button>
         }
       />
@@ -294,8 +299,21 @@ function WorkspaceAtendimentoAtendentesPage() {
           {members.map((m) => {
             const biStats = biAgentsMap.get(m.id);
             const openCount = Number(biStats?.openThreads || 0);
-            const maxConcurrent = Number(m.max_concurrent_chats || 10);
+            const maxConcurrent = normalizeConcurrencyLimit(m.max_concurrent_chats);
+            const maxTickets = normalizeConcurrencyLimit(m.max_concurrent_tickets);
             const presence = m.attendance_presence || "online";
+            const roleLabelMap: Record<string, string> = {
+              owner: "Proprietário",
+              admin: "Administrador",
+              manager: "Gestor",
+              support: "Suporte",
+              seller: "Comercial",
+              finance: "Financeiro",
+              content: "Conteúdo",
+              stock: "Estoque",
+              cashier: "Caixa",
+            };
+            const roleLabel = roleLabelMap[String(m.role || "")] || String(m.role || "Operador");
             return (
               <div
                 key={m.id}
@@ -303,10 +321,11 @@ function WorkspaceAtendimentoAtendentesPage() {
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
-                    {m.avatar_url ? (
+                    {m.avatar_url && !failedAvatarIds[m.id] ? (
                       <img
                         src={m.avatar_url}
                         alt={m.full_name || "Atendente"}
+                        onError={() => setFailedAvatarIds((prev) => ({ ...prev, [m.id]: true }))}
                         className="size-10 rounded-full object-cover shrink-0 bg-muted"
                       />
                     ) : (
@@ -319,7 +338,7 @@ function WorkspaceAtendimentoAtendentesPage() {
                         {m.full_name || m.email || "Colaborador"}
                       </h2>
                       <p className="text-xs text-muted-foreground truncate">
-                        {m.email || "Sem e-mail público"} • Cargo: {m.role}
+                        {m.email || "Sem e-mail público"} • {roleLabel}
                       </p>
                     </div>
                   </div>
@@ -360,7 +379,7 @@ function WorkspaceAtendimentoAtendentesPage() {
                     WhatsApp: {m.whatsapp_instance?.display_name || "Padrão da loja"}
                   </Badge>
                   <Badge variant="secondary" className="text-xs font-mono">
-                    Carga: {openCount} / {maxConcurrent}
+                    Chats: {formatConcurrencyUsage(openCount, maxConcurrent)} • {formatConcurrencyTicketsSummary(maxTickets)}
                   </Badge>
                 </div>
 
@@ -392,13 +411,13 @@ function WorkspaceAtendimentoAtendentesPage() {
         open={Boolean(editingMember)}
         onOpenChange={(open) => !open && setEditingMember(null)}
       >
-        <SheetContent className="w-full sm:max-w-md flex flex-col gap-4 overflow-y-auto p-6">
-          <SheetHeader>
+        <SheetContent className="w-full sm:max-w-md flex flex-col gap-4 overflow-y-auto p-6 pt-safe-modal">
+          <SheetHeader className="pr-10">
             <SheetTitle>Vínculos de Atendimento</SheetTitle>
-            <SheetDescription className="text-xs">
+            <p className="text-xs text-muted-foreground">
               Defina setor, número WhatsApp padrão e limites simultâneos para{" "}
               {editingMember?.full_name || "este colaborador"}.
-            </SheetDescription>
+            </p>
           </SheetHeader>
 
           <div className="space-y-4">
@@ -445,15 +464,18 @@ function WorkspaceAtendimentoAtendentesPage() {
               </Select>
             </div>
 
-            <div className="space-y-1">
-              <Label className="text-xs font-medium">Limite de Conversas Simultâneas</Label>
-              <Input
-                type="number"
-                min={1}
-                max={200}
+            <div className="space-y-4">
+              <ConcurrencyLimitField
+                id="agent-max-concurrent-chats"
+                label="Limite de Conversas Simultâneas"
                 value={editMaxConcurrent}
-                onChange={(e) => setEditMaxConcurrent(Number(e.target.value))}
-                className="h-11 min-h-11 text-xs"
+                onChange={setEditMaxConcurrent}
+              />
+              <ConcurrencyLimitField
+                id="agent-max-concurrent-tickets"
+                label="Limite de Tickets Simultâneos"
+                value={editMaxConcurrentTickets}
+                onChange={setEditMaxConcurrentTickets}
               />
             </div>
 
@@ -508,12 +530,18 @@ function WorkspaceAtendimentoAtendentesPage() {
                   onCheckedChange={setEditOnlySector}
                 />
               </div>
+              {instances.length === 0 && (
+                <p className="py-2 text-xs text-muted-foreground">
+                  Conecte um canal WhatsApp em Canais WhatsApp para aplicar permissões por número.
+                </p>
+              )}
               <div className="py-3 flex items-center justify-between gap-2">
                 <Label htmlFor="perm-can-view" className="text-xs cursor-pointer">
                   Visualizar mensagens do canal WhatsApp
                 </Label>
                 <Switch
                   id="perm-can-view"
+                  disabled={instances.length === 0}
                   checked={editPermCanView}
                   onCheckedChange={(checked) => {
                     setEditPermCanView(checked);
@@ -527,7 +555,7 @@ function WorkspaceAtendimentoAtendentesPage() {
                 </Label>
                 <Switch
                   id="perm-can-reply"
-                  disabled={!editPermCanView}
+                  disabled={instances.length === 0 || !editPermCanView}
                   checked={editPermCanView && editPermCanReply}
                   onCheckedChange={setEditPermCanReply}
                 />
@@ -538,6 +566,7 @@ function WorkspaceAtendimentoAtendentesPage() {
                 </Label>
                 <Switch
                   id="perm-can-manage-groups"
+                  disabled={instances.length === 0}
                   checked={editPermCanManageGroups}
                   onCheckedChange={setEditPermCanManageGroups}
                 />
@@ -548,6 +577,7 @@ function WorkspaceAtendimentoAtendentesPage() {
                 </Label>
                 <Switch
                   id="perm-can-sync-history"
+                  disabled={instances.length === 0}
                   checked={editPermCanSyncHistory}
                   onCheckedChange={setEditPermCanSyncHistory}
                 />

@@ -169,7 +169,7 @@ function WorkspaceLogisticsPriceTablesPage() {
             onClick={handleSaveAll}
             disabled={isSaving}
             size="sm"
-            className="font-bold text-xs bg-primary text-primary-foreground gap-2 rounded-lg h-10 px-4 cursor-pointer shadow-2xs"
+            className="font-bold text-xs bg-primary text-primary-foreground gap-2 rounded-lg h-11 min-h-11 sm:h-9 px-4 cursor-pointer"
           >
             {isSaving ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" /> : <Save className="size-4" />}
             <span>{isSaving ? "Salvando no Banco..." : "Salvar Alterações"}</span>

@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Link } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   House,
   SquaresFour,
@@ -16,18 +15,28 @@ import {
   Storefront,
   ArrowSquareOut,
   Ticket,
+  ChatCircleDots,
+  Newspaper,
 } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { EmptyState } from "@/components/state/states";
 import { CartSheet } from "@/components/commerce/cart-sheet";
 import { ProductModifiersModal, type SelectedModifier } from "@/components/pos/product-modifiers-modal";
 import { ProductAiSdrChat } from "@/components/commerce/product-ai-sdr-chat";
 import { TicketPurchaseModal } from "@/components/eventos/ticket-purchase-modal";
 import { TravelQuoteModal } from "@/components/tourism/travel-quote-modal";
-import { TourismHeroBanner } from "@/components/tourism/tourism-hero-banner";
 import { TourismDynamicSearchPanel } from "@/components/tourism/tourism-dynamic-search-panel";
 import { CorporateVollConciergeView } from "@/components/tourism/corporate-voll-concierge-view";
 import { LeadFormRenderer } from "@/components/leads/lead-form-renderer";
@@ -40,6 +49,7 @@ import {
   ServiceBookingCard,
 } from "@/components/branded-app/app-sections-renderer";
 import { AppClientPortalTab } from "@/components/branded-app/app-client-portal-tab";
+import { AppDirectChatDrawer } from "@/components/branded-app/app-direct-chat-drawer";
 import { AppCompanyInfoTab } from "@/components/branded-app/app-company-info-tab";
 import { AppServiceBookingSheet } from "@/components/branded-app/app-service-booking-sheet";
 import { AppProductDetailDrawer } from "@/components/branded-app/app-product-detail-drawer";
@@ -50,16 +60,24 @@ import {
 import { StoreAnalyticsInjector } from "@/components/analytics/StoreAnalyticsInjector";
 import { HotFlameAvatar } from "@/components/branded-app/hot-flame-avatar";
 import { AppHotOfferDetailSheet } from "@/components/branded-app/app-hot-offer-detail-sheet";
+import { AppCheckoutSheet } from "@/components/branded-app/app-checkout-sheet";
 import { AdvancedStoryViewer } from "@/components/stories/advanced-story-viewer";
 import { getPublicHotOfferByIdFn } from "@/services/hot-offers.functions";
 import { getClientStorePortalSummaryFn } from "@/services/branded-app.functions";
+import { applyToBrandedAppJobFn } from "@/services/branded-app-portal-actions.functions";
 import { resolveCommercialOperatingModel } from "@/lib/niches/niche-ssot";
+import {
+  resolveBrandedAppNicheTaxonomy,
+  type PortalModuleKey,
+} from "@/lib/branded-app-niche-taxonomy";
+import { isBlockedGlobalWaesyUrl, sanitizeBrandedAppHref } from "@/lib/branded-app-links";
+import { AppContextualAuthCard } from "@/components/branded-app/app-contextual-auth-card";
 import type { HotOfferDTO, HotFlameStyle } from "@/lib/tourism/hot-offer-sanitizer";
 import { Flame } from "lucide-react";
 import { OmniMatchDeckView } from "@/components/branded-app/omni-match-deck-view";
 import { getMatchDeckBatchFn } from "@/services/match-engine.functions";
 import { formatMoney } from "@/lib/money";
-import { TOKEN_HEX } from "@/lib/design-tokens";
+import { resolveRuntimeAppThemeTokens } from "@/lib/branded-app-studio-themes";
 import { addToCart } from "@/services/cart.functions";
 import { useCartContext } from "@/lib/cart-context";
 import { cn } from "@/lib/utils";
@@ -74,6 +92,7 @@ export interface BrandedAppShellProps {
   controlledTabId?: string;
   onTabChange?: (tabId: string) => void;
   controlledCity?: string | null;
+  selectedSectionId?: string | null;
 }
 
 function renderTabIcon(kind: AppNavTabConfig["kind"], className?: string) {
@@ -89,7 +108,12 @@ function renderTabIcon(kind: AppNavTabConfig["kind"], className?: string) {
     case "forms":
       return <ClipboardText className={className} weight="bold" />;
     case "client_portal":
+    case "profile":
       return <UserCircle className={className} weight="bold" />;
+    case "jobs":
+      return <Briefcase className={className} weight="bold" />;
+    case "news":
+      return <Newspaper className={className} weight="bold" />;
     case "about":
       return <Info className={className} weight="bold" />;
     case "field_rep":
@@ -101,15 +125,27 @@ function renderTabIcon(kind: AppNavTabConfig["kind"], className?: string) {
   }
 }
 
+function isVideoMediaUrl(url?: string | null): boolean {
+  if (!url) return false;
+  return /\.(mp4|webm|mov)(\?|$)/i.test(url.trim());
+}
+
 export function BrandedAppShell({
   bundle,
   isPreview = false,
   controlledTabId,
   onTabChange,
   controlledCity,
+  selectedSectionId = null,
 }: BrandedAppShellProps) {
   const { store, appConfig, sections, categories, leadForms } = bundle;
+  const queryClient = useQueryClient();
+  const taxonomy = useMemo(
+    () => resolveBrandedAppNicheTaxonomy(appConfig.template_id, store.primary_niche_id),
+    [appConfig.template_id, store.primary_niche_id],
+  );
   const { globalCarts, setCartData, setIsCartOpen } = useCartContext();
+  const [directChatOpen, setDirectChatOpen] = useState(false);
 
   const urlAccessParams = useMemo(() => {
     if (isPreview || typeof window === "undefined") {
@@ -122,7 +158,7 @@ export function BrandedAppShell({
   }, [isPreview]);
 
   const storageKey = `waesy_app_portal_token:${store.id}`;
-  const [portalAccessToken] = useState<string | null>(() => {
+  const [portalAccessToken, setPortalAccessToken] = useState<string | null>(() => {
     if (urlAccessParams.token?.trim()) return urlAccessParams.token.trim();
     if (typeof window !== "undefined") {
       try {
@@ -132,7 +168,7 @@ export function BrandedAppShell({
     return null;
   });
 
-  const { data: portalClient } = useQuery({
+  const { data: portalClient, isLoading: isLoadingPortal } = useQuery({
     queryKey: ["client-store-portal", store.id, portalAccessToken || "session"],
     queryFn: () =>
       getClientStorePortalSummaryFn({
@@ -157,7 +193,8 @@ export function BrandedAppShell({
   const isAuthenticatedClient = Boolean(portalClient?.authenticated);
   const clientPriceTableName = portalClient?.assignedPriceTable?.name || null;
   const isFieldRep = Boolean(
-    portalClient?.staffRole &&
+    portalClient?.authMode === "account" &&
+      portalClient?.staffRole &&
       ["owner", "admin", "manager", "seller"].includes(portalClient.staffRole),
   );
 
@@ -167,8 +204,8 @@ export function BrandedAppShell({
         ? [...appConfig.navigation_tabs]
         : [
             { id: "home", label: "Início", icon: "Home", kind: "home" as const, enabled: true, order: 0, show_in_bottom_nav: true },
-            { id: "catalogo", label: "Catálogo", icon: "LayoutGrid", kind: "catalog" as const, enabled: true, order: 1, show_in_bottom_nav: true },
-            { id: "minha_area", label: "Minha Área", icon: "User", kind: "client_portal" as const, enabled: true, order: 2, show_in_bottom_nav: true },
+            { id: "catalogo", label: taxonomy.catalogTabLabel, icon: "LayoutGrid", kind: "catalog" as const, enabled: true, order: 1, show_in_bottom_nav: true },
+            { id: "minha_area", label: taxonomy.portalTabLabel, icon: "User", kind: "client_portal" as const, enabled: true, order: 2, show_in_bottom_nav: true },
             { id: "empresa", label: "Empresa", icon: "Info", kind: "about" as const, enabled: true, order: 3, show_in_bottom_nav: true },
           ];
 
@@ -187,7 +224,7 @@ export function BrandedAppShell({
     return rawTabs
       .filter((t) => t.enabled !== false)
       .sort((a, b) => Number(a.order || 0) - Number(b.order || 0));
-  }, [appConfig.navigation_tabs, isFieldRep]);
+  }, [appConfig.navigation_tabs, isFieldRep, taxonomy]);
 
   const bottomTabs = useMemo(
     () => activeTabs.filter((t) => t.show_in_bottom_nav !== false).slice(0, 5),
@@ -217,6 +254,14 @@ export function BrandedAppShell({
           conta: "client_portal",
           portal: "client_portal",
           minha_area: "client_portal",
+          perfil: "profile",
+          profile: "profile",
+          vagas: "jobs",
+          empregos: "jobs",
+          jobs: "jobs",
+          noticias: "news",
+          blog: "news",
+          news: "news",
           empresa: "about",
           sobre: "about",
           match: "omni_match",
@@ -250,8 +295,15 @@ export function BrandedAppShell({
   const [inspectedProduct, setInspectedProduct] = useState<any | null>(null);
   const [inspectedEntity, setInspectedEntity] = useState<BrandedAppInspectedEntity | null>(null);
   const [inspectedJob, setInspectedJob] = useState<any | null>(null);
+  const [jobCandidateName, setJobCandidateName] = useState("");
+  const [jobCandidateEmail, setJobCandidateEmail] = useState("");
+  const [jobCandidatePhone, setJobCandidatePhone] = useState("");
+  const [jobResumeUrl, setJobResumeUrl] = useState("");
+  const [jobCoverLetter, setJobCoverLetter] = useState("");
   const [bookingService, setBookingService] = useState<any | null>(null);
   const [ticketModalState, setTicketModalState] = useState<{ event: any; lot: any } | null>(null);
+  const [inAppCheckoutOpen, setInAppCheckoutOpen] = useState(false);
+  const [portalInitialModule, setPortalInitialModule] = useState<PortalModuleKey | null>(null);
   const [visitorCity, setVisitorCity] = useState<string | null>(() => {
     if (controlledCity !== undefined) return controlledCity;
     if (typeof window !== "undefined") {
@@ -410,22 +462,22 @@ export function BrandedAppShell({
   const availableCatalogTypes = useMemo(() => {
     const types: Array<{ id: "products" | "services" | "tourism" | "events" | "classifieds"; label: string; count: number }> = [];
     if ((bundle.products || []).length > 0) {
-      types.push({ id: "products", label: "Produtos", count: bundle.products.length });
+      types.push({ id: "products", label: taxonomy.catalogEntityLabels.products, count: bundle.products.length });
     }
     if ((bundle.services || []).length > 0) {
-      types.push({ id: "services", label: "Serviços", count: bundle.services.length });
+      types.push({ id: "services", label: taxonomy.catalogEntityLabels.services, count: bundle.services.length });
     }
     if ((bundle.tourismItems || []).length > 0) {
-      types.push({ id: "tourism", label: "Pacotes", count: bundle.tourismItems.length });
+      types.push({ id: "tourism", label: taxonomy.catalogEntityLabels.tourism, count: bundle.tourismItems.length });
     }
     if ((bundle.events || []).length > 0) {
-      types.push({ id: "events", label: "Eventos", count: bundle.events.length });
+      types.push({ id: "events", label: taxonomy.catalogEntityLabels.events, count: bundle.events.length });
     }
     if ((bundle.classifieds || []).length > 0) {
-      types.push({ id: "classifieds", label: "Portfólio", count: bundle.classifieds.length });
+      types.push({ id: "classifieds", label: taxonomy.catalogEntityLabels.classifieds, count: bundle.classifieds.length });
     }
     return types;
-  }, [bundle.products, bundle.services, bundle.tourismItems, bundle.events, bundle.classifieds]);
+  }, [bundle.products, bundle.services, bundle.tourismItems, bundle.events, bundle.classifieds, taxonomy]);
 
   const [catalogEntityKind, setCatalogEntityKind] = useState<
     "products" | "services" | "tourism" | "events" | "classifieds"
@@ -452,16 +504,27 @@ export function BrandedAppShell({
 
   const coverUrl = appConfig.cover_url || store.banner_url;
   const squareLogo = appConfig.logo_square_url || store.logo_url;
-  const themeColor = appConfig.theme_color || bundle.brandKit?.primaryColor || TOKEN_HEX.neutral900;
-
-  const headingFont = bundle.brandKit?.headingFont?.trim() || "";
-  const bodyFont = bundle.brandKit?.bodyFont?.trim() || "";
+  const runtimeTheme = useMemo(
+    () => resolveRuntimeAppThemeTokens(appConfig, bundle.brandKit),
+    [appConfig, bundle.brandKit],
+  );
+  const themeColor = runtimeTheme.themeColor;
+  const headingFont = runtimeTheme.headingFont;
+  const bodyFont = runtimeTheme.bodyFont;
 
   useEffect(() => {
     if (typeof document === "undefined") return;
+    const systemFamilies = new Set([
+      "inter",
+      "georgia",
+      "sans-serif",
+      "serif",
+      "monospace",
+      "system-ui",
+    ]);
     const families = [headingFont, bodyFont]
       .map((f) => f.split(",")[0].replace(/['"]/g, "").trim())
-      .filter((f) => f.length > 0 && f.toLowerCase() !== "inter" && f.toLowerCase() !== "sans-serif" && f.toLowerCase() !== "serif");
+      .filter((f) => f.length > 0 && !systemFamilies.has(f.toLowerCase()));
     const uniqueFamilies = Array.from(new Set(families));
     if (uniqueFamilies.length === 0) return;
     const linkId = "waesy-branded-app-brand-fonts";
@@ -485,8 +548,10 @@ export function BrandedAppShell({
     const vars: Record<string, string> = {};
     if (headingFont) vars["--brand-heading-font"] = headingFont;
     if (bodyFont) vars["--brand-body-font"] = bodyFont;
+    if (runtimeTheme.backgroundColor) vars["--brand-bg"] = runtimeTheme.backgroundColor;
+    if (runtimeTheme.textColor) vars["--brand-fg"] = runtimeTheme.textColor;
     return vars as React.CSSProperties;
-  }, [headingFont, bodyFont]);
+  }, [headingFont, bodyFont, runtimeTheme.backgroundColor, runtimeTheme.textColor]);
 
   const handleShareApp = async () => {
     const shareUrl =
@@ -511,10 +576,55 @@ export function BrandedAppShell({
     }
   };
 
+  const { mutate: applyToJobFromShell, isPending: isApplyingJobFromShell } = useMutation({
+    mutationFn: () =>
+      applyToBrandedAppJobFn({
+        data: {
+          storeId: store.id,
+          jobId: inspectedJob.id,
+          candidateName: jobCandidateName.trim(),
+          candidateEmail: jobCandidateEmail.trim(),
+          candidatePhone: jobCandidatePhone.trim(),
+          resumeUrl: jobResumeUrl.trim() || null,
+          coverLetter: jobCoverLetter.trim() || null,
+        },
+      }),
+    onSuccess: () => {
+      toast.success("Candidatura enviada com sucesso para a empresa!");
+      setJobCandidateName("");
+      setJobCandidateEmail("");
+      setJobCandidatePhone("");
+      setJobResumeUrl("");
+      setJobCoverLetter("");
+      setInspectedJob(null);
+    },
+    onError: (err: unknown) => {
+      toast.error(err instanceof Error ? err.message : "Erro ao enviar candidatura.");
+    },
+  });
+
+  const navigateToPortalModule = useCallback(
+    (mod: PortalModuleKey) => {
+      setPortalInitialModule(mod);
+      const portalTab = activeTabs.find((t) => t.kind === "client_portal");
+      if (portalTab) {
+        setActiveTabId(portalTab.id);
+        onTabChange?.(portalTab.id);
+      }
+    },
+    [activeTabs, onTabChange],
+  );
+
   const handleTabClick = (tab: AppNavTabConfig) => {
     if (tab.kind === "external_url" && tab.target_url) {
-      window.open(tab.target_url, "_blank", "noopener,noreferrer");
+      const safeTargetUrl = sanitizeBrandedAppHref(tab.target_url, { storeSlug: store.slug });
+      if (safeTargetUrl && !isBlockedGlobalWaesyUrl(safeTargetUrl, store.slug)) {
+        window.open(safeTargetUrl, "_blank", "noopener,noreferrer");
+      }
       return;
+    }
+    if (tab.kind === "client_portal") {
+      setPortalInitialModule(null);
     }
     setActiveTabId(tab.id);
     onTabChange?.(tab.id);
@@ -577,13 +687,10 @@ export function BrandedAppShell({
     });
   }, [bundle.products, catalogCategoryId, catalogSearch]);
 
-  const homeHasTourismBanner =
-    activeTab?.kind === "home" && appConfig.template_id === "tourism_cvc";
-
   return (
     <div
       style={appFontVars}
-      className="min-h-screen bg-background text-foreground flex flex-col waesy-app-font-shell"
+      className="min-h-screen flex flex-col waesy-app-font-shell"
     >
       {!isPreview && (
         <StoreAnalyticsInjector
@@ -663,7 +770,7 @@ export function BrandedAppShell({
                   setSelectedHotOffer(storeHotOffers[0] as HotOfferDTO);
                   setIsOfferSheetOpen(true);
                 }}
-                className="h-11 min-h-11 px-3 rounded-full text-xs font-bold gap-2 border-warning/50 bg-warning/10 text-foreground hover:bg-warning/20 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring shrink-0"
+                className="h-11 min-h-11 px-3 rounded-lg text-xs font-bold gap-2 border-warning/50 bg-warning/10 text-foreground hover:bg-warning/20 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring shrink-0"
               >
                 <Flame className="size-4 text-warning shrink-0" />
                 <span className="hidden sm:inline">Ofertas Quentes</span>
@@ -681,6 +788,19 @@ export function BrandedAppShell({
               />
             )}
 
+            {!isPreview && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setDirectChatOpen(true)}
+                aria-label="Abrir chat direto com a empresa"
+                className="h-11 min-h-11 px-3 rounded-lg gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <ChatCircleDots className="size-4 text-primary" weight="bold" />
+                <span className="hidden sm:inline text-xs font-bold">Chat</span>
+              </Button>
+            )}
+
             <Button
               type="button"
               variant="outline"
@@ -691,34 +811,38 @@ export function BrandedAppShell({
               <ShareNetwork className="size-4" />
             </Button>
 
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setIsCartOpen(true)}
-              aria-label="Abrir sacola de compras"
-              className="h-11 min-h-11 px-3 rounded-full gap-2 relative cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <ShoppingBag className="size-4" />
-              <span className="text-xs font-bold font-mono">{storeCartItemsCount}</span>
-            </Button>
+            {(storeCartItemsCount > 0 ||
+              (appConfig.template_id !== "tourism_cvc" &&
+                appConfig.template_id !== "events_sympla")) && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIsCartOpen(true)}
+                aria-label="Abrir sacola de compras"
+                className="h-11 min-h-11 px-3 rounded-lg gap-2 relative cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <ShoppingBag className="size-4" />
+                <span className="text-xs font-bold font-mono">{storeCartItemsCount}</span>
+              </Button>
+            )}
 
             {storeCartItemsCount > 0 && !isPreview && (
-              <Link
-                to="/checkout"
-                search={{ store: store.id, app: (appConfig as any)?.slug || store.slug } as any}
+              <Button
+                type="button"
+                onClick={() => setIsCartOpen(true)}
                 style={{ "--dyn-bg": themeColor } as React.CSSProperties}
-                className="hidden sm:inline-flex h-11 min-h-11 px-4 rounded-full waesy-dyn-bg text-neutral-50 text-xs font-bold items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="hidden sm:inline-flex h-11 min-h-11 px-4 rounded-lg waesy-dyn-bg text-neutral-50 text-xs font-bold items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <span>Finalizar</span>
-              </Link>
+              </Button>
             )}
           </div>
         </div>
 
-        {/* Menu Tabs Padronizado Editável */}
+        {/* Menu Tabs Desktop (>= 768px); no Mobile opera apenas a Bottom Tab Bar */}
         <nav
           aria-label="Abas do aplicativo"
-          className="max-w-6xl mx-auto px-3 sm:px-6 flex items-center gap-2 overflow-x-auto scroll-area-carousel no-scrollbar py-2 border-t border-border/60"
+          className="hidden md:flex max-w-6xl mx-auto px-3 sm:px-6 items-center gap-2 overflow-x-auto scroll-area-carousel no-scrollbar py-2 border-t border-border/60"
         >
           {activeTabs.map((tab) => {
             const isSelected = activeTab?.id === tab.id;
@@ -729,7 +853,7 @@ export function BrandedAppShell({
                 onClick={() => handleTabClick(tab)}
                 style={isSelected ? ({ "--dyn-bg": themeColor } as React.CSSProperties) : undefined}
                 className={cn(
-                  "h-11 min-h-11 px-4 rounded-full text-xs font-bold flex items-center gap-2 shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  "h-11 min-h-11 px-4 rounded-lg text-xs font-bold flex items-center gap-2 shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   isSelected
                     ? "waesy-dyn-bg text-neutral-50"
                     : "bg-muted/60 text-foreground hover:bg-muted",
@@ -744,35 +868,26 @@ export function BrandedAppShell({
       </header>
 
       {/* 2. Conteúdo Principal da Aba Ativa */}
-      <main className="flex-1 w-full max-w-6xl mx-auto px-3 sm:px-6 py-5 pb-32 safe-area-bottom space-y-6">
-        {/* Banner/Hero Padrão na Home quando aplicável */}
-        {activeTab?.kind === "home" && (
-          homeHasTourismBanner ? (
-            <TourismHeroBanner
-              banner={bundle.banners[0] || (coverUrl ? { id: "cover", title: store.name, subtitle: appConfig.description || "", media_url: coverUrl } as any : null)}
-              storeName={store.name}
-              storeLogoUrl={squareLogo}
-              badgeLabel="App Oficial"
-              backTo={undefined}
-              onOpenQuote={(dest) => {
-                setQuoteDestination(dest || "");
-                setQuoteModalOpen(true);
-              }}
-            />
-          ) : coverUrl && !sections.some((s) => s.tab_id === "home" && s.section_type === "banner_carousel" && s.is_active) ? (
+      <main className="flex-1 w-full max-w-6xl mx-auto px-3 sm:px-6 py-4 pb-32 safe-area-bottom space-y-6">
+        {/* Capa White-Label da Empresa na Home quando configurada */}
+        {activeTab?.kind === "home" &&
+          coverUrl &&
+          !sections.some((s) => s.tab_id === "home" && s.section_type === "banner_carousel" && s.is_active) && (
             <div className="aspect-21/9 sm:aspect-4/1 w-full rounded-2xl overflow-hidden border border-border bg-muted">
               <img src={coverUrl} alt={store.name} className="size-full object-cover" />
             </div>
-          ) : null
-        )}
+          )}
 
         {/* Roteamento por Tipo de Aba */}
         {activeTab?.kind === "home" && (
           <AppSectionsRenderer
             bundle={bundle}
             sections={sections}
-            activeTabId="home"
+            activeTabId={activeTab.id}
+            isHomeTab
             activeCity={effectiveCity}
+            isPreview={isPreview}
+            selectedSectionId={selectedSectionId}
             activeTourismChannel={tourismChannel}
             onTourismChannelChange={setTourismChannel}
             onOpenQuote={(dest, prefill) => {
@@ -785,17 +900,19 @@ export function BrandedAppShell({
             onInspectTourismItem={(item) => setInspectedEntity({ kind: "tourism", item })}
             onInspectClassifiedItem={(item) => setInspectedEntity({ kind: "classified", item })}
             onInspectEventItem={(item) => setInspectedEntity({ kind: "event", item })}
-            onInspectJob={(job) => {
-              setInspectedJob(job);
-              const aboutTab = activeTabs.find((t) => t.kind === "about");
-              if (aboutTab) setActiveTabId(aboutTab.id);
-            }}
+            onInspectJob={(job) => setInspectedJob(job)}
             onBookService={(svc) => setBookingService(svc)}
             onBuyEventTicket={(ev, lot) => setTicketModalState({ event: ev, lot })}
             onNavigateTab={setActiveTabId}
+            onOpenPortalModule={(mod) => navigateToPortalModule(mod)}
             isB2BGated={isB2BGated}
             isAuthenticatedClient={isAuthenticatedClient}
             clientPriceTableName={clientPriceTableName}
+            corporateAgencyApproved={Boolean(portalClient?.corporateAgencyApproved)}
+            corporateAccount={portalClient?.corporateAccount || null}
+            isFieldRep={isFieldRep}
+            onOpenDirectChat={() => setDirectChatOpen(true)}
+            onEscalateToStoreChat={() => setDirectChatOpen(true)}
             onRequireAuth={() => {
               const portalTab = activeTabs.find((t) => t.kind === "client_portal");
               if (portalTab) setActiveTabId(portalTab.id);
@@ -822,7 +939,7 @@ export function BrandedAppShell({
                     const portalTab = activeTabs.find((t) => t.kind === "client_portal");
                     if (portalTab) setActiveTabId(portalTab.id);
                   }}
-                  className="h-11 min-h-11 px-4 rounded-xl text-xs font-bold shrink-0 cursor-pointer"
+                  className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold shrink-0 cursor-pointer"
                 >
                   Acessar Área do Cliente
                 </Button>
@@ -961,7 +1078,7 @@ export function BrandedAppShell({
                           type="button"
                           variant="outline"
                           onClick={() => setInspectedEntity({ kind: "tourism", item })}
-                          className="flex-1 h-11 min-h-11 rounded-xl text-xs font-bold cursor-pointer"
+                          className="flex-1 h-11 min-h-11 rounded-lg text-xs font-bold cursor-pointer"
                         >
                           Ver Pacote
                         </Button>
@@ -971,7 +1088,7 @@ export function BrandedAppShell({
                             setQuoteDestination(item.destination || item.title);
                             setQuoteModalOpen(true);
                           }}
-                          className="h-11 min-h-11 px-4 rounded-xl text-xs font-bold cursor-pointer"
+                          className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold cursor-pointer"
                         >
                           Cotar
                         </Button>
@@ -1021,7 +1138,7 @@ export function BrandedAppShell({
                         <Button
                           type="button"
                           onClick={() => setTicketModalState({ event: ev, lot: firstLot })}
-                          className="w-full h-11 min-h-11 rounded-xl text-xs font-bold gap-2 cursor-pointer"
+                          className="w-full h-11 min-h-11 rounded-lg text-xs font-bold gap-2 cursor-pointer"
                         >
                           <Ticket className="size-4" />
                           <span>Garantir Ingresso</span>
@@ -1056,34 +1173,6 @@ export function BrandedAppShell({
                 description="Altere a busca ou escolha outra categoria."
               />
             )}
-
-            {sections.some((s) => s.tab_id === activeTab.id && s.is_active) && (
-              <AppSectionsRenderer
-                bundle={bundle}
-                sections={sections}
-                activeTabId={activeTab.id}
-                activeCity={effectiveCity}
-                onOpenQuote={(dest) => {
-                  setQuoteDestination(dest || "");
-                  setQuoteModalOpen(true);
-                }}
-                onSelectProductForModifiers={(p) => setModifierProduct(p)}
-                onInspectProduct={(p) => setInspectedProduct(p)}
-                onInspectTourismItem={(item) => setInspectedEntity({ kind: "tourism", item })}
-                onInspectClassifiedItem={(item) => setInspectedEntity({ kind: "classified", item })}
-                onInspectEventItem={(item) => setInspectedEntity({ kind: "event", item })}
-                onBookService={(svc) => setBookingService(svc)}
-                onBuyEventTicket={(ev, lot) => setTicketModalState({ event: ev, lot })}
-                onNavigateTab={setActiveTabId}
-                isB2BGated={isB2BGated}
-                isAuthenticatedClient={isAuthenticatedClient}
-                clientPriceTableName={clientPriceTableName}
-                onRequireAuth={() => {
-                  const portalTab = activeTabs.find((t) => t.kind === "client_portal");
-                  if (portalTab) setActiveTabId(portalTab.id);
-                }}
-              />
-            )}
           </div>
         )}
 
@@ -1099,7 +1188,12 @@ export function BrandedAppShell({
               }}
               storeId={store.id}
               agencyName={store.name}
-              showCorporateTab={appConfig.niche_features.enableCorporateTravel !== false}
+              agencyCatalogItems={bundle.tourismItems || []}
+              whatsappNumber={store.whatsapp || store.phone || null}
+              showCorporateTab={
+                appConfig.niche_features.enableCorporateTravel !== false &&
+                Boolean(portalClient?.corporateAgencyApproved)
+              }
               onCorporateAction={() => {
                 const corpTab = activeTabs.find((t) => t.kind === "corporate");
                 if (corpTab) setActiveTabId(corpTab.id);
@@ -1109,13 +1203,77 @@ export function BrandedAppShell({
         )}
 
         {activeTab?.kind === "corporate" && (
-          <CorporateVollConciergeView
-            agencyName={store.name}
-            agencyId={store.id}
-            whatsappNumber={store.whatsapp?.replace(/\D/g, "") || undefined}
-            corporatePortalUrl={appConfig.niche_features.corporateAppUrl || undefined}
-            corporatePortalLabel={appConfig.niche_features.corporateAppLabel || undefined}
-          />
+          <div className="space-y-4">
+            {isLoadingPortal && !portalClient ? (
+              <div className="space-y-3">
+                <Skeleton className="h-32 w-full rounded-2xl" />
+                <Skeleton className="h-44 w-full rounded-2xl" />
+              </div>
+            ) : appConfig.niche_features.enableCorporateTravel === false ||
+            (portalClient && portalClient.corporateAgencyApproved === false) ? (
+              <EmptyState
+                title="Modo Corporativo indisponível"
+                description="Este aplicativo não possui viagens corporativas habilitadas para empresas parceiras."
+              />
+            ) : !isAuthenticatedClient ? (
+              <div className="space-y-4">
+                <div className="rounded-2xl border border-border bg-card p-4 space-y-1">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="size-4 text-primary" weight="bold" />
+                    <h2 className="text-sm font-extrabold text-foreground">
+                      Acesso Restrito a Empresas Homologadas
+                    </h2>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Faça login com seu e-mail corporativo ou código de cliente para acessar políticas, aprovações e faturamento B2B.
+                  </p>
+                </div>
+                <AppContextualAuthCard
+                  storeId={store.id}
+                  storeName={store.name}
+                  storeWhatsapp={store.whatsapp || store.phone || null}
+                  allowSelfSignup={false}
+                  onAuthenticatedSession={async () => {
+                    await queryClient.invalidateQueries({ queryKey: ["client-store-portal", store.id] });
+                  }}
+                />
+              </div>
+            ) : !portalClient?.corporateAccount && !isFieldRep ? (
+              <div className="rounded-2xl border border-border bg-card p-6 space-y-4 text-center max-w-lg mx-auto">
+                <div className="size-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center mx-auto">
+                  <Briefcase className="size-6" weight="bold" />
+                </div>
+                <div className="space-y-1">
+                  <h2 className="text-base font-extrabold text-foreground">
+                    Portal Corporativo Exclusivo
+                  </h2>
+                  <p className="text-xs text-muted-foreground">
+                    Sua conta ainda não está vinculada a uma empresa homologada em {store.name}. Solicite o credenciamento do seu CNPJ pelo chat direto.
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  onClick={() => setDirectChatOpen(true)}
+                  className="h-11 min-h-11 px-5 rounded-lg text-xs font-bold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <ChatCircleDots className="size-4" weight="bold" />
+                  <span>Solicitar Credenciamento Corporativo</span>
+                </Button>
+              </div>
+            ) : (
+              <CorporateVollConciergeView
+                companyAccount={portalClient?.corporateAccount}
+                companyName={portalClient?.corporateAccount?.company_name || store.name}
+                userName={portalClient?.userName || undefined}
+                agencyName={store.name}
+                agencyId={store.id}
+                whatsappNumber={store.whatsapp?.replace(/\D/g, "") || undefined}
+                corporatePortalUrl={appConfig.niche_features.corporateAppUrl || undefined}
+                corporatePortalLabel={appConfig.niche_features.corporateAppLabel || undefined}
+                isBrandedApp
+              />
+            )}
+          </div>
         )}
 
         {activeTab?.kind === "forms" && (
@@ -1177,9 +1335,9 @@ export function BrandedAppShell({
 
         {activeTab?.kind === "field_rep" && (
           <div className="space-y-6">
-            <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/5 p-6 space-y-4">
+            <div className="rounded-2xl border border-success/20 bg-success/5 p-6 space-y-4">
               <div className="flex items-center gap-3">
-                <div className="size-12 rounded-2xl bg-emerald-500/10 flex items-center justify-center text-emerald-600">
+                <div className="size-12 rounded-2xl bg-success/10 flex items-center justify-center text-success">
                   <Briefcase className="size-6" />
                 </div>
                 <div>
@@ -1191,17 +1349,28 @@ export function BrandedAppShell({
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-                <Button asChild className="h-11 min-h-11 rounded-xl text-xs font-bold gap-2">
-                  <Link to="/workspace/crm">
-                    <MapPin className="size-4" />
-                    <span>Abrir Rotas & Clientes (CRM)</span>
-                  </Link>
+                <Button
+                  type="button"
+                  onClick={() => {
+                    const catTab = activeTabs.find((t) => t.kind === "catalog");
+                    if (catTab) setActiveTabId(catTab.id);
+                  }}
+                  className="h-11 min-h-11 rounded-lg text-xs font-bold gap-2 cursor-pointer"
+                >
+                  <SquaresFour className="size-4" />
+                  <span>Catálogo Comercial</span>
                 </Button>
-                <Button asChild variant="outline" className="h-11 min-h-11 rounded-xl text-xs font-bold gap-2">
-                  <Link to="/workspace">
-                    <Storefront className="size-4" />
-                    <span>Painel da Loja (Workspace)</span>
-                  </Link>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    const portalTab = activeTabs.find((t) => t.kind === "client_portal");
+                    if (portalTab) setActiveTabId(portalTab.id);
+                  }}
+                  className="h-11 min-h-11 rounded-lg text-xs font-bold gap-2 cursor-pointer"
+                >
+                  <UserCircle className="size-4" />
+                  <span>Área de Clientes</span>
                 </Button>
               </div>
             </div>
@@ -1210,12 +1379,17 @@ export function BrandedAppShell({
               <h3 className="text-sm font-bold text-foreground">Ações Rápidas de Campo</h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div className="rounded-2xl border border-border bg-card p-4 space-y-2">
-                  <p className="text-xs font-bold text-foreground">Check-in de Visita com GPS</p>
+                  <p className="text-xs font-bold text-foreground">Atendimento Direto da Equipe</p>
                   <p className="text-2xs text-muted-foreground">
-                    Valide sua presença no raio de 200m do estabelecimento do cliente com auditoria automática.
+                    Envie solicitações e valide condições comerciais diretamente no canal da empresa.
                   </p>
-                  <Button asChild variant="secondary" className="w-full h-11 min-h-11 rounded-xl text-xs font-bold">
-                    <Link to="/workspace/crm">Iniciar Check-in no CRM</Link>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => setDirectChatOpen(true)}
+                    className="w-full h-11 min-h-11 rounded-lg text-xs font-bold cursor-pointer"
+                  >
+                    Abrir Chat Direto
                   </Button>
                 </div>
                 <div className="rounded-2xl border border-border bg-card p-4 space-y-2">
@@ -1229,7 +1403,7 @@ export function BrandedAppShell({
                       const catTab = activeTabs.find((t) => t.kind === "catalog");
                       if (catTab) setActiveTabId(catTab.id);
                     }}
-                    className="w-full h-11 min-h-11 rounded-xl text-xs font-bold"
+                    className="w-full h-11 min-h-11 rounded-lg text-xs font-bold cursor-pointer"
                   >
                     Navegar pelo Catálogo B2B
                   </Button>
@@ -1245,11 +1419,159 @@ export function BrandedAppShell({
             storeSlug={store.slug}
             storeName={store.name}
             templateId={appConfig.template_id}
-            initialAccessToken={urlAccessParams.token}
+            primaryNicheId={store.primary_niche_id}
+            initialAccessToken={portalAccessToken}
             initialClientCode={urlAccessParams.code}
+            initialModule={portalInitialModule}
             storeWhatsapp={store.whatsapp || store.phone || null}
             allowSelfSignup={appConfig.allow_customer_self_signup !== false}
+            onOpenDirectChat={() => setDirectChatOpen(true)}
+            onAccessTokenChange={setPortalAccessToken}
           />
+        )}
+
+        {activeTab?.kind === "profile" && (
+          <AppClientPortalTab
+            storeId={store.id}
+            storeSlug={store.slug}
+            storeName={store.name}
+            templateId={appConfig.template_id}
+            primaryNicheId={store.primary_niche_id}
+            initialAccessToken={portalAccessToken}
+            initialClientCode={urlAccessParams.code}
+            initialModule="profile"
+            storeWhatsapp={store.whatsapp || store.phone || null}
+            allowSelfSignup={appConfig.allow_customer_self_signup !== false}
+            onOpenDirectChat={() => setDirectChatOpen(true)}
+            onAccessTokenChange={setPortalAccessToken}
+          />
+        )}
+
+        {activeTab?.kind === "jobs" && (
+          <div className="space-y-6">
+            <div>
+              <h2 className="text-lg font-extrabold text-foreground tracking-tight">
+                {activeTab.label || "Vagas & Oportunidades"}
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                Confira as vagas abertas e envie sua candidatura diretamente para {store.name}.
+              </p>
+            </div>
+            {(bundle.jobs || []).length === 0 ? (
+              <EmptyState
+                title="Nenhuma vaga aberta no momento"
+                description="Novas oportunidades nesta empresa aparecerão aqui."
+              />
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {(bundle.jobs || []).map((job: any) => (
+                  <article
+                    key={job.id}
+                    className="rounded-2xl border border-border bg-card p-4 flex flex-col justify-between gap-3"
+                  >
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="text-sm font-extrabold text-foreground truncate">{job.title}</h3>
+                        {(job.contract_type || job.workplace_type) && (
+                          <Badge variant="outline">
+                            {job.contract_type || job.workplace_type}
+                          </Badge>
+                        )}
+                      </div>
+                      {(job.location || job.workplace_type) && (
+                        <p className="text-xs text-muted-foreground">
+                          {[job.location, job.contract_type ? job.workplace_type : null].filter(Boolean).join(" · ")}
+                        </p>
+                      )}
+                      {job.salary_display ? (
+                        <p className="text-xs font-semibold text-foreground">{job.salary_display}</p>
+                      ) : typeof job.salary_min_cents === "number" && job.salary_min_cents > 0 ? (
+                        <p className="text-xs font-semibold text-foreground">
+                          A partir de {formatMoney(job.salary_min_cents)}
+                        </p>
+                      ) : null}
+                      {job.description && (
+                        <p className="text-xs text-muted-foreground line-clamp-3">{job.description}</p>
+                      )}
+                    </div>
+                    <Button
+                      type="button"
+                      onClick={() => setInspectedJob(job)}
+                      className="h-11 min-h-11 rounded-lg text-xs font-bold gap-2 cursor-pointer"
+                    >
+                      <Briefcase className="size-4" weight="bold" />
+                      <span>Ver Vaga e Candidatar</span>
+                    </Button>
+                  </article>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {activeTab?.kind === "news" && (
+          <div className="space-y-6">
+            <div>
+              <h2 className="text-lg font-extrabold text-foreground tracking-tight">
+                {activeTab.label || "Notícias & Blog"}
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                Publicações, comunicados e novidades oficiais de {store.name}.
+              </p>
+            </div>
+            {(bundle.posts || []).length === 0 ? (
+              <EmptyState
+                title="Nenhuma publicação no momento"
+                description="Quando a empresa publicar notícias ou artigos, eles aparecerão aqui."
+              />
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {(bundle.posts || []).map((post: any) => {
+                  const media =
+                    post.cover_url ||
+                    post.image_url ||
+                    (Array.isArray(post.media_urls) ? post.media_urls[0] : null);
+                  const body = post.content || post.excerpt || post.description || "";
+                  return (
+                    <article
+                      key={post.id}
+                      className="rounded-2xl border border-border bg-card overflow-hidden flex flex-col"
+                    >
+                      {media && (
+                        <div className="aspect-video w-full bg-muted overflow-hidden">
+                          {isVideoMediaUrl(media) ? (
+                            <video
+                              src={media}
+                              controls
+                              playsInline
+                              className="size-full object-cover"
+                            />
+                          ) : (
+                            <img src={media} alt={post.title || "Publicação"} className="size-full object-cover" />
+                          )}
+                        </div>
+                      )}
+                      <div className="p-4 space-y-2 flex-1">
+                        {post.category && (
+                          <Badge variant="outline" className="text-xs">
+                            {post.category}
+                          </Badge>
+                        )}
+                        <h3 className="text-sm font-extrabold text-foreground">
+                          {post.title || "Comunicado"}
+                        </h3>
+                        {body && (
+                          <p className="text-xs text-muted-foreground whitespace-pre-line break-words">
+                            {body}
+                          </p>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         )}
 
         {activeTab?.kind === "about" && (
@@ -1257,8 +1579,7 @@ export function BrandedAppShell({
             store={store}
             jobs={bundle.jobs}
             reviews={bundle.reviews}
-            initialSelectedJob={inspectedJob}
-            onClearSelectedJob={() => setInspectedJob(null)}
+            onEscalateToStoreChat={() => setDirectChatOpen(true)}
           />
         )}
 
@@ -1278,24 +1599,35 @@ export function BrandedAppShell({
 
         {activeTab?.kind === "custom_section" && (
           <div className="space-y-6">
-            {activeTab.target_url && (
-              <div className="rounded-2xl border border-border bg-card p-4 flex items-center justify-between gap-3">
-                <span className="text-sm font-bold text-foreground">{activeTab.label}</span>
-                <Button asChild className="h-11 min-h-11 rounded-xl text-xs font-bold gap-2">
-                  <a href={activeTab.target_url} target="_blank" rel="noopener noreferrer">
-                    <span>Abrir</span>
-                    <ArrowSquareOut className="size-4" />
-                  </a>
-                </Button>
-              </div>
-            )}
+            {activeTab.target_url &&
+              !isBlockedGlobalWaesyUrl(activeTab.target_url, store.slug) &&
+              (() => {
+                const safeCustomUrl = sanitizeBrandedAppHref(activeTab.target_url, { storeSlug: store.slug });
+                if (!safeCustomUrl) return null;
+                return (
+                  <div className="rounded-2xl border border-border bg-card p-4 flex items-center justify-between gap-3">
+                    <span className="text-sm font-bold text-foreground">{activeTab.label}</span>
+                    <Button asChild className="h-11 min-h-11 rounded-lg text-xs font-bold gap-2">
+                      <a href={safeCustomUrl} target="_blank" rel="noopener noreferrer">
+                        <span>Abrir</span>
+                        <ArrowSquareOut className="size-4" />
+                      </a>
+                    </Button>
+                  </div>
+                );
+              })()}
             <AppSectionsRenderer
               bundle={bundle}
               sections={sections}
               activeTabId={activeTab.id}
               activeCity={effectiveCity}
-              onOpenQuote={(dest) => {
+              isPreview={isPreview}
+              selectedSectionId={selectedSectionId}
+              activeTourismChannel={tourismChannel}
+              onTourismChannelChange={setTourismChannel}
+              onOpenQuote={(dest, prefill) => {
                 setQuoteDestination(dest || "");
+                setQuotePrefill(prefill || null);
                 setQuoteModalOpen(true);
               }}
               onSelectProductForModifiers={(p) => setModifierProduct(p)}
@@ -1303,12 +1635,66 @@ export function BrandedAppShell({
               onInspectTourismItem={(item) => setInspectedEntity({ kind: "tourism", item })}
               onInspectClassifiedItem={(item) => setInspectedEntity({ kind: "classified", item })}
               onInspectEventItem={(item) => setInspectedEntity({ kind: "event", item })}
+              onInspectJob={(job) => setInspectedJob(job)}
               onBookService={(svc) => setBookingService(svc)}
               onBuyEventTicket={(ev, lot) => setTicketModalState({ event: ev, lot })}
               onNavigateTab={setActiveTabId}
+              isB2BGated={isB2BGated}
+              isAuthenticatedClient={isAuthenticatedClient}
+              clientPriceTableName={clientPriceTableName}
+              corporateAgencyApproved={Boolean(portalClient?.corporateAgencyApproved)}
+              corporateAccount={portalClient?.corporateAccount || null}
+              isFieldRep={isFieldRep}
+              onOpenDirectChat={() => setDirectChatOpen(true)}
+              onEscalateToStoreChat={() => setDirectChatOpen(true)}
+              onRequireAuth={() => {
+                const portalTab = activeTabs.find((t) => t.kind === "client_portal");
+                if (portalTab) setActiveTabId(portalTab.id);
+              }}
             />
           </div>
         )}
+        {activeTab &&
+          activeTab.kind !== "home" &&
+          activeTab.kind !== "custom_section" &&
+          sections.some((s) => s.tab_id === activeTab.id && s.is_active) && (
+            <AppSectionsRenderer
+              bundle={bundle}
+              sections={sections}
+              activeTabId={activeTab.id}
+              activeCity={effectiveCity}
+              isPreview={isPreview}
+              selectedSectionId={selectedSectionId}
+              activeTourismChannel={tourismChannel}
+              onTourismChannelChange={setTourismChannel}
+              onOpenQuote={(dest, prefill) => {
+                setQuoteDestination(dest || "");
+                setQuotePrefill(prefill || null);
+                setQuoteModalOpen(true);
+              }}
+              onSelectProductForModifiers={(p) => setModifierProduct(p)}
+              onInspectProduct={(p) => setInspectedProduct(p)}
+              onInspectTourismItem={(item) => setInspectedEntity({ kind: "tourism", item })}
+              onInspectClassifiedItem={(item) => setInspectedEntity({ kind: "classified", item })}
+              onInspectEventItem={(item) => setInspectedEntity({ kind: "event", item })}
+              onInspectJob={(job) => setInspectedJob(job)}
+              onBookService={(svc) => setBookingService(svc)}
+              onBuyEventTicket={(ev, lot) => setTicketModalState({ event: ev, lot })}
+              onNavigateTab={setActiveTabId}
+              isB2BGated={isB2BGated}
+              isAuthenticatedClient={isAuthenticatedClient}
+              clientPriceTableName={clientPriceTableName}
+              corporateAgencyApproved={Boolean(portalClient?.corporateAgencyApproved)}
+              corporateAccount={portalClient?.corporateAccount || null}
+              isFieldRep={isFieldRep}
+              onOpenDirectChat={() => setDirectChatOpen(true)}
+              onEscalateToStoreChat={() => setDirectChatOpen(true)}
+              onRequireAuth={() => {
+                const portalTab = activeTabs.find((t) => t.kind === "client_portal");
+                if (portalTab) setActiveTabId(portalTab.id);
+              }}
+            />
+          )}
       </main>
 
       {/* 3. Barra de Navegação Inferior Mobile Nativa (z-30 < z-50 overlays) */}
@@ -1325,9 +1711,10 @@ export function BrandedAppShell({
                   key={tab.id}
                   type="button"
                   onClick={() => handleTabClick(tab)}
+                  style={isSelected ? ({ "--dyn-fg": themeColor } as React.CSSProperties) : undefined}
                   className={cn(
                     "min-h-11 flex-1 px-2 py-1 rounded-xl flex flex-col items-center justify-center gap-1 text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    isSelected ? "text-primary font-extrabold" : "text-muted-foreground font-medium",
+                    isSelected ? "waesy-dyn-fg font-extrabold" : "text-muted-foreground font-medium",
                   )}
                 >
                   {renderTabIcon(tab.kind, "size-5 shrink-0")}
@@ -1341,9 +1728,42 @@ export function BrandedAppShell({
 
       {/* 4. Overlays Integrados */}
       {!isPreview && (
+        <AppDirectChatDrawer
+          open={directChatOpen}
+          onOpenChange={setDirectChatOpen}
+          storeId={store.id}
+          storeName={store.name}
+          storeLogoUrl={squareLogo}
+          storeWhatsapp={store.whatsapp || store.phone || null}
+          authenticated={isAuthenticatedClient}
+          accessToken={portalAccessToken}
+          allowSelfSignup={appConfig.allow_customer_self_signup !== false}
+          onAccessTokenChange={setPortalAccessToken}
+          onAuthenticated={async () => {
+            await queryClient.invalidateQueries({ queryKey: ["client-store-portal", store.id] });
+          }}
+        />
+      )}
+
+      {!isPreview && (
         <CartSheet
           storeId={store.id}
           appSlug={(appConfig as any)?.slug || store.slug}
+          onNavigateToCatalog={() => {
+            const catTab = activeTabs.find((t) => t.kind === "catalog");
+            if (catTab) setActiveTabId(catTab.id);
+          }}
+          onCheckout={() => setInAppCheckoutOpen(true)}
+        />
+      )}
+
+      {!isPreview && (
+        <AppCheckoutSheet
+          open={inAppCheckoutOpen}
+          onOpenChange={setInAppCheckoutOpen}
+          store={store}
+          appSlug={(appConfig as any)?.slug || store.slug}
+          onNavigateToOrders={() => navigateToPortalModule("orders")}
           onNavigateToCatalog={() => {
             const catTab = activeTabs.find((t) => t.kind === "catalog");
             if (catTab) setActiveTabId(catTab.id);
@@ -1358,6 +1778,7 @@ export function BrandedAppShell({
           itemTitle={appConfig.app_name || store.name}
           niche={store.primary_niche_id || undefined}
           triggerVariant="floating"
+          onEscalateToStoreChat={() => setDirectChatOpen(true)}
         />
       )}
 
@@ -1369,6 +1790,7 @@ export function BrandedAppShell({
         product={inspectedProduct}
         store={store}
         onRequestModifiers={(prod) => setModifierProduct(prod)}
+        onEscalateToStoreChat={() => setDirectChatOpen(true)}
       />
 
       <AppItemDetailDrawer
@@ -1393,6 +1815,10 @@ export function BrandedAppShell({
         storeId={store.id}
         service={bookingService}
         resources={bundle.bookingResources || []}
+        onViewAppointments={() => {
+          setBookingService(null);
+          navigateToPortalModule("appointments");
+        }}
       />
 
       {ticketModalState && (
@@ -1403,6 +1829,10 @@ export function BrandedAppShell({
           }}
           event={ticketModalState.event}
           lot={ticketModalState.lot}
+          onViewTickets={() => {
+            setTicketModalState(null);
+            navigateToPortalModule("tickets");
+          }}
         />
       )}
 
@@ -1434,8 +1864,127 @@ export function BrandedAppShell({
           isOpen={isStoryViewerOpen}
           onClose={() => setIsStoryViewerOpen(false)}
           onOpenInternalOffer={handleOpenInternalOffer}
+          isBrandedApp
+          onSelectProduct={(prodId) => {
+            const matched = (bundle.products || []).find(
+              (p: any) => String(p.id) === String(prodId),
+            );
+            if (matched) {
+              setInspectedProduct(matched);
+            }
+          }}
         />
       )}
+
+      <Dialog
+        open={Boolean(inspectedJob)}
+        onOpenChange={(open) => {
+          if (!open) setInspectedJob(null);
+        }}
+      >
+        <DialogContent className="max-w-lg rounded-2xl max-h-dvh overflow-y-auto pt-safe-modal">
+          <DialogHeader>
+            <DialogTitle className="text-base font-extrabold">
+              {inspectedJob?.title || "Candidatura à Vaga"}
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">
+              {store.name}
+              {[inspectedJob?.location, inspectedJob?.workplace_type, inspectedJob?.contract_type]
+                .filter(Boolean)
+                .map((item) => ` · ${item}`)
+                .join("")}
+            </DialogDescription>
+          </DialogHeader>
+          {inspectedJob && (
+            <div className="space-y-4 py-1">
+              {inspectedJob.description && (
+                <p className="text-xs text-muted-foreground whitespace-pre-line break-words leading-relaxed">
+                  {inspectedJob.description}
+                </p>
+              )}
+              <div className="space-y-3 border-t border-border pt-3">
+                <div className="space-y-1">
+                  <Label htmlFor="shell-job-name" className="text-xs font-bold">
+                    Nome Completo
+                  </Label>
+                  <Input
+                    id="shell-job-name"
+                    value={jobCandidateName}
+                    onChange={(e) => setJobCandidateName(e.target.value)}
+                    placeholder="Seu nome completo"
+                    className="h-11 min-h-11 rounded-xl text-xs"
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <Label htmlFor="shell-job-email" className="text-xs font-bold">
+                      E-mail
+                    </Label>
+                    <Input
+                      id="shell-job-email"
+                      type="email"
+                      value={jobCandidateEmail}
+                      onChange={(e) => setJobCandidateEmail(e.target.value)}
+                      placeholder="voce@email.com"
+                      className="h-11 min-h-11 rounded-xl text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="shell-job-phone" className="text-xs font-bold">
+                      WhatsApp
+                    </Label>
+                    <Input
+                      id="shell-job-phone"
+                      value={jobCandidatePhone}
+                      onChange={(e) => setJobCandidatePhone(e.target.value)}
+                      placeholder="(49) 99999-9999"
+                      className="h-11 min-h-11 rounded-xl text-xs font-mono"
+                    />
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="shell-job-resume" className="text-xs font-bold">
+                    Link do Currículo / LinkedIn (Opcional)
+                  </Label>
+                  <Input
+                    id="shell-job-resume"
+                    value={jobResumeUrl}
+                    onChange={(e) => setJobResumeUrl(e.target.value)}
+                    placeholder="https://linkedin.com/in/..."
+                    className="h-11 min-h-11 rounded-xl text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="shell-job-cover" className="text-xs font-bold">
+                    Apresentação e Experiência
+                  </Label>
+                  <textarea
+                    id="shell-job-cover"
+                    value={jobCoverLetter}
+                    onChange={(e) => setJobCoverLetter(e.target.value)}
+                    rows={3}
+                    placeholder="Conte brevemente sobre sua experiência..."
+                    className="w-full rounded-xl border border-input bg-background p-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  />
+                </div>
+                <Button
+                  type="button"
+                  disabled={
+                    isApplyingJobFromShell ||
+                    jobCandidateName.trim().length < 2 ||
+                    !jobCandidateEmail.includes("@") ||
+                    jobCandidatePhone.trim().length < 8
+                  }
+                  onClick={() => applyToJobFromShell()}
+                  className="w-full h-11 min-h-11 rounded-lg text-xs font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {isApplyingJobFromShell ? "Enviando..." : "Confirmar Candidatura"}
+                </Button>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
 
       <AppHotOfferDetailSheet
         offer={selectedHotOffer}

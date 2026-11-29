@@ -130,10 +130,10 @@ export async function requireStoreVerticalAccess(
   return mod.requireStoreVerticalAccess(targetVertical, requestedStoreId);
 }
 
-/** Invalida o cache em memória de identidades (chamado em logout ou troca de tenant). */
-export async function clearIdentityCache(): Promise<void> {
+/** Invalida o cache em memória de identidades (chamado em logout, troca de tenant ou atualização de marca). */
+export async function clearIdentityCache(userId?: string): Promise<void> {
   const mod = await import("@/lib/identity.server");
-  mod.clearIdentityCache();
+  mod.clearIdentityCache(userId);
 }
 
 

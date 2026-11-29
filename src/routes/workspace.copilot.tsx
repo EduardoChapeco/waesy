@@ -8,13 +8,15 @@ import {
 import { listUserDurableAiTasks } from "@/services/ai-tasks-durability.functions";
 import { listCopilotHierarchy } from "@/services/copilot-projects.functions";
 import { getUserSession } from "@/services/auth.functions";
-import { checkStoreVerticalAccess } from "@/lib/architecture/vertical-entitlement";
+import {
+  checkSessionVerticalAccess,
+  type VerticalAccessCheckResult,
+} from "@/lib/architecture/vertical-entitlement";
 import { useCopilotSession } from "@/hooks/use-copilot-session";
 import { ManusComputerDrawer } from "@/components/chat/manus-computer-drawer";
 import { ManusTaskTelemetrySheet } from "@/components/chat/manus-task-telemetry-sheet";
 import type { BackgroundTaskItem } from "@/components/chat/copilot-background-tasks-drawer";
 import { Button } from "@/components/ui/button";
-import { Maximize2, ArrowLeft } from "lucide-react";
 
 const DEFAULT_WORKSPACE_THREAD_ID = "00000000-0000-0000-0000-000000000002";
 
@@ -43,27 +45,18 @@ export const Route = createFileRoute("/workspace/copilot")({
       let resolvedThreads = threads || [];
       const effectiveUserId = session?.id || session?.user?.id || null;
       const activeStoreId = session?.store_id || session?.memberships?.[0]?.store_id || null;
-      const activeMembership = (session?.memberships || []).find((m) => m.store_id === activeStoreId) as any;
-      const activeStoreObj = (session as any)?.store || activeMembership?.store || null;
-      const roleStr = String(session?.role || "").toLowerCase();
-      const isPlatformAdmin = Boolean(
-        session?.isMaster ||
-          session?.isPlatformAdmin ||
-          roleStr === "platform_admin" ||
-          roleStr === "master" ||
-          roleStr === "admin_master",
-      );
-      const verticalAccess = checkStoreVerticalAccess(activeStoreObj, {
+      const verticalAccess = checkSessionVerticalAccess(session, {
         pathname: "/workspace/copilot",
-        isPlatformAdmin,
       });
-      if (activeStoreId && !verticalAccess.allowed) {
+      if (effectiveUserId && activeStoreId && !verticalAccess.allowed) {
         return {
           session: session || null,
-          threads: [],
+          activeStoreId,
+          initialThreads: [],
+          initialFolders: [],
+          initialProjects: [],
           initialTasks: [],
-          initialHierarchy: { folders: [], projects: [] },
-          threadLoadError: false,
+          initialLoadError: false,
           verticalAccessDenied: verticalAccess,
         };
       }
@@ -120,20 +113,9 @@ export const Route = createFileRoute("/workspace/copilot")({
 
 function WorkspaceCopilotPage() {
   const loaderData = Route.useLoaderData() as any;
-  const {
-    session,
-    activeStoreId,
-    initialThreads,
-    initialFolders,
-    initialProjects,
-    initialTasks,
-    verticalAccessDenied,
-  } = loaderData;
-  const effectiveUserId = session?.id || session?.user?.id || null;
-  const navigate = useNavigate();
-  const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
-  const [computerDrawerOpen, setComputerDrawerOpen] = useState(false);
-  const [telemetrySheetOpen, setTelemetrySheetOpen] = useState(false);
+  const verticalAccessDenied = loaderData?.verticalAccessDenied as
+    | VerticalAccessCheckResult
+    | undefined;
 
   if (verticalAccessDenied) {
     return (
@@ -146,17 +128,35 @@ function WorkspaceCopilotPage() {
             {verticalAccessDenied.reason}
           </p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-2 pt-2">
-            <Button asChild variant="default" className="w-full sm:w-auto h-11 min-h-11 px-5 text-xs font-semibold">
-              <Link to="/workspace/configuracoes/planos">Ativar Waesy Pro</Link>
+            <Button asChild variant="default" className="w-full sm:w-auto h-11 min-h-11 px-5 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <Link to="/workspace/configuracoes/planos" target="_blank" rel="noopener noreferrer">Ativar Waesy Pro</Link>
             </Button>
-            <Button asChild variant="outline" className="w-full sm:w-auto h-11 min-h-11 px-4 text-xs font-semibold">
-              <Link to="/workspace">Voltar ao Painel</Link>
+            <Button asChild variant="outline" className="w-full sm:w-auto h-11 min-h-11 px-4 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <Link to="/workspace" target="_blank" rel="noopener noreferrer">Abrir Painel</Link>
             </Button>
           </div>
         </div>
       </div>
     );
   }
+
+  return <WorkspaceCopilotAuthorizedView loaderData={loaderData} />;
+}
+
+function WorkspaceCopilotAuthorizedView({ loaderData }: { loaderData: any }) {
+  const {
+    session,
+    activeStoreId,
+    initialThreads,
+    initialFolders,
+    initialProjects,
+    initialTasks,
+  } = loaderData;
+  const effectiveUserId = session?.id || session?.user?.id || null;
+  const navigate = useNavigate();
+  const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [computerDrawerOpen, setComputerDrawerOpen] = useState(false);
+  const [telemetrySheetOpen, setTelemetrySheetOpen] = useState(false);
 
   useEffect(() => {
     if (typeof navigator !== "undefined" && "geolocation" in navigator) {
@@ -185,47 +185,27 @@ function WorkspaceCopilotPage() {
     userId: effectiveUserId,
     isAuthenticated: Boolean(effectiveUserId),
     userCoords,
-    navigate: ({ to, search }) => navigate({ to: to as any, search: search as any }),
+    navigate: ({ to, search }) => {
+      const target = String(to || "");
+      if (
+        typeof window !== "undefined" &&
+        target.startsWith("/") &&
+        !target.startsWith("/workspace/copilot")
+      ) {
+        const qs =
+          search && typeof search === "object"
+            ? new URLSearchParams(
+                Object.entries(search as Record<string, unknown>)
+                  .filter(([, v]) => v !== undefined && v !== null)
+                  .map(([k, v]) => [k, String(v)]),
+              ).toString()
+            : "";
+        window.open(qs ? `${target}?${qs}` : target, "_blank", "noopener,noreferrer");
+        return;
+      }
+      navigate({ to: to as any, search: search as any });
+    },
   });
-
-  const extraHeaderActions = (
-    <div className="flex items-center gap-1">
-      <Button
-        asChild
-        variant="ghost"
-        size="icon"
-        className="size-11 min-h-11 min-w-11 rounded-xl text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        title="Voltar ao Workspace"
-        aria-label="Voltar ao Workspace"
-      >
-        <Link to="/workspace">
-          <ArrowLeft className="size-4" />
-        </Link>
-      </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        onClick={() => {
-          if (typeof window !== "undefined") {
-            const isEmbedded = new URLSearchParams(window.location.search).get("view") === "embedded";
-            const url = new URL(window.location.href);
-            if (isEmbedded) {
-              url.searchParams.delete("view");
-            } else {
-              url.searchParams.set("view", "embedded");
-            }
-            window.location.href = url.toString();
-          }
-        }}
-        className="size-11 min-h-11 min-w-11 rounded-xl text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        title="Alternar modo Tela Cheia / Painel"
-        aria-label="Alternar modo tela cheia"
-      >
-        <Maximize2 className="size-4" />
-      </Button>
-    </div>
-  );
 
   return (
     <div className="size-full flex-1 flex flex-col min-h-0 overflow-hidden bg-background">
@@ -236,7 +216,6 @@ function WorkspaceCopilotPage() {
         messages={copilot.messages}
         mobileTitle="Copilot"
         mobileSubtitle="Workspace Waesy"
-        mobileFallbackHref="/workspace"
         onSelectThread={copilot.handleSelectThread}
         onSendMessage={copilot.handleSendMessage}
         onUploadAttachment={copilot.handleUploadAttachment}
@@ -279,7 +258,6 @@ function WorkspaceCopilotPage() {
         onPauseExecution={copilot.handlePauseExecution}
         onResumeExecution={copilot.handleResumeExecution}
         onOpenTelemetry={() => setTelemetrySheetOpen(true)}
-        extraHeaderActions={extraHeaderActions}
         contextAccessLabel={activeStoreId ? "Workspace conectado" : "Acesso completo"}
         storeId={activeStoreId || undefined}
         isSending={copilot.isSending}

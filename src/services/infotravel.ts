@@ -21,6 +21,7 @@ import {
 import type { TravelOfferDTO } from "@/types/corporate-travel";
 import { INFOTRAVEL_CONTRACT_VERSION, mapApiHotelToCanonical, mapApiFlightToCanonical, mapInfotravelV1BookingToNormalized, type NormalizedBooking, type ApiHotelAvail, type ApiFlightAvail, type InfotravelV1BookingDTO } from "@/types/infotravel";
 import { assertSafeOperatorBaseUrl, sanitizePostgrestFilterValue } from "@/lib/security/operator-url-guard";
+import { safeEdgeFetch } from "@/lib/safe-edge-fetch";
 
 // ── Erro estruturado para credenciais não configuradas ─────────────────────
 // O conector retorna códigos estruturados também para respostas HTTP não-2xx;
@@ -66,7 +67,8 @@ export type InfoTravelOperatorSlug =
   | "incomum"
   | "cativa"
   | "befly"
-  | "confianca";
+  | "confianca"
+  | (string & {});
 
 export const INFOTRAVEL_OPERATOR_SLUGS = new Set<string>([
   "infotravel",
@@ -79,20 +81,45 @@ export const INFOTRAVEL_OPERATOR_SLUGS = new Set<string>([
   "confianca",
 ]);
 
-export function normalizeInfoTravelOperatorSlug(code: string): InfoTravelOperatorSlug {
-  const clean = (code || "").toLowerCase().replace(/^infotravel_/, "");
-  if (
-    clean === "orinter" ||
-    clean === "frt" ||
-    clean === "incomum" ||
-    clean === "cativa" ||
-    clean === "befly" ||
-    clean === "confianca" ||
-    clean === "infotravel_default"
-  ) {
-    return clean;
+export type InfotravelPricingChannel =
+  | "app"
+  | "marketplace"
+  | "whatsapp"
+  | "balcao"
+  | "corporativo";
+
+export interface InfotravelChannelMarkups {
+  app?: number;
+  marketplace?: number;
+  whatsapp?: number;
+  balcao?: number;
+  corporativo?: number;
+}
+
+export function resolveChannelMarkupPercent(
+  defaultMarkupPercent: number,
+  channelMarkups?: InfotravelChannelMarkups | null,
+  channel?: InfotravelPricingChannel,
+): number {
+  const fallback = Number.isFinite(defaultMarkupPercent) && defaultMarkupPercent >= 0 ? defaultMarkupPercent : 10;
+  if (!channel || !channelMarkups) return fallback;
+  const candidate = channelMarkups[channel];
+  if (typeof candidate === "number" && Number.isFinite(candidate) && candidate >= 0 && candidate <= 100) {
+    return candidate;
   }
-  return "infotravel_default";
+  return fallback;
+}
+
+export function normalizeInfoTravelOperatorSlug(code: string): InfoTravelOperatorSlug {
+  const clean = String(code || "")
+    .trim()
+    .toLowerCase()
+    .replace(/^infotravel_(?!default$)/, "")
+    .replace(/[^a-z0-9_-]/g, "");
+  if (!clean || clean === "infotravel") {
+    return "infotravel_default";
+  }
+  return clean;
 }
 
 // ── Motor Canônico Anti-Loop, Cache TTL (15 min), Deduplicação e Circuit Breaker ──
@@ -867,36 +894,170 @@ export interface InfotravelIntegrationStatusDTO {
   }>;
 }
 
+const infotravelV1TokenCache = new Map<string, { accessToken: string; expiresAt: number }>();
+
+export function invalidateInfotravelV1TokenCache(cacheKey?: string): void {
+  if (cacheKey) {
+    infotravelV1TokenCache.delete(cacheKey);
+    return;
+  }
+  infotravelV1TokenCache.clear();
+}
+
+export async function authenticateInfotravelV1Token(params: {
+  baseUrl: string;
+  username: string;
+  password: string;
+  client?: string;
+  agency?: string;
+  forceRefresh?: boolean;
+  fetchImpl?: typeof fetch;
+}): Promise<{ accessToken: string; expireSeconds: number; cached: boolean }> {
+  const safeBaseUrl = assertSafeOperatorBaseUrl(params.baseUrl);
+  const clientCode = (params.client || "CLIENT").trim() || "CLIENT";
+  const agencyCode = (params.agency || "2").trim() || "2";
+  const cacheKey = `${safeBaseUrl}::${clientCode}::${agencyCode}::${params.username}`;
+  const now = Date.now();
+
+  if (!params.forceRefresh) {
+    const cached = infotravelV1TokenCache.get(cacheKey);
+    if (cached && cached.expiresAt > now + 300_000) {
+      return {
+        accessToken: cached.accessToken,
+        expireSeconds: Math.max(60, Math.floor((cached.expiresAt - now) / 1000)),
+        cached: true,
+      };
+    }
+  }
+
+  const authUrl = `${safeBaseUrl}/api/v1/authenticate`;
+  const doFetch = params.fetchImpl
+    ? (url: string, init: RequestInit) => params.fetchImpl!(url, init)
+    : (url: string, init: RequestInit) =>
+        safeEdgeFetch(url, {
+          ...init,
+          validateUrl: (targetUrl: string) => new URL(assertSafeOperatorBaseUrl(targetUrl)),
+          maxRedirects: 0,
+        });
+
+  const res = await doFetch(authUrl, {
+    method: "POST",
+    redirect: "manual",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify({
+      username: params.username,
+      password: params.password,
+      client: clientCode,
+      agency: agencyCode,
+    }),
+    signal: AbortSignal.timeout(10000),
+  });
+
+  if (!res.ok) {
+    const errBody = await res.text().catch(() => "");
+    let exceptionCode: string | undefined;
+    let apiMessage: string | undefined;
+    try {
+      const parsedErr = JSON.parse(errBody) as Record<string, unknown>;
+      const code =
+        parsedErr?.exceptionCode ??
+        parsedErr?.errorCode ??
+        parsedErr?.code ??
+        (parsedErr?.error && typeof parsedErr.error === "object"
+          ? (parsedErr.error as Record<string, unknown>).code
+          : undefined);
+      if (typeof code === "number" && Number.isFinite(code)) {
+        exceptionCode = String(code);
+      } else if (typeof code === "string" && code.trim()) {
+        exceptionCode = code.trim();
+      }
+      const rawMsg =
+        parsedErr?.message ??
+        parsedErr?.errorDescription ??
+        parsedErr?.errorMessage ??
+        parsedErr?.error_description ??
+        (typeof parsedErr?.error === "string" ? parsedErr.error : undefined);
+      if (typeof rawMsg === "string" && rawMsg.trim()) {
+        apiMessage = rawMsg.trim().slice(0, 180);
+      }
+    } catch {
+      // plain text error body
+    }
+    const detailText = apiMessage || errBody.slice(0, 180) || res.statusText;
+    const err = new Error(
+      `Falha ao autenticar no InfoTravel (/api/v1/authenticate · HTTP ${res.status}${exceptionCode ? ` · ${exceptionCode}` : ""}): ${detailText}`,
+    ) as Error & { exceptionCode?: string };
+    if (exceptionCode) err.exceptionCode = exceptionCode;
+    throw err;
+  }
+
+  const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  const accessToken =
+    typeof body.accessToken === "string" && body.accessToken.trim()
+      ? body.accessToken.trim()
+      : typeof body.token === "string" && body.token.trim()
+        ? body.token.trim()
+        : typeof body.access_token === "string" && body.access_token.trim()
+          ? body.access_token.trim()
+          : "";
+
+  if (!accessToken) {
+    throw new Error("Resposta de /api/v1/authenticate não retornou accessToken válido.");
+  }
+
+  const expireSeconds = Number(body.expire_seconds ?? body.expires_in ?? 86400) || 86400;
+  infotravelV1TokenCache.set(cacheKey, {
+    accessToken,
+    expiresAt: now + Math.max(60, expireSeconds) * 1000,
+  });
+
+  return { accessToken, expireSeconds, cached: false };
+}
+
 export async function resolveStoreInfotravelCredentials(
   storeId: string,
   operatorSlug: InfoTravelOperatorSlug,
+  options?: { forceAuthRefresh?: boolean },
 ): Promise<{
   baseUrl: string;
   authHeader: Record<string, string>;
-  rawPayload: Record<string, string>;
+  authStrategy: "infotravel_v1" | "bearer" | "api_key";
+  defaultMarkupPercent: number;
+  channelMarkups: InfotravelChannelMarkups;
+  rawPayload: Record<string, any>;
 } | null> {
   const { getActiveIntegrationPayload } = await import("@/services/integrations.functions");
-  const specific = await getActiveIntegrationPayload(storeId, `infotravel_${operatorSlug}`);
-  let generic = specific || (await getActiveIntegrationPayload(storeId, "infotravel"));
+  const cleanSlug = normalizeInfoTravelOperatorSlug(operatorSlug);
+  const specific = await getActiveIntegrationPayload(storeId, `infotravel_${cleanSlug}`);
+  let generic: Record<string, any> | null =
+    specific || (await getActiveIntegrationPayload(storeId, "infotravel"));
+  let rowDefaultMarkup = 10;
+  let rowChannelMarkups: InfotravelChannelMarkups = {};
 
   if (!generic) {
     const supabase = getServerClient();
     const { decryptSecret } = await import("@/lib/crypto-vault.server");
     const candidateCodes = Array.from(
-      new Set([operatorSlug, `infotravel_${operatorSlug}`, "infotravel", "infotravel_default"]),
+      new Set([cleanSlug, `infotravel_${cleanSlug}`, "infotravel", "infotravel_default"]),
     );
     const { data: opRows } = await (supabase.from("travel_operator_integrations") as any)
-      .select("provider_code, operator_slug, engine_type, base_url, username, vault_secret_id, config_payload, is_active")
+      .select(
+        "provider_code, operator_slug, engine_type, base_url, username, client_code, agency_code, default_markup_percent, vault_secret_id, config_payload, is_active",
+      )
       .eq("store_id", storeId)
       .eq("is_active", true)
       .in("provider_code", candidateCodes);
 
     const matchedRow = Array.isArray(opRows)
-      ? opRows.find((r: any) => r.provider_code === operatorSlug || r.operator_slug === operatorSlug) || opRows[0]
+      ? opRows.find((r: any) => r.provider_code === cleanSlug || r.operator_slug === cleanSlug) ||
+        opRows[0]
       : null;
 
     if (matchedRow) {
-      let secretObj: Record<string, string> = {};
+      let secretObj: Record<string, any> = {};
       if (typeof matchedRow.vault_secret_id === "string" && matchedRow.vault_secret_id.trim()) {
         try {
           secretObj = JSON.parse(decryptSecret(matchedRow.vault_secret_id));
@@ -906,22 +1067,34 @@ export async function resolveStoreInfotravelCredentials(
       }
       const cfg =
         matchedRow.config_payload && typeof matchedRow.config_payload === "object"
-          ? (matchedRow.config_payload as Record<string, string>)
+          ? (matchedRow.config_payload as Record<string, any>)
           : {};
+      if (typeof matchedRow.default_markup_percent === "number") {
+        rowDefaultMarkup = matchedRow.default_markup_percent;
+      }
+      if (cfg.channel_markups && typeof cfg.channel_markups === "object") {
+        rowChannelMarkups = cfg.channel_markups as InfotravelChannelMarkups;
+      }
       generic = {
         ...cfg,
         ...secretObj,
         ...(matchedRow.base_url ? { base_url: String(matchedRow.base_url) } : {}),
         ...(matchedRow.username ? { username: String(matchedRow.username) } : {}),
+        ...(matchedRow.client_code ? { client_code: String(matchedRow.client_code) } : {}),
+        ...(matchedRow.agency_code ? { agency_code: String(matchedRow.agency_code) } : {}),
       };
     }
   }
 
   if (!generic) return null;
 
-  const baseUrl = (generic.base_url || generic.apiUrl || "").trim().replace(/\/+$/, "");
-  const token = (generic.token || generic.api_key || generic.password || "").trim();
-  if (!baseUrl || !token) return null;
+  const baseUrl = String(generic.base_url || generic.apiUrl || "").trim().replace(/\/+$/, "");
+  const secretValue = String(generic.password || generic.token || generic.api_key || "").trim();
+  const username = String(generic.username || "").trim();
+  const clientCode = String(generic.client_code || generic.client || "CLIENT").trim();
+  const agencyCode = String(generic.agency_code || generic.agency || "2").trim();
+
+  if (!baseUrl || !secretValue) return null;
 
   let safeBaseUrl = "";
   try {
@@ -930,20 +1103,55 @@ export async function resolveStoreInfotravelCredentials(
     return null;
   }
 
-  const authType = (generic.auth || "bearer").toLowerCase();
+  const rawAuthType = String(generic.auth || "").toLowerCase();
+  const shouldUseInfotravelV1 =
+    rawAuthType === "infotravel_v1" ||
+    (Boolean(username) &&
+      rawAuthType !== "api_key" &&
+      rawAuthType !== "static_bearer");
+
   const authHeader: Record<string, string> = {
     "Content-Type": "application/json",
+    Accept: "application/json",
   };
-  if (authType === "api_key") {
-    authHeader[generic.api_key_header || "x-api-key"] = token;
-  } else if (authType === "basic" && generic.username) {
-    const encoded = Buffer.from(`${generic.username}:${token}`).toString("base64");
-    authHeader.Authorization = `Basic ${encoded}`;
+  let authStrategy: "infotravel_v1" | "bearer" | "api_key" = "bearer";
+
+  if (rawAuthType === "api_key") {
+    authHeader[String(generic.api_key_header || "x-api-key")] = secretValue;
+    authStrategy = "api_key";
+  } else if (shouldUseInfotravelV1 && username) {
+    const authRes = await authenticateInfotravelV1Token({
+      baseUrl: safeBaseUrl,
+      username,
+      password: secretValue,
+      client: clientCode,
+      agency: agencyCode,
+      forceRefresh: options?.forceAuthRefresh,
+    });
+    authHeader.Authorization = `Bearer ${authRes.accessToken}`;
+    authStrategy = "infotravel_v1";
   } else {
-    authHeader.Authorization = `Bearer ${token}`;
+    authHeader.Authorization = `Bearer ${secretValue}`;
+    authStrategy = "bearer";
   }
 
-  return { baseUrl: safeBaseUrl, authHeader, rawPayload: generic };
+  const defaultMarkupPercent =
+    typeof generic.default_markup_percent === "number"
+      ? generic.default_markup_percent
+      : rowDefaultMarkup;
+  const channelMarkups: InfotravelChannelMarkups =
+    generic.channel_markups && typeof generic.channel_markups === "object"
+      ? { ...rowChannelMarkups, ...generic.channel_markups }
+      : rowChannelMarkups;
+
+  return {
+    baseUrl: safeBaseUrl,
+    authHeader,
+    authStrategy,
+    defaultMarkupPercent,
+    channelMarkups,
+    rawPayload: generic,
+  };
 }
 
 async function recordInfotravelApiError(
@@ -1083,15 +1291,11 @@ export const infotravelSearchPackages = createServerFn({ method: "POST" })
       childrenAges: z.array(z.number()).optional().default([]),
       roomOccupancies: z.array(InfoTravelRoomOccupancySchema).min(1).max(8).optional(),
       operatorSlug: z
-        .enum([
-          "infotravel_default",
-          "orinter",
-          "frt",
-          "incomum",
-          "cativa",
-          "befly",
-          "confianca",
-        ])
+        .string()
+        .trim()
+        .min(2)
+        .max(50)
+        .regex(/^[a-z0-9][a-z0-9_-]{1,48}$/i)
         .optional()
         .default("orinter"),
     }),
@@ -1275,15 +1479,11 @@ export const infotravelSearchAllotments = createServerFn({ method: "POST" })
       destinationCode: z.string().min(3),
       monthYear: z.string().optional(),
       operatorSlug: z
-        .enum([
-          "infotravel_default",
-          "orinter",
-          "frt",
-          "incomum",
-          "cativa",
-          "befly",
-          "confianca",
-        ])
+        .string()
+        .trim()
+        .min(2)
+        .max(50)
+        .regex(/^[a-z0-9][a-z0-9_-]{1,48}$/i)
         .optional()
         .default("orinter"),
     }),
@@ -1533,15 +1733,11 @@ export const infotravelImportHistoricalBookingsBatch = createServerFn({
   .validator(
     z.object({
       operatorSlug: z
-        .enum([
-          "infotravel_default",
-          "orinter",
-          "frt",
-          "incomum",
-          "cativa",
-          "befly",
-          "confianca",
-        ])
+        .string()
+        .trim()
+        .min(2)
+        .max(50)
+        .regex(/^[a-z0-9][a-z0-9_-]{1,48}$/i)
         .default("orinter"),
       dateFrom: z.string().min(8),
       dateTo: z.string().min(8),
@@ -2087,6 +2283,24 @@ export const publicTourismAutoServiceSearchFn = createServerFn({ method: "POST" 
               const list = Array.isArray(json?.cars) ? json.cars : [];
               if (list.length > 0) {
                 infotravelLiveActive = true;
+                const { loadSupplierMarkupPolicyForStore } = await import("./travel-suppliers.functions");
+                const { resolveSupplierChannelMarkup } = await import("@/lib/travel-pricing");
+                const supplierPolicy = await loadSupplierMarkupPolicyForStore(
+                  getServerClient(),
+                  data.storeId,
+                  "infotravel",
+                );
+                const channelFallbackPct = resolveChannelMarkupPercent(
+                  creds.defaultMarkupPercent,
+                  creds.channelMarkups,
+                  "app",
+                );
+                const resolvedPricing = resolveSupplierChannelMarkup({
+                  channel: "app",
+                  supplier: supplierPolicy,
+                  fallbackPercent: channelFallbackPct,
+                });
+                const markupMult = 1 + resolvedPricing.effectiveMarkupPercent / 100;
                 for (const car of list) {
                   const netDailyBrl = Number(car.dailyRateBrl);
                   const rentalCompany = String(car.rentalCompany || "").trim();
@@ -2094,8 +2308,7 @@ export const publicTourismAutoServiceSearchFn = createServerFn({ method: "POST" 
                   if (!Number.isFinite(netDailyBrl) || netDailyBrl <= 0 || !rentalCompany || !vehicleCategory) {
                     continue;
                   }
-                  // Aplica markup de 12% da agência para cliente final e NUNCA expõe net_amount
-                  const markupMult = 1.12;
+                  // Aplica markup real do fornecedor/canal App Oficial e NUNCA expõe net_amount
                   const dailyRateBrl = Math.round(netDailyBrl * markupMult * 100) / 100;
                   const totalThreeDaysBrl = Math.round(
                     (Number(car.totalRateBrl) > 0 ? Number(car.totalRateBrl) * markupMult : dailyRateBrl * 3) * 100,

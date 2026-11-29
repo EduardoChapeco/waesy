@@ -5,6 +5,10 @@ import { useEffectiveViewport } from "@/design-system/vitrine/viewport-context";
 import { ArrowRight, ChevronLeft, ChevronRight, Tag, Star } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getSafeBuilderHref } from "@/lib/builder/safe-href";
+import { sanitizeBrandedAppHref } from "@/lib/branded-app-links";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
+import { resolveMediaVisualProps } from "@/lib/builder/media-styling-utils";
+import { cn } from "@/lib/utils";
 
 export interface HeroInteractiveCarouselProps {
   id?: string;
@@ -20,6 +24,7 @@ export const HeroInteractiveCarousel: React.FC<HeroInteractiveCarouselProps> = (
   className = "",
 }) => {
   const { isMobile, isMedium } = useEffectiveViewport();
+  const brandScope = useBrandedAppScope();
   const sectionStyle = getSectionStyle(styling, isMobile);
 
   const slides = Array.isArray(data?.slides) && data.slides.length > 0 ? data.slides : [];
@@ -62,8 +67,20 @@ export const HeroInteractiveCarousel: React.FC<HeroInteractiveCarouselProps> = (
   }
 
   const currentSlide = slides[currentIndex] || slides[0];
-  const primaryHref = currentSlide?.primaryCta?.href ? getSafeBuilderHref(currentSlide.primaryCta.href) ?? "#" : "#";
-  const secondaryHref = currentSlide?.secondaryCta?.href ? getSafeBuilderHref(currentSlide.secondaryCta.href) ?? "#" : undefined;
+  const primaryHref = brandScope.isBrandedApp
+    ? currentSlide?.primaryCta?.href
+      ? sanitizeBrandedAppHref(currentSlide.primaryCta.href, { storeSlug: brandScope.storeSlug }) ?? undefined
+      : undefined
+    : currentSlide?.primaryCta?.href
+      ? getSafeBuilderHref(currentSlide.primaryCta.href) ?? "#"
+      : "#";
+  const secondaryHref = brandScope.isBrandedApp
+    ? currentSlide?.secondaryCta?.href
+      ? sanitizeBrandedAppHref(currentSlide.secondaryCta.href, { storeSlug: brandScope.storeSlug }) ?? undefined
+      : undefined
+    : currentSlide?.secondaryCta?.href
+      ? getSafeBuilderHref(currentSlide.secondaryCta.href) ?? "#"
+      : undefined;
 
   return (
     <section
@@ -120,44 +137,78 @@ export const HeroInteractiveCarousel: React.FC<HeroInteractiveCarouselProps> = (
 
             {/* Cluster de Botões CTA */}
             <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
-              {currentSlide.primaryCta && (
-                <Button
-                  size="lg"
-                  className="h-11 sm:h-12 px-6 sm:px-7 text-xs sm:text-sm font-semibold rounded-lg bg-foreground text-background hover:bg-foreground/90 transition-transform active:scale-95 group shadow-xs cursor-pointer"
-                  asChild
-                >
-                  <a href={primaryHref} className="flex items-center gap-2">
-                    <span>{currentSlide.primaryCta.label}</span>
-                    <ArrowRight className="size-4 transition-transform group-hover:translate-x-1" />
-                  </a>
-                </Button>
-              )}
+              {currentSlide.primaryCta &&
+                (brandScope.isBrandedApp && !primaryHref ? (
+                  <Button
+                    type="button"
+                    size="lg"
+                    onClick={() => brandScope.onOpenCatalog?.()}
+                    className="h-11 sm:h-12 px-6 sm:px-7 text-xs sm:text-sm font-semibold rounded-lg bg-foreground text-background hover:bg-foreground/90 transition-transform active:scale-95 group shadow-xs cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      <span>{currentSlide.primaryCta.label}</span>
+                      <ArrowRight className="size-4 transition-transform group-hover:translate-x-1" />
+                    </span>
+                  </Button>
+                ) : (
+                  <Button
+                    size="lg"
+                    className="h-11 sm:h-12 px-6 sm:px-7 text-xs sm:text-sm font-semibold rounded-lg bg-foreground text-background hover:bg-foreground/90 transition-transform active:scale-95 group shadow-xs cursor-pointer"
+                    asChild
+                  >
+                    <a href={primaryHref} className="flex items-center gap-2">
+                      <span>{currentSlide.primaryCta.label}</span>
+                      <ArrowRight className="size-4 transition-transform group-hover:translate-x-1" />
+                    </a>
+                  </Button>
+                ))}
 
-              {currentSlide.secondaryCta && (
-                <Button
-                  variant="outline"
-                  size="lg"
-                  className="h-11 sm:h-12 px-5 sm:px-6 text-xs sm:text-sm font-semibold rounded-lg border-border bg-card hover:bg-muted text-foreground transition-colors cursor-pointer"
-                  asChild
-                >
-                  <a href={secondaryHref}>
-                    {currentSlide.secondaryCta.label}
-                  </a>
-                </Button>
-              )}
+              {currentSlide.secondaryCta &&
+                (!brandScope.isBrandedApp || secondaryHref) && (
+                  <Button
+                    variant="outline"
+                    size="lg"
+                    className="h-11 sm:h-12 px-5 sm:px-6 text-xs sm:text-sm font-semibold rounded-lg border-border bg-card hover:bg-muted text-foreground transition-colors cursor-pointer"
+                    asChild
+                  >
+                    <a href={secondaryHref}>
+                      {currentSlide.secondaryCta.label}
+                    </a>
+                  </Button>
+                )}
             </div>
           </div>
 
           {/* Lado Direito: Visual Imersivo & Card Flutuante */}
-          <div className={isMobile || isMedium ? "col-span-1 relative w-full flex items-center justify-center" : "col-span-1 lg:col-span-5 relative w-full flex items-center justify-center"}>
-            <div className="relative w-full aspect-4/3 sm:aspect-16/10 lg:aspect-4/3 rounded-lg sm:rounded-lg overflow-hidden border border-border/60 bg-muted/30 shadow-xs">
-              {currentSlide.imageUrl ? (
-                <img
-                  src={currentSlide.imageUrl}
-                  alt={currentSlide.imageAlt || currentSlide.title}
-                  className="w-full h-full object-cover transition-transform duration-300 hover:scale-102"
-                />
-              ) : (
+          {(() => {
+            const mediaVisuals = resolveMediaVisualProps(styling, {
+              defaultShape: "original",
+              defaultFit: "cover",
+              defaultItemBorder: true,
+              defaultItemBackgroundMode: "filled",
+            });
+            return (
+              <div className={isMobile || isMedium ? "col-span-1 relative w-full flex items-center justify-center" : "col-span-1 lg:col-span-5 relative w-full flex items-center justify-center"}>
+                <div
+                  style={mediaVisuals.itemSurfaceStyle}
+                  className={cn(
+                    "relative w-full overflow-hidden shadow-xs",
+                    styling?.mediaShape ? mediaVisuals.shapeClass : "aspect-4/3 sm:aspect-16/10 lg:aspect-4/3 rounded-lg",
+                    mediaVisuals.itemSurfaceClass,
+                  )}
+                >
+                  {currentSlide.imageUrl ? (
+                    <img
+                      src={currentSlide.imageUrl}
+                      alt={currentSlide.imageAlt || currentSlide.title}
+                      style={mediaVisuals.imgStyle}
+                      className={cn(
+                        "w-full h-full transition-transform duration-300 motion-reduce:transition-none motion-reduce:transform-none hover:scale-102",
+                        mediaVisuals.fitClass,
+                        mediaVisuals.effectClass,
+                      )}
+                    />
+                  ) : (
                 <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-muted/30">
                   <Tag className="size-12 text-primary/40 mb-3" />
                   <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
@@ -194,6 +245,8 @@ export const HeroInteractiveCarousel: React.FC<HeroInteractiveCarouselProps> = (
               )}
             </div>
           </div>
+            );
+          })()}
         </div>
 
         {/* ── Barra de Navegação & Indicadores Apple-Like ── */}

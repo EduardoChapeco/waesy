@@ -1,5 +1,7 @@
 import * as React from "react";
 import { getSafeBuilderHref } from "@/lib/builder/safe-href";
+import { sanitizeBrandedAppHref } from "@/lib/branded-app-links";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 import { useEffectiveViewport } from "@/design-system/vitrine/viewport-context";
 import { cn } from "@/lib/utils";
 import type { OmniBlockStyling } from "../types";
@@ -41,6 +43,7 @@ export const SiteFooterBlock: React.FC<SiteFooterBlockProps> = ({
   isEditing = false,
 }) => {
   const { isMobile, isMedium } = useEffectiveViewport();
+  const brandScope = useBrandedAppScope();
 
   const menuHandle = data?.menuHandle || "footer_menu";
   const matchedMenu = (navigationMenus || []).find(
@@ -56,12 +59,19 @@ export const SiteFooterBlock: React.FC<SiteFooterBlockProps> = ({
     const source = manual.length > 0 ? manual : cms;
     return source
       .filter((item: any) => item && item.is_active !== false && (item.label || item.title))
-      .map((item: any, idx: number) => ({
-        id: String(item.id || `ftr-lnk-${idx}`),
-        label: String(item.label || item.title),
-        href: getSafeBuilderHref(item.href || item.url || "/") ?? "/",
-      }));
-  }, [data?.links, matchedMenu?.items]);
+      .map((item: any, idx: number) => {
+        const rawHref = item.href || item.url || "/";
+        const safeHref = brandScope.isBrandedApp
+          ? sanitizeBrandedAppHref(rawHref, { storeSlug: brandScope.storeSlug })
+          : getSafeBuilderHref(rawHref) ?? "/";
+        return {
+          id: String(item.id || `ftr-lnk-${idx}`),
+          label: String(item.label || item.title),
+          href: safeHref || "",
+        };
+      })
+      .filter((lnk: { id: string; label: string; href: string }) => Boolean(lnk.href));
+  }, [brandScope.isBrandedApp, brandScope.storeSlug, data?.links, matchedMenu?.items]);
 
   const resolvedBrandName =
     data?.brandName ||

@@ -39,8 +39,9 @@ const targetWorkerToken = secrets.WHATSAPP_WORKER_TOKEN || process.env.WHATSAPP_
 const targetOffloadUrl = secrets.SUPABASE_OFFLOAD_URL || process.env.SUPABASE_OFFLOAD_URL || "";
 const targetOffloadAnonKey = "";
 const targetOffloadServiceKey = secrets.SUPABASE_OFFLOAD_SERVICE_ROLE_KEY || process.env.SUPABASE_OFFLOAD_SERVICE_ROLE_KEY || "";
-const targetArchiveUrl = secrets.SUPABASE_ARCHIVE_URL || process.env.SUPABASE_ARCHIVE_URL || "";
-const targetArchiveServiceKey = secrets.SUPABASE_ARCHIVE_SERVICE_ROLE_KEY || process.env.SUPABASE_ARCHIVE_SERVICE_ROLE_KEY || "";
+const archiveEnabled = (secrets.SUPABASE_ARCHIVE_ENABLED || process.env.SUPABASE_ARCHIVE_ENABLED || "0") === "1";
+const targetArchiveUrl = archiveEnabled ? (secrets.SUPABASE_ARCHIVE_URL || process.env.SUPABASE_ARCHIVE_URL || "") : "";
+const targetArchiveServiceKey = archiveEnabled ? (secrets.SUPABASE_ARCHIVE_SERVICE_ROLE_KEY || process.env.SUPABASE_ARCHIVE_SERVICE_ROLE_KEY || "") : "";
 const targetRouteMining = secrets.SUPABASE_ROUTE_MINING || process.env.SUPABASE_ROUTE_MINING || "0";
 const targetTopologyMode = secrets.SUPABASE_TOPOLOGY_MODE || process.env.SUPABASE_TOPOLOGY_MODE || (targetOffloadServiceKey || targetArchiveServiceKey ? "auto" : "single");
 

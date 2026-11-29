@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 import { submitOmniPageLeadFn } from "@/services/builder.functions";
+import { collectClientAttribution } from "@/lib/attribution-collector";
 import { useEffectiveViewport } from "@/design-system/vitrine/viewport-context";
 
 export interface InteractiveLeadQuizFlowProps {
@@ -149,6 +150,7 @@ export const InteractiveLeadQuizFlow: React.FC<InteractiveLeadQuizFlowProps> = (
             email: email.trim() || null,
             message: fullMessage,
             metadata: {
+              ...collectClientAttribution(),
               quizAnswers: answers,
               formTitle: data.formTitle || "Diagnóstico",
             },

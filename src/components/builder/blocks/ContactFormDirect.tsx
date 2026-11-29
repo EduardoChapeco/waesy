@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 import { submitOmniPageLeadFn } from "@/services/builder.functions";
+import { collectClientAttribution } from "@/lib/attribution-collector";
 import { useEffectiveViewport } from "@/design-system/vitrine/viewport-context";
 
 export interface ContactFormDirectProps {
@@ -103,6 +104,9 @@ export const ContactFormDirect: React.FC<ContactFormDirectProps> = ({
             phone: phone.trim() || null,
             email: email.trim() || null,
             message: message.trim() || null,
+            metadata: {
+              ...collectClientAttribution(),
+            },
           },
         });
       }

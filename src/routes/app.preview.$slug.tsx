@@ -7,11 +7,13 @@ import type { BrandedAppRuntimeBundleDTO } from "@/types/branded-app";
 
 export const WAESY_APP_PREVIEW_READY = "WAESY_APP_PREVIEW_READY";
 export const WAESY_APP_PREVIEW_STATE = "WAESY_APP_PREVIEW_STATE";
+export const WAESY_APP_PREVIEW_SELECT_SECTION = "WAESY_APP_PREVIEW_SELECT_SECTION";
 
 export interface PreviewStatePayload {
   bundle?: BrandedAppRuntimeBundleDTO | null;
   activeTabId?: string;
   activeCity?: string | null;
+  selectedSectionId?: string | null;
 }
 
 export const Route = createFileRoute("/app/preview/$slug")({
@@ -37,6 +39,7 @@ function BrandedAppPreviewRoute() {
   const [liveBundle, setLiveBundle] = useState<BrandedAppRuntimeBundleDTO | null>(initialData || null);
   const [controlledTabId, setControlledTabId] = useState<string | undefined>(undefined);
   const [controlledCity, setControlledCity] = useState<string | null | undefined>(undefined);
+  const [selectedSectionId, setSelectedSectionId] = useState<string | null>(null);
 
   useEffect(() => {
     if (initialData && !liveBundle) {
@@ -61,6 +64,9 @@ function BrandedAppPreviewRoute() {
         }
         if (payload.activeCity !== undefined) {
           setControlledCity(payload.activeCity);
+        }
+        if (payload.selectedSectionId !== undefined) {
+          setSelectedSectionId(payload.selectedSectionId);
         }
       }
     };
@@ -94,13 +100,35 @@ function BrandedAppPreviewRoute() {
     );
   }
 
+  const handlePreviewSectionClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement | null;
+    if (!target) return;
+    const sectionEl = target.closest<HTMLElement>("[data-section-id]");
+    const sectionId = sectionEl?.getAttribute("data-section-id");
+    if (!sectionId) return;
+    setSelectedSectionId(sectionId);
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage(
+          { type: WAESY_APP_PREVIEW_SELECT_SECTION, sectionId, slug },
+          window.location.origin,
+        );
+      }
+    } catch {
+      // Frame pai inacessível
+    }
+  };
+
   return (
-    <BrandedAppShell
-      bundle={liveBundle}
-      isPreview
-      controlledTabId={controlledTabId}
-      onTabChange={setControlledTabId}
-      controlledCity={controlledCity}
-    />
+    <div onClickCapture={handlePreviewSectionClick}>
+      <BrandedAppShell
+        bundle={liveBundle}
+        isPreview
+        controlledTabId={controlledTabId}
+        onTabChange={setControlledTabId}
+        controlledCity={controlledCity}
+        selectedSectionId={selectedSectionId}
+      />
+    </div>
   );
 }

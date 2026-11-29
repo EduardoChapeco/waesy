@@ -2,7 +2,13 @@ import { resolveUniqueStoreSlug } from "@/lib/slug-utils";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
-import { getServerIdentity, assertStoreAccess, assertOwnerAccess, requireAdmin } from "@/lib/server-access";
+import {
+  getServerIdentity,
+  assertStoreAccess,
+  assertOwnerAccess,
+  requireAdmin,
+  clearIdentityCache,
+} from "@/lib/server-access";
 import { isPlatformAdminIdentity } from "@/lib/identity-core";
 import type { Weekday, TimeInterval, DaySchedule, WeeklySchedule as WorkingHours } from "@/lib/business-hours";
 export type { Weekday, TimeInterval, DaySchedule, WorkingHours };
@@ -306,8 +312,11 @@ export async function _saveStoreSettings(data: z.infer<typeof saveStoreSettingsS
  ...(wholesale_enabled !== undefined ? { wholesale_enabled } : {}),
  ...(payment_processing_mode !== undefined ? { payment_processing_mode } : {}),
  logoUrl,
+ ...(logoUrl !== undefined ? { logo_url: logoUrl || null } : {}),
  bannerUrl,
+ ...(bannerUrl !== undefined ? { banner_url: bannerUrl || null } : {}),
  faviconUrl,
+ ...(faviconUrl !== undefined ? { favicon_url: faviconUrl || null } : {}),
  hideNameWithLogo,
  allow_delivery: allowDeliveryComputed,
  delivery_enabled: allowDeliveryComputed,
@@ -393,7 +402,138 @@ export async function _saveStoreSettings(data: z.infer<typeof saveStoreSettingsS
    console.warn("[store.functions] Aviso de sincronização bilateral SSOT:", syncErr);
  }
 
+ await syncStoreBrandVisualAssets(db, identity.store_id, {
+   logoUrl,
+   bannerUrl,
+   faviconUrl,
+   identityUserId: identity.id,
+ });
+
  return { status: "success" };
+}
+
+export async function syncStoreBrandVisualAssets(
+  db: any,
+  storeId: string | null | undefined,
+  assets: {
+    logoUrl?: string | null;
+    bannerUrl?: string | null;
+    faviconUrl?: string | null;
+    identityUserId?: string | null;
+  },
+) {
+  try {
+    await clearIdentityCache(assets.identityUserId || undefined);
+  } catch {}
+
+  if (!storeId) return;
+  const { logoUrl, bannerUrl, faviconUrl } = assets;
+  const hasVisualChange =
+    logoUrl !== undefined || bannerUrl !== undefined || faviconUrl !== undefined;
+  if (!hasVisualChange) return;
+
+  const nowIso = new Date().toISOString();
+
+  // 1. brand_kits (logos.main_url, logos.icon_url, logos.cover_url + logo_url / icon_url)
+  try {
+    const { data: existingKit } = await Promise.resolve(
+      db.from("brand_kits").select("id, logos").eq("store_id", storeId).maybeSingle?.(),
+    ).catch(() => ({ data: null }));
+    const currentLogos = ((existingKit?.logos as Record<string, any>) || {});
+    const nextLogos: Record<string, any> = {
+      ...currentLogos,
+      ...(logoUrl !== undefined
+        ? {
+            main_url: logoUrl || null,
+            icon_url: faviconUrl || logoUrl || currentLogos.icon_url || null,
+          }
+        : {}),
+      ...(faviconUrl !== undefined ? { icon_url: faviconUrl || logoUrl || null } : {}),
+      ...(bannerUrl !== undefined ? { cover_url: bannerUrl || null } : {}),
+    };
+    const kitUpdate: Record<string, any> = {
+      logos: nextLogos,
+      updated_at: nowIso,
+      ...(logoUrl !== undefined ? { logo_url: logoUrl || null } : {}),
+      ...(faviconUrl !== undefined ? { icon_url: faviconUrl || logoUrl || null } : {}),
+    };
+    await db.from("brand_kits").update(kitUpdate).eq("store_id", storeId);
+  } catch (err) {
+    console.warn("[syncStoreBrandVisualAssets] Aviso ao sincronizar brand_kits:", err);
+  }
+
+  // 2. brand_dna_profiles (logos.main_url, logos.icon_url, logos.cover_url)
+  try {
+    const { data: existingDna } = await Promise.resolve(
+      db.from("brand_dna_profiles").select("id, logos").eq("store_id", storeId).maybeSingle?.(),
+    ).catch(() => ({ data: null }));
+    const currentDnaLogos = ((existingDna?.logos as Record<string, any>) || {});
+    const nextDnaLogos: Record<string, any> = {
+      ...currentDnaLogos,
+      ...(logoUrl !== undefined
+        ? {
+            main_url: logoUrl || null,
+            icon_url: faviconUrl || logoUrl || currentDnaLogos.icon_url || null,
+          }
+        : {}),
+      ...(faviconUrl !== undefined ? { icon_url: faviconUrl || logoUrl || null } : {}),
+      ...(bannerUrl !== undefined ? { cover_url: bannerUrl || null } : {}),
+    };
+    await db
+      .from("brand_dna_profiles")
+      .update({ logos: nextDnaLogos, updated_at: nowIso })
+      .eq("store_id", storeId);
+  } catch (err) {
+    console.warn("[syncStoreBrandVisualAssets] Aviso ao sincronizar brand_dna_profiles:", err);
+  }
+
+  // 3. store_pwa_configs (logo_square_url, favicon_url, banner_url, cover_url, icon_192_url, icon_512_url)
+  try {
+    const pwaUpdate: Record<string, any> = { updated_at: nowIso };
+    if (logoUrl !== undefined) {
+      pwaUpdate.logo_square_url = logoUrl || null;
+      pwaUpdate.icon_192_url = faviconUrl || logoUrl || null;
+      pwaUpdate.icon_512_url = logoUrl || null;
+      pwaUpdate.favicon_url = faviconUrl || logoUrl || null;
+    }
+    if (faviconUrl !== undefined) {
+      pwaUpdate.favicon_url = faviconUrl || logoUrl || null;
+      if (faviconUrl) pwaUpdate.icon_192_url = faviconUrl;
+    }
+    if (bannerUrl !== undefined) {
+      pwaUpdate.cover_url = bannerUrl || null;
+      pwaUpdate.banner_url = bannerUrl || null;
+    }
+    await db.from("store_pwa_configs").update(pwaUpdate).eq("store_id", storeId);
+  } catch (err) {
+    console.warn("[syncStoreBrandVisualAssets] Aviso ao sincronizar store_pwa_configs:", err);
+  }
+
+  // 4. theme_settings (logo_url, favicon_url, hero_background_url)
+  try {
+    const themeUpdate: Record<string, any> = { updated_at: nowIso };
+    if (logoUrl !== undefined) themeUpdate.logo_url = logoUrl || null;
+    if (faviconUrl !== undefined) themeUpdate.favicon_url = faviconUrl || logoUrl || null;
+    if (bannerUrl !== undefined) themeUpdate.hero_background_url = bannerUrl || null;
+    await db.from("theme_settings").update(themeUpdate).eq("store_id", storeId);
+  } catch (err) {
+    console.warn("[syncStoreBrandVisualAssets] Aviso ao sincronizar theme_settings:", err);
+  }
+
+  // 5. directory_listings (logo_url, avatar_url, banner_url)
+  try {
+    const dirUpdate: Record<string, any> = { updated_at: nowIso };
+    if (logoUrl !== undefined) {
+      dirUpdate.logo_url = logoUrl || null;
+      dirUpdate.avatar_url = logoUrl || null;
+    }
+    if (bannerUrl !== undefined) {
+      dirUpdate.banner_url = bannerUrl || null;
+    }
+    await db.from("directory_listings").update(dirUpdate).eq("store_id", storeId);
+  } catch (err) {
+    console.warn("[syncStoreBrandVisualAssets] Aviso ao sincronizar directory_listings:", err);
+  }
 }
 
 export const saveStoreSettings = createServerFn({ method: "POST" })
@@ -1183,17 +1323,12 @@ export const updateStoreDetails = createServerFn({ method: "POST" })
  throw new Error("Erro ao atualizar loja: " + storeError.message);
  }
 
- // Sincroniza logo e banner no theme_settings automaticamente
- if (data.logo_url !== undefined || data.banner_url !== undefined) {
- try {
- const themeUpdate: Record<string, any> = {};
- if (data.logo_url !== undefined) themeUpdate.logo_url = data.logo_url;
- if (data.banner_url !== undefined) themeUpdate.hero_background_url = data.banner_url;
- await db.from("theme_settings").update(themeUpdate).eq("store_id", data.store_id);
- } catch (e) {
- console.warn("[updateStoreDetails] Aviso ao sincronizar theme_settings:", e);
- }
- }
+ // Sincroniza logo, banner e cache de identidade em todas as superfícies
+ await syncStoreBrandVisualAssets(db, data.store_id, {
+   logoUrl: data.logo_url,
+   bannerUrl: data.banner_url,
+   identityUserId: identity.id,
+ });
 
   return { success: true, store_id: data.store_id, name: data.name };
 });
@@ -1563,6 +1698,11 @@ export const updateStoreProfileFn = createServerFn({ method: "POST" })
     } catch (e: any) {
       console.warn("[updateStoreProfileFn] Erro ao sincronizar directory_listings:", e?.message);
     }
+
+    await syncStoreBrandVisualAssets(db, data.storeId, {
+      logoUrl: data.logo_url,
+      bannerUrl: data.banner_url ?? data.cover_url,
+    });
 
     return {
       success: true,

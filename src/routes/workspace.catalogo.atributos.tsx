@@ -632,7 +632,7 @@ function OptionGroupsPage() {
  type="button"
  onClick={form.handleSubmit(onSubmit as any)}
  disabled={isSubmitting}
- className="rounded-lg text-xs font-bold bg-foreground text-background hover:bg-foreground/90 gap-2 h-9"
+ className="rounded-lg text-xs font-bold bg-foreground text-background hover:bg-foreground/90 gap-2 h-11 min-h-11 sm:h-9"
  >
  {isSubmitting ? (
  <>

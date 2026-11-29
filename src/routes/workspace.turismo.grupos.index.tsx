@@ -173,7 +173,6 @@ export default function WorkspaceGroupToursIndexPage() {
           onSearchChange={setSearch}
           onOpenDashboard={() => setIsDashboardOpen(true)}
           dashboardLabel="Métricas da Frota"
-          metricsBadge={`${metrics.averageOccupancyPct}% ocupação`}
           primaryAction={{
             label: "Nova Excursão (Studio)",
             icon: Plus,

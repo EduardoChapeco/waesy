@@ -224,7 +224,7 @@ export function ThreadsCommunityHeader({
               onClick={onJoinToggle}
               variant={isMember ? "secondary" : "default"}
               className={cn(
-                "h-11 min-h-11 px-5 rounded-full text-xs font-bold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                "h-11 min-h-11 px-5 rounded-lg text-xs font-bold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
                 isMember
                   ? "bg-secondary text-secondary-foreground hover:bg-secondary/80"
                   : "bg-primary text-primary-foreground hover:bg-primary/90"

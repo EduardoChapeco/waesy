@@ -103,7 +103,7 @@ function CarRentalDetailPage() {
             variant="outline"
             size="sm"
             onClick={() => navigate({ to: "/turismo" })}
-            className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <ArrowLeft className="size-4" />
             <span>Voltar para Turismo</span>

@@ -18,6 +18,9 @@ import {
   WhatsappLogo,
   ChatCircleDots,
   Lifebuoy,
+  CaretRight,
+  ArrowLeft,
+  UserCircle,
 } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -44,10 +47,12 @@ import { submitInstallmentProof } from "@/services/receivables.functions";
 import { formatMoney } from "@/lib/money";
 import { formatDate } from "@/lib/datetime";
 import { generateQrCodeDataUri } from "@/lib/qr-code";
+import { AppClientPortalTicketsView } from "@/components/branded-app/app-client-portal-chat-and-tickets";
+import { AppProfileDocumentsView } from "@/components/branded-app/app-profile-documents-view";
 import {
-  AppClientPortalChatView,
-  AppClientPortalTicketsView,
-} from "@/components/branded-app/app-client-portal-chat-and-tickets";
+  resolveBrandedAppNicheTaxonomy,
+  type PortalModuleKey,
+} from "@/lib/branded-app-niche-taxonomy";
 import { cn } from "@/lib/utils";
 import type { BrandedAppTemplateId } from "@/types/branded-app";
 
@@ -56,24 +61,18 @@ export interface AppClientPortalTabProps {
   storeSlug: string;
   storeName: string;
   templateId: BrandedAppTemplateId;
+  primaryNicheId?: string | null;
   initialAccessToken?: string | null;
   initialClientCode?: string | null;
+  initialModule?: PortalModuleKey | null;
   storeWhatsapp?: string | null;
   allowSelfSignup?: boolean;
+  onOpenDirectChat?: () => void;
+  onAccessTokenChange?: (token: string | null) => void;
   className?: string;
 }
 
-type PortalFilterKey =
-  | "all"
-  | "orders"
-  | "proposals"
-  | "trips"
-  | "appointments"
-  | "tickets"
-  | "contracts"
-  | "receivables"
-  | "chat"
-  | "support_tickets";
+type PortalFilterKey = PortalModuleKey;
 
 const STATUS_LABELS: Record<string, string> = {
   pending: "Pendente",
@@ -96,12 +95,20 @@ export function AppClientPortalTab({
   storeSlug,
   storeName,
   templateId,
+  primaryNicheId,
   initialAccessToken,
   initialClientCode,
+  initialModule = null,
   storeWhatsapp,
   allowSelfSignup = true,
+  onOpenDirectChat,
+  onAccessTokenChange,
   className,
 }: AppClientPortalTabProps) {
+  const taxonomy = useMemo(
+    () => resolveBrandedAppNicheTaxonomy(templateId, primaryNicheId),
+    [templateId, primaryNicheId],
+  );
   const queryClient = useQueryClient();
   const storageKey = `waesy_app_portal_token:${storeId}`;
   const [accessToken, setAccessToken] = useState<string | null>(() => {
@@ -121,7 +128,8 @@ export function AppClientPortalTab({
   const [inspectedOrder, setInspectedOrder] = useState<any | null>(null);
   const [inspectedTrip, setInspectedTrip] = useState<any | null>(null);
   const [embeddedViewer, setEmbeddedViewer] = useState<{ title: string; url: string } | null>(null);
-  const [filter, setFilter] = useState<PortalFilterKey>("all");
+  const [selectedModule, setSelectedModule] = useState<PortalFilterKey | null>(initialModule || null);
+  const filter = selectedModule;
   const [proofModalOpen, setProofModalOpen] = useState(false);
   const [selectedInstallmentId, setSelectedInstallmentId] = useState<string | null>(null);
   const [selectedInstallmentLabel, setSelectedInstallmentLabel] = useState<string>("");
@@ -129,9 +137,14 @@ export function AppClientPortalTab({
   const [proofNotes, setProofNotes] = useState("");
 
   useEffect(() => {
+    setSelectedModule(initialModule || null);
+  }, [initialModule]);
+
+  useEffect(() => {
     const cleanInit = initialAccessToken?.trim();
     if (!cleanInit) return;
     setAccessToken(cleanInit);
+    onAccessTokenChange?.(cleanInit);
     if (typeof window !== "undefined") {
       try {
         sessionStorage.setItem(storageKey, cleanInit);
@@ -139,7 +152,7 @@ export function AppClientPortalTab({
         // Storage indisponível
       }
     }
-  }, [initialAccessToken, storageKey]);
+  }, [initialAccessToken, onAccessTokenChange, storageKey]);
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["client-store-portal", storeId, accessToken || "session"],
@@ -152,6 +165,7 @@ export function AppClientPortalTab({
   useEffect(() => {
     if (data?.tokenInvalid && accessToken) {
       setAccessToken(null);
+      onAccessTokenChange?.(null);
       if (typeof window !== "undefined") {
         try {
           sessionStorage.removeItem(storageKey);
@@ -160,13 +174,14 @@ export function AppClientPortalTab({
         }
       }
     }
-  }, [data?.tokenInvalid, accessToken, storageKey]);
+  }, [data?.tokenInvalid, accessToken, onAccessTokenChange, storageKey]);
 
   const { mutate: unlockByCode, isPending: isUnlocking } = useMutation({
     mutationFn: unlockClientStorePortalByCodeFn,
     onSuccess: (res) => {
       if (res?.magicToken) {
         setAccessToken(res.magicToken);
+        onAccessTokenChange?.(res.magicToken);
         if (typeof window !== "undefined") {
           try {
             sessionStorage.setItem(storageKey, res.magicToken);
@@ -198,88 +213,41 @@ export function AppClientPortalTab({
     },
   });
 
-  const subTabs = useMemo(() => {
+  const moduleItems = useMemo(() => {
     if (!data) return [];
     const proposalsList = Array.isArray(data.proposals) ? data.proposals : [];
-    const tabs: Array<{ key: PortalFilterKey; label: string; count: number; icon: React.ReactNode }> = [
-      {
-        key: "all",
-        label: "Tudo",
-        count:
-          data.orders.length +
-          proposalsList.length +
-          data.appointments.length +
-          data.trips.length +
-          data.tickets.length +
-          data.contracts.length +
-          data.receivables.length,
-        icon: <ShoppingBag className="size-4" />,
-      },
-      {
-        key: "orders",
-        label: "Pedidos & Aluguéis",
-        count: data.orders.length,
-        icon: <ShoppingBag className="size-4" />,
-      },
-      {
-        key: "proposals",
-        label: "Propostas",
-        count: proposalsList.length,
-        icon: <FileText className="size-4" />,
-      },
-      {
-        key: "trips",
-        label: "Viagens",
-        count: data.trips.length,
-        icon: <AirplaneTilt className="size-4" />,
-      },
-      {
-        key: "appointments",
-        label: "Agendamentos",
-        count: data.appointments.length,
-        icon: <CalendarCheck className="size-4" />,
-      },
-      {
-        key: "tickets",
-        label: "Ingressos",
-        count: data.tickets.length,
-        icon: <Ticket className="size-4" />,
-      },
-      {
-        key: "contracts",
-        label: "Contratos",
-        count: data.contracts.length,
-        icon: <FileText className="size-4" />,
-      },
-      {
-        key: "receivables",
-        label: "Financeiro",
-        count: data.receivables.length,
-        icon: <CreditCard className="size-4" />,
-      },
-      {
-        key: "chat",
-        label: "Chat Direto",
-        count: 0,
-        icon: <ChatCircleDots className="size-4" />,
-      },
-      {
-        key: "support_tickets",
-        label: "Chamados",
-        count: 0,
-        icon: <Lifebuoy className="size-4" />,
-      },
-    ];
+    const docsCount = Array.isArray(data.profile?.documents) ? data.profile.documents.length : 0;
+    const countMap: Record<PortalModuleKey, number> = {
+      orders: data.orders.length,
+      proposals: proposalsList.length,
+      trips: data.trips.length,
+      appointments: data.appointments.length,
+      tickets: data.tickets.length,
+      contracts: data.contracts.length,
+      receivables: data.receivables.length,
+      profile: docsCount,
+      support_tickets: Number(data.support_tickets_count || 0),
+    };
+    const iconMap: Record<PortalModuleKey, React.ReactNode> = {
+      orders: <ShoppingBag className="size-5" weight="bold" />,
+      proposals: <FileText className="size-5" weight="bold" />,
+      trips: <AirplaneTilt className="size-5" weight="bold" />,
+      appointments: <CalendarCheck className="size-5" weight="bold" />,
+      tickets: <Ticket className="size-5" weight="bold" />,
+      contracts: <FileText className="size-5" weight="bold" />,
+      receivables: <CreditCard className="size-5" weight="bold" />,
+      profile: <UserCircle className="size-5" weight="bold" />,
+      support_tickets: <Lifebuoy className="size-5" weight="bold" />,
+    };
 
-    return tabs.filter((t) => {
-      if (t.key === "all" || t.key === "chat" || t.key === "support_tickets") return true;
-      if (t.count > 0) return true;
-      if (templateId === "tourism_cvc" && (t.key === "trips" || t.key === "proposals")) return true;
-      if (templateId === "events_sympla" && t.key === "tickets") return true;
-      if (templateId === "services_agenda" && t.key === "appointments") return true;
-      return t.key === "orders" || t.key === "contracts" || t.key === "receivables";
-    });
-  }, [data, templateId]);
+    return taxonomy.moduleOrder.map((key) => ({
+      key,
+      title: taxonomy.moduleLabels[key].title,
+      subtitle: taxonomy.moduleLabels[key].subtitle,
+      count: countMap[key] || 0,
+      icon: iconMap[key],
+    }));
+  }, [data, taxonomy]);
 
   const handleCopyPix = async (pixCode: string) => {
     try {
@@ -344,6 +312,7 @@ export function AppClientPortalTab({
 
   const handleLogoutMagicSession = () => {
     setAccessToken(null);
+    onAccessTokenChange?.(null);
     if (typeof window !== "undefined") {
       try {
         sessionStorage.removeItem(storageKey);
@@ -361,7 +330,7 @@ export function AppClientPortalTab({
         <div className="space-y-1">
           <div className="flex items-center gap-2 flex-wrap">
             <p className="text-xs font-semibold text-muted-foreground">
-              Área do Cliente · {storeName}
+              {taxonomy.portalTitle} · {storeName}
             </p>
             {data.clientCode && (
               <Badge variant="outline" className="font-mono text-xs">
@@ -374,19 +343,29 @@ export function AppClientPortalTab({
           </h2>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {onOpenDirectChat && (
+            <Button
+              type="button"
+              onClick={onOpenDirectChat}
+              className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <ChatCircleDots className="size-4" weight="bold" />
+              <span>Chat Direto</span>
+            </Button>
+          )}
           {cleanWaDigits && (
             <Button
               asChild
               variant="outline"
-              className="h-11 min-h-11 px-4 rounded-xl text-xs font-bold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <a
                 href={`https://wa.me/${cleanWaDigits}`}
                 target="_blank"
                 rel="noreferrer"
               >
-                <WhatsappLogo className="size-4 text-emerald-600" />
-                <span>Atendimento</span>
+                <WhatsappLogo className="size-4 text-success" />
+                <span>WhatsApp</span>
               </a>
             </Button>
           )}
@@ -395,7 +374,7 @@ export function AppClientPortalTab({
               type="button"
               variant="outline"
               onClick={handleLogoutMagicSession}
-              className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <SignOut className="size-4" />
               <span>Trocar Acesso</span>
@@ -404,43 +383,70 @@ export function AppClientPortalTab({
         </div>
       </div>
 
-      {/* Filtros Horizontais 44px */}
-      <div className="flex items-center gap-2 overflow-x-auto scroll-area-carousel no-scrollbar pb-1">
-        {subTabs.map((t) => (
-          <button
-            key={t.key}
+      {/* Lista Modular Estilo "Minha Conta" Mobile */}
+      {selectedModule === null ? (
+        <section aria-label={taxonomy.portalTitle} className="space-y-3">
+          <div className="px-1">
+            <h3 className="text-sm font-extrabold text-foreground">{taxonomy.portalTitle}</h3>
+            <p className="text-xs text-muted-foreground">{taxonomy.portalSubtitle}</p>
+          </div>
+          <div className="divide-y divide-border rounded-2xl border border-border bg-card overflow-hidden">
+            {moduleItems.map((mod) => (
+              <button
+                key={mod.key}
+                type="button"
+                onClick={() => setSelectedModule(mod.key)}
+                className="w-full min-h-11 px-4 py-4 flex items-center justify-between gap-3 text-left hover:bg-muted/50 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="size-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                    {mod.icon}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-foreground truncate">{mod.title}</p>
+                    <p className="text-xs text-muted-foreground truncate">{mod.subtitle}</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {mod.count > 0 && (
+                    <Badge variant="secondary" className="font-mono text-xs">
+                      {mod.count}
+                    </Badge>
+                  )}
+                  <CaretRight className="size-4 text-muted-foreground" />
+                </div>
+              </button>
+            ))}
+          </div>
+        </section>
+      ) : (
+        <div className="flex items-center justify-between gap-3">
+          <Button
             type="button"
-            onClick={() => setFilter(t.key)}
-            className={cn(
-              "h-11 min-h-11 px-4 rounded-full text-xs font-bold flex items-center gap-2 shrink-0 border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              filter === t.key
-                ? "bg-primary text-primary-foreground border-primary"
-                : "bg-card text-foreground border-border hover:bg-muted",
-            )}
+            variant="outline"
+            onClick={() => setSelectedModule(null)}
+            className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            {t.icon}
-            <span>{t.label}</span>
-            {t.count > 0 && (
-              <span className="px-2 py-1 rounded-full bg-muted text-foreground text-xs font-mono">
-                {t.count}
-              </span>
-            )}
-          </button>
-        ))}
-      </div>
-
-      {totalCount === 0 && filter !== "chat" && filter !== "support_tickets" && (
-        <EmptyState
-          title="Nenhum registro nesta empresa ainda"
-          description={`Seus pedidos, reservas, viagens, contratos e parcelas em ${storeName} aparecerão aqui automaticamente.`}
-        />
+            <ArrowLeft className="size-4" />
+            <span>Voltar para {taxonomy.portalTabLabel}</span>
+          </Button>
+          <span className="text-xs font-extrabold text-foreground truncate">
+            {taxonomy.moduleLabels[selectedModule]?.title}
+          </span>
+        </div>
       )}
 
-      {/* 1. Pedidos & Aluguéis */}
-      {(filter === "all" || filter === "orders") && data.orders.length > 0 && (
-        <section aria-label="Meus pedidos e aluguéis" className="space-y-3">
-          <h3 className="text-sm font-extrabold text-foreground">Pedidos & Aluguéis</h3>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+      {/* 1. Pedidos / Reservas */}
+      {filter === "orders" && (
+        <section aria-label={taxonomy.moduleLabels.orders.title} className="space-y-3">
+          <h3 className="text-sm font-extrabold text-foreground">{taxonomy.moduleLabels.orders.title}</h3>
+          {data.orders.length === 0 ? (
+            <EmptyState
+              title={`Sem registros em ${taxonomy.moduleLabels.orders.title}`}
+              description={taxonomy.emptyPortalDescription}
+            />
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {data.orders.map((order) => (
               <article
                 key={order.id}
@@ -475,22 +481,29 @@ export function AppClientPortalTab({
                     size="sm"
                     variant="outline"
                     onClick={() => setInspectedOrder(order)}
-                    className="h-11 min-h-11 px-4 rounded-xl text-xs font-bold cursor-pointer"
+                    className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold cursor-pointer"
                   >
-                    Acompanhar Pedido
+                    Acompanhar
                   </Button>
                 </div>
               </article>
             ))}
           </div>
+          )}
         </section>
       )}
 
       {/* 1b. Propostas & Orçamentos */}
-      {(filter === "all" || filter === "proposals") && Array.isArray(data.proposals) && data.proposals.length > 0 && (
-        <section aria-label="Minhas propostas" className="space-y-3">
-          <h3 className="text-sm font-extrabold text-foreground">Propostas &amp; Orçamentos</h3>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+      {filter === "proposals" && (
+        <section aria-label={taxonomy.moduleLabels.proposals.title} className="space-y-3">
+          <h3 className="text-sm font-extrabold text-foreground">{taxonomy.moduleLabels.proposals.title}</h3>
+          {!Array.isArray(data.proposals) || data.proposals.length === 0 ? (
+            <EmptyState
+              title={`Sem registros em ${taxonomy.moduleLabels.proposals.title}`}
+              description={taxonomy.emptyPortalDescription}
+            />
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {data.proposals.map((prop) => (
               <article
                 key={prop.id}
@@ -528,7 +541,7 @@ export function AppClientPortalTab({
                           url: `/proposta/${prop.public_token}`,
                         })
                       }
-                      className="h-11 min-h-11 px-4 rounded-xl text-xs font-bold cursor-pointer"
+                      className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold cursor-pointer"
                     >
                       Abrir Proposta
                     </Button>
@@ -537,14 +550,21 @@ export function AppClientPortalTab({
               </article>
             ))}
           </div>
+          )}
         </section>
       )}
 
       {/* 2. Viagens & Vouchers */}
-      {(filter === "all" || filter === "trips") && data.trips.length > 0 && (
-        <section aria-label="Minhas viagens" className="space-y-3">
-          <h3 className="text-sm font-extrabold text-foreground">Viagens & Vouchers</h3>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+      {filter === "trips" && (
+        <section aria-label={taxonomy.moduleLabels.trips.title} className="space-y-3">
+          <h3 className="text-sm font-extrabold text-foreground">{taxonomy.moduleLabels.trips.title}</h3>
+          {data.trips.length === 0 ? (
+            <EmptyState
+              title={`Sem registros em ${taxonomy.moduleLabels.trips.title}`}
+              description={taxonomy.emptyPortalDescription}
+            />
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {data.trips.map((trip) => (
               <article
                 key={trip.id}
@@ -582,7 +602,7 @@ export function AppClientPortalTab({
                           url: trip.voucher_url!,
                         })
                       }
-                      className="h-11 min-h-11 px-4 rounded-xl text-xs font-bold cursor-pointer"
+                      className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold cursor-pointer"
                     >
                       Abrir Voucher
                     </Button>
@@ -591,7 +611,7 @@ export function AppClientPortalTab({
                       type="button"
                       variant="outline"
                       onClick={() => setInspectedTrip(trip)}
-                      className="h-11 min-h-11 px-4 rounded-xl text-xs font-bold cursor-pointer"
+                      className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold cursor-pointer"
                     >
                       Ver Detalhes
                     </Button>
@@ -600,14 +620,21 @@ export function AppClientPortalTab({
               </article>
             ))}
           </div>
+          )}
         </section>
       )}
 
       {/* 3. Agendamentos */}
-      {(filter === "all" || filter === "appointments") && data.appointments.length > 0 && (
-        <section aria-label="Meus agendamentos" className="space-y-3">
-          <h3 className="text-sm font-extrabold text-foreground">Agendamentos</h3>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+      {filter === "appointments" && (
+        <section aria-label={taxonomy.moduleLabels.appointments.title} className="space-y-3">
+          <h3 className="text-sm font-extrabold text-foreground">{taxonomy.moduleLabels.appointments.title}</h3>
+          {data.appointments.length === 0 ? (
+            <EmptyState
+              title={`Sem registros em ${taxonomy.moduleLabels.appointments.title}`}
+              description={taxonomy.emptyPortalDescription}
+            />
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {data.appointments.map((apt) => (
               <article
                 key={apt.id}
@@ -626,14 +653,21 @@ export function AppClientPortalTab({
               </article>
             ))}
           </div>
+          )}
         </section>
       )}
 
       {/* 4. Ingressos */}
-      {(filter === "all" || filter === "tickets") && data.tickets.length > 0 && (
-        <section aria-label="Meus ingressos" className="space-y-3">
-          <h3 className="text-sm font-extrabold text-foreground">Ingressos & Eventos</h3>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+      {filter === "tickets" && (
+        <section aria-label={taxonomy.moduleLabels.tickets.title} className="space-y-3">
+          <h3 className="text-sm font-extrabold text-foreground">{taxonomy.moduleLabels.tickets.title}</h3>
+          {data.tickets.length === 0 ? (
+            <EmptyState
+              title={`Sem registros em ${taxonomy.moduleLabels.tickets.title}`}
+              description={taxonomy.emptyPortalDescription}
+            />
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {data.tickets.map((tk) => (
               <article
                 key={tk.id}
@@ -660,7 +694,7 @@ export function AppClientPortalTab({
                         code: tk.qr_code_token!,
                       })
                     }
-                    className="h-11 min-h-11 rounded-xl text-xs font-bold gap-2 cursor-pointer"
+                    className="h-11 min-h-11 rounded-lg text-xs font-bold gap-2 cursor-pointer"
                   >
                     <QrCode className="size-4" />
                     <span>Exibir QR Code</span>
@@ -669,14 +703,21 @@ export function AppClientPortalTab({
               </article>
             ))}
           </div>
+          )}
         </section>
       )}
 
       {/* 5. Contratos */}
-      {(filter === "all" || filter === "contracts") && data.contracts.length > 0 && (
-        <section aria-label="Meus contratos" className="space-y-3">
-          <h3 className="text-sm font-extrabold text-foreground">Contratos Digitais</h3>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+      {filter === "contracts" && (
+        <section aria-label={taxonomy.moduleLabels.contracts.title} className="space-y-3">
+          <h3 className="text-sm font-extrabold text-foreground">{taxonomy.moduleLabels.contracts.title}</h3>
+          {data.contracts.length === 0 ? (
+            <EmptyState
+              title={`Sem registros em ${taxonomy.moduleLabels.contracts.title}`}
+              description={taxonomy.emptyPortalDescription}
+            />
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {data.contracts.map((ct) => (
               <article
                 key={ct.id}
@@ -703,7 +744,7 @@ export function AppClientPortalTab({
                         url: `/assinar/${ct.public_token}`,
                       })
                     }
-                    className="h-11 min-h-11 rounded-xl text-xs font-bold cursor-pointer"
+                    className="h-11 min-h-11 rounded-lg text-xs font-bold cursor-pointer"
                   >
                     Visualizar / Assinar
                   </Button>
@@ -715,14 +756,21 @@ export function AppClientPortalTab({
               </article>
             ))}
           </div>
+          )}
         </section>
       )}
 
       {/* 6. Carnês & Financeiro */}
-      {(filter === "all" || filter === "receivables") && data.receivables.length > 0 && (
-        <section aria-label="Meu financeiro e parcelas" className="space-y-3">
-          <h3 className="text-sm font-extrabold text-foreground">Financeiro, Carnês & Parcelas</h3>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+      {filter === "receivables" && (
+        <section aria-label={taxonomy.moduleLabels.receivables.title} className="space-y-3">
+          <h3 className="text-sm font-extrabold text-foreground">{taxonomy.moduleLabels.receivables.title}</h3>
+          {data.receivables.length === 0 ? (
+            <EmptyState
+              title={`Sem registros em ${taxonomy.moduleLabels.receivables.title}`}
+              description={taxonomy.emptyPortalDescription}
+            />
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {data.receivables.map((rec) => (
               <article key={rec.id} className="rounded-2xl border border-border bg-card p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2">
@@ -752,7 +800,7 @@ export function AppClientPortalTab({
 
                       <div className="flex items-center gap-2">
                         {inst.status === "paid" ? (
-                          <span className="inline-flex items-center gap-1 text-emerald-600 font-bold">
+                          <span className="inline-flex items-center gap-1 text-success font-bold">
                             <CheckCircle className="size-4" weight="fill" />
                             Pago
                           </span>
@@ -763,7 +811,7 @@ export function AppClientPortalTab({
                                 type="button"
                                 variant="outline"
                                 onClick={() => handleCopyPix(inst.pix_copy_paste!)}
-                                className="h-11 min-h-11 px-3 rounded-xl text-xs font-bold gap-1 cursor-pointer"
+                                className="h-11 min-h-11 px-3 rounded-lg text-xs font-bold gap-1 cursor-pointer"
                               >
                                 <Copy className="size-3.5" />
                                 <span>PIX</span>
@@ -779,7 +827,7 @@ export function AppClientPortalTab({
                                 );
                                 setProofModalOpen(true);
                               }}
-                              className="h-11 min-h-11 px-3 rounded-xl text-xs font-bold gap-1 cursor-pointer"
+                              className="h-11 min-h-11 px-3 rounded-lg text-xs font-bold gap-1 cursor-pointer"
                             >
                               <Upload className="size-3.5" />
                               <span>Comprovante</span>
@@ -792,24 +840,27 @@ export function AppClientPortalTab({
                 </div>
               </article>
             ))}
-          </div>
+            </div>
+          )}
         </section>
       )}
 
-      {/* 7. Chat Direto Isolado (Empresa <-> Cliente) */}
-      {(filter === "all" || filter === "chat") && (
-        <section aria-label="Chat direto com a empresa" className="space-y-3">
-          <AppClientPortalChatView
+      {/* 7. Meu Perfil & Documentos */}
+      {filter === "profile" && (
+        <section aria-label={taxonomy.moduleLabels.profile.title}>
+          <AppProfileDocumentsView
             storeId={storeId}
             storeName={storeName}
             accessToken={accessToken}
+            profile={data.profile}
+            documentTypes={taxonomy.documentTypes}
           />
         </section>
       )}
 
       {/* 8. Chamados de Suporte / SAC Escopados */}
-      {(filter === "all" || filter === "support_tickets") && (
-        <section aria-label="Meus chamados de suporte" className="space-y-3">
+      {filter === "support_tickets" && (
+        <section aria-label={taxonomy.moduleLabels.support_tickets.title} className="space-y-3">
           <AppClientPortalTicketsView
             storeId={storeId}
             storeName={storeName}
@@ -909,7 +960,7 @@ export function AppClientPortalTab({
                   await navigator.clipboard.writeText(ticketQrState.code);
                   toast.success("Código do ingresso copiado!");
                 }}
-                className="w-full h-11 min-h-11 rounded-xl text-xs font-bold gap-2 cursor-pointer"
+                className="w-full h-11 min-h-11 rounded-lg text-xs font-bold gap-2 cursor-pointer"
               >
                 <Copy className="size-4" />
                 <span>Copiar Código</span>

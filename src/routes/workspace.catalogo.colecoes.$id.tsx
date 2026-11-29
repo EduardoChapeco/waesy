@@ -87,7 +87,7 @@ function EditCollectionPage() {
     return (
       <div className="p-8 text-center space-y-3">
         <h2 className="text-base font-semibold text-foreground">Coleção não encontrada</h2>
-        <Button asChild variant="outline" size="sm" className="h-11 min-h-11 rounded-xl">
+        <Button asChild variant="outline" size="sm" className="h-11 min-h-11 rounded-lg">
           <Link to="/workspace/catalogo/colecoes">Voltar para Coleções</Link>
         </Button>
       </div>

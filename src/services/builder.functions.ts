@@ -594,6 +594,7 @@ async function hydrateOmniVitrineCollections(db: any, storeId: string | null): P
   stores: Array<Record<string, any>>;
   banners: Array<Record<string, any>>;
   hotpages: Array<Record<string, any>>;
+  reviews: Array<Record<string, any>>;
 }> {
   const safeQuery = async (promise: PromiseLike<{ data?: any }>): Promise<Array<Record<string, any>>> => {
     try {
@@ -604,7 +605,7 @@ async function hydrateOmniVitrineCollections(db: any, storeId: string | null): P
     }
   };
 
-  const [classifieds, posts, flyers, events, jobs, stores, banners, hotpages] = await Promise.all([
+  const [classifieds, posts, flyers, events, jobs, stores, banners, hotpages, rawReviews] = await Promise.all([
     storeId
       ? safeQuery(
           db
@@ -682,9 +683,38 @@ async function hydrateOmniVitrineCollections(db: any, storeId: string | null): P
         .order("sort_order", { ascending: true })
         .limit(12),
     ),
+    storeId
+      ? safeQuery(
+          db
+            .from("reviews")
+            .select("id, rating, comment, reviewer_name, created_at, profiles(full_name, avatar_url)")
+            .eq("status", "approved")
+            .eq("store_id", storeId)
+            .order("created_at", { ascending: false })
+            .limit(24),
+        )
+      : Promise.resolve([]),
   ]);
 
-  return { classifieds, posts, flyers, events, jobs, stores, banners, hotpages };
+  const reviews = rawReviews.map((r: any) => {
+    const profile = (r.profiles as any) || {};
+    const authorName = (r.reviewer_name as string | null) || profile.full_name || "Cliente";
+    return {
+      id: r.id,
+      name: authorName,
+      author: authorName,
+      role: "Cliente Verificado",
+      comment: r.comment || "",
+      content: r.comment || "",
+      rating: Number(r.rating) || 5,
+      avatarUrl: profile.avatar_url || "",
+      avatar_url: profile.avatar_url || "",
+      verified: true,
+      created_at: r.created_at,
+    };
+  });
+
+  return { classifieds, posts, flyers, events, jobs, stores, banners, hotpages, reviews };
 }
 
 export const getExperienceDocument = createServerFn({ method: "GET" })
@@ -745,13 +775,30 @@ export const getExperienceDocument = createServerFn({ method: "GET" })
         nodes = await hydrateBindings(rawNodes, db, storeId);
       }
 
+      const [vitrineCollections, storeRowRes] = await Promise.all([
+        hydrateOmniVitrineCollections(db, storeId),
+        storeId
+          ? Promise.resolve(
+              db
+                .from("stores")
+                .select("id, name, slug, description, niche, segment, category, address, city, state, phone, email, cnpj, verified_badge_url, settings")
+                .eq("id", storeId)
+                .maybeSingle(),
+            ).then(
+              (r: any) => r?.data ?? null,
+              () => null,
+            )
+          : Promise.resolve(null),
+      ]);
+
       return {
         status: "ok" as const,
         data: {
           document: doc as ExperienceDocument,
           version,
           nodes,
-          ...(await hydrateOmniVitrineCollections(db, storeId)),
+          storeData: storeRowRes,
+          ...vitrineCollections,
         },
       };
     } catch (e: any) {
@@ -1100,7 +1147,7 @@ export const createExperienceDocument = createServerFn({ method: "POST" })
                 description:
                   "Experimente a leveza e a flexibilidade que só os nossos produtos oferecem.",
                 button_text: "Conhecer Coleção",
-                button_link: "/catalog",
+                button_link: "/marketplace",
                 image_position: "right",
               },
             },
@@ -2516,7 +2563,7 @@ export const getPublicExperienceDocumentBySlug = createServerFn({ method: "GET" 
           effectiveDocStoreId
             ? db
                 .from("stores")
-                .select("id, name, slug, logo_url, banner_url, phone, description, city, state, settings")
+                .select("id, name, slug, logo_url, banner_url, phone, description, city, state, cnpj, verified_badge_url, settings")
                 .eq("id", effectiveDocStoreId)
                 .maybeSingle()
             : Promise.resolve({ data: null }),
@@ -2566,7 +2613,10 @@ export const getPublicExperienceDocumentBySlug = createServerFn({ method: "GET" 
                     b.type === "cms_collection_grid" ||
                     b.type === "event_rail" ||
                     b.type === "site_header" ||
-                    b.type === "site_footer")) ||
+                    b.type === "site_footer" ||
+                    b.type === "testimonials_social_proof" ||
+                    b.type === "testimonial_carousel" ||
+                    b.type === "reputation_score_header")) ||
                 Boolean(b?.dataBinding?.entity) ||
                 b?.dataBinding?.mode === "dynamic",
             )
@@ -4289,6 +4339,22 @@ export const submitOmniPageLeadFn = createServerFn({ method: "POST" })
             sourceListingTitle: rawMeta.listingTitle || rawMeta.packageTitle || null,
             customFields: {
               ...quizOrFormAnswers,
+              utm_source: rawMeta.utmSource || rawMeta.utm_source || null,
+              utm_medium: rawMeta.utmMedium || rawMeta.utm_medium || null,
+              utm_campaign: rawMeta.utmCampaign || rawMeta.utm_campaign || null,
+              utm_content: rawMeta.utmContent || rawMeta.utm_content || null,
+              utm_term: rawMeta.utmTerm || rawMeta.utm_term || null,
+              fbclid: rawMeta.fbclid || null,
+              fbp: rawMeta.fbp || null,
+              fbc: rawMeta.fbc || null,
+              gclid: rawMeta.gclid || null,
+              ctwa_clid: rawMeta.ctwaClid || rawMeta.ctwa_clid || null,
+              gbraid: rawMeta.gbraid || null,
+              wbraid: rawMeta.wbraid || null,
+              ttclid: rawMeta.ttclid || null,
+              ad_id: rawMeta.adId || rawMeta.ad_id || null,
+              adset_id: rawMeta.adsetId || rawMeta.adset_id || null,
+              campaign_id: rawMeta.campaignId || rawMeta.campaign_id || null,
               page_slug: data.pageSlug || null,
               block_id: data.blockId || null,
               block_type: data.blockType,

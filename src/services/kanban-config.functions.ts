@@ -19,6 +19,11 @@ import {
   type KanbanPurpose,
 } from "@/lib/niches/kanban-niche-taxonomy";
 
+import type {
+  TaskPhaseAutomations,
+  TaskPhaseRules,
+} from "@/lib/tasks/pipe-engine";
+
 export type { KanbanCardVariant, KanbanPurpose };
 
 export type KanbanDepartment = "rh" | "compras" | "operacoes" | "comercial" | "projetos" | "geral";
@@ -35,6 +40,9 @@ export interface KanbanStageDTO {
   is_visible: boolean;
   description?: string;
   sla_minutes?: number;
+  wip_limit?: number;
+  phase_rules?: TaskPhaseRules;
+  automations?: TaskPhaseAutomations;
   card_variant?: KanbanCardVariant;
   department?: KanbanDepartment;
   niche?: KanbanNiche;
@@ -383,6 +391,26 @@ export function resolveKanbanDefaults(
   return KANBAN_DEFAULTS.tasks;
 }
 
+const TaskPhaseRulesSchema = z
+  .object({
+    require_assignee: z.boolean().optional(),
+    require_attachment: z.boolean().optional(),
+    require_checklist_complete: z.boolean().optional(),
+    require_due_date: z.boolean().optional(),
+    require_description: z.boolean().optional(),
+    require_comment: z.boolean().optional(),
+  })
+  .optional();
+
+const TaskPhaseAutomationsSchema = z
+  .object({
+    notify_assignees: z.boolean().optional(),
+    notify_whatsapp: z.boolean().optional(),
+    spawn_next_recurrence: z.boolean().optional(),
+    sync_crm_lead_status: z.string().nullable().optional(),
+  })
+  .optional();
+
 const StageSchema = z.object({
   id: z.string().uuid().optional(),
   stage_key: z.string().min(1),
@@ -393,6 +421,9 @@ const StageSchema = z.object({
   is_visible: z.boolean(),
   description: z.string().optional(),
   sla_minutes: z.number().int().positive().optional(),
+  wip_limit: z.number().int().min(0).optional(),
+  phase_rules: TaskPhaseRulesSchema,
+  automations: TaskPhaseAutomationsSchema,
   card_variant: z.enum(["standard", "commercial", "kds", "picking", "service_order", "hr_talent", "hr_onboarding", "purchasing"]).optional(),
   department: z.enum(["rh", "compras", "operacoes", "comercial", "projetos", "geral"]).optional(),
   niche: z.string().min(1).max(64).optional(),
@@ -465,6 +496,9 @@ export const listKanbanStages = createServerFn({ method: "GET" })
           sort_order: r.sort_order,
           is_visible: r.is_visible,
           sla_minutes: r.sla_minutes ?? defaultMatch?.sla_minutes,
+          wip_limit: typeof r.wip_limit === "number" ? r.wip_limit : defaultMatch?.wip_limit ?? 0,
+          phase_rules: (r.phase_rules && typeof r.phase_rules === "object" ? r.phase_rules : defaultMatch?.phase_rules) ?? {},
+          automations: (r.automations && typeof r.automations === "object" ? r.automations : defaultMatch?.automations) ?? {},
           card_variant: r.card_variant ?? defaultMatch?.card_variant,
           department: r.department ?? defaultMatch?.department,
           niche: r.niche ?? defaultMatch?.niche,
@@ -491,8 +525,10 @@ export const saveKanbanStages = createServerFn({ method: "POST" })
   )
   .handler(async ({ data: { storeId, module, stages } }) => {
     const db = getServerClient();
-    const { requireAdmin } = await import("@/lib/server-access");
-    await requireAdmin();
+    const { getServerIdentity, assertStoreAccess } = await import("@/lib/server-access");
+    const { STAFF_ROLES } = await import("@/lib/identity-core");
+    const identity = await getServerIdentity();
+    (assertStoreAccess as any)(identity, STAFF_ROLES, storeId);
 
     try {
       const recordsToUpsert = stages.map((s, idx) => ({
@@ -505,6 +541,9 @@ export const saveKanbanStages = createServerFn({ method: "POST" })
         sort_order: idx,
         is_visible: s.is_visible,
         sla_minutes: s.sla_minutes ?? null,
+        wip_limit: typeof s.wip_limit === "number" ? s.wip_limit : 0,
+        phase_rules: s.phase_rules ?? {},
+        automations: s.automations ?? {},
         card_variant: s.card_variant ?? null,
         department: s.department ?? null,
         niche: s.niche ?? null,
@@ -512,9 +551,33 @@ export const saveKanbanStages = createServerFn({ method: "POST" })
         updated_at: new Date().toISOString(),
       }));
 
-      const { error } = await db
+      let { error } = await db
         .from("kanban_stage_configs")
         .upsert(recordsToUpsert, { onConflict: "store_id,module,stage_key" });
+
+      if (error && /column .* does not exist/i.test(error.message || "")) {
+        const legacyRecords = recordsToUpsert.map(({ wip_limit: _w, phase_rules: _r, automations: _a, ...rest }) => rest);
+        const fallbackRes = await db
+          .from("kanban_stage_configs")
+          .upsert(legacyRecords, { onConflict: "store_id,module,stage_key" });
+        error = fallbackRes.error;
+      }
+
+      // Remove estágios excluídos pelo usuário para manter paridade estrita
+      if (!error && stages.length > 0) {
+        const activeKeys = new Set(stages.map((s) => s.stage_key));
+        const { data: existingRows } = await db
+          .from("kanban_stage_configs")
+          .select("id, stage_key")
+          .eq("store_id", storeId)
+          .eq("module", module);
+        const staleIds = (existingRows || [])
+          .filter((r: any) => !activeKeys.has(r.stage_key))
+          .map((r: any) => r.id);
+        if (staleIds.length > 0) {
+          await db.from("kanban_stage_configs").delete().in("id", staleIds).eq("store_id", storeId);
+        }
+      }
 
       if (error) {
         console.error(`[kanban-config] Falha ao persistir estágios customizados (${module}):`, error);
@@ -540,8 +603,10 @@ export const resetKanbanStages = createServerFn({ method: "POST" })
   )
   .handler(async ({ data: { storeId, module } }) => {
     const db = getServerClient();
-    const { requireAdmin } = await import("@/lib/server-access");
-    await requireAdmin();
+    const { getServerIdentity, assertStoreAccess } = await import("@/lib/server-access");
+    const { STAFF_ROLES } = await import("@/lib/identity-core");
+    const identity = await getServerIdentity();
+    (assertStoreAccess as any)(identity, STAFF_ROLES, storeId);
 
     const { error } = await db
       .from("kanban_stage_configs")

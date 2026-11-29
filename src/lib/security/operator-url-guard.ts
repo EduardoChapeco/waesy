@@ -133,9 +133,16 @@ export function assertSafeOperatorBaseUrl(rawUrl: string): string {
     throw new Error(`SSRF_GUARD: Domínio da operadora inválido (${hostname}).`);
   }
 
-  // Strip query string and fragment, normalize trailing slash
-  const cleanPathname = parsed.pathname.replace(/\/+$/, "");
+  // Strip query string and fragment, normalize trailing slash and accidental trailing /api or /api/v1
+  const cleanPathname = parsed.pathname
+    .replace(/\/+$/, "")
+    .replace(/(?:\/api(?:\/v1)?)+$/i, "")
+    .replace(/\/+$/, "");
   return `${parsed.origin}${cleanPathname}`;
+}
+
+export function normalizeOperatorBaseUrl(rawUrl: string): string {
+  return assertSafeOperatorBaseUrl(rawUrl);
 }
 
 /**
@@ -143,8 +150,13 @@ export function assertSafeOperatorBaseUrl(rawUrl: string): string {
  * Strips commas, parentheses, dots, wildcards, quotes, and control characters to prevent filter injection.
  */
 export function sanitizePostgrestFilterValue(input: string, maxLength = 80): string {
-  return String(input ?? "")
-    .replace(/[\u0000-\u001F\u007F]/g, " ")
+  const withoutControlChars = Array.from(String(input ?? ""))
+    .map((ch) => {
+      const code = ch.charCodeAt(0);
+      return code <= 0x1f || code === 0x7f ? " " : ch;
+    })
+    .join("");
+  return withoutControlChars
     .replace(/--+/g, " ")
     .replace(/[,().*%'"\\;[\]{}|^~<>?`!@#$&=+]/g, " ")
     .replace(/\s+/g, " ")

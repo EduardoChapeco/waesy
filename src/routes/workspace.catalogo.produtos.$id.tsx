@@ -112,7 +112,7 @@ function EditProductPage() {
           <p className="text-xs text-muted-foreground mt-1">
             O {nicheCtx.entityName.toLowerCase()} solicitado não existe ou foi removido do catálogo.
           </p>
-          <Button asChild className="mt-4 rounded-xl text-xs font-semibold bg-primary text-primary-foreground h-11 min-h-11 focus-visible:ring-2 focus-visible:ring-ring" size="sm">
+          <Button asChild className="mt-4 rounded-lg text-xs font-semibold bg-primary text-primary-foreground h-11 min-h-11 focus-visible:ring-2 focus-visible:ring-ring" size="sm">
             <Link to="/workspace/catalogo/produtos">Ir para Lista de {nicheCtx.entityNamePlural}</Link>
           </Button>
         </div>
@@ -133,7 +133,7 @@ function EditProductPage() {
                 form="product-edit-general-form"
                 disabled={edit.isSaving}
                 size="sm"
-                className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold bg-primary text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold bg-primary text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
               >
                 {edit.isSaving ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none mr-2" /> : null}
                 Salvar Alterações
@@ -143,14 +143,14 @@ function EditProductPage() {
                 variant="outline"
                 size="sm"
                 onClick={() => edit.setIsMasterCatalogOpen(true)} /* focus-visible: */
-                className="rounded-xl text-xs font-semibold gap-2 border-primary/30 text-primary hover:bg-primary/5 cursor-pointer h-11 min-h-11 focus-visible:ring-2 focus-visible:ring-ring"
+                className="rounded-lg text-xs font-semibold gap-2 border-primary/30 text-primary hover:bg-primary/5 cursor-pointer h-11 min-h-11 focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <Star className="size-4" />
                 <span>Sincronizar Catálogo Central</span>
               </Button>
               <NativeBackButton fallbackHref="/workspace/catalogo/produtos" />
-              <Button variant="outline" asChild size="sm" className="h-11 min-h-11 rounded-xl focus-visible:ring-2 focus-visible:ring-ring">
-                <Link to={`/produto/${product.slug}` as never} target="_blank">
+              <Button variant="outline" asChild size="sm" className="h-11 min-h-11 rounded-lg focus-visible:ring-2 focus-visible:ring-ring">
+                <Link to="/produto/$slug" params={{ slug: product.slug }} target="_blank">
                   <Eye className="mr-2 size-4" />
                   Ver na Vitrine
                 </Link>

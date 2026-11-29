@@ -162,7 +162,7 @@ export function ThreadsCommunityFeed({
           <Button
             type="button"
             onClick={onNewPostClick}
-            className="h-11 min-h-11 px-6 rounded-full font-bold text-xs cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
+            className="h-11 min-h-11 px-6 rounded-lg font-bold text-xs cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
           >
             Criar Primeira Publicação
           </Button>

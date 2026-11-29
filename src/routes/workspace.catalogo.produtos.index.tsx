@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { Plus, Search, MoreVertical, Copy, Eye, Edit3, Archive, CheckCircle2, FileText, Trash2, Download, Package, Filter, Layers, Palette, Globe, ArrowUpRight, List, LayoutGrid } from "lucide-react";
 import { ClassifiedImportModal } from "@/components/workspace/classified-import-modal";
 
-import { ModuleTourModal, ModuleTourTrigger, type TourSlide } from "@/components/ui/module-tour-modal";
+import { ModuleTourModal, type TourSlide } from "@/components/ui/module-tour-modal";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { StatTile, SegmentedControl } from "@/design-system/components";
 import { Button } from "@/components/ui/button";
@@ -676,7 +676,8 @@ function AdminProductsPage() {
  <div className="min-w-0 flex-1 flex flex-col">
  <div className="flex items-start justify-between gap-2">
  <Link
- to={`/workspace/catalogo/produtos/${product.id}` as never}
+ to="/workspace/catalogo/produtos/$id"
+ params={{ id: product.id }}
  className="font-bold text-base text-foreground leading-snug break-words text-wrap leading-tight whitespace-normal block"
  >
  {product.title}
@@ -792,7 +793,8 @@ function AdminProductsPage() {
  )}
  <div className="min-w-0 flex-1">
  <Link
- to={`/workspace/catalogo/produtos/${product.id}` as never}
+ to="/workspace/catalogo/produtos/$id"
+ params={{ id: product.id }}
  className="font-semibold text-sm text-foreground hover:underline break-words text-wrap leading-tight whitespace-normal block"
  >
  {product.title}

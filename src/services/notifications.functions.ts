@@ -258,7 +258,7 @@ export function formatNicheNotification(
       emailPreheader: `Comece a assistir às aulas agora mesmo.`,
       whatsappMessage: `${name}, seu acesso a ${item} está liberado.`,
       actionLabel: "Acessar Área de Membros",
-      actionUrl: "/conta/cursos",
+      actionUrl: "/conta/criadores",
     };
   }
 

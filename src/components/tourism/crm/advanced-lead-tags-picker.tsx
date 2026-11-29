@@ -78,12 +78,12 @@ export function AdvancedLeadTagsPicker({
   };
 
   return (
-    <div className={cn("space-y-3", className)}>
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+    <div className={cn("dossier-card-container space-y-3", className)}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
           <Tag className="size-3.5 text-primary shrink-0" />
-          <span className="text-xs font-bold text-foreground">
-            Tags & Etiquetas do Atendimento ({activeTags.length})
+          <span className="text-xs font-bold text-foreground leading-snug">
+            Tags do Atendimento ({activeTags.length})
           </span>
         </div>
 
@@ -96,7 +96,7 @@ export function AdvancedLeadTagsPicker({
             setIsAddingOpen((prev) => !prev);
             setTimeout(() => inputRef.current?.focus(), 50);
           }}
-          className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-semibold gap-2 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
           <Plus className="size-4" />
           <span>Nova Tag</span>

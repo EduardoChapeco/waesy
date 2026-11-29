@@ -6,6 +6,7 @@ import {
 import { resolveKanbanStageSynonym } from "@/lib/niches/kanban-niche-taxonomy";
 import { buildBrazilPhoneVariants, sanitizePhoneDigits } from "@/lib/phone-match";
 import { isSyntheticPlaceholderEmail } from "@/lib/contact-sanitize";
+import { sanitizeTripRange } from "@/lib/travel/trip-dates";
 import { mergeTouchpointWithFrequency } from "@/lib/attribution-journey";
 
 export interface OmnichannelLeadInput {
@@ -274,8 +275,12 @@ export async function ingestOmnichannelLead(
 
   const resolvedDestination =
     String(input.destination || semantic.destination || "").trim() || null;
-  const resolvedStart = normalizeIsoDate(input.travelStart || semantic.travelStart);
-  const resolvedEnd = normalizeIsoDate(input.travelEnd || semantic.travelEnd);
+  const rawStart = normalizeIsoDate(input.travelStart || semantic.travelStart);
+  const rawEnd = normalizeIsoDate(input.travelEnd || semantic.travelEnd);
+  // Gate unico: volta nunca antes da ida (corrige ano ou descarta).
+  const sanitizedRange = sanitizeTripRange(rawStart, rawEnd);
+  const resolvedStart = sanitizedRange.start;
+  const resolvedEnd = sanitizedRange.end;
   const resolvedAdults = input.paxAdults ?? semantic.paxAdults ?? 1;
   const resolvedChildren = input.paxChildren ?? semantic.paxChildren ?? 0;
   const resolvedInfants = input.paxInfants ?? semantic.paxInfants ?? 0;
@@ -302,13 +307,47 @@ export async function ingestOmnichannelLead(
 
   const now = new Date().toISOString();
 
+  const normalizeStructuredRooms = (
+    rawList: unknown,
+    fallbackAdults: number,
+    fallbackChildren: number,
+    fallbackAges: number[],
+  ) => {
+    if (Array.isArray(rawList) && rawList.length > 0) {
+      return rawList.map((r: any, idx: number) => {
+        const ages = Array.isArray(r?.childrenAges)
+          ? r.childrenAges.map((a: any) => Math.max(0, Math.min(17, Math.floor(Number(a ?? 6)))))
+          : [];
+        const ad = Math.max(1, Math.floor(Number(r?.adults ?? r?.adultsCount ?? 1)));
+        return {
+          roomNumber: Number(r?.roomNumber || idx + 1),
+          roomLabel: typeof r?.roomLabel === "string" && r.roomLabel.trim() ? r.roomLabel : `Quarto ${idx + 1}`,
+          adults: ad,
+          adultsCount: ad,
+          childrenCount: ages.length > 0 ? ages.length : Math.max(0, Math.floor(Number(r?.childrenCount ?? 0))),
+          childrenAges: ages,
+        };
+      });
+    }
+    return [
+      {
+        roomNumber: 1,
+        roomLabel: "Quarto 1",
+        adults: Math.max(1, fallbackAdults),
+        adultsCount: Math.max(1, fallbackAdults),
+        childrenCount: Math.max(0, fallbackChildren),
+        childrenAges: fallbackAges,
+      },
+    ];
+  };
+
   // 3. Deduplicacao blindada: busca lead ativo existente via variantes BR de telefone e/ou e-mail real
   //    independente de slug customizado de Kanban ou hifens/espacos/9o digito
   let existingLead: any = null;
   if (input.leadId && UUID_RE.test(input.leadId)) {
     const { data } = await db
       .from("leads_crm")
-      .select("id, customer_id, custom_fields, notes, message, status, full_name, phone, email, lead_source_detail")
+      .select("id, customer_id, custom_fields, notes, message, status, full_name, phone, email, lead_source_detail, sondagem_checklist")
       .eq("id", input.leadId)
       .eq("store_id", input.storeId)
       .maybeSingle();
@@ -333,7 +372,7 @@ export async function ingestOmnichannelLead(
       let candidates: any[] | null = null;
       const primaryRes = await db
         .from("leads_crm")
-        .select("id, customer_id, custom_fields, notes, message, status, phone, email, phone_normalized_digits, full_name, lead_source_detail, created_at")
+        .select("id, customer_id, custom_fields, notes, message, status, phone, email, phone_normalized_digits, full_name, lead_source_detail, sondagem_checklist, created_at")
         .eq("store_id", input.storeId)
         .or(orParts.join(","))
         .order("created_at", { ascending: false })
@@ -419,6 +458,30 @@ export async function ingestOmnichannelLead(
       Boolean(incomingDetail) &&
       (!existingDetail || /^Anúncio #\d+$/i.test(existingDetail));
 
+    const incomingRoomsRaw =
+      (nextCf as any)?.rooms_distribution || (nextCf as any)?.room_occupancies || null;
+    const incomingChildrenAges = Array.isArray(input.childrenAges) && input.childrenAges.length > 0
+      ? input.childrenAges
+      : Array.isArray(input.paxAges) && input.paxAges.length > 0
+        ? input.paxAges
+        : Array.isArray(incomingRoomsRaw)
+          ? incomingRoomsRaw.flatMap((r: any) => (Array.isArray(r?.childrenAges) ? r.childrenAges : []))
+          : [];
+    const incomingStructuredRooms =
+      Array.isArray(incomingRoomsRaw) && incomingRoomsRaw.length > 0
+        ? normalizeStructuredRooms(incomingRoomsRaw, resolvedAdults, resolvedChildren, incomingChildrenAges)
+        : undefined;
+    const incomingSondagem = (nextCf as any)?.sondagem_checklist;
+    const mergedSondagem =
+      incomingSondagem && typeof incomingSondagem === "object"
+        ? {
+            ...(existingLead.sondagem_checklist && typeof existingLead.sondagem_checklist === "object"
+              ? existingLead.sondagem_checklist
+              : {}),
+            ...incomingSondagem,
+          }
+        : undefined;
+
     const updatePatch: Record<string, unknown> = {
       ...(!existingNameStr || !nextNameIsOnlyDigits ? { full_name: cleanName } : {}),
       phone: rawPhoneDisplay || undefined,
@@ -432,6 +495,11 @@ export async function ingestOmnichannelLead(
       pax_adults: resolvedAdults,
       pax_children: resolvedChildren,
       pax_infants: resolvedInfants,
+      ...(incomingChildrenAges.length > 0
+        ? { children_ages: incomingChildrenAges, pax_ages: incomingChildrenAges }
+        : {}),
+      ...(incomingStructuredRooms ? { room_occupancies: incomingStructuredRooms } : {}),
+      ...(mergedSondagem ? { sondagem_checklist: mergedSondagem } : {}),
       estimated_value_cents: resolvedValueCents > 0 ? resolvedValueCents : undefined,
       message: input.message?.trim() || existingLead.message || undefined,
       notes: shouldAppendNotes
@@ -459,6 +527,10 @@ export async function ingestOmnichannelLead(
       delete updatePatch.document;
       delete updatePatch.pax_list;
       delete updatePatch.phone_normalized_digits;
+      delete updatePatch.room_occupancies;
+      delete updatePatch.sondagem_checklist;
+      delete updatePatch.children_ages;
+      delete updatePatch.pax_ages;
       await db
         .from("leads_crm")
         .update(updatePatch)
@@ -510,7 +582,16 @@ export async function ingestOmnichannelLead(
       pax_infants: resolvedInfants,
       children_ages: semanticChildrenAges,
       pax_ages: semanticChildrenAges,
-      room_occupancies: [{ roomNumber: 1, roomLabel: "Quarto 1", adultsCount: resolvedAdults, childrenCount: resolvedChildren, childrenAges: semanticChildrenAges }],
+      room_occupancies: normalizeStructuredRooms(
+        (enrichedInitialCustomFields as any)?.rooms_distribution ||
+          (enrichedInitialCustomFields as any)?.room_occupancies,
+        resolvedAdults,
+        resolvedChildren,
+        semanticChildrenAges,
+      ),
+      ...((enrichedInitialCustomFields as any)?.sondagem_checklist
+        ? { sondagem_checklist: (enrichedInitialCustomFields as any).sondagem_checklist }
+        : {}),
       estimated_value_cents: resolvedValueCents,
       source: input.source,
       lead_source_detail: input.sourceDetail || input.sourceListingTitle || null,

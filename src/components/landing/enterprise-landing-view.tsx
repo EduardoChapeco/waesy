@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { FounderSignupSheet } from "@/components/landing/founder-signup-sheet";
+import { PlatformBrandMark } from "@/components/brand/platform-brand-mark";
 import { getProfile } from "@/services/auth.functions";
 import { useQuery } from "@tanstack/react-query";
 import type { LaunchLandingSettingsDTO } from "@/services/launch.functions";
@@ -58,19 +59,9 @@ export function EnterpriseLandingView({ initialSettings }: EnterpriseLandingView
       {/* ── 1. HEADER ENTERPRISE (APPLE HIG & STRIPE STANDARD - TOPO ÚNICO) ── */}
       <header className="sticky top-0 z-30 w-full bg-background border-b border-border">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          {/* Logo Waesy */}
-          <Link to="/" className="flex items-center gap-3 group cursor-pointer shrink-0">
-            <div className="size-9 rounded-lg bg-foreground text-background flex items-center justify-center font-black text-lg group-hover:scale-105 transition-transform">
-              W
-            </div>
-            <div className="flex flex-col">
-              <span className="font-extrabold text-base tracking-tight text-foreground leading-none">
-                waesy
-              </span>
-              <span className="text-xs text-muted-foreground font-semibold tracking-wider uppercase">
-                Enterprise
-              </span>
-            </div>
+          {/* Logo Dinâmica Admin Master */}
+          <Link to="/" className="flex items-center gap-3 group cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg">
+            <PlatformBrandMark size="md" />
           </Link>
 
           {/* Navegação Desktop (lg+) — Links Inline Limpos */}
@@ -635,11 +626,9 @@ export function EnterpriseLandingView({ initialSettings }: EnterpriseLandingView
       <footer className="border-t border-border/60 bg-muted/20 py-12 px-4 sm:px-6 mt-auto">
         <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-6 text-center md:text-left">
           <div className="flex flex-col sm:flex-row items-center gap-3">
-            <div className="size-8 rounded-lg bg-foreground text-background flex items-center justify-center font-black text-sm">
-              W
-            </div>
+            <PlatformBrandMark size="sm" />
             <div className="text-xs text-muted-foreground">
-              <span className="font-bold text-foreground">Waesy Platform</span> • Chapecó &amp; São Miguel do Oeste, SC.
+              Chapecó &amp; São Miguel do Oeste, SC.
             </div>
           </div>
 

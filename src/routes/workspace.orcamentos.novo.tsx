@@ -7,6 +7,7 @@ import { NativeBackButton } from "@/components/ui/native-back-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { WaesyDocumentEditor } from "@/components/studio/WaesyDocumentEditor";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -687,18 +688,13 @@ function NovoOrcamentoTravelosPage({
  <ArrowLeft className="size-4" />
  </Link>
  </Button>
- <div>
- <div className="flex items-center gap-2">
- <Badge variant="outline" className="text-xs px-2 py-1 rounded-lg border-primary/30 text-primary bg-primary/10 font-bold">
-  Orçamento Comercial Enterprise
- </Badge>
- <span className="text-xs text-muted-foreground font-mono">
- Total: {formatMoney(totalPriceCents)}
- </span>
- </div>
- <h1 className="text-xl sm:text-2xl font-black text-foreground tracking-tight">
- Novo Orçamento e Roteiro sob Medida
+ <div className="space-y-1">
+ <h1 className="text-xl sm:text-2xl font-semibold text-foreground tracking-tight">
+ Novo Orçamento
  </h1>
+ <p className="text-xs text-muted-foreground font-mono tabular-nums">
+ Total: {formatMoney(totalPriceCents)}
+ </p>
  </div>
  </div>
 
@@ -2580,11 +2576,18 @@ function NovoOrcamentoComercialUniversalPage({
  <div className="space-y-3">
  <div className="space-y-1">
  <Label className="text-xs font-medium">Condições de Pagamento e Entrega</Label>
- <Textarea
+ <WaesyDocumentEditor
  value={conditions}
- onChange={(e) => setConditions(e.target.value)}
+ onChange={setConditions}
+ minHeightClass="min-h-48"
  placeholder="Ex: Pagamento 50% de entrada e 50% na entrega. Prazo de execução: 15 dias úteis."
- className="rounded-lg text-xs min-h-20"
+ variables={[
+   { key: "{{cliente_nome}}", label: "Cliente" },
+   { key: "{{valor_total}}", label: "Valor Total" },
+   { key: "{{validade}}", label: "Validade" },
+   { key: "{{condicoes_pagamento}}", label: "Condições" },
+   { key: "{{empresa_nome}}", label: "Empresa" },
+ ]}
  />
  </div>
 

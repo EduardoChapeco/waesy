@@ -16,6 +16,25 @@ interface AdvancedStoryViewerProps {
  isOpen: boolean;
  onClose: () => void;
  onOpenInternalOffer?: (offerIdOrUrl: string, story: StoryMediaItemDTO) => void;
+ onSelectProduct?: (productId: string) => void;
+ isBrandedApp?: boolean;
+}
+
+function isBlockedGlobalWaesyUrl(rawUrl?: string | null): boolean {
+ if (!rawUrl) return false;
+ const trimmed = rawUrl.trim();
+ if (!trimmed || trimmed === "#") return true;
+ let pathname = trimmed;
+ try {
+   if (/^https?:\/\//i.test(trimmed)) {
+     pathname = new URL(trimmed).pathname;
+   }
+ } catch {
+   // keep raw pathname
+ }
+ return /^\/?(checkout|workspace|conta|_store|mercado|entrar|loja|produto|turismo|evento|classificados)(\/|$|\?)/i.test(
+   pathname,
+ );
 }
 
 export function AdvancedStoryViewer({
@@ -25,6 +44,8 @@ export function AdvancedStoryViewer({
  isOpen,
  onClose,
  onOpenInternalOffer,
+ onSelectProduct,
+ isBrandedApp = false,
 }: AdvancedStoryViewerProps) {
  const [groupIndex, setGroupIndex] = useState(initialGroupIndex);
  const [storyIndex, setStoryIndex] = useState(initialStoryIndex);
@@ -429,6 +450,20 @@ export function AdvancedStoryViewer({
  </div>
  </div>
 
+ {onSelectProduct ? (
+ <Button
+ size="sm"
+ type="button"
+ onClick={() => {
+   const prodId = currentStory.product_info?.id;
+   onClose();
+   if (prodId) onSelectProduct(prodId);
+ }}
+ className="h-11 min-h-11 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 font-bold text-xs px-4 shrink-0 flex items-center justify-center cursor-pointer"
+ >
+ Comprar
+ </Button>
+ ) : (
  <Button
  size="sm"
  asChild
@@ -436,6 +471,7 @@ export function AdvancedStoryViewer({
  >
  <a href={`/produto/${currentStory.product_info.id}`}>Comprar</a>
  </Button>
+ )}
  </div>
  )}
 
@@ -459,7 +495,7 @@ export function AdvancedStoryViewer({
        <span>{currentStory.link_cta || "Ver Descrição da Oferta"}</span>
        <ArrowRight size={14} weight="bold" />
      </Button>
-   ) : (
+   ) : !isBrandedApp || !isBlockedGlobalWaesyUrl(currentStory.link_url) ? (
      <Button
        asChild
        className="w-full h-11 min-h-11 rounded-lg bg-card hover:bg-muted text-foreground border border-border font-bold text-xs flex items-center justify-center gap-2 transition-colors"
@@ -469,7 +505,7 @@ export function AdvancedStoryViewer({
          <ArrowRight size={14} weight="bold" />
        </a>
      </Button>
-   )
+   ) : null
  )}
 
  {/* Hashtags e Badge de Co-Publicação */}

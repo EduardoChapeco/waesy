@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getServerClient } from "@/lib/supabase";
 import { getIdentity } from "./identity.functions";
+import { assertStoreAccess } from "@/lib/server-access";
 import { z } from "zod";
 import { slugify } from "@/lib/slug-utils";
 
@@ -29,6 +30,7 @@ export const promoteClassifiedToWorkspace = createServerFn({ method: "POST" })
     if (!effectiveStoreId) {
       throw new Error("Loja não encontrada para vincular o anúncio ao Workspace Pro.");
     }
+    assertStoreAccess(identity as any, undefined, effectiveStoreId);
 
     // Busca o classificado
     const { data: classified, error: fetchErr } = await supabase

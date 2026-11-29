@@ -4,17 +4,23 @@ import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { assertStoreAccess, getServerIdentity, STAFF_ROLES } from "@/lib/server-access";
 import { isContactScopeSuppressed, type WhatsAppContactScope } from "@/lib/whatsapp-contact-scope";
+import {
+  buildCanonicalPhoneVariants,
+  canonicalizeWhatsAppPhoneE164,
+} from "@/lib/whatsapp-canonical-phone";
 
 const providerSchema = z.enum(["whatsapp_cloud_api", "evolution_api", "wasender_api", "render_bridge", "custom_webhook"]);
 const contactScopeSchema = z.enum(["lead", "internal_team", "stakeholder", "supplier", "ignored"]);
 const phoneSchema = z.string().trim().min(7).max(32);
 
-function normalizePhone(value: string) {
+export function normalizePhone(value: string) {
+  const canonical = canonicalizeWhatsAppPhoneE164(value);
+  if (canonical) return canonical;
   const digits = value.replace(/\D/g, "");
   if (digits.length < 7) throw new Error("Telefone WhatsApp inválido.");
   return `+${digits}`;
 }
-function phoneHash(phone: string) { return createHash("sha256").update(phone).digest("hex"); }
+export function phoneHash(phone: string) { return createHash("sha256").update(phone).digest("hex"); }
 
 export const listWhatsAppContactIdentities = createServerFn({ method: "GET" })
   .validator(z.object({ query: z.string().optional(), consentStatus: z.enum(["all", "unknown", "opted_in", "opted_out"]).optional(), contactScope: z.enum(["all", "lead", "internal_team", "stakeholder", "supplier", "ignored"]).optional(), limit: z.number().int().min(1).max(100).optional() }).optional())
@@ -46,6 +52,15 @@ export const upsertWhatsAppContactIdentity = createServerFn({ method: "POST" })
     assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support"]);
     const phone = data.phone ? normalizePhone(data.phone) : null;
     const hash = phone ? phoneHash(phone) : null;
+    const phoneVariants = data.phone ? buildCanonicalPhoneVariants(data.phone) : [];
+    const variantHashes = Array.from(
+      new Set([
+        ...(hash ? [hash] : []),
+        ...phoneVariants
+          .filter((v) => v.startsWith("+") || /^\d{10,15}$/.test(v))
+          .map((v) => phoneHash(v.startsWith("+") ? v : `+${v}`)),
+      ]),
+    );
     if (!data.externalUserId && !hash) throw new Error("É necessário informar o identificador externo ou telefone.");
     const db = getServerClient();
     let existing: any = null;
@@ -53,9 +68,41 @@ export const upsertWhatsAppContactIdentity = createServerFn({ method: "POST" })
       const result = await db.from("whatsapp_contact_identities").select("*").eq("store_id", identity.store_id).eq("provider", data.provider).eq("external_user_id", data.externalUserId).maybeSingle();
       existing = result.data;
     }
-    if (!existing && hash) {
-      const result = await db.from("whatsapp_contact_identities").select("*").eq("store_id", identity.store_id).eq("provider", data.provider).eq("phone_hash", hash).maybeSingle();
+    if (!existing && variantHashes.length > 0) {
+      const result =
+        variantHashes.length === 1
+          ? await db
+              .from("whatsapp_contact_identities")
+              .select("*")
+              .eq("store_id", identity.store_id)
+              .eq("provider", data.provider)
+              .eq("phone_hash", variantHashes[0])
+              .maybeSingle()
+          : await db
+              .from("whatsapp_contact_identities")
+              .select("*")
+              .eq("store_id", identity.store_id)
+              .eq("provider", data.provider)
+              .in("phone_hash", variantHashes)
+              .order("updated_at", { ascending: false })
+              .limit(1)
+              .maybeSingle();
       existing = result.data;
+    }
+    if (!existing && phoneVariants.length > 0) {
+      const e164Variants = phoneVariants.filter((v) => v.startsWith("+") || /^\d{10,15}$/.test(v));
+      if (e164Variants.length > 0) {
+        const result = await db
+          .from("whatsapp_contact_identities")
+          .select("*")
+          .eq("store_id", identity.store_id)
+          .eq("provider", data.provider)
+          .in("phone_e164", e164Variants)
+          .order("updated_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        existing = result.data;
+      }
     }
     const resolvedScope: WhatsAppContactScope = data.contactScope || existing?.contact_scope || "lead";
     const resolvedSuppress = data.suppressLeadCapture ?? isContactScopeSuppressed(resolvedScope, existing?.suppress_lead_capture);
@@ -95,7 +142,11 @@ export const upsertWhatsAppContactIdentity = createServerFn({ method: "POST" })
     const syncThreadOr: string[] = [];
     if (savedIdentity?.id) syncThreadOr.push(`channel_identity_id.eq.${savedIdentity.id}`);
     if (data.externalUserId) syncThreadOr.push(`entity_id.eq.${data.externalUserId}`);
-    if (!isGroup && phone) syncThreadOr.push(`primary_phone_e164.eq.${phone}`);
+    if (!isGroup && phone) {
+      for (const pv of phoneVariants.length > 0 ? phoneVariants : [phone]) {
+        syncThreadOr.push(`primary_phone_e164.eq.${pv}`);
+      }
+    }
 
     if (syncThreadOr.length > 0 && (resolvedName || (!isGroup && phone) || data.customerId || data.leadId)) {
       const threadSync: Record<string, any> = { updated_at: new Date().toISOString() };

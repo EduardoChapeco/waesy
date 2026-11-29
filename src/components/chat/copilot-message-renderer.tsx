@@ -31,6 +31,7 @@ interface CopilotMessageRendererProps {
   content: string;
   isUser?: boolean;
   className?: string;
+  openInternalLinksInNewTab?: boolean;
 }
 
 /**
@@ -158,7 +159,12 @@ function CodeBlock({ code, language }: { code: string; language?: string }) {
   );
 }
 
-export function CopilotMessageRenderer({ content, isUser = false, className }: CopilotMessageRendererProps) {
+export function CopilotMessageRenderer({
+  content,
+  isUser = false,
+  className,
+  openInternalLinksInNewTab = false,
+}: CopilotMessageRendererProps) {
   if (isUser) {
     return (
       <div className={cn("text-xs sm:text-sm leading-relaxed whitespace-pre-wrap break-words", className)}>
@@ -281,6 +287,8 @@ export function CopilotMessageRenderer({ content, isUser = false, className }: C
               return (
                 <Link
                   to={internalRoute as any}
+                  target={openInternalLinksInNewTab ? "_blank" : undefined}
+                  rel={openInternalLinksInNewTab ? "noopener noreferrer" : undefined}
                   className="text-primary font-medium underline underline-offset-2 hover:text-primary/80 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded inline-flex items-center min-h-11 sm:min-h-0"
                 >
                   {children}
@@ -321,6 +329,8 @@ export function CopilotMessageRenderer({ content, isUser = false, className }: C
               return (
                 <Link
                   to={inlineRoute as any}
+                  target={openInternalLinksInNewTab ? "_blank" : undefined}
+                  rel={openInternalLinksInNewTab ? "noopener noreferrer" : undefined}
                   className="px-2 py-1 rounded-md bg-primary/10 font-mono text-2xs sm:text-xs text-primary font-semibold hover:bg-primary/15 transition-colors underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring inline-flex items-center min-h-11 sm:min-h-0"
                 >
                   {rawText.trim()}

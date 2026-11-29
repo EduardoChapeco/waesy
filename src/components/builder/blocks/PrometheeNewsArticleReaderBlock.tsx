@@ -24,6 +24,7 @@ import { EditorialAdSlot } from "@/components/news/editorial-ad-slot";
 import { listArticleComments, submitArticleComment } from "@/services/news.functions";
 import { toast } from "sonner";
 import { isUuid } from "@/lib/utils";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 
 export interface PrometheeNewsArticleReaderBlockProps extends BaseSiteBlockProps {
   data: PrometheeNewsArticleReaderBlockData;
@@ -50,6 +51,7 @@ export function PrometheeNewsArticleReaderBlock({
   newsArticles = [],
   sponsors = [],
 }: PrometheeNewsArticleReaderBlockProps) {
+  const brandScope = useBrandedAppScope();
   const portal = usePrometheePortalController();
   const [showSummary, setShowSummary] = useState(false);
   const [comments, setComments] = useState<ReaderCommentItem[]>([]);
@@ -121,7 +123,13 @@ export function PrometheeNewsArticleReaderBlock({
   const isSaved = Boolean(portal.savedIds[article.id]);
 
   const handleBack = () => {
-    if (data?.backHref && !isEditing && typeof window !== "undefined" && !portal.activeArticle) {
+    if (
+      data?.backHref &&
+      !isEditing &&
+      !brandScope.isBrandedApp &&
+      typeof window !== "undefined" &&
+      !portal.activeArticle
+    ) {
       window.location.assign(data.backHref);
       return;
     }

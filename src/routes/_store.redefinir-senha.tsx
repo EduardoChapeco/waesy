@@ -88,7 +88,7 @@ function ResetPasswordPage() {
  </div>
  <Button
  asChild
- className="w-full h-11 min-h-11 rounded-xl font-semibold text-xs"
+ className="w-full h-11 min-h-11 rounded-lg font-semibold text-xs"
  >
  <Link to="/entrar">Ir para o Login</Link>
  </Button>
@@ -108,14 +108,14 @@ function ResetPasswordPage() {
  <div className="pt-2 space-y-2">
  <Button
  asChild
- className="w-full h-11 min-h-11 rounded-xl font-semibold text-xs"
+ className="w-full h-11 min-h-11 rounded-lg font-semibold text-xs"
  >
  <Link to="/recuperar-senha">Solicitar Novo Link</Link>
  </Button>
  <Button
  asChild
  variant="outline"
- className="w-full h-11 min-h-11 rounded-xl text-xs font-semibold"
+ className="w-full h-11 min-h-11 rounded-lg text-xs font-semibold"
  >
  <Link to="/entrar">Voltar ao Login</Link>
  </Button>
@@ -159,7 +159,7 @@ function ResetPasswordPage() {
  <Button
  type="submit"
  disabled={isLoading}
- className="w-full h-11 min-h-11 rounded-xl font-semibold text-xs mt-2"
+ className="w-full h-11 min-h-11 rounded-lg font-semibold text-xs mt-2"
  >
  {isLoading ? "Salvando..." : "Salvar Nova Senha"}
  </Button>

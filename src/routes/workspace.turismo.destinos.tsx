@@ -598,7 +598,6 @@ export default function WorkspaceDestinationsPage() {
           onSearchChange={setSearch}
           searchPlaceholder="Buscar por cidade, UF, aeroporto IATA (ex: MCZ, Gramado)..."
           onMetricsClick={() => setIsMetricsOpen(true)}
-          metricsBadge={metrics.total > 0 ? `${metrics.total} Destinos` : undefined}
           secondaryAction={{
             label: "Simulador de Multas",
             icon: Calculator,
@@ -1188,11 +1187,8 @@ export default function WorkspaceDestinationsPage() {
  {/* Lista de Seções Adicionadas */}
  {sections.length === 0 ? (
  <div className="p-10 rounded-lg border border-border/60 bg-muted/10 text-center space-y-2">
- <Layers className="size-8 mx-auto text-muted-foreground/40" />
- <p className="text-xs font-bold text-foreground">Nenhuma seção personalizada adicionada ainda</p>
- <p className="text-xs text-muted-foreground/75 text-muted-foreground max-w-md mx-auto">
- Clique em um dos botões acima para adicionar seções de Foto + Texto, Atrações, Gastronomia ou FAQ, ou aplique um modelo pronto na aba 1.
- </p>
+ <Layers className="size-6 mx-auto text-muted-foreground/40" />
+ <p className="text-xs font-medium text-muted-foreground">Nenhuma seção adicionada.</p>
  </div>
  ) : (
  <div className="space-y-4">

@@ -163,9 +163,9 @@ export function TravelPromoFlyerModal({
   const resolvedInitialInstallments =
     propInstallments || initialData?.maxInstallments || 15;
   const resolvedInitialBg =
-    propBackgroundImageUrl || initialData?.backgroundImageUrl || "/brand-logo.png";
+    propBackgroundImageUrl || initialData?.backgroundImageUrl || "";
   const resolvedStoreName =
-    propStoreName || initialData?.storeName || "Excelência Tour";
+    propStoreName || initialData?.storeName || "Agência Oficial";
 
   // Estados de edição do Flyer / StoryDocument
   const [templateId, setTemplateId] = useState<string>(

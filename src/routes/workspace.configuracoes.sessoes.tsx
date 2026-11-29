@@ -15,6 +15,7 @@ import { useState, useMemo } from "react";
 import { getUserSecurityAuditLogs, getUserRegisteredDevices, revokeUserDevice } from "@/services/auth.functions";
 import { getStoreAuditLogs, type StoreAuditLogItem } from "@/services/admin-logs.functions";
 import { Button } from "@/components/ui/button";
+import { SegmentedControl } from "@/design-system/components";
 import { NativeBackButton } from "@/components/ui/native-back-button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -23,7 +24,7 @@ import { Shield, ShieldCheck, Smartphone, Laptop, Globe, MapPin, Clock, ArrowLef
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { format } from "date-fns";
-import { ptBR } from "date-fns/locale";
+import { ptBR } from "date-fns/locale/pt-BR";
 
 export const Route = createFileRoute("/workspace/configuracoes/sessoes")({
   head: () => ({
@@ -133,77 +134,46 @@ function WorkspaceSessionsAndAuditPage() {
 
   return (
     <div className="w-full px-0 sm:px-0 space-y-6 pb-20 animate-in fade-in duration-200">
-      {/* Header Canônico */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/60 pb-4">
+      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/60 pb-4">
         <div className="flex items-center gap-3">
           <NativeBackButton fallbackHref="/workspace/configuracoes" />
-          <div>
-            <h1 className="text-xl font-bold tracking-tight text-foreground">
-              Sessões e Auditoria da Loja
-            </h1>
-            <p className="text-xs text-muted-foreground mt-1">
-              Governança bilateral: consulte o histórico de alterações da equipe e gerencie dispositivos conectados.
-            </p>
-          </div>
+          <h1 className="text-xl font-semibold tracking-tight text-foreground">
+            Sessões e Auditoria
+          </h1>
         </div>
 
         <Button
           variant="outline"
-          size="sm"
           onClick={handleRefresh}
           disabled={isRefreshing}
-          className="self-start sm:self-auto gap-2 rounded-lg text-xs cursor-pointer"
+          className="self-start sm:self-auto h-11 min-h-11 px-4 gap-2 rounded-lg text-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <RefreshCw className={`size-3.5 ${isRefreshing ? "animate-spin motion-reduce:animate-none" : ""}`} />
           Sincronizar
         </Button>
-      </div>
+      </header>
 
       {/* Tabs Switcher: Auditoria da Loja vs Sessões Pessoais */}
-      <div className="flex items-center gap-2 border-b border-border/40 pb-2">
-        <button
-          onClick={() => setActiveTab("store_audit")}
-          className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
-            "flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer",
-            activeTab === "store_audit"
-              ? "bg-primary text-primary-foreground shadow-2xs"
-              : "text-muted-foreground hover:bg-muted/50"
-          )}
-        >
-          <History className="size-3.5" />
-          <span>Trilha de Auditoria da Loja</span>
-          <Badge
-            variant="secondary"
-            className={cn(
-              "text-xs px-2 py-0 h-4 font-mono",
-              activeTab === "store_audit" ? "bg-primary-foreground/20 text-primary-foreground" : ""
-            )}
-          >
-            {storeAuditLogs.length}
-          </Badge>
-        </button>
-
-        <button
-          onClick={() => setActiveTab("sessions")}
-          className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
-            "flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer",
-            activeTab === "sessions"
-              ? "bg-primary text-primary-foreground shadow-2xs"
-              : "text-muted-foreground hover:bg-muted/50"
-          )}
-        >
-          <ShieldCheck className="size-3.5" />
-          <span>Sessões e Dispositivos</span>
-          <Badge
-            variant="secondary"
-            className={cn(
-              "text-xs px-2 py-0 h-4 font-mono",
-              activeTab === "sessions" ? "bg-primary-foreground/20 text-primary-foreground" : ""
-            )}
-          >
-            {devices.length}
-          </Badge>
-        </button>
+      <div className="flex items-center border-b border-border/40 pb-3">
+        <SegmentedControl
+          size="sm"
+          value={activeTab}
+          onChange={(val) => setActiveTab(val as any)}
+          options={[
+            {
+              id: "store_audit",
+              label: "Trilha de Auditoria da Loja",
+              icon: <History className="size-3.5" />,
+              badge: String(storeAuditLogs.length),
+            },
+            {
+              id: "sessions",
+              label: "Sessões e Dispositivos",
+              icon: <ShieldCheck className="size-3.5" />,
+              badge: String(devices.length),
+            },
+          ]}
+        />
       </div>
 
       {/* ============================================================
@@ -213,33 +183,20 @@ function WorkspaceSessionsAndAuditPage() {
         <section className="space-y-4">
           {/* Barra de Filtro e Busca */}
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-muted/10 p-3 rounded-lg border border-border/60">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="waesy-tab-strip flex flex-wrap items-center gap-2">
               <span className="text-xs font-semibold text-muted-foreground mr-1">Entidade:</span>
-              <button
-                onClick={() => setEntityFilter("all")}
-                className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
-                  "px-3 py-1 rounded-lg text-xs transition-colors cursor-pointer",
-                  entityFilter === "all"
-                    ? "bg-primary text-primary-foreground font-semibold"
-                    : "text-muted-foreground hover:bg-muted/50"
-                )}
-              >
-                Todas ({storeAuditLogs.length})
-              </button>
-              {uniqueEntities.map((ent) => (
-                <button
-                  key={ent}
-                  onClick={() => setEntityFilter(ent)}
-                  className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
-                    "px-3 py-1 rounded-lg text-xs transition-colors cursor-pointer capitalize",
-                    entityFilter === ent
-                      ? "bg-primary text-primary-foreground font-semibold"
-                      : "text-muted-foreground hover:bg-muted/50"
-                  )}
-                >
-                  {ent}
-                </button>
-              ))}
+              <SegmentedControl
+                size="sm"
+                value={entityFilter}
+                onChange={(val) => setEntityFilter(val)}
+                options={[
+                  { id: "all", label: `Todas (${storeAuditLogs.length})` },
+                  ...uniqueEntities.map((ent) => ({
+                    id: ent,
+                    label: ent.charAt(0).toUpperCase() + ent.slice(1),
+                  })),
+                ]}
+              />
             </div>
 
             <Input

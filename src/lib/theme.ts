@@ -27,7 +27,8 @@ function getSystemPreference(): "light" | "dark" {
 export function resolveEffectiveTheme(mode: ThemeMode): "light" | "dark" {
  if (mode === "dark") return "dark";
  if (mode === "light") return "light";
- return getSystemPreference();
+ if (mode === "system") return getSystemPreference();
+ return "light";
 }
 
 export function applyThemeToDOM(mode: ThemeMode) {
@@ -41,20 +42,20 @@ export function applyThemeToDOM(mode: ThemeMode) {
  html.style.colorScheme = effective;
 }
 
-// ── Singleton Store ──
-let currentTheme: ThemeMode = "system";
+// ── Singleton Store (Tema Padrão: Light) ──
+let currentTheme: ThemeMode = "light";
 
 function getStoredTheme(): ThemeMode {
- if (typeof localStorage === "undefined") return "system";
+ if (typeof localStorage === "undefined") return "light";
  try {
- const stored = localStorage.getItem(STORAGE_KEY) || localStorage.getItem("waesy-theme");
- if (stored === "light" || stored === "dark" || stored === "system") {
+ const stored = localStorage.getItem(STORAGE_KEY);
+ if (stored === "light" || stored === "dark") {
  return stored;
  }
  } catch (e) {
     console.warn("[theme] Falha ao ler tema do localStorage:", e);
   }
- return "system";
+ return "light";
 }
 
 // Inicialização imediata em ambiente browser
@@ -62,19 +63,10 @@ if (typeof window !== "undefined") {
  currentTheme = getStoredTheme();
  applyThemeToDOM(currentTheme);
 
- // Listener para mudança de prefers-color-scheme no SO quando em modo "system"
- const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
- mediaQuery.addEventListener("change", () => {
- if (getStoredTheme() === "system") {
- applyThemeToDOM("system");
- window.dispatchEvent(new CustomEvent(THEME_CHANGE_EVENT));
- }
- });
-
  // Listener para sincronização entre abas
  window.addEventListener("storage", (e) => {
  if (e.key === STORAGE_KEY) {
- const val = (e.newValue as ThemeMode) || "system";
+ const val: ThemeMode = e.newValue === "dark" ? "dark" : "light";
  currentTheme = val;
  applyThemeToDOM(val);
  window.dispatchEvent(new CustomEvent(THEME_CHANGE_EVENT));
@@ -91,11 +83,11 @@ function subscribe(callback: () => void) {
 }
 
 function getSnapshot(): ThemeMode {
- return typeof window !== "undefined" ? getStoredTheme() : "system";
+ return typeof window !== "undefined" ? getStoredTheme() : "light";
 }
 
 function getServerSnapshot(): ThemeMode {
- return "system";
+ return "light";
 }
 
 // ── Hook Canônico ──
@@ -129,8 +121,8 @@ export function useTheme() {
 export const themeInitScript = `
 (function() {
  try {
- var stored = localStorage.getItem('${STORAGE_KEY}') || localStorage.getItem('waesy-theme');
- var isDark = stored === 'dark' || ((!stored || stored === 'system') && window.matchMedia('(prefers-color-scheme: dark)').matches);
+ var stored = localStorage.getItem('${STORAGE_KEY}');
+ var isDark = stored === 'dark';
  var html = document.documentElement;
  html.classList.remove('light', 'dark');
  if (isDark) {

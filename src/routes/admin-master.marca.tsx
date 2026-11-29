@@ -174,8 +174,18 @@ function AdminMasterMarcaPage() {
  },
  });
 
- setter(res.url);
- toast.success("Mídia enviada com sucesso!");
+  setter(res.url);
+
+  // Propaga imediatamente logo e favicon para platform_brand_settings + cache global
+  if (category === "logo" || category === "favicon") {
+    await updatePlatformBrandSettings({
+      data: category === "logo" ? { logo_url: res.url, show_logo: true } : { favicon_url: res.url },
+    });
+    router.invalidate();
+    toast.success("Logo enviada e sincronizada em toda a plataforma!");
+  } else {
+    toast.success("Mídia enviada com sucesso!");
+  }
  } catch (err: any) {
  toast.error(err?.message || "Erro ao fazer upload da imagem.");
  } finally {

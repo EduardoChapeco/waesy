@@ -85,10 +85,18 @@ export default function WorkspaceCrmPage() {
       toast.success(res.created ? "Conversa WhatsApp iniciada e vinculada ao lead!" : "Conversa WhatsApp vinculada!");
       setSelectedEntity(null);
       setThreadPickerOpen(false);
-      await navigate({
-        to: "/workspace/atendimento/chat" as any,
-        search: { threadId: res.threadId, leadId } as any,
-      });
+      if (typeof window !== "undefined") {
+        const params = new URLSearchParams();
+        if (res.threadId) params.set("threadId", String(res.threadId));
+        if (leadId) params.set("leadId", String(leadId));
+        const qs = params.toString();
+        window.open(`/workspace/atendimento/chat${qs ? `?${qs}` : ""}`, "_blank", "noopener,noreferrer");
+      } else {
+        await navigate({
+          to: "/workspace/atendimento/chat",
+          search: { threadId: res.threadId, leadId },
+        });
+      }
     } catch (err: any) {
       toast.error(err?.message || "Nao foi possivel abrir ou vincular conversa WhatsApp.");
     } finally {
@@ -765,7 +773,12 @@ export default function WorkspaceCrmPage() {
                               className="size-11 min-h-11 min-w-11 p-0 rounded-lg text-primary hover:text-primary hover:bg-primary/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                               title="Atender no SAC"
                             >
-                              <Link to={"/workspace/atendimento/chat" as any} search={{ search: customer.phone || customer.full_name || undefined, threadId: undefined } as any}>
+                              <Link
+                                to="/workspace/atendimento/chat"
+                                search={{ search: customer.phone || customer.full_name || undefined, threadId: undefined }}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
                                 <Headphones className="size-4" />
                               </Link>
                             </Button>

@@ -1,9 +1,10 @@
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
   getCachedCustomer360,
   setCachedCustomer360,
 } from "@/lib/chat-client-cache";
 import { sanitizeCustomerEmail } from "@/lib/contact-sanitize";
+import { resolveContactDisplayName } from "@/lib/atendimento/contact-display-name";
 import { C360AttributionJourneyCard } from "@/components/chat/c360/C360AttributionJourneyCard";
 import { CopilotSondagemChecklistCard } from "@/components/chat/CopilotSondagemChecklistCard";
 import { ImageUpload } from "@/components/ui/image-upload";
@@ -195,8 +196,57 @@ export const Customer360Sidebar: React.FC<Customer360SidebarProps> = ({
   onContactScopeChanged,
   onProfileSynced,
 }) => {
-  const isTourism = niche === "tourism" || String(storeName || "").toLowerCase().includes("tour") || String(storeName || "").toLowerCase().includes("viag") || String(storeName || "").toLowerCase().includes("excurs");
   const [data, setData] = useState<any>(null);
+  const effectiveNiche = String(niche || data?.storeInfo?.niche || "generic").toLowerCase();
+  const isTourism =
+    effectiveNiche === "tourism" ||
+    effectiveNiche === "turismo" ||
+    effectiveNiche.includes("travel") ||
+    String(storeName || "").toLowerCase().includes("tour") ||
+    String(storeName || "").toLowerCase().includes("viag") ||
+    String(storeName || "").toLowerCase().includes("excurs");
+  const isServiceOrHealthNiche = [
+    "healthcare",
+    "dental",
+    "aesthetics_clinic",
+    "psychology",
+    "beauty_salon",
+    "barbershop",
+    "vet_petshop",
+    "services",
+    "law_firm",
+    "accounting",
+    "education",
+  ].some((k) => effectiveNiche.includes(k));
+  const visibleAiSpecialists = AI_AGENT_SPECIALISTS.filter(
+    (ag) => ag.id !== "tourism_concierge" || isTourism,
+  );
+  const adaptiveOnboardingSteps = useMemo(() => {
+    if (isTourism) return ONBOARDING_CS_STEPS;
+    const labelMap: Record<string, { shortLabel: string; fullLabel: string; description: string }> = isServiceOrHealthNiche
+      ? {
+          docs_received: { shortLabel: "Cadastro", fullLabel: "Cadastro Confirmado", description: "Dados e documentos do cliente conferidos" },
+          contract_signed: { shortLabel: "Termo", fullLabel: "Termo ou Contrato", description: "Aceite ou assinatura registrada" },
+          payment_verified: { shortLabel: "Pagamento", fullLabel: "Pagamento Confirmado", description: "Sinal ou faturamento conciliado" },
+          issuance_completed: { shortLabel: "Agenda", fullLabel: "Horário Confirmado", description: "Reserva ou sessão alocada na agenda" },
+          vouchers_sent: { shortLabel: "Orientações", fullLabel: "Preparo Enviado", description: "Instruções pré-atendimento enviadas" },
+          onboarding_ready: { shortLabel: "Atendido", fullLabel: "Atendimento Realizado", description: "Serviço ou consulta executada" },
+          cs_completed: { shortLabel: "Pós-Atend.", fullLabel: "Retorno e Avaliação", description: "Acompanhamento de satisfação concluído" },
+        }
+      : {
+          docs_received: { shortLabel: "Cadastro", fullLabel: "Dados Conferidos", description: "Cadastro e endereço validados" },
+          contract_signed: { shortLabel: "Pedido", fullLabel: "Pedido Confirmado", description: "Itens ou proposta aprovada" },
+          payment_verified: { shortLabel: "Pagamento", fullLabel: "Pagamento Conciliado", description: "PIX, cartão ou boleto confirmado" },
+          issuance_completed: { shortLabel: "Separação", fullLabel: "Em Preparação", description: "Pedido separado ou produzido" },
+          vouchers_sent: { shortLabel: "Envio", fullLabel: "Código / Despacho", description: "Rastreio ou saída para entrega informada" },
+          onboarding_ready: { shortLabel: "Entregue", fullLabel: "Entrega Concluída", description: "Recebimento confirmado pelo cliente" },
+          cs_completed: { shortLabel: "Pós-Venda", fullLabel: "Pós-Venda Concluído", description: "Satisfação e recompra acompanhadas" },
+        };
+    return ONBOARDING_CS_STEPS.map((s) => ({
+      ...s,
+      ...(labelMap[s.key] || {}),
+    }));
+  }, [isTourism, isServiceOrHealthNiche]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isCreatingLead, setIsCreatingLead] = useState(false);
@@ -223,6 +273,7 @@ export const Customer360Sidebar: React.FC<Customer360SidebarProps> = ({
   const [activeC360Module, setActiveC360Module] = useState<
     "overview" | "profile" | "docs" | "lead" | "quotes" | "vertical" | "contracts" | "finance" | "forms" | "support"
   >("overview");
+  const [showEmptyModules, setShowEmptyModules] = useState(false);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [isSyncingWhatsAppProfile, setIsSyncingWhatsAppProfile] = useState(false);
   const [isEditingAttribution, setIsEditingAttribution] = useState(false);
@@ -1130,12 +1181,20 @@ export const Customer360Sidebar: React.FC<Customer360SidebarProps> = ({
     rawDisplayPhone && !isSyntheticMetaLid(rawDisplayPhone, rawDisplayPhone)
       ? rawDisplayPhone
       : null;
-  const rawDisplayName = profile?.full_name || data?.groupSubject || guestName || "";
-  const safeDisplayName = !isRawLidOrSyntheticName(rawDisplayName, rawDisplayPhone)
-    ? rawDisplayName
-    : effectiveIsGroup
-      ? "Grupo WhatsApp"
-      : `Contato WhatsApp #${String(rawDisplayName || rawDisplayPhone || "").replace(/\D/g, "").slice(-4) || "LID"}`;
+  const resolvedHumanName = resolveContactDisplayName(
+    profile?.full_name,
+    activeOpportunity?.full_name,
+    data?.groupSubject,
+    guestName,
+  );
+  const rawDisplayName = resolvedHumanName || profile?.full_name || data?.groupSubject || guestName || "";
+  const safeDisplayName = resolvedHumanName
+    ? resolvedHumanName
+    : !isRawLidOrSyntheticName(rawDisplayName, rawDisplayPhone)
+      ? rawDisplayName
+      : effectiveIsGroup
+        ? "Grupo WhatsApp"
+        : `Contato WhatsApp #${String(rawDisplayName || rawDisplayPhone || "").replace(/\D/g, "").slice(-4) || "LID"}`;
 
   const clientAccessMeta = data?.storeInfo?.client_app_access || null;
   const clientCodeDisplay = clientAccessMeta?.client_code || effectiveTraceHash.replace(/^#/, "");
@@ -1727,88 +1786,114 @@ export const Customer360Sidebar: React.FC<Customer360SidebarProps> = ({
             )}
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-2">
-            {(
-              [
-                {
-                  id: "profile",
-                  label: "Perfil & App",
-                  count: null,
-                  icon: User,
-                },
-                {
-                  id: "docs",
-                  label: "Documentos",
-                  count: documents.length,
-                  icon: CreditCard,
-                },
-                {
-                  id: "lead",
-                  label: "Lead & Card",
-                  count: opportunities.length,
-                  icon: Target,
-                },
-                {
-                  id: "quotes",
-                  label: "Cotações",
-                  count: quotes.length,
-                  icon: BadgePercent,
-                },
-                {
-                  id: "vertical",
-                  label: /turis|viag|agenc/i.test(niche || data?.storeInfo?.niche || "")
-                    ? "Viagens"
-                    : "Pedidos",
-                  count: trips.length + orders.length,
-                  icon: /turis|viag|agenc/i.test(niche || data?.storeInfo?.niche || "") ? Plane : ShoppingBag,
-                },
-                {
-                  id: "contracts",
-                  label: "Contratos",
-                  count: contracts.length,
-                  icon: FileSignature,
-                },
-                {
-                  id: "finance",
-                  label: "Financeiro",
-                  count: invoices.length + (Array.isArray(data?.installmentPlans) ? data.installmentPlans.length : 0),
-                  icon: Receipt,
-                },
-                {
-                  id: "forms",
-                  label: "Formulários",
-                  count: Array.isArray(data?.formSubmissions) ? data.formSubmissions.length : 0,
-                  icon: ClipboardList,
-                },
-                {
-                  id: "support",
-                  label: "Suporte SAC",
-                  count: tickets.length,
-                  icon: ShieldAlert,
-                },
-              ] as const
-            ).map((mod) => {
-              const Icon = mod.icon;
-              return (
-                <button
-                  key={mod.id}
-                  type="button"
-                  onClick={() => setActiveC360Module(mod.id)}
-                  className="min-h-11 rounded-xl border border-border/70 bg-card hover:bg-muted/40 px-3 py-2 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                >
-                  <span className="inline-flex items-center gap-2 min-w-0">
-                    <Icon className="size-3.5 text-primary shrink-0" />
-                    <span className="text-xs font-semibold text-foreground truncate">{mod.label}</span>
-                  </span>
-                  {mod.count !== null && (
-                    <span className="px-2 py-1 rounded-md bg-muted text-xs font-medium text-muted-foreground shrink-0">
-                      {mod.count}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
+          (() => {
+            const allModules = [
+              {
+                id: "profile" as const,
+                label: "Perfil & App",
+                count: null as number | null,
+                icon: User,
+              },
+              {
+                id: "docs" as const,
+                label: "Documentos",
+                count: documents.length,
+                icon: CreditCard,
+              },
+              {
+                id: "lead" as const,
+                label: "Lead & Card",
+                count: opportunities.length,
+                icon: Target,
+              },
+              {
+                id: "quotes" as const,
+                label: "Cotações",
+                count: quotes.length,
+                icon: BadgePercent,
+              },
+              {
+                id: "vertical" as const,
+                label: /turis|viag|agenc/i.test(niche || data?.storeInfo?.niche || "")
+                  ? "Viagens"
+                  : "Pedidos",
+                count: trips.length + orders.length,
+                icon: /turis|viag|agenc/i.test(niche || data?.storeInfo?.niche || "") ? Plane : ShoppingBag,
+              },
+              {
+                id: "contracts" as const,
+                label: "Contratos",
+                count: contracts.length,
+                icon: FileSignature,
+              },
+              {
+                id: "finance" as const,
+                label: "Financeiro",
+                count: invoices.length + (Array.isArray(data?.installmentPlans) ? data.installmentPlans.length : 0),
+                icon: Receipt,
+              },
+              {
+                id: "forms" as const,
+                label: "Formulários",
+                count: Array.isArray(data?.formSubmissions) ? data.formSubmissions.length : 0,
+                icon: ClipboardList,
+              },
+              {
+                id: "support" as const,
+                label: "Suporte SAC",
+                count: tickets.length,
+                icon: ShieldAlert,
+              },
+            ];
+            const activeMods = allModules.filter((m) => m.count === null || m.count > 0);
+            const emptyMods = allModules.filter((m) => m.count === 0);
+            const visibleMods = showEmptyModules ? allModules : activeMods;
+
+            return (
+              <div className="space-y-2">
+                <div className="grid grid-cols-1 gap-2">
+                  {visibleMods.map((mod) => {
+                    const Icon = mod.icon;
+                    const hasItems = typeof mod.count === "number" && mod.count > 0;
+                    return (
+                      <button
+                        key={mod.id}
+                        type="button"
+                        onClick={() => setActiveC360Module(mod.id)}
+                        className="min-h-11 rounded-xl border border-border/70 bg-card hover:bg-muted/40 px-3 py-2 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                      >
+                        <span className="inline-flex items-center gap-2 min-w-0">
+                          <Icon className="size-4 text-primary shrink-0" />
+                          <span className="text-sm font-semibold text-foreground truncate">{mod.label}</span>
+                        </span>
+                        {mod.count !== null && (
+                          <span
+                            className={`px-2 py-1 rounded-md text-xs font-semibold shrink-0 ${
+                              hasItems ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"
+                            }`}
+                          >
+                            {mod.count}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+                {emptyMods.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowEmptyModules((prev) => !prev)}
+                    aria-expanded={showEmptyModules}
+                    className="w-full min-h-11 sm:min-h-9 rounded-lg border border-border/60 bg-muted/30 hover:bg-muted px-3 py-2 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  >
+                    {showEmptyModules
+                      ? "Ocultar módulos vazios"
+                      : `Mais módulos (${emptyMods.length} sem registros)`}
+                  </button>
+                )}
+              </div>
+            );
+          })()
         )
       )}
 
@@ -1887,14 +1972,17 @@ export const Customer360Sidebar: React.FC<Customer360SidebarProps> = ({
       )}
 
       {/* 1.3 SONDAGEM CONSULTIVA (4 As / MULTINICHO) & STATUS PROPOSTA */}
-      {threadId && (
-        <CopilotSondagemChecklistCard
-          sondagem={(data?.threadMetadata as any)?.sondagem_checklist || null}
-          adAttributionContext={(data?.threadMetadata as any)?.ai_copilot_suggestion?.adAttributionContext || null}
-          crmProposalStatus={(data?.threadMetadata as any)?.ai_copilot_suggestion?.crmProposalStatus || null}
-          whatsappOptOut={Boolean((data?.threadMetadata as any)?.whatsapp_opt_out)}
-        />
-      )}
+      {threadId && (() => {
+        const effectiveMeta = (data?.threadMetadata || data?.threadContext?.metadata || data?.thread?.metadata || {}) as Record<string, any>;
+        return (
+          <CopilotSondagemChecklistCard
+            sondagem={effectiveMeta?.sondagem_checklist || null}
+            adAttributionContext={effectiveMeta?.ai_copilot_suggestion?.adAttributionContext || null}
+            crmProposalStatus={effectiveMeta?.ai_copilot_suggestion?.crmProposalStatus || null}
+            whatsappOptOut={Boolean(effectiveMeta?.whatsapp_opt_out)}
+          />
+        );
+      })()}
 
       {/* 2. FEATURES RÁPIDAS: TAGS (COM PASTAS) & OBSERVAÇÕES DA EQUIPE */}
       {threadId && (
@@ -1969,7 +2057,7 @@ export const Customer360Sidebar: React.FC<Customer360SidebarProps> = ({
               onChange={(e) => handleSelectAiSpecialist(e.target.value)}
               className="w-full px-2 py-1 rounded-lg border border-border/70 bg-background text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
-              {AI_AGENT_SPECIALISTS.map((ag) => (
+              {visibleAiSpecialists.map((ag) => (
                 <option key={ag.id} value={ag.id}>
                   {ag.label}
                 </option>
@@ -2036,7 +2124,7 @@ export const Customer360Sidebar: React.FC<Customer360SidebarProps> = ({
       )}
 
       {/* 4. ATALHOS DE VIAGEM: LOCALIZADOR PNR, PACOTE NA OPERADORA & STATUS DE VOO */}
-      {!isGroup && !isChannel && (
+      {isTourism && !isGroup && !isChannel && (
         <div className="rounded-xl border border-border/70 bg-card p-3 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-2xs font-bold text-foreground uppercase tracking-wider flex items-center gap-1">
@@ -2291,7 +2379,14 @@ export const Customer360Sidebar: React.FC<Customer360SidebarProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setIsBudgetPadOpen(true)}
+            onClick={() => {
+              const params = new URLSearchParams({ mode: "commercial" });
+              const resolvedCustomerId = data?.profile?.id || customerId;
+              const resolvedLeadId = data?.linkedLead?.id;
+              if (resolvedCustomerId) params.set("customerId", resolvedCustomerId);
+              if (resolvedLeadId) params.set("leadId", resolvedLeadId);
+              window.open(`/workspace/orcamentos/novo?${params.toString()}`, "_blank", "noopener,noreferrer");
+            }}
             className="min-h-11 sm:min-h-9 px-2 py-2 rounded-lg border border-border/70 bg-muted/30 hover:bg-primary/10 hover:border-primary/30 text-xs font-semibold text-foreground inline-flex items-center gap-2 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             <ShoppingBag className="size-3.5 text-primary shrink-0" />
@@ -2479,12 +2574,19 @@ export const Customer360Sidebar: React.FC<Customer360SidebarProps> = ({
           {isEmailComposerOpen && (
             <div className="p-2 rounded-lg bg-muted/40 border border-border/70 space-y-2">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-1">
-                {[
-                  { id: "operator", label: "Operadora" },
-                  { id: "airline", label: "Cia Aérea" },
-                  { id: "support", label: "Suporte" },
-                  { id: "client", label: "Cliente" },
-                ].map((rt) => (
+                {(isTourism
+                  ? [
+                      { id: "operator", label: "Operadora" },
+                      { id: "airline", label: "Cia Aérea" },
+                      { id: "support", label: "Suporte" },
+                      { id: "client", label: "Cliente" },
+                    ]
+                  : [
+                      { id: "client", label: "Cliente" },
+                      { id: "operator", label: "Fornecedor" },
+                      { id: "support", label: "Suporte" },
+                    ]
+                ).map((rt) => (
                   <button
                     key={rt.id}
                     type="button"
@@ -2512,7 +2614,9 @@ export const Customer360Sidebar: React.FC<Customer360SidebarProps> = ({
                 onChange={(e) => setEmailRecipientAddress(e.target.value)}
                 placeholder={
                   emailRecipientType === "operator"
-                    ? "E-mail da Operadora (ex: atendimento@operadora.com.br)"
+                    ? isTourism
+                      ? "E-mail da Operadora (ex: atendimento@operadora.com.br)"
+                      : "E-mail do fornecedor ou parceiro..."
                     : "E-mail do destinatário..."
                 }
                 className="w-full px-2 py-1 rounded-md bg-background border border-border/70 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
@@ -2522,13 +2626,13 @@ export const Customer360Sidebar: React.FC<Customer360SidebarProps> = ({
                 <input
                   value={emailPnr}
                   onChange={(e) => setEmailPnr(e.target.value.toUpperCase())}
-                  placeholder="Vincular PNR (opcional)"
+                  placeholder={isTourism ? "Vincular PNR (opcional)" : "Código do Pedido (opcional)"}
                   className="px-2 py-1 rounded-md bg-background border border-border/70 text-2xs font-mono uppercase text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 />
                 <input
                   value={emailPkgId}
                   onChange={(e) => setEmailPkgId(e.target.value)}
-                  placeholder="ID Pacote Operadora"
+                  placeholder={isTourism ? "ID Pacote Operadora" : "Protocolo / Referência"}
                   className="px-2 py-1 rounded-md bg-background border border-border/70 text-2xs font-mono text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 />
               </div>
@@ -2797,20 +2901,22 @@ export const Customer360Sidebar: React.FC<Customer360SidebarProps> = ({
             <span className="text-2xs font-bold text-foreground uppercase tracking-wider flex items-center gap-1">
               <CheckCircle2 className="size-3.5 text-emerald-600" />
               <span>
-                Onboarding CS ({ONBOARDING_CS_STEPS.filter((s) => Boolean((onboardingSteps as any)?.[s.key])).length}/7)
+                Jornada CS ({adaptiveOnboardingSteps.filter((s) => Boolean((onboardingSteps as any)?.[s.key])).length}/7)
               </span>
             </span>
             <Link
               to="/workspace/suporte"
+              target="_blank"
+              rel="noopener noreferrer"
               className="px-2 py-1 rounded-md border border-border/70 bg-muted/30 hover:bg-muted text-2xs font-semibold text-primary inline-flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
-              <span>Abrir Sheet CS</span>
+              <span>Abrir Painel CS</span>
               <ArrowUpRight className="size-2.5" />
             </Link>
           </div>
 
           <div className="flex flex-wrap gap-1">
-            {ONBOARDING_CS_STEPS.map((step) => {
+            {adaptiveOnboardingSteps.map((step) => {
               const isChecked = Boolean((onboardingSteps as any)?.[step.key]);
               const isBusy = togglingOnboardingKey === step.key;
               return (
@@ -2844,6 +2950,8 @@ export const Customer360Sidebar: React.FC<Customer360SidebarProps> = ({
               <div className="flex items-center gap-1">
                 <Link
                   to="/workspace/tarefas"
+                  target="_blank"
+                  rel="noopener noreferrer"
                   className="px-2 py-1 rounded-md text-2xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
                   Ver Módulo
@@ -3120,6 +3228,8 @@ export const Customer360Sidebar: React.FC<Customer360SidebarProps> = ({
             <Link
               to="/workspace/clientes/$id"
               params={{ id: resolvedCustomerId }}
+              target="_blank"
+              rel="noopener noreferrer"
               className="px-2 py-1 rounded-md border border-border/70 bg-muted/30 hover:bg-muted text-2xs font-semibold text-foreground inline-flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               <User className="size-3 text-primary" />

@@ -10,6 +10,7 @@ import type { CnpjCompanyDTO } from "@/services/public-apis.functions";
 import { LaunchCarousel } from "@/components/landing/launch-carousel";
 import { FounderSignupSheet } from "@/components/landing/founder-signup-sheet";
 import { FounderSmartphoneMockup } from "@/components/landing/founder-smartphone-mockup";
+import { PlatformBrandMark } from "@/components/brand/platform-brand-mark";
 
 interface LaunchHomeViewProps {
   initialSettings?: LaunchLandingSettingsDTO | null;
@@ -139,19 +140,9 @@ export function LaunchHomeView({ initialSettings }: LaunchHomeViewProps) {
       {/* ── HEADER SUPERIOR ELEGANTE (APPLE HIG) ── */}
       <header className="sticky top-0 z-30 w-full max-w-full bg-background border-b border-border">
         <div className="max-w-5xl mx-auto px-4 h-16 flex items-center justify-between">
-          {/* Logo Waesy */}
-          <Link to="/" className="flex items-center gap-3 group cursor-pointer">
-            <div className="size-9 rounded-lg bg-primary flex items-center justify-center text-primary-foreground font-black text-lg  group-hover:scale-105 transition-transform">
-              W
-            </div>
-            <div className="flex flex-col">
-              <span className="font-bold text-base tracking-tight text-foreground leading-none">
-                waesy
-              </span>
-              <span className="text-xs text-muted-foreground/75 text-muted-foreground font-medium">
-                plataforma regional
-              </span>
-            </div>
+          {/* Logo Dinâmica Admin Master */}
+          <Link to="/" className="flex items-center gap-3 group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg">
+            <PlatformBrandMark size="md" />
           </Link>
 
           {/* Ações do Topo */}

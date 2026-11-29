@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CheckCircle2, PenTool, Trash2, Upload, Sparkles } from "lucide-react";
+import { CheckCircle2, FileSignature, PenTool, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -174,7 +174,7 @@ export function SavedSignatureSettingsCard({
             disabled={loading || saving}
             className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 text-xs font-medium gap-2"
           >
-            <Sparkles className="size-3.5" />
+            <FileSignature className="size-3.5" />
             {savedInitials ? "Alterar Rubrica" : "Cadastrar Rubrica"}
           </Button>
         </div>

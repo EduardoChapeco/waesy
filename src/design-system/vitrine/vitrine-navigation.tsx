@@ -26,6 +26,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 import {
   resolveBidirectionalMedia,
   resolveSafeLinkHref,
@@ -186,6 +187,7 @@ export function VitrineButtonsDock({
   className,
 }: VitrineButtonsDockProps) {
   const { isMobile, isEditorCanvas } = useEffectiveViewport();
+  const brandScope = useBrandedAppScope();
 
   const resolvedItems = React.useMemo(() => {
     const manualList = Array.isArray(items) ? items : [];
@@ -289,7 +291,7 @@ export function VitrineButtonsDock({
     wrapperClass: string,
     content: React.ReactNode,
   ) => {
-    const safeHref = isEditorCanvas ? undefined : resolveSafeLinkHref(item.href);
+    const safeHref = isEditorCanvas ? undefined : resolveSafeLinkHref(item.href, brandScope);
     const commonClass = cn(
       "group cursor-pointer select-none transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
       wrapperClass,
@@ -313,6 +315,11 @@ export function VitrineButtonsDock({
         key={item.id || idx}
         type="button"
         aria-label={item.label}
+        onClick={() => {
+          if (!isEditorCanvas && brandScope.isBrandedApp && brandScope.onOpenCatalog) {
+            brandScope.onOpenCatalog();
+          }
+        }}
         /* focus-visible:ring-2 */
         className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", commonClass)}
       >

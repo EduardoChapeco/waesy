@@ -1,6 +1,8 @@
 import * as React from "react";
 import { Database, ExternalLink } from "lucide-react";
 import { getSafeBuilderHref } from "@/lib/builder/safe-href";
+import { sanitizeBrandedAppHref } from "@/lib/branded-app-links";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 import { useEffectiveViewport } from "@/design-system/vitrine/viewport-context";
 import { cn } from "@/lib/utils";
 import type { OmniBlockStyling } from "../types";
@@ -36,6 +38,7 @@ export const CmsCollectionGridBlock: React.FC<CmsCollectionGridBlockProps> = ({
   activeCmsCollection,
 }) => {
   const { isMobile, isMedium } = useEffectiveViewport();
+  const brandScope = useBrandedAppScope();
   const sectionStyle = getSectionStyle(styling, isMobile);
 
   const matchedCollection =
@@ -107,7 +110,11 @@ export const CmsCollectionGridBlock: React.FC<CmsCollectionGridBlockProps> = ({
         ) : (
           <div className={cn("grid gap-4", gridColsClass)}>
             {items.map((item, idx) => {
-              const safeHref = item.href ? getSafeBuilderHref(String(item.href)) : null;
+              const safeHref = item.href
+                ? brandScope.isBrandedApp
+                  ? sanitizeBrandedAppHref(String(item.href), { storeSlug: brandScope.storeSlug })
+                  : getSafeBuilderHref(String(item.href))
+                : null;
               const imgUrl = typeof item.image_url === "string" && item.image_url.trim()
                 ? item.image_url
                 : typeof item.imageUrl === "string" && item.imageUrl.trim()

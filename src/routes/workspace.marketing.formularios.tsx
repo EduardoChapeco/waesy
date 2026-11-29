@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { FileText, Plus, TrendingUp, Eye, MessageSquare, Copy, ExternalLink, Pencil, Trash2, Check, Search, Filter, Download, ShieldCheck, Star, Users, CheckCircle2, Clock, ChevronDown, ChevronUp, Loader2, Phone, Mail, Calendar, Layers, Bot, Workflow, Image as ImageIcon } from "lucide-react";
 import { PageHeader } from "@/components/commerce/page-header";
 import { Button } from "@/components/ui/button";
+import { SegmentedControl } from "@/design-system/components";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
@@ -461,7 +462,7 @@ function WorkspaceLeadFormsPage() {
               variant="outline"
               size="sm"
               onClick={handleExportCsv}
-              className="rounded-lg h-10 gap-2"
+              className="rounded-lg h-11 min-h-11 sm:h-9 gap-2"
             >
               <Download className="w-4 h-4" />
               <span>Exportar CSV</span>
@@ -470,7 +471,7 @@ function WorkspaceLeadFormsPage() {
           <Button
             size="sm"
             onClick={handleOpenNewForm}
-            className="rounded-lg h-10 gap-2 bg-primary text-primary-foreground "
+            className="rounded-lg h-11 min-h-11 sm:h-9 gap-2 bg-primary text-primary-foreground"
           >
             <Plus className="w-4 h-4" />
             <span>Criar Formulário</span>
@@ -618,7 +619,7 @@ function WorkspaceLeadFormsPage() {
                         variant="ghost"
                         size="sm"
                         onClick={() => handleCopyLink(form.slug)}
-                        className="h-7 px-2 text-xs gap-1 rounded-lg"
+                        className="h-11 min-h-11 sm:h-8 px-2 text-xs gap-1 rounded-lg"
                       >
                         <Copy className="w-3.5 h-3.5" />
                         <span>Copiar</span>
@@ -632,7 +633,7 @@ function WorkspaceLeadFormsPage() {
                       variant="outline"
                       size="sm"
                       asChild
-                      className="flex-1 h-9 rounded-lg text-xs gap-1"
+                      className="flex-1 h-11 min-h-11 sm:h-9 rounded-lg text-xs gap-1"
                     >
                       <a href={`/f/${form.slug}`} target="_blank" rel="noreferrer">
                         <ExternalLink className="w-3.5 h-3.5" />
@@ -959,7 +960,7 @@ function WorkspaceLeadFormsPage() {
                         onClick={() => {
                           setBuilderFields((prev) => prev.filter((_, i) => i !== idx));
                         }}
-                        className="size-10 sm:size-9 flex items-center justify-center text-muted-foreground hover:text-destructive rounded-lg transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                        className="size-11 min-h-11 min-w-11 sm:size-9 sm:min-h-0 sm:min-w-0 flex items-center justify-center text-muted-foreground hover:text-destructive rounded-lg transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                         title="Remover pergunta"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -1014,8 +1015,10 @@ function WorkspaceLeadFormsPage() {
                       <div className="p-3 rounded-lg bg-muted/20 border border-border/40 space-y-2">
                         <div className="flex items-center justify-between">
                           <span className="text-2xs font-semibold text-foreground">Opções de Escolha</span>
-                          <button
+                          <Button
                             type="button"
+                            variant="ghost"
+                            size="sm"
                             onClick={() => {
                               const currentOpts = field.options || [];
                               const newOpts = [
@@ -1026,10 +1029,10 @@ function WorkspaceLeadFormsPage() {
                                 prev.map((f, i) => (i === idx ? { ...f, options: newOpts } : f))
                               );
                             }}
-                            className="text-2xs text-primary hover:underline font-medium"
+                            className="text-2xs text-primary px-2"
                           >
                             + Adicionar Opção
-                          </button>
+                          </Button>
                         </div>
                         <div className="space-y-2 max-h-35 overflow-y-auto">
                           {(field.options || []).map((opt, optIdx) => (
@@ -1056,7 +1059,7 @@ function WorkspaceLeadFormsPage() {
                                     prev.map((f, i) => (i === idx ? { ...f, options: updatedOpts } : f))
                                   );
                                 }}
-                                className="size-9 flex items-center justify-center text-muted-foreground hover:text-destructive rounded-md cursor-pointer focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                className="size-11 min-h-11 min-w-11 sm:size-9 sm:min-h-0 sm:min-w-0 flex items-center justify-center text-muted-foreground hover:text-destructive rounded-lg cursor-pointer focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
@@ -1138,27 +1141,19 @@ function WorkspaceLeadFormsPage() {
 
             <div className="flex items-center gap-2 overflow-x-auto scroll-area-carousel pb-1 sm:pb-0">
               <span className="text-xs text-muted-foreground whitespace-nowrap mr-1">Status:</span>
-              {[
-                { label: "Todos", value: "all" },
-                { label: "Novos", value: "new" },
-                { label: "Contatados", value: "contacted" },
-                { label: "Qualificados", value: "qualified" },
-                { label: "Ganhos", value: "won" },
-                { label: "Perdidos", value: "lost" },
-              ].map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => setCrmStatusFilter(opt.value)}
-                  className={`px-3 py-2 text-xs rounded-lg transition-colors duration-200 whitespace-nowrap ${
-                    crmStatusFilter === opt.value
-                      ? "bg-primary text-primary-foreground font-medium"
-                      : "bg-muted/40 text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
+              <SegmentedControl
+                size="sm"
+                value={crmStatusFilter}
+                onChange={(val) => setCrmStatusFilter(val)}
+                options={[
+                  { id: "all", label: "Todos" },
+                  { id: "new", label: "Novos" },
+                  { id: "contacted", label: "Contatados" },
+                  { id: "qualified", label: "Qualificados" },
+                  { id: "won", label: "Ganhos" },
+                  { id: "lost", label: "Perdidos" },
+                ]}
+              />
             </div>
           </div>
 
@@ -1253,7 +1248,7 @@ function WorkspaceLeadFormsPage() {
                         <Button
                           asChild
                           size="sm"
-                          className="h-9 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground gap-2 shadow-xs text-xs px-3"
+                          className="h-11 min-h-11 sm:h-9 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground gap-2 text-xs px-3"
                         >
                           <a href={waUrl} target="_blank" rel="noreferrer">
                             <MessageSquare className="w-3.5 h-3.5" />
@@ -1265,7 +1260,7 @@ function WorkspaceLeadFormsPage() {
                           variant="ghost"
                           size="sm"
                           onClick={() => setExpandedSubmissionId(isExpanded ? null : sub.id)}
-                          className="h-9 w-9 p-0 rounded-lg"
+                          className="size-11 min-h-11 min-w-11 sm:size-9 sm:min-h-0 sm:min-w-0 p-0 rounded-lg"
                         >
                           {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
                         </Button>

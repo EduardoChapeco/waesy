@@ -151,7 +151,14 @@ export function AnamneseDocEditor({
   const handleSaveCurrent = async (asNewVersion = false) => {
     setIsSaving(true);
     try {
-      await onSave(data, asNewVersion ? versionNote.trim() || undefined : undefined);
+      const resolvedVersionLabel = asNewVersion
+        ? versionNote.trim() ||
+          `Snapshot ${new Date().toLocaleDateString("pt-BR")} ${new Date().toLocaleTimeString("pt-BR", {
+            hour: "2-digit",
+            minute: "2-digit",
+          })}`
+        : undefined;
+      await onSave(data, resolvedVersionLabel);
       toast.success(asNewVersion ? "Nova versão da Anamnese registrada no histórico!" : "Anamnese salva com sucesso!");
       setVersionNote("");
     } catch (err: any) {

@@ -912,7 +912,7 @@ function AdminMasterIntegracoesPage() {
                   size="sm"
                   disabled={testingKeyId === key.id}
                   onClick={() => handleTestPoolKey(key.id)}
-                  className="h-7 px-2 text-2xs rounded-lg gap-1 border-border/80"
+                  className="h-11 min-h-11 sm:h-8 px-2 text-2xs rounded-lg gap-1 border-border/80"
                 >
                   {testingKeyId === key.id ? (
                     <RefreshCw className="size-3 animate-spin motion-reduce:animate-none" />
@@ -928,7 +928,7 @@ function AdminMasterIntegracoesPage() {
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="size-7 text-destructive hover:bg-destructive/10"
+                  className="size-11 min-h-11 min-w-11 sm:size-8 sm:min-h-0 sm:min-w-0 text-destructive hover:bg-destructive/10"
                   onClick={() => handleDeleteKey(key.id)}
                 >
                   <Trash2 className="size-3.5" />
@@ -991,7 +991,7 @@ function AdminMasterIntegracoesPage() {
  </div>
  <Button
  onClick={() => handleOpenEditPrompt()}
- className="rounded-lg font-bold text-xs h-9 gap-2"
+ className="rounded-lg font-bold text-xs h-11 min-h-11 sm:h-9 gap-2"
  >
  <Plus className="size-3.5" />
  <span>Novo Prompt Master</span>
@@ -1016,7 +1016,7 @@ function AdminMasterIntegracoesPage() {
  <Button
  variant="outline"
  size="sm"
- className="rounded-lg font-bold text-xs h-8"
+ className="rounded-lg font-bold text-xs h-11 min-h-11 sm:h-8"
  onClick={() => handleOpenEditPrompt(prompt)}
  >
  Editar Prompt
@@ -1199,7 +1199,7 @@ function AdminMasterIntegracoesPage() {
                 type="button"
                 onClick={handleSaveGov}
                 disabled={isSavingGov}
-                className="rounded-lg font-bold text-xs h-9 gap-2"
+                className="rounded-lg font-bold text-xs h-11 min-h-11 sm:h-9 gap-2"
               >
                 {isSavingGov ? <RefreshCw className="size-3.5 animate-spin motion-reduce:animate-none" /> : <Save className="size-3.5" />}
                 <span>Salvar Governança</span>
@@ -1304,7 +1304,7 @@ function AdminMasterIntegracoesPage() {
                 variant="outline"
                 onClick={handleRunPingTest}
                 disabled={isPinging}
-                className="rounded-lg font-bold text-xs h-9 gap-2 shrink-0"
+                className="rounded-lg font-bold text-xs h-11 min-h-11 sm:h-9 gap-2 shrink-0"
               >
                 <RefreshCw className={`size-3.5 ${isPinging ? "animate-spin motion-reduce:animate-none" : ""}`} />
                 <span>{isPinging ? "Testando Endpoints..." : "Testar Conectividade Agora"}</span>
@@ -1392,7 +1392,7 @@ function AdminMasterIntegracoesPage() {
                     size="sm"
                     onClick={handleTestCepLookup}
                     disabled={isSearchingCep}
-                    className="h-9 rounded-lg font-bold text-xs shrink-0"
+                    className="h-11 min-h-11 sm:h-9 rounded-lg font-bold text-xs shrink-0"
                   >
                     {isSearchingCep ? <RefreshCw className="size-3.5 animate-spin motion-reduce:animate-none" /> : <Search className="size-3.5" />}
                     <span>Consultar</span>
@@ -1462,7 +1462,7 @@ function AdminMasterIntegracoesPage() {
                     size="sm"
                     onClick={handleTestCnpjLookup}
                     disabled={isSearchingCnpj}
-                    className="h-9 rounded-lg font-bold text-xs shrink-0"
+                    className="h-11 min-h-11 sm:h-9 rounded-lg font-bold text-xs shrink-0"
                   >
                     {isSearchingCnpj ? <RefreshCw className="size-3.5 animate-spin motion-reduce:animate-none" /> : <Search className="size-3.5" />}
                     <span>Consultar</span>
@@ -1506,7 +1506,7 @@ function AdminMasterIntegracoesPage() {
                   size="sm"
                   onClick={handleTestNlpLookup}
                   disabled={isParsingNlp}
-                  className="h-9 rounded-lg font-bold text-xs shrink-0"
+                  className="h-11 min-h-11 sm:h-9 rounded-lg font-bold text-xs shrink-0"
                 >
                   {isParsingNlp ? <RefreshCw className="size-3.5 animate-spin motion-reduce:animate-none" /> : <Cpu className="size-3.5" />}
                   <span>Decompor com Precisão</span>
@@ -1686,7 +1686,7 @@ function AdminMasterIntegracoesPage() {
  </div>
 
  <div className="flex justify-end pt-4">
- <Button type="submit" disabled={isSubmitting} className="rounded-lg font-bold text-xs h-9 gap-2">
+ <Button type="submit" disabled={isSubmitting} className="rounded-lg font-bold text-xs h-11 min-h-11 sm:h-9 gap-2">
  <Save className="size-3.5" />
  <span>Salvar Gateways de Pagamento</span>
  </Button>
@@ -1722,7 +1722,7 @@ function AdminMasterIntegracoesPage() {
  </div>
 
  <div className="flex justify-end pt-4">
- <Button type="submit" disabled={isSubmitting} className="rounded-lg font-bold text-xs h-9 gap-2">
+ <Button type="submit" disabled={isSubmitting} className="rounded-lg font-bold text-xs h-11 min-h-11 sm:h-9 gap-2">
  <Save className="size-3.5" />
  <span>Salvar Mensageria</span>
  </Button>
@@ -1782,7 +1782,7 @@ function AdminMasterIntegracoesPage() {
  <button
  type="button"
  onClick={() => toggleVisibility("meta_secret")}
- className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground focus-visible:outline-none"
+ className="absolute right-2 top-1/2 -translate-y-1/2 size-11 sm:size-8 inline-flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
  >
  {visibleKeys["meta_secret"] ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
  </button>
@@ -1807,7 +1807,7 @@ function AdminMasterIntegracoesPage() {
  <button
  type="button"
  onClick={() => toggleVisibility("webhook")}
- className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground focus-visible:outline-none"
+ className="absolute right-2 top-1/2 -translate-y-1/2 size-11 sm:size-8 inline-flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
  >
  {visibleKeys["webhook"] ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
  </button>
@@ -1857,7 +1857,7 @@ function AdminMasterIntegracoesPage() {
  <button
  type="button"
  onClick={() => toggleVisibility("google_secret")}
- className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground focus-visible:outline-none"
+ className="absolute right-2 top-1/2 -translate-y-1/2 size-11 sm:size-8 inline-flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
  >
  {visibleKeys["google_secret"] ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
  </button>
@@ -1984,7 +1984,7 @@ function AdminMasterIntegracoesPage() {
  <Button
  type="submit"
  disabled={isSubmitting}
- className="rounded-lg font-bold text-xs h-10 px-6 gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+ className="rounded-lg font-bold text-xs h-11 min-h-11 px-6 gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
  >
  <Save className="size-4" />
  <span>Salvar Credenciais Globais de Plataforma</span>

@@ -1,11 +1,14 @@
 import { Link } from "@tanstack/react-router";
 import {
   BarChart3,
+  Bell,
   Clock,
+  ExternalLink,
   Layers,
   MessageSquare,
   Smartphone,
   Users,
+  Zap,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { StatefulNavIcon } from "@/components/ui/stateful-nav-icon";
@@ -17,7 +20,9 @@ export type AtendimentoSubmoduleKey =
   | "grupos"
   | "filas"
   | "atendentes"
-  | "horarios";
+  | "horarios"
+  | "notificacoes"
+  | "automacoes";
 
 const SUBMODULE_TABS: Array<{
   key: AtendimentoSubmoduleKey;
@@ -27,7 +32,7 @@ const SUBMODULE_TABS: Array<{
 }> = [
   {
     key: "overview",
-    label: "Visão Geral & BI",
+    label: "Visão Geral",
     to: "/workspace/atendimento",
     icon: BarChart3,
   },
@@ -39,13 +44,13 @@ const SUBMODULE_TABS: Array<{
   },
   {
     key: "grupos",
-    label: "Grupos & Canais",
+    label: "Grupos",
     to: "/workspace/atendimento/grupos",
     icon: Users,
   },
   {
     key: "filas",
-    label: "Filas & Setores",
+    label: "Filas",
     to: "/workspace/atendimento/filas",
     icon: Layers,
   },
@@ -57,16 +62,27 @@ const SUBMODULE_TABS: Array<{
   },
   {
     key: "horarios",
-    label: "Horários & Mensagens",
+    label: "Horários",
     to: "/workspace/atendimento/horarios",
     icon: Clock,
+  },
+  {
+    key: "notificacoes",
+    label: "Notificações",
+    to: "/workspace/notificacoes",
+    icon: Bell,
+  },
+  {
+    key: "automacoes",
+    label: "Automações",
+    to: "/workspace/whatsapp/automacoes",
+    icon: Zap,
   },
 ];
 
 export interface AtendimentoSubmoduleHeaderProps {
   activeKey: AtendimentoSubmoduleKey;
   title: string;
-  subtitle?: string;
   /** Quando falso, omite o botão primário de Chat (para páginas que já possuem outro CTA primário soberano). */
   showPrimaryChatCta?: boolean;
   rightSlot?: React.ReactNode;
@@ -75,47 +91,42 @@ export interface AtendimentoSubmoduleHeaderProps {
 export function AtendimentoSubmoduleHeader({
   activeKey,
   title,
-  subtitle,
   showPrimaryChatCta = true,
   rightSlot,
 }: AtendimentoSubmoduleHeaderProps) {
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="min-w-0 space-y-1">
+        <div className="min-w-0">
           <h1 className="text-lg sm:text-xl font-semibold text-foreground tracking-tight truncate">
             {title}
           </h1>
-          {subtitle && (
-            <p className="text-xs sm:text-sm text-muted-foreground">{subtitle}</p>
-          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           {rightSlot}
-          {showPrimaryChatCta ? (
-            <Link
-              to={"/workspace/atendimento/chat" as any}
-              className="min-h-11 px-3 py-2 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-semibold inline-flex items-center gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          <Button
+            asChild
+            variant={showPrimaryChatCta ? "default" : "outline"}
+            className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2"
+          >
+            <a
+              href="/workspace/atendimento/chat"
+              target="_blank"
+              rel="noopener noreferrer"
             >
               <MessageSquare className="size-4" />
-              <span>Abrir Chat Ao Vivo</span>
-            </Link>
-          ) : (
-            <Link
-              to={"/workspace/atendimento/chat" as any}
-              className="min-h-11 px-3 py-2 rounded-lg border border-border/70 bg-card hover:bg-muted/60 text-foreground text-xs font-medium inline-flex items-center gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-            >
-              <MessageSquare className="size-4" />
-              <span>Chat Ao Vivo</span>
-            </Link>
-          )}
+              <span>{showPrimaryChatCta ? "Abrir Chat" : "Chat"}</span>
+              <ExternalLink className="size-3 opacity-70" />
+            </a>
+          </Button>
         </div>
       </div>
 
+      {/* Navegação compacta apenas no mobile onde a sidebar esquerda está recolhida */}
       <nav
         aria-label="Submódulos de Atendimento"
-        className="waesy-tab-strip items-center gap-1 border-b border-border/60 pb-2"
+        className="waesy-tab-strip md:hidden items-center gap-1 border-b border-border/60 pb-2"
       >
         {SUBMODULE_TABS.map((tab) => {
           const Icon = tab.icon;
@@ -126,7 +137,7 @@ export function AtendimentoSubmoduleHeader({
               to={tab.to as any}
               aria-current={isActive ? "page" : undefined}
               className={cn(
-                "h-11 min-h-11 px-3 py-2 rounded-xl text-xs font-medium inline-flex items-center gap-2 shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "h-11 min-h-11 px-3 py-2 rounded-lg text-xs font-medium inline-flex items-center gap-2 shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 isActive
                   ? "bg-rail-active text-foreground font-semibold"
                   : "text-muted-foreground hover:text-foreground hover:bg-rail-hover",

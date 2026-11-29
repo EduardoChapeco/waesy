@@ -84,6 +84,7 @@ vi.mock("@/lib/supabase", () => ({
 vi.mock("@/lib/server-access", () => ({
   getServerIdentity: async () => mockState.identity,
   requireStaff: async () => mockState.identity,
+  requireStoreVerticalAccess: async () => undefined,
 }));
 
 vi.mock("@/services/travel-proposal-enrichment.server", () => ({

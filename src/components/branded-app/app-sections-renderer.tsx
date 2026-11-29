@@ -19,6 +19,9 @@ import {
   MapPin,
   Globe,
   LockKey,
+  WhatsappLogo,
+  CreditCard,
+  QrCode,
 } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -35,6 +38,12 @@ import { TourismDynamicSearchPanel } from "@/components/tourism/tourism-dynamic-
 import { CorporateVollConciergeView } from "@/components/tourism/corporate-voll-concierge-view";
 import { AppCompanyInfoTab } from "@/components/branded-app/app-company-info-tab";
 import { getBrandedAppInfiniteCatalogFn } from "@/services/branded-app.functions";
+import {
+  resolveBrandedAppNicheTaxonomy,
+  type PortalModuleKey,
+} from "@/lib/branded-app-niche-taxonomy";
+import { isBlockedGlobalWaesyUrl, sanitizeBrandedAppHref } from "@/lib/branded-app-links";
+import { BrandedAppScopeProvider } from "@/lib/branded-app-scope-context";
 
 const OmniPageRenderer = lazy(() =>
   import("@/components/builder/OmniPageRenderer").then((m) => ({
@@ -55,7 +64,10 @@ export interface AppSectionsRendererProps {
   bundle: BrandedAppRuntimeBundleDTO;
   sections: BrandedAppSectionDTO[];
   activeTabId: string;
+  isHomeTab?: boolean;
   activeCity?: string | null;
+  isPreview?: boolean;
+  selectedSectionId?: string | null;
   activeTourismChannel?: string;
   onTourismChannelChange?: (ch: string) => void;
   onOpenQuote?: (destination?: string, prefill?: any) => void;
@@ -68,10 +80,21 @@ export interface AppSectionsRendererProps {
   onBookService?: (service: any) => void;
   onBuyEventTicket?: (event: any, lot: any) => void;
   onNavigateTab?: (tabId: string) => void;
+  onOpenPortalModule?: (module: PortalModuleKey) => void;
   isB2BGated?: boolean;
   isAuthenticatedClient?: boolean;
   clientPriceTableName?: string | null;
   onRequireAuth?: () => void;
+  corporateAgencyApproved?: boolean;
+  corporateAccount?: any | null;
+  isFieldRep?: boolean;
+  onOpenDirectChat?: () => void;
+  onEscalateToStoreChat?: () => void;
+}
+
+function isVideoMediaUrl(url?: string | null): boolean {
+  if (!url) return false;
+  return /\.(mp4|webm|mov)(\?|$)/i.test(url.trim());
 }
 
 function resolveSectionProducts(
@@ -114,14 +137,26 @@ function TourismPackageCard({
   onOpenQuote?: (destination?: string, prefill?: any) => void;
   onInspect?: (item: any) => void;
 }) {
-  const imageUrl = item.cover_url || item.image_url || item.gallery_urls?.[0] || null;
-  const priceCents = Number(item.price_cents || 0);
+  const imageUrl =
+    item.cover_url || item.coverUrl || item.image_url || item.gallery_urls?.[0] || null;
+  const priceCents = Number(item.price_cents ?? item.priceCents ?? item.price_min_cents ?? 0);
+  const installmentCents = priceCents > 0 ? Math.ceil(priceCents / 12) : 0;
+  const durationLabel =
+    item.duration_label ||
+    item.duration ||
+    (item.nights ? `${item.nights} noites` : null) ||
+    (item.duration_nights ? `${item.duration_nights} noites` : null) ||
+    (item.duration_days ? `${item.duration_days} diárias` : null) ||
+    item.attributes?.duration ||
+    null;
+  const destinationLabel = item.destination || item.location || item.city || null;
+  const badgeLabel = item.category || (item.is_featured ? "Destaque" : "Pacote");
 
   return (
     <article className="rounded-2xl border border-border bg-card overflow-hidden flex flex-col justify-between h-full">
       <button
         type="button"
-        onClick={() => (onInspect ? onInspect(item) : onOpenQuote?.(item.destination || item.title))}
+        onClick={() => (onInspect ? onInspect(item) : onOpenQuote?.(destinationLabel || item.title))}
         className="block text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <div className="aspect-4/3 w-full bg-muted overflow-hidden relative">
@@ -137,23 +172,39 @@ function TourismPackageCard({
               <AirplaneTilt className="size-10" weight="duotone" />
             </div>
           )}
-          {item.category && (
-            <span className="absolute top-3 left-3 px-3 py-1 rounded-full bg-card/90 border border-border text-xs font-bold text-foreground">
-              {item.category}
+          {badgeLabel && (
+            <span className="absolute top-3 left-3 px-3 py-1 rounded-full bg-card/95 border border-border text-xs font-bold text-foreground">
+              {badgeLabel}
+            </span>
+          )}
+          {durationLabel && (
+            <span className="absolute top-3 right-3 px-3 py-1 rounded-full bg-foreground/85 text-background text-xs font-bold">
+              {durationLabel}
             </span>
           )}
         </div>
         <div className="p-4 space-y-2">
-          <h3 className="text-sm font-bold text-foreground line-clamp-2 break-words">{item.title}</h3>
-          {(item.destination || item.location) && (
-            <p className="text-xs text-muted-foreground break-words">
-              {item.destination || item.location}
+          {destinationLabel && (
+            <p className="text-xs font-semibold text-muted-foreground flex items-center gap-1 truncate">
+              <MapPin className="size-3.5 text-primary shrink-0" weight="fill" />
+              <span className="truncate">{destinationLabel}</span>
             </p>
           )}
-          {priceCents > 0 && (
-            <p className="text-base font-black font-mono tabular-nums text-primary">
-              {formatMoney(priceCents)}
-            </p>
+          <h3 className="text-sm font-extrabold text-foreground line-clamp-2 break-words">
+            {item.title}
+          </h3>
+          {priceCents > 0 ? (
+            <div className="pt-1 space-y-1">
+              <span className="text-xs text-muted-foreground block">A partir de</span>
+              <p className="text-base font-black font-mono tabular-nums text-primary">
+                {formatMoney(priceCents)}
+              </p>
+              <p className="text-xs font-semibold text-muted-foreground">
+                em até 12x de {formatMoney(installmentCents)}
+              </p>
+            </div>
+          ) : (
+            <p className="text-xs font-semibold text-primary pt-1">Tarifa sob consulta</p>
           )}
         </div>
       </button>
@@ -161,16 +212,16 @@ function TourismPackageCard({
         <Button
           type="button"
           variant="outline"
-          onClick={() => (onInspect ? onInspect(item) : onOpenQuote?.(item.destination || item.title))}
-          className="flex-1 h-11 min-h-11 rounded-xl text-xs font-bold cursor-pointer"
+          onClick={() => (onInspect ? onInspect(item) : onOpenQuote?.(destinationLabel || item.title))}
+          className="flex-1 h-11 min-h-11 rounded-lg text-xs font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           Ver Pacote
         </Button>
         {onOpenQuote && (
           <Button
             type="button"
-            onClick={() => onOpenQuote(item.destination || item.title)}
-            className="h-11 min-h-11 px-4 rounded-xl text-xs font-bold cursor-pointer"
+            onClick={() => onOpenQuote(destinationLabel || item.title)}
+            className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             Cotar
           </Button>
@@ -223,7 +274,7 @@ export function ServiceBookingCard({
         <Button
           type="button"
           onClick={() => onBook?.(service)}
-          className="w-full h-11 min-h-11 rounded-xl text-xs font-bold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="w-full h-11 min-h-11 rounded-lg text-xs font-bold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <CalendarDots className="size-4" weight="bold" />
           <span>Agendar Horário</span>
@@ -282,7 +333,7 @@ export function ClassifiedPortfolioCard({
           type="button"
           variant="outline"
           onClick={() => onInspect?.(item)}
-          className="w-full h-11 min-h-11 rounded-xl text-xs font-bold cursor-pointer"
+          className="w-full h-11 min-h-11 rounded-lg text-xs font-bold cursor-pointer"
         >
           Ver Detalhes
         </Button>
@@ -296,6 +347,7 @@ export function BrandedProductItemCard({
   storeName,
   onSelectWithModifiers,
   onInspectProduct,
+  forceModifiersModal = false,
   isB2BGated = false,
   isAuthenticatedClient = false,
   clientPriceTableName,
@@ -305,6 +357,7 @@ export function BrandedProductItemCard({
   storeName: string;
   onSelectWithModifiers?: (p: any) => void;
   onInspectProduct?: (p: any) => void;
+  forceModifiersModal?: boolean;
   isB2BGated?: boolean;
   isAuthenticatedClient?: boolean;
   clientPriceTableName?: string | null;
@@ -313,7 +366,7 @@ export function BrandedProductItemCard({
   const { setCartData, setIsCartOpen } = useCartContext();
   const [adding, setAdding] = useState(false);
 
-  const hasModifiers = Boolean(product.hasModifiers);
+  const hasModifiers = Boolean(product.hasModifiers || forceModifiersModal);
   const priceCents = Number(product.priceCents ?? product.price_cents ?? 0);
   const compareCents = Number(product.compareAtCents ?? product.compare_at_cents ?? 0);
   const discountPct =
@@ -416,7 +469,7 @@ export function BrandedProductItemCard({
           <Button
             type="button"
             onClick={handlePrimaryAction}
-            className="w-full h-11 min-h-11 rounded-xl text-xs font-bold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="w-full h-11 min-h-11 rounded-lg text-xs font-bold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <LockKey className="size-4" />
             <span>Ver Preço & Credenciar</span>
@@ -426,7 +479,7 @@ export function BrandedProductItemCard({
             type="button"
             onClick={handlePrimaryAction}
             disabled={adding}
-            className="w-full h-11 min-h-11 rounded-xl text-xs font-bold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="w-full h-11 min-h-11 rounded-lg text-xs font-bold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Plus className="size-4" />
             <span>{hasModifiers ? "Personalizar" : "Ver & Comprar"}</span>
@@ -475,15 +528,23 @@ function InfiniteCatalogSection({
   );
   const sentinelRef = useRef<HTMLDivElement | null>(null);
 
+  const taxonomy = useMemo(
+    () =>
+      resolveBrandedAppNicheTaxonomy(
+        bundle.appConfig.template_id,
+        bundle.store.primary_niche_id,
+      ),
+    [bundle.appConfig.template_id, bundle.store.primary_niche_id],
+  );
+  const isTourismTemplate = taxonomy.templateId === "tourism_cvc";
   const itemKind: "products" | "tourism" | "events" | "services" | "classifieds" =
-    section.source_type === "tourism" ||
-    (bundle.appConfig.template_id === "tourism_cvc" && bundle.tourismItems.length > 0 && bundle.products.length === 0)
+    (section.source_type === "tourism" || isTourismTemplate) && bundle.tourismItems.length > 0
       ? "tourism"
       : section.source_type === "events" ||
-          (bundle.appConfig.template_id === "events_sympla" && bundle.events.length > 0 && bundle.products.length === 0)
+          (taxonomy.templateId === "events_sympla" && bundle.events.length > 0 && bundle.products.length === 0)
         ? "events"
         : section.source_type === "services" ||
-            (bundle.appConfig.template_id === "services_agenda" && bundle.services.length > 0 && bundle.products.length === 0)
+            (taxonomy.templateId === "services_agenda" && bundle.services.length > 0 && bundle.products.length === 0)
           ? "services"
           : section.source_type === "classifieds" ||
               (bundle.classifieds.length > 0 && bundle.products.length === 0 && bundle.services.length === 0)
@@ -542,10 +603,19 @@ function InfiniteCatalogSection({
     return () => observer.disconnect();
   }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
 
-  const items = useMemo(
-    () => (data?.pages || []).flatMap((p) => p.items || []),
-    [data],
-  );
+  const preloadedItems = useMemo(() => {
+    if (selectedCategoryId !== "todas" || searchTerm.trim().length > 0) return [];
+    if (itemKind === "tourism") return bundle.tourismItems || [];
+    if (itemKind === "events") return bundle.events || [];
+    if (itemKind === "services") return bundle.services || [];
+    if (itemKind === "classifieds") return bundle.classifieds || [];
+    return bundle.products || [];
+  }, [bundle, itemKind, selectedCategoryId, searchTerm]);
+
+  const items = useMemo(() => {
+    const fetched = (data?.pages || []).flatMap((p) => p.items || []);
+    return fetched.length > 0 ? fetched : preloadedItems;
+  }, [data, preloadedItems]);
 
   return (
     <section aria-label={section.title || "Explorar catálogo"} className="space-y-4">
@@ -576,7 +646,7 @@ function InfiniteCatalogSection({
             variant="outline"
             onClick={() => setLayout((prev) => (prev === "grid" ? "list" : "grid"))}
             aria-label={layout === "grid" ? "Alternar para visualização em lista" : "Alternar para grade"}
-            className="size-11 min-h-11 min-w-11 p-0 rounded-xl shrink-0 cursor-pointer"
+            className="size-11 min-h-11 min-w-11 p-0 rounded-lg shrink-0 cursor-pointer"
           >
             {layout === "grid" ? <Rows className="size-4" /> : <SquaresFour className="size-4" />}
           </Button>
@@ -584,56 +654,72 @@ function InfiniteCatalogSection({
       </div>
 
       {/* Filtro Rápido por Categoria */}
-      {itemKind === "products" && bundle.categories.length > 0 && (
+      {(itemKind === "products" || itemKind === "services") && bundle.categories.length > 0 && (
         <div className="flex items-center gap-2 overflow-x-auto scroll-area-carousel no-scrollbar pb-1">
-          <button
+          <Button
             type="button"
+            variant={selectedCategoryId === "todas" ? "default" : "outline"}
+            size="sm"
             onClick={() => setSelectedCategoryId("todas")}
-            className={cn(
-              "h-11 min-h-11 px-4 rounded-full text-xs font-bold shrink-0 border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              selectedCategoryId === "todas"
-                ? "bg-primary text-primary-foreground border-primary"
-                : "bg-card text-foreground border-border hover:bg-muted",
-            )}
+            className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             Todos
-          </button>
+          </Button>
           {bundle.categories.map((cat) => (
-            <button
+            <Button
               key={cat.id}
               type="button"
+              variant={selectedCategoryId === cat.id ? "default" : "outline"}
+              size="sm"
               onClick={() => setSelectedCategoryId(cat.id)}
-              className={cn(
-                "h-11 min-h-11 px-4 rounded-full text-xs font-bold shrink-0 border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                selectedCategoryId === cat.id
-                  ? "bg-primary text-primary-foreground border-primary"
-                  : "bg-card text-foreground border-border hover:bg-muted",
-              )}
+              className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {cat.name}
-            </button>
+            </Button>
           ))}
         </div>
       )}
 
-      {isLoading ? (
+      {isLoading && items.length === 0 ? (
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
           <Skeleton className="h-56 w-full rounded-2xl" />
           <Skeleton className="h-56 w-full rounded-2xl" />
           <Skeleton className="h-56 w-full rounded-2xl" />
           <Skeleton className="h-56 w-full rounded-2xl" />
         </div>
-      ) : isError ? (
+      ) : isError && items.length === 0 ? (
         <ErrorState
           title="Erro ao carregar itens"
           description="Não foi possível carregar o catálogo completo agora."
           onRetry={() => refetch()}
         />
       ) : items.length === 0 ? (
-        <EmptyState
-          title="Nenhum item encontrado"
-          description="Ajuste sua busca ou explore outras categorias acima."
-        />
+        isTourismTemplate && !searchTerm.trim() ? (
+          <div className="rounded-2xl border border-border bg-card p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <h3 className="text-sm font-extrabold text-foreground">
+                Roteiros e Pacotes Personalizados
+              </h3>
+              <p className="text-xs text-muted-foreground">
+                Solicite uma cotação sob medida com especialistas da {bundle.store.name} ou publique seu primeiro pacote.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <Button
+                type="button"
+                onClick={() => onOpenQuote?.("Roteiro Personalizado")}
+                className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Cotar Roteiro
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <EmptyState
+            title="Nenhum item encontrado"
+            description="Ajuste sua busca ou explore outras categorias acima."
+          />
+        )
       ) : (
         <div
           className={cn(
@@ -643,13 +729,13 @@ function InfiniteCatalogSection({
           )}
         >
           {items.map((item: any) => {
-            if (itemKind === "tourism") {
+            if (itemKind === "tourism" || isTourismTemplate) {
               return (
                 <TourismPackageCard
                   key={item.id}
                   item={item}
                   onOpenQuote={onOpenQuote}
-                  onInspect={onInspectTourismItem}
+                  onInspect={itemKind === "tourism" ? onInspectTourismItem : onInspectProduct}
                 />
               );
             }
@@ -690,7 +776,7 @@ function InfiniteCatalogSection({
                     <Button
                       type="button"
                       onClick={() => onBuyEventTicket(item, firstLot)}
-                      className="w-full h-11 min-h-11 rounded-xl text-xs font-bold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="w-full h-11 min-h-11 rounded-lg text-xs font-bold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <Ticket className="size-4" />
                       <span>Garantir Ingresso</span>
@@ -727,7 +813,7 @@ function InfiniteCatalogSection({
             type="button"
             variant="outline"
             onClick={() => fetchNextPage()}
-            className="h-11 min-h-11 px-6 rounded-xl text-xs font-bold cursor-pointer"
+            className="h-11 min-h-11 px-6 rounded-lg text-xs font-bold cursor-pointer"
           >
             Carregar mais
           </Button>
@@ -801,11 +887,485 @@ export function doesSectionMatchCity(
   return allowedCities.includes(targetCity);
 }
 
+function formatShortEventDate(rawDate?: string | null): string {
+  if (!rawDate) return "Data a confirmar";
+  const parsed = new Date(rawDate);
+  if (Number.isNaN(parsed.getTime())) return String(rawDate);
+  return parsed.toLocaleDateString("pt-BR", {
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function DeliveryMenuSection({
+  title,
+  products,
+  categories,
+  layoutMode,
+  storeName,
+  onSelectProductForModifiers,
+  onInspectProduct,
+  isB2BGated,
+  isAuthenticatedClient,
+  clientPriceTableName,
+  onRequireAuth,
+}: {
+  title?: string | null;
+  products: any[];
+  categories: BrandedAppRuntimeBundleDTO["categories"];
+  layoutMode: AppSectionLayoutMode;
+  storeName: string;
+  onSelectProductForModifiers?: (p: any) => void;
+  onInspectProduct?: (p: any) => void;
+  isB2BGated?: boolean;
+  isAuthenticatedClient?: boolean;
+  clientPriceTableName?: string | null;
+  onRequireAuth?: () => void;
+}) {
+  const [searchTerm, setSearchTerm] = useState("");
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string>("todas");
+
+  const filteredProducts = useMemo(() => {
+    const query = searchTerm.trim().toLowerCase();
+    return products.filter((item: any) => {
+      if (
+        selectedCategoryId !== "todas" &&
+        String(item.category_id || "") !== String(selectedCategoryId)
+      ) {
+        return false;
+      }
+      if (query) {
+        const hay = `${item.title || ""} ${item.description || ""} ${item.category_name || ""}`.toLowerCase();
+        return hay.includes(query);
+      }
+      return true;
+    });
+  }, [products, searchTerm, selectedCategoryId]);
+
+  return (
+    <section aria-label={title || "Cardápio Digital"} className="space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <h2 className="text-lg font-extrabold text-foreground tracking-tight">
+          {title || "Cardápio Digital"}
+        </h2>
+        <div className="relative w-full sm:w-72">
+          <MagnifyingGlass className="size-4 text-muted-foreground absolute left-3 top-3.5" />
+          <Input
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Buscar no cardápio..."
+            aria-label="Buscar itens do cardápio"
+            className="h-11 min-h-11 pl-9 rounded-lg text-xs bg-card focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        </div>
+      </div>
+
+      {categories.length > 0 && (
+        <div className="flex items-center gap-2 overflow-x-auto scroll-area-carousel no-scrollbar pb-1">
+          <Button
+            type="button"
+            variant={selectedCategoryId === "todas" ? "default" : "outline"}
+            size="sm"
+            onClick={() => setSelectedCategoryId("todas")}
+            className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Todos
+          </Button>
+          {categories.map((cat) => (
+            <Button
+              key={cat.id}
+              type="button"
+              variant={selectedCategoryId === cat.id ? "default" : "outline"}
+              size="sm"
+              onClick={() => setSelectedCategoryId(cat.id)}
+              className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {cat.name}
+            </Button>
+          ))}
+        </div>
+      )}
+
+      {filteredProducts.length === 0 ? (
+        <EmptyState
+          title="Nenhum item encontrado no cardápio"
+          description="Ajuste a busca ou selecione outra categoria."
+        />
+      ) : (
+        renderItemsCollection(
+          filteredProducts,
+          layoutMode === "carousel" ? "grid" : layoutMode,
+          (p) => (
+            <BrandedProductItemCard
+              product={p}
+              storeName={storeName}
+              onSelectWithModifiers={onSelectProductForModifiers}
+              onInspectProduct={onInspectProduct}
+              forceModifiersModal={Boolean(onSelectProductForModifiers)}
+              isB2BGated={isB2BGated}
+              isAuthenticatedClient={isAuthenticatedClient}
+              clientPriceTableName={clientPriceTableName}
+              onRequireAuth={onRequireAuth}
+            />
+          ),
+        )
+      )}
+    </section>
+  );
+}
+
+function EventsSymplaSection({
+  events,
+  title,
+  onInspectEventItem,
+  onBuyEventTicket,
+  onOpenMyTickets,
+}: {
+  events: any[];
+  title?: string | null;
+  onInspectEventItem?: (ev: any) => void;
+  onBuyEventTicket?: (ev: any, lot: any) => void;
+  onOpenMyTickets?: () => void;
+}) {
+  const [dateFilter, setDateFilter] = useState<"all" | "week" | "month">("all");
+  const [locationFilter, setLocationFilter] = useState<string>("todos");
+  const [categoryFilter, setCategoryFilter] = useState<string>("todas");
+
+  const locations = useMemo(() => {
+    const set = new Set<string>();
+    for (const ev of events) {
+      const loc = String(ev.city || ev.location || ev.venue || ev.venue_name || "").trim();
+      if (loc) set.add(loc);
+    }
+    return Array.from(set);
+  }, [events]);
+
+  const categories = useMemo(() => {
+    const set = new Set<string>();
+    for (const ev of events) {
+      const cat = String(ev.category || "").trim();
+      if (cat) set.add(cat);
+    }
+    return Array.from(set);
+  }, [events]);
+
+  const filteredEvents = useMemo(() => {
+    const now = Date.now();
+    const weekLimit = now + 7 * 24 * 60 * 60 * 1000;
+    const monthLimit = now + 31 * 24 * 60 * 60 * 1000;
+
+    return events.filter((ev) => {
+      if (categoryFilter !== "todas" && String(ev.category || "").trim() !== categoryFilter) {
+        return false;
+      }
+      if (locationFilter !== "todos") {
+        const evLoc = String(ev.city || ev.location || ev.venue || ev.venue_name || "").trim();
+        if (evLoc !== locationFilter) return false;
+      }
+      if (dateFilter !== "all" && ev.event_date) {
+        const ts = new Date(ev.event_date).getTime();
+        if (!Number.isNaN(ts)) {
+          if (dateFilter === "week" && (ts < now - 86400000 || ts > weekLimit)) return false;
+          if (dateFilter === "month" && (ts < now - 86400000 || ts > monthLimit)) return false;
+        }
+      }
+      return true;
+    });
+  }, [events, dateFilter, locationFilter, categoryFilter]);
+
+  if (events.length === 0) {
+    return (
+      <section aria-label={title || "Eventos"} className="space-y-3">
+        {title && (
+          <h2 className="text-lg font-extrabold text-foreground tracking-tight">{title}</h2>
+        )}
+        <EmptyState
+          title="Nenhum evento publicado"
+          description="Os próximos eventos e lotes de ingressos aparecerão aqui."
+        />
+      </section>
+    );
+  }
+
+  const featuredEvent = filteredEvents[0] || null;
+  const featuredLots = Array.isArray(featuredEvent?.ticket_lots) ? featuredEvent.ticket_lots : [];
+  const featuredFirstLot =
+    featuredLots.find(
+      (l: any) =>
+        l.status !== "closed" && ((l.capacity || 0) === 0 || (l.sold_count || 0) < l.capacity),
+    ) ||
+    featuredLots[0] ||
+    null;
+  const featuredCover = featuredEvent?.cover_image || featuredEvent?.cover_image_url || null;
+  const featuredMinPrice = Number(
+    featuredFirstLot?.price_cents ?? featuredEvent?.price_min_cents ?? featuredEvent?.min_price_cents ?? 0,
+  );
+
+  return (
+    <section aria-label={title || "Eventos e Ingressos"} className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-extrabold text-foreground tracking-tight">
+          {title || "Eventos e Ingressos"}
+        </h2>
+        {onOpenMyTickets && (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onOpenMyTickets}
+            className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <QrCode className="size-4 text-primary" weight="bold" />
+            <span>Meus Ingressos QR</span>
+          </Button>
+        )}
+      </div>
+
+      {/* Hero do Evento em Destaque */}
+      {featuredEvent && (
+        <article className="rounded-2xl border border-border bg-card overflow-hidden">
+          {featuredCover && (
+            <div className="aspect-video w-full bg-muted overflow-hidden relative">
+              <img
+                src={featuredCover}
+                alt={featuredEvent.title}
+                className="size-full object-cover"
+              />
+              {featuredEvent.category && (
+                <span className="absolute top-3 left-3 px-3 py-1 rounded-full bg-card/95 border border-border text-xs font-bold text-foreground">
+                  {featuredEvent.category}
+                </span>
+              )}
+            </div>
+          )}
+          <div className="p-4 sm:p-5 space-y-3">
+            <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground font-mono">
+              <span className="inline-flex items-center gap-1">
+                <CalendarDots className="size-4 text-primary" weight="bold" />
+                <span>{formatShortEventDate(featuredEvent.event_date)}</span>
+              </span>
+              {(featuredEvent.venue || featuredEvent.venue_name || featuredEvent.location) && (
+                <span className="inline-flex items-center gap-1">
+                  <MapPin className="size-4 text-primary" weight="bold" />
+                  <span>{featuredEvent.venue || featuredEvent.venue_name || featuredEvent.location}</span>
+                </span>
+              )}
+            </div>
+            <h3 className="text-base sm:text-lg font-extrabold text-foreground tracking-tight">
+              {featuredEvent.title}
+            </h3>
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <div>
+                <span className="text-xs text-muted-foreground block">Ingressos a partir de</span>
+                <span className="text-base font-black font-mono text-primary">
+                  {featuredEvent.is_free || featuredMinPrice === 0
+                    ? "Gratuito"
+                    : formatMoney(featuredMinPrice)}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => onInspectEventItem?.(featuredEvent)}
+                  className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  Detalhes
+                </Button>
+                {featuredFirstLot && onBuyEventTicket && (
+                  <Button
+                    type="button"
+                    onClick={() => onBuyEventTicket(featuredEvent, featuredFirstLot)}
+                    className="h-11 min-h-11 px-5 rounded-lg text-xs font-bold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Ticket className="size-4" weight="bold" />
+                    <span>Garantir Ingresso</span>
+                  </Button>
+                )}
+              </div>
+            </div>
+          </div>
+        </article>
+      )}
+
+      {/* Filtros por Data, Local e Categoria */}
+      <div className="flex items-center gap-2 overflow-x-auto scroll-area-carousel no-scrollbar pb-1">
+        {(
+          [
+            { id: "all", label: "Todas as datas" },
+            { id: "week", label: "Esta semana" },
+            { id: "month", label: "Este mês" },
+          ] as const
+        ).map((opt) => (
+          <Button
+            key={opt.id}
+            type="button"
+            variant={dateFilter === opt.id ? "default" : "outline"}
+            size="sm"
+            onClick={() => setDateFilter(opt.id)}
+            className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {opt.label}
+          </Button>
+        ))}
+
+        {locations.length > 0 && (
+          <>
+            <Button
+              type="button"
+              variant={locationFilter === "todos" ? "secondary" : "outline"}
+              size="sm"
+              onClick={() => setLocationFilter("todos")}
+              className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Todos os locais
+            </Button>
+            {locations.map((loc) => (
+              <Button
+                key={loc}
+                type="button"
+                variant={locationFilter === loc ? "default" : "outline"}
+                size="sm"
+                onClick={() => setLocationFilter(loc)}
+                className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold shrink-0 gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <MapPin className="size-3.5" weight="bold" />
+                <span>{loc}</span>
+              </Button>
+            ))}
+          </>
+        )}
+
+        {categories.length > 0 && (
+          <>
+            <Button
+              type="button"
+              variant={categoryFilter === "todas" ? "secondary" : "outline"}
+              size="sm"
+              onClick={() => setCategoryFilter("todas")}
+              className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Todas categorias
+            </Button>
+            {categories.map((cat) => (
+              <Button
+                key={cat}
+                type="button"
+                variant={categoryFilter === cat ? "default" : "outline"}
+                size="sm"
+                onClick={() => setCategoryFilter(cat)}
+                className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {cat}
+              </Button>
+            ))}
+          </>
+        )}
+      </div>
+
+      {/* Cards de Eventos + Lotes de Ingressos */}
+      {filteredEvents.length === 0 ? (
+        <EmptyState
+          title="Nenhum evento neste filtro"
+          description="Altere a data ou categoria para ver a programação completa."
+        />
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {filteredEvents.map((ev) => {
+            const lots = Array.isArray(ev.ticket_lots) ? ev.ticket_lots : [];
+            const activeLots = lots.filter(
+              (l: any) =>
+                l.status !== "closed" && ((l.capacity || 0) === 0 || (l.sold_count || 0) < l.capacity),
+            );
+            const displayLots = (activeLots.length > 0 ? activeLots : lots).slice(0, 3);
+            const cover = ev.cover_image || ev.cover_image_url || null;
+
+            return (
+              <article
+                key={ev.id}
+                className="rounded-2xl border border-border bg-card overflow-hidden flex flex-col justify-between"
+              >
+                <div className="p-4 flex items-start gap-3">
+                  <div className="w-24 aspect-4/3 rounded-xl overflow-hidden bg-muted shrink-0">
+                    {cover ? (
+                      <img src={cover} alt={ev.title} className="size-full object-cover" loading="lazy" />
+                    ) : (
+                      <div className="size-full flex items-center justify-center text-muted-foreground">
+                        <CalendarDots className="size-6" />
+                      </div>
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    {ev.category && <Badge variant="secondary">{ev.category}</Badge>}
+                    <button
+                      type="button"
+                      onClick={() => onInspectEventItem?.(ev)}
+                      className="text-left text-sm font-extrabold text-foreground hover:text-primary line-clamp-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+                    >
+                      {ev.title}
+                    </button>
+                    <p className="text-xs text-muted-foreground font-mono">
+                      {formatShortEventDate(ev.event_date)}
+                    </p>
+                    {(ev.venue || ev.venue_name || ev.location) && (
+                      <p className="text-xs text-muted-foreground truncate">
+                        {ev.venue || ev.venue_name || ev.location}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {displayLots.length > 0 && (
+                  <div className="divide-y divide-border/60 border-t border-border/60 px-4">
+                    {displayLots.map((lot: any) => {
+                      const lotPrice = Number(lot.price_cents ?? 0);
+                      return (
+                        <div
+                          key={lot.id || lot.name}
+                          className="py-3 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-foreground truncate">
+                              {lot.name || "Lote Disponível"}
+                            </p>
+                            <p className="text-xs font-mono font-bold text-primary">
+                              {ev.is_free || lotPrice === 0 ? "Gratuito" : formatMoney(lotPrice)}
+                            </p>
+                          </div>
+                          {onBuyEventTicket && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              onClick={() => onBuyEventTicket(ev, lot)}
+                              className="h-11 min-h-11 px-3 rounded-lg text-xs font-bold gap-1 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              <Ticket className="size-4" />
+                              <span>Garantir</span>
+                            </Button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function AppSectionsRenderer({
   bundle,
   sections,
   activeTabId,
+  isHomeTab = false,
   activeCity,
+  isPreview = false,
+  selectedSectionId = null,
   activeTourismChannel = "pacotes",
   onTourismChannelChange,
   onOpenQuote,
@@ -818,26 +1378,48 @@ export function AppSectionsRenderer({
   onBookService,
   onBuyEventTicket,
   onNavigateTab,
+  onOpenPortalModule,
   isB2BGated = false,
   isAuthenticatedClient = false,
   clientPriceTableName,
   onRequireAuth,
+  corporateAgencyApproved = false,
+  corporateAccount = null,
+  isFieldRep = false,
+  onOpenDirectChat,
+  onEscalateToStoreChat,
 }: AppSectionsRendererProps) {
+  const taxonomy = useMemo(
+    () =>
+      resolveBrandedAppNicheTaxonomy(
+        bundle.appConfig.template_id,
+        bundle.store.primary_niche_id,
+      ),
+    [bundle.appConfig.template_id, bundle.store.primary_niche_id],
+  );
+  const canAccessCorporatePortal = Boolean(
+    bundle.appConfig.niche_features.enableCorporateTravel !== false &&
+      corporateAgencyApproved &&
+      isAuthenticatedClient &&
+      (corporateAccount || isFieldRep),
+  );
+  const effectiveHomeTab = isHomeTab || activeTabId === "home";
+
   const visibleSections = useMemo(
     () =>
       sections
         .filter((s) => {
           if (!s.is_active) return false;
-          const tabMatch = s.tab_id === activeTabId || (activeTabId === "home" && !s.tab_id);
+          const tabMatch = s.tab_id === activeTabId || (effectiveHomeTab && !s.tab_id);
           if (!tabMatch) return false;
           return doesSectionMatchCity(s.city_filter, activeCity);
         })
         .sort((a, b) => a.section_order - b.section_order),
-    [sections, activeTabId, activeCity],
+    [sections, activeTabId, effectiveHomeTab, activeCity],
   );
 
   const attachedHomeOmniDoc = useMemo(() => {
-    if (activeTabId !== "home" || !bundle.appConfig?.omni_page_id) return null;
+    if (!effectiveHomeTab || !bundle.appConfig?.omni_page_id) return null;
     const alreadyInSections = visibleSections.some(
       (s) =>
         s.section_type === "omni_document" &&
@@ -850,41 +1432,98 @@ export function AppSectionsRenderer({
         (doc) => doc.id === bundle.appConfig.omni_page_id && Boolean(doc.snapshot),
       ) || null
     );
-  }, [activeTabId, bundle.appConfig?.omni_page_id, bundle.omniDocuments, visibleSections]);
+  }, [effectiveHomeTab, bundle.appConfig?.omni_page_id, bundle.omniDocuments, visibleSections]);
+
+  const scopeValue = useMemo(
+    () => ({
+      isBrandedApp: true,
+      storeId: bundle.store.id,
+      storeSlug: bundle.store.slug,
+      onInspectProduct: (productOrId: any) => {
+        if (!onInspectProduct) return;
+        if (productOrId && typeof productOrId === "object" && productOrId.id) {
+          onInspectProduct(productOrId);
+          return;
+        }
+        const key = String(productOrId || "").trim();
+        const found = (bundle.products || []).find(
+          (p: any) => String(p.id) === key || String(p.slug) === key,
+        );
+        if (found) onInspectProduct(found);
+      },
+      onInspectClassified: (item: any) => onInspectClassifiedItem?.(item),
+      onInspectEvent: (item: any) => onInspectEventItem?.(item),
+      onInspectJob: (job: any) => onInspectJob?.(job),
+      onBookService: (svc: any) => onBookService?.(svc),
+      onOpenDirectChat,
+      onNavigateTab,
+      onOpenCatalog: () => {
+        const catalogTab = bundle.appConfig.navigation_tabs.find(
+          (t) => t.kind === "catalog" && t.enabled !== false,
+        );
+        onNavigateTab?.(catalogTab?.id || "catalogo");
+      },
+      onOpenPortalModule: () => {
+        const portalTab = bundle.appConfig.navigation_tabs.find(
+          (t) => t.kind === "client_portal" && t.enabled !== false,
+        );
+        onNavigateTab?.(portalTab?.id || "minha_area");
+      },
+    }),
+    [
+      bundle.store.id,
+      bundle.store.slug,
+      bundle.products,
+      bundle.appConfig.navigation_tabs,
+      onInspectProduct,
+      onInspectClassifiedItem,
+      onInspectEventItem,
+      onInspectJob,
+      onBookService,
+      onOpenDirectChat,
+      onNavigateTab,
+    ],
+  );
 
   if (visibleSections.length === 0 && !attachedHomeOmniDoc) {
     return (
-      <EmptyState
-        title="Nenhuma seção ativa nesta aba"
-        description="As seções configuradas para esta página aparecerão aqui automaticamente."
-      />
+      <BrandedAppScopeProvider value={scopeValue}>
+        <EmptyState
+          title="Nenhuma seção ativa nesta aba"
+          description="As seções configuradas para esta página aparecerão aqui automaticamente."
+        />
+      </BrandedAppScopeProvider>
     );
   }
 
   return (
-    <div className="space-y-8">
-      {attachedHomeOmniDoc?.snapshot && (
-        <section aria-label={attachedHomeOmniDoc.title} className="space-y-3">
-          <Suspense fallback={<Skeleton className="h-48 w-full rounded-2xl" />}>
-            <OmniPageRenderer
-              document={attachedHomeOmniDoc.snapshot as any}
-              storeData={bundle.store}
-              products={bundle.products}
-              categories={bundle.categories}
-              collections={bundle.collections}
-              classifieds={bundle.classifieds}
-              posts={bundle.posts}
-              flyers={bundle.flyers}
-              events={bundle.events}
-              jobs={bundle.jobs}
-              banners={bundle.banners}
-              activeCity={activeCity}
-            />
-          </Suspense>
-        </section>
-      )}
+    <BrandedAppScopeProvider value={scopeValue}>
+      <div className="space-y-8">
+        {attachedHomeOmniDoc?.snapshot && (
+          <section aria-label={attachedHomeOmniDoc.title} className="space-y-3">
+            <Suspense fallback={<Skeleton className="h-48 w-full rounded-2xl" />}>
+              <OmniPageRenderer
+                document={attachedHomeOmniDoc.snapshot as any}
+                isBrandedApp
+                storeData={bundle.store}
+                products={bundle.products}
+                categories={bundle.categories}
+                collections={bundle.collections}
+                classifieds={bundle.classifieds}
+                posts={bundle.posts}
+                flyers={bundle.flyers}
+                events={bundle.events}
+                jobs={bundle.jobs}
+                banners={bundle.banners}
+                reviews={bundle.reviews}
+                activeCity={activeCity}
+              />
+            </Suspense>
+          </section>
+        )}
 
       {visibleSections.map((section) => {
+        const renderedSection = (() => {
         // 1. Turismo: Dock Estilo CVC
         if (section.section_type === "tourism_cvc_dock") {
           return (
@@ -910,6 +1549,8 @@ export function AppSectionsRenderer({
 
         // 2. Turismo: Cotador Direto na API InfoTravel/Wooba
         if (section.section_type === "travel_api_quoter") {
+          const hasTourismDockAbove = visibleSections.some((s) => s.section_type === "tourism_cvc_dock");
+          const whatsappDigits = (bundle.store.whatsapp || bundle.store.phone || "").replace(/\D/g, "");
           return (
             <section key={section.id} aria-label={section.title || "Cotação online"} className="space-y-4">
               {section.title && (
@@ -923,21 +1564,119 @@ export function AppSectionsRenderer({
                 onOpenQuote={(dest, prefill) => onOpenQuote?.(dest, prefill)}
                 storeId={bundle.store.id}
                 agencyName={bundle.store.name}
-                showCorporateTab={bundle.appConfig.niche_features.enableCorporateTravel !== false}
+                agencyCatalogItems={bundle.tourismItems || []}
+                whatsappNumber={bundle.store.whatsapp || bundle.store.phone || null}
+                hideChannelTabs={hasTourismDockAbove}
+                showCorporateTab={
+                  bundle.appConfig.niche_features.enableCorporateTravel !== false &&
+                  corporateAgencyApproved
+                }
                 onCorporateAction={() => {
                   onTourismChannelChange?.("corporativo");
                   const corpTab = bundle.appConfig.navigation_tabs.find((t) => t.kind === "corporate" && t.enabled);
                   if (corpTab && onNavigateTab) onNavigateTab(corpTab.id);
                 }}
               />
+
+              {/* Faixa de Atendimento Direto & Benefícios da Agência */}
+              <div className="rounded-2xl border border-border bg-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-3 text-xs font-semibold text-foreground">
+                  <span className="inline-flex items-center gap-1">
+                    <ShieldCheck className="size-4 text-primary shrink-0" weight="fill" />
+                    <span>Atendimento Consultivo</span>
+                  </span>
+                  <span className="text-muted-foreground">·</span>
+                  <span className="inline-flex items-center gap-1">
+                    <CreditCard className="size-4 text-primary shrink-0" weight="bold" />
+                    <span>Em até 12x</span>
+                  </span>
+                  <span className="text-muted-foreground">·</span>
+                  <span className="inline-flex items-center gap-1">
+                    <Clock className="size-4 text-primary shrink-0" weight="bold" />
+                    <span>Suporte na Viagem</span>
+                  </span>
+                </div>
+
+                {whatsappDigits ? (
+                  <Button
+                    asChild
+                    variant="outline"
+                    className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <a
+                      href={`https://wa.me/${whatsappDigits.startsWith("55") ? whatsappDigits : `55${whatsappDigits}`}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <WhatsappLogo className="size-4 text-success" weight="fill" />
+                      <span>Falar no WhatsApp</span>
+                    </a>
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => onOpenQuote?.("Atendimento Consultivo")}
+                    className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold gap-2 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span>Falar com Especialista</span>
+                  </Button>
+                )}
+              </div>
+
               {activeTourismChannel === "corporativo" && (
-                <CorporateVollConciergeView
-                  agencyName={bundle.store.name}
-                  agencyId={bundle.store.id}
-                  whatsappNumber={bundle.store.whatsapp?.replace(/\D/g, "") || undefined}
-                  corporatePortalUrl={bundle.appConfig.niche_features.corporateAppUrl || undefined}
-                  corporatePortalLabel={bundle.appConfig.niche_features.corporateAppLabel || undefined}
-                />
+                canAccessCorporatePortal ? (
+                  <CorporateVollConciergeView
+                    companyAccount={corporateAccount}
+                    companyName={corporateAccount?.company_name || bundle.store.name}
+                    agencyName={bundle.store.name}
+                    agencyId={bundle.store.id}
+                    whatsappNumber={whatsappDigits || undefined}
+                    corporatePortalUrl={bundle.appConfig.niche_features.corporateAppUrl || undefined}
+                    corporatePortalLabel={bundle.appConfig.niche_features.corporateAppLabel || undefined}
+                    isBrandedApp
+                  />
+                ) : (
+                  <div className="rounded-2xl border border-border bg-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <LockKey className="size-4 text-primary" weight="bold" />
+                        <h3 className="text-sm font-extrabold text-foreground">
+                          {corporateAgencyApproved
+                            ? "Portal Corporativo Exclusivo"
+                            : "Modo Corporativo Indisponível"}
+                        </h3>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        {corporateAgencyApproved
+                          ? isAuthenticatedClient
+                            ? `Sua conta não está vinculada a uma empresa homologada em ${bundle.store.name}.`
+                            : "Entre com sua conta corporativa vinculada para acessar tarifas e faturamento B2B."
+                          : "Esta agência não possui viagens corporativas habilitadas neste aplicativo."}
+                      </p>
+                    </div>
+                    {corporateAgencyApproved && (
+                      <Button
+                        type="button"
+                        onClick={() => {
+                          const corpTab = bundle.appConfig.navigation_tabs.find(
+                            (t) => t.kind === "corporate" && t.enabled !== false,
+                          );
+                          if (corpTab && onNavigateTab) {
+                            onNavigateTab(corpTab.id);
+                          } else if (!isAuthenticatedClient) {
+                            onRequireAuth?.();
+                          } else {
+                            onOpenDirectChat?.();
+                          }
+                        }}
+                        className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        {isAuthenticatedClient ? "Solicitar Vínculo" : "Acessar Portal"}
+                      </Button>
+                    )}
+                  </div>
+                )
               )}
             </section>
           );
@@ -945,10 +1684,19 @@ export function AppSectionsRenderer({
 
         // 3. Botão / Bloco Viagens Corporativas
         if (section.section_type === "corporate_travel_cta") {
-          const targetUrl =
+          if (bundle.appConfig.niche_features.enableCorporateTravel === false || !corporateAgencyApproved) {
+            return null;
+          }
+          const rawTargetUrl =
             (section.config?.ctaUrl as string | undefined) ||
             bundle.appConfig.niche_features.corporateAppUrl ||
             null;
+          const safeTargetUrl =
+            canAccessCorporatePortal &&
+            rawTargetUrl &&
+            !isBlockedGlobalWaesyUrl(rawTargetUrl, bundle.store.slug)
+              ? sanitizeBrandedAppHref(rawTargetUrl, { storeSlug: bundle.store.slug })
+              : null;
           const label =
             (section.config?.ctaLabel as string | undefined) ||
             bundle.appConfig.niche_features.corporateAppLabel ||
@@ -972,12 +1720,12 @@ export function AppSectionsRenderer({
                   </div>
                 </div>
 
-                {targetUrl ? (
+                {safeTargetUrl ? (
                   <Button
                     asChild
-                    className="h-11 min-h-11 px-5 rounded-xl text-xs font-bold gap-2 shrink-0 cursor-pointer"
+                    className="h-11 min-h-11 px-5 rounded-lg text-xs font-bold gap-2 shrink-0 cursor-pointer"
                   >
-                    <a href={targetUrl} target="_blank" rel="noopener noreferrer">
+                    <a href={safeTargetUrl} target="_blank" rel="noopener noreferrer">
                       <span>{label}</span>
                       <ArrowRight className="size-4" />
                     </a>
@@ -988,11 +1736,17 @@ export function AppSectionsRenderer({
                     onClick={() => {
                       onTourismChannelChange?.("corporativo");
                       const corpTab = bundle.appConfig.navigation_tabs.find(
-                        (t) => t.kind === "corporate" && t.enabled,
+                        (t) => t.kind === "corporate" && t.enabled !== false,
                       );
-                      if (corpTab && onNavigateTab) onNavigateTab(corpTab.id);
+                      if (corpTab && onNavigateTab) {
+                        onNavigateTab(corpTab.id);
+                      } else if (!isAuthenticatedClient) {
+                        onRequireAuth?.();
+                      } else {
+                        onOpenDirectChat?.();
+                      }
                     }}
-                    className="h-11 min-h-11 px-5 rounded-xl text-xs font-bold gap-2 shrink-0 cursor-pointer"
+                    className="h-11 min-h-11 px-5 rounded-lg text-xs font-bold gap-2 shrink-0 cursor-pointer"
                   >
                     <span>{label}</span>
                     <ArrowRight className="size-4" />
@@ -1013,69 +1767,65 @@ export function AppSectionsRenderer({
                   {section.title}
                 </h2>
               )}
-              <BannerHeroCarousel banners={bundle.banners} />
+              <BannerHeroCarousel
+                banners={bundle.banners}
+                fallbackHref={null}
+                isBrandedApp
+                storeSlug={bundle.store.slug}
+                onBannerClick={(banner) => {
+                  const prodSlugMatch = String(banner.target_url || "")
+                    .trim()
+                    .match(/^\/?(?:loja\/)?produto\/([^/?#]+)/i);
+                  if (banner.target_type === "product" || prodSlugMatch) {
+                    const targetKey = prodSlugMatch?.[1] || banner.target_id || "";
+                    const matchedProduct = (bundle.products || []).find(
+                      (p: any) =>
+                        String(p.id) === String(targetKey) ||
+                        String(p.slug) === String(targetKey),
+                    );
+                    if (matchedProduct) {
+                      onInspectProduct?.(matchedProduct);
+                      return true;
+                    }
+                  }
+                  if (
+                    banner.target_type === "category" ||
+                    /^\/?mercado\?.*categoria=/i.test(String(banner.target_url || "").trim())
+                  ) {
+                    const catalogTab = bundle.appConfig.navigation_tabs.find(
+                      (t) => t.kind === "catalog" && t.enabled !== false,
+                    );
+                    onNavigateTab?.(catalogTab?.id || "catalogo");
+                    return true;
+                  }
+                  return false;
+                }}
+              />
             </section>
           );
         }
 
-        // 5. Eventos & Ingressos
+        // 5. Eventos & Ingressos (Hero + Filtros + Lotes + Atalho QR)
         if (section.section_type === "events_rail") {
           const evList = (bundle.events || []).slice(0, section.items_limit || 12);
           return (
-            <section key={section.id} aria-label={section.title || "Eventos"} className="space-y-3">
-              {section.layout_mode !== "carousel" && section.title && (
-                <h2 className="text-lg font-extrabold text-foreground tracking-tight">
-                  {section.title}
-                </h2>
-              )}
-              {evList.length === 0 ? (
-                <EmptyState
-                  title="Nenhum evento publicado"
-                  description="Os próximos eventos e ingressos aparecerão aqui."
-                />
-              ) : (
-                renderItemsCollection(
-                  evList,
-                  section.layout_mode,
-                  (ev) => {
-                    const lots = Array.isArray(ev.ticket_lots) ? ev.ticket_lots : [];
-                    const firstLot =
-                      lots.find(
-                        (l: any) =>
-                          l.status !== "closed" &&
-                          ((l.capacity || 0) === 0 || (l.sold_count || 0) < l.capacity),
-                      ) || lots[0] || null;
-                    return (
-                      <div className="space-y-2">
-                        <EventHorizontalCard
-                          id={ev.id}
-                          title={ev.title}
-                          eventDate={ev.event_date}
-                          endDate={ev.end_date}
-                          location={ev.location}
-                          venue={ev.venue || ev.venue_name}
-                          coverImage={ev.cover_image || ev.cover_image_url}
-                          priceCents={ev.price_min_cents ?? ev.min_price_cents}
-                          isFree={Boolean(ev.is_free)}
-                          onSelect={() => onInspectEventItem?.(ev)}
-                        />
-                        {firstLot && onBuyEventTicket && (
-                          <Button
-                            type="button"
-                            onClick={() => onBuyEventTicket(ev, firstLot)}
-                            className="w-full h-11 min-h-11 rounded-xl text-xs font-bold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                          >
-                            <Ticket className="size-4" />
-                            <span>Garantir Ingresso</span>
-                          </Button>
-                        )}
-                      </div>
-                    );
-                  },
-                  section.layout_mode === "carousel" ? section.title : null,
-                )
-              )}
-            </section>
+            <EventsSymplaSection
+              key={section.id}
+              events={evList}
+              title={section.title}
+              onInspectEventItem={onInspectEventItem}
+              onBuyEventTicket={onBuyEventTicket}
+              onOpenMyTickets={() => {
+                if (onOpenPortalModule) {
+                  onOpenPortalModule("tickets");
+                  return;
+                }
+                const portalTab = bundle.appConfig.navigation_tabs.find(
+                  (t) => t.kind === "client_portal" && t.enabled !== false,
+                );
+                onNavigateTab?.(portalTab?.id || "minha_area");
+              }}
+            />
           );
         }
 
@@ -1165,6 +1915,7 @@ export function AppSectionsRenderer({
               store={bundle.store}
               jobs={bundle.jobs}
               reviews={bundle.reviews}
+              onEscalateToStoreChat={onEscalateToStoreChat}
             />
           );
         }
@@ -1196,13 +1947,21 @@ export function AppSectionsRenderer({
                         <p className="text-xs text-muted-foreground">{card.subtitle}</p>
                       )}
                     </div>
-                    {card.linkUrl && (
-                      <div className="p-4 pt-0">
-                        <Button asChild variant="outline" className="w-full h-11 min-h-11 rounded-xl text-xs font-bold">
-                          <a href={card.linkUrl}>Acessar</a>
-                        </Button>
-                      </div>
-                    )}
+                    {card.linkUrl &&
+                      !isBlockedGlobalWaesyUrl(card.linkUrl, bundle.store.slug) &&
+                      (() => {
+                        const safeCardUrl = sanitizeBrandedAppHref(card.linkUrl, {
+                          storeSlug: bundle.store.slug,
+                        });
+                        if (!safeCardUrl) return null;
+                        return (
+                          <div className="p-4 pt-0">
+                            <Button asChild variant="outline" className="w-full h-11 min-h-11 rounded-lg text-xs font-bold">
+                              <a href={safeCardUrl}>Acessar</a>
+                            </Button>
+                          </div>
+                        );
+                      })()}
                   </article>
                 ))
               ) : (
@@ -1212,11 +1971,20 @@ export function AppSectionsRenderer({
                       {section.config.subtitle}
                     </p>
                   )}
-                  {section.config?.ctaLabel && section.config?.ctaUrl && (
-                    <Button asChild className="h-11 min-h-11 rounded-xl text-xs font-bold">
-                      <a href={section.config.ctaUrl}>{section.config.ctaLabel}</a>
-                    </Button>
-                  )}
+                  {section.config?.ctaLabel &&
+                    section.config?.ctaUrl &&
+                    !isBlockedGlobalWaesyUrl(section.config.ctaUrl, bundle.store.slug) &&
+                    (() => {
+                      const safeCtaUrl = sanitizeBrandedAppHref(section.config.ctaUrl, {
+                        storeSlug: bundle.store.slug,
+                      });
+                      if (!safeCtaUrl) return null;
+                      return (
+                        <Button asChild className="h-11 min-h-11 rounded-lg text-xs font-bold">
+                          <a href={safeCtaUrl}>{section.config.ctaLabel}</a>
+                        </Button>
+                      );
+                    })()}
                 </div>
               )}
             </section>
@@ -1299,6 +2067,7 @@ export function AppSectionsRenderer({
               <Suspense fallback={<Skeleton className="h-48 w-full rounded-2xl" />}>
                 <OmniPageRenderer
                   document={matchedDoc.snapshot as any}
+                  isBrandedApp
                   storeData={bundle.store}
                   products={bundle.products}
                   categories={bundle.categories}
@@ -1309,6 +2078,7 @@ export function AppSectionsRenderer({
                   events={bundle.events}
                   jobs={bundle.jobs}
                   banners={bundle.banners}
+                  reviews={bundle.reviews}
                   activeCity={activeCity}
                 />
               </Suspense>
@@ -1319,6 +2089,7 @@ export function AppSectionsRenderer({
         if (section.section_type === "omni_block") {
           const blockType = String(section.config?.omni_block_id || section.source_id || "").trim();
           if (!blockType) return null;
+          const omniConfig = (section.config?.omni_props as Record<string, any>) || {};
           const singleBlockDoc = {
             id: `section-omni-${section.id}`,
             slug: `section-${section.id}`,
@@ -1328,7 +2099,8 @@ export function AppSectionsRenderer({
               {
                 id: `block-${section.id}`,
                 type: blockType,
-                props: (section.config?.omni_props as Record<string, any>) || {},
+                config: omniConfig,
+                props: omniConfig,
                 styling: {},
               },
             ],
@@ -1343,6 +2115,7 @@ export function AppSectionsRenderer({
               <Suspense fallback={<Skeleton className="h-40 w-full rounded-2xl" />}>
                 <OmniPageRenderer
                   document={singleBlockDoc as any}
+                  isBrandedApp
                   storeData={bundle.store}
                   products={bundle.products}
                   categories={bundle.categories}
@@ -1353,6 +2126,7 @@ export function AppSectionsRenderer({
                   events={bundle.events}
                   jobs={bundle.jobs}
                   banners={bundle.banners}
+                  reviews={bundle.reviews}
                   activeCity={activeCity}
                 />
               </Suspense>
@@ -1393,7 +2167,7 @@ export function AppSectionsRenderer({
                     type="button"
                     variant="outline"
                     onClick={() => (onInspectJob ? onInspectJob(job) : onNavigateTab?.("empresa"))}
-                    className="w-full h-11 min-h-11 rounded-xl text-xs font-bold gap-2 cursor-pointer"
+                    className="w-full h-11 min-h-11 rounded-lg text-xs font-bold gap-2 cursor-pointer"
                   >
                     <Briefcase className="size-4" weight="bold" />
                     <span>Ver Vaga e Candidatar</span>
@@ -1441,6 +2215,56 @@ export function AppSectionsRenderer({
           );
         }
 
+        // 10.7b Notícias & Publicações da Empresa (Zero mídias falsas)
+        if (section.section_type === "news_feed") {
+          const posts = (bundle.posts || []).slice(0, section.items_limit || 12);
+          if (posts.length === 0) return null;
+          return (
+            <section key={section.id} aria-label={section.title || "Notícias e Blog"} className="space-y-3">
+              <h2 className="text-lg font-extrabold text-foreground tracking-tight">
+                {section.title || "Notícias & Novidades"}
+              </h2>
+              {renderItemsCollection(posts, section.layout_mode, (post: any) => {
+                const media = post.cover_url || post.image_url || (Array.isArray(post.media_urls) ? post.media_urls[0] : null);
+                const textContent = post.content || post.excerpt || post.description || "";
+                return (
+                  <article className="rounded-2xl border border-border bg-card overflow-hidden flex flex-col h-full">
+                    {media && (
+                      <div className="aspect-video w-full bg-muted overflow-hidden">
+                        {isVideoMediaUrl(media) ? (
+                          <video
+                            src={media}
+                            controls
+                            playsInline
+                            className="size-full object-cover"
+                          />
+                        ) : (
+                          <img src={media} alt={post.title || "Publicação"} className="size-full object-cover" />
+                        )}
+                      </div>
+                    )}
+                    <div className="p-4 space-y-2 flex-1 flex flex-col">
+                      {post.category && (
+                        <Badge variant="outline" className="w-fit text-xs">
+                          {post.category}
+                        </Badge>
+                      )}
+                      <h3 className="text-sm font-extrabold text-foreground line-clamp-2">
+                        {post.title || "Comunicado"}
+                      </h3>
+                      {textContent && (
+                        <p className="text-xs text-muted-foreground line-clamp-3 whitespace-pre-line break-words">
+                          {textContent}
+                        </p>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </section>
+          );
+        }
+
         // 10.8 Destaque do Aplicativo / Domínio Próprio (permanece no domínio do app)
         if (section.section_type === "custom_domain_cta") {
           return (
@@ -1456,8 +2280,13 @@ export function AppSectionsRenderer({
               </div>
               <Button
                 type="button"
-                onClick={() => onNavigateTab?.("minha_area")}
-                className="h-11 min-h-11 px-5 rounded-xl text-xs font-bold shrink-0 cursor-pointer"
+                onClick={() => {
+                  const portalTab = bundle.appConfig.navigation_tabs.find(
+                    (t) => t.kind === "client_portal" && t.enabled !== false,
+                  );
+                  onNavigateTab?.(portalTab?.id || "minha_area");
+                }}
+                className="h-11 min-h-11 px-5 rounded-lg text-xs font-bold shrink-0 cursor-pointer"
               >
                 {section.config?.ctaLabel || "Acessar Minha Área"}
               </Button>
@@ -1468,14 +2297,16 @@ export function AppSectionsRenderer({
         // 11. Trilhos e Grades de Pacotes Turísticos, Cardápio Delivery ou Produtos por Categoria/Coleção
         const isTourismSource =
           section.source_type === "tourism" ||
-          (bundle.appConfig.template_id === "tourism_cvc" &&
-            section.source_type === "all" &&
-            bundle.tourismItems.length > 0 &&
-            bundle.products.length === 0);
+          taxonomy.templateId === "tourism_cvc";
 
         if (isTourismSource) {
-          const tourismList = (bundle.tourismItems || []).slice(0, section.items_limit || 12);
+          const rawTourismSource =
+            bundle.tourismItems && bundle.tourismItems.length > 0
+              ? bundle.tourismItems
+              : bundle.products || [];
+          const tourismList = rawTourismSource.slice(0, section.items_limit || 12);
           if (tourismList.length === 0) return null;
+          const usesTourismEntity = Boolean(bundle.tourismItems && bundle.tourismItems.length > 0);
           return (
             <section key={section.id} aria-label={section.title || "Pacotes e roteiros"} className="space-y-3">
               {section.layout_mode !== "carousel" && section.title && (
@@ -1490,7 +2321,7 @@ export function AppSectionsRenderer({
                   <TourismPackageCard
                     item={item}
                     onOpenQuote={onOpenQuote}
-                    onInspect={onInspectTourismItem}
+                    onInspect={usesTourismEntity ? onInspectTourismItem : onInspectProduct}
                   />
                 ),
                 section.layout_mode === "carousel" ? section.title : null,
@@ -1500,8 +2331,8 @@ export function AppSectionsRenderer({
         }
 
         const sectionProducts = resolveSectionProducts(section, bundle);
-        if (sectionProducts.length === 0) {
-          if (section.section_type === "delivery_menu") {
+        if (section.section_type === "delivery_menu") {
+          if (sectionProducts.length === 0) {
             return (
               <section key={section.id} className="space-y-3">
                 <h2 className="text-lg font-extrabold text-foreground">
@@ -1514,6 +2345,25 @@ export function AppSectionsRenderer({
               </section>
             );
           }
+          return (
+            <DeliveryMenuSection
+              key={section.id}
+              title={section.title}
+              products={sectionProducts}
+              categories={bundle.categories || []}
+              layoutMode={section.layout_mode}
+              storeName={bundle.store.name}
+              onSelectProductForModifiers={onSelectProductForModifiers}
+              onInspectProduct={onInspectProduct}
+              isB2BGated={isB2BGated}
+              isAuthenticatedClient={isAuthenticatedClient}
+              clientPriceTableName={clientPriceTableName}
+              onRequireAuth={onRequireAuth}
+            />
+          );
+        }
+
+        if (sectionProducts.length === 0) {
           return null;
         }
 
@@ -1543,7 +2393,33 @@ export function AppSectionsRenderer({
             )}
           </section>
         );
+        })();
+        if (!renderedSection) return null;
+        const isSelectedInPreview = isPreview && selectedSectionId === section.id;
+        return (
+          <div
+            key={section.id}
+            data-section-id={section.id}
+            data-preview-selected={isSelectedInPreview ? "true" : undefined}
+            className={cn(
+              isPreview && "rounded-2xl transition-shadow cursor-pointer relative",
+              isSelectedInPreview
+                ? "ring-2 ring-primary ring-offset-2 ring-offset-background p-1"
+                : isPreview
+                  ? "hover:ring-1 hover:ring-primary/40"
+                  : undefined,
+            )}
+          >
+            {isSelectedInPreview && (
+              <span className="pointer-events-none absolute -top-3 right-3 z-10 px-2 py-1 rounded-full bg-primary text-primary-foreground text-xs font-bold">
+                Editando
+              </span>
+            )}
+            {renderedSection}
+          </div>
+        );
       })}
-    </div>
+      </div>
+    </BrandedAppScopeProvider>
   );
 }

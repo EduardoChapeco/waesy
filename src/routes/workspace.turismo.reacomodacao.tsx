@@ -99,7 +99,7 @@ export default function ReaccommodationPage() {
 
       const finalPassengerNotes = [passengerHeader, itinHeader, passengerNotes].filter(Boolean).join(' | ');
 
-      if (!storeId) throw new Error('Loja não configurada; caso não criado.');
+      if (!storeId) throw new Error('Agência não configurada; caso não criado.');
       return createFlightChangeCase({
         data: {
           store_id: storeId,

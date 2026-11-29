@@ -17,6 +17,7 @@ import {
   BookOpen,
 } from "@phosphor-icons/react";
 import { useSuperAppDrawer } from "@/lib/drawer-store";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 import { cn } from "@/lib/utils";
 
 export interface VitrineDockItem {
@@ -56,6 +57,7 @@ export function MultiVitrineDock({
 }: MultiVitrineDockProps) {
   const location = useLocation();
   const { open: openSuperApp } = useSuperAppDrawer();
+  const brandScope = useBrandedAppScope();
 
   // Detecta id ativo a partir do pathname se não fornecido
   const currentActiveId =
@@ -75,7 +77,7 @@ export function MultiVitrineDock({
       {/* Botão Ver Mais / Todas as Categorias */}
       <button
         type="button"
-        onClick={openSuperApp}
+        onClick={brandScope.isBrandedApp ? () => brandScope.onOpenCatalog?.() : openSuperApp}
         aria-label="Ver todas as categorias"
         className="h-11 min-h-11 px-3 rounded-xl border border-border/70 bg-card hover:bg-muted/50 text-muted-foreground hover:text-foreground flex items-center justify-center shrink-0 snap-start transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring gap-2"
       >
@@ -87,18 +89,14 @@ export function MultiVitrineDock({
       {items.map((item) => {
         const isActive = currentActiveId === item.id;
         const IconComponent = item.icon;
-
-        return (
-          <Link
-            key={item.id}
-            to={item.to}
-            className={cn(
-              "h-11 min-h-11 px-3 rounded-xl border flex items-center gap-2 shrink-0 snap-start transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring relative",
-              isActive
-                ? "bg-foreground text-background border-foreground font-bold"
-                : "bg-card text-muted-foreground hover:text-foreground border-border/70 hover:bg-muted/50 font-medium",
-            )}
-          >
+        const itemClass = cn(
+          "h-11 min-h-11 px-3 rounded-xl border flex items-center gap-2 shrink-0 snap-start transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring relative",
+          isActive
+            ? "bg-foreground text-background border-foreground font-bold"
+            : "bg-card text-muted-foreground hover:text-foreground border-border/70 hover:bg-muted/50 font-medium",
+        );
+        const itemInner = (
+          <>
             <div
               className={cn(
                 "size-6 rounded-lg flex items-center justify-center shrink-0",
@@ -117,6 +115,29 @@ export function MultiVitrineDock({
                 {item.badge}
               </span>
             )}
+          </>
+        );
+
+        if (brandScope.isBrandedApp) {
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => brandScope.onOpenCatalog?.(item.id)}
+              className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", itemClass)}
+            >
+              {itemInner}
+            </button>
+          );
+        }
+
+        return (
+          <Link
+            key={item.id}
+            to={item.to}
+            className={itemClass}
+          >
+            {itemInner}
           </Link>
         );
       })}

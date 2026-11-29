@@ -3,7 +3,13 @@ import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { assertStoreAccess, getServerIdentity } from "@/lib/server-access";
 import { decryptSecret, encryptSecret } from "@/lib/crypto-vault.server";
-import { calculateNormalizedPricing } from "@/lib/travel-pricing";
+import {
+  calculateNormalizedPricing,
+  resolveSupplierChannelMarkup,
+  type TravelSalesChannel,
+} from "@/lib/travel-pricing";
+import { assertSafeOperatorBaseUrl } from "@/lib/security/operator-url-guard";
+import { loadSupplierMarkupPolicyForStore } from "@/services/travel-suppliers.functions";
 import { logAuditAction } from "@/services/audit.functions";
 import {
   createCanonicalQuoteSession,
@@ -89,7 +95,28 @@ export const TRAVEL_GDS_PROVIDER_CATALOG = [
   },
 ] as const;
 
-export type TravelGdsProviderCode = (typeof TRAVEL_GDS_PROVIDER_CATALOG)[number]["code"];
+export type TravelGdsProviderCode =
+  | (typeof TRAVEL_GDS_PROVIDER_CATALOG)[number]["code"]
+  | (string & {});
+
+export interface TravelChannelMarkups {
+  app?: number;
+  marketplace?: number;
+  whatsapp?: number;
+  balcao?: number;
+  corporativo?: number;
+}
+
+const ChannelMarkupsSchema = z
+  .object({
+    app: z.number().min(0).max(100).optional(),
+    marketplace: z.number().min(0).max(100).optional(),
+    whatsapp: z.number().min(0).max(100).optional(),
+    balcao: z.number().min(0).max(100).optional(),
+    corporativo: z.number().min(0).max(100).optional(),
+  })
+  .optional()
+  .default({});
 
 function parseVaultObject(vaultBlob: unknown): Record<string, any> {
   if (typeof vaultBlob !== "string" || !vaultBlob.trim()) return {};
@@ -106,6 +133,7 @@ export interface TravelGdsIntegrationStatusItem {
   displayName: string;
   engineType: "infotravel_v1" | "manual_portal";
   isActive: boolean;
+  isCustom?: boolean;
   sourceTable: "travel_operator_integrations" | "integration_credentials" | "both";
   baseUrl: string;
   username?: string;
@@ -113,9 +141,15 @@ export interface TravelGdsIntegrationStatusItem {
   clientCode?: string;
   defaultMarkupPercent: number;
   defaultFixedFeeCents: number;
+  channelMarkups?: TravelChannelMarkups;
   environment?: "production" | "homologation";
   authMode?: string;
   hasSecretConfigured: boolean;
+  lastTestOk?: boolean | null;
+  lastTestAt?: string | null;
+  lastTestLatencyMs?: number | null;
+  lastTestMessage?: string | null;
+  lastTestExceptionCode?: string | null;
   updatedAt?: string;
 }
 
@@ -166,16 +200,29 @@ export const listTravelGdsIntegrationsFn = createServerFn({ method: "GET" }).han
         displayName: String(row.operator_display_name || row.display_name || catalogMeta?.name || canonicalCode),
         engineType: row.engine_type === "manual_portal" ? "manual_portal" : "infotravel_v1",
         isActive: Boolean(row.is_active ?? row.status === "active"),
+        isCustom: !catalogMeta,
         sourceTable: "travel_operator_integrations",
         baseUrl: String(row.base_url || vaultObj.endpoint_url || catalogMeta?.defaultBaseUrl || ""),
         username: row.username || vaultObj.username || undefined,
         agencyCode: row.agency_code || vaultObj.agency_code || undefined,
-        clientCode: row.client_code || undefined,
+        clientCode: row.client_code || vaultObj.client_code || undefined,
         defaultMarkupPercent: Number(row.default_markup_percent ?? vaultObj.default_markup_percent ?? 10),
         defaultFixedFeeCents: Number(cfg.default_fixed_fee_cents ?? vaultObj.default_fixed_fee_cents ?? 0),
+        channelMarkups:
+          cfg.channel_markups && typeof cfg.channel_markups === "object"
+            ? (cfg.channel_markups as TravelChannelMarkups)
+            : vaultObj.channel_markups && typeof vaultObj.channel_markups === "object"
+              ? (vaultObj.channel_markups as TravelChannelMarkups)
+              : undefined,
         environment: cfg.environment === "homologation" || vaultObj.environment === "homologation" ? "homologation" : "production",
-        authMode: typeof cfg.auth === "string" ? cfg.auth : "bearer",
+        authMode: typeof cfg.auth === "string" ? cfg.auth : "infotravel_v1",
         hasSecretConfigured: hasSecret,
+        lastTestOk: typeof cfg.last_test_ok === "boolean" ? cfg.last_test_ok : null,
+        lastTestAt: typeof cfg.last_test_at === "string" ? cfg.last_test_at : null,
+        lastTestLatencyMs: typeof cfg.last_test_latency_ms === "number" ? cfg.last_test_latency_ms : null,
+        lastTestMessage: typeof cfg.last_test_message === "string" ? cfg.last_test_message : null,
+        lastTestExceptionCode:
+          typeof cfg.last_test_exception_code === "string" ? cfg.last_test_exception_code : null,
         updatedAt: row.updated_at || undefined,
       });
     }
@@ -217,27 +264,23 @@ export const listTravelGdsIntegrationsFn = createServerFn({ method: "GET" }).han
 );
 
 const SaveTravelGdsIntegrationSchema = z.object({
-  providerCode: z.enum([
-    "wooba",
-    "infotravel_default",
-    "orinter",
-    "frt",
-    "incomum",
-    "cativa",
-    "befly",
-    "confianca",
-  ]),
+  providerCode: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9][a-z0-9_-]{1,48}$/, "Informe um código válido (letras minúsculas, números, _ ou -)."),
   displayName: z.string().trim().max(120).optional(),
   baseUrl: z.string().trim().url("Informe uma URL base válida (https://...)"),
   username: z.string().trim().max(120).optional().default(""),
   secretToken: z.string().trim().optional().default(""),
   agencyCode: z.string().trim().max(80).optional().default(""),
   clientCode: z.string().trim().max(80).optional().default(""),
-  authMode: z.enum(["bearer", "basic", "api_key"]).optional().default("bearer"),
+  authMode: z.enum(["infotravel_v1", "bearer", "api_key"]).optional().default("infotravel_v1"),
   apiKeyHeader: z.string().trim().max(60).optional().default("x-api-key"),
   environment: z.enum(["production", "homologation"]).optional().default("production"),
   defaultMarkupPercent: z.number().min(0).max(100).optional().default(10),
   defaultFixedFeeCents: z.number().int().min(0).optional().default(0),
+  channelMarkups: ChannelMarkupsSchema,
   isActive: z.boolean().default(true),
 });
 
@@ -249,10 +292,10 @@ export const saveTravelGdsIntegrationFn = createServerFn({ method: "POST" })
     const supabase = getServerClient();
 
     const catalogMeta = TRAVEL_GDS_PROVIDER_CATALOG.find((c) => c.code === data.providerCode);
-    const cleanBaseUrl = data.baseUrl.replace(/\/+$/, "");
+    const cleanBaseUrl = assertSafeOperatorBaseUrl(data.baseUrl);
 
     const { data: existingRow } = await (supabase.from("travel_operator_integrations") as any)
-      .select("vault_secret_id")
+      .select("vault_secret_id, config_payload")
       .eq("store_id", identity.store_id)
       .in(
         "provider_code",
@@ -261,13 +304,37 @@ export const saveTravelGdsIntegrationFn = createServerFn({ method: "POST" })
       .maybeSingle();
 
     const existingVault = parseVaultObject(existingRow?.vault_secret_id);
+    const existingCfg =
+      existingRow?.config_payload && typeof existingRow.config_payload === "object"
+        ? (existingRow.config_payload as Record<string, unknown>)
+        : {};
     const finalSecret = data.secretToken.trim() || String(existingVault.password || existingVault.token || existingVault.api_key || "");
     if (!finalSecret) {
       throw new Error("Informe o token ou senha de API para salvar a credencial no cofre criptografado.");
     }
 
+    if (data.providerCode === "wooba") {
+      if (!data.agencyCode.trim() || !data.username.trim()) {
+        throw new Error("Wooba Travellink exige Endpoint URL, Agency Code, UserName e Password.");
+      }
+    } else if (data.authMode === "infotravel_v1" && !data.username.trim()) {
+      throw new Error("InfoTravel v1 (Credenciais) exige Base URL, Username, Password, Client e Agency.");
+    }
+
     let encryptedVault = "";
     let configPayload: Record<string, unknown> = {};
+
+    const preservedDiagnostics: Record<string, unknown> = {
+      ...(typeof existingCfg.last_test_ok === "boolean" ? { last_test_ok: existingCfg.last_test_ok } : {}),
+      ...(typeof existingCfg.last_test_at === "string" ? { last_test_at: existingCfg.last_test_at } : {}),
+      ...(typeof existingCfg.last_test_latency_ms === "number"
+        ? { last_test_latency_ms: existingCfg.last_test_latency_ms }
+        : {}),
+      ...(typeof existingCfg.last_test_message === "string" ? { last_test_message: existingCfg.last_test_message } : {}),
+      ...(typeof existingCfg.last_test_exception_code === "string"
+        ? { last_test_exception_code: existingCfg.last_test_exception_code }
+        : {}),
+    };
 
     if (data.providerCode === "wooba") {
       const woobaPayload = WoobaCredentialsSchema.parse({
@@ -281,8 +348,10 @@ export const saveTravelGdsIntegrationFn = createServerFn({ method: "POST" })
       });
       encryptedVault = encryptSecret(JSON.stringify(woobaPayload));
       configPayload = {
+        ...preservedDiagnostics,
         environment: woobaPayload.environment,
         default_fixed_fee_cents: woobaPayload.default_fixed_fee_cents,
+        channel_markups: data.channelMarkups || {},
       };
     } else {
       const infoPayload = {
@@ -296,11 +365,14 @@ export const saveTravelGdsIntegrationFn = createServerFn({ method: "POST" })
         agency_code: data.agencyCode.trim() || undefined,
         client_code: data.clientCode.trim() || undefined,
         default_markup_percent: data.defaultMarkupPercent,
+        channel_markups: data.channelMarkups || {},
       };
       encryptedVault = encryptSecret(JSON.stringify(infoPayload));
       configPayload = {
+        ...preservedDiagnostics,
         auth: data.authMode,
         api_key_header: data.apiKeyHeader || "x-api-key",
+        channel_markups: data.channelMarkups || {},
       };
     }
 
@@ -345,6 +417,40 @@ export const saveTravelGdsIntegrationFn = createServerFn({ method: "POST" })
     return { success: true, providerCode: data.providerCode };
   });
 
+export const toggleTravelGdsIntegrationStatusFn = createServerFn({ method: "POST" })
+  .validator(z.object({ providerCode: z.string().min(2), isActive: z.boolean() }))
+  .handler(async ({ data }): Promise<{ success: boolean; isActive: boolean }> => {
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity);
+    const supabase = getServerClient();
+
+    const opCodes =
+      data.providerCode === "infotravel_default"
+        ? ["infotravel_default", "infotravel"]
+        : [data.providerCode, `infotravel_${data.providerCode}`];
+
+    const nowIso = new Date().toISOString();
+    const { error } = await (supabase.from("travel_operator_integrations") as any)
+      .update({
+        is_active: data.isActive,
+        status: data.isActive ? "active" : "paused",
+        updated_at: nowIso,
+      })
+      .eq("store_id", identity.store_id)
+      .in("provider_code", opCodes);
+
+    if (error) {
+      throw new Error(`Falha ao atualizar status da integração: ${error.message}`);
+    }
+
+    await (supabase.from("integration_credentials") as any)
+      .update({ is_active: data.isActive, updated_at: nowIso })
+      .eq("store_id", identity.store_id)
+      .in("provider", opCodes);
+
+    return { success: true, isActive: data.isActive };
+  });
+
 export const deleteTravelGdsIntegrationFn = createServerFn({ method: "POST" })
   .validator(z.object({ providerCode: z.string().min(2) }))
   .handler(async ({ data }): Promise<{ success: boolean }> => {
@@ -382,14 +488,92 @@ export const testTravelGdsIntegrationFn = createServerFn({ method: "POST" })
       configured: boolean;
       latencyMs: number;
       httpStatus?: number;
+      exceptionCode?: string;
       message: string;
     }> => {
       const identity = await getServerIdentity();
       assertStoreAccess(identity);
+      const supabase = getServerClient();
       const startedAt = Date.now();
 
+      const extractExceptionCode = (payload: any): string | undefined => {
+        if (!payload || typeof payload !== "object") return undefined;
+        const candidate =
+          payload.exceptionCode ??
+          payload.errorCode ??
+          payload.ExceptionCode ??
+          payload.ErrorCode ??
+          payload.code ??
+          payload.error?.code ??
+          payload.errors?.[0]?.code;
+        if (typeof candidate === "number" && Number.isFinite(candidate)) return String(candidate);
+        return typeof candidate === "string" && candidate.trim() ? candidate.trim() : undefined;
+      };
+
+      const extractApiDetail = (payload: any, fallbackText?: string): string | undefined => {
+        if (payload && typeof payload === "object") {
+          const msg =
+            payload.message ??
+            payload.Message ??
+            payload.errorDescription ??
+            payload.errorMessage ??
+            payload.ErrorMessage ??
+            payload.error_description ??
+            (typeof payload.error === "string" ? payload.error : payload.error?.message);
+          if (typeof msg === "string" && msg.trim()) return msg.trim().slice(0, 180);
+        }
+        const trimmed = String(fallbackText || "").trim();
+        return trimmed ? trimmed.slice(0, 180) : undefined;
+      };
+
+      const persistTestDiagnostic = async (
+        targetCode: string,
+        result: {
+          ok: boolean;
+          configured: boolean;
+          latencyMs: number;
+          httpStatus?: number;
+          exceptionCode?: string;
+          message: string;
+        },
+      ) => {
+        try {
+          const codes =
+            targetCode === "infotravel_default"
+              ? ["infotravel_default", "infotravel"]
+              : [targetCode, `infotravel_${targetCode}`];
+          const { data: existing } = await (supabase.from("travel_operator_integrations") as any)
+            .select("id, config_payload")
+            .eq("store_id", identity.store_id)
+            .in("provider_code", codes)
+            .maybeSingle();
+          if (existing?.id) {
+            const prevCfg =
+              existing.config_payload && typeof existing.config_payload === "object"
+                ? (existing.config_payload as Record<string, unknown>)
+                : {};
+            await (supabase.from("travel_operator_integrations") as any)
+              .update({
+                config_payload: {
+                  ...prevCfg,
+                  last_test_ok: result.ok,
+                  last_test_at: new Date().toISOString(),
+                  last_test_latency_ms: result.latencyMs,
+                  last_test_message: result.message.slice(0, 240),
+                  last_test_exception_code: result.exceptionCode ?? null,
+                },
+                updated_at: new Date().toISOString(),
+              })
+              .eq("id", existing.id)
+              .eq("store_id", identity.store_id);
+          }
+        } catch {
+          // Diagnóstico persistido é best-effort e não interrompe resposta
+        }
+        return result;
+      };
+
       if (data.providerCode === "wooba") {
-        const supabase = getServerClient();
         const { data: row } = await (supabase.from("travel_operator_integrations") as any)
           .select("vault_secret_id, base_url, is_active")
           .eq("store_id", identity.store_id)
@@ -406,15 +590,31 @@ export const testTravelGdsIntegrationFn = createServerFn({ method: "POST" })
         }
 
         const creds = parseVaultObject(row.vault_secret_id);
-        const endpointUrl = String(creds.endpoint_url || row.base_url || "").replace(/\/+$/, "");
-        if (!endpointUrl) {
-          return { ok: false, configured: false, latencyMs: 0, message: "Endpoint Wooba ausente no cofre." };
+        let endpointUrl = "";
+        try {
+          endpointUrl = assertSafeOperatorBaseUrl(String(creds.endpoint_url || row.base_url || ""));
+        } catch (urlErr: any) {
+          return persistTestDiagnostic("wooba", {
+            ok: false,
+            configured: true,
+            latencyMs: 0,
+            message: urlErr?.message || "Endpoint URL Wooba inválido.",
+          });
+        }
+        if (!creds.agency_code || !creds.username || !creds.password) {
+          return persistTestDiagnostic("wooba", {
+            ok: false,
+            configured: true,
+            latencyMs: 0,
+            message: "Credenciais Wooba incompletas: verifique Endpoint URL, Agency Code, UserName e Password.",
+          });
         }
 
         try {
           const probeDate = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
           const res = await fetch(`${endpointUrl}/air/search`, {
             method: "POST",
+            redirect: "manual",
             headers: { "Content-Type": "application/json", Accept: "application/json" },
             body: JSON.stringify({
               Authentication: {
@@ -422,7 +622,7 @@ export const testTravelGdsIntegrationFn = createServerFn({ method: "POST" })
                 UserName: creds.username,
                 Password: creds.password,
               },
-              SearchParams: {
+              SearchCriteria: {
                 Origin: "GRU",
                 Destination: "CGH",
                 DepartureDate: probeDate,
@@ -434,36 +634,61 @@ export const testTravelGdsIntegrationFn = createServerFn({ method: "POST" })
             signal: AbortSignal.timeout(10000),
           });
           const latencyMs = Date.now() - startedAt;
+          const rawText = await res.text().catch(() => "");
+          let bodyJson: any = null;
+          try {
+            bodyJson = rawText ? JSON.parse(rawText) : null;
+          } catch {
+            bodyJson = null;
+          }
+          const exceptionCode = extractExceptionCode(bodyJson);
+          const apiDetail = extractApiDetail(bodyJson, rawText);
           if (res.status === 401 || res.status === 403) {
-            return {
+            return persistTestDiagnostic("wooba", {
               ok: false,
               configured: true,
               latencyMs,
               httpStatus: res.status,
-              message: `Credenciais Wooba recusadas (HTTP ${res.status}). Verifique código de agência, usuário e senha.`,
-            };
+              exceptionCode,
+              message: `Credenciais Wooba recusadas (HTTP ${res.status}${exceptionCode ? ` · ${exceptionCode}` : ""})${apiDetail ? `: ${apiDetail}` : "."}`,
+            });
           }
-          return {
+          return persistTestDiagnostic("wooba", {
             ok: res.ok,
             configured: true,
             latencyMs,
             httpStatus: res.status,
+            exceptionCode,
             message: res.ok
               ? `Conexão ativa com Wooba Travellink (${latencyMs}ms · HTTP ${res.status}).`
-              : `Servidor Wooba respondeu HTTP ${res.status} (${latencyMs}ms).`,
-          };
+              : `Servidor Wooba respondeu HTTP ${res.status}${exceptionCode ? ` · ${exceptionCode}` : ""}${apiDetail ? `: ${apiDetail}` : ""} (${latencyMs}ms).`,
+          });
         } catch (err: any) {
-          return {
+          return persistTestDiagnostic("wooba", {
             ok: false,
             configured: true,
             latencyMs: Date.now() - startedAt,
             message: `Falha de rede ao alcançar endpoint Wooba: ${err?.message || "Timeout"}`,
-          };
+          });
         }
       }
 
       const opSlug = normalizeInfoTravelSlug(data.providerCode);
-      const creds = await resolveStoreInfotravelCredentials(identity.store_id, opSlug);
+      let creds: Awaited<ReturnType<typeof resolveStoreInfotravelCredentials>> = null;
+      try {
+        creds = await resolveStoreInfotravelCredentials(identity.store_id, opSlug, {
+          forceAuthRefresh: true,
+        });
+      } catch (authErr: any) {
+        return persistTestDiagnostic(opSlug, {
+          ok: false,
+          configured: true,
+          latencyMs: Date.now() - startedAt,
+          httpStatus: 401,
+          exceptionCode: typeof authErr?.exceptionCode === "string" ? authErr.exceptionCode : undefined,
+          message: authErr?.message || `Falha ao autenticar InfoTravel (${opSlug.toUpperCase()}) em /api/v1/authenticate.`,
+        });
+      }
       if (!creds) {
         return {
           ok: false,
@@ -476,6 +701,7 @@ export const testTravelGdsIntegrationFn = createServerFn({ method: "POST" })
       try {
         const res = await fetch(`${creds.baseUrl}/api/v1/utility/packageAvail`, {
           method: "POST",
+          redirect: "manual",
           headers: creds.authHeader,
           body: JSON.stringify({
             destination: "GRU",
@@ -487,31 +713,43 @@ export const testTravelGdsIntegrationFn = createServerFn({ method: "POST" })
           signal: AbortSignal.timeout(10000),
         });
         const latencyMs = Date.now() - startedAt;
+        const rawText = await res.text().catch(() => "");
+        let bodyJson: any = null;
+        try {
+          bodyJson = rawText ? JSON.parse(rawText) : null;
+        } catch {
+          bodyJson = null;
+        }
+        const exceptionCode = extractExceptionCode(bodyJson);
+        const apiDetail = extractApiDetail(bodyJson, rawText);
         if (res.status === 401 || res.status === 403) {
-          return {
+          return persistTestDiagnostic(opSlug, {
             ok: false,
             configured: true,
             latencyMs,
             httpStatus: res.status,
-            message: `Token/autenticação InfoTravel (${opSlug.toUpperCase()}) recusado (HTTP ${res.status}).`,
-          };
+            exceptionCode,
+            message: `Token/autenticação InfoTravel (${opSlug.toUpperCase()}) recusado (HTTP ${res.status}${exceptionCode ? ` · ${exceptionCode}` : ""})${apiDetail ? `: ${apiDetail}` : "."}`,
+          });
         }
-        return {
+        const authSuffix = creds.authStrategy === "infotravel_v1" ? " via /api/v1/authenticate" : "";
+        return persistTestDiagnostic(opSlug, {
           ok: res.ok,
           configured: true,
           latencyMs,
           httpStatus: res.status,
+          exceptionCode,
           message: res.ok
-            ? `Conexão verificada com InfoTravel ${opSlug.toUpperCase()} (${latencyMs}ms).`
-            : `API InfoTravel ${opSlug.toUpperCase()} respondeu HTTP ${res.status} (${latencyMs}ms).`,
-        };
+            ? `Conexão verificada com InfoTravel ${opSlug.toUpperCase()}${authSuffix} (${latencyMs}ms).`
+            : `API InfoTravel ${opSlug.toUpperCase()}${authSuffix} respondeu HTTP ${res.status}${exceptionCode ? ` · ${exceptionCode}` : ""}${apiDetail ? `: ${apiDetail}` : ""} (${latencyMs}ms).`,
+        });
       } catch (err: any) {
-        return {
+        return persistTestDiagnostic(opSlug, {
           ok: false,
           configured: true,
           latencyMs: Date.now() - startedAt,
           message: `Erro de rede InfoTravel (${opSlug.toUpperCase()}): ${err?.message || "Timeout"}`,
-        };
+        });
       }
     },
   );
@@ -658,6 +896,7 @@ const SearchPassHubLiveQuoteSchema = z.object({
     .default(["flights", "hotels", "packages"]),
   operatorSlugs: z.array(z.string()).optional(),
   cabinClass: z.enum(["economy", "premium_economy", "business", "first"]).optional().default("economy"),
+  salesChannel: z.enum(["app", "agency", "consultant", "whatsapp", "corporate"]).optional().default("agency"),
   includeOwnDbCatalog: z.boolean().default(true),
 });
 
@@ -767,6 +1006,28 @@ export const searchPassHubLiveQuoteFn = createServerFn({ method: "POST" })
     const snapshotsToPersist: TravelOfferDTO[] = [];
 
     const tasks: Array<Promise<void>> = [];
+    const salesChannel: TravelSalesChannel = data.salesChannel ?? "agency";
+    const markupPolicyCache = new Map<
+      string,
+      Promise<Awaited<ReturnType<typeof loadSupplierMarkupPolicyForStore>>>
+    >();
+    const resolveOperatorChannelPolicy = async (
+      operatorHint?: string | null,
+      fallbackPercent = 0,
+    ) => {
+      const cacheKey = String(operatorHint || "__default__").toLowerCase();
+      let pending = markupPolicyCache.get(cacheKey);
+      if (!pending) {
+        pending = loadSupplierMarkupPolicyForStore(supabase, identity.store_id, operatorHint);
+        markupPolicyCache.set(cacheKey, pending);
+      }
+      const supplierPolicy = await pending;
+      return resolveSupplierChannelMarkup({
+        channel: salesChannel,
+        supplier: supplierPolicy,
+        fallbackPercent,
+      });
+    };
 
     // 1. Wooba Travellink (Aéreo + Locação de Carros)
     if (shouldQueryWooba && data.categories.includes("flights")) {
@@ -949,6 +1210,7 @@ export const searchPassHubLiveQuoteFn = createServerFn({ method: "POST" })
                 }
                 const res = await fetch(`${creds.baseUrl}/api/v1/utility/packageAvail`, {
                   method: "POST",
+                  redirect: "manual",
                   headers: creds.authHeader,
                   body: JSON.stringify({
                     destination: safeDestCity,
@@ -984,6 +1246,10 @@ export const searchPassHubLiveQuoteFn = createServerFn({ method: "POST" })
                 }
                 const json = await res.json().catch(() => ({}));
                 const list = Array.isArray(json?.packageAvail) ? json.packageAvail : [];
+                const channelPolicy = await resolveOperatorChannelPolicy(
+                  opSlug,
+                  Number(creds.rawPayload.default_markup_percent ?? 0),
+                );
                 let validCount = 0;
                 for (const pkg of list) {
                   const pkgId = String(pkg?.id || "").trim();
@@ -995,7 +1261,8 @@ export const searchPassHubLiveQuoteFn = createServerFn({ method: "POST" })
                   const pricing = calculateNormalizedPricing({
                     netAmountCents: Math.max(0, Math.round((priceBrl - taxesBrl) * 100)),
                     taxAmountCents: Math.round(taxesBrl * 100),
-                    agencyMarkupPercent: Number(creds.rawPayload.default_markup_percent ?? 0),
+                    agencyMarkupPercent: channelPolicy.effectiveMarkupPercent,
+                    farePricingMode: channelPolicy.farePricingMode,
                   });
                   snapshotsToPersist.push({
                     offer_id: `${opSlug}_pkg_${pkgId}`,
@@ -1081,6 +1348,7 @@ export const searchPassHubLiveQuoteFn = createServerFn({ method: "POST" })
                 rooms: data.rooms.length,
               });
               const latencyMs = Date.now() - startedAt;
+              const hotelChannelPolicy = await resolveOperatorChannelPolicy(selectedInfoSlugs[0] || "infotravel", 0);
               let count = 0;
               for (const h of apiHotels) {
                 const hAny = h as any;
@@ -1088,13 +1356,19 @@ export const searchPassHubLiveQuoteFn = createServerFn({ method: "POST" })
                 const nightly = Number(hAny.price_per_night ?? hAny.price);
                 if (!hotelName || !Number.isFinite(nightly) || nightly <= 0) continue;
                 count++;
-                const pricePerNightCents = Math.round(nightly * 100);
-                const totalPriceCents = pricePerNightCents * nightsCount;
+                const baseTotalCents = Math.round(nightly * 100) * nightsCount;
+                const pricing = calculateNormalizedPricing({
+                  netAmountCents: baseTotalCents,
+                  agencyMarkupPercent: hotelChannelPolicy.effectiveMarkupPercent,
+                  farePricingMode: hotelChannelPolicy.farePricingMode,
+                });
+                const totalPriceCents = pricing.selling_total_cents;
+                const pricePerNightCents = Math.round(totalPriceCents / Math.max(1, nightsCount));
                 snapshotsToPersist.push({
                   offer_id: `infotravel_htl_${hAny.id || hotelName}`,
                   provider_code: "infotravel",
                   product_type: "hotel",
-                  pricing: calculateNormalizedPricing({ netAmountCents: totalPriceCents, agencyMarkupPercent: 0 }),
+                  pricing,
                   expires_at: new Date(Date.now() + 25 * 60 * 1000).toISOString(),
                   revalidate_required: false,
                   policy_status: "within_policy",
@@ -1162,18 +1436,24 @@ export const searchPassHubLiveQuoteFn = createServerFn({ method: "POST" })
                 date: data.departureDate,
               });
               const latencyMs = Date.now() - startedAt;
+              const flightChannelPolicy = await resolveOperatorChannelPolicy(selectedInfoSlugs[0] || "infotravel", 0);
               let count = 0;
               for (const f of apiFlights) {
                 const fAny = f as any;
                 const priceNum = Number(fAny.price);
                 if (!fAny.flight_number || !Number.isFinite(priceNum) || priceNum <= 0) continue;
                 count++;
-                const totalCents = Math.round(priceNum * 100);
+                const netCents = Math.round(priceNum * 100);
+                const pricing = calculateNormalizedPricing({
+                  netAmountCents: netCents,
+                  agencyMarkupPercent: flightChannelPolicy.effectiveMarkupPercent,
+                  farePricingMode: flightChannelPolicy.farePricingMode,
+                });
                 snapshotsToPersist.push({
                   offer_id: `infotravel_flt_${fAny.flight_number}`,
                   provider_code: "infotravel",
                   product_type: "flight",
-                  pricing: calculateNormalizedPricing({ netAmountCents: totalCents, agencyMarkupPercent: 0 }),
+                  pricing,
                   expires_at: new Date(Date.now() + 20 * 60 * 1000).toISOString(),
                   revalidate_required: true,
                   policy_status: "within_policy",
@@ -1193,9 +1473,9 @@ export const searchPassHubLiveQuoteFn = createServerFn({ method: "POST" })
                   arrivalTime: String(fAny.arrival_time || ""),
                   stopsCount: Number(fAny.stops ?? 0),
                   cabinClass: data.cabinClass,
-                  netCents: totalCents,
+                  netCents,
                   taxCents: 0,
-                  sellingCents: totalCents,
+                  sellingCents: pricing.selling_total_cents,
                   currency: "BRL",
                 });
               }
@@ -1236,12 +1516,18 @@ export const searchPassHubLiveQuoteFn = createServerFn({ method: "POST" })
                 checkout: data.returnDate || undefined,
               });
               const latencyMs = Date.now() - startedAt;
+              const transferPolicy = await resolveOperatorChannelPolicy(selectedInfoSlugs[0] || "infotravel", 0);
               let count = 0;
               for (const tr of rawTransfers) {
                 const title = String(tr?.name || tr?.title || tr?.route || "").trim();
                 const amount = Number(tr?.price?.amount ?? tr?.price ?? tr?.total_price);
                 if (!title || !Number.isFinite(amount) || amount <= 0) continue;
                 count++;
+                const transferPricing = calculateNormalizedPricing({
+                  netAmountCents: Math.round(amount * 100),
+                  agencyMarkupPercent: transferPolicy.effectiveMarkupPercent,
+                  farePricingMode: transferPolicy.farePricingMode,
+                });
                 transfers.push({
                   id: String(tr?.id || `tr-${count}`),
                   providerCode: selectedInfoSlugs[0] || "infotravel",
@@ -1250,7 +1536,7 @@ export const searchPassHubLiveQuoteFn = createServerFn({ method: "POST" })
                   vehicleType: typeof tr?.vehicle === "string" ? tr.vehicle : undefined,
                   isPrivate: Boolean(tr?.is_private ?? tr?.private),
                   date: data.departureDate,
-                  priceCents: Math.round(amount * 100),
+                  priceCents: transferPricing.selling_total_cents,
                 });
               }
               providerStatuses.push({
@@ -1290,12 +1576,18 @@ export const searchPassHubLiveQuoteFn = createServerFn({ method: "POST" })
                 checkout: data.returnDate || undefined,
               });
               const latencyMs = Date.now() - startedAt;
+              const activityPolicy = await resolveOperatorChannelPolicy(selectedInfoSlugs[0] || "infotravel", 0);
               let count = 0;
               for (const act of rawActs) {
                 const title = String(act?.name || act?.title || "").trim();
                 const amount = Number(act?.price?.amount ?? act?.price ?? act?.total_price);
                 if (!title || !Number.isFinite(amount) || amount <= 0) continue;
                 count++;
+                const actPricing = calculateNormalizedPricing({
+                  netAmountCents: Math.round(amount * 100),
+                  agencyMarkupPercent: activityPolicy.effectiveMarkupPercent,
+                  farePricingMode: activityPolicy.farePricingMode,
+                });
                 activities.push({
                   id: String(act?.id || `act-${count}`),
                   providerCode: selectedInfoSlugs[0] || "infotravel",
@@ -1304,7 +1596,7 @@ export const searchPassHubLiveQuoteFn = createServerFn({ method: "POST" })
                   description: typeof act?.description === "string" ? act.description : undefined,
                   duration: typeof act?.duration === "string" ? act.duration : undefined,
                   destination: safeDestCity,
-                  priceCents: Math.round(amount * 100),
+                  priceCents: actPricing.selling_total_cents,
                   included: true,
                   imageUrl: typeof act?.image_url === "string" ? act.image_url : null,
                 });
@@ -1346,12 +1638,19 @@ export const searchPassHubLiveQuoteFn = createServerFn({ method: "POST" })
                 },
               });
               const latencyMs = Date.now() - startedAt;
+              const carPolicy = await resolveOperatorChannelPolicy(selectedInfoSlugs[0] || "infotravel", 0);
               let count = 0;
               for (const car of infoCars) {
                 const daily = Number(car.dailyRateBrl);
                 const total = Number(car.totalRateBrl);
                 if (!car.rentalCompany || !car.vehicleCategory || !Number.isFinite(daily) || daily <= 0) continue;
                 count++;
+                const baseTotalCents = Math.round((Number.isFinite(total) && total > 0 ? total : daily * nightsCount) * 100);
+                const carPricing = calculateNormalizedPricing({
+                  netAmountCents: baseTotalCents,
+                  agencyMarkupPercent: carPolicy.effectiveMarkupPercent,
+                  farePricingMode: carPolicy.farePricingMode,
+                });
                 cars.push({
                   id: `infotravel_car_${car.id}`,
                   providerCode: selectedInfoSlugs[0] || "infotravel",
@@ -1360,8 +1659,8 @@ export const searchPassHubLiveQuoteFn = createServerFn({ method: "POST" })
                   vehicleModelExample: car.vehicleModelExample || car.vehicleCategory,
                   transmission: car.transmission,
                   pickupLocation: car.pickupLocation || safeDestCity,
-                  dailyRateCents: Math.round(daily * 100),
-                  totalPriceCents: Math.round((Number.isFinite(total) && total > 0 ? total : daily * nightsCount) * 100),
+                  dailyRateCents: Math.round(carPricing.selling_total_cents / Math.max(1, nightsCount)),
+                  totalPriceCents: carPricing.selling_total_cents,
                 });
               }
               providerStatuses.push({

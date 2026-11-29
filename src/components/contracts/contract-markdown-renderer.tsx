@@ -1,6 +1,7 @@
 import React from "react";
 import ReactMarkdown from "react-markdown";
 import { cn } from "@/lib/utils";
+import { sanitizeRichDocumentHtml } from "@/lib/sanitize";
 
 export interface ContractMarkdownRendererProps {
   content: string;
@@ -91,7 +92,26 @@ const ALIGN_CLASS: Record<"left" | "center" | "right", string> = {
 };
 
 export function ContractMarkdownRenderer({ content, className }: ContractMarkdownRendererProps) {
-  const blocks = React.useMemo(() => splitMarkdownAndTables(content || ""), [content]);
+  const isRichHtml = React.useMemo(
+    () =>
+      /<(p|h1|h2|h3|h4|h5|h6|ul|ol|li|table|thead|tbody|tr|td|th|blockquote|div|hr|pre|strong|em|span|br|img|a)\b/i.test(
+        (content || "").trim(),
+      ),
+    [content],
+  );
+
+  const blocks = React.useMemo(() => (isRichHtml ? [] : splitMarkdownAndTables(content || "")), [content, isRichHtml]);
+
+  if (isRichHtml) {
+    const safeHtml = sanitizeRichDocumentHtml(content || "");
+    if (!safeHtml.trim()) return null;
+    return (
+      <div
+        className={cn("waesy-doc-editor prose prose-sm dark:prose-invert max-w-none space-y-3", className)}
+        dangerouslySetInnerHTML={{ __html: safeHtml }}
+      />
+    );
+  }
 
   if (blocks.length === 0) {
     return null;

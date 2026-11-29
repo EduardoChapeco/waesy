@@ -336,7 +336,7 @@ function WorkspaceAdvocaciaPage() {
  <div className="flex items-center gap-3">
  <Button
  onClick={() => setIsDeadlineSheetOpen(true)}
- className="h-10 px-4 rounded-lg bg-primary text-primary-foreground font-bold text-xs gap-2 shadow-xs"
+ className="h-11 min-h-11 sm:h-9 px-4 rounded-lg bg-primary text-primary-foreground font-bold text-xs gap-2"
  >
  <Plus className="size-4" />
  <span>Novo Prazo Fatal</span>
@@ -344,7 +344,7 @@ function WorkspaceAdvocaciaPage() {
           <Button
             asChild
             variant="outline"
-            className="h-10 px-4 rounded-lg font-bold text-xs gap-2"
+            className="h-11 min-h-11 sm:h-9 px-4 rounded-lg font-bold text-xs gap-2"
           >
             <Link to="/workspace/contratos/novo">
               <FileText className="size-3.5 text-primary" />
@@ -354,7 +354,7 @@ function WorkspaceAdvocaciaPage() {
  <Button
  variant="outline"
  onClick={() => setIsMonitorSheetOpen(true)}
- className="h-10 px-4 rounded-lg font-bold text-xs gap-2"
+ className="h-11 min-h-11 sm:h-9 px-4 rounded-lg font-bold text-xs gap-2"
  >
  <Radio className="size-3.5 text-primary" />
  <span>Consulta Histórica</span>
@@ -489,7 +489,7 @@ function WorkspaceAdvocaciaPage() {
  onValueChange={(v) => setActiveMainTab(v as any)}
  className="space-y-6"
  >
- <TabsList className="grid w-full grid-cols-2 sm:grid-cols-4 h-11 bg-muted p-1 rounded-xl">
+ <TabsList className="grid w-full grid-cols-2 sm:grid-cols-4 h-11 bg-muted p-1 rounded-lg">
  <TabsTrigger value="prazos" className="text-xs font-bold rounded-lg gap-2">
  <Calendar className="size-3.5" />
  <span>

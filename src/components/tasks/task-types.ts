@@ -1,3 +1,23 @@
+import type {
+  TaskAttachmentItem,
+  TaskLinkItem,
+  TaskLinkedDocument,
+  TaskPhaseAutomations,
+  TaskPhaseRules,
+  TaskQuickDocument,
+  WorkspaceStaffMember,
+} from "@/lib/tasks/pipe-engine";
+
+export type {
+  TaskAttachmentItem,
+  TaskLinkItem,
+  TaskLinkedDocument,
+  TaskPhaseAutomations,
+  TaskPhaseRules,
+  TaskQuickDocument,
+  WorkspaceStaffMember,
+};
+
 export type TaskPriority = "low" | "medium" | "high" | "urgent";
 export type TaskStatus = "todo" | "in_progress" | "review" | "done" | "archived";
 export type TaskContextType =
@@ -8,8 +28,11 @@ export type TaskContextType =
   | "table"
   | "customer"
   | "inventory"
+  | "lawsuit"
   | "contract"
-  | "service";
+  | "service"
+  | "vehicle"
+  | "real_estate";
 
 export interface TaskChecklistItem {
   id: string;
@@ -25,7 +48,13 @@ export interface TaskCommentItem {
   task_id?: string;
   author_profile_id?: string | null;
   author_name?: string | null;
+  author_avatar_url?: string | null;
   comment_text: string;
+  event_type?: "comment" | "activity" | "status_change" | "assignment" | "due_change" | "automation" | string;
+  mentions?: string[];
+  attachments?: TaskAttachmentItem[];
+  links?: TaskLinkItem[];
+  metadata?: Record<string, any>;
   created_at: string;
 }
 
@@ -36,12 +65,18 @@ export interface WorkspaceTask {
   created_by_profile_id?: string | null;
   assigned_to_profile_id?: string | null;
   assigned_to_name?: string | null;
+  assignee_ids?: string[];
+  assignees?: WorkspaceStaffMember[];
   title: string;
   description?: string | null;
   priority: TaskPriority;
   status: TaskStatus;
   due_date?: string | null;
+  expires_at?: string | null;
+  phase_entered_at?: string | null;
   completed_at?: string | null;
+  crm_lead_id?: string | null;
+  customer_id?: string | null;
   context_type: TaskContextType;
   context_id?: string | null;
   context_label?: string | null;
@@ -58,7 +93,15 @@ export interface WorkspaceTask {
   created_at: string;
   updated_at: string;
   workspace_task_checklists?: TaskChecklistItem[];
-  workspace_task_comments?: Array<{ id: string }>;
+  workspace_task_comments?: Array<{ id: string; event_type?: string | null }>;
+  workspace_task_attachments?: TaskAttachmentItem[];
+}
+
+export interface TaskWorkspaceResources {
+  staff: WorkspaceStaffMember[];
+  leads: Array<{ id: string; full_name: string; status?: string | null; destination?: string | null }>;
+  customers: Array<{ id: string; full_name: string; phone?: string | null }>;
+  documents: TaskLinkedDocument[];
 }
 
 export interface WorkspaceTaskColumn {
@@ -92,8 +135,11 @@ export const CONTEXT_TYPE_LABELS: Record<TaskContextType, string> = {
   table: "Mesa / Comanda",
   customer: "Cliente / Passageiro",
   inventory: "Estoque / Fornecedor",
-  contract: "Contrato / Jurídico",
+  lawsuit: "Processo / Jurídico",
+  contract: "Contrato / SignFlow",
   service: "Prestação de Serviço",
+  vehicle: "Veículo / Oficina",
+  real_estate: "Imóvel / Locação",
 };
 
 // Mapa de labels para prioridade

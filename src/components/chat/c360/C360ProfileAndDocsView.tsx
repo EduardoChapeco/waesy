@@ -333,7 +333,7 @@ export function C360ProfileAndDocsView({
               ) : (
                 <Save className="size-3.5 mr-2" />
               )}
-              Salvar AlteraÃ§Ãµes no CRM
+              Salvar Alterações no CRM
             </Button>
           </form>
         </div>
@@ -349,7 +349,7 @@ export function C360ProfileAndDocsView({
                 type="button"
                 onClick={() => setDocMode("wallet")}
                 className={cn(
-                  "px-3 py-1 rounded-md text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                  "min-h-11 sm:min-h-8 px-3 py-1 rounded-md text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
                   docMode === "wallet"
                     ? "bg-background text-foreground "
                     : "text-muted-foreground hover:text-foreground",
@@ -361,7 +361,7 @@ export function C360ProfileAndDocsView({
                 type="button"
                 onClick={() => setDocMode("text")}
                 className={cn(
-                  "px-3 py-1 rounded-md text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                  "min-h-11 sm:min-h-8 px-3 py-1 rounded-md text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
                   docMode === "text"
                     ? "bg-background text-foreground "
                     : "text-muted-foreground hover:text-foreground",
@@ -377,14 +377,14 @@ export function C360ProfileAndDocsView({
               <CreditCard className="size-5 text-muted-foreground mx-auto" />
               <p className="text-xs font-medium text-foreground">Nenhum documento cadastrado</p>
               <p className="text-xs text-muted-foreground">
-                Passaporte, RG, CNH e comprovantes vinculados ao cliente aparecerÃ£o aqui.
+                RG, CPF, CNH, contratos e comprovantes vinculados ao cliente aparecerão aqui.
               </p>
             </div>
           ) : docMode === "wallet" ? (
             <div className="space-y-3">
               {docs.map((doc) => {
                 const docType = String(doc.doc_type || doc.document_type || "Documento").toUpperCase();
-                const docNum = doc.doc_number || doc.metadata?.number || "Sem nÃºmero";
+                const docNum = doc.doc_number || doc.metadata?.number || "Sem número";
                 const isVerified = Boolean(doc.verified || doc.verified_at);
                 return (
                   <div
@@ -420,7 +420,7 @@ export function C360ProfileAndDocsView({
 
                     <div className="rounded-lg bg-muted/50 border border-border/60 p-3 flex items-center justify-between gap-2">
                       <div className="min-w-0">
-                        <span className="text-xs text-muted-foreground block">NÃºmero / Registro</span>
+                        <span className="text-xs text-muted-foreground block">Número / Registro</span>
                         <span className="text-xs font-mono font-semibold text-foreground break-all">
                           {docNum}
                         </span>
@@ -431,10 +431,10 @@ export function C360ProfileAndDocsView({
                         variant="ghost"
                         onClick={async () => {
                           await navigator.clipboard.writeText(String(docNum));
-                          toast.success("NÃºmero copiado!");
+                          toast.success("Número copiado!");
                         }}
                         className="min-h-11 sm:min-h-8 h-8 px-2 shrink-0"
-                        aria-label="Copiar nÃºmero do documento"
+                        aria-label="Copiar número do documento"
                       >
                         <Copy className="size-3.5" />
                       </Button>
@@ -476,15 +476,15 @@ export function C360ProfileAndDocsView({
                     <dl className="grid grid-cols-1 gap-1 text-xs text-muted-foreground pt-1 border-t border-border/50">
                       <div>
                         <dt className="inline font-medium text-foreground">Tipo: </dt>
-                        <dd className="inline">{doc.doc_type || doc.document_type || "â€”"}</dd>
+                        <dd className="inline">{doc.doc_type || doc.document_type || "—"}</dd>
                       </div>
                       <div>
-                        <dt className="inline font-medium text-foreground">NÃºmero: </dt>
-                        <dd className="inline font-mono">{doc.doc_number || meta.number || "â€”"}</dd>
+                        <dt className="inline font-medium text-foreground">Número: </dt>
+                        <dd className="inline font-mono">{doc.doc_number || meta.number || "—"}</dd>
                       </div>
                       {doc.issued_at && (
                         <div>
-                          <dt className="inline font-medium text-foreground">EmissÃ£o: </dt>
+                          <dt className="inline font-medium text-foreground">Emissão: </dt>
                           <dd className="inline">{formatDate(doc.issued_at)}</dd>
                         </div>
                       )}

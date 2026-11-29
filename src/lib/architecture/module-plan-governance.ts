@@ -412,20 +412,24 @@ export function isStoreModuleActive(
   if (!store) return false;
   if (isStorePlanExempt(store)) return true;
 
-  const rawTier = (store.plan_tier || store.settings?.plan_tier || "free").toLowerCase() as StorePlanTier;
-  const currentPlan = STORE_PLANS[rawTier] || STORE_PLANS.free;
+  const currentPlan = resolveStorePlanDefinition(store);
 
   if (currentPlan.includedModules.includes(moduleId)) {
     return true;
   }
 
-  const skuKey = (store.vertical_sku || store.settings?.vertical_sku || "") as VerticalPlanSkuId;
-  const skuPlan = skuKey ? VERTICAL_PLAN_CATALOG[skuKey] : undefined;
-  if (skuPlan && skuPlan.includedModules.includes(moduleId)) {
-    return true;
+  // Zero-Trust: plano gratuito nunca herda módulos pagos de vertical_sku sem upgrade ou add-on explícito
+  if (currentPlan.tier !== "free") {
+    const skuKey = (store.vertical_sku || store.settings?.vertical_sku || "") as VerticalPlanSkuId;
+    const skuPlan = skuKey ? VERTICAL_PLAN_CATALOG[skuKey] : undefined;
+    if (skuPlan && skuPlan.includedModules.includes(moduleId)) {
+      return true;
+    }
   }
 
-  const activeModules: string[] = store.settings?.active_modules || [];
+  const activeModules: string[] = Array.isArray(store.settings?.active_modules)
+    ? store.settings.active_modules
+    : [];
   if (activeModules.includes(moduleId)) {
     return true;
   }
@@ -480,6 +484,15 @@ export function isStorePlanExempt(store: StoreGovernanceSubject | null | undefin
   if (!store) return false;
   if (store.is_platform_root) return true;
   if (store.subscription_status === "exempt") return true;
+  if (
+    (store as Record<string, any>).master_license === true ||
+    store.settings?.master_license === true ||
+    String(store.settings?.license_type || (store as Record<string, any>).license_type || "")
+      .trim()
+      .toLowerCase() === "master"
+  ) {
+    return true;
+  }
   if (store.settings?.is_platform_demo || store.settings?.all_modules_enabled) return true;
 
   const slug = String(store.slug || "").toLowerCase().trim();
@@ -501,9 +514,36 @@ export function isStorePlanExempt(store: StoreGovernanceSubject | null | undefin
  */
 export function resolveStorePlanDefinition(store: StoreGovernanceSubject | null | undefined): StorePlanDefinition {
   if (!store) return STORE_PLANS.free;
-  const rawTier = String(store.plan_tier || store.settings?.plan_tier || "free").toLowerCase();
+  const explicitTier = String(
+    store.plan_tier ||
+      store.subscription_tier ||
+      store.settings?.plan_tier ||
+      store.settings?.subscription_tier ||
+      ""
+  )
+    .trim()
+    .toLowerCase();
+
+  if (!explicitTier) {
+    const rawSku = (store.vertical_sku || store.settings?.vertical_sku || "") as VerticalPlanSkuId;
+    const skuPlan = rawSku ? VERTICAL_PLAN_CATALOG[rawSku] : undefined;
+    const rawStatus = String(
+      store.subscription_status || store.settings?.subscription_status || "",
+    )
+      .trim()
+      .toLowerCase();
+    if (skuPlan && rawStatus !== "cancelled") {
+      return STORE_PLANS[skuPlan.baseTier] || STORE_PLANS.starter;
+    }
+    return STORE_PLANS.free;
+  }
+
+  const rawTier = explicitTier;
   if (rawTier === "waesy_max") return STORE_PLANS.enterprise;
-  if (rawTier === "free_mvp") return STORE_PLANS.free;
+  if (rawTier === "pro" || rawTier === "professional" || rawTier === "vertical_standalone") {
+    return STORE_PLANS.professional;
+  }
+  if (rawTier === "free_mvp" || rawTier === "free") return STORE_PLANS.free;
   return STORE_PLANS[rawTier as StorePlanTier] || STORE_PLANS.free;
 }
 
@@ -514,6 +554,7 @@ export interface ResolvedStoreCapabilities {
   verticalSku: VerticalPlanSkuId;
   verticalPlan: VerticalPlanSkuDefinition;
   tier: StorePlanTier;
+  allowsCustomDomain: boolean;
   subscriptionStatus: "trialing" | "active" | "past_due" | "cancelled" | "exempt";
   isSuspended: boolean;
   activeModules: CommercialModuleId[];
@@ -573,9 +614,10 @@ export function resolveStoreWorkspaceCapabilities(
     : [];
   const enabledModulesArray = Array.isArray(store?.enabled_modules) ? store!.enabled_modules : [];
 
+  const isFreeTier = !exempt && plan.tier === "free";
   const activeModulesSet = new Set<CommercialModuleId>([
     ...plan.includedModules,
-    ...verticalPlan.includedModules,
+    ...(!isFreeTier ? verticalPlan.includedModules : []),
   ]);
   for (const m of [...activeAddons, ...enabledModulesArray]) {
     if (m in COMMERCIAL_MODULE_CATALOG) {
@@ -583,22 +625,27 @@ export function resolveStoreWorkspaceCapabilities(
     }
   }
 
-  const capSet = new Set<string>(["crm_customers", "staff_permissions", "financial_ledger"]);
-  if (rawSku && VERTICAL_PLAN_CATALOG[rawSku]) {
-    for (const c of VERTICAL_PLAN_CATALOG[rawSku].includedCapabilities) {
-      capSet.add(c);
+  const capSet = new Set<string>(["crm_customers", "staff_permissions"]);
+  if (!isFreeTier) {
+    capSet.add("financial_ledger");
+    if (rawSku && VERTICAL_PLAN_CATALOG[rawSku]) {
+      for (const c of VERTICAL_PLAN_CATALOG[rawSku].includedCapabilities) {
+        capSet.add(c);
+      }
+    } else {
+      for (const c of verticalPlan.includedCapabilities) {
+        capSet.add(c);
+      }
     }
   } else {
-    // Herança contextual natural do nicho principal quando SKU standalone explícito ainda não foi selecionado
-    for (const c of verticalPlan.includedCapabilities) {
-      capSet.add(c);
-    }
+    capSet.add("storefront_cms");
   }
   if (nicheSpec.capabilities.hasAgenda) capSet.add("agenda_services");
   if (nicheSpec.capabilities.hasServiceOrders) capSet.add("service_orders");
   if (nicheSpec.capabilities.hasTravelItinerary) capSet.add("tourism_ops");
   if (activeModulesSet.has("module_omnichannel_whatsapp")) capSet.add("whatsapp_inbox");
   if (activeModulesSet.has("module_ai_copilot_voice")) capSet.add("ai_sdr_autonomous");
+  if (activeModulesSet.has("module_financial_erp")) capSet.add("financial_ledger");
   if (activeModulesSet.has("module_tourism_studio")) capSet.add("tourism_ops");
   if (activeModulesSet.has("module_food_delivery")) capSet.add("delivery_logistics");
   for (const rawCap of enabledModulesArray) {
@@ -610,7 +657,8 @@ export function resolveStoreWorkspaceCapabilities(
     }
   }
 
-  const hasCustomSkuOrQuota = Boolean(rawSku && VERTICAL_PLAN_CATALOG[rawSku]) || Boolean(store?.quota_overrides);
+  const hasCustomSkuOrQuota =
+    !isFreeTier && (Boolean(rawSku && VERTICAL_PLAN_CATALOG[rawSku]) || Boolean(store?.quota_overrides));
   const tierCatalogDefaults = TIER_DEFAULT_CATALOG_LIMITS[plan.tier] || TIER_DEFAULT_CATALOG_LIMITS.starter;
   const overrides = (store?.quota_overrides || {}) as Record<string, any>;
 
@@ -632,6 +680,7 @@ export function resolveStoreWorkspaceCapabilities(
     verticalSku: verticalPlan.sku,
     verticalPlan,
     tier: plan.tier,
+    allowsCustomDomain: exempt || plan.allowsCustomDomain,
     subscriptionStatus: exempt ? "exempt" : subscriptionStatus,
     isSuspended,
     activeModules: Array.from(activeModulesSet),
@@ -643,6 +692,21 @@ export function resolveStoreWorkspaceCapabilities(
       maxMonthlyAiCalls: exempt ? 999999 : pickLimit("maxMonthlyAiCalls", verticalPlan.limits.maxMonthlyAiCalls, tierCatalogDefaults.maxMonthlyAiCalls),
     },
   };
+}
+
+/**
+ * Validação Zero-Trust para conexão de domínio próprio (bloqueia planos Free/Starter).
+ */
+export function assertStoreCustomDomainAllowed(
+  store: StoreGovernanceSubject | null | undefined,
+): void {
+  const resolved = resolveStoreWorkspaceCapabilities(store);
+  if (!resolved.allowsCustomDomain) {
+    const plan = resolveStorePlanDefinition(store);
+    throw new Error(
+      `Domínio próprio não está disponível no plano ${plan.name}. Faça upgrade para o plano Professional ou Enterprise em Configurações > Planos.`,
+    );
+  }
 }
 
 /**

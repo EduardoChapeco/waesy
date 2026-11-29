@@ -2,10 +2,13 @@ import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { ArrowLeft, ShieldCheck } from "lucide-react";
 import { AuthStepProgress } from "./auth-step-progress";
+import { PlatformBrandMark } from "@/components/brand/platform-brand-mark";
 
 export interface AuthBrandSettings {
   platform_name?: string | null;
   logo_url?: string | null;
+  show_logo?: boolean | null;
+  show_name?: boolean | null;
   login_split_image_url?: string | null;
   login_bg_desktop_url?: string | null;
   login_bg_tablet_url?: string | null;
@@ -88,18 +91,21 @@ export function AuthSplitExperienceShell({
                 to="/"
                 className="inline-flex items-center gap-2 min-h-11 px-2 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring min-w-0"
               >
-                {brand?.logo_url ? (
-                  <img
-                    src={brand.logo_url}
-                    alt={resolvedName}
-                    className="h-7 w-auto max-w-28 object-contain"
-                  />
-                ) : (
-                  <span className="size-8 rounded-lg bg-primary text-primary-foreground flex items-center justify-center font-semibold text-sm shrink-0">
-                    {resolvedName.charAt(0).toUpperCase()}
-                  </span>
-                )}
-                <span className="text-sm font-bold text-foreground truncate">{resolvedName}</span>
+                <PlatformBrandMark
+                  size="sm"
+                  brand={
+                    brand
+                      ? {
+                          platform_name: brandTitle || brand.platform_name,
+                          logo_url: brand.logo_url,
+                          show_logo: brand.show_logo,
+                          show_name: brand.show_name,
+                        }
+                      : brandTitle
+                        ? { platform_name: brandTitle }
+                        : null
+                  }
+                />
               </Link>
             </div>
 

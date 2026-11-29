@@ -15,6 +15,7 @@ export interface SiteBuilderBlockDefinition<T = any> {
   category: SiteBlockCategory;
   description: string;
   capabilities?: BlockCapabilities | Array<"responsive" | "cms" | "motion" | "media" | "form" | "commerce">;
+  supportsDataBinding?: boolean;
   sourceOfTruth?: "waesy" | "external";
   component: React.ComponentType<{
     id: string;
@@ -28,6 +29,7 @@ export interface SiteBuilderBlockDefinition<T = any> {
     storeData?: any;
     newsArticles?: any[];
     sponsors?: any[];
+    resolvedReviews?: any[];
     classifieds?: any[];
     posts?: any[];
     flyers?: any[];

@@ -3,24 +3,72 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { Compass, Plus, Globe, Instagram, RefreshCw, Shield, Target, Layers, ArrowUpRight, CheckCircle2, ExternalLink, ChevronRight, TrendingUp, Sliders, DollarSign, AlertCircle, Palette, Eye, FileText, MapPin } from "lucide-react";
 import { listCompetitors, createCompetitor, captureAndAnalyzeCompetitor, getStoreBrandDna, updateStoreBrandDna } from "@/services/market-radar.functions";
 import { getStoreSettings } from "@/services/store.functions";
+import { getUserSession } from "@/services/auth.functions";
+import {
+  checkSessionVerticalAccess,
+  type VerticalAccessCheckResult,
+} from "@/lib/architecture/vertical-entitlement";
+import { Button } from "@/components/ui/button";
 import { MarketCompetitorDTO, CompetitorSnapshotDTO, BrandDnaProfileDTO } from "@/types/squads-and-onboarding";
 
 export const Route = createFileRoute("/workspace/inteligencia/radar")({
   head: () => ({ meta: [{ title: "Radar de Mercado e Brand DNA | Waesy" }] }),
   loader: async () => {
     try {
-    const store = await getStoreSettings().catch(() => null);
-    return { store };
+      const [session, store] = await Promise.all([
+        getUserSession().catch(() => null),
+        getStoreSettings().catch(() => null),
+      ]);
+      const effectiveUserId = session?.id || session?.user?.id || null;
+      const activeStoreId = session?.store_id || session?.memberships?.[0]?.store_id || (store as any)?.id || null;
+      const verticalAccess = checkSessionVerticalAccess(session, {
+        pathname: "/workspace/inteligencia/radar",
+      });
+      if (effectiveUserId && activeStoreId && !verticalAccess.allowed) {
+        return { store: null, verticalAccessDenied: verticalAccess };
+      }
+      return { store, verticalAccessDenied: null };
     } catch (err) {
       console.error("[loader:workspace.inteligencia.radar] Unhandled loader error:", err);
-      return { store: null };
+      return { store: null, verticalAccessDenied: null };
     }
   },
   component: MarketRadarPage,
 });
 
 export function MarketRadarPage() {
-  const { store } = ((Route.useLoaderData?.() as any) || {});
+  const { store, verticalAccessDenied } = ((Route.useLoaderData?.() as {
+    store?: any;
+    verticalAccessDenied?: VerticalAccessCheckResult | null;
+  }) || {});
+
+  if (verticalAccessDenied) {
+    return (
+      <div className="min-h-96 flex items-center justify-center p-6">
+        <div className="max-w-md w-full rounded-2xl border border-border bg-card p-6 sm:p-8 text-center space-y-4">
+          <h2 className="text-lg font-bold text-foreground">
+            Plano não ativo em {verticalAccessDenied.targetLabel}
+          </h2>
+          <p className="text-xs text-muted-foreground leading-relaxed">
+            {verticalAccessDenied.reason}
+          </p>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-2 pt-2">
+            <Button asChild className="w-full sm:w-auto h-11 min-h-11 px-5 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <Link to="/workspace/configuracoes/planos">Ativar Waesy Pro</Link>
+            </Button>
+            <Button asChild variant="outline" className="w-full sm:w-auto h-11 min-h-11 px-4 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <Link to="/workspace">Ir para meu Painel</Link>
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return <MarketRadarAuthorizedView store={store} />;
+}
+
+function MarketRadarAuthorizedView({ store }: { store?: any }) {
   const storeId = store?.id || "";
 
   const [loading, setLoading] = useState(true);

@@ -171,6 +171,52 @@ export interface NicheSeoProfile {
   defaultKeywords: string[];
 }
 
+export type OnboardingStepCategory =
+  | "fundamentos"
+  | "operacao"
+  | "catalogo"
+  | "conversao"
+  | "vendas"
+  | "divulgacao";
+
+export type OnboardingCompletionCheckKey =
+  | "store_profile"
+  | "store_logo"
+  | "store_address"
+  | "store_payment"
+  | "store_hours"
+  | "store_policies"
+  | "store_seo"
+  | "shipping_rates"
+  | "delivery_config"
+  | "categories_count"
+  | "products_count"
+  | "stock_variants"
+  | "orders_count"
+  | "coupons_count"
+  | "branded_app"
+  | "tourism_suppliers"
+  | "tourism_offerings"
+  | "tourism_proposals"
+  | "services_catalog"
+  | "appointments_or_orders"
+  | "events_count"
+  | "service_orders_or_orders"
+  | "classifieds_or_products"
+  | "contracts_or_proposals";
+
+export interface NicheOnboardingStepBlueprint {
+  id: string;
+  category: OnboardingStepCategory;
+  label: string;
+  description: string;
+  iconKey: string;
+  checkKey: OnboardingCompletionCheckKey;
+  targetRoute: string;
+  completedLabel: string;
+  pendingLabel: string;
+}
+
 export interface NicheOnboardingBlueprint {
   badgeLabel: string;
   title: string;
@@ -181,6 +227,7 @@ export interface NicheOnboardingBlueprint {
   defaultCategories: string[];
   defaultDepartments: Array<{ name: string; slug: string }>;
   defaultBookingCategories: Array<{ slug: string; label: string }>;
+  steps?: NicheOnboardingStepBlueprint[];
 }
 
 export interface UnifiedNicheSpec {
@@ -1880,7 +1927,953 @@ function classifySingleString(raw: string): UnifiedNicheId | null {
 
 export function getUnifiedNicheSpec(storeOrNiche?: unknown): UnifiedNicheSpec {
   const id = resolveUnifiedNicheId(storeOrNiche);
-  return UNIFIED_NICHE_SPECS[id] || UNIFIED_NICHE_SPECS.retail;
+  const spec = UNIFIED_NICHE_SPECS[id] || UNIFIED_NICHE_SPECS.retail;
+  if (!spec.onboardingBlueprint.steps) {
+    spec.onboardingBlueprint.steps = buildOnboardingStepsForNiche(spec.id);
+  }
+  return spec;
+}
+
+export function getNicheOnboardingStepBlueprints(
+  storeOrNiche?: unknown,
+): NicheOnboardingStepBlueprint[] {
+  const spec = getUnifiedNicheSpec(storeOrNiche);
+  return spec.onboardingBlueprint.steps || buildOnboardingStepsForNiche(spec.id);
+}
+
+function buildOnboardingStepsForNiche(nicheId: UnifiedNicheId): NicheOnboardingStepBlueprint[] {
+  // 1. Turismo & Viagens (Agências, Operadoras, Receptivos, Excursões)
+  if (nicheId === "tourism") {
+    return [
+      {
+        id: "profile",
+        category: "fundamentos",
+        label: "Perfil e Dados da Agência",
+        description: "Nome comercial, telefone, CNPJ e e-mail de atendimento.",
+        iconKey: "Store",
+        checkKey: "store_profile",
+        targetRoute: "/workspace/configuracoes?tab=vitrine",
+        completedLabel: "Perfil da agência completo",
+        pendingLabel: "Complete os dados da agência",
+      },
+      {
+        id: "logo",
+        category: "fundamentos",
+        label: "Logotipo e Identidade Visual",
+        description: "Marca oficial exibida nas propostas, vouchers e App Oficial.",
+        iconKey: "Camera",
+        checkKey: "store_logo",
+        targetRoute: "/workspace/configuracoes?tab=vitrine",
+        completedLabel: "Logotipo cadastrado",
+        pendingLabel: "Envie o logotipo da agência",
+      },
+      {
+        id: "address",
+        category: "fundamentos",
+        label: "Localização da Agência",
+        description: "Endereço físico ou atendimento online/regional.",
+        iconKey: "MapPin",
+        checkKey: "store_address",
+        targetRoute: "/workspace/configuracoes?tab=contato",
+        completedLabel: "Localização configurada",
+        pendingLabel: "Defina a cidade e endereço da sede",
+      },
+      {
+        id: "payment",
+        category: "fundamentos",
+        label: "Formas de Pagamento & Pix",
+        description: "Chave Pix, parcelas e gateway de cobrança.",
+        iconKey: "CreditCard",
+        checkKey: "store_payment",
+        targetRoute: "/workspace/configuracoes?tab=checkout",
+        completedLabel: "Recebimento configurado",
+        pendingLabel: "Configure Pix e parcelamento",
+      },
+      {
+        id: "suppliers",
+        category: "operacao",
+        label: "Operadoras & Consolidadoras",
+        description: "Conecte Wooba, InfoTravel ou fornecedores parceiros.",
+        iconKey: "Compass",
+        checkKey: "tourism_suppliers",
+        targetRoute: "/workspace/turismo/fornecedores",
+        completedLabel: "Fornecedores configurados",
+        pendingLabel: "Cadastre operadoras ou consolidadoras",
+      },
+      {
+        id: "categories",
+        category: "catalogo",
+        label: "Segmentos de Viagem",
+        description: "Pacotes, aéreo, cruzeiros, hotéis e seguros.",
+        iconKey: "Layers",
+        checkKey: "categories_count",
+        targetRoute: "/workspace/catalogo/categorias",
+        completedLabel: "Segmentos cadastrados",
+        pendingLabel: "Organize seus segmentos de viagem",
+      },
+      {
+        id: "first_offering",
+        category: "catalogo",
+        label: "Primeiro Pacote ou Roteiro",
+        description: "Cadastre uma viagem ou excursão com fotos e valor.",
+        iconKey: "ShoppingBag",
+        checkKey: "tourism_offerings",
+        targetRoute: "/workspace/catalogo/produtos/novo",
+        completedLabel: "Roteiros publicados na vitrine",
+        pendingLabel: "Cadastre seu primeiro pacote ou roteiro",
+      },
+      {
+        id: "policies",
+        category: "operacao",
+        label: "Contratos & Políticas de Viagem",
+        description: "Regras de cancelamento, reembolso e embarque ANAC.",
+        iconKey: "FileText",
+        checkKey: "store_policies",
+        targetRoute: "/workspace/configuracoes?tab=politicas",
+        completedLabel: "Políticas de viagem ativas",
+        pendingLabel: "Defina regras de cancelamento e embarque",
+      },
+      {
+        id: "first_sale",
+        category: "conversao",
+        label: "Primeira Proposta ou Reserva",
+        description: "Envie sua primeira cotação interativa ao cliente.",
+        iconKey: "FileText",
+        checkKey: "tourism_proposals",
+        targetRoute: "/workspace/turismo/propostas",
+        completedLabel: "Propostas emitidas",
+        pendingLabel: "Crie sua primeira proposta interativa",
+      },
+      {
+        id: "branded_app",
+        category: "divulgacao",
+        label: "App Oficial & Link Bio",
+        description: "Personalize seu app estilo agência e link na bio.",
+        iconKey: "Smartphone",
+        checkKey: "branded_app",
+        targetRoute: "/workspace/configuracoes/pwa",
+        completedLabel: "App Oficial ativo",
+        pendingLabel: "Ative o App Oficial da agência",
+      },
+    ];
+  }
+
+  // 2. Gastronomia & Delivery (Restaurantes, Pizzarias, Hamburguerias, Padarias)
+  if (nicheId === "gastronomy") {
+    return [
+      {
+        id: "profile",
+        category: "fundamentos",
+        label: "Perfil do Restaurante",
+        description: "Nome comercial, WhatsApp de pedidos e CNPJ.",
+        iconKey: "Store",
+        checkKey: "store_profile",
+        targetRoute: "/workspace/configuracoes?tab=vitrine",
+        completedLabel: "Perfil completo",
+        pendingLabel: "Complete os dados do restaurante",
+      },
+      {
+        id: "logo",
+        category: "fundamentos",
+        label: "Logotipo & Marca do Cardápio",
+        description: "Identidade visual exibida no cardápio digital e sacola.",
+        iconKey: "Camera",
+        checkKey: "store_logo",
+        targetRoute: "/workspace/configuracoes?tab=vitrine",
+        completedLabel: "Logotipo cadastrado",
+        pendingLabel: "Envie a marca do restaurante",
+      },
+      {
+        id: "address",
+        category: "fundamentos",
+        label: "Endereço da Cozinha ou Loja",
+        description: "Ponto de partida para cálculo de raio de entrega e retirada.",
+        iconKey: "MapPin",
+        checkKey: "store_address",
+        targetRoute: "/workspace/configuracoes?tab=contato",
+        completedLabel: "Endereço configurado",
+        pendingLabel: "Informe o endereço da unidade",
+      },
+      {
+        id: "payment",
+        category: "fundamentos",
+        label: "Formas de Pagamento & Pix",
+        description: "Chave Pix, maquininha na entrega e pagamento online.",
+        iconKey: "CreditCard",
+        checkKey: "store_payment",
+        targetRoute: "/workspace/configuracoes?tab=checkout",
+        completedLabel: "Pagamentos configurados",
+        pendingLabel: "Configure Pix e formas na entrega",
+      },
+      {
+        id: "delivery_zones",
+        category: "operacao",
+        label: "Raio, Taxas de Entrega & Bairros",
+        description: "Tempo de preparo, faixas de KM e taxas por bairro.",
+        iconKey: "Truck",
+        checkKey: "delivery_config",
+        targetRoute: "/workspace/configuracoes?tab=entrega",
+        completedLabel: "Matriz de entrega configurada",
+        pendingLabel: "Defina taxas e tempo de preparo",
+      },
+      {
+        id: "hours",
+        category: "operacao",
+        label: "Horários de Funcionamento",
+        description: "Turnos de abertura da cozinha e pausa de emergência.",
+        iconKey: "Clock",
+        checkKey: "store_hours",
+        targetRoute: "/workspace/configuracoes?tab=horarios",
+        completedLabel: "Horários definidos",
+        pendingLabel: "Configure o horário de atendimento",
+      },
+      {
+        id: "categories",
+        category: "catalogo",
+        label: "Categorias do Cardápio",
+        description: "Pratos principais, lanches, bebidas e sobremesas.",
+        iconKey: "Layers",
+        checkKey: "categories_count",
+        targetRoute: "/workspace/catalogo/categorias",
+        completedLabel: "Categorias criadas",
+        pendingLabel: "Crie as seções do cardápio",
+      },
+      {
+        id: "first_offering",
+        category: "catalogo",
+        label: "Primeiro Prato ou Item",
+        description: "Cadastre prato com foto, preço e adicionais.",
+        iconKey: "ShoppingBag",
+        checkKey: "products_count",
+        targetRoute: "/workspace/catalogo/produtos/novo",
+        completedLabel: "Cardápio com itens ativos",
+        pendingLabel: "Adicione o primeiro item ao cardápio",
+      },
+      {
+        id: "first_sale",
+        category: "conversao",
+        label: "Primeiro Pedido Recebido",
+        description: "Primeiro pedido recebido no cardápio digital ou PDV.",
+        iconKey: "ShoppingBag",
+        checkKey: "orders_count",
+        targetRoute: "/workspace/pedidos",
+        completedLabel: "Pedidos realizados",
+        pendingLabel: "Aguardando primeiro pedido",
+      },
+      {
+        id: "branded_app",
+        category: "divulgacao",
+        label: "Cardápio Digital & App Oficial",
+        description: "Ative o aplicativo próprio de delivery sem comissões.",
+        iconKey: "Smartphone",
+        checkKey: "branded_app",
+        targetRoute: "/workspace/configuracoes/pwa",
+        completedLabel: "App de Delivery ativo",
+        pendingLabel: "Ative seu App Oficial de Delivery",
+      },
+    ];
+  }
+
+  // 3. Beleza, Estética, Clínicas, Odonto, Psicologia & Petshop
+  if (
+    nicheId === "beauty_salon" ||
+    nicheId === "barbershop" ||
+    nicheId === "aesthetics_clinic" ||
+    nicheId === "healthcare" ||
+    nicheId === "dental" ||
+    nicheId === "psychology" ||
+    nicheId === "vet_petshop"
+  ) {
+    return [
+      {
+        id: "profile",
+        category: "fundamentos",
+        label: "Perfil do Espaço ou Clínica",
+        description: "Nome comercial, WhatsApp de agendamento e registro.",
+        iconKey: "Store",
+        checkKey: "store_profile",
+        targetRoute: "/workspace/configuracoes?tab=vitrine",
+        completedLabel: "Perfil completo",
+        pendingLabel: "Complete os dados de contato",
+      },
+      {
+        id: "logo",
+        category: "fundamentos",
+        label: "Logotipo & Identidade Visual",
+        description: "Marca exibida na agenda online e confirmações.",
+        iconKey: "Camera",
+        checkKey: "store_logo",
+        targetRoute: "/workspace/configuracoes?tab=vitrine",
+        completedLabel: "Logotipo cadastrado",
+        pendingLabel: "Envie o logotipo do espaço",
+      },
+      {
+        id: "address",
+        category: "fundamentos",
+        label: "Endereço de Atendimento",
+        description: "Localização do consultório, clínica ou estúdio.",
+        iconKey: "MapPin",
+        checkKey: "store_address",
+        targetRoute: "/workspace/configuracoes?tab=contato",
+        completedLabel: "Localização configurada",
+        pendingLabel: "Informe o endereço de atendimento",
+      },
+      {
+        id: "payment",
+        category: "fundamentos",
+        label: "Formas de Pagamento & Sinal",
+        description: "Chave Pix, regras de sinal antecipado e cobrança.",
+        iconKey: "CreditCard",
+        checkKey: "store_payment",
+        targetRoute: "/workspace/configuracoes?tab=checkout",
+        completedLabel: "Recebimento configurado",
+        pendingLabel: "Configure Pix e política de sinal",
+      },
+      {
+        id: "hours",
+        category: "operacao",
+        label: "Grade de Horários & Expediente",
+        description: "Dias e turnos disponíveis para agendamento online.",
+        iconKey: "Clock",
+        checkKey: "store_hours",
+        targetRoute: "/workspace/configuracoes?tab=horarios",
+        completedLabel: "Grade de horários ativa",
+        pendingLabel: "Defina os horários de atendimento",
+      },
+      {
+        id: "categories",
+        category: "catalogo",
+        label: "Especialidades & Categorias",
+        description: "Organize procedimentos e serviços por categoria.",
+        iconKey: "Layers",
+        checkKey: "categories_count",
+        targetRoute: "/workspace/catalogo/categorias",
+        completedLabel: "Especialidades organizadas",
+        pendingLabel: "Crie categorias de procedimentos",
+      },
+      {
+        id: "first_offering",
+        category: "catalogo",
+        label: "Primeiro Serviço ou Procedimento",
+        description: "Cadastre serviço com duração, valor e profissional.",
+        iconKey: "Calendar",
+        checkKey: "services_catalog",
+        targetRoute: "/workspace/agenda/servicos",
+        completedLabel: "Serviços cadastrados na agenda",
+        pendingLabel: "Cadastre o primeiro serviço agendável",
+      },
+      {
+        id: "policies",
+        category: "operacao",
+        label: "Política de Agendamento & Faltas",
+        description: "Termos de remarcação, tolerância e privacidade.",
+        iconKey: "FileText",
+        checkKey: "store_policies",
+        targetRoute: "/workspace/configuracoes?tab=politicas",
+        completedLabel: "Políticas configuradas",
+        pendingLabel: "Defina regras de remarcação e faltas",
+      },
+      {
+        id: "first_sale",
+        category: "conversao",
+        label: "Primeiro Agendamento Confirmado",
+        description: "Primeira reserva registrada na agenda digital.",
+        iconKey: "Calendar",
+        checkKey: "appointments_or_orders",
+        targetRoute: "/workspace/agenda",
+        completedLabel: "Agendamentos ativos",
+        pendingLabel: "Registre o primeiro agendamento",
+      },
+      {
+        id: "branded_app",
+        category: "divulgacao",
+        label: "App de Agendamento & PWA",
+        description: "Ative o aplicativo próprio para clientes agendarem.",
+        iconKey: "Smartphone",
+        checkKey: "branded_app",
+        targetRoute: "/workspace/configuracoes/pwa",
+        completedLabel: "App de Agendamento ativo",
+        pendingLabel: "Ative seu App Oficial de Agendamento",
+      },
+    ];
+  }
+
+  // 4. Eventos, Shows & Ingressos
+  if (nicheId === "events") {
+    return [
+      {
+        id: "profile",
+        category: "fundamentos",
+        label: "Perfil do Organizador ou Casa",
+        description: "Nome oficial da produtora, contato e CNPJ.",
+        iconKey: "Store",
+        checkKey: "store_profile",
+        targetRoute: "/workspace/configuracoes?tab=vitrine",
+        completedLabel: "Perfil do organizador completo",
+        pendingLabel: "Complete os dados da produtora",
+      },
+      {
+        id: "logo",
+        category: "fundamentos",
+        label: "Logotipo da Produtora",
+        description: "Marca exibida nos ingressos, vouchers e vitrine.",
+        iconKey: "Camera",
+        checkKey: "store_logo",
+        targetRoute: "/workspace/configuracoes?tab=vitrine",
+        completedLabel: "Logotipo cadastrado",
+        pendingLabel: "Envie o logotipo oficial",
+      },
+      {
+        id: "address",
+        category: "fundamentos",
+        label: "Localização ou Sede",
+        description: "Endereço principal da casa de eventos ou produtora.",
+        iconKey: "MapPin",
+        checkKey: "store_address",
+        targetRoute: "/workspace/configuracoes?tab=contato",
+        completedLabel: "Endereço configurado",
+        pendingLabel: "Informe a cidade e endereço base",
+      },
+      {
+        id: "payment",
+        category: "fundamentos",
+        label: "Recebimento & Chave Pix",
+        description: "Configuração de Pix e gateway para venda de lotes.",
+        iconKey: "CreditCard",
+        checkKey: "store_payment",
+        targetRoute: "/workspace/configuracoes?tab=checkout",
+        completedLabel: "Bilheteria pronta para receber",
+        pendingLabel: "Configure Pix para venda de ingressos",
+      },
+      {
+        id: "categories",
+        category: "catalogo",
+        label: "Categorias de Eventos",
+        description: "Shows, workshops, festas, esportes ou corporativo.",
+        iconKey: "Layers",
+        checkKey: "categories_count",
+        targetRoute: "/workspace/catalogo/categorias",
+        completedLabel: "Categorias configuradas",
+        pendingLabel: "Crie categorias para seus eventos",
+      },
+      {
+        id: "first_offering",
+        category: "catalogo",
+        label: "Publicar Primeiro Evento",
+        description: "Crie evento com data, local e lotes de ingressos.",
+        iconKey: "Ticket",
+        checkKey: "events_count",
+        targetRoute: "/workspace/eventos",
+        completedLabel: "Eventos publicados",
+        pendingLabel: "Publique seu primeiro evento e lote",
+      },
+      {
+        id: "policies",
+        category: "operacao",
+        label: "Políticas de Meia-Entrada & Cancelamento",
+        description: "Regras de reembolso, titularidade e acesso ao local.",
+        iconKey: "FileText",
+        checkKey: "store_policies",
+        targetRoute: "/workspace/configuracoes?tab=politicas",
+        completedLabel: "Termos de bilheteria ativos",
+        pendingLabel: "Defina regras de acesso e cancelamento",
+      },
+      {
+        id: "first_sale",
+        category: "conversao",
+        label: "Primeiro Ingresso Emitido",
+        description: "Primeira inscrição ou venda de lote confirmada.",
+        iconKey: "Ticket",
+        checkKey: "orders_count",
+        targetRoute: "/workspace/pedidos",
+        completedLabel: "Ingressos emitidos",
+        pendingLabel: "Aguardando primeira venda de ingresso",
+      },
+      {
+        id: "branded_app",
+        category: "divulgacao",
+        label: "App Oficial de Eventos & Bilheteria",
+        description: "Publique o app modelo Sympla com carteira de ingressos.",
+        iconKey: "Smartphone",
+        checkKey: "branded_app",
+        targetRoute: "/workspace/configuracoes/pwa",
+        completedLabel: "App de Eventos ativo",
+        pendingLabel: "Ative seu App Oficial de Eventos",
+      },
+    ];
+  }
+
+  // 5. Oficinas, Centros Automotivos & Assistência Técnica
+  if (nicheId === "automotive") {
+    return [
+      {
+        id: "profile",
+        category: "fundamentos",
+        label: "Perfil da Oficina ou Centro Automotivo",
+        description: "Nome comercial, WhatsApp técnico e CNPJ.",
+        iconKey: "Store",
+        checkKey: "store_profile",
+        targetRoute: "/workspace/configuracoes?tab=vitrine",
+        completedLabel: "Perfil completo",
+        pendingLabel: "Complete os dados da oficina",
+      },
+      {
+        id: "logo",
+        category: "fundamentos",
+        label: "Logotipo da Oficina",
+        description: "Marca impressa nas ordens de serviço e orçamentos.",
+        iconKey: "Camera",
+        checkKey: "store_logo",
+        targetRoute: "/workspace/configuracoes?tab=vitrine",
+        completedLabel: "Logotipo cadastrado",
+        pendingLabel: "Envie o logotipo da oficina",
+      },
+      {
+        id: "address",
+        category: "fundamentos",
+        label: "Endereço da Oficina",
+        description: "Localização para recepção de veículos e clientes.",
+        iconKey: "MapPin",
+        checkKey: "store_address",
+        targetRoute: "/workspace/configuracoes?tab=contato",
+        completedLabel: "Endereço configurado",
+        pendingLabel: "Informe o endereço da oficina",
+      },
+      {
+        id: "payment",
+        category: "fundamentos",
+        label: "Formas de Pagamento & Pix",
+        description: "Chave Pix, parcelamento de serviços e peças.",
+        iconKey: "CreditCard",
+        checkKey: "store_payment",
+        targetRoute: "/workspace/configuracoes?tab=checkout",
+        completedLabel: "Recebimento configurado",
+        pendingLabel: "Configure Pix e formas de pagamento",
+      },
+      {
+        id: "hours",
+        category: "operacao",
+        label: "Horário de Recepção & Pátio",
+        description: "Expediente de atendimento técnico e entrega.",
+        iconKey: "Clock",
+        checkKey: "store_hours",
+        targetRoute: "/workspace/configuracoes?tab=horarios",
+        completedLabel: "Horários definidos",
+        pendingLabel: "Configure o expediente da oficina",
+      },
+      {
+        id: "categories",
+        category: "catalogo",
+        label: "Categorias de Serviços & Peças",
+        description: "Revisão, mecânica, elétrica, estética ou peças.",
+        iconKey: "Layers",
+        checkKey: "categories_count",
+        targetRoute: "/workspace/catalogo/categorias",
+        completedLabel: "Categorias cadastradas",
+        pendingLabel: "Crie categorias de mão de obra e peças",
+      },
+      {
+        id: "first_offering",
+        category: "catalogo",
+        label: "Primeiro Serviço ou Peça",
+        description: "Cadastre mão de obra padrão ou item de reposição.",
+        iconKey: "Wrench",
+        checkKey: "services_catalog",
+        targetRoute: "/workspace/catalogo/produtos/novo",
+        completedLabel: "Tabela de serviços ativa",
+        pendingLabel: "Cadastre o primeiro serviço ou peça",
+      },
+      {
+        id: "policies",
+        category: "operacao",
+        label: "Garantia de Serviços & Termos",
+        description: "Prazo de garantia legal de peças e mão de obra.",
+        iconKey: "FileText",
+        checkKey: "store_policies",
+        targetRoute: "/workspace/configuracoes?tab=politicas",
+        completedLabel: "Termos de garantia ativos",
+        pendingLabel: "Defina condições de garantia e aprovação",
+      },
+      {
+        id: "first_sale",
+        category: "conversao",
+        label: "Primeiro Orçamento Técnico",
+        description: "Registre seu primeiro orçamento ou ordem de serviço.",
+        iconKey: "FileText",
+        checkKey: "service_orders_or_orders",
+        targetRoute: "/workspace/orcamentos",
+        completedLabel: "Orçamentos emitidos",
+        pendingLabel: "Emita seu primeiro orçamento",
+      },
+      {
+        id: "branded_app",
+        category: "divulgacao",
+        label: "App da Oficina & Acompanhamento",
+        description: "Ative o app para clientes acompanharem serviços.",
+        iconKey: "Smartphone",
+        checkKey: "branded_app",
+        targetRoute: "/workspace/configuracoes/pwa",
+        completedLabel: "App da Oficina ativo",
+        pendingLabel: "Ative o App Oficial da oficina",
+      },
+    ];
+  }
+
+  // 6. Imobiliária & Corretores
+  if (nicheId === "real_estate") {
+    return [
+      {
+        id: "profile",
+        category: "fundamentos",
+        label: "Perfil da Imobiliária ou Corretor",
+        description: "Nome comercial, CRECI/CNPJ e WhatsApp de plantão.",
+        iconKey: "Store",
+        checkKey: "store_profile",
+        targetRoute: "/workspace/configuracoes?tab=vitrine",
+        completedLabel: "Perfil completo",
+        pendingLabel: "Complete os dados da imobiliária",
+      },
+      {
+        id: "logo",
+        category: "fundamentos",
+        label: "Logotipo & Marca Imobiliária",
+        description: "Identidade visual nas fichas de imóveis e propostas.",
+        iconKey: "Camera",
+        checkKey: "store_logo",
+        targetRoute: "/workspace/configuracoes?tab=vitrine",
+        completedLabel: "Logotipo cadastrado",
+        pendingLabel: "Envie o logotipo da imobiliária",
+      },
+      {
+        id: "address",
+        category: "fundamentos",
+        label: "Endereço da Sede ou Região",
+        description: "Localização do escritório e praça de atuação.",
+        iconKey: "MapPin",
+        checkKey: "store_address",
+        targetRoute: "/workspace/configuracoes?tab=contato",
+        completedLabel: "Localização configurada",
+        pendingLabel: "Informe o endereço do escritório",
+      },
+      {
+        id: "payment",
+        category: "fundamentos",
+        label: "Dados de Recebimento & Pix",
+        description: "Chave Pix para reservas, sinais e taxas.",
+        iconKey: "CreditCard",
+        checkKey: "store_payment",
+        targetRoute: "/workspace/configuracoes?tab=checkout",
+        completedLabel: "Recebimento configurado",
+        pendingLabel: "Configure a chave Pix da imobiliária",
+      },
+      {
+        id: "categories",
+        category: "catalogo",
+        label: "Tipos de Imóveis",
+        description: "Apartamentos, casas, terrenos, salas comerciais e rurais.",
+        iconKey: "Layers",
+        checkKey: "categories_count",
+        targetRoute: "/workspace/catalogo/categorias",
+        completedLabel: "Tipologias criadas",
+        pendingLabel: "Organize as categorias de imóveis",
+      },
+      {
+        id: "first_offering",
+        category: "catalogo",
+        label: "Primeiro Imóvel na Carteira",
+        description: "Cadastre imóvel para venda, locação ou temporada.",
+        iconKey: "Building2",
+        checkKey: "classifieds_or_products",
+        targetRoute: "/workspace/catalogo/produtos/novo",
+        completedLabel: "Imóveis publicados na vitrine",
+        pendingLabel: "Cadastre o primeiro imóvel",
+      },
+      {
+        id: "policies",
+        category: "operacao",
+        label: "Termos de Visita, Locação & Privacidade",
+        description: "Políticas de agendamento de visita, proposta e LGPD.",
+        iconKey: "FileText",
+        checkKey: "store_policies",
+        targetRoute: "/workspace/configuracoes?tab=politicas",
+        completedLabel: "Políticas imobiliárias ativas",
+        pendingLabel: "Defina os termos de visita e negociação",
+      },
+      {
+        id: "first_sale",
+        category: "conversao",
+        label: "Contratos & Propostas Imobiliárias",
+        description: "Emita ou acompanhe propostas e contratos de imóveis.",
+        iconKey: "FileText",
+        checkKey: "contracts_or_proposals",
+        targetRoute: "/workspace/contratos",
+        completedLabel: "Contratos ativos",
+        pendingLabel: "Crie seu primeiro contrato ou proposta",
+      },
+      {
+        id: "branded_app",
+        category: "divulgacao",
+        label: "App da Imobiliária & Vitrine",
+        description: "Publique o app oficial com busca de imóveis.",
+        iconKey: "Smartphone",
+        checkKey: "branded_app",
+        targetRoute: "/workspace/configuracoes/pwa",
+        completedLabel: "App Imobiliário ativo",
+        pendingLabel: "Ative o App Oficial da imobiliária",
+      },
+    ];
+  }
+
+  // 7. Jurídico, Contabilidade, Educação, Organizações & Serviços Profissionais
+  if (
+    nicheId === "law_firm" ||
+    nicheId === "accounting" ||
+    nicheId === "education" ||
+    nicheId === "services" ||
+    nicheId === "organizations"
+  ) {
+    return [
+      {
+        id: "profile",
+        category: "fundamentos",
+        label: "Perfil do Escritório ou Empresa",
+        description: "Identificação institucional, telefone e CNPJ.",
+        iconKey: "Store",
+        checkKey: "store_profile",
+        targetRoute: "/workspace/configuracoes?tab=vitrine",
+        completedLabel: "Perfil institucional completo",
+        pendingLabel: "Complete os dados institucionais",
+      },
+      {
+        id: "logo",
+        category: "fundamentos",
+        label: "Logotipo Institucional",
+        description: "Identidade visual para propostas, contratos e portal.",
+        iconKey: "Camera",
+        checkKey: "store_logo",
+        targetRoute: "/workspace/configuracoes?tab=vitrine",
+        completedLabel: "Logotipo cadastrado",
+        pendingLabel: "Envie o logotipo institucional",
+      },
+      {
+        id: "address",
+        category: "fundamentos",
+        label: "Endereço da Sede ou Atendimento",
+        description: "Localização presencial ou área de atuação remota.",
+        iconKey: "MapPin",
+        checkKey: "store_address",
+        targetRoute: "/workspace/configuracoes?tab=contato",
+        completedLabel: "Localização configurada",
+        pendingLabel: "Informe o endereço da sede",
+      },
+      {
+        id: "payment",
+        category: "fundamentos",
+        label: "Honorários, Mensalidades & Pix",
+        description: "Chave Pix e métodos de faturamento para clientes.",
+        iconKey: "CreditCard",
+        checkKey: "store_payment",
+        targetRoute: "/workspace/configuracoes?tab=checkout",
+        completedLabel: "Recebimento configurado",
+        pendingLabel: "Configure Pix e formas de cobrança",
+      },
+      {
+        id: "hours",
+        category: "operacao",
+        label: "Horários de Atendimento",
+        description: "Expediente para reuniões, consultas e suporte.",
+        iconKey: "Clock",
+        checkKey: "store_hours",
+        targetRoute: "/workspace/configuracoes?tab=horarios",
+        completedLabel: "Expediente configurado",
+        pendingLabel: "Defina os horários de atendimento",
+      },
+      {
+        id: "categories",
+        category: "catalogo",
+        label: "Áreas de Atuação & Serviços",
+        description: "Segmentação do portfólio de serviços ou cursos.",
+        iconKey: "Layers",
+        checkKey: "categories_count",
+        targetRoute: "/workspace/catalogo/categorias",
+        completedLabel: "Áreas cadastradas",
+        pendingLabel: "Organize suas áreas de atuação",
+      },
+      {
+        id: "first_offering",
+        category: "catalogo",
+        label: "Primeiro Serviço ou Plano",
+        description: "Cadastre serviço, consultoria ou pacote de honorários.",
+        iconKey: "ShoppingBag",
+        checkKey: "services_catalog",
+        targetRoute: "/workspace/catalogo/produtos/novo",
+        completedLabel: "Portfólio de serviços ativo",
+        pendingLabel: "Cadastre o primeiro serviço ou plano",
+      },
+      {
+        id: "policies",
+        category: "operacao",
+        label: "Termos de Prestação de Serviço & LGPD",
+        description: "Cláusulas padrão de confidencialidade e contratação.",
+        iconKey: "FileText",
+        checkKey: "store_policies",
+        targetRoute: "/workspace/configuracoes?tab=politicas",
+        completedLabel: "Termos jurídicos configurados",
+        pendingLabel: "Defina políticas e termos de serviço",
+      },
+      {
+        id: "first_sale",
+        category: "conversao",
+        label: "Primeiro Contrato ou Orçamento",
+        description: "Emita sua primeira proposta ou contrato digital.",
+        iconKey: "FileText",
+        checkKey: "contracts_or_proposals",
+        targetRoute: "/workspace/contratos",
+        completedLabel: "Contratos ou propostas emitidos",
+        pendingLabel: "Emita seu primeiro contrato ou orçamento",
+      },
+      {
+        id: "branded_app",
+        category: "divulgacao",
+        label: "Portal do Cliente & App Oficial",
+        description: "Ative a área do cliente com acompanhamento e documentos.",
+        iconKey: "Smartphone",
+        checkKey: "branded_app",
+        targetRoute: "/workspace/configuracoes/pwa",
+        completedLabel: "Portal do Cliente ativo",
+        pendingLabel: "Ative o App Oficial e Portal do Cliente",
+      },
+    ];
+  }
+
+  // 8. Varejo, Moda, Farmácia, Supermercado & Comércio Físico (retail, market_perishables, pharmacy, generic)
+  return [
+    {
+      id: "profile",
+      category: "fundamentos",
+      label: "Perfil e Dados da Loja",
+      description: "Nome comercial, telefone, CNPJ e e-mail de contato.",
+      iconKey: "Store",
+      checkKey: "store_profile",
+      targetRoute: "/workspace/configuracoes?tab=vitrine",
+      completedLabel: "Perfil completo",
+      pendingLabel: "Pendente complemento de dados",
+    },
+    {
+      id: "logo",
+      category: "fundamentos",
+      label: "Logotipo da Loja",
+      description: "Identidade visual da marca para o cabeçalho e recibos.",
+      iconKey: "Camera",
+      checkKey: "store_logo",
+      targetRoute: "/workspace/configuracoes?tab=vitrine",
+      completedLabel: "Logotipo ou ícone cadastrados",
+      pendingLabel: "Envie a imagem da sua marca",
+    },
+    {
+      id: "address",
+      category: "fundamentos",
+      label: "Endereço Físico ou Sede",
+      description: "Endereço de saída dos fretes e retirada presencial.",
+      iconKey: "MapPin",
+      checkKey: "store_address",
+      targetRoute: "/workspace/configuracoes?tab=contato",
+      completedLabel: "Endereço completo",
+      pendingLabel: "Informe o endereço da loja",
+    },
+    {
+      id: "payment",
+      category: "fundamentos",
+      label: "Formas de Pagamento & Pix",
+      description: "Configuração de chave Pix manual e métodos de cobrança.",
+      iconKey: "CreditCard",
+      checkKey: "store_payment",
+      targetRoute: "/workspace/configuracoes?tab=checkout",
+      completedLabel: "Pix ativado",
+      pendingLabel: "Ative o Pix para receber pagamentos",
+    },
+    {
+      id: "shipping",
+      category: "operacao",
+      label: "Tabelas de Frete e Entrega",
+      description: "Opções de envio por região ou retirada presencial.",
+      iconKey: "Truck",
+      checkKey: "shipping_rates",
+      targetRoute: "/workspace/logistica/tabelas",
+      completedLabel: "Tabelas de entrega ativas",
+      pendingLabel: "Cadastre uma taxa de entrega",
+    },
+    {
+      id: "categories",
+      category: "catalogo",
+      label: "Categorias de Produtos",
+      description: "Organização do catálogo por seções e departamentos.",
+      iconKey: "Layers",
+      checkKey: "categories_count",
+      targetRoute: "/workspace/catalogo/categorias",
+      completedLabel: "Categorias cadastradas",
+      pendingLabel: "Crie a primeira categoria",
+    },
+    {
+      id: "first_product",
+      category: "catalogo",
+      label: "Cadastro do Primeiro Produto",
+      description: "Inclusão de produto com título, preço e fotos na vitrine.",
+      iconKey: "ShoppingBag",
+      checkKey: "products_count",
+      targetRoute: "/workspace/catalogo/produtos/novo",
+      completedLabel: "Produtos ativos no catálogo",
+      pendingLabel: "Adicione seu primeiro produto",
+    },
+    {
+      id: "stock",
+      category: "catalogo",
+      label: "Estoque Inicial por Variação",
+      description: "Disponibilização de saldo para venda por variação.",
+      iconKey: "Package",
+      checkKey: "stock_variants",
+      targetRoute: "/workspace/estoque",
+      completedLabel: "Saldo de estoque configurado",
+      pendingLabel: "Adicione estoque aos produtos",
+    },
+    {
+      id: "policies",
+      category: "operacao",
+      label: "Políticas Comerciais da Loja",
+      description: "Termos de trocas, devoluções e privacidade.",
+      iconKey: "FileText",
+      checkKey: "store_policies",
+      targetRoute: "/workspace/configuracoes?tab=politicas",
+      completedLabel: "Políticas configuradas",
+      pendingLabel: "Defina as regras comerciais",
+    },
+    {
+      id: "first_order",
+      category: "conversao",
+      label: "Primeiro Pedido Realizado",
+      description: "Primeira venda efetuada no e-commerce ou no PDV.",
+      iconKey: "ShoppingBag",
+      checkKey: "orders_count",
+      targetRoute: "/workspace/pedidos",
+      completedLabel: "Pedidos recebidos",
+      pendingLabel: "Aguardando primeira venda",
+    },
+    {
+      id: "branded_app",
+      category: "divulgacao",
+      label: "App Oficial & PWA",
+      description: "Ativação do App próprio com catálogo e sacola.",
+      iconKey: "Smartphone",
+      checkKey: "branded_app",
+      targetRoute: "/workspace/configuracoes/pwa",
+      completedLabel: "App Oficial ativo",
+      pendingLabel: "Ative e personalize seu App Oficial",
+    },
+  ];
+}
+
+for (const spec of Object.values(UNIFIED_NICHE_SPECS)) {
+  spec.onboardingBlueprint.steps = buildOnboardingStepsForNiche(spec.id);
 }
 
 export function listSellableNicheSystems(): UnifiedNicheSpec[] {
@@ -1898,4 +2891,907 @@ export function getBookingCategoryLabelFromSsot(categorySlug?: string | null): s
   }
   if (key === "geral") return "Atendimento Geral";
   return categorySlug.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+// ---------------------------------------------------------------------------
+// Catálogo Canônico de Blocos & Templates de Automação WhatsApp por Nicho (SSOT)
+// Zero mistura de nichos (Prompt #54 / #55): Turismo nunca vê Mobilidade/Varejo.
+// ---------------------------------------------------------------------------
+
+export type WhatsAppTypedButtonKind = "quick_reply" | "url" | "phone" | "pix_copy";
+
+export interface WhatsAppTypedButton {
+  type: WhatsAppTypedButtonKind;
+  label: string;
+  value?: string;
+}
+
+export interface WhatsAppNicheBlock {
+  id: string;
+  title: string;
+  description: string;
+  steps: [string, string, string];
+  actionTitle: string;
+  actionKey: string;
+  icon: "plane" | "bag" | "car" | "bot" | "file";
+}
+
+export interface WhatsAppNicheTemplatePreset {
+  shortcut: string;
+  header: string;
+  category: string;
+  body: string;
+  buttons: WhatsAppTypedButton[];
+}
+
+export interface WhatsAppNicheCatalog {
+  tabLabel: string;
+  variables: string[];
+  sampleValues: Record<string, string>;
+  flowVariablesHint: string;
+  defaultFooter: string;
+  templates: WhatsAppNicheTemplatePreset[];
+  blocks: WhatsAppNicheBlock[];
+}
+
+export function isStoreMobilityContext(store?: Record<string, any> | null): boolean {
+  if (!store || typeof store !== "object") return false;
+  const settings = (store.settings && typeof store.settings === "object" ? store.settings : {}) as Record<string, any>;
+  const raw = [
+    store.niche,
+    store.category,
+    store.segment,
+    store.type,
+    settings.niche,
+    settings.segment,
+    settings.type,
+    settings.vertical,
+  ]
+    .filter(Boolean)
+    .map((v) => normalizeText(String(v)))
+    .join(" ");
+  return /(mobilidade|motolink|waesy_go|corrida|frete|transportadora|motoboy|delivery_fleet)/i.test(raw);
+}
+
+export function getWhatsAppNicheCatalog(
+  nicheId: UnifiedNicheId,
+  storeName?: string | null,
+  options?: { isMobilityContext?: boolean },
+): WhatsAppNicheCatalog {
+  const safeStoreName = String(storeName || "").trim() || "Atendimento Oficial";
+
+  if (options?.isMobilityContext === true) {
+    return {
+      tabLabel: "Blocos do Segmento",
+      defaultFooter: safeStoreName,
+      variables: ["{{nome_cliente}}", "{{origem}}", "{{destino}}", "{{codigo_otp}}", "{{link_rastreio}}"],
+      sampleValues: {
+        nome_cliente: "Rafael Costa",
+        origem: "Av. Brasil, 1200",
+        destino: "Aeroporto Regional",
+        codigo_otp: "4829",
+        link_rastreio: "https://app.mobilidade.com/corrida/4829",
+      },
+      flowVariablesHint: "{{nome_cliente}}, {{origem}}, {{destino}}, {{codigo_otp}}, {{link_rastreio}}",
+      templates: [
+        {
+          shortcut: "confirmacao_corrida_otp",
+          header: "Corrida Confirmada",
+          category: "confirmacao",
+          body: "Olá {{nome_cliente}}, seu motorista está a caminho de {{origem}} até {{destino}}. Código de embarque: {{codigo_otp}}. Acompanhe em {{link_rastreio}}.",
+          buttons: [{ type: "url", label: "Rastrear Corrida", value: "{{link_rastreio}}" }],
+        },
+        {
+          shortcut: "cotacao_frete_urbano",
+          header: "Cotação de Frete",
+          category: "orcamento",
+          body: "Olá {{nome_cliente}}, calculamos seu frete de {{origem}} até {{destino}} com a {{loja}}. Deseja confirmar o despacho agora?",
+          buttons: [
+            { type: "quick_reply", label: "Confirmar Despacho" },
+            { type: "quick_reply", label: "Alterar Endereço" },
+          ],
+        },
+      ],
+      blocks: [
+        {
+          id: "mobility_dispatch",
+          title: "Despacho de Mobilidade (Waesy Go)",
+          description: "Recebe origem e destino no WhatsApp e aciona o condutor disponível.",
+          steps: [
+            "1. Identifica o endereço de coleta e destino na mensagem.",
+            "2. Calcula tarifa justa com taxa fixa transparente.",
+            "3. Envia código OTP e link de rastreio em tempo real.",
+          ],
+          actionTitle: "Despacho de Mobilidade",
+          actionKey: "mobility_quote_dispatch",
+          icon: "car",
+        },
+        {
+          id: "mobility_freight",
+          title: "Cotação de Frete e Entregas",
+          description: "Estimativa instantânea para entregas urbanas e encomendas.",
+          steps: [
+            "1. Coleta endereços, volume e urgência da entrega.",
+            "2. Informa valor e previsão de coleta imediata.",
+            "3. Confirma o chamado vinculando entregador ativo.",
+          ],
+          actionTitle: "Cotação de Frete",
+          actionKey: "mobility_quote_dispatch",
+          icon: "car",
+        },
+      ],
+    };
+  }
+
+  if (nicheId === "tourism") {
+    return {
+      tabLabel: "Blocos do Segmento",
+      defaultFooter: safeStoreName,
+      variables: [
+        "{{nome_cliente}}",
+        "{{destino}}",
+        "{{data_embarque}}",
+        "{{localizador}}",
+        "{{link_proposta}}",
+        "{{link_voucher}}",
+      ],
+      sampleValues: {
+        nome_cliente: "Maria Silva",
+        destino: "Cancún",
+        data_embarque: "15/07/2026",
+        localizador: "WX48KL",
+        link_proposta: "https://app.agencia.com/proposta/cancun",
+        link_voucher: "https://app.agencia.com/voucher/wx48kl",
+      },
+      flowVariablesHint:
+        "{{nome_cliente}}, {{destino}}, {{data_embarque}}, {{localizador}}, {{link_proposta}}, {{link_voucher}}",
+      templates: [
+        {
+          shortcut: "boas_vindas_viagem",
+          header: "Atendimento de Viagens",
+          category: "boas_vindas",
+          body: "Olá {{nome_cliente}}, que bom receber seu contato na {{loja}}! Para montarmos seu roteiro para {{destino}}, nos conte as datas desejadas e quantos viajantes vão embarcar.",
+          buttons: [
+            { type: "quick_reply", label: "Informar Datas" },
+            { type: "quick_reply", label: "Falar com Consultor" },
+          ],
+        },
+        {
+          shortcut: "sondagem_orcamento",
+          header: "Sondagem de Roteiro",
+          category: "orcamento",
+          body: "Olá {{nome_cliente}}, recebemos seu interesse em {{destino}} com saída prevista em {{data_embarque}}. Qual faixa de investimento e regime de hospedagem prefere?",
+          buttons: [
+            { type: "quick_reply", label: "All-Inclusive" },
+            { type: "quick_reply", label: "Café da Manhã" },
+          ],
+        },
+        {
+          shortcut: "proposta_pronta_png",
+          header: "Sua Proposta de Viagem",
+          category: "orcamento",
+          body: "Olá {{nome_cliente}}, sua proposta visual personalizada para {{destino}} ({{data_embarque}}) está pronta! Confira o roteiro completo e aprove em {{link_proposta}}.",
+          buttons: [
+            { type: "url", label: "Abrir Proposta", value: "{{link_proposta}}" },
+            { type: "quick_reply", label: "Aprovar Roteiro" },
+          ],
+        },
+        {
+          shortcut: "cotacao_enviada",
+          header: "Cotação Disponível",
+          category: "orcamento",
+          body: "Olá {{nome_cliente}}, sua cotação para {{destino}} com embarque em {{data_embarque}} foi atualizada! Acesse os valores e condições em {{link_proposta}}.",
+          buttons: [
+            { type: "url", label: "Ver Proposta", value: "{{link_proposta}}" },
+            { type: "quick_reply", label: "Aprovar Roteiro" },
+          ],
+        },
+        {
+          shortcut: "lembrete_embarque_d2",
+          header: "Lembrete de Embarque D-2",
+          category: "confirmacao",
+          body: "Olá {{nome_cliente}}, faltam 2 dias para sua viagem a {{destino}} ({{data_embarque}})! Localizador: {{localizador}}. Seus vouchers consolidados estão em {{link_voucher}}.",
+          buttons: [
+            { type: "url", label: "Abrir Vouchers", value: "{{link_voucher}}" },
+            { type: "quick_reply", label: "Plantão Embarque" },
+          ],
+        },
+        {
+          shortcut: "pos_viagem_avaliacao",
+          header: "Como foi sua viagem?",
+          category: "pos_venda",
+          body: "Olá {{nome_cliente}}, esperamos que sua experiência em {{destino}} tenha sido incrível! De 0 a 10, que nota você dá ao atendimento da {{loja}}?",
+          buttons: [
+            { type: "quick_reply", label: "Nota 10 · Excelente" },
+            { type: "quick_reply", label: "Enviar Sugestão" },
+          ],
+        },
+        {
+          shortcut: "reativacao_ferias",
+          header: "Próximas Férias",
+          category: "pos_venda",
+          body: "Olá {{nome_cliente}}, selecionamos tarifas exclusivas para sua próxima viagem a {{destino}} com condições especiais para clientes da {{loja}}.",
+          buttons: [
+            { type: "quick_reply", label: "Ver Tarifas" },
+            { type: "quick_reply", label: "Indicar Amigo" },
+          ],
+        },
+      ],
+      blocks: [
+        {
+          id: "tourism_triage_4as",
+          title: "Triagem e Sondagem 4 As (IA)",
+          description: "Coleta origem, destino, datas, adultos/crianças e orçamento no CRM.",
+          steps: [
+            "1. Identifica destino, datas, quartos e idades de crianças na conversa.",
+            "2. Preenche automaticamente a ficha estruturada e sondagem no Kanban.",
+            "3. Evita perguntas repetidas quando o cliente veio do App Oficial.",
+          ],
+          actionTitle: "Triagem e Sondagem 4 As (IA)",
+          actionKey: "tourism_triage_4as",
+          icon: "bot",
+        },
+        {
+          id: "tourism_gds_quote",
+          title: "Cotação em Operadoras (InfoTravel / Wooba)",
+          description: "Consulta disponibilidade e tarifas reais com markup comercial da agência.",
+          steps: [
+            "1. Lê origem, destino, datas e composição de quartos do lead.",
+            "2. Consulta operadoras conectadas aplicando o markup do canal.",
+            "3. Devolve opções estruturadas com validade tarifária.",
+          ],
+          actionTitle: "Cotação em Operadoras (GDS)",
+          actionKey: "corporate_travel_quote",
+          icon: "plane",
+        },
+        {
+          id: "tourism_visual_proposal",
+          title: "Envio de Proposta Visual (PNG + Link)",
+          description: "Gera card visual com Brand Kit e envia link interativo de aprovação.",
+          steps: [
+            "1. Renderiza o card PNG da proposta no padrão visual da agência.",
+            "2. Dispara imagem + resumo estruturado + link interativo no WhatsApp.",
+            "3. Notifica o consultor assim que o viajante abrir ou aprovar.",
+          ],
+          actionTitle: "Enviar Proposta Visual PNG",
+          actionKey: "send_proposal_png",
+          icon: "file",
+        },
+        {
+          id: "tourism_preboarding_d30_d2",
+          title: "Pré-Embarque e Check-in (D-30 / D-2)",
+          description: "Checklist de documentos, vouchers consolidados e alerta de voo.",
+          steps: [
+            "1. Envia checklist de documentação, vistos e vacinas em D-30.",
+            "2. Dispara vouchers e localizador PNR 48 horas antes do embarque.",
+            "3. Aciona canal de plantão caso haja alteração de malha aérea.",
+          ],
+          actionTitle: "Pré-Embarque e Vouchers",
+          actionKey: "tourism_pre_boarding_voucher",
+          icon: "plane",
+        },
+        {
+          id: "tourism_review_booster",
+          title: "Pós-Viagem e Review Booster (D+2)",
+          description: "Coleta NPS pós-retorno; notas >= 8 direcionam para o Google Meu Negócio.",
+          steps: [
+            "1. Dispara pesquisa rápida 2 dias após o retorno (respeitando financeiro).",
+            "2. Notas 8–10 geram depoimento e abrem link direto de avaliação.",
+            "3. Notas abaixo de 8 abrem ticket interno de atenção imediata.",
+          ],
+          actionTitle: "Pós-Viagem Review Booster",
+          actionKey: "tourism_post_trip_nps",
+          icon: "bot",
+        },
+        {
+          id: "tourism_rfv_referral",
+          title: "Reativação e Indicação (RFV)",
+          description: "Aciona ex-clientes com gatilho de férias e janela de créditos por indicação.",
+          steps: [
+            "1. Segmenta viajantes inativos no radar RFV com opt-in confirmado.",
+            "2. Envia oportunidade curada para o perfil de destino do cliente.",
+            "3. Gera código de indicação vinculado à carteira do viajante.",
+          ],
+          actionTitle: "Reativação RFV e Indicação",
+          actionKey: "tourism_rfv_reactivation",
+          icon: "file",
+        },
+      ],
+    };
+  }
+
+  if (nicheId === "gastronomy") {
+    return {
+      tabLabel: "Blocos do Segmento",
+      defaultFooter: safeStoreName,
+      variables: ["{{nome_cliente}}", "{{numero_pedido}}", "{{tempo_preparo}}", "{{link_rastreio}}", "{{link_pagamento}}"],
+      sampleValues: {
+        nome_cliente: "Carlos Souza",
+        numero_pedido: "#2048",
+        tempo_preparo: "35 min",
+        link_rastreio: "https://app.loja.com/pedido/2048",
+        link_pagamento: "https://app.loja.com/pix/2048",
+      },
+      flowVariablesHint: "{{nome_cliente}}, {{numero_pedido}}, {{tempo_preparo}}, {{link_rastreio}}",
+      templates: [
+        {
+          shortcut: "cardapio_digital",
+          header: "Cardápio Digital",
+          category: "boas_vindas",
+          body: "Olá {{nome_cliente}}, acesse nosso cardápio atualizado e faça seu pedido sem filas: {{link_rastreio}}.",
+          buttons: [{ type: "url", label: "Ver Cardápio", value: "{{link_rastreio}}" }],
+        },
+        {
+          shortcut: "pedido_saiu_entrega",
+          header: "Saiu para Entrega",
+          category: "confirmacao",
+          body: "Olá {{nome_cliente}}, seu pedido {{numero_pedido}} acabou de sair da cozinha! Acompanhe em {{link_rastreio}}.",
+          buttons: [{ type: "quick_reply", label: "Recebi o Pedido" }],
+        },
+        {
+          shortcut: "cupom_recompra_delivery",
+          header: "Cupom de Retorno",
+          category: "pos_venda",
+          body: "Olá {{nome_cliente}}, preparamos um cupom exclusivo para seu próximo pedido na {{loja}}.",
+          buttons: [{ type: "quick_reply", label: "Quero o Cupom" }],
+        },
+      ],
+      blocks: [
+        {
+          id: "gastro_menu",
+          title: "Cardápio Digital no WhatsApp",
+          description: "Envia cardápio atualizado com adicionais e taxa por bairro.",
+          steps: [
+            "1. Compartilha link do cardápio com itens disponíveis.",
+            "2. Confirma endereço e tempo médio de preparo.",
+            "3. Gera Pix automático e envia pedido ao KDS.",
+          ],
+          actionTitle: "Cardápio Digital",
+          actionKey: "catalog_reservation_sdr",
+          icon: "bag",
+        },
+        {
+          id: "gastro_kds_status",
+          title: "Status de Preparo e KDS",
+          description: "Avisa automaticamente quando o pedido entra em produção.",
+          steps: [
+            "1. Monitora atualização de status na cozinha (KDS).",
+            "2. Envia aviso de preparo com previsão exata.",
+            "3. Reduz perguntas repetitivas no balcão.",
+          ],
+          actionTitle: "Status KDS",
+          actionKey: "kds_status_notify",
+          icon: "file",
+        },
+        {
+          id: "gastro_delivery",
+          title: "Saiu para Entrega",
+          description: "Notifica a saída do entregador com rastreio em tempo real.",
+          steps: [
+            "1. Dispara aviso quando o pedido sai para rota.",
+            "2. Informa link de acompanhamento ao cliente.",
+            "3. Solicita avaliação rápida após entrega.",
+          ],
+          actionTitle: "Notificação Entrega",
+          actionKey: "delivery_status_notify",
+          icon: "car",
+        },
+        {
+          id: "gastro_reactivation",
+          title: "Cupom de Recompra",
+          description: "Recupera clientes recorrentes inativos com oferta personalizada.",
+          steps: [
+            "1. Identifica clientes com opt-in sem pedidos há 15 dias.",
+            "2. Dispara cupom com validade controlada.",
+            "3. Mede conversão direto no painel de campanhas.",
+          ],
+          actionTitle: "Cupom Recompra",
+          actionKey: "loyalty_reactivation_sdr",
+          icon: "bot",
+        },
+      ],
+    };
+  }
+
+  if (
+    nicheId === "beauty_salon" ||
+    nicheId === "barbershop" ||
+    nicheId === "aesthetics_clinic" ||
+    nicheId === "healthcare" ||
+    nicheId === "dental" ||
+    nicheId === "psychology" ||
+    nicheId === "vet_petshop"
+  ) {
+    return {
+      tabLabel: "Blocos do Segmento",
+      defaultFooter: safeStoreName,
+      variables: ["{{nome_cliente}}", "{{servico}}", "{{data_hora}}", "{{profissional}}", "{{link_agenda}}"],
+      sampleValues: {
+        nome_cliente: "Juliana Costa",
+        servico: "Avaliação Completa",
+        data_hora: "Amanhã às 14:30",
+        profissional: "Dra. Camila",
+        link_agenda: "https://app.clinica.com/agenda",
+      },
+      flowVariablesHint: "{{nome_cliente}}, {{servico}}, {{data_hora}}, {{profissional}}",
+      templates: [
+        {
+          shortcut: "agendamento_guiado",
+          header: "Agendar Horário",
+          category: "boas_vindas",
+          body: "Olá {{nome_cliente}}, escolha o melhor horário para {{servico}} com {{profissional}}: {{link_agenda}}.",
+          buttons: [{ type: "url", label: "Ver Horários", value: "{{link_agenda}}" }],
+        },
+        {
+          shortcut: "lembrete_agendamento_d1",
+          header: "Confirmação de Horário",
+          category: "confirmacao",
+          body: "Olá {{nome_cliente}}, lembramos do seu atendimento de {{servico}} em {{data_hora}} com {{profissional}}.",
+          buttons: [
+            { type: "quick_reply", label: "Confirmar Presença" },
+            { type: "quick_reply", label: "Reagendar" },
+          ],
+        },
+      ],
+      blocks: [
+        {
+          id: "booking_guided",
+          title: "Agendamento Guiado",
+          description: "Mostra horários vagos reais e reserva direto na agenda.",
+          steps: [
+            "1. Identifica procedimento e profissional de preferência.",
+            "2. Consulta agenda real em tempo real.",
+            "3. Confirma reserva com sinal Pix opcional.",
+          ],
+          actionTitle: "Agendamento Guiado",
+          actionKey: "booking_schedule_sdr",
+          icon: "bot",
+        },
+        {
+          id: "booking_d1",
+          title: "Lembrete D-1 de Confirmação",
+          description: "Reduz faltas com confirmação em 1 clique.",
+          steps: [
+            "1. Envia lembrete automático 24 horas antes.",
+            "2. Atualiza status na agenda ao confirmar.",
+            "3. Libera vaga em caso de cancelamento.",
+          ],
+          actionTitle: "Lembrete D-1",
+          actionKey: "booking_noshow_reminder",
+          icon: "file",
+        },
+        {
+          id: "booking_waitlist",
+          title: "Lista de Espera Inteligente",
+          description: "Aciona automaticamente pacientes/clientes quando surge vaga.",
+          steps: [
+            "1. Detecta cancelamento no turno.",
+            "2. Notifica lista de espera por ordem de prioridade.",
+            "3. Preenche o horário sem intervenção manual.",
+          ],
+          actionTitle: "Lista de Espera",
+          actionKey: "booking_waitlist_fill",
+          icon: "bot",
+        },
+        {
+          id: "booking_return",
+          title: "Retorno e Manutenção",
+          description: "Convida o cliente no intervalo ideal pós-atendimento.",
+          steps: [
+            "1. Calcula ciclo recomendado do procedimento.",
+            "2. Envia convite com link direto de agenda.",
+            "3. Registra recorrência no CRM.",
+          ],
+          actionTitle: "Retorno Periódico",
+          actionKey: "booking_return_cycle",
+          icon: "bag",
+        },
+      ],
+    };
+  }
+
+  if (nicheId === "events") {
+    return {
+      tabLabel: "Blocos do Segmento",
+      defaultFooter: safeStoreName,
+      variables: ["{{nome_cliente}}", "{{evento}}", "{{lote}}", "{{link_ingresso}}", "{{data_hora}}"],
+      sampleValues: {
+        nome_cliente: "Lucas Mendes",
+        evento: "Festival de Inverno",
+        lote: "2º Lote VIP",
+        link_ingresso: "https://app.evento.com/qr/9821",
+        data_hora: "Sábado às 20:00",
+      },
+      flowVariablesHint: "{{nome_cliente}}, {{evento}}, {{lote}}, {{link_ingresso}}",
+      templates: [
+        {
+          shortcut: "envio_qr_ingresso",
+          header: "Seu Ingresso QR",
+          category: "confirmacao",
+          body: "Olá {{nome_cliente}}, seu ingresso ({{lote}}) para {{evento}} está confirmado! Acesse seu QR Code em {{link_ingresso}}.",
+          buttons: [{ type: "url", label: "Abrir QR Code", value: "{{link_ingresso}}" }],
+        },
+      ],
+      blocks: [
+        {
+          id: "event_ticket_buy",
+          title: "Compra de Ingresso",
+          description: "Apresenta lotes ativos e gera checkout Pix no WhatsApp.",
+          steps: [
+            "1. Exibe lotes e setores disponíveis.",
+            "2. Gera cobrança instantânea.",
+            "3. Confirma emissão automaticamente.",
+          ],
+          actionTitle: "Venda de Ingresso",
+          actionKey: "event_ticket_sale",
+          icon: "bag",
+        },
+        {
+          id: "event_qr_send",
+          title: "Envio de QR Code",
+          description: "Entrega imediata do ingresso digital após pagamento.",
+          steps: [
+            "1. Gera QR Code antifraude vinculado ao CPF.",
+            "2. Envia imagem e link no WhatsApp.",
+            "3. Sincroniza com a portaria.",
+          ],
+          actionTitle: "Envio de QR Code",
+          actionKey: "event_qr_delivery",
+          icon: "file",
+        },
+        {
+          id: "event_gate_reminder",
+          title: "Lembrete de Portaria",
+          description: "Horário de abertura, mapa e regras de acesso no dia.",
+          steps: [
+            "1. Envia localização e horário de portões.",
+            "2. Reenvia link rápido do QR Code.",
+            "3. Reduz filas na entrada.",
+          ],
+          actionTitle: "Lembrete Portaria",
+          actionKey: "event_gate_reminder",
+          icon: "bot",
+        },
+        {
+          id: "event_post",
+          title: "Pós-Evento e Pesquisa",
+          description: "Coleta feedback e divulga próxima edição.",
+          steps: [
+            "1. Envia pesquisa rápida no dia seguinte.",
+            "2. Disponibiliza link de fotos oficiais.",
+            "3. Cadastra interessados na pré-venda.",
+          ],
+          actionTitle: "Pós-Evento",
+          actionKey: "event_post_feedback",
+          icon: "bot",
+        },
+      ],
+    };
+  }
+
+  if (nicheId === "services" || nicheId === "law_firm" || nicheId === "accounting") {
+    return {
+      tabLabel: "Blocos do Segmento",
+      defaultFooter: safeStoreName,
+      variables: ["{{nome_cliente}}", "{{protocolo}}", "{{link_contrato}}", "{{link_pagamento}}"],
+      sampleValues: {
+        nome_cliente: "Fernanda Lima",
+        protocolo: "OS-1042",
+        link_contrato: "https://app.escritorio.com/assinar/1042",
+        link_pagamento: "https://app.escritorio.com/pix/1042",
+      },
+      flowVariablesHint: "{{nome_cliente}}, {{protocolo}}, {{link_contrato}}, {{link_pagamento}}",
+      templates: [
+        {
+          shortcut: "envio_contrato_signflow",
+          header: "Contrato para Assinatura",
+          category: "confirmacao",
+          body: "Olá {{nome_cliente}}, seu contrato referente ao protocolo {{protocolo}} está pronto para assinatura digital em {{link_contrato}}.",
+          buttons: [{ type: "url", label: "Assinar Contrato", value: "{{link_contrato}}" }],
+        },
+      ],
+      blocks: [
+        {
+          id: "srv_triage",
+          title: "Qualificação de Caso / OS",
+          description: "Coleta dados iniciais e encaminha ao especialista certo.",
+          steps: [
+            "1. Identifica demanda e urgência.",
+            "2. Solicita documentos essenciais.",
+            "3. Cria registro estruturado no CRM.",
+          ],
+          actionTitle: "Qualificação de Caso",
+          actionKey: "service_case_triage",
+          icon: "bot",
+        },
+        {
+          id: "srv_signflow",
+          title: "Envio de Contrato SignFlow",
+          description: "Dispara link seguro de assinatura digital direto no chat.",
+          steps: [
+            "1. Gera minuta com variáveis do cliente.",
+            "2. Envia link de assinatura eletrônica.",
+            "3. Notifica a equipe ao concluir assinatura.",
+          ],
+          actionTitle: "Contrato SignFlow",
+          actionKey: "send_signflow_contract",
+          icon: "file",
+        },
+        {
+          id: "srv_billing",
+          title: "Cobrança Pix e Honorários",
+          description: "Envio de fatura, chave Pix e lembrete de vencimento.",
+          steps: [
+            "1. Envia cobrança com código Pix copia e cola.",
+            "2. Confirma baixa automática no Waesy Pro.",
+            "3. Emite recibo ao cliente.",
+          ],
+          actionTitle: "Cobrança Pix",
+          actionKey: "send_pix_billing",
+          icon: "bag",
+        },
+        {
+          id: "srv_status",
+          title: "Andamento de Protocolo",
+          description: "Atualiza o cliente automaticamente a cada mudança de fase.",
+          steps: [
+            "1. Detecta mudança de etapa na tarefa/OS.",
+            "2. Notifica progresso com clareza.",
+            "3. Permite responder dúvidas sem ligar.",
+          ],
+          actionTitle: "Aviso de Andamento",
+          actionKey: "service_status_update",
+          icon: "bot",
+        },
+      ],
+    };
+  }
+
+  if (nicheId === "real_estate") {
+    return {
+      tabLabel: "Blocos do Segmento",
+      defaultFooter: safeStoreName,
+      variables: ["{{nome_cliente}}", "{{imovel}}", "{{bairro}}", "{{data_visita}}", "{{link_imovel}}"],
+      sampleValues: {
+        nome_cliente: "Patrícia Souza",
+        imovel: "Apartamento 3 Suítes Vista Parque",
+        bairro: "Centro",
+        data_visita: "Quinta às 16:00",
+        link_imovel: "https://app.imobiliaria.com/imovel/302",
+      },
+      flowVariablesHint: "{{nome_cliente}}, {{imovel}}, {{bairro}}, {{data_visita}}, {{link_imovel}}",
+      templates: [
+        {
+          shortcut: "qualificacao_imovel",
+          header: "Atendimento Imobiliário",
+          category: "boas_vindas",
+          body: "Olá {{nome_cliente}}, obrigado pelo contato com a {{loja}}! Você busca compra ou locação no bairro {{bairro}}?",
+          buttons: [
+            { type: "quick_reply", label: "Compra" },
+            { type: "quick_reply", label: "Locação" },
+          ],
+        },
+        {
+          shortcut: "confirmacao_visita_imovel",
+          header: "Visita Agendada",
+          category: "confirmacao",
+          body: "Olá {{nome_cliente}}, sua visita ao {{imovel}} ({{bairro}}) está confirmada para {{data_visita}}. Veja a ficha completa em {{link_imovel}}.",
+          buttons: [
+            { type: "url", label: "Ver Ficha do Imóvel", value: "{{link_imovel}}" },
+            { type: "quick_reply", label: "Confirmar Visita" },
+          ],
+        },
+      ],
+      blocks: [
+        {
+          id: "re_qualify",
+          title: "Qualificação de Imóvel e Perfil",
+          description: "Identifica compra/locação, bairro, dormitórios e faixa de financiamento.",
+          steps: [
+            "1. Coleta objetivo, região e quantidade de dormitórios.",
+            "2. Registra interesse estruturado no funil de imóveis.",
+            "3. Sugere imóveis compatíveis do portfólio ativo.",
+          ],
+          actionTitle: "Qualificação Imobiliária",
+          actionKey: "service_case_triage",
+          icon: "bot",
+        },
+        {
+          id: "re_visit",
+          title: "Agendamento de Visita Guiada",
+          description: "Coordena agenda do corretor e envia localização e lembrete D-1.",
+          steps: [
+            "1. Propõe horários disponíveis com o corretor responsável.",
+            "2. Confirma endereço e ficha completa do imóvel.",
+            "3. Envia lembrete automático 24 horas antes.",
+          ],
+          actionTitle: "Agendamento de Visita",
+          actionKey: "booking_schedule_sdr",
+          icon: "file",
+        },
+        {
+          id: "re_contract",
+          title: "Proposta e Contrato Digital",
+          description: "Envia proposta de compra/locação e assinatura digital SignFlow.",
+          steps: [
+            "1. Coleta documentação básica do comprador ou locatário.",
+            "2. Gera contrato de reserva ou locação automaticamente.",
+            "3. Acompanha assinatura eletrônica em tempo real.",
+          ],
+          actionTitle: "Contrato Imobiliário",
+          actionKey: "send_signflow_contract",
+          icon: "file",
+        },
+      ],
+    };
+  }
+
+  if (nicheId === "automotive") {
+    return {
+      tabLabel: "Blocos do Segmento",
+      defaultFooter: safeStoreName,
+      variables: ["{{nome_cliente}}", "{{placa}}", "{{veiculo}}", "{{numero_os}}", "{{link_orcamento}}"],
+      sampleValues: {
+        nome_cliente: "Marcos Oliveira",
+        placa: "ABC-1D23",
+        veiculo: "Toyota Corolla 2022",
+        numero_os: "OS-3094",
+        link_orcamento: "https://app.oficina.com/os/3094",
+      },
+      flowVariablesHint: "{{nome_cliente}}, {{placa}}, {{veiculo}}, {{numero_os}}, {{link_orcamento}}",
+      templates: [
+        {
+          shortcut: "checkin_placa_os",
+          header: "Ordem de Serviço Aberta",
+          category: "confirmacao",
+          body: "Olá {{nome_cliente}}, recebemos seu {{veiculo}} (placa {{placa}}) na {{loja}}. Sua ordem de serviço é {{numero_os}}.",
+          buttons: [{ type: "url", label: "Acompanhar OS", value: "{{link_orcamento}}" }],
+        },
+        {
+          shortcut: "orcamento_pecas_os",
+          header: "Orçamento de Peças e Serviços",
+          category: "orcamento",
+          body: "Olá {{nome_cliente}}, o diagnóstico do {{veiculo}} ({{numero_os}}) ficou pronto! Aprove peças e mão de obra em {{link_orcamento}}.",
+          buttons: [
+            { type: "url", label: "Ver Orçamento", value: "{{link_orcamento}}" },
+            { type: "quick_reply", label: "Aprovar Serviço" },
+          ],
+        },
+        {
+          shortcut: "veiculo_pronto_retirada",
+          header: "Veículo Pronto para Retirada",
+          category: "pos_venda",
+          body: "Olá {{nome_cliente}}, seu {{veiculo}} (placa {{placa}}) já está revisado e pronto para retirada na {{loja}}!",
+          buttons: [{ type: "quick_reply", label: "Confirmar Retirada" }],
+        },
+      ],
+      blocks: [
+        {
+          id: "auto_checkin_os",
+          title: "Check-in por Placa e OS",
+          description: "Abre ordem de serviço vinculada à placa e histórico do veículo.",
+          steps: [
+            "1. Identifica placa, modelo e quilometragem informados no WhatsApp.",
+            "2. Registra entrada e sintomas relatados na Ordem de Serviço.",
+            "3. Envia protocolo da OS com previsão de diagnóstico.",
+          ],
+          actionTitle: "Check-in por Placa e OS",
+          actionKey: "automotive_checkin_os",
+          icon: "car",
+        },
+        {
+          id: "auto_quote_approval",
+          title: "Aprovação de Orçamento de Peças",
+          description: "Envia lista de peças e serviços com aprovação em 1 clique.",
+          steps: [
+            "1. Compartilha orçamento detalhado com fotos do diagnóstico.",
+            "2. Registra aprovação digital do cliente direto na OS.",
+            "3. Libera separação de peças no estoque automaticamente.",
+          ],
+          actionTitle: "Aprovação de Orçamento OS",
+          actionKey: "automotive_quote_approval",
+          icon: "file",
+        },
+        {
+          id: "auto_ready_pickup",
+          title: "Status na Bancada e Retirada",
+          description: "Avisa conclusão do serviço, garantia e link de pagamento Pix.",
+          steps: [
+            "1. Notifica o cliente assim que o veículo passa pelo teste final.",
+            "2. Envia resumo da garantia e link de quitação.",
+            "3. Solicita avaliação pós-retirada.",
+          ],
+          actionTitle: "Aviso de Retirada de Veículo",
+          actionKey: "automotive_ready_pickup",
+          icon: "car",
+        },
+        {
+          id: "auto_km_reminder",
+          title: "Revisão Preventiva por KM",
+          description: "Convida o motorista para troca de óleo e revisão periódica.",
+          steps: [
+            "1. Monitora data da última revisão e quilometragem estimada.",
+            "2. Dispara lembrete personalizado pelo modelo do veículo.",
+            "3. Agenda horário direto na bancada da oficina.",
+          ],
+          actionTitle: "Revisão Preventiva",
+          actionKey: "automotive_km_reminder",
+          icon: "bot",
+        },
+      ],
+    };
+  }
+
+  return {
+    tabLabel: "Blocos do Segmento",
+    defaultFooter: safeStoreName,
+    variables: ["{{nome_cliente}}", "{{numero_pedido}}", "{{link_pagamento}}", "{{loja}}"],
+    sampleValues: {
+      nome_cliente: "Pedro Almeida",
+      numero_pedido: "#4091",
+      link_pagamento: "https://app.loja.com/checkout/4091",
+      loja: safeStoreName,
+    },
+    flowVariablesHint: "{{nome_cliente}}, {{numero_pedido}}, {{link_pagamento}}, {{loja}}",
+    templates: [
+      {
+        shortcut: "confirmacao_pedido",
+        header: "Pedido Confirmado",
+        category: "confirmacao",
+        body: "Olá {{nome_cliente}}, seu pedido {{numero_pedido}} na {{loja}} foi confirmado! Acompanhe em {{link_pagamento}}.",
+        buttons: [
+          { type: "url", label: "Acompanhar Pedido", value: "{{link_pagamento}}" },
+          { type: "quick_reply", label: "Falar com Atendente" },
+        ],
+      },
+      {
+        shortcut: "carrinho_abandonado",
+        header: "Finalize seu Pedido",
+        category: "orcamento",
+        body: "Olá {{nome_cliente}}, seus itens ainda estão reservados. Conclua em 1 clique por {{link_pagamento}}.",
+        buttons: [{ type: "url", label: "Retomar Compra", value: "{{link_pagamento}}" }],
+      },
+    ],
+    blocks: [
+      {
+        id: "retail_catalog",
+        title: "Catálogo e Estoque no Chat",
+        description: "Envia ofertas com estoque real e checkout Pix.",
+        steps: [
+          "1. Identifica necessidade do cliente no WhatsApp.",
+          "2. Consulta catálogo e estoque atualizado da loja.",
+          "3. Gera link de pagamento ou confirmação imediata.",
+        ],
+        actionTitle: "Catálogo no Atendimento",
+        actionKey: "catalog_reservation_sdr",
+        icon: "bag",
+      },
+      {
+        id: "retail_cart",
+        title: "Recuperação de Carrinho e Orçamento",
+        description: "Retomada automática de negociações pendentes.",
+        steps: [
+          "1. Detecta carrinho ou orçamento abandonado.",
+          "2. Envia link de retomada com condições de pagamento.",
+          "3. Encaminha dúvidas para vendedor humano.",
+        ],
+        actionTitle: "Recuperação de Checkout",
+        actionKey: "cart_recovery_sdr",
+        icon: "bot",
+      },
+      {
+        id: "retail_tracking",
+        title: "Envio, Retirada e Pós-Venda",
+        description: "Notificações de separação, código de rastreio e avaliação.",
+        steps: [
+          "1. Confirma pagamento e separação do pedido.",
+          "2. Envia rastreio ou aviso de pronto para retirada.",
+          "3. Solicita avaliação de satisfação no pós-venda.",
+        ],
+        actionTitle: "Aviso de Envio e Entrega",
+        actionKey: "order_shipping_notify",
+        icon: "file",
+      },
+    ],
+  };
 }

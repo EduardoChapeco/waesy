@@ -186,7 +186,7 @@ export function BrandedAppTelemetryPanel({
             type="button"
             variant="outline"
             onClick={handleCopyShareUrl}
-            className="w-full h-11 min-h-11 rounded-xl text-xs font-bold cursor-pointer"
+            className="w-full h-11 min-h-11 rounded-lg text-xs font-bold cursor-pointer"
           >
             Copiar Link Oficial
           </Button>

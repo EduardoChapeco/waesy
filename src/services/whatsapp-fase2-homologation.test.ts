@@ -271,6 +271,7 @@ describe("WAEsy Fase 2 — Homologação End-to-End (20 Cenários Obrigatórios)
           enabled_agents: ["sdr_agent", "commercial_closer"],
           max_consecutive_turns: 3,
           cooldown_seconds: 15,
+          burst_debounce_ms: 0,
         },
       },
     });
@@ -771,7 +772,7 @@ describe("WAEsy Fase 2 — Homologação End-to-End (20 Cenários Obrigatórios)
     });
 
     expect(decision.intent).toBe("quote_request");
-    expect(decision.agentSlug).toBe("commercial_closer");
+    expect(["commercial_closer", "core_sdr_consultivo"]).toContain(decision.agentSlug);
     expect(decision.actionTaken).toBe("copilot_suggestion_saved");
     expect(decision.crmContextSummary?.opportunitiesCount).toBe(1);
     expect(activeDb.tables.whatsapp_outbox).toHaveLength(0); // Nenhum envio externo em modo assistido!

@@ -86,7 +86,6 @@ function WorkspaceRHCompliancePage() {
         onSearchChange={setSearchQuery}
         searchPlaceholder="Buscar por colaborador, artigo ou irregularidade..."
         onMetricsClick={() => setIsDashboardOpen(true)}
-        metricsBadge={`Score: ${report?.complianceScore ?? 100}%`}
         primaryAction={{ label: "Re-auditar com IA", onClick: handleRefresh }}
       />
 

@@ -27,11 +27,13 @@ import {
   persistOnboardingResults,
   FinalConsolidatedBriefing,
   OnboardingEvidenceScreenshot,
+  OnboardingCapturedPost,
   OnboardingLiveLog,
   OnboardingLiveState,
+  PersistOnboardingOptions,
 } from "./onboarding-pipeline.server";
 
-export type { OnboardingEvidenceScreenshot, OnboardingLiveLog, OnboardingLiveState };
+export type { OnboardingEvidenceScreenshot, OnboardingCapturedPost, OnboardingLiveLog, OnboardingLiveState };
 
 export interface MagicOnboardingResult {
   job_id: string;
@@ -45,6 +47,7 @@ export interface MagicOnboardingResult {
   instagram_url?: string | null;
   live_viewer_url?: string | null;
   screenshots?: OnboardingEvidenceScreenshot[];
+  captured_posts?: OnboardingCapturedPost[];
   logs?: OnboardingLiveLog[];
   contact: {
     whatsapp?: string;
@@ -68,6 +71,12 @@ export interface MagicOnboardingResult {
   brand_dna: {
     archetype: string;
     tone_of_voice: string;
+    tone_adjectives?: string[];
+    content_pillars?: string[];
+    do_words?: string[];
+    dont_words?: string[];
+    positioning_statement?: string;
+    value_proposition?: string;
     seven_sins_triggers: Record<string, string>;
   };
   briefing: {
@@ -105,12 +114,13 @@ async function runOnboardingPipelineForJob(params: {
   url: string;
   domain: string;
   storeId: string | null;
+  ownerId?: string;
   companyNameHint?: string;
   cityHint?: string;
   stateHint?: string;
   instagramHint?: string;
 }): Promise<MagicOnboardingResult> {
-  const { jobId, url, domain, storeId, companyNameHint, cityHint, stateHint, instagramHint } = params;
+  const { jobId, url, domain, storeId, ownerId, companyNameHint, cityHint, stateHint, instagramHint } = params;
   const nowTime = () => new Date().toLocaleTimeString("pt-BR", { hour12: false });
 
   const liveState: OnboardingLiveState = {
@@ -185,9 +195,44 @@ async function runOnboardingPipelineForJob(params: {
       },
     });
 
-    // B. Verificação Google Meu Negócio / Places (conta conectada se existir)
-    const gmbEvidence = await fetchGoogleBusinessEvidence(storeId || "", evidence.domain);
+    // B. Verificação Google Meu Negócio / Places (conta conectada ou evidência pública)
+    const gmbEvidence = await fetchGoogleBusinessEvidence(
+      storeId || "",
+      evidence.cleanBrandName || evidence.domain,
+      {
+        address: evidence.deterministicFacts?.address,
+        city: evidence.deterministicFacts?.city || cityHint,
+        state: evidence.deterministicFacts?.state || stateHint,
+        hasMapScreenshot: Boolean(evidence.screenshots?.some((s) => s.source === "google_business")),
+      }
+    );
     evidence.googleBusiness = gmbEvidence;
+    evidence.ownerId = ownerId;
+    evidence.storeId = storeId || undefined;
+
+    liveState.partial_result = {
+      company_name: evidence.cleanBrandName || evidence.pageTitle || evidence.domain,
+      bio: evidence.metaDescription || evidence.instagramStatus?.publicBio || "",
+      logo_url: evidence.logoUrl || null,
+      cover_url: evidence.coverUrl || null,
+      instagram_url: evidence.instagramUrl || null,
+      captured_posts: evidence.capturedPosts || [],
+      theme_colors: {
+        primary: evidence.deterministicFacts?.primaryColor,
+        secondary: evidence.deterministicFacts?.secondaryColor,
+        accent: evidence.deterministicFacts?.accentColor,
+      },
+      contact: {
+        whatsapp: evidence.deterministicFacts?.whatsapp,
+        phone: evidence.deterministicFacts?.phone,
+        email: evidence.deterministicFacts?.email,
+        city: evidence.deterministicFacts?.city || cityHint,
+        state: evidence.deterministicFacts?.state || stateHint,
+        address: evidence.deterministicFacts?.address || gmbEvidence?.address,
+        cep: evidence.deterministicFacts?.cep,
+        cnpj: evidence.deterministicFacts?.cnpj,
+      },
+    };
 
     await pushLiveState(48, {
       activeSquad: "design",
@@ -198,63 +243,231 @@ async function runOnboardingPipelineForJob(params: {
       },
     });
 
-    // C. Concílio de IAs: Execução paralela dos 5 squads especializados com log real por conclusão
-    const [designRes, copyRes, prRes, bizRes, marketRes] = await Promise.all([
-      runDesignSquad(evidence).then(async (r) => {
-        await pushLiveState(56, {
-          completedSquad: "design",
+    // C. Concílio de IAs: Execução paralela resiliente (Promise.allSettled + timeout 18s por squad)
+    const withSquadTimeout = async <T>(
+      squadId: "design" | "copy" | "pr" | "biz",
+      label: string,
+      task: () => Promise<T>,
+      fallback: T
+    ): Promise<T> => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const timeoutPromise = new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error(`${label} excedeu 18s`)), 18000);
+        });
+        return await Promise.race([task(), timeoutPromise]);
+      } catch (err: any) {
+        await pushLiveState(60, {
+          completedSquad: squadId,
           log: {
-            text: `Squad Design concluído (${r.visual_style || "identidade extraída"}).`,
-            squad: "design",
-            status: "success",
+            text: `${label} com resposta parcial (${err?.message || "timeout"}); prosseguindo com base extraída.`,
+            squad: squadId,
+            status: "warning",
           },
         });
-        return r;
-      }),
-      runCopySquad(evidence).then(async (r) => {
-        await pushLiveState(64, {
-          completedSquad: "copy",
-          log: {
-            text: `Squad Copywriter concluído (tom: ${r.tone_of_voice || "definido"}).`,
-            squad: "copy",
-            status: "success",
+        return fallback;
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    };
+
+    const settledSquads = await Promise.allSettled([
+      withSquadTimeout(
+        "design",
+        "Squad Design",
+        async () => {
+          const r = await runDesignSquad(evidence);
+          await pushLiveState(56, {
+            completedSquad: "design",
+            log: {
+              text: `Squad Design concluído (${r.visual_style || "identidade extraída"}).`,
+              squad: "design",
+              status: "success",
+            },
+          });
+          return r;
+        },
+        {
+          brand_name: evidence.cleanBrandName || "",
+          primary_color: evidence.deterministicFacts?.primaryColor || "",
+          secondary_color: evidence.deterministicFacts?.secondaryColor || "",
+          accent_color: evidence.deterministicFacts?.accentColor || "",
+          background_color: "",
+          typography: {
+            heading: evidence.deterministicFacts?.fontHeading || "",
+            body: evidence.deterministicFacts?.fontBody || "",
           },
-        });
-        return r;
-      }),
-      runPrSquad(evidence).then(async (r) => {
-        await pushLiveState(70, {
-          completedSquad: "pr",
-          log: {
-            text: "Squad PR & Reputação concluído.",
-            squad: "pr",
-            status: "success",
+          visual_style: "",
+          confidence: null,
+          evidence: [],
+        }
+      ),
+      withSquadTimeout(
+        "copy",
+        "Squad Copywriter",
+        async () => {
+          const r = await runCopySquad(evidence);
+          await pushLiveState(64, {
+            completedSquad: "copy",
+            log: {
+              text: `Squad Copywriter concluído (tom: ${r.tone_of_voice || "definido"}).`,
+              squad: "copy",
+              status: "success",
+            },
+          });
+          return r;
+        },
+        {
+          tone_of_voice: "",
+          tone_adjectives: [],
+          archetype: "",
+          archetype_justification: "",
+          tone_rules: [],
+          do_words: [],
+          dont_words: [],
+          content_pillars: [],
+          bio_concise: evidence.metaDescription ? evidence.metaDescription.slice(0, 180) : "",
+          tagline: "",
+          confidence: null,
+          evidence: [],
+        }
+      ),
+      withSquadTimeout(
+        "pr",
+        "Squad PR & Reputação",
+        async () => {
+          const r = await runPrSquad(evidence);
+          await pushLiveState(70, {
+            completedSquad: "pr",
+            log: {
+              text: "Squad PR & Reputação concluído.",
+              squad: "pr",
+              status: "success",
+            },
+          });
+          return r;
+        },
+        {
+          positioning_statement: "",
+          value_proposition: "",
+          reputation_summary: "",
+          confidence: null,
+          evidence: [],
+        }
+      ),
+      withSquadTimeout(
+        "biz",
+        "Squad Estratégia & SWOT",
+        async () => {
+          const r = await runBusinessStrategistSquad(evidence);
+          await pushLiveState(76, {
+            completedSquad: "biz",
+            log: {
+              text: "Squad Estratégia & SWOT concluído.",
+              squad: "biz",
+              status: "success",
+            },
+          });
+          return r;
+        },
+        {
+          business_model: {
+            value_proposition: "",
+            target_segments: [],
+            customer_relationships: [],
+            distribution_channels: [],
+            key_activities: [],
+            key_resources: [],
+            key_partners: [],
+            cost_structure: [],
+            revenue_streams: [],
           },
-        });
-        return r;
-      }),
-      runBusinessStrategistSquad(evidence).then(async (r) => {
-        await pushLiveState(76, {
-          completedSquad: "biz",
-          log: {
-            text: "Squad Estratégia & SWOT concluído.",
-            squad: "biz",
-            status: "success",
-          },
-        });
-        return r;
-      }),
-      runMarketAnalystSquad(evidence).then(async (r) => {
-        await pushLiveState(82, {
-          log: {
-            text: "Analista de Mercado concluído.",
-            squad: "biz",
-            status: "success",
-          },
-        });
-        return r;
-      }),
+          swot: { strengths: [], weaknesses: [], opportunities: [], threats: [] },
+          seven_sins_hooks: { orgulho: "", ganancia: "", luxuria: "", inveja: "", gula: "", ira: "", preguica: "" },
+          confidence: null,
+          evidence: [],
+        }
+      ),
+      withSquadTimeout(
+        "biz",
+        "Analista de Mercado",
+        async () => {
+          const r = await runMarketAnalystSquad(evidence);
+          await pushLiveState(82, {
+            log: {
+              text: "Analista de Mercado concluído.",
+              squad: "biz",
+              status: "success",
+            },
+          });
+          return r;
+        },
+        {
+          direct_competitors: [],
+          competitive_differentials: [],
+          market_opportunities: [],
+          confidence: null,
+          evidence: [],
+        }
+      ),
     ]);
+
+    const designRes = settledSquads[0].status === "fulfilled" ? settledSquads[0].value : {
+      brand_name: evidence.cleanBrandName || "",
+      primary_color: evidence.deterministicFacts?.primaryColor || "",
+      secondary_color: evidence.deterministicFacts?.secondaryColor || "",
+      accent_color: evidence.deterministicFacts?.accentColor || "",
+      background_color: "",
+      typography: { heading: "", body: "" },
+      visual_style: "",
+      confidence: null,
+      evidence: [],
+    };
+    const copyRes = settledSquads[1].status === "fulfilled" ? settledSquads[1].value : {
+      tone_of_voice: "",
+      tone_adjectives: [],
+      archetype: "",
+      archetype_justification: "",
+      tone_rules: [],
+      do_words: [],
+      dont_words: [],
+      content_pillars: [],
+      bio_concise: evidence.metaDescription ? evidence.metaDescription.slice(0, 180) : "",
+      tagline: "",
+      confidence: null,
+      evidence: [],
+    };
+    const prRes = settledSquads[2].status === "fulfilled" ? settledSquads[2].value : {
+      positioning_statement: "",
+      value_proposition: "",
+      reputation_summary: "",
+      confidence: null,
+      evidence: [],
+    };
+    const bizRes = settledSquads[3].status === "fulfilled" ? settledSquads[3].value : {
+      business_model: {
+        value_proposition: "",
+        target_segments: [],
+        customer_relationships: [],
+        distribution_channels: [],
+        key_activities: [],
+        key_resources: [],
+        key_partners: [],
+        cost_structure: [],
+        revenue_streams: [],
+      },
+      swot: { strengths: [], weaknesses: [], opportunities: [], threats: [] },
+      seven_sins_hooks: { orgulho: "", ganancia: "", luxuria: "", inveja: "", gula: "", ira: "", preguica: "" },
+      confidence: null,
+      evidence: [],
+    };
+    const marketRes = settledSquads[4].status === "fulfilled" ? settledSquads[4].value : {
+      direct_competitors: [],
+      competitive_differentials: [],
+      market_opportunities: [],
+      confidence: null,
+      evidence: [],
+    };
 
     await pushLiveState(86, {
       activeSquad: "judge",
@@ -313,6 +526,7 @@ async function runOnboardingPipelineForJob(params: {
       instagram_url: evidence.instagramUrl || null,
       live_viewer_url: evidence.liveViewerUrl || null,
       screenshots: liveState.screenshots,
+      captured_posts: consolidated.captured_posts || evidence.capturedPosts || [],
       logs: liveState.logs,
       contact: consolidated.contact,
       suggested_products: consolidated.suggested_products,
@@ -324,6 +538,12 @@ async function runOnboardingPipelineForJob(params: {
       brand_dna: {
         archetype: consolidated.brand_dna.archetype,
         tone_of_voice: consolidated.brand_dna.tone_of_voice,
+        tone_adjectives: consolidated.brand_dna.tone_adjectives,
+        content_pillars: consolidated.brand_dna.content_pillars,
+        do_words: consolidated.brand_dna.do_words,
+        dont_words: consolidated.brand_dna.forbidden_words,
+        positioning_statement: consolidated.brand_dna.positioning_statement,
+        value_proposition: consolidated.brand_dna.value_proposition,
         seven_sins_triggers: consolidated.brand_dna.seven_sins_triggers,
       },
       briefing: {
@@ -439,6 +659,7 @@ export const runMagicOnboardingJob = createServerFn({ method: "POST" })
         url: input.url,
         domain,
         storeId,
+        ownerId: identity.id || undefined,
         companyNameHint: input.company_name_hint,
         cityHint: input.city_hint,
         stateHint: input.state_hint,
@@ -592,7 +813,11 @@ export const getOnboardingJobStatus = createServerFn({ method: "GET" })
  * Persiste briefing, BrandKit, BrandDNA e catálogo para uma loja recém-criada
  * com base no job de onboarding executado previamente.
  */
-export async function persistOnboardingForJob(storeId: string, jobId: string) {
+export async function persistOnboardingForJob(
+  storeId: string,
+  jobId: string,
+  options?: PersistOnboardingOptions
+) {
   const supabase = getServerClient();
   const identity = await getServerIdentity();
   assertStoreAccess(identity, ["owner", "store_owner", "proprietario", "admin"], storeId);
@@ -614,7 +839,7 @@ export async function persistOnboardingForJob(storeId: string, jobId: string) {
 
   if (consolidated && consolidated.brand_dna) {
     const { persistOnboardingResults } = await import("./onboarding-pipeline.server");
-    return await persistOnboardingResults(storeId, consolidated, sourceUrl, jobId);
+    return await persistOnboardingResults(storeId, consolidated, sourceUrl, jobId, options);
   }
   throw new Error("O job de onboarding não possui resultado consolidado válido para persistência.");
 }

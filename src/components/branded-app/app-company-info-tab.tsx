@@ -42,6 +42,7 @@ export interface AppCompanyInfoTabProps {
   reviews?: any[];
   initialSelectedJob?: any | null;
   onClearSelectedJob?: () => void;
+  onEscalateToStoreChat?: () => void;
   className?: string;
 }
 
@@ -61,6 +62,7 @@ export function AppCompanyInfoTab({
   reviews = [],
   initialSelectedJob = null,
   onClearSelectedJob,
+  onEscalateToStoreChat,
   className,
 }: AppCompanyInfoTabProps) {
   const settings = (store.settings || {}) as Record<string, any>;
@@ -255,6 +257,7 @@ export function AppCompanyInfoTab({
                 itemTitle={store.name}
                 niche={store.primary_niche_id || undefined}
                 triggerVariant="button"
+                onEscalateToStoreChat={onEscalateToStoreChat}
               />
             </div>
           )}
@@ -283,7 +286,7 @@ export function AppCompanyInfoTab({
               <Button
                 asChild
                 variant="outline"
-                className="h-11 min-h-11 rounded-xl text-xs font-bold gap-2 justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="h-11 min-h-11 rounded-lg text-xs font-bold gap-2 justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <a href={mapsUrl} target="_blank" rel="noopener noreferrer">
                   <NavigationArrow className="size-4" weight="bold" />
@@ -295,7 +298,7 @@ export function AppCompanyInfoTab({
             {whatsappDigits && (
               <Button
                 asChild
-                className="h-11 min-h-11 rounded-xl text-xs font-bold gap-2 justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="h-11 min-h-11 rounded-lg text-xs font-bold gap-2 justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <a
                   href={`https://wa.me/${whatsappDigits.startsWith("55") ? whatsappDigits : `55${whatsappDigits}`}`}
@@ -312,7 +315,7 @@ export function AppCompanyInfoTab({
               <Button
                 asChild
                 variant="outline"
-                className="h-11 min-h-11 rounded-xl text-xs font-bold gap-2 justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="h-11 min-h-11 rounded-lg text-xs font-bold gap-2 justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <a href={`tel:${store.phone.replace(/\D/g, "")}`}>
                   <Phone className="size-4" weight="bold" />
@@ -325,7 +328,7 @@ export function AppCompanyInfoTab({
               <Button
                 asChild
                 variant="outline"
-                className="h-11 min-h-11 rounded-xl text-xs font-bold gap-2 justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="h-11 min-h-11 rounded-lg text-xs font-bold gap-2 justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <a
                   href={store.website.startsWith("http") ? store.website : `https://${store.website}`}
@@ -342,7 +345,7 @@ export function AppCompanyInfoTab({
               <Button
                 asChild
                 variant="outline"
-                className="h-11 min-h-11 rounded-xl text-xs font-bold gap-2 justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="h-11 min-h-11 rounded-lg text-xs font-bold gap-2 justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <a
                   href={
@@ -402,7 +405,7 @@ export function AppCompanyInfoTab({
               type="button"
               variant="outline"
               onClick={() => setReviewModalOpen(true)}
-              className="h-11 min-h-11 px-3 rounded-xl text-xs font-bold gap-2 cursor-pointer"
+              className="h-11 min-h-11 px-3 rounded-lg text-xs font-bold gap-2 cursor-pointer"
             >
               <Plus className="size-3.5" weight="bold" />
               <span>Avaliar Empresa</span>
@@ -487,7 +490,7 @@ export function AppCompanyInfoTab({
                   type="button"
                   variant="outline"
                   onClick={() => setSelectedJob(job)}
-                  className="w-full h-11 min-h-11 rounded-xl text-xs font-bold gap-2 cursor-pointer"
+                  className="w-full h-11 min-h-11 rounded-lg text-xs font-bold gap-2 cursor-pointer"
                 >
                   <Briefcase className="size-4" weight="bold" />
                   <span>Ver Vaga e Candidatar</span>
@@ -557,7 +560,7 @@ export function AppCompanyInfoTab({
               type="button"
               disabled={isSubmittingReview || reviewComment.trim().length < 4}
               onClick={() => submitReview()}
-              className="w-full h-11 min-h-11 rounded-xl text-xs font-bold cursor-pointer"
+              className="w-full h-11 min-h-11 rounded-lg text-xs font-bold cursor-pointer"
             >
               {isSubmittingReview ? "Validando e publicando..." : "Publicar Avaliação Verificada"}
             </Button>
@@ -651,7 +654,7 @@ export function AppCompanyInfoTab({
                     candidatePhone.trim().length < 8
                   }
                   onClick={() => applyToJob()}
-                  className="w-full h-11 min-h-11 rounded-xl text-xs font-bold cursor-pointer"
+                  className="w-full h-11 min-h-11 rounded-lg text-xs font-bold cursor-pointer"
                 >
                   {isApplyingJob ? "Enviando candidatura..." : "Confirmar Candidatura"}
                 </Button>

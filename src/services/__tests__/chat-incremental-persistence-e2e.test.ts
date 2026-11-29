@@ -230,6 +230,10 @@ function createDeltaSyncMockDb(seed: {
           filters.push((r) => r[col] === val);
           return chain;
         },
+        neq(col: string, val: any) {
+          filters.push((r) => r[col] !== val);
+          return chain;
+        },
         in(col: string, vals: any[]) {
           filters.push((r) => vals.includes(r[col]));
           return chain;

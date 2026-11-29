@@ -5,6 +5,8 @@
  * exibido e refaçam carregamentos bloqueantes do zero.
  */
 
+import { deduplicateInboxThreads } from "@/lib/whatsapp-thread-dedupe";
+
 const STORAGE_PREFIX = "waesy:chat:v1:";
 const MAX_CACHED_THREADS = 30;
 const MAX_PERSISTED_MESSAGES_PER_THREAD = 150;
@@ -115,23 +117,39 @@ export function mergeMessagesIncremental<T extends CachedChatMessage>(
               ...(prevMedia?.url && !nextMedia?.url ? { url: prevMedia.url } : {}),
             }
           : undefined;
+      const mergedPayload =
+        prevMsg?.payload || msg?.payload || mergedMedia
+          ? {
+              ...(prevMsg?.payload || {}),
+              ...(msg?.payload || {}),
+              ...(mergedMedia ? { media: mergedMedia } : {}),
+            }
+          : prevMsg?.payload ?? msg?.payload;
+      const mergedAttachments =
+        Array.isArray(msg.attachments) && msg.attachments.length > 0
+          ? msg.attachments
+          : prevMsg.attachments;
       const merged = {
         ...prevMsg,
         ...msg,
-        payload: {
-          ...(prevMsg?.payload || {}),
-          ...(msg?.payload || {}),
-          ...(mergedMedia ? { media: mergedMedia } : {}),
-        },
-        attachments:
-          Array.isArray(msg.attachments) && msg.attachments.length > 0
-            ? msg.attachments
-            : prevMsg.attachments,
+        ...(mergedPayload !== undefined ? { payload: mergedPayload } : {}),
+        ...(mergedAttachments !== undefined ? { attachments: mergedAttachments } : {}),
       } as T;
-      next[existingIdx] = merged;
-      if (merged.id) indexById.set(String(merged.id), existingIdx);
-      if (merged.external_message_id) indexByExtId.set(String(merged.external_message_id), existingIdx);
-      changed = true;
+
+      const hasSubstantiveChange =
+        (prevMsg?.message ?? null) !== (merged?.message ?? null) ||
+        (prevMsg?.delivery_status ?? null) !== (merged?.delivery_status ?? null) ||
+        Boolean(prevMsg?.is_deleted) !== Boolean(merged?.is_deleted) ||
+        (prevMsg?.external_message_id ?? null) !== (merged?.external_message_id ?? null) ||
+        JSON.stringify(prevMsg?.attachments ?? null) !== JSON.stringify(merged?.attachments ?? null) ||
+        JSON.stringify(prevMsg?.payload ?? null) !== JSON.stringify(merged?.payload ?? null);
+
+      if (hasSubstantiveChange) {
+        next[existingIdx] = merged;
+        if (merged.id) indexById.set(String(merged.id), existingIdx);
+        if (merged.external_message_id) indexByExtId.set(String(merged.external_message_id), existingIdx);
+        changed = true;
+      }
     } else {
       const insertIdx = next.length;
       next.push(msg);
@@ -247,7 +265,7 @@ export function setCachedCustomer360(
 export function getCachedThreadList(storeId: string | undefined | null): any[] | null {
   if (!storeId) return null;
   const inMem = threadListMemoryCache.get(storeId);
-  if (inMem && inMem.length > 0) return inMem;
+  if (inMem && inMem.length > 0) return deduplicateInboxThreads(inMem).threads;
 
   if (typeof window === "undefined" || typeof window.sessionStorage === "undefined") {
     return null;
@@ -257,8 +275,9 @@ export function getCachedThreadList(storeId: string | undefined | null): any[] |
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed) || parsed.length === 0) return null;
-    threadListMemoryCache.set(storeId, parsed);
-    return parsed;
+    const deduped = deduplicateInboxThreads(parsed).threads;
+    threadListMemoryCache.set(storeId, deduped);
+    return deduped;
   } catch {
     return null;
   }
@@ -269,7 +288,7 @@ export function setCachedThreadList(
   threads: any[],
 ): void {
   if (!storeId || !Array.isArray(threads) || threads.length === 0) return;
-  const compact = threads.slice(0, 120);
+  const compact = deduplicateInboxThreads(threads).threads.slice(0, 120);
   threadListMemoryCache.set(storeId, compact);
   if (typeof window === "undefined" || typeof window.sessionStorage === "undefined") {
     return;
@@ -285,4 +304,20 @@ export function clearAllChatClientCache(): void {
   messagesMemoryCache.clear();
   threadListMemoryCache.clear();
   customer360MemoryCache.clear();
+  if (typeof window !== "undefined" && typeof window.sessionStorage !== "undefined") {
+    try {
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < window.sessionStorage.length; i++) {
+        const key = window.sessionStorage.key(i);
+        if (key && key.startsWith(STORAGE_PREFIX)) {
+          keysToRemove.push(key);
+        }
+      }
+      for (const key of keysToRemove) {
+        window.sessionStorage.removeItem(key);
+      }
+    } catch {
+      // noop
+    }
+  }
 }

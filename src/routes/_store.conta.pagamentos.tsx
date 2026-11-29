@@ -1265,7 +1265,7 @@ function CustomerPaymentsCenterPage() {
             type="button"
             aria-label="Fechar diálogo de comprovante"
             onClick={() => setReceiptModalOpen(false)}
-            className="fixed inset-0 bg-foreground/60 cursor-pointer focus-visible:outline-none"
+            className="fixed inset-0 bg-foreground/60 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
 
           <div className="relative w-full max-w-md rounded-3xl bg-card border border-border p-6 space-y-4 z-10 animate-in fade-in zoom-in-95 duration-150">
@@ -1320,7 +1320,7 @@ function CustomerPaymentsCenterPage() {
               <div className="pt-2 flex items-center justify-end">
                 <Button
                   onClick={() => setReceiptModalOpen(false)}
-                  className="h-12 min-h-12 px-6 text-xs font-bold rounded-xl bg-warning hover:bg-warning active:bg-warning text-zinc-950 focus-visible:ring-2 focus-visible:ring-warning focus-visible:outline-none shadow-xs"
+                  className="h-12 min-h-12 px-6 text-xs font-bold rounded-lg bg-warning hover:bg-warning active:bg-warning text-zinc-950 focus-visible:ring-2 focus-visible:ring-warning focus-visible:outline-none"
                 >
                   Concluir
                 </Button>

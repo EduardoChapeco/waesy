@@ -1,25 +1,66 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { CheckCircle2, FileSpreadsheet, Loader2, Send, ShieldAlert } from "lucide-react";
+import { CheckCircle2, FileSpreadsheet, Loader2, Send, ShieldAlert, Smartphone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   launchCsvProspectingCampaignFn,
   previewCsvProspectingListFn,
   type CsvProspectPreviewResult,
 } from "@/services/whatsapp-prospecting-csv.functions";
+import {
+  listWorkspaceWhatsAppInstances,
+  type WhatsAppChannelInstanceDTO,
+} from "@/services/whatsapp-channel-instances.functions";
 import { TURIS_PROSPECTING_DEFAULT_TEMPLATE } from "@/lib/presets/turis";
 
-export function ProspectingCsvCampaignPanel() {
+export interface ProspectingCsvCampaignPanelProps {
+  storeId?: string;
+  instances?: WhatsAppChannelInstanceDTO[];
+}
+
+export function ProspectingCsvCampaignPanel({
+  storeId,
+  instances: initialInstances,
+}: ProspectingCsvCampaignPanelProps = {}) {
   const [campaignName, setCampaignName] = useState("Prospecção Viajantes 24 Meses");
+  const [channelInstanceId, setChannelInstanceId] = useState<string>("auto");
+  const [availableInstances, setAvailableInstances] = useState<WhatsAppChannelInstanceDTO[]>(
+    initialInstances || [],
+  );
   const [csvText, setCsvText] = useState("");
   const [messageTemplate, setMessageTemplate] = useState(TURIS_PROSPECTING_DEFAULT_TEMPLATE);
   const [preview, setPreview] = useState<CsvProspectPreviewResult | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const [launching, setLaunching] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (Array.isArray(initialInstances) && initialInstances.length > 0) {
+      setAvailableInstances(initialInstances);
+      return;
+    }
+    let active = true;
+    listWorkspaceWhatsAppInstances({ data: { store_id: storeId } })
+      .then((list) => {
+        if (active && Array.isArray(list)) {
+          setAvailableInstances(list);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [storeId, initialInstances]);
 
   const handlePreview = async () => {
     if (!csvText.trim()) {
@@ -54,6 +95,8 @@ export function ProspectingCsvCampaignPanel() {
           campaignName,
           csvText,
           messageTemplate,
+          channelInstanceId:
+            channelInstanceId && channelInstanceId !== "auto" ? channelInstanceId : undefined,
           minIntervalSec: 50,
           maxIntervalSec: 95,
         },
@@ -97,6 +140,35 @@ export function ProspectingCsvCampaignPanel() {
               onChange={(e) => setCampaignName(e.target.value)}
               className="h-11"
             />
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-xs font-semibold text-foreground" htmlFor="csv-channel-instance">
+              Canal WhatsApp
+            </label>
+            <Select value={channelInstanceId} onValueChange={setChannelInstanceId}>
+              <SelectTrigger
+                id="csv-channel-instance"
+                aria-label="Canal WhatsApp"
+                className="h-11 min-h-11 text-xs focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <span className="inline-flex items-center gap-2 truncate">
+                  <Smartphone className="size-3.5 text-muted-foreground shrink-0" />
+                  <SelectValue placeholder="Canal padrão ativo" />
+                </span>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="auto">Canal padrão ativo</SelectItem>
+                {availableInstances
+                  .filter((inst) => inst.is_active !== false)
+                  .map((inst) => (
+                    <SelectItem key={inst.id} value={inst.id}>
+                      {inst.display_name}
+                      {inst.display_phone_number ? ` · ${inst.display_phone_number}` : ""}
+                    </SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
           </div>
 
           <div className="space-y-1">

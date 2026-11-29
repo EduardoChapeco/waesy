@@ -1,10 +1,40 @@
+import { useState, useEffect } from "react";
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
-import { CheckCircle2, Clock, Store, Camera, Layers, ShoppingBag, CreditCard, ChevronRight, ShieldCheck, ArrowRight, Sliders, AlertCircle } from "lucide-react";
+import {
+  CheckCircle2,
+  Clock,
+  Store,
+  Camera,
+  Layers,
+  ShoppingBag,
+  CreditCard,
+  ChevronRight,
+  ShieldCheck,
+  ArrowRight,
+  Sliders,
+  AlertCircle,
+  MapPin,
+  Truck,
+  Package,
+  FileText,
+  Calendar,
+  Compass,
+  Wrench,
+  Building2,
+  Ticket,
+  Smartphone,
+  EyeOff,
+  Eye,
+} from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { ErrorState } from "@/components/state/states";
-import { getOnboardingStatus } from "@/services/onboarding.functions";
+import {
+  getOnboardingStatus,
+  setOnboardingDismissed,
+} from "@/services/onboarding.functions";
 import { MagicOnboardingCard } from "@/components/onboarding/magic-onboarding-card";
 import { getUnifiedNicheSpec } from "@/lib/niches/niche-ssot";
 
@@ -27,7 +57,7 @@ export const Route = createFileRoute("/workspace/onboarding/")({
       if (allErrored) {
         return {
           onboarding: null,
-          loadError: "Não foi possível consultar o progresso da loja no banco de dados.",
+          loadError: "Não foi possível consultar o progresso da empresa no banco de dados.",
         };
       }
 
@@ -54,20 +84,20 @@ interface NicheCopy {
 
 const NICHE_COPIES: Record<string, NicheCopy> = {
   tourism: {
-    badgeLabel: "Ativação de Turismo & Hospedagem",
-    title: "Ativação da Agência e Experiências",
-    subtitle: "Configure seus pacotes, excursões, meios de pagamento e canais de reserva direta para clientes e viajantes.",
-    multimodalTitle: "Importação de Tarifários & Vouchers de Turismo",
-    multimodalDescription: "Digitalize orçamentos em PDF ou crie pacotes completos com roteiro dia a dia sem digitação manual.",
-    stepsSectionTitle: "Etapas de Fundamentação da Operação Turística",
+    badgeLabel: "Turismo",
+    title: "Ativação da Agência",
+    subtitle: "",
+    multimodalTitle: "Importar Tarifários e Vouchers",
+    multimodalDescription: "Digitalize orçamentos em PDF ou crie pacotes com roteiro.",
+    stepsSectionTitle: "Etapas da Operação",
   },
   restaurant: {
-    badgeLabel: "Ativação de Gastronomia & Delivery",
-    title: "Ativação do Restaurante e Cardápio",
-    subtitle: "Cadastre seus pratos, defina taxas de entrega com MotoLink e ative pagamentos instantâneos via Pix e Cartão.",
-    multimodalTitle: "Digitalização Rápida de Cardápio com IA",
-    multimodalDescription: "Envie uma foto do seu cardápio físico para importar pratos, combos e adicionais automaticamente.",
-    stepsSectionTitle: "Etapas de Ativação da Cozinha & Entregas",
+    badgeLabel: "Gastronomia",
+    title: "Ativação do Restaurante",
+    subtitle: "",
+    multimodalTitle: "Digitalizar Cardápio",
+    multimodalDescription: "Envie foto do cardápio para importar pratos e adicionais.",
+    stepsSectionTitle: "Etapas da Operação",
   },
 };
 
@@ -79,9 +109,75 @@ function getNicheCopy(category?: string): NicheCopy {
   return spec.onboardingBlueprint;
 }
 
+export function parseOnboardingTargetRoute(rawRoute?: string | null): {
+  to: string;
+  search?: Record<string, string>;
+} {
+  const raw = String(rawRoute || "/workspace").trim();
+  const [pathname, queryString] = raw.split("?");
+  if (!queryString) return { to: pathname || "/workspace" };
+  const entries = Array.from(new URLSearchParams(queryString).entries());
+  if (entries.length === 0) return { to: pathname || "/workspace" };
+  return {
+    to: pathname || "/workspace",
+    search: Object.fromEntries(entries),
+  };
+}
+
 export default function WorkspaceOnboardingPage() {
   const router = useRouter();
   const { onboarding = null, loadError = null } = ((Route.useLoaderData?.() as any) || {});
+  const [isDismissed, setIsDismissed] = useState<boolean>(
+    Boolean(onboarding?.onboardingDismissed),
+  );
+  const [isSavingDismiss, setIsSavingDismiss] = useState(false);
+
+  useEffect(() => {
+    setIsDismissed(Boolean(onboarding?.onboardingDismissed));
+  }, [onboarding?.onboardingDismissed]);
+
+  useEffect(() => {
+    if (!onboarding || typeof window === "undefined") return;
+    const progressPct = Number(onboarding.progressPercentage ?? 0);
+    window.dispatchEvent(
+      new CustomEvent("waesy:store-onboarding-updated", {
+        detail: {
+          storeId: onboarding.storeId,
+          onboardingCompleted: Boolean(onboarding.onboardingCompleted || progressPct >= 100),
+          onboardingProgress: progressPct,
+        },
+      }),
+    );
+  }, [onboarding?.storeId, onboarding?.onboardingCompleted, onboarding?.progressPercentage]);
+
+  const handleToggleDismissActivation = async () => {
+    const nextDismissed = !isDismissed;
+    setIsSavingDismiss(true);
+    try {
+      await setOnboardingDismissed({ data: { dismissed: nextDismissed } });
+      setIsDismissed(nextDismissed);
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(
+          new CustomEvent("waesy:store-onboarding-updated", {
+            detail: {
+              storeId: onboarding?.storeId,
+              onboardingDismissed: nextDismissed,
+              onboardingProgress: Number(onboarding?.progressPercentage ?? 0),
+            },
+          }),
+        );
+      }
+      toast.success(
+        nextDismissed
+          ? "Ativação ocultada da barra principal. Reabra em Configurações quando precisar."
+          : "Ativação reexibida na barra principal.",
+      );
+    } catch (err: any) {
+      toast.error(err?.message || "Não foi possível atualizar a visibilidade da ativação.");
+    } finally {
+      setIsSavingDismiss(false);
+    }
+  };
 
   if (loadError || !onboarding) {
     return (
@@ -99,103 +195,121 @@ export default function WorkspaceOnboardingPage() {
 
   const categoryIcons: Record<string, any> = {
     fundamentos: Store,
+    operacao: Sliders,
     catalogo: ShoppingBag,
+    conversao: CreditCard,
     vendas: CreditCard,
     divulgacao: Layers,
   };
 
+  const stepIconByKey: Record<string, any> = {
+    Store,
+    Camera,
+    MapPin,
+    CreditCard,
+    Clock,
+    Truck,
+    Layers,
+    ShoppingBag,
+    Package,
+    FileText,
+    Calendar,
+    Compass,
+    Wrench,
+    Building2,
+    Ticket,
+    Smartphone,
+  };
+
   return (
     <div className="w-full px-0 sm:px-0 space-y-6 pb-20 animate-in fade-in duration-200">
-      {/* ── 1. HEADER DE ATIVAÇÃO APPLE HIG ── */}
-      <div className="relative overflow-hidden rounded-2xl border border-border/70 bg-card p-5 sm:p-8 space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6">
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="outline" className="bg-primary/10 text-primary border-primary/20 text-xs font-medium px-3 py-1 rounded-xl">
-                {niche.badgeLabel}
-              </Badge>
-              {onboarding.isStoreReadyToSell ? (
-                <Badge variant="secondary" className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 text-xs font-medium gap-1 rounded-xl">
-                  <CheckCircle2 className="size-4" />
-                  Pronta para Operar
-                </Badge>
-              ) : (
-                <Badge variant="secondary" className="text-xs font-medium gap-1 rounded-xl">
-                  <Clock className="size-4 text-warning-strong" />
-                  Em Configuração
-                </Badge>
-              )}
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground">
+      <header className="border-b border-border/60 pb-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div className="space-y-1">
+            <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
               {niche.title}
             </h1>
-            <p className="text-xs text-muted-foreground mt-1 max-w-xl">
-              {niche.subtitle}
+            <p className="text-xs text-muted-foreground tabular-nums">
+              {onboarding.completedSteps} de {onboarding.totalSteps} etapas concluídas
             </p>
           </div>
 
-          <div className="flex flex-col items-start sm:items-end w-full sm:w-auto gap-2 shrink-0 bg-background/80 p-4 sm:p-5 rounded-xl border border-border/60">
-            <div className="flex items-baseline gap-1">
-              <span className="text-3xl sm:text-4xl font-semibold text-foreground">
+          <div className="flex flex-col items-start sm:items-end w-full sm:w-auto gap-2 shrink-0">
+            <div className="flex items-baseline gap-2">
+              <span className="text-2xl sm:text-3xl font-semibold text-foreground tabular-nums">
                 {onboarding.progressPercentage}%
               </span>
-              <span className="text-xs text-muted-foreground font-medium">concluído</span>
+              <span className="text-xs text-muted-foreground">concluído</span>
             </div>
-            <p className="text-xs text-muted-foreground">
-              {onboarding.completedSteps} de {onboarding.totalSteps} etapas finalizadas
-            </p>
-            <div className="w-full sm:w-40 mt-1">
+            <div className="w-full sm:w-44">
               <Progress value={onboarding.progressPercentage} className="h-2 rounded-full" />
             </div>
+            {Number(onboarding.progressPercentage ?? 0) < 100 && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isSavingDismiss}
+                onClick={handleToggleDismissActivation}
+                className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 w-full sm:w-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {isDismissed ? (
+                  <>
+                    <Eye className="size-4" />
+                    <span>Reexibir na barra</span>
+                  </>
+                ) : (
+                  <>
+                    <EyeOff className="size-4" />
+                    <span>Ocultar da barra</span>
+                  </>
+                )}
+              </Button>
+            )}
           </div>
         </div>
 
-        {/* Atalho de Importação Documental */}
-        <div className="p-4 sm:p-5 rounded-xl bg-primary/5 border border-primary/20 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <div className="size-11 rounded-xl bg-primary text-primary-foreground flex items-center justify-center shrink-0">
-              <Camera className="size-5" />
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+          <div className="p-4 rounded-xl bg-card border border-border/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <Camera className="size-4 text-primary shrink-0" />
+              <div className="min-w-0">
+                <h2 className="font-semibold text-sm text-foreground">
+                  {niche.multimodalTitle}
+                </h2>
+                <p className="text-xs text-muted-foreground">
+                  {niche.multimodalDescription}
+                </p>
+              </div>
             </div>
-            <div>
-              <h3 className="font-semibold text-sm text-foreground">
-                {niche.multimodalTitle}
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                {niche.multimodalDescription}
-              </p>
-            </div>
+            <Button asChild className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 shrink-0 w-full sm:w-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <Link to="/workspace/onboarding/revisao">
+                <span>Revisar</span>
+                <ArrowRight className="size-4" />
+              </Link>
+            </Button>
           </div>
-          <Button asChild className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold gap-2 shrink-0 w-full sm:w-auto">
-            <Link to="/workspace/onboarding/revisao">
-              <span>Revisar Importação</span>
-              <ArrowRight className="size-4" />
-            </Link>
-          </Button>
-        </div>
 
-        {/* Atalho de Viabilidade & Geomarketing */}
-        <div className="p-4 sm:p-5 rounded-xl bg-card border border-border/70 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <div className="size-11 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-              <ShieldCheck className="size-5" />
+          <div className="p-4 rounded-xl bg-card border border-border/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <ShieldCheck className="size-4 text-muted-foreground shrink-0" />
+              <div className="min-w-0">
+                <h2 className="font-semibold text-sm text-foreground">
+                  Viabilidade Local
+                </h2>
+                <p className="text-xs text-muted-foreground">
+                  Indicadores regionais e concorrentes próximos.
+                </p>
+              </div>
             </div>
-            <div>
-              <h3 className="font-semibold text-sm text-foreground">
-                Estudo de Viabilidade Local
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                Consulte indicadores regionais e concorrentes próximos antes de expandir sua operação.
-              </p>
-            </div>
+            <Button asChild variant="outline" className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 shrink-0 w-full sm:w-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <Link to={"/workspace/viabilidade" as any}>
+                <span>Abrir</span>
+                <ArrowRight className="size-4" />
+              </Link>
+            </Button>
           </div>
-          <Button asChild variant="outline" className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold gap-2 shrink-0 w-full sm:w-auto">
-            <Link to={"/workspace/viabilidade" as any}>
-              <span>Abrir Viabilidade</span>
-              <ArrowRight className="size-4" />
-            </Link>
-          </Button>
         </div>
-      </div>
+      </header>
 
       {/* ── 2. IMPORTAÇÃO DE DADOS VIA SITE OU PERFIL PÚBLICO ── */}
       <MagicOnboardingCard />
@@ -214,9 +328,13 @@ export default function WorkspaceOnboardingPage() {
         ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {(onboarding.steps || []).map((step: any) => {
-            const Icon = categoryIcons[step.category] || Sliders;
+            const Icon =
+              (step.iconKey && stepIconByKey[step.iconKey]) ||
+              categoryIcons[step.category] ||
+              Sliders;
             const isDone = step.status === "completed";
             const isError = step.status === "technical_error";
+            const parsedTarget = parseOnboardingTargetRoute(step.targetRoute);
 
             return (
               <div
@@ -275,9 +393,9 @@ export default function WorkspaceOnboardingPage() {
                     asChild
                     variant={isDone ? "ghost" : "outline"}
                     size="sm"
-                    className="h-11 min-h-11 px-4 text-xs font-semibold gap-1 rounded-xl shrink-0"
+                    className="h-11 min-h-11 px-4 text-xs font-semibold gap-1 rounded-lg shrink-0"
                   >
-                    <Link to={step.targetRoute as any}>
+                    <Link to={parsedTarget.to as any} search={parsedTarget.search as any}>
                       <span>{isDone ? "Revisar" : "Configurar"}</span>
                       <ChevronRight className="size-4" />
                     </Link>

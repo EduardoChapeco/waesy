@@ -19,6 +19,10 @@ export interface TravelSupplierDTO {
   kind: SupplierKind;
   document?: string | null;
   commission_rate: number;
+  app_markup_percent?: number | null;
+  agency_markup_percent?: number | null;
+  corporate_markup_percent?: number | null;
+  fare_pricing_mode?: 'net' | 'gross' | null;
   max_card_installments?: number | null;
   max_boleto_installments?: number | null;
   card_interest_free?: boolean | null;

@@ -43,7 +43,7 @@ import { MultiBrandEcosystemGovernanceCard } from "@/components/workspace/multi-
 import { toast } from "sonner";
 import { useState } from "react";
 import { format } from "date-fns";
-import { ptBR } from "date-fns/locale";
+import { ptBR } from "date-fns/locale/pt-BR";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/admin-master/lojas")({
@@ -264,7 +264,7 @@ function MasterLojasPage() {
  variant="outline"
  size="sm"
  onClick={handleExportStoresCsv}
- className="h-9 px-4 rounded-lg text-xs font-medium gap-2 cursor-pointer bg-card border-border/60"
+ className="h-11 min-h-11 sm:h-9 px-4 rounded-lg text-xs font-medium gap-2 cursor-pointer bg-card border-border/60"
  >
  <Download className="size-3.5" />
  <span>Exportar CSV</span>
@@ -332,7 +332,7 @@ function MasterLojasPage() {
      variant="outline"
      size="sm"
      onClick={() => handleOpenPlanModal(store)}
-     className="h-7 px-2 rounded-lg text-2xs font-bold gap-1 border-border/60 hover:bg-muted focus-visible:ring-2 focus-visible:ring-primary"
+     className="h-11 min-h-11 sm:h-8 px-2 rounded-lg text-2xs font-bold gap-1 border-border/60 hover:bg-muted focus-visible:ring-2 focus-visible:ring-primary"
    >
      <Sliders className="size-3 text-primary" />
      <span className="capitalize">{STORE_PLANS[(store.plan_tier || store.settings?.plan_tier || "free").toLowerCase() as StorePlanTier]?.name || "Free"}</span>
@@ -362,7 +362,7 @@ function MasterLojasPage() {
  <Button
  size="sm"
  variant="outline"
- className="h-7 px-3 rounded-lg text-xs font-medium text-emerald-600 border-emerald-600/40 hover:bg-emerald-600/10 focus-visible:ring-2 focus-visible:ring-primary"
+ className="h-11 min-h-11 sm:h-8 px-3 rounded-lg text-xs font-medium text-emerald-600 border-emerald-600/40 hover:bg-emerald-600/10 focus-visible:ring-2 focus-visible:ring-primary"
  disabled={loadingId === store.id}
  onClick={() => handleApprovalChange(store.id, "approved")}
  >
@@ -372,7 +372,7 @@ function MasterLojasPage() {
  <Button
  size="sm"
  variant="outline"
- className="h-7 px-3 rounded-lg text-xs font-medium bg-card focus-visible:ring-2 focus-visible:ring-primary"
+ className="h-11 min-h-11 sm:h-8 px-3 rounded-lg text-xs font-medium bg-card focus-visible:ring-2 focus-visible:ring-primary"
  disabled={loadingId === store.id}
  onClick={() => handleImpersonateStore(store.id, store.name)}
  >
@@ -381,7 +381,7 @@ function MasterLojasPage() {
  <Button
  size="sm"
  variant="ghost"
- className="h-7 px-2 rounded-lg text-xs font-medium text-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-primary"
+ className="h-11 min-h-11 sm:h-8 px-2 rounded-lg text-xs font-medium text-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-primary"
  title="Gerenciar Plano e Módulos"
  onClick={() => handleOpenPlanModal(store)}
  >
@@ -391,7 +391,7 @@ function MasterLojasPage() {
  size="sm"
  variant="ghost"
  className={cn(
- "h-7 px-2 rounded-lg text-xs font-medium focus-visible:ring-2 focus-visible:ring-primary",
+ "h-11 min-h-11 sm:h-8 px-2 rounded-lg text-xs font-medium focus-visible:ring-2 focus-visible:ring-primary",
  store.is_active ? "text-destructive hover:bg-destructive/10" : "text-emerald-600"
  )}
  disabled={loadingId === store.id}

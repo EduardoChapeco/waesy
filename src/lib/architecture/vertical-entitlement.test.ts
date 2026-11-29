@@ -11,23 +11,29 @@ describe("vertical-entitlement (Strict Vertical & Plan Isolation)", () => {
     expect(checkStoreVerticalAccess(proStore, { pathname: "/workspace/turismo/pacotes" }).allowed).toBe(true);
   });
 
-  it("restricts Tourism-only store to tourism portal and blocks Talk, Copilot, and Retail PDV", () => {
-    const turisStore = { subscription_tier: "pro", vertical_sku: "waesy_tourism_pro", brand_origin: "turis" };
-    expect(resolveStorePlanScope(turisStore).scope).toBe("tourism");
-    expect(checkStoreVerticalAccess(turisStore, { host: "turis.waesy.com.br" }).allowed).toBe(true);
-    expect(checkStoreVerticalAccess(turisStore, { pathname: "/workspace/turismo/pacotes" }).allowed).toBe(true);
-    expect(checkStoreVerticalAccess(turisStore, { pathname: "/workspace" }).allowed).toBe(true);
+  it("restricts Tourism-only starter store to tourism portal and blocks Talk, Copilot, and Retail PDV while unlocking Copilot on Pro/Professional", () => {
+    const turisStarterStore = { subscription_tier: "starter", brand_origin: "turis" };
+    expect(resolveStorePlanScope(turisStarterStore).scope).toBe("tourism");
+    expect(checkStoreVerticalAccess(turisStarterStore, { host: "turis.waesy.com.br" }).allowed).toBe(true);
+    expect(checkStoreVerticalAccess(turisStarterStore, { pathname: "/workspace/turismo/pacotes" }).allowed).toBe(true);
+    expect(checkStoreVerticalAccess(turisStarterStore, { pathname: "/workspace" }).allowed).toBe(true);
 
-    const talkDeny = checkStoreVerticalAccess(turisStore, { host: "talk.waesy.com.br" });
+    const talkDeny = checkStoreVerticalAccess(turisStarterStore, { host: "talk.waesy.com.br" });
     expect(talkDeny.allowed).toBe(false);
     expect(talkDeny.requiresProUpgrade).toBe(true);
 
-    const copilotDeny = checkStoreVerticalAccess(turisStore, { pathname: "/copilot" });
+    const copilotDeny = checkStoreVerticalAccess(turisStarterStore, { pathname: "/copilot" });
     expect(copilotDeny.allowed).toBe(false);
     expect(copilotDeny.requiresProUpgrade).toBe(true);
 
-    const pdvDeny = checkStoreVerticalAccess(turisStore, { pathname: "/workspace/pdv" });
+    const pdvDeny = checkStoreVerticalAccess(turisStarterStore, { pathname: "/workspace/pdv" });
     expect(pdvDeny.allowed).toBe(false);
+
+    // Plano Pro/Professional em vertical dedicada libera Copilot e mantém isolamento de outras verticais
+    const turisProStore = { subscription_tier: "pro", vertical_sku: "waesy_tourism_pro", brand_origin: "turis" };
+    expect(checkStoreVerticalAccess(turisProStore, { pathname: "/workspace/copilot" }).allowed).toBe(true);
+    expect(checkStoreVerticalAccess(turisProStore, { host: "talk.waesy.com.br" }).allowed).toBe(false);
+    expect(checkStoreVerticalAccess(turisProStore, { pathname: "/workspace/pdv" }).allowed).toBe(false);
   });
 
   it("restricts Copilot-only store to Copilot and blocks other vertical systems", () => {

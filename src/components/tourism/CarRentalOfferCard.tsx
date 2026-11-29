@@ -18,6 +18,7 @@ import {
   Clock,
 } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -226,7 +227,7 @@ export function CarRentalOfferCard({
             e.stopPropagation();
             onSelect?.(offer);
           }}
-          className="h-11 min-h-11 w-full rounded-xl font-bold text-xs gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="h-11 min-h-11 w-full rounded-lg font-bold text-xs gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <span>{offer.isCorporateB2B ? "Reservar carro" : "Ver detalhes"}</span>
           <ArrowRight size={14} weight="bold" />
@@ -244,6 +245,7 @@ export interface CarRentalDetailModalProps {
   onDaysChange?: (days: number) => void;
   pickupLocation?: string;
   paymentPreference?: "pay_at_pickup" | "pay_now";
+  isBrandedApp?: boolean;
   onConfirmBooking?: (offer: CarRentalOfferItem, days: number, driverName: string, driverDoc: string) => void;
 }
 
@@ -255,6 +257,7 @@ export function CarRentalDetailModal({
   onDaysChange,
   pickupLocation,
   paymentPreference = "pay_at_pickup",
+  isBrandedApp = false,
   onConfirmBooking,
 }: CarRentalDetailModalProps) {
   const [driverName, setDriverName] = useState("");
@@ -449,25 +452,27 @@ export function CarRentalDetailModal({
           </div>
 
           <DialogFooter className="pt-2 gap-2">
-            <Link
-              to="/turismo/aluguel-carros/$id"
-              params={{ id: offer.id }}
-              className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold border border-border inline-flex items-center justify-center hover:bg-muted transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              Página Completa
-            </Link>
+            {!isBrandedApp && (
+              <Link
+                to="/turismo/aluguel-carros/$id"
+                params={{ id: offer.id }}
+                className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold border border-border inline-flex items-center justify-center hover:bg-muted transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Página Completa
+              </Link>
+            )}
             <Button
               type="button"
               variant="outline"
               onClick={() => onOpenChange(false)}
-              className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold cursor-pointer"
+              className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold cursor-pointer"
             >
               Fechar
             </Button>
             <Button
               type="submit"
               disabled={isSubmitting}
-              className="h-11 min-h-11 px-5 rounded-xl text-xs font-bold cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-11 min-h-11 px-5 rounded-lg text-xs font-bold cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
             >
               {isSubmitting
                 ? "Processando..."
@@ -488,6 +493,7 @@ export interface CarRentalShowcaseRailProps {
   initialDays?: number;
   initialPickupLocation?: string;
   offers?: CarRentalOfferItem[];
+  isBrandedApp?: boolean;
   onBookOffer?: (offer: CarRentalOfferItem, days: number) => void;
   className?: string;
 }
@@ -533,9 +539,12 @@ export function CarRentalShowcaseRail({
   initialDays = 3,
   initialPickupLocation,
   offers: customOffers,
+  isBrandedApp = false,
   onBookOffer,
   className,
 }: CarRentalShowcaseRailProps) {
+  const brandScope = useBrandedAppScope();
+  const effectiveBrandedApp = Boolean(isBrandedApp || brandScope.isBrandedApp);
   const [days, setDays] = useState<number>(initialDays);
   const [pickupLocation, setPickupLocation] = useState<string>(
     initialPickupLocation ||
@@ -649,7 +658,7 @@ export function CarRentalShowcaseRail({
             type="button"
             variant="ghost"
             onClick={() => setIsEditingFilter((prev) => !prev)}
-            className="h-11 min-h-11 px-3 rounded-xl text-xs font-bold text-primary hover:bg-primary/10 gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-11 min-h-11 px-3 rounded-lg text-xs font-bold text-primary hover:bg-primary/10 gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <SlidersHorizontal size={14} weight="bold" />
             <span>{isEditingFilter ? "Fechar" : "Editar"}</span>
@@ -773,7 +782,7 @@ export function CarRentalShowcaseRail({
             variant="outline"
             size="sm"
             onClick={() => refetch()}
-            className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold cursor-pointer"
+            className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold cursor-pointer"
           >
             Tentar Novamente
           </Button>
@@ -814,6 +823,7 @@ export function CarRentalShowcaseRail({
         onDaysChange={setDays}
         pickupLocation={pickupLocation}
         paymentPreference={paymentPreference}
+        isBrandedApp={effectiveBrandedApp}
         onConfirmBooking={(bookedOffer, bookedDays, driverName) => {
           if (onBookOffer) {
             onBookOffer(bookedOffer, bookedDays);

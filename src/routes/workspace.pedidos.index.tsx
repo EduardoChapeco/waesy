@@ -548,7 +548,7 @@ function AdminOrdersPage() {
  className="size-11 sm:size-9 rounded-lg shrink-0 min-h-11 sm:min-h-0 min-w-11 sm:min-w-0"
  title="Ver Ficha do Passageiro"
  >
- <Link to={`/workspace/pedidos/${order.id}` as never}>
+ <Link to="/workspace/pedidos/$id" params={{ id: order.id }}>
  <Eye className="size-4" />
  </Link>
  </Button>
@@ -629,7 +629,7 @@ function AdminOrdersPage() {
  className="size-11 sm:size-9 rounded-lg shrink-0 min-h-11 sm:min-h-0 min-w-11 sm:min-w-0"
  title="Imprimir Contrato"
  >
- <Link to={`/workspace/pedidos/${order.id}/recibo` as never} target="_blank">
+ <Link to="/workspace/pedidos/$id/recibo" params={{ id: order.id }} target="_blank">
  <Printer className="size-4" />
  </Link>
  </Button>
@@ -704,7 +704,7 @@ function AdminOrdersPage() {
  className="size-11 sm:size-9 rounded-lg shrink-0 min-h-11 sm:min-h-0 min-w-11 sm:min-w-0"
  title="Ver Voucher Digital"
  >
- <Link to={`/workspace/pedidos/${order.id}` as never}>
+ <Link to="/workspace/pedidos/$id" params={{ id: order.id }}>
  <Eye className="size-4" />
  </Link>
  </Button>
@@ -756,7 +756,8 @@ function AdminOrdersPage() {
  <div className="flex items-center justify-between pt-1 text-xs text-muted-foreground">
  <span>Realizada com sucesso</span>
  <Link
- to={`/workspace/pedidos/${order.id}` as never}
+ to="/workspace/pedidos/$id"
+ params={{ id: order.id }}
  className="text-primary font-bold hover:underline"
  >
  Ver Detalhes →
@@ -983,7 +984,7 @@ function AdminOrdersPage() {
  className="size-10 rounded-lg shrink-0 min-h-11 sm:min-h-0 min-w-11 sm:min-w-0"
  title="Ver Comanda Completa"
  >
- <Link to={`/workspace/pedidos/${order.id}` as never}>
+ <Link to="/workspace/pedidos/$id" params={{ id: order.id }}>
  <Eye className="size-4" />
  </Link>
  </Button>
@@ -1007,7 +1008,7 @@ function AdminOrdersPage() {
  onValueChange={setStatusTab}
  className="min-w-0 max-w-full"
  >
- <TabsList className="waesy-tab-strip items-center justify-start gap-1 h-11 min-h-11 p-1 bg-muted/60 rounded-xl w-full max-w-full">
+ <TabsList className="waesy-tab-strip items-center justify-start gap-1 h-11 min-h-11 p-1 bg-muted/60 rounded-lg w-full max-w-full">
  <TabsTrigger value="all" className="text-xs h-9 min-h-9 px-3 shrink-0 whitespace-nowrap rounded-lg">
  Todos ({orders.length})
  </TabsTrigger>
@@ -1149,14 +1150,15 @@ function AdminOrdersPage() {
                           Ações de Gestão
                         </DropdownMenuLabel>
                         <DropdownMenuItem asChild>
-                          <Link to={`/workspace/pedidos/${order.id}` as never}>
+                          <Link to="/workspace/pedidos/$id" params={{ id: order.id }}>
                             <Eye className="size-4 mr-2" />
                             {isTourism ? "Ver Ficha do Passageiro" : "Ver Detalhes do Pedido"}
                           </Link>
                         </DropdownMenuItem>
                         <DropdownMenuItem asChild>
                           <Link
-                            to={`/workspace/pedidos/${order.id}/recibo` as never}
+                            to="/workspace/pedidos/$id/recibo"
+ params={{ id: order.id }}
                             target="_blank"
                           >
                             <ReceiptText className="size-4 mr-2" />
@@ -1310,14 +1312,15 @@ function AdminOrdersPage() {
                                 Ações de Gestão
                               </DropdownMenuLabel>
                               <DropdownMenuItem asChild>
-                                <Link to={`/workspace/pedidos/${order.id}` as never}>
+                                <Link to="/workspace/pedidos/$id" params={{ id: order.id }}>
                                   <Eye className="size-4 mr-2" />
                                   {isTourism ? "Ver Ficha do Passageiro" : "Ver Detalhes do Pedido"}
                                 </Link>
                               </DropdownMenuItem>
                               <DropdownMenuItem asChild>
                                 <Link
-                                  to={`/workspace/pedidos/${order.id}/recibo` as never}
+                                  to="/workspace/pedidos/$id/recibo"
+ params={{ id: order.id }}
                                   target="_blank"
                                 >
                                   <ReceiptText className="size-4 mr-2" />
@@ -1457,7 +1460,7 @@ function AdminOrdersPage() {
                   asChild
                   className="h-11 min-h-11 rounded-lg text-xs font-bold gap-2 bg-primary text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <Link to={`/workspace/pedidos/${selectedOrderDetail.id}` as never}>
+                  <Link to="/workspace/pedidos/$id" params={{ id: selectedOrderDetail.id }}>
                     <Eye className="size-4" />
                     <span>Ver Ficha Completa 360</span>
                   </Link>
@@ -1467,7 +1470,7 @@ function AdminOrdersPage() {
                   variant="outline"
                   className="h-11 min-h-11 rounded-lg text-xs font-bold gap-2 border-border focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <Link to={`/workspace/pedidos/${selectedOrderDetail.id}/recibo` as never} target="_blank">
+                  <Link to="/workspace/pedidos/$id/recibo" params={{ id: selectedOrderDetail.id }} target="_blank">
                     <ReceiptText className="size-4" />
                     <span>Imprimir Recibo / Comprovante</span>
                   </Link>

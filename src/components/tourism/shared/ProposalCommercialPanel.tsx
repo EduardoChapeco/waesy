@@ -345,7 +345,7 @@ export function ProposalCommercialPanel({
             type="button"
             disabled={ctaDisabled}
             onClick={() => onAcceptClick(activePref, boundedInst)}
-            className="w-full h-11 min-h-11 rounded-xl text-sm font-bold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+            className="w-full h-11 min-h-11 rounded-lg text-sm font-bold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
           >
             <ShieldCheck className="size-4" />
             <span>{ctaLabel}</span>
@@ -359,7 +359,7 @@ export function ProposalCommercialPanel({
                 type="button"
                 variant="outline"
                 onClick={onAskAdvisorClick}
-                className="h-11 min-h-11 rounded-xl text-xs font-bold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                className="h-11 min-h-11 rounded-lg text-xs font-bold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <Star className="size-4" />
                 <span>Consultor IA</span>
@@ -369,7 +369,7 @@ export function ProposalCommercialPanel({
               <Button
                 asChild
                 variant="outline"
-                className="h-11 min-h-11 rounded-xl text-xs font-bold gap-2 focus-visible:ring-2 focus-visible:ring-ring"
+                className="h-11 min-h-11 rounded-lg text-xs font-bold gap-2 focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <a href={whatsappHref} target="_blank" rel="noopener noreferrer">
                   <MessageCircle className="size-4" />

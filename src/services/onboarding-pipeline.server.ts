@@ -24,7 +24,7 @@ export const OnboardingInputSchema = z.object({
 export type OnboardingInput = z.infer<typeof OnboardingInputSchema>;
 
 export interface OnboardingEvidenceScreenshot {
-  source: "site" | "instagram" | "google_business";
+  source: "site" | "instagram" | "instagram_post" | "google_business";
   label: string;
   url: string;
   screenshotUrl: string;
@@ -46,23 +46,54 @@ export interface OnboardingLiveState {
   completed_squads: string[];
   live_viewer_url?: string | null;
   current_browsing_url?: string | null;
+  partial_result?: {
+    company_name?: string;
+    bio?: string;
+    logo_url?: string | null;
+    cover_url?: string | null;
+    instagram_url?: string | null;
+    captured_posts?: OnboardingCapturedPost[];
+    theme_colors?: { primary?: string; secondary?: string; accent?: string };
+    contact?: {
+      whatsapp?: string;
+      phone?: string;
+      email?: string;
+      city?: string;
+      state?: string;
+      address?: string;
+      cep?: string;
+      cnpj?: string;
+    };
+  };
+}
+
+export interface OnboardingCapturedPost {
+  title?: string;
+  imageUrl: string;
+  sourceUrl: string;
+  source: "site" | "instagram";
 }
 
 export interface ScrapedEvidence {
   sourceUrl: string;
   domain: string;
   pageTitle: string;
+  cleanBrandName?: string;
   metaDescription?: string;
   scrapedMarkdown?: string;
   rawTextSample: string;
   screenshotUrl?: string | null;
   screenshotBase64?: string | null;
   screenshots?: OnboardingEvidenceScreenshot[];
+  capturedPosts?: OnboardingCapturedPost[];
   instagramUrl?: string | null;
   logoUrl?: string | null;
   coverUrl?: string | null;
   liveViewerUrl?: string | null;
   extractionProvider: "firecrawl" | "steel" | "native_fetch";
+  deterministicFacts?: DeterministicExtractedFacts;
+  ownerId?: string;
+  storeId?: string;
   instagramStatus?: {
     isInstagram: boolean;
     loginWalled: boolean;
@@ -168,12 +199,17 @@ export interface FinalConsolidatedBriefing {
     archetype: string;
     archetype_justification: string;
     tone_of_voice: string;
+    tone_adjectives?: string[];
     tone_rules: string[];
+    do_words?: string[];
     content_pillars: string[];
     forbidden_words: string[];
+    positioning_statement?: string;
+    value_proposition?: string;
     color_palette: Record<string, string>;
     seven_sins_triggers: Record<string, string>;
   };
+  captured_posts?: OnboardingCapturedPost[];
   briefing: {
     title: string;
     business_model_text: string;
@@ -325,7 +361,7 @@ export function extractInstagramUrlFromContent(content: string): { url: string; 
 export async function captureScreenshotWithFallback(
   targetUrl: string
 ): Promise<{ screenshotUrl: string; screenshotBase64: string | null; provider: "steel" | "firecrawl" } | null> {
-  // 1. Tentativa via Steel.dev
+  // 1. Tentativa via Steel.dev (/v1/screenshot com header canônico Steel-Api-Key)
   const steelKey = await getNextActiveKey("steel").catch(() => null);
   if (steelKey?.rawKey) {
     try {
@@ -333,34 +369,69 @@ export async function captureScreenshotWithFallback(
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "x-steel-api-key": steelKey.rawKey,
+          "Steel-Api-Key": steelKey.rawKey,
         },
         body: JSON.stringify({
           url: targetUrl,
           fullPage: false,
-          format: "png",
+          delay: 1500,
         }),
         signal: AbortSignal.timeout(25000),
       });
 
       if (steelRes.ok) {
-        const sData = await steelRes.json();
-        const rawShotUrl = sData?.url || sData?.screenshotUrl;
-        if (rawShotUrl) {
-          let base64: string | null = null;
-          try {
-            const shotBufferRes = await fetch(rawShotUrl, { signal: AbortSignal.timeout(12000) });
-            if (shotBufferRes.ok) {
-              const arrayBuffer = await shotBufferRes.arrayBuffer();
-              base64 = Buffer.from(arrayBuffer).toString("base64");
-            }
-          } catch {
-            // Buffer opcional para visão
+        const contentType = steelRes.headers.get("content-type") || "";
+        if (contentType.startsWith("image/")) {
+          const arrayBuffer = await steelRes.arrayBuffer();
+          const base64 = Buffer.from(arrayBuffer).toString("base64");
+          if (base64) {
+            return {
+              screenshotUrl: `data:${contentType.split(";")[0]};base64,${base64}`,
+              screenshotBase64: base64,
+              provider: "steel",
+            };
           }
-          return { screenshotUrl: rawShotUrl, screenshotBase64: base64, provider: "steel" };
+        } else {
+          const sData = await steelRes.json().catch(() => null);
+          const rawShotUrl = sData?.url || sData?.screenshotUrl || sData?.screenshot?.url;
+          if (rawShotUrl) {
+            let base64: string | null = null;
+            try {
+              const shotBufferRes = await fetch(rawShotUrl, { signal: AbortSignal.timeout(12000) });
+              if (shotBufferRes.ok) {
+                const arrayBuffer = await shotBufferRes.arrayBuffer();
+                base64 = Buffer.from(arrayBuffer).toString("base64");
+              }
+            } catch {
+              // Buffer opcional para visão
+            }
+            return { screenshotUrl: rawShotUrl, screenshotBase64: base64, provider: "steel" };
+          }
         }
       } else {
-        await markKeyError(steelKey.id, `Steel HTTP ${steelRes.status}`, steelRes.status);
+        // Fallback para /v1/scrape com screenshot=true caso /v1/screenshot rejeite
+        const scrapeRes = await fetch("https://api.steel.dev/v1/scrape", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Steel-Api-Key": steelKey.rawKey,
+          },
+          body: JSON.stringify({
+            url: targetUrl,
+            screenshot: true,
+            delay: 1500,
+          }),
+          signal: AbortSignal.timeout(25000),
+        });
+        if (scrapeRes.ok) {
+          const scData = await scrapeRes.json().catch(() => null);
+          const rawShotUrl = scData?.screenshot?.url || scData?.screenshotUrl || scData?.url;
+          if (typeof rawShotUrl === "string" && rawShotUrl.length > 0) {
+            return { screenshotUrl: rawShotUrl, screenshotBase64: null, provider: "steel" };
+          }
+        } else {
+          await markKeyError(steelKey.id, `Steel HTTP ${steelRes.status}`, steelRes.status);
+        }
       }
     } catch (steelErr: any) {
       console.warn("[OnboardingPipeline] Captura Steel falhou:", steelErr?.message);
@@ -380,7 +451,7 @@ export async function captureScreenshotWithFallback(
         body: JSON.stringify({
           url: targetUrl,
           formats: ["screenshot"],
-          waitFor: 2000,
+          waitFor: 2500,
         }),
         signal: AbortSignal.timeout(25000),
       });
@@ -488,10 +559,270 @@ export function extractCoverImageUrl(rawHtml: string, baseUrl: string): string |
   return resolveUrlSafely(ogImg, baseUrl);
 }
 
+export function extractCleanBrandName(rawHtml: string, pageTitle: string, domain: string): string {
+  const ogSiteName = rawHtml?.match(/<meta[^>]*property=["']og:site_name["'][^>]*content=["']([^"']+)["']/i)?.[1]?.trim();
+  if (ogSiteName && ogSiteName.length >= 2 && ogSiteName.length <= 48) {
+    return ogSiteName;
+  }
+  const cleanTitle = (pageTitle || "")
+    .split(/\s+[-–—|•:]\s+/)[0]
+    ?.trim();
+  if (cleanTitle && cleanTitle.length >= 2 && cleanTitle.length <= 48) {
+    return cleanTitle;
+  }
+  return domain.split(".")[0]?.replace(/[-_]/g, " ") || domain;
+}
+
+export function extractPublicInstagramPostUrls(rawHtml: string, limit = 3): string[] {
+  if (!rawHtml) return [];
+  const results: string[] = [];
+  const seen = new Set<string>();
+  const matches = rawHtml.matchAll(
+    /(?:https?:\/\/(?:www\.)?instagram\.com)?\/(p|reel)\/([A-Za-z0-9_-]{5,32})\/?/gi,
+  );
+  for (const m of matches) {
+    if (results.length >= limit) break;
+    const kind = m[1]?.toLowerCase() === "reel" ? "reel" : "p";
+    const shortcode = m[2]?.trim();
+    if (!shortcode) continue;
+    const canonical = `https://www.instagram.com/${kind}/${shortcode}/`;
+    if (seen.has(canonical)) continue;
+    seen.add(canonical);
+    results.push(canonical);
+  }
+  return results;
+}
+
+export function parseBrlPriceToCents(raw: unknown): number {
+  if (raw === null || raw === undefined) return 0;
+  if (typeof raw === "number") {
+    if (!Number.isFinite(raw) || raw <= 0) return 0;
+    return Number.isInteger(raw) ? raw : Math.round(raw * 100);
+  }
+  if (typeof raw !== "string") return 0;
+  const trimmed = raw.trim();
+  if (!trimmed || /sob\s*consulta|gr[aá]tis|free|consultar/i.test(trimmed)) return 0;
+  const cleaned = trimmed.replace(/^R\$\s*/i, "").replace(/[^\d.,]/g, "");
+  if (!cleaned) return 0;
+
+  if (cleaned.includes(",")) {
+    const parts = cleaned.split(",");
+    const intDigits = (parts[0] || "0").replace(/\./g, "");
+    const decDigits = (parts[1] || "00").replace(/\./g, "").slice(0, 2).padEnd(2, "0");
+    const parsed = Number(`${intDigits || "0"}.${decDigits}`);
+    return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed * 100) : 0;
+  }
+
+  if (/^\d{1,3}(\.\d{3})+$/.test(cleaned)) {
+    const intVal = Number(cleaned.replace(/\./g, ""));
+    return Number.isFinite(intVal) && intVal > 0 ? Math.round(intVal * 100) : 0;
+  }
+
+  if (/^\d+\.\d{1,2}$/.test(cleaned)) {
+    const parsed = Number(cleaned);
+    return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed * 100) : 0;
+  }
+
+  const digits = Number(cleaned.replace(/\./g, ""));
+  if (!Number.isFinite(digits) || digits <= 0) return 0;
+  return Math.round(digits * 100);
+}
+
+export function extractGalleryAndPostImages(
+  rawHtml: string,
+  baseUrl: string,
+  source: "site" | "instagram",
+  limit = 6
+): OnboardingCapturedPost[] {
+  if (!rawHtml) return [];
+  const results: OnboardingCapturedPost[] = [];
+  const seen = new Set<string>();
+  const imgMatches = rawHtml.matchAll(/<img\b([^>]+)>/gi);
+  for (const m of imgMatches) {
+    if (results.length >= limit) break;
+    const attrs = m[1] || "";
+    const srcMatch = attrs.match(/(?:src|data-src)\s*=\s*["']([^"']+)["']/i);
+    if (!srcMatch?.[1]) continue;
+    const rawSrc = srcMatch[1];
+    if (LOW_RES_ICON_PATTERNS.test(rawSrc) || /logo|avatar|icon|badge|flag|pixel|spinner/i.test(rawSrc)) continue;
+    const resolved = resolveUrlSafely(rawSrc, baseUrl);
+    if (!resolved || seen.has(resolved)) continue;
+    seen.add(resolved);
+    const altMatch = attrs.match(/alt\s*=\s*["']([^"']*)["']/i);
+    const title = altMatch?.[1]?.trim() || undefined;
+    results.push({
+      title: title && title.length >= 3 && title.length <= 80 ? title : undefined,
+      imageUrl: resolved,
+      sourceUrl: baseUrl,
+      source,
+    });
+  }
+  return results;
+}
+
+export interface DeterministicExtractedFacts {
+  whatsapp?: string;
+  phone?: string;
+  email?: string;
+  cnpj?: string;
+  cep?: string;
+  address?: string;
+  city?: string;
+  state?: string;
+  primaryColor?: string;
+  secondaryColor?: string;
+  accentColor?: string;
+  fontHeading?: string;
+  fontBody?: string;
+}
+
+const NEUTRAL_HEX_SET = new Set([
+  "000", "000000", "fff", "ffffff", "f8f9fa", "f9fafb", "f3f4f6", "e5e7eb",
+  "d1d5db", "9ca3af", "6b7280", "4b5563", "374151", "1f2937", "111827",
+  "fafafa", "f5f5f5", "e5e5e5", "d4d4d4", "a3a3a3", "737373", "525252", "404040", "262626", "171717",
+  "ccc", "cccccc", "eee", "eeeeee", "ddd", "dddddd", "333", "333333", "666", "666666", "999", "999999",
+]);
+
+function normalizeHex6(hex: string): string {
+  const clean = hex.trim().toLowerCase();
+  if (/^#[0-9a-f]{3}$/.test(clean)) {
+    return `#${clean[1]}${clean[1]}${clean[2]}${clean[2]}${clean[3]}${clean[3]}`;
+  }
+  return clean.slice(0, 7);
+}
+
+export function extractDeterministicFactsFromHtml(
+  rawHtml: string,
+  scrapedMarkdown: string,
+): DeterministicExtractedFacts {
+  const combined = `${rawHtml || ""}\n${scrapedMarkdown || ""}`;
+  const facts: DeterministicExtractedFacts = {};
+
+  // 1. WhatsApp via links oficiais (wa.me / api.whatsapp.com / whatsapp.com)
+  const waMatch = combined.match(
+    /(?:wa\.me\/|api\.whatsapp\.com\/send\?[^"'\s]*phone=|whatsapp\.com\/send\?[^"'\s]*phone=)(\+?55)?(\d{10,11})/i
+  );
+  if (waMatch?.[2]) {
+    facts.whatsapp = waMatch[2];
+  }
+
+  // 2. Telefone via tel: ou padrão brasileiro (XX) XXXXX-XXXX
+  const telMatch = combined.match(/href=["']tel:(\+?55)?[\s.-]*(\(?\d{2}\)?[\s.-]*\d{4,5}[\s.-]*\d{4})["']/i);
+  if (telMatch?.[2]) {
+    const digits = telMatch[2].replace(/\D/g, "");
+    if (digits.length >= 10 && digits.length <= 11) {
+      facts.phone = digits;
+    }
+  }
+  if (!facts.phone) {
+    const brPhoneMatch = (scrapedMarkdown || rawHtml.replace(/<[^>]+>/g, " ")).match(
+      /\(?\b([1-9]{2})\)?\s*(?:9\s*)?(\d{4})[-.\s](\d{4})\b/
+    );
+    if (brPhoneMatch) {
+      const candidate = brPhoneMatch[0].replace(/\D/g, "");
+      if (candidate.length >= 10 && candidate.length <= 11) {
+        facts.phone = candidate;
+      }
+    }
+  }
+  if (!facts.whatsapp && facts.phone && facts.phone.length === 11) {
+    facts.whatsapp = facts.phone;
+  }
+
+  // 3. E-mail via mailto: ou regex
+  const mailtoMatch = combined.match(/mailto:([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/i);
+  if (mailtoMatch?.[1] && !/example\.com|wixpress|sentry|schema\.org/i.test(mailtoMatch[1])) {
+    facts.email = mailtoMatch[1].toLowerCase();
+  } else {
+    const emailMatch = (scrapedMarkdown || "").match(/\b([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})\b/);
+    if (emailMatch?.[1] && !/example\.com|wixpress|sentry|schema\.org/i.test(emailMatch[1])) {
+      facts.email = emailMatch[1].toLowerCase();
+    }
+  }
+
+  // 4. CNPJ e CEP
+  const cnpjMatch = combined.match(/\b(\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2})\b/);
+  if (cnpjMatch?.[1]) facts.cnpj = cnpjMatch[1];
+
+  const cepMatch = combined.match(/\b(\d{5}-\d{3})\b/);
+  if (cepMatch?.[1]) facts.cep = cepMatch[1];
+
+  // 5. JSON-LD PostalAddress / LocalBusiness
+  const jsonLdBlocks = rawHtml.matchAll(/<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi);
+  for (const block of jsonLdBlocks) {
+    try {
+      const parsed = JSON.parse(block[1]);
+      const items = Array.isArray(parsed) ? parsed : parsed?.["@graph"] ? parsed["@graph"] : [parsed];
+      for (const node of items) {
+        if (!node || typeof node !== "object") continue;
+        if (!facts.phone && typeof node.telephone === "string") {
+          const d = node.telephone.replace(/\D/g, "").replace(/^55/, "");
+          if (d.length >= 10 && d.length <= 11) facts.phone = d;
+        }
+        if (!facts.email && typeof node.email === "string") facts.email = node.email;
+        const addr = node.address;
+        if (addr && typeof addr === "object") {
+          if (!facts.address && typeof addr.streetAddress === "string") facts.address = addr.streetAddress;
+          if (!facts.city && typeof addr.addressLocality === "string") facts.city = addr.addressLocality;
+          if (!facts.state && typeof addr.addressRegion === "string") facts.state = addr.addressRegion.slice(0, 2).toUpperCase();
+          if (!facts.cep && typeof addr.postalCode === "string") facts.cep = addr.postalCode;
+        }
+      }
+    } catch {
+      // Ignora JSON-LD malformado
+    }
+  }
+
+  // 6. Cores da Marca (meta theme-color + CSS variables + frequência de HEX no HTML/CSS)
+  const themeColorMatch = rawHtml.match(/<meta[^>]*name=["']theme-color["'][^>]*content=["'](#[0-9a-fA-F]{3,8})["']/i);
+  if (themeColorMatch?.[1]) facts.primaryColor = normalizeHex6(themeColorMatch[1]);
+
+  const cssPrimaryMatch = rawHtml.match(/--(?:primary|brand|color-primary|main-color)\s*:\s*(#[0-9a-fA-F]{3,8})/i);
+  if (cssPrimaryMatch?.[1] && !facts.primaryColor) facts.primaryColor = normalizeHex6(cssPrimaryMatch[1]);
+
+  const cssSecondaryMatch = rawHtml.match(/--(?:secondary|brand-secondary|color-secondary)\s*:\s*(#[0-9a-fA-F]{3,8})/i);
+  if (cssSecondaryMatch?.[1]) facts.secondaryColor = normalizeHex6(cssSecondaryMatch[1]);
+
+  const cssAccentMatch = rawHtml.match(/--(?:accent|highlight|cta-color)\s*:\s*(#[0-9a-fA-F]{3,8})/i);
+  if (cssAccentMatch?.[1]) facts.accentColor = normalizeHex6(cssAccentMatch[1]);
+
+  if (!facts.primaryColor || !facts.secondaryColor) {
+    const hexCounts = new Map<string, number>();
+    const hexMatches = rawHtml.matchAll(/#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b/g);
+    for (const m of hexMatches) {
+      const normalized = normalizeHex6(`#${m[1]}`);
+      if (NEUTRAL_HEX_SET.has(normalized.replace(/^#/, ""))) continue;
+      hexCounts.set(normalized, (hexCounts.get(normalized) || 0) + 1);
+    }
+    const rankedHexes = Array.from(hexCounts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(([hex]) => hex);
+    if (!facts.primaryColor && rankedHexes[0]) facts.primaryColor = rankedHexes[0];
+    if (!facts.secondaryColor && rankedHexes[1] && rankedHexes[1] !== facts.primaryColor) {
+      facts.secondaryColor = rankedHexes[1];
+    }
+    if (!facts.accentColor && rankedHexes[2] && rankedHexes[2] !== facts.primaryColor && rankedHexes[2] !== facts.secondaryColor) {
+      facts.accentColor = rankedHexes[2];
+    }
+  }
+
+  // 7. Tipografia (Google Fonts <link> e font-family)
+  const gfMatches = rawHtml.matchAll(/fonts\.googleapis\.com\/css2?\?[^"'\s>]*family=([^"'&>]+)/gi);
+  const detectedFonts: string[] = [];
+  for (const m of gfMatches) {
+    const rawFam = decodeURIComponent(m[1]).split(":")[0].replace(/\+/g, " ").trim();
+    if (rawFam && !detectedFonts.includes(rawFam)) detectedFonts.push(rawFam);
+  }
+  if (detectedFonts[0]) facts.fontHeading = detectedFonts[0];
+  if (detectedFonts[1] || detectedFonts[0]) facts.fontBody = detectedFonts[1] || detectedFonts[0];
+
+  return facts;
+}
+
 /**
  * Cria uma sessão Steel.dev para visualização ao vivo (liveViewerUrl estilo Lovable/Copilot).
  */
-async function startSteelLiveSession(): Promise<{ sessionId: string; liveViewerUrl: string } | null> {
+async function startSteelLiveSession(): Promise<{ sessionId: string; liveViewerUrl: string; apiKey: string } | null> {
   const steelKey = await getNextActiveKey("steel").catch(() => null);
   if (!steelKey?.rawKey) return null;
   try {
@@ -514,12 +845,94 @@ async function startSteelLiveSession(): Promise<{ sessionId: string; liveViewerU
       return {
         sessionId: String(data.id),
         liveViewerUrl: String(data.sessionViewerUrl),
+        apiKey: steelKey.rawKey,
       };
     }
   } catch {
     // Sessão ao vivo opcional; screenshots individuais continuam funcionando
   }
   return null;
+}
+
+async function releaseSteelSession(session: { sessionId: string; apiKey: string } | null) {
+  if (!session?.sessionId || !session?.apiKey) return;
+  try {
+    await fetch(`https://api.steel.dev/v1/sessions/${encodeURIComponent(session.sessionId)}/release`, {
+      method: "POST",
+      headers: { "Steel-Api-Key": session.apiKey },
+      signal: AbortSignal.timeout(5000),
+    });
+  } catch {
+    // Liberação best-effort
+  }
+}
+
+async function navigateSteelSession(
+  session: { sessionId: string; apiKey: string } | null,
+  targetUrl: string
+) {
+  if (!session?.sessionId || !session?.apiKey || !targetUrl) return;
+  try {
+    await fetch("https://api.steel.dev/v1/scrape", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Steel-Api-Key": session.apiKey,
+      },
+      body: JSON.stringify({
+        url: targetUrl,
+        sessionId: session.sessionId,
+        delay: 500,
+      }),
+      signal: AbortSignal.timeout(8000),
+    });
+  } catch {
+    // Navegação ao vivo best-effort
+  }
+}
+
+export async function persistScreenshotToStorage(
+  rawUrlOrDataUri: string,
+  jobId: string,
+  source: string
+): Promise<string> {
+  if (!rawUrlOrDataUri) return rawUrlOrDataUri;
+  try {
+    let buffer: Buffer | null = null;
+    let contentType = "image/png";
+
+    if (rawUrlOrDataUri.startsWith("data:image/")) {
+      const match = rawUrlOrDataUri.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
+      if (match) {
+        contentType = match[1];
+        buffer = Buffer.from(match[2], "base64");
+      }
+    } else if (rawUrlOrDataUri.startsWith("http://") || rawUrlOrDataUri.startsWith("https://")) {
+      const res = await fetch(rawUrlOrDataUri, { signal: AbortSignal.timeout(10000) });
+      if (res.ok) {
+        const ct = res.headers.get("content-type");
+        if (ct?.startsWith("image/")) contentType = ct.split(";")[0];
+        buffer = Buffer.from(await res.arrayBuffer());
+      }
+    }
+
+    if (!buffer || buffer.byteLength === 0) return rawUrlOrDataUri;
+
+    const ext = contentType.includes("jpeg") || contentType.includes("jpg") ? "jpg" : "png";
+    const filePath = `onboarding-evidence/${jobId}/${source}-${Date.now()}.${ext}`;
+    const supabase = getServerClient();
+    const { error } = await supabase.storage
+      .from("store-assets")
+      .upload(filePath, buffer, { contentType, upsert: true });
+
+    if (!error) {
+      const { data: pub } = supabase.storage.from("store-assets").getPublicUrl(filePath);
+      if (pub?.publicUrl) return pub.publicUrl;
+    }
+  } catch {
+    // Fallback para URL original se Storage estiver indisponível
+  }
+  return rawUrlOrDataUri;
 }
 
 export interface CaptureEvidenceOptions {
@@ -558,7 +971,12 @@ export async function captureWebEvidence(
   const liveSession = await startSteelLiveSession();
   const liveViewerUrl = liveSession?.liveViewerUrl || null;
 
-  await updateJobProgress(jobId, 10, "processing");
+  try {
+    if (liveSession) {
+      await navigateSteelSession(liveSession, targetUrl);
+    }
+
+    await updateJobProgress(jobId, 10, "processing");
   await emit({
     progressPercent: 10,
     activeSquad: "crawl",
@@ -597,7 +1015,7 @@ export async function captureWebEvidence(
         body: JSON.stringify({
           url: targetUrl,
           formats: ["markdown", "html", "screenshot"],
-          onlyMainContent: true,
+          onlyMainContent: false,
           waitFor: 1500,
         }),
         signal: AbortSignal.timeout(20000),
@@ -673,6 +1091,7 @@ export async function captureWebEvidence(
   }
 
   if (screenshotUrl) {
+    screenshotUrl = await persistScreenshotToStorage(screenshotUrl, jobId, isInstagram ? "instagram" : "site");
     const shotEntry: OnboardingEvidenceScreenshot = {
       source: isInstagram ? "instagram" : "site",
       label: isInstagram ? "Instagram" : "Site Oficial",
@@ -717,6 +1136,30 @@ export async function captureWebEvidence(
         ? "Instagram bloqueou acesso profundo via login wall. Analisando metadados públicos e bio visível."
         : undefined,
     };
+    const directPublicPosts = extractPublicInstagramPostUrls(`${rawHtml}\n${scrapedMarkdown}`, 3);
+    if (directPublicPosts.length > 0) {
+      const settledDirectPosts = await Promise.allSettled(
+        directPublicPosts.map(async (postUrl, idx) => {
+          const postShot = await captureScreenshotWithFallback(postUrl);
+          if (!postShot?.screenshotUrl) return null;
+          const persistedPostUrl = await persistScreenshotToStorage(
+            postShot.screenshotUrl,
+            jobId,
+            `instagram_post_${idx + 1}`,
+          );
+          return {
+            source: "instagram_post" as const,
+            label: `Post Público #${idx + 1}`,
+            url: postUrl,
+            screenshotUrl: persistedPostUrl,
+            capturedAt: new Date().toISOString(),
+          };
+        }),
+      );
+      for (const r of settledDirectPosts) {
+        if (r.status === "fulfilled" && r.value) screenshots.push(r.value);
+      }
+    }
     await emit({
       progressPercent: 30,
       activeSquad: "instagram",
@@ -749,6 +1192,7 @@ export async function captureWebEvidence(
       });
 
       let igBio = "";
+      let igHtml = "";
       try {
         await emit({
           progressPercent: 29,
@@ -762,7 +1206,7 @@ export async function captureWebEvidence(
           signal: AbortSignal.timeout(8000),
         });
         if (igRes.ok) {
-          const igHtml = await igRes.text();
+          igHtml = await igRes.text();
           const igDesc = igHtml.match(/<meta[^>]*property=["']og:description["'][^>]*content=["']([^"']+)["']/i);
           if (igDesc?.[1]) igBio = igDesc[1].trim();
           const igImg = igHtml.match(/<meta[^>]*property=["']og:image["'][^>]*content=["']([^"']+)["']/i);
@@ -772,23 +1216,59 @@ export async function captureWebEvidence(
         // Fallback silencioso para metadados do Instagram
       }
 
+      if (liveSession) {
+        await navigateSteelSession(liveSession, detectedIg.url);
+      }
       const igShot = await captureScreenshotWithFallback(detectedIg.url);
       let igShotEntry: OnboardingEvidenceScreenshot | undefined;
       if (igShot) {
+        const persistedIgShotUrl = await persistScreenshotToStorage(igShot.screenshotUrl, jobId, "instagram");
         igShotEntry = {
           source: "instagram",
           label: `Instagram (@${detectedIg.handle})`,
           url: detectedIg.url,
-          screenshotUrl: igShot.screenshotUrl,
+          screenshotUrl: persistedIgShotUrl,
           capturedAt: new Date().toISOString(),
         };
         screenshots.push(igShotEntry);
+      }
+
+      // Captura prints de até 3 posts públicos do Instagram e persiste no Supabase Storage
+      const publicPostUrls = extractPublicInstagramPostUrls(`${igHtml}\n${rawHtml}\n${scrapedMarkdown}`, 3);
+      if (publicPostUrls.length > 0) {
+        const settledPostShots = await Promise.allSettled(
+          publicPostUrls.map(async (postUrl, idx) => {
+            const postShot = await captureScreenshotWithFallback(postUrl);
+            if (!postShot?.screenshotUrl) return null;
+            const persistedPostUrl = await persistScreenshotToStorage(
+              postShot.screenshotUrl,
+              jobId,
+              `instagram_post_${idx + 1}`,
+            );
+            const entry: OnboardingEvidenceScreenshot = {
+              source: "instagram_post",
+              label: `Post Público #${idx + 1} (@${detectedIg.handle})`,
+              url: postUrl,
+              screenshotUrl: persistedPostUrl,
+              capturedAt: new Date().toISOString(),
+            };
+            return entry;
+          }),
+        );
+        for (const r of settledPostShots) {
+          if (r.status === "fulfilled" && r.value) {
+            screenshots.push(r.value);
+          }
+        }
       }
 
       instagramStatus = {
         isInstagram: true,
         loginWalled: !igBio,
         publicBio: igBio || undefined,
+        warning: !igBio
+          ? "Instagram limitou leitura profunda via login wall; utilizando metadados públicos e print."
+          : undefined,
       };
       if (igBio) {
         scrapedMarkdown = `${scrapedMarkdown}\n\n[Instagram @${detectedIg.handle}]: ${igBio}`.slice(0, 10000);
@@ -801,9 +1281,9 @@ export async function captureWebEvidence(
         log: {
           text: igShotEntry
             ? `Print do Instagram (@${detectedIg.handle}) capturado com sucesso.`
-            : `Perfil @${detectedIg.handle} verificado.`,
+            : instagramStatus.warning || `Perfil @${detectedIg.handle} verificado.`,
           squad: "instagram",
-          status: "success",
+          status: igShotEntry ? "success" : "warning",
         },
       });
     } else {
@@ -820,7 +1300,8 @@ export async function captureWebEvidence(
   }
 
   // E. Captura de Screenshot do Google Meu Negócio / Google Maps
-  const searchName = (options?.companyNameHint || pageTitle || domain).trim();
+  const cleanBrandName = extractCleanBrandName(rawHtml, pageTitle, domain);
+  const searchName = (options?.companyNameHint || cleanBrandName || domain).trim();
   const locationParts = [options?.cityHint, options?.stateHint].filter(Boolean).join(", ");
   const gmbQuery = [searchName, locationParts].filter(Boolean).join(" ");
   const gmbMapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(gmbQuery)}`;
@@ -836,14 +1317,18 @@ export async function captureWebEvidence(
     },
   });
 
+  if (liveSession) {
+    await navigateSteelSession(liveSession, gmbMapsUrl);
+  }
   const gmbShot = await captureScreenshotWithFallback(gmbMapsUrl);
   let gmbShotEntry: OnboardingEvidenceScreenshot | undefined;
   if (gmbShot) {
+    const persistedGmbShotUrl = await persistScreenshotToStorage(gmbShot.screenshotUrl, jobId, "google_business");
     gmbShotEntry = {
       source: "google_business",
       label: "Google Meu Negócio",
       url: gmbMapsUrl,
-      screenshotUrl: gmbShot.screenshotUrl,
+      screenshotUrl: persistedGmbShotUrl,
       capturedAt: new Date().toISOString(),
     };
     screenshots.push(gmbShotEntry);
@@ -854,6 +1339,40 @@ export async function captureWebEvidence(
     : discoveredIgOgImage;
   const bestLogoUrl = extractBestLogoUrl(rawHtml, targetUrl, igProfileImgFallback);
   const bestCoverUrl = extractCoverImageUrl(rawHtml, targetUrl);
+  const postShotsAsCaptured: OnboardingCapturedPost[] = screenshots
+    .filter((s) => s.source === "instagram_post")
+    .slice(0, 3)
+    .map((s) => ({
+      title: s.label,
+      imageUrl: s.screenshotUrl,
+      sourceUrl: s.url,
+      source: "instagram" as const,
+    }));
+  const extractedGalleryPosts = extractGalleryAndPostImages(
+    rawHtml,
+    targetUrl,
+    isInstagram ? "instagram" : "site",
+    6,
+  );
+  // Persiste até 3 imagens de posts/galeria no Supabase Storage quando não houve print de post público
+  const persistedGalleryPosts: OnboardingCapturedPost[] = [];
+  const toPersist = extractedGalleryPosts.slice(0, Math.max(0, 3 - postShotsAsCaptured.length));
+  if (toPersist.length > 0) {
+    const settledGallery = await Promise.allSettled(
+      toPersist.map(async (item, idx) => ({
+        ...item,
+        imageUrl: await persistScreenshotToStorage(item.imageUrl, jobId, `public_post_${idx + 1}`),
+      })),
+    );
+    for (const r of settledGallery) {
+      if (r.status === "fulfilled" && r.value) persistedGalleryPosts.push(r.value);
+    }
+  }
+  const capturedPosts: OnboardingCapturedPost[] = [
+    ...postShotsAsCaptured,
+    ...persistedGalleryPosts,
+    ...extractedGalleryPosts.slice(toPersist.length),
+  ].slice(0, 6);
 
   await emit({
     progressPercent: 42,
@@ -863,6 +1382,7 @@ export async function captureWebEvidence(
       text: [
         gmbShotEntry ? "Google Meu Negócio consultado e print capturado" : "Consulta pública ao Google Meu Negócio concluída",
         bestLogoUrl ? "Logo em alta resolução identificada" : null,
+        capturedPosts.length > 0 ? `${capturedPosts.length} imagens/posts de prova visual extraídos` : null,
       ]
         .filter(Boolean)
         .join(" • ") + ".",
@@ -873,23 +1393,44 @@ export async function captureWebEvidence(
 
   await updateJobProgress(jobId, 42, "processing");
 
+  const deterministicFacts = extractDeterministicFactsFromHtml(rawHtml, scrapedMarkdown);
+  const deterministicSummaryLines = [
+    deterministicFacts.whatsapp ? `WhatsApp detectado no HTML: ${deterministicFacts.whatsapp}` : "",
+    deterministicFacts.phone ? `Telefone detectado no HTML: ${deterministicFacts.phone}` : "",
+    deterministicFacts.email ? `E-mail detectado no HTML: ${deterministicFacts.email}` : "",
+    deterministicFacts.cnpj ? `CNPJ detectado: ${deterministicFacts.cnpj}` : "",
+    deterministicFacts.cep ? `CEP detectado: ${deterministicFacts.cep}` : "",
+    deterministicFacts.address ? `Endereço detectado: ${deterministicFacts.address}` : "",
+    deterministicFacts.city ? `Cidade detectada: ${deterministicFacts.city}` : "",
+    deterministicFacts.state ? `Estado detectado: ${deterministicFacts.state}` : "",
+  ].filter(Boolean);
+  const enrichedMarkdown = deterministicSummaryLines.length > 0
+    ? `${scrapedMarkdown}\n\n[DADOS ESTRUTURADOS EXTRAÍDOS]:\n${deterministicSummaryLines.join("\n")}`
+    : scrapedMarkdown;
+
   return {
     sourceUrl: targetUrl,
     domain,
     pageTitle,
+    cleanBrandName,
     metaDescription,
-    scrapedMarkdown: scrapedMarkdown.slice(0, 8000),
-    rawTextSample: scrapedMarkdown.slice(0, 3000),
+    scrapedMarkdown: enrichedMarkdown.slice(0, 8000),
+    rawTextSample: enrichedMarkdown.slice(0, 3500),
     screenshotUrl,
     screenshotBase64,
     screenshots,
+    capturedPosts,
     instagramUrl: discoveredInstagramUrl,
     logoUrl: bestLogoUrl,
     coverUrl: bestCoverUrl,
     liveViewerUrl,
     extractionProvider,
+    deterministicFacts,
     instagramStatus,
   };
+  } finally {
+    await releaseSteelSession(liveSession);
+  }
 }
 
 // ============================================================
@@ -898,44 +1439,60 @@ export async function captureWebEvidence(
 
 export async function fetchGoogleBusinessEvidence(
   storeId: string,
-  businessName: string
+  businessName: string,
+  publicFallback?: { address?: string; city?: string; state?: string; hasMapScreenshot?: boolean }
 ): Promise<ScrapedEvidence["googleBusiness"]> {
   const supabase = getServerClient();
 
-  // 1. Verifica conexão oficial no banco (google_business_connections)
-  try {
-    const { data: conn } = await supabase
-      .from("google_business_connections")
-      .select("id, google_location_id, google_location_name, access_token, status")
-      .eq("company_id", storeId)
-      .eq("status", "active")
-      .maybeSingle();
+  // 1. Verifica conexão oficial no banco (google_business_connections) quando storeId existir
+  if (storeId) {
+    try {
+      const { data: conn } = await supabase
+        .from("google_business_connections")
+        .select("id, google_location_id, google_location_name, access_token, status")
+        .eq("company_id", storeId)
+        .eq("status", "active")
+        .maybeSingle();
 
-    if (conn?.access_token && conn?.google_location_id) {
-      const gmbUrl = `https://mybusinessbusinessinformation.googleapis.com/v1/${conn.google_location_id}`;
-      const res = await fetch(gmbUrl, {
-        headers: { Authorization: `Bearer ${conn.access_token}` },
-        signal: AbortSignal.timeout(8000),
-      });
+      if (conn?.access_token && conn?.google_location_id) {
+        const gmbUrl = `https://mybusinessbusinessinformation.googleapis.com/v1/${conn.google_location_id}`;
+        const res = await fetch(gmbUrl, {
+          headers: { Authorization: `Bearer ${conn.access_token}` },
+          signal: AbortSignal.timeout(8000),
+        });
 
-      if (res.ok) {
-        const gmbData = await res.json();
-        return {
-          found: true,
-          source: "connected_account",
-          name: gmbData.title || businessName,
-          address: gmbData.storefrontAddress?.addressLines?.join(", "),
-          categories: gmbData.categories?.primaryCategory?.displayName
-            ? [gmbData.categories.primaryCategory.displayName]
-            : [],
-        };
+        if (res.ok) {
+          const gmbData = await res.json();
+          return {
+            found: true,
+            source: "connected_account",
+            name: gmbData.title || businessName,
+            address: gmbData.storefrontAddress?.addressLines?.join(", "),
+            categories: gmbData.categories?.primaryCategory?.displayName
+              ? [gmbData.categories.primaryCategory.displayName]
+              : [],
+          };
+        }
       }
+    } catch (e: any) {
+      console.warn("[OnboardingPipeline] Falha ao consultar conta conectada Google:", e?.message);
     }
-  } catch (e: any) {
-    console.warn("[OnboardingPipeline] Falha ao consultar conta conectada Google:", e?.message);
   }
 
-  // 2. Se não estiver conectado, não inventa dados falsos
+  // 2. Fallback público real baseado em JSON-LD / endereço extraído e print do Google Maps (sem inventar notas/reviews)
+  const fallbackAddress = [publicFallback?.address, publicFallback?.city, publicFallback?.state]
+    .filter(Boolean)
+    .join(", ");
+  if (fallbackAddress || publicFallback?.hasMapScreenshot) {
+    return {
+      found: true,
+      source: "public_search",
+      name: businessName,
+      address: fallbackAddress || undefined,
+    };
+  }
+
+  // 3. Se não houver evidência pública nem conexão, não inventa dados falsos
   return {
     found: false,
     source: "not_found",
@@ -984,31 +1541,51 @@ Retorne o JSON:
   "evidence": []
 }`;
 
-  const res = await executeUnifiedAiCall({
-    systemPrompt,
-    userPrompt,
-    responseFormat: "json_object",
-    temperature: 0.2,
-    images: evidence.screenshotBase64
-      ? [{ mimeType: "image/png", base64: evidence.screenshotBase64 }]
-      : undefined,
-  });
+  try {
+    const hasVisionImage = Boolean(evidence.screenshotBase64);
+    const res = await executeUnifiedAiCall({
+      systemPrompt,
+      userPrompt,
+      responseFormat: "json_object",
+      temperature: 0.2,
+      ownerId: evidence.ownerId,
+      storeId: evidence.storeId,
+      feature: "magic_onboarding",
+      taskType: hasVisionImage ? "vision" : "fast_json",
+      images: evidence.screenshotBase64
+        ? [{ mimeType: "image/png", base64: evidence.screenshotBase64 }]
+        : undefined,
+    });
 
-  const parsed = res.parsedJson || {};
-  return {
-    brand_name: typeof parsed.brand_name === "string" ? parsed.brand_name : "",
-    primary_color: typeof parsed.primary_color === "string" ? parsed.primary_color : "",
-    secondary_color: typeof parsed.secondary_color === "string" ? parsed.secondary_color : "",
-    accent_color: typeof parsed.accent_color === "string" ? parsed.accent_color : "",
-    background_color: typeof parsed.background_color === "string" ? parsed.background_color : "",
-    typography: {
-      heading: parsed.typography?.heading || "",
-      body: parsed.typography?.body || "",
-    },
-    visual_style: typeof parsed.visual_style === "string" ? parsed.visual_style : "",
-    confidence: null,
-    evidence: [],
-  };
+    const parsed = res.parsedJson || {};
+    return {
+      brand_name: typeof parsed.brand_name === "string" ? parsed.brand_name : "",
+      primary_color: typeof parsed.primary_color === "string" ? parsed.primary_color : "",
+      secondary_color: typeof parsed.secondary_color === "string" ? parsed.secondary_color : "",
+      accent_color: typeof parsed.accent_color === "string" ? parsed.accent_color : "",
+      background_color: typeof parsed.background_color === "string" ? parsed.background_color : "",
+      typography: {
+        heading: parsed.typography?.heading || "",
+        body: parsed.typography?.body || "",
+      },
+      visual_style: typeof parsed.visual_style === "string" ? parsed.visual_style : "",
+      confidence: null,
+      evidence: [],
+    };
+  } catch (err) {
+    console.warn("[OnboardingPipeline] Squad Design falhou, usando fallback seguro:", err);
+    return {
+      brand_name: evidence.cleanBrandName || "",
+      primary_color: "",
+      secondary_color: "",
+      accent_color: "",
+      background_color: "",
+      typography: { heading: "", body: "" },
+      visual_style: "",
+      confidence: null,
+      evidence: [],
+    };
+  }
 }
 
 /**
@@ -1050,31 +1627,50 @@ Retorne o JSON:
   "evidence": []
 }`;
 
-  const res = await executeUnifiedAiCall({
-    systemPrompt,
-    userPrompt,
-    responseFormat: "json_object",
-    temperature: 0.3,
-    images: evidence.screenshotBase64
-      ? [{ mimeType: "image/png", base64: evidence.screenshotBase64 }]
-      : undefined,
-  });
+  try {
+    const res = await executeUnifiedAiCall({
+      systemPrompt,
+      userPrompt,
+      responseFormat: "json_object",
+      temperature: 0.3,
+      ownerId: evidence.ownerId,
+      storeId: evidence.storeId,
+      feature: "magic_onboarding",
+      taskType: "fast_json",
+    });
 
-  const parsed = res.parsedJson || {};
-  return {
-    tone_of_voice: typeof parsed.tone_of_voice === "string" ? parsed.tone_of_voice : "",
-    tone_adjectives: Array.isArray(parsed.tone_adjectives) ? parsed.tone_adjectives : [],
-    archetype: typeof parsed.archetype === "string" ? parsed.archetype : "",
-    archetype_justification: typeof parsed.archetype_justification === "string" ? parsed.archetype_justification : "",
-    tone_rules: Array.isArray(parsed.tone_rules) ? parsed.tone_rules : [],
-    do_words: Array.isArray(parsed.do_words) ? parsed.do_words : [],
-    dont_words: Array.isArray(parsed.dont_words) ? parsed.dont_words : [],
-    content_pillars: Array.isArray(parsed.content_pillars) ? parsed.content_pillars : [],
-    bio_concise: typeof parsed.bio_concise === "string" ? parsed.bio_concise : (evidence.metaDescription ? evidence.metaDescription.slice(0, 180) : ""),
-    tagline: typeof parsed.tagline === "string" ? parsed.tagline : "",
-    confidence: null,
-    evidence: [],
-  };
+    const parsed = res.parsedJson || {};
+    return {
+      tone_of_voice: typeof parsed.tone_of_voice === "string" ? parsed.tone_of_voice : "",
+      tone_adjectives: Array.isArray(parsed.tone_adjectives) ? parsed.tone_adjectives : [],
+      archetype: typeof parsed.archetype === "string" ? parsed.archetype : "",
+      archetype_justification: typeof parsed.archetype_justification === "string" ? parsed.archetype_justification : "",
+      tone_rules: Array.isArray(parsed.tone_rules) ? parsed.tone_rules : [],
+      do_words: Array.isArray(parsed.do_words) ? parsed.do_words : [],
+      dont_words: Array.isArray(parsed.dont_words) ? parsed.dont_words : [],
+      content_pillars: Array.isArray(parsed.content_pillars) ? parsed.content_pillars : [],
+      bio_concise: typeof parsed.bio_concise === "string" ? parsed.bio_concise : (evidence.metaDescription ? evidence.metaDescription.slice(0, 180) : ""),
+      tagline: typeof parsed.tagline === "string" ? parsed.tagline : "",
+      confidence: null,
+      evidence: [],
+    };
+  } catch (err) {
+    console.warn("[OnboardingPipeline] Squad Copy falhou, usando fallback seguro:", err);
+    return {
+      tone_of_voice: "",
+      tone_adjectives: [],
+      archetype: "",
+      archetype_justification: "",
+      tone_rules: [],
+      do_words: [],
+      dont_words: [],
+      content_pillars: [],
+      bio_concise: evidence.metaDescription ? evidence.metaDescription.slice(0, 180) : "",
+      tagline: "",
+      confidence: null,
+      evidence: [],
+    };
+  }
 }
 
 /**
@@ -1104,21 +1700,36 @@ Retorne o JSON:
   "evidence": []
 }`;
 
-  const res = await executeUnifiedAiCall({
-    systemPrompt,
-    userPrompt,
-    responseFormat: "json_object",
-    temperature: 0.25,
-  });
+  try {
+    const res = await executeUnifiedAiCall({
+      systemPrompt,
+      userPrompt,
+      responseFormat: "json_object",
+      temperature: 0.25,
+      ownerId: evidence.ownerId,
+      storeId: evidence.storeId,
+      feature: "magic_onboarding",
+      taskType: "fast_json",
+    });
 
-  const parsed = res.parsedJson || {};
-  return {
-    positioning_statement: typeof parsed.positioning_statement === "string" ? parsed.positioning_statement : "",
-    value_proposition: typeof parsed.value_proposition === "string" ? parsed.value_proposition : "",
-    reputation_summary: typeof parsed.reputation_summary === "string" ? parsed.reputation_summary : (evidence.googleBusiness?.rating != null ? `Avaliação média ${evidence.googleBusiness.rating} no Google.` : ""),
-    confidence: null,
-    evidence: [],
-  };
+    const parsed = res.parsedJson || {};
+    return {
+      positioning_statement: typeof parsed.positioning_statement === "string" ? parsed.positioning_statement : "",
+      value_proposition: typeof parsed.value_proposition === "string" ? parsed.value_proposition : "",
+      reputation_summary: typeof parsed.reputation_summary === "string" ? parsed.reputation_summary : (evidence.googleBusiness?.rating != null ? `Avaliação média ${evidence.googleBusiness.rating} no Google.` : ""),
+      confidence: null,
+      evidence: [],
+    };
+  } catch (err) {
+    console.warn("[OnboardingPipeline] Squad PR falhou, usando fallback seguro:", err);
+    return {
+      positioning_statement: "",
+      value_proposition: "",
+      reputation_summary: evidence.googleBusiness?.rating != null ? `Avaliação média ${evidence.googleBusiness.rating} no Google.` : "",
+      confidence: null,
+      evidence: [],
+    };
+  }
 }
 
 /**
@@ -1172,48 +1783,81 @@ Retorne o JSON estrito:
   "evidence": []
 }`;
 
-  const res = await executeUnifiedAiCall({
-    systemPrompt,
-    userPrompt,
-    responseFormat: "json_object",
-    temperature: 0.3,
-  });
+  try {
+    const res = await executeUnifiedAiCall({
+      systemPrompt,
+      userPrompt,
+      responseFormat: "json_object",
+      temperature: 0.3,
+      ownerId: evidence.ownerId,
+      storeId: evidence.storeId,
+      feature: "magic_onboarding",
+      taskType: "fast_json",
+    });
 
-  const parsed = res.parsedJson || {};
-  const swot = parsed.swot || {};
-  const bmc = parsed.business_model || {};
-  const sins = parsed.seven_sins_hooks || {};
+    const parsed = res.parsedJson || {};
+    const swot = parsed.swot || {};
+    const bmc = parsed.business_model || {};
+    const sins = parsed.seven_sins_hooks || {};
 
-  return {
-    business_model: {
-      value_proposition: typeof bmc.value_proposition === "string" ? bmc.value_proposition : "",
-      target_segments: Array.isArray(bmc.target_segments) ? bmc.target_segments : [],
-      customer_relationships: Array.isArray(bmc.customer_relationships) ? bmc.customer_relationships : [],
-      distribution_channels: Array.isArray(bmc.distribution_channels) ? bmc.distribution_channels : [],
-      key_activities: Array.isArray(bmc.key_activities) ? bmc.key_activities : [],
-      key_resources: Array.isArray(bmc.key_resources) ? bmc.key_resources : [],
-      key_partners: Array.isArray(bmc.key_partners) ? bmc.key_partners : [],
-      cost_structure: Array.isArray(bmc.cost_structure) ? bmc.cost_structure : [],
-      revenue_streams: Array.isArray(bmc.revenue_streams) ? bmc.revenue_streams : [],
-    },
-    swot: {
-      strengths: Array.isArray(swot.strengths) ? swot.strengths : [],
-      weaknesses: Array.isArray(swot.weaknesses) ? swot.weaknesses : [],
-      opportunities: Array.isArray(swot.opportunities) ? swot.opportunities : [],
-      threats: Array.isArray(swot.threats) ? swot.threats : [],
-    },
-    seven_sins_hooks: {
-      orgulho: typeof sins.orgulho === "string" ? sins.orgulho : "",
-      ganancia: typeof sins.ganancia === "string" ? sins.ganancia : "",
-      luxuria: typeof sins.luxuria === "string" ? sins.luxuria : "",
-      inveja: typeof sins.inveja === "string" ? sins.inveja : "",
-      gula: typeof sins.gula === "string" ? sins.gula : "",
-      ira: typeof sins.ira === "string" ? sins.ira : "",
-      preguica: typeof sins.preguica === "string" ? sins.preguica : "",
-    },
-    confidence: null,
-    evidence: [],
-  };
+    return {
+      business_model: {
+        value_proposition: typeof bmc.value_proposition === "string" ? bmc.value_proposition : "",
+        target_segments: Array.isArray(bmc.target_segments) ? bmc.target_segments : [],
+        customer_relationships: Array.isArray(bmc.customer_relationships) ? bmc.customer_relationships : [],
+        distribution_channels: Array.isArray(bmc.distribution_channels) ? bmc.distribution_channels : [],
+        key_activities: Array.isArray(bmc.key_activities) ? bmc.key_activities : [],
+        key_resources: Array.isArray(bmc.key_resources) ? bmc.key_resources : [],
+        key_partners: Array.isArray(bmc.key_partners) ? bmc.key_partners : [],
+        cost_structure: Array.isArray(bmc.cost_structure) ? bmc.cost_structure : [],
+        revenue_streams: Array.isArray(bmc.revenue_streams) ? bmc.revenue_streams : [],
+      },
+      swot: {
+        strengths: Array.isArray(swot.strengths) ? swot.strengths : [],
+        weaknesses: Array.isArray(swot.weaknesses) ? swot.weaknesses : [],
+        opportunities: Array.isArray(swot.opportunities) ? swot.opportunities : [],
+        threats: Array.isArray(swot.threats) ? swot.threats : [],
+      },
+      seven_sins_hooks: {
+        orgulho: typeof sins.orgulho === "string" ? sins.orgulho : "",
+        ganancia: typeof sins.ganancia === "string" ? sins.ganancia : "",
+        luxuria: typeof sins.luxuria === "string" ? sins.luxuria : "",
+        inveja: typeof sins.inveja === "string" ? sins.inveja : "",
+        gula: typeof sins.gula === "string" ? sins.gula : "",
+        ira: typeof sins.ira === "string" ? sins.ira : "",
+        preguica: typeof sins.preguica === "string" ? sins.preguica : "",
+      },
+      confidence: null,
+      evidence: [],
+    };
+  } catch (err) {
+    console.warn("[OnboardingPipeline] Squad Estratégia falhou, usando fallback seguro:", err);
+    return {
+      business_model: {
+        value_proposition: "",
+        target_segments: [],
+        customer_relationships: [],
+        distribution_channels: [],
+        key_activities: [],
+        key_resources: [],
+        key_partners: [],
+        cost_structure: [],
+        revenue_streams: [],
+      },
+      swot: { strengths: [], weaknesses: [], opportunities: [], threats: [] },
+      seven_sins_hooks: {
+        orgulho: "",
+        ganancia: "",
+        luxuria: "",
+        inveja: "",
+        gula: "",
+        ira: "",
+        preguica: "",
+      },
+      confidence: null,
+      evidence: [],
+    };
+  }
 }
 
 /**
@@ -1245,21 +1889,36 @@ Retorne o JSON:
   "evidence": []
 }`;
 
-  const res = await executeUnifiedAiCall({
-    systemPrompt,
-    userPrompt,
-    responseFormat: "json_object",
-    temperature: 0.25,
-  });
+  try {
+    const res = await executeUnifiedAiCall({
+      systemPrompt,
+      userPrompt,
+      responseFormat: "json_object",
+      temperature: 0.25,
+      ownerId: evidence.ownerId,
+      storeId: evidence.storeId,
+      feature: "magic_onboarding",
+      taskType: "fast_json",
+    });
 
-  const parsed = res.parsedJson || {};
-  return {
-    direct_competitors: Array.isArray(parsed.direct_competitors) ? parsed.direct_competitors : [],
-    competitive_differentials: Array.isArray(parsed.competitive_differentials) ? parsed.competitive_differentials : [],
-    market_opportunities: Array.isArray(parsed.market_opportunities) ? parsed.market_opportunities : [],
-    confidence: null,
-    evidence: [],
-  };
+    const parsed = res.parsedJson || {};
+    return {
+      direct_competitors: Array.isArray(parsed.direct_competitors) ? parsed.direct_competitors : [],
+      competitive_differentials: Array.isArray(parsed.competitive_differentials) ? parsed.competitive_differentials : [],
+      market_opportunities: Array.isArray(parsed.market_opportunities) ? parsed.market_opportunities : [],
+      confidence: null,
+      evidence: [],
+    };
+  } catch (err) {
+    console.warn("[OnboardingPipeline] Squad Mercado falhou, usando fallback seguro:", err);
+    return {
+      direct_competitors: [],
+      competitive_differentials: [],
+      market_opportunities: [],
+      confidence: null,
+      evidence: [],
+    };
+  }
 }
 
 // ============================================================
@@ -1278,8 +1937,8 @@ export async function runConsolidationAndJudge(
   const systemPrompt = `Você é o Juiz Final do Concílio de IAs do Waesy.
 Sua missão é produzir um rascunho de briefing para revisão humana; a IA não é fonte de verdade nem pesquisador externo nesta etapa.
 Regras Absolutas:
-1. Se o site contiver produtos/serviços reais com preços, extraia até 5 itens legítimos. Se não contiver produtos explícitos com preços, deixe suggested_products como array vazio []. PROIBIDO criar itens fake.
-2. Contato: extraia WhatsApp (apenas dígitos), telefone, e-mail e endereço se mencionados. Se ausente, deixe null sem inventar.
+1. Extraia até 6 produtos, pacotes, serviços ou ofertas reais mencionados no site (ex: { "name": "...", "description": "...", "price_cents": 0, "category": "..." }). Se o preço em R$ aparecer explicitamente, converta para centavos (ex: R$ 1.290,00 -> 129000). Se não houver preço explícito, use price_cents: 0 ("Sob consulta"). PROIBIDO inventar itens que não estejam no texto.
+2. Contato: extraia WhatsApp (apenas dígitos), telefone, e-mail, cidade, estado (UF 2 letras) e endereço se mencionados. Se ausente, deixe null sem inventar.
 3. Se algum campo crucial não tiver evidência factual suficiente, anote no array unconfirmed_fields.
 4. Retorne estritamente o JSON final consolidado.`;
 
@@ -1291,11 +1950,11 @@ Regras Absolutas:
 - Concorrência: ${market.direct_competitors.map((c) => c.name).join(", ")}
 
 Texto Bruto Original para checagem de fatos e catálogo:
-${evidence.scrapedMarkdown?.slice(0, 3000) || evidence.rawTextSample}
+${evidence.scrapedMarkdown?.slice(0, 4000) || evidence.rawTextSample}
 
-Retorne o JSON Consolidado:
+Retorne o JSON Consolidado (use em "category" um destes IDs exatos: "events", "turismo", "gastronomia", "servicos", "hospedagem", "equipamentos", "comercio", "salao", "barbearia", "clinica", "oficina", "contabilidade", "advocacia", "outros"):
 {
-  "company_name": "${design.brand_name}",
+  "company_name": "${design.brand_name || evidence.cleanBrandName || ""}",
   "category": "",
   "bio": "",
   "tagline": "",
@@ -1311,84 +1970,144 @@ Retorne o JSON Consolidado:
   "unconfirmed_fields": []
 }`;
 
-  const res = await executeUnifiedAiCall({
-    systemPrompt,
-    userPrompt,
-    responseFormat: "json_object",
-    temperature: 0.15,
-  });
+  let parsed: Record<string, any> = {};
+  try {
+    const res = await executeUnifiedAiCall({
+      systemPrompt,
+      userPrompt,
+      responseFormat: "json_object",
+      temperature: 0.15,
+      ownerId: evidence.ownerId,
+      storeId: evidence.storeId,
+      feature: "magic_onboarding",
+      taskType: "fast_json",
+    });
+    parsed = res.parsedJson || {};
+  } catch (err) {
+    console.warn("[OnboardingPipeline] Juiz Final falhou, usando consolidação determinística dos squads:", err);
+  }
 
-  const parsed = res.parsedJson || {};
   const contact = parsed.contact || {};
   const normalizeForMatch = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
   const sourceText = normalizeForMatch([
     evidence.sourceUrl,
     evidence.pageTitle,
+    evidence.cleanBrandName || "",
     evidence.metaDescription || "",
     evidence.scrapedMarkdown || "",
     evidence.rawTextSample,
   ].join("\n"));
   const rawProducts = Array.isArray(parsed.suggested_products) ? parsed.suggested_products : [];
-  const suggestedProducts = rawProducts.filter((item: any) => {
-    if (!item || typeof item.name !== "string" || !item.name.trim() || !Number.isInteger(item.price_cents) || item.price_cents <= 0) return false;
-    const productName = normalizeForMatch(item.name);
-    const brlComma = (item.price_cents / 100).toFixed(2).replace(".", ",");
-    const brlDot = (item.price_cents / 100).toFixed(2);
-    return productName.length >= 3 && sourceText.includes(productName) && (sourceText.includes(brlComma) || sourceText.includes(brlDot));
-  });
+  const suggestedProducts = rawProducts
+    .filter((item: any) => {
+      if (!item || typeof item.name !== "string" || item.name.trim().length < 3) return false;
+      const productName = normalizeForMatch(item.name);
+      return sourceText.includes(productName);
+    })
+    .map((item: any) => {
+      const rawCents = parseBrlPriceToCents(item.price_cents ?? item.price ?? item.price_brl);
+      if (rawCents <= 0) {
+        return {
+          name: String(item.name).trim(),
+          description: typeof item.description === "string" && item.description.trim() ? item.description.trim() : String(item.name).trim(),
+          price_cents: 0,
+          category: typeof item.category === "string" ? item.category : undefined,
+        };
+      }
+      const brlDot = (rawCents / 100).toFixed(2);
+      const brlComma = brlDot.replace(".", ",");
+      const [intPart, decPart] = brlDot.split(".");
+      const brlThousands = `${intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ".")},${decPart}`;
+      const integerStr = rawCents % 100 === 0 ? String(rawCents / 100) : "";
+      const integerThousands = rawCents % 100 === 0 ? intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ".") : "";
+      const priceVerified =
+        sourceText.includes(brlComma) ||
+        sourceText.includes(brlDot) ||
+        sourceText.includes(brlThousands) ||
+        (integerThousands.length >= 4 && sourceText.includes(integerThousands)) ||
+        (integerStr.length >= 2 && sourceText.includes(integerStr));
+      return {
+        name: String(item.name).trim(),
+        description: typeof item.description === "string" && item.description.trim() ? item.description.trim() : String(item.name).trim(),
+        price_cents: priceVerified ? rawCents : 0,
+        category: typeof item.category === "string" ? item.category : undefined,
+      };
+    })
+    .slice(0, 6);
   const unconfirmedFields = Array.isArray(parsed.unconfirmed_fields)
     ? parsed.unconfirmed_fields.filter((field: unknown): field is string => typeof field === "string")
     : [];
-  if (suggestedProducts.length < rawProducts.length) unconfirmedFields.push("suggested_products: alguns itens foram removidos porque nome/preço não aparecem literalmente nas fontes capturadas");
+  if (suggestedProducts.length < rawProducts.length) unconfirmedFields.push("suggested_products: alguns itens foram removidos porque não aparecem literalmente nas fontes capturadas");
 
+  const det = evidence.deterministicFacts || {};
   const sourceDigits = sourceText.replace(/\D/g, "");
   const verifiedContactValue = (key: "whatsapp" | "phone" | "email" | "city" | "state" | "address") => {
     const raw = contact[key];
-    if (typeof raw !== "string" || !raw.trim()) return undefined;
-    const normalized = normalizeForMatch(raw);
-    const verified = key === "whatsapp" || key === "phone"
-      ? raw.replace(/\D/g, "").length >= 8 && sourceDigits.includes(raw.replace(/\D/g, ""))
-      : sourceText.includes(normalized);
-    if (!verified) unconfirmedFields.push(`contact.${key}: removido porque não foi encontrado literalmente nas fontes capturadas`);
-    return verified ? raw : undefined;
+    if (typeof raw === "string" && raw.trim()) {
+      const normalized = normalizeForMatch(raw);
+      const rawDigits = raw.replace(/\D/g, "").replace(/^55(\d{10,11})$/, "$1");
+      const verified = key === "whatsapp" || key === "phone"
+        ? rawDigits.length >= 8 && sourceDigits.includes(rawDigits)
+        : sourceText.includes(normalized);
+      if (verified) return raw;
+      unconfirmedFields.push(`contact.${key}: removido porque não foi encontrado literalmente nas fontes capturadas`);
+    }
+    return det[key];
   };
   const sourceCompanyName = typeof parsed.company_name === "string" ? parsed.company_name.trim() : "";
   const companyName = sourceCompanyName && sourceText.includes(normalizeForMatch(sourceCompanyName))
     ? sourceCompanyName
-    : (evidence.pageTitle || evidence.domain);
+    : (evidence.cleanBrandName || evidence.pageTitle || evidence.domain);
   if (sourceCompanyName && companyName !== sourceCompanyName) unconfirmedFields.push("company_name: usando título do site/domínio porque o nome sugerido não foi localizado literalmente");
+
+  const resolvedPrimaryColor = design.primary_color || det.primaryColor || "";
+  const resolvedSecondaryColor = design.secondary_color || det.secondaryColor || "";
+  const resolvedAccentColor = design.accent_color || det.accentColor || "";
+  const resolvedBio =
+    (typeof parsed.bio === "string" && parsed.bio.trim()) ||
+    copy.bio_concise ||
+    evidence.metaDescription ||
+    "";
 
   return {
     analysis_status: "ai_generated_draft",
     requires_human_review: true,
     company_name: companyName,
     category: parsed.category || "",
-    bio: typeof parsed.bio === "string" ? parsed.bio : copy.bio_concise,
-    tagline: typeof parsed.tagline === "string" ? parsed.tagline : copy.tagline,
+    bio: resolvedBio,
+    tagline: typeof parsed.tagline === "string" && parsed.tagline.trim() ? parsed.tagline : copy.tagline,
     logo_url: evidence.logoUrl || null,
     cover_url: evidence.coverUrl || null,
     brand_kit: {
-      primary_color: design.primary_color,
-      secondary_color: design.secondary_color,
-      accent_color: design.accent_color,
-      typography: design.typography,
+      primary_color: resolvedPrimaryColor,
+      secondary_color: resolvedSecondaryColor,
+      accent_color: resolvedAccentColor,
+      typography: {
+        heading: design.typography?.heading || det.fontHeading || "",
+        body: design.typography?.body || det.fontBody || "",
+      },
     },
     brand_dna: {
       archetype: copy.archetype,
       archetype_justification: copy.archetype_justification,
       tone_of_voice: copy.tone_of_voice,
+      tone_adjectives: copy.tone_adjectives,
       tone_rules: copy.tone_rules,
+      do_words: copy.do_words,
       content_pillars: copy.content_pillars,
       forbidden_words: copy.dont_words,
+      positioning_statement: pr.positioning_statement,
+      value_proposition: pr.value_proposition,
       color_palette: {
-        primary: design.primary_color,
-        secondary: design.secondary_color,
-        accent: design.accent_color,
+        primary: resolvedPrimaryColor,
+        secondary: resolvedSecondaryColor,
+        accent: resolvedAccentColor,
         background: design.background_color,
-        text: design.primary_color,
+        text: resolvedPrimaryColor,
       },
       seven_sins_triggers: biz.seven_sins_hooks,
     },
+    captured_posts: evidence.capturedPosts || [],
     briefing: {
       title: `Rascunho de briefing (IA; requer revisão) — ${parsed.company_name || design.brand_name}`,
       business_model_text: JSON.stringify(biz.business_model, null, 2),
@@ -1434,16 +2153,40 @@ Retorne o JSON Consolidado:
 // 8. Etapa 5: Persistência E2E Atômica no Banco de Dados
 // ============================================================
 
+export interface PersistOnboardingOptions {
+  preserveStoreFields?: boolean;
+  brandKitColors?: {
+    primary?: string;
+    secondary?: string;
+    accent?: string;
+  };
+  selectedProducts?: Array<{
+    name: string;
+    description: string;
+    price_cents: number;
+    category?: string;
+  }>;
+  logoUrl?: string | null;
+  coverUrl?: string | null;
+}
+
 export async function persistOnboardingResults(
   storeId: string,
   consolidated: FinalConsolidatedBriefing,
   sourceUrl: string,
-  jobId: string
+  jobId: string,
+  options?: PersistOnboardingOptions
 ) {
   const supabase = getServerClient();
   const now = new Date().toISOString();
 
-  // A. Atualizar tabela stores
+  const resolvedPrimary = options?.brandKitColors?.primary || consolidated.brand_kit.primary_color || "";
+  const resolvedSecondary = options?.brandKitColors?.secondary || consolidated.brand_kit.secondary_color || "";
+  const resolvedAccent = options?.brandKitColors?.accent || consolidated.brand_kit.accent_color || "";
+  const resolvedLogo = options?.logoUrl !== undefined ? options.logoUrl : consolidated.logo_url || null;
+  const resolvedCover = options?.coverUrl !== undefined ? options.coverUrl : consolidated.cover_url || null;
+
+  // A. Atualizar tabela stores (sem sobrescrever campos editados pelo usuário quando preserveStoreFields=true)
   const { data: currentStore } = await supabase
     .from("stores")
     .select("settings")
@@ -1453,53 +2196,83 @@ export async function persistOnboardingResults(
   const existingSettings = currentStore?.settings || {};
   const updatedSettings = {
     ...existingSettings,
+    bio: consolidated.bio || existingSettings.bio || "",
+    website: sourceUrl || existingSettings.website || null,
+    contact_whatsapp: consolidated.contact.whatsapp || existingSettings.contact_whatsapp || null,
     brand_voice: consolidated.brand_dna.tone_of_voice,
     archetype: consolidated.brand_dna.archetype,
     magic_onboarded_at: now,
     magic_onboarding_url: sourceUrl,
     magic_onboarding_job_id: jobId,
     theme_colors: {
-      primary: consolidated.brand_kit.primary_color,
-      accent: consolidated.brand_kit.accent_color,
-      secondary: consolidated.brand_kit.secondary_color,
+      primary: resolvedPrimary,
+      accent: resolvedAccent,
+      secondary: resolvedSecondary,
     },
   };
 
-  await supabase
-    .from("stores")
-    .update({
-      name: consolidated.company_name,
-      bio: consolidated.bio,
-      city: consolidated.contact.city,
-      state: consolidated.contact.state,
-      address: consolidated.contact.address || null,
-      phone: consolidated.contact.phone || null,
-      contact_whatsapp: consolidated.contact.whatsapp || null,
-      website: sourceUrl,
-      settings: updatedSettings,
-      updated_at: now,
-    })
-    .eq("id", storeId);
+  if (options?.preserveStoreFields) {
+    await supabase
+      .from("stores")
+      .update({
+        settings: updatedSettings,
+        updated_at: now,
+      })
+      .eq("id", storeId);
+  } else {
+    await supabase
+      .from("stores")
+      .update({
+        name: consolidated.company_name.slice(0, 120),
+        description: consolidated.bio || null,
+        city: consolidated.contact.city || null,
+        state: consolidated.contact.state || null,
+        address: consolidated.contact.address || null,
+        phone: consolidated.contact.phone || consolidated.contact.whatsapp || null,
+        settings: updatedSettings,
+        updated_at: now,
+      })
+      .eq("id", storeId);
+  }
 
-  // B. Upsert em public.brand_kits
+  // B. Upsert em public.brand_kits (incluindo jsonb colors e logos para BrandedApp / BrandKit Editor)
   const { data: existingBrandKit } = await supabase
     .from("brand_kits")
     .select("id")
     .eq("store_id", storeId)
     .maybeSingle();
 
+  const canonicalColors = {
+    primary: resolvedPrimary,
+    secondary: resolvedSecondary,
+    accent: resolvedAccent,
+    background: consolidated.brand_dna.color_palette?.background || "",
+    text: resolvedPrimary,
+    palette: [resolvedPrimary, resolvedSecondary, resolvedAccent].filter(Boolean),
+  };
+
+  const canonicalLogos = {
+    main_url: resolvedLogo,
+    icon_url: resolvedLogo,
+    cover_url: resolvedCover,
+    dark_url: null,
+    light_url: null,
+  };
+
   const brandKitPayload = {
     store_id: storeId,
     brand_name: consolidated.company_name,
     tagline: consolidated.tagline,
     mission: consolidated.briefing.ideal_customer_profile.uvp || `Entregar a melhor experiência em ${consolidated.category}`,
-    vision: `Ser referência regional e modelo de atendimento em ${consolidated.contact.city}`,
+    vision: `Ser referência regional e modelo de atendimento em ${consolidated.contact.city || "sua região"}`,
     values: consolidated.brand_dna.tone_rules.slice(0, 5),
     tone_of_voice: consolidated.brand_dna.tone_of_voice,
     target_audience: consolidated.briefing.ideal_customer_profile.positioning || "Clientes locais qualificados",
-    primary_color: consolidated.brand_kit.primary_color,
-    secondary_color: consolidated.brand_kit.secondary_color,
-    accent_color: consolidated.brand_kit.accent_color,
+    primary_color: resolvedPrimary,
+    secondary_color: resolvedSecondary,
+    accent_color: resolvedAccent,
+    colors: canonicalColors,
+    logos: canonicalLogos,
     typography: consolidated.brand_kit.typography,
     archetype: consolidated.brand_dna.archetype,
     updated_at: now,
@@ -1511,7 +2284,7 @@ export async function persistOnboardingResults(
     await supabase.from("brand_kits").insert(brandKitPayload);
   }
 
-  // C. Upsert em public.brand_dna_profiles (7 Pecados + SWOT)
+  // C. Upsert em public.brand_dna_profiles (7 Pecados + SWOT + Paleta + Logos)
   const { data: existingDna } = await supabase
     .from("brand_dna_profiles")
     .select("id")
@@ -1524,9 +2297,18 @@ export async function persistOnboardingResults(
     archetype_justification: consolidated.brand_dna.archetype_justification,
     tone_of_voice: consolidated.brand_dna.tone_of_voice,
     tone_rules: consolidated.brand_dna.tone_rules,
+    do_words: consolidated.brand_dna.do_words || [],
     content_pillars: consolidated.brand_dna.content_pillars,
     forbidden_words: consolidated.brand_dna.forbidden_words,
-    color_palette: consolidated.brand_dna.color_palette,
+    color_palette: canonicalColors,
+    logos: canonicalLogos,
+    typography: consolidated.brand_kit.typography,
+    source_url: sourceUrl || null,
+    source_evidence: {
+      sources_used: consolidated.evidence_summary?.sources_used || [],
+      screenshots_captured: consolidated.evidence_summary?.screenshots_captured || [],
+      captured_posts: consolidated.captured_posts || [],
+    },
     seven_sins_triggers: consolidated.brand_dna.seven_sins_triggers,
     swot_analysis: {
       strengths: consolidated.briefing.swot_strengths,
@@ -1613,19 +2395,31 @@ export async function persistOnboardingResults(
     console.warn("[onboarding-pipeline] Aviso ao persistir store_business_model_canvas:", bmcErr);
   }
 
-  // E. Inserir produtos reais detectados (se existirem)
+  // E. Inserir produtos reais detectados ou selecionados pelo usuário (colunas reais: store_id, title, slug, description, price_cents, status, attributes)
+  const productsToInsert = options?.selectedProducts !== undefined
+    ? options.selectedProducts
+    : consolidated.suggested_products || [];
   let createdProductsCount = 0;
-  if (consolidated.suggested_products && consolidated.suggested_products.length > 0) {
-    for (const item of consolidated.suggested_products.slice(0, 5)) {
-      if (!item.name || item.name.length < 2) continue;
+  if (productsToInsert.length > 0) {
+    for (const [idx, item] of productsToInsert.slice(0, 8).entries()) {
+      const cleanTitle = (item.name || "").trim().slice(0, 300);
+      if (cleanTitle.length < 2) continue;
+      const slugBase =
+        cleanTitle
+          .toLowerCase()
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-+|-+$/g, "") || "item";
+      const productSlug = `${slugBase}-${idx + 1}-${Date.now().toString(36).slice(-4)}`;
       const { error: pErr } = await supabase.from("products").insert({
         store_id: storeId,
-        name: item.name,
-        description: item.description || item.name,
-        price_cents: Number(item.price_cents || 0),
-        is_active: true,
-        status: "published",
-        metadata: {
+        title: cleanTitle,
+        slug: productSlug,
+        description: item.description || cleanTitle,
+        price_cents: Math.max(0, Math.round(Number(item.price_cents || 0))),
+        status: "active",
+        attributes: {
           source: "magic_onboarding_ai_concilio",
           category_name: item.category || consolidated.category,
         },
@@ -1634,25 +2428,27 @@ export async function persistOnboardingResults(
     }
   }
 
-  // F. Sincronizar directory_listings
-  await supabase.from("directory_listings").upsert(
-    {
-      store_id: storeId,
-      title: consolidated.company_name,
-      description: consolidated.bio,
-      category: consolidated.category,
-      city: consolidated.contact.city,
-      state: consolidated.contact.state,
-      address: consolidated.contact.address || null,
-      phone: consolidated.contact.phone || consolidated.contact.whatsapp || null,
-      whatsapp: consolidated.contact.whatsapp || null,
-      website: sourceUrl,
-      is_active: true,
-      is_verified: false,
-      updated_at: now,
-    },
-    { onConflict: "store_id" }
-  );
+  // F. Sincronizar directory_listings (colunas reais: store_id, business_name, description, category, city, state, address, contact_phone, contact_whatsapp, website_url, status, is_verified)
+  if (!options?.preserveStoreFields) {
+    await supabase.from("directory_listings").upsert(
+      {
+        store_id: storeId,
+        business_name: consolidated.company_name,
+        description: consolidated.bio,
+        category: consolidated.category || "servicos",
+        city: consolidated.contact.city,
+        state: consolidated.contact.state,
+        address: consolidated.contact.address || null,
+        contact_phone: consolidated.contact.phone || consolidated.contact.whatsapp || null,
+        contact_whatsapp: consolidated.contact.whatsapp || null,
+        website_url: sourceUrl || null,
+        status: "active",
+        is_verified: false,
+        updated_at: now,
+      },
+      { onConflict: "store_id" }
+    );
+  }
 
   // G. Sincronizar rascunhos do onboarding sem sobrescrever respostas humanas existentes.
   try {

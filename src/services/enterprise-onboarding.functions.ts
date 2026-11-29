@@ -12,7 +12,7 @@ import { getRequest, getResponseHeaders, setCookie } from "@tanstack/start-serve
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity, getSSRClient, clearIdentityCache } from "@/lib/server-access";
-import { resolveUniqueStoreSlug } from "@/lib/slug-utils";
+import { generateSlug, resolveUniqueStoreSlug } from "@/lib/slug-utils";
 import {
   cleanDocument,
   validateCpfMod11,
@@ -20,7 +20,10 @@ import {
   validateBirthDate,
 } from "@/lib/document-validator";
 import { resolveCanonicalCookieDomain } from "@/lib/auth-cookie-sanitizer";
-import { resolveSubsystemBySlug, resolveSubsystemFromHost } from "@/lib/vertical-subsystems";
+import { resolveSubsystemBySlug } from "@/lib/vertical-subsystems";
+import { getUnifiedNicheSpec } from "@/lib/niches/niche-ssot";
+import { VERTICAL_PLAN_CATALOG } from "@/lib/architecture/module-plan-governance";
+import { buildDefaultStoreBiolinks } from "@/lib/onboarding/company-autofill";
 
 export const registerEnterpriseOnboardingSchema = z.object({
   // Dados do Titular / Responsável Legal
@@ -52,6 +55,14 @@ export const registerEnterpriseOnboardingSchema = z.object({
   city: z.string().min(2, "Cidade é obrigatória"),
   state: z.string().min(2, "Estado (UF) é obrigatório").max(2),
   address: z.string().max(200).optional().or(z.literal("")),
+  zipCode: z.string().max(12).optional().or(z.literal("")),
+  street: z.string().max(160).optional().or(z.literal("")),
+  number: z.string().max(30).optional().or(z.literal("")),
+  complement: z.string().max(120).optional().or(z.literal("")),
+  neighborhood: z.string().max(120).optional().or(z.literal("")),
+  latitude: z.number().optional(),
+  longitude: z.number().optional(),
+  selectedPlan: z.enum(["free", "starter", "professional", "pro", "enterprise"]).optional(),
 });
 
 export type RegisterEnterpriseOnboardingInput = z.infer<
@@ -157,22 +168,44 @@ export const registerEnterpriseOnboardingFn = createServerFn({ method: "POST" })
           },
         });
 
-        if (createErr || !created.user) {
-          throw new Error("Falha ao registrar credencial corporativa: " + (createErr?.message || "Erro desconhecido."));
-        }
-        userId = created.user.id;
+        if (createErr || !created?.user) {
+          const errMsg = String(createErr?.message || "");
+          if (/already|exists|registered/i.test(errMsg)) {
+            const supabase = await getSSRClient(resHeaders);
+            const { data: signInData, error: signInErr } = await supabase.auth.signInWithPassword({
+              email: cleanEmail,
+              password: data.password,
+            });
+            if (signInErr || !signInData.user) {
+              throw new Error(
+                "Este e-mail corporativo já possui conta no Waesy. Digite sua senha correta para prosseguir com o credenciamento da empresa."
+              );
+            }
+            userId = signInData.user.id;
+            if (signInData.session) {
+              newSessionTokens = {
+                access_token: signInData.session.access_token,
+                refresh_token: signInData.session.refresh_token,
+              };
+            }
+          } else {
+            throw new Error("Falha ao registrar credencial corporativa: " + (errMsg || "Erro desconhecido."));
+          }
+        } else {
+          userId = created.user.id;
 
-        // Autentica via SSR client para persistir cookies de sessão do novo usuário
-        const supabase = await getSSRClient(resHeaders);
-        const { data: signInData } = await supabase.auth.signInWithPassword({
-          email: cleanEmail,
-          password: data.password,
-        });
-        if (signInData?.session) {
-          newSessionTokens = {
-            access_token: signInData.session.access_token,
-            refresh_token: signInData.session.refresh_token,
-          };
+          // Autentica via SSR client para persistir cookies de sessão do novo usuário
+          const supabase = await getSSRClient(resHeaders);
+          const { data: signInData } = await supabase.auth.signInWithPassword({
+            email: cleanEmail,
+            password: data.password,
+          });
+          if (signInData?.session) {
+            newSessionTokens = {
+              access_token: signInData.session.access_token,
+              refresh_token: signInData.session.refresh_token,
+            };
+          }
         }
       }
     }
@@ -181,30 +214,54 @@ export const registerEnterpriseOnboardingFn = createServerFn({ method: "POST" })
       throw new Error("Não foi possível resolver a identidade do responsável legal.");
     }
 
-    // 3. Garantir Perfil do Titular Atualizado no Postgres (profiles)
-    await adminDb.from("profiles").upsert(
+    // 3. Garantir Perfil do Titular Atualizado no Postgres (profiles) respeitando imutabilidade civil
+    const { data: existingProfile } = await adminDb
+      .from("profiles")
+      .select("id, full_name, cpf, birth_date, phone, role, is_verified")
+      .eq("id", userId)
+      .maybeSingle();
+
+    const preservedRole =
+      existingProfile?.role &&
+      ["platform_admin", "master", "admin_master", "superadmin"].includes(existingProfile.role)
+        ? existingProfile.role
+        : "owner";
+    const resolvedProfileCpf =
+      existingProfile?.cpf && cleanDocument(existingProfile.cpf).length === 11
+        ? cleanDocument(existingProfile.cpf)
+        : cleanCpf;
+    const resolvedProfileBirthDate =
+      existingProfile?.birth_date || birthCheck.isoDate || data.birthDate;
+    const resolvedProfileFullName =
+      existingProfile?.is_verified && existingProfile?.full_name?.trim()
+        ? existingProfile.full_name.trim()
+        : data.fullName.trim();
+
+    const { error: profileUpsertErr } = await adminDb.from("profiles").upsert(
       {
         id: userId,
-        full_name: data.fullName.trim(),
-        cpf: cleanCpf,
-        phone: cleanPhone || null,
-        birth_date: data.birthDate,
-        role: "owner",
+        full_name: resolvedProfileFullName,
+        cpf: resolvedProfileCpf,
+        phone: cleanPhone || existingProfile?.phone || null,
+        birth_date: resolvedProfileBirthDate,
+        role: preservedRole,
       },
       { onConflict: "id" }
     );
+    if (profileUpsertErr) {
+      console.warn("[registerEnterpriseOnboardingFn] Aviso ao sincronizar profile:", profileUpsertErr.message);
+    }
 
     // 4. Resolver slug único para a nova loja
     const storeSlug = await resolveUniqueStoreSlug(adminDb, data.tradeName);
 
-    // 5. Criar Organização
+    // 5. Criar Organização (colunas reais: id, name, slug, created_at, updated_at)
+    const orgName = (data.corporateName?.trim() || data.tradeName.trim()).slice(0, 120);
     const { data: org, error: orgError } = await adminDb
       .from("organizations")
       .insert({
-        name: data.corporateName?.trim() || data.tradeName.trim(),
+        name: orgName,
         slug: storeSlug,
-        cnpj: cleanCnpj || null,
-        status: "active",
       })
       .select("id")
       .single();
@@ -222,46 +279,103 @@ export const registerEnterpriseOnboardingFn = createServerFn({ method: "POST" })
       resolvedSub?.brandVerticalId ||
       resolvedSub?.id ||
       (data.niche === "talk" ? "talk" : data.niche === "copilot" ? "waesy_copilot" : "waesy");
-    const resolvedVerticalSku =
-      data.verticalSku?.trim() ||
-      resolvedSub?.defaultVerticalSku ||
-      (data.niche === "pro" ? "waesy_bundle_pro" : undefined);
     const resolvedPrimaryNiche =
       resolvedSub?.primaryNicheId || data.niche;
+    const nicheSpec = getUnifiedNicheSpec(resolvedPrimaryNiche || "services");
+    const requestedSku =
+      data.verticalSku?.trim() ||
+      resolvedSub?.defaultVerticalSku ||
+      (data.niche === "pro" ? "waesy_bundle_pro" : nicheSpec.defaultVerticalSku);
+    const resolvedSkuKey =
+      requestedSku && requestedSku in VERTICAL_PLAN_CATALOG
+        ? (requestedSku as keyof typeof VERTICAL_PLAN_CATALOG)
+        : nicheSpec.defaultVerticalSku;
+    const verticalPlan = VERTICAL_PLAN_CATALOG[resolvedSkuKey];
     const isAllInOnePro =
-      resolvedVerticalSku === "waesy_bundle_pro" ||
+      verticalPlan.sku === "waesy_bundle_pro" ||
       resolvedBrandOrigin === "waesy_studio" ||
       resolvedBrandOrigin === "pro" ||
       data.vertical === "pro" ||
       data.niche === "pro";
-    const resolvedTier = isAllInOnePro ? "pro" : "starter";
+    const selectedPlanRaw = String(data.selectedPlan || "free").trim().toLowerCase();
+    const isFreePlan = !selectedPlanRaw || selectedPlanRaw === "free";
+    const resolvedTier = isFreePlan ? "free" : isAllInOnePro ? "pro" : verticalPlan.baseTier;
+    const resolvedPlanTier = isFreePlan ? "free" : verticalPlan.baseTier;
+    const resolvedVerticalSku = isFreePlan ? null : verticalPlan.sku;
+    const resolvedEnabledModules = isFreePlan ? [] : verticalPlan.includedModules;
+    const resolvedSubscriptionStatus = isFreePlan ? "active" : "trialing";
+    const resolvedMarketplaceOptIn =
+      resolvedBrandOrigin === "waesy" || resolvedBrandOrigin === "waesy_studio";
+    const trialEndsAt = isFreePlan ? null : new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString();
+
+    const defaultBiolinks = buildDefaultStoreBiolinks({
+      slug: storeSlug,
+      phone: cleanPhone || undefined,
+      city: data.city.trim(),
+      state: data.state.trim().toUpperCase(),
+    });
 
     const settings = {
-      type: data.niche,
-      segment: resolvedPrimaryNiche,
+      type: nicheSpec.id,
+      segment: nicheSpec.id,
       category: data.niche,
-      niche: data.niche,
-      primary_niche_id: resolvedPrimaryNiche,
+      niche: nicheSpec.id,
+      primary_niche_id: nicheSpec.id,
+      macro_vertical: nicheSpec.macroVertical,
       brand_origin: resolvedBrandOrigin,
       vertical_sku: resolvedVerticalSku,
+      plan_tier: resolvedPlanTier,
       subscription_tier: resolvedTier,
+      subscription_status: resolvedSubscriptionStatus,
+      enabled_modules: resolvedEnabledModules,
+      active_modules: resolvedEnabledModules,
       trade_name: data.tradeName.trim(),
       corporate_name: data.corporateName?.trim() || data.tradeName.trim(),
+      cnpj: cleanCnpj || null,
+      zip_code: data.zipCode?.replace(/\D/g, "") || null,
+      street: data.street?.trim() || null,
+      number: data.number?.trim() || null,
+      complement: data.complement?.trim() || null,
+      neighborhood: data.neighborhood?.trim() || null,
+      latitude: data.latitude ?? null,
+      longitude: data.longitude ?? null,
+      is_address_public: true,
+      coverage_cities: [data.city.trim()],
+      biolinks: defaultBiolinks,
+      user_id: userId,
       created_by: userId,
       created_via: "enterprise_onboarding_autonomous",
     };
 
+    const builtAddress =
+      data.address?.trim() ||
+      (data.street?.trim()
+        ? `${data.street.trim()}, ${data.number?.trim() || "S/N"}${data.neighborhood?.trim() ? ` - ${data.neighborhood.trim()}` : ""}, ${data.city.trim()} - ${data.state.trim().toUpperCase()}`
+        : null);
+
     const storePayload = {
       organization_id: org.id,
-      name: data.tradeName.trim(),
+      name: data.tradeName.trim().slice(0, 120),
       slug: storeSlug,
       cnpj: cleanCnpj || null,
       city: data.city.trim(),
       state: data.state.trim().toUpperCase(),
-      address: data.address?.trim() || null,
+      address: builtAddress,
+      zip_code: data.zipCode?.replace(/\D/g, "") || null,
       phone: cleanPhone || null,
       email: data.email.trim(),
+      primary_niche_id: nicheSpec.id,
+      enabled_niches: [nicheSpec.id],
       brand_origin: resolvedBrandOrigin,
+      waesy_marketplace_enabled: resolvedMarketplaceOptIn,
+      publish_to_marketplace: resolvedMarketplaceOptIn,
+      vertical_sku: resolvedVerticalSku,
+      plan_tier: resolvedPlanTier,
+      subscription_tier: resolvedTier,
+      subscription_status: resolvedSubscriptionStatus,
+      trial_ends_at: trialEndsAt,
+      billing_cycle: "monthly",
+      enabled_modules: resolvedEnabledModules,
       settings,
       context_profile_id: userId,
       is_active: true,
@@ -297,6 +411,53 @@ export const registerEnterpriseOnboardingFn = createServerFn({ method: "POST" })
       await adminDb.from("stores").delete().eq("id", store.id);
       await adminDb.from("organizations").delete().eq("id", org.id);
       throw new Error("Falha ao registrar permissões de proprietário do espaço: " + memberError.message);
+    }
+
+    // 7.1 Provisionar Categorias Iniciais, Setores de Atendimento e App Oficial (/app/:slug)
+    try {
+      const defaultCategories =
+        nicheSpec.onboardingBlueprint.defaultCategories.length > 0
+          ? nicheSpec.onboardingBlueprint.defaultCategories
+          : ["Destaques", "Mais Vendidos", "Novidades"];
+
+      const catPayload = defaultCategories.map((catName, idx) => ({
+        store_id: store.id,
+        name: catName.slice(0, 100),
+        slug: `${generateSlug(catName) || "categoria"}-${idx + 1}`,
+        sort_order: idx,
+        status: "active",
+      }));
+      await adminDb.from("categories").insert(catPayload);
+
+      const defaultDepartments = nicheSpec.onboardingBlueprint.defaultDepartments || [];
+      if (defaultDepartments.length > 0) {
+        const deptPayload = defaultDepartments.map((dept) => ({
+          store_id: store.id,
+          slug: dept.slug || generateSlug(dept.name) || "geral",
+          name: dept.name,
+          description: `Fila automática provisionada para ${nicheSpec.label}`,
+          sla_minutes: 15,
+          is_active: true,
+        }));
+        await adminDb
+          .from("chat_departments")
+          .upsert(deptPayload, { onConflict: "store_id,slug", ignoreDuplicates: true });
+      }
+    } catch (bpErr: any) {
+      console.warn("[registerEnterpriseOnboardingFn] Aviso blueprint inicial:", bpErr?.message);
+    }
+
+    try {
+      const { provisionDefaultBrandedAppForStore } = await import("./branded-app.functions");
+      await provisionDefaultBrandedAppForStore({
+        storeId: store.id,
+        storeName: store.name,
+        storeSlug: store.slug,
+        nicheOrCategory: nicheSpec.id,
+        isAppEnabled: true,
+      });
+    } catch (appErr: any) {
+      console.warn("[registerEnterpriseOnboardingFn] Aviso ao provisionar App Oficial:", appErr?.message);
     }
 
     // 8. Escrever Cookies de Contexto e Ativação Imediata do Workspace
@@ -339,7 +500,186 @@ export const registerEnterpriseOnboardingFn = createServerFn({ method: "POST" })
       store_id: store.id,
       storeName: store.name,
       slug: store.slug,
-      redirectUrl: "/workspace",
+      redirectUrl: "/workspace/onboarding",
+      session: newSessionTokens,
+    };
+  });
+
+export const ensureEnterpriseTitularSessionSchema = z.object({
+  fullName: z.string().min(3, "Nome completo deve ter pelo menos 3 caracteres").max(120),
+  cpf: z.string().min(11, "CPF deve ter no mínimo 11 dígitos"),
+  birthDate: z.string().min(8, "Data de nascimento é obrigatória"),
+  phone: z.string().min(10, "Telefone com DDD é obrigatório"),
+  email: z.string().email("E-mail corporativo válido é obrigatório"),
+  password: z.string().min(6, "A senha deve ter no mínimo 6 caracteres").optional().or(z.literal("")),
+});
+
+export const ensureEnterpriseTitularSessionFn = createServerFn({ method: "POST" })
+  .validator(ensureEnterpriseTitularSessionSchema)
+  .handler(async ({ data }) => {
+    let resHeaders: Headers | undefined;
+    try {
+      const core: any = await import("@tanstack/start-server-core");
+      if (typeof core?.getResponseHeaders === "function") {
+        resHeaders = core.getResponseHeaders() as unknown as Headers;
+      }
+    } catch {
+      resHeaders = undefined;
+    }
+
+    const adminDb = getServerClient();
+    const cleanCpf = cleanDocument(data.cpf);
+    if (!cleanCpf || !validateCpfMod11(cleanCpf)) {
+      throw new Error("CPF do responsável legal inválido. Verifique os dígitos informados.");
+    }
+
+    const birthCheck = validateBirthDate(data.birthDate, { minAge: 18 });
+    if (!birthCheck.isValid) {
+      throw new Error(
+        birthCheck.error || "O responsável legal deve ser maior de 18 anos para registrar a empresa."
+      );
+    }
+
+    const cleanPhone = cleanDocument(data.phone);
+
+    let identity: any = null;
+    try {
+      identity = await getServerIdentity();
+    } catch {
+      identity = null;
+    }
+
+    let userId = identity?.id || null;
+    let newSessionTokens: { access_token: string; refresh_token: string } | null = null;
+
+    if (!userId) {
+      const cleanEmail = data.email.trim().toLowerCase();
+      if (!data.password || data.password.length < 6) {
+        throw new Error("Defina uma senha de acesso de no mínimo 6 caracteres para sua empresa.");
+      }
+
+      const { data: userLookup } = await adminDb.auth.admin
+        .listUsers({ perPage: 1000 })
+        .catch(() => ({ data: { users: [] } }));
+      const existingAuthUser = (userLookup?.users || []).find(
+        (u) => u.email?.toLowerCase() === cleanEmail
+      );
+
+      if (existingAuthUser) {
+        const supabase = await getSSRClient(resHeaders);
+        const { data: signInData, error: signInErr } = await supabase.auth.signInWithPassword({
+          email: cleanEmail,
+          password: data.password,
+        });
+        if (signInErr || !signInData.user) {
+          throw new Error(
+            "Este e-mail corporativo já possui conta no Waesy. Digite sua senha correta para prosseguir."
+          );
+        }
+        userId = signInData.user.id;
+        if (signInData.session) {
+          newSessionTokens = {
+            access_token: signInData.session.access_token,
+            refresh_token: signInData.session.refresh_token,
+          };
+        }
+      } else {
+        const { data: created, error: createErr } = await adminDb.auth.admin.createUser({
+          email: cleanEmail,
+          password: data.password,
+          email_confirm: true,
+          user_metadata: {
+            full_name: data.fullName.trim(),
+            cpf: cleanCpf,
+            role: "owner",
+          },
+        });
+
+        if (createErr || !created?.user) {
+          const errMsg = String(createErr?.message || "");
+          if (/already|exists|registered/i.test(errMsg)) {
+            const supabase = await getSSRClient(resHeaders);
+            const { data: signInData, error: signInErr } = await supabase.auth.signInWithPassword({
+              email: cleanEmail,
+              password: data.password,
+            });
+            if (signInErr || !signInData.user) {
+              throw new Error(
+                "Este e-mail corporativo já possui conta no Waesy. Digite sua senha correta para prosseguir."
+              );
+            }
+            userId = signInData.user.id;
+            if (signInData.session) {
+              newSessionTokens = {
+                access_token: signInData.session.access_token,
+                refresh_token: signInData.session.refresh_token,
+              };
+            }
+          } else {
+            throw new Error("Falha ao registrar credencial corporativa: " + (errMsg || "Erro desconhecido."));
+          }
+        } else {
+          userId = created.user.id;
+          const supabase = await getSSRClient(resHeaders);
+          const { data: signInData } = await supabase.auth.signInWithPassword({
+            email: cleanEmail,
+            password: data.password,
+          });
+          if (signInData?.session) {
+            newSessionTokens = {
+              access_token: signInData.session.access_token,
+              refresh_token: signInData.session.refresh_token,
+            };
+          }
+        }
+      }
+    }
+
+    if (!userId) {
+      throw new Error("Não foi possível resolver a identidade do responsável legal.");
+    }
+
+    const { data: existingProfile } = await adminDb
+      .from("profiles")
+      .select("id, full_name, cpf, birth_date, phone, role, is_verified")
+      .eq("id", userId)
+      .maybeSingle();
+
+    const preservedRole =
+      existingProfile?.role &&
+      ["platform_admin", "master", "admin_master", "superadmin"].includes(existingProfile.role)
+        ? existingProfile.role
+        : "owner";
+    const resolvedProfileCpf =
+      existingProfile?.cpf && cleanDocument(existingProfile.cpf).length === 11
+        ? cleanDocument(existingProfile.cpf)
+        : cleanCpf;
+    const resolvedProfileBirthDate =
+      existingProfile?.birth_date || birthCheck.isoDate || data.birthDate;
+    const resolvedProfileFullName =
+      existingProfile?.is_verified && existingProfile?.full_name?.trim()
+        ? existingProfile.full_name.trim()
+        : data.fullName.trim();
+
+    await adminDb.from("profiles").upsert(
+      {
+        id: userId,
+        full_name: resolvedProfileFullName,
+        cpf: resolvedProfileCpf,
+        phone: cleanPhone || existingProfile?.phone || null,
+        birth_date: resolvedProfileBirthDate,
+        role: preservedRole,
+      },
+      { onConflict: "id" }
+    );
+
+    try {
+      await clearIdentityCache();
+    } catch {}
+
+    return {
+      success: true,
+      userId,
       session: newSessionTokens,
     };
   });

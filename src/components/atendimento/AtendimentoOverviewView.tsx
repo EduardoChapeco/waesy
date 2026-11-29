@@ -7,7 +7,6 @@ import {
   Download,
   Inbox,
   Layers,
-  MessageSquare,
   Smartphone,
   Star,
   Users,
@@ -24,7 +23,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { WhatsAppOperationsMetricsPanel } from "@/components/chat/whatsapp-operations-metrics-panel";
-import type { AttendanceBusinessIntelligenceDTO } from "@/services/whatsapp-operations-metrics.functions";
+import {
+  formatOperationalWorkerStatusLabel,
+  resolveOperationalWorkerStatus,
+  type AttendanceBusinessIntelligenceDTO,
+} from "@/services/whatsapp-operations-metrics.functions";
+import { formatConcurrencyLimitShort } from "@/lib/atendimento/concurrency-limits";
 import { cn } from "@/lib/utils";
 
 function formatDurationSeconds(sec: number | null | undefined): string {
@@ -126,12 +130,7 @@ export function AtendimentoOverviewView({
     <div className="w-full px-0 sm:px-4 space-y-6">
       <AtendimentoSubmoduleHeader
         activeKey="overview"
-        title="Visão Geral & BI"
-        subtitle={
-          storeName
-            ? `Indicadores operacionais de atendimento, SLAs e filas — ${storeName}`
-            : "Indicadores operacionais de atendimento, SLAs e desempenho da equipe"
-        }
+        title="Visão Geral"
         showPrimaryChatCta
       />
 
@@ -309,12 +308,7 @@ export function AtendimentoOverviewView({
       <section className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <div className="lg:col-span-2 rounded-xl border border-border/60 bg-card p-4 space-y-4">
           <div className="flex items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-semibold text-foreground">Volume Diário</h2>
-              <p className="text-xs text-muted-foreground">
-                Últimos {recentDays.length} dias com comparativo abertas vs concluídas
-              </p>
-            </div>
+            <h2 className="text-sm font-semibold text-foreground">Volume Diário</h2>
             <div className="flex items-center gap-3 text-xs text-muted-foreground">
               <span className="inline-flex items-center gap-1">
                 <span className="size-2 rounded-full bg-primary" /> Abertas
@@ -367,31 +361,50 @@ export function AtendimentoOverviewView({
         </div>
 
         <div className="rounded-xl border border-border/60 bg-card p-4 space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
-              <Activity className="size-4 text-muted-foreground" />
-              <span>Fila & Worker</span>
-            </h2>
-            <Badge variant="outline" className="text-xs font-mono">
-              {bi.summary.workerStatus}
-            </Badge>
-          </div>
+          {(() => {
+            const connectedChannels = bi.channels.filter((c) => c.status === "connected").length;
+            const resolvedWorker = resolveOperationalWorkerStatus({
+              rawStatus: bi.summary.workerStatus,
+              connectedChannels,
+              outboxPending: bi.summary.outboxPending,
+              outboxFailed: bi.summary.outboxFailed,
+              outboxDeadLetter: bi.summary.outboxDeadLetter,
+            });
+            const workerLabel = formatOperationalWorkerStatusLabel(resolvedWorker);
+            const badgeTone =
+              resolvedWorker === "healthy"
+                ? "border-success/40 text-success bg-success/10"
+                : resolvedWorker === "degraded"
+                  ? "border-destructive/40 text-destructive bg-destructive/10"
+                  : "border-border text-muted-foreground bg-muted/40";
+            return (
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                  <Activity className="size-4 text-muted-foreground" />
+                  <span>Operação da Fila</span>
+                </h2>
+                <Badge variant="outline" className={cn("text-xs", badgeTone)}>
+                  {workerLabel}
+                </Badge>
+              </div>
+            );
+          })()}
 
           <div className="divide-y divide-border/50 text-xs">
             <div className="py-2 flex items-center justify-between">
-              <span className="text-muted-foreground">Pendentes Outbox</span>
+              <span className="text-muted-foreground">Envios Pendentes</span>
               <span className="font-mono font-semibold text-foreground">
                 {bi.summary.outboxPending}
               </span>
             </div>
             <div className="py-2 flex items-center justify-between">
-              <span className="text-muted-foreground">Falhas Retentativa</span>
+              <span className="text-muted-foreground">Falhas em Reenvio</span>
               <span className="font-mono font-semibold text-foreground">
                 {bi.summary.outboxFailed}
               </span>
             </div>
             <div className="py-2 flex items-center justify-between">
-              <span className="text-muted-foreground">Dead-Letter</span>
+              <span className="text-muted-foreground">Não Entregues</span>
               <span
                 className={cn(
                   "font-mono font-semibold",
@@ -408,7 +421,7 @@ export function AtendimentoOverviewView({
             variant="outline"
             className="w-full h-11 min-h-11 rounded-lg text-xs font-medium border-border/60 focus-visible:ring-2 focus-visible:ring-primary"
           >
-            <Link to={"/workspace/atendimento/whatsapp" as any}>Gerenciar Canais WhatsApp</Link>
+            <Link to="/workspace/atendimento/whatsapp">Gerenciar Canais WhatsApp</Link>
           </Button>
         </div>
       </section>
@@ -479,7 +492,7 @@ export function AtendimentoOverviewView({
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
               <Layers className="size-4 text-muted-foreground" />
-              <span>Desempenho & SLA por Setor</span>
+              <span>Desempenho por Setor</span>
             </h2>
             <Link
               to={"/workspace/atendimento/filas" as any}
@@ -528,15 +541,10 @@ export function AtendimentoOverviewView({
       {/* Ranking Real de Atendentes */}
       <section className="rounded-xl border border-border/60 bg-card p-4 space-y-4">
         <div className="flex items-center justify-between">
-          <div>
-            <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
-              <Users className="size-4 text-muted-foreground" />
-              <span>Ranking de Atendentes</span>
-            </h2>
-            <p className="text-xs text-muted-foreground">
-              Desempenho real vinculado aos perfis da loja no período selecionado
-            </p>
-          </div>
+          <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
+            <Users className="size-4 text-muted-foreground" />
+            <span>Ranking de Atendentes</span>
+          </h2>
           <Link
             to={"/workspace/atendimento/atendentes" as any}
             className="text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded"
@@ -574,7 +582,9 @@ export function AtendimentoOverviewView({
                     </div>
                   </div>
                   <div className="text-right font-mono shrink-0">
-                    <p className="font-semibold text-foreground">{agent.openThreads} / {agent.maxConcurrentChats}</p>
+                    <p className="font-semibold text-foreground">
+                      {agent.openThreads} / {formatConcurrencyLimitShort(agent.maxConcurrentChats)}
+                    </p>
                     <p className="text-muted-foreground">{agent.resolvedThreads} res · {formatDurationSeconds(agent.avgFirstResponseSeconds)}</p>
                   </div>
                 </div>
@@ -629,7 +639,7 @@ export function AtendimentoOverviewView({
                       </Badge>
                     </td>
                     <td className="py-3 px-3 text-right font-mono text-foreground">
-                      {agent.openThreads} / {agent.maxConcurrentChats}
+                      {agent.openThreads} / {formatConcurrencyLimitShort(agent.maxConcurrentChats)}
                     </td>
                     <td className="py-3 px-3 text-right font-mono font-semibold text-foreground">
                       {agent.resolvedThreads}
@@ -645,16 +655,8 @@ export function AtendimentoOverviewView({
         )}
       </section>
 
-      {/* Telemetria em Tempo Real de Workers */}
-      <section className="rounded-xl border border-border/60 bg-card p-4 space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
-            <MessageSquare className="size-4 text-muted-foreground" />
-            <span>Telemetria de Entregas WhatsApp</span>
-          </h2>
-        </div>
-        <WhatsAppOperationsMetricsPanel storeId={bi.storeId || undefined} />
-      </section>
+      {/* Telemetria em Tempo Real de Workers (Casca Única — Zero DL-31) */}
+      <WhatsAppOperationsMetricsPanel storeId={bi.storeId || undefined} />
     </div>
   );
 }

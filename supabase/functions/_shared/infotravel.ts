@@ -42,7 +42,7 @@ export type ProviderCredential = {
   agency?: string;
   headers?: Record<string, string>;
   action_paths?: Partial<Record<InfotravelAction, string>>;
-  auth?: "bearer" | "api_key" | "basic" | "body";
+  auth?: "infotravel_v1" | "bearer" | "api_key";
   api_key_header?: string;
 };
 
@@ -51,9 +51,68 @@ export class ConnectorError extends Error {
     readonly code: string,
     message: string,
     readonly status = 502,
+    readonly exceptionCode?: string,
   ) {
     super(message);
     this.name = "ConnectorError";
+  }
+}
+
+export function normalizeInfotravelBaseUrl(rawUrl: string): string {
+  const trimmed = String(rawUrl ?? "").trim();
+  if (!trimmed) return "";
+  try {
+    const parsed = new URL(trimmed);
+    const cleanPath = parsed.pathname
+      .replace(/\/+$/, "")
+      .replace(/(?:\/api(?:\/v1)?)+$/i, "")
+      .replace(/\/+$/, "");
+    return `${parsed.origin}${cleanPath}`;
+  } catch {
+    return trimmed
+      .replace(/\/+$/, "")
+      .replace(/(?:\/api(?:\/v1)?)+$/i, "")
+      .replace(/\/+$/, "");
+  }
+}
+
+export function extractInfotravelErrorDetails(rawText: string): {
+  exceptionCode?: string;
+  detail?: string;
+} {
+  const trimmed = String(rawText ?? "").trim();
+  if (!trimmed) return {};
+  try {
+    const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+    const rawCode =
+      parsed.exceptionCode ??
+      parsed.errorCode ??
+      parsed.code ??
+      (parsed.error && typeof parsed.error === "object"
+        ? (parsed.error as Record<string, unknown>).code
+        : undefined) ??
+      (Array.isArray(parsed.errors) && parsed.errors[0] && typeof parsed.errors[0] === "object"
+        ? (parsed.errors[0] as Record<string, unknown>).code
+        : undefined);
+    const exceptionCode =
+      typeof rawCode === "number" && Number.isFinite(rawCode)
+        ? String(rawCode)
+        : typeof rawCode === "string" && rawCode.trim()
+          ? rawCode.trim()
+          : undefined;
+    const rawMsg =
+      parsed.message ??
+      parsed.errorDescription ??
+      parsed.errorMessage ??
+      parsed.error_description ??
+      (typeof parsed.error === "string" ? parsed.error : undefined) ??
+      (parsed.error && typeof parsed.error === "object"
+        ? (parsed.error as Record<string, unknown>).message
+        : undefined);
+    const detail = typeof rawMsg === "string" && rawMsg.trim() ? rawMsg.trim().slice(0, 200) : undefined;
+    return { exceptionCode, detail };
+  } catch {
+    return { detail: trimmed.slice(0, 200) };
   }
 }
 
@@ -74,9 +133,29 @@ export function parseCredentialPayload(value: unknown): ProviderCredential {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new ConnectorError("INVALID_CREDENTIALS", "Credencial InfoTravel inválida.", 502);
   const raw = value as Record<string, unknown>;
   const credential: ProviderCredential = {};
-  for (const key of ["base_url", "api_key", "token", "username", "password", "client", "agency", "auth", "api_key_header"] as const) {
+  for (const key of ["base_url", "api_key", "token", "username", "password", "client", "agency", "api_key_header"] as const) {
     if (typeof raw[key] === "string" && (raw[key] as string).trim()) credential[key] = (raw[key] as string).trim() as never;
     else if (typeof raw[key] === "number") credential[key] = String(raw[key]) as never;
+  }
+  if (!credential.client && (typeof raw.client_code === "string" || typeof raw.client_code === "number")) {
+    const val = String(raw.client_code).trim();
+    if (val) credential.client = val;
+  }
+  if (!credential.agency && (typeof raw.agency_code === "string" || typeof raw.agency_code === "number")) {
+    const val = String(raw.agency_code).trim();
+    if (val) credential.agency = val;
+  }
+  if (credential.base_url) {
+    credential.base_url = normalizeInfotravelBaseUrl(credential.base_url);
+  }
+  const rawAuth = typeof raw.auth === "string" ? raw.auth.trim().toLowerCase() : "";
+  if (rawAuth === "api_key") {
+    credential.auth = "api_key";
+  } else if (rawAuth === "bearer") {
+    credential.auth = "bearer";
+  } else if (rawAuth === "infotravel_v1" || rawAuth === "basic" || rawAuth === "body") {
+    // Nunca envia Basic Auth para InfoTravel v1: normaliza credenciais para POST /api/v1/authenticate
+    credential.auth = credential.username && credential.password ? "infotravel_v1" : "bearer";
   }
   if (raw.headers && typeof raw.headers === "object" && !Array.isArray(raw.headers)) {
     credential.headers = Object.fromEntries(
@@ -150,22 +229,31 @@ export function validateProviderCredential(credential: ProviderCredential): void
 // Cache em memória de tokens autenticados por URL e usuário (TTL respeitando expire_seconds)
 const tokenCache = new Map<string, { token: string; expiresAt: number }>();
 
-export async function authenticateOperator(credential: ProviderCredential): Promise<string> {
+export async function authenticateOperator(
+  credential: ProviderCredential,
+  options?: { fetchImpl?: typeof fetch; forceRefresh?: boolean },
+): Promise<string> {
   validateProviderCredential(credential);
+  const normalizedBaseUrl = normalizeInfotravelBaseUrl(credential.base_url!);
 
-  // Se já possui token fixo/Bearer pré-configurado e não tem usuário/senha, usa o token
-  if ((credential.token || credential.api_key) && !(credential.username && credential.password)) {
+  // Token fixo (Bearer/API Key) quando o modo não é credenciais username+password
+  const useDirectToken =
+    (credential.auth === "bearer" || credential.auth === "api_key" || !(credential.username && credential.password)) &&
+    Boolean(credential.token || credential.api_key);
+  if (useDirectToken) {
     return (credential.token || credential.api_key)!;
   }
 
-  const cacheKey = `${credential.base_url}::${credential.client || ""}::${credential.agency || ""}::${credential.username || ""}`;
+  const cacheKey = `${normalizedBaseUrl}::${credential.client || ""}::${credential.agency || ""}::${credential.username || ""}`;
   const now = Date.now();
-  const cached = tokenCache.get(cacheKey);
-  if (cached && cached.expiresAt > now + 300_000) {
-    return cached.token;
+  if (!options?.forceRefresh) {
+    const cached = tokenCache.get(cacheKey);
+    if (cached && cached.expiresAt > now + 300_000) {
+      return cached.token;
+    }
   }
 
-  const authUrl = new URL("/api/v1/authenticate", credential.base_url).toString();
+  const authUrl = `${normalizedBaseUrl}/api/v1/authenticate`;
   const payload = {
     username: credential.username,
     password: credential.password,
@@ -173,29 +261,51 @@ export async function authenticateOperator(credential: ProviderCredential): Prom
     agency: credential.agency || "2",
   };
 
-  const res = await fetch(authUrl, {
+  const doFetch = options?.fetchImpl ?? fetch;
+  const res = await doFetch(authUrl, {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify(payload),
-    redirect: "error",
+    redirect: "manual",
   });
+
+  if (res.status >= 300 && res.status < 400) {
+    throw new ConnectorError(
+      "SSRF_REDIRECT_BLOCKED",
+      `Redirecionamento HTTP ${res.status} bloqueado durante autenticação InfoTravel.`,
+      403,
+    );
+  }
 
   if (!res.ok) {
     const text = await res.text().catch(() => "");
-    throw new ConnectorError("AUTHENTICATION_FAILED", `Falha de autenticação InfoTravel HTTP ${res.status}: ${text.slice(0, 180)}`, 401);
+    const { exceptionCode, detail } = extractInfotravelErrorDetails(text);
+    const suffix = `${exceptionCode ? ` · ${exceptionCode}` : ""}${detail ? `: ${detail}` : ""}`;
+    throw new ConnectorError(
+      "AUTHENTICATION_FAILED",
+      `Falha de autenticação InfoTravel HTTP ${res.status}${suffix}`,
+      401,
+      exceptionCode,
+    );
   }
 
   const json = await res.json();
-  const token = typeof json?.accessToken === "string" ? json.accessToken : typeof json?.token === "string" ? json.token : null;
+  const token =
+    typeof json?.accessToken === "string" && json.accessToken.trim()
+      ? json.accessToken.trim()
+      : typeof json?.token === "string" && json.token.trim()
+        ? json.token.trim()
+        : null;
   if (!token) throw new ConnectorError("AUTHENTICATION_FAILED", "Resposta de autenticação InfoTravel sem accessToken.", 401);
 
-  const expireSeconds = Number(json?.expire_seconds) || 86400;
+  const expireSeconds = Number(json?.expire_seconds ?? json?.expires_in) || 86400;
   tokenCache.set(cacheKey, { token, expiresAt: now + expireSeconds * 1000 });
   return token;
 }
 
 export function invalidateCachedToken(credential: ProviderCredential): void {
-  const cacheKey = `${credential.base_url}::${credential.client || ""}::${credential.agency || ""}::${credential.username || ""}`;
+  const normalizedBaseUrl = normalizeInfotravelBaseUrl(credential.base_url || "");
+  const cacheKey = `${normalizedBaseUrl}::${credential.client || ""}::${credential.agency || ""}::${credential.username || ""}`;
   tokenCache.delete(cacheKey);
 }
 
@@ -358,7 +468,9 @@ export async function buildOfficialProviderRequest(
     path = credential.action_paths[action]!;
   }
 
-  const urlObj = new URL(path, credential.base_url);
+  const normalizedBaseUrl = normalizeInfotravelBaseUrl(credential.base_url!);
+  const cleanPath = path.startsWith("/") ? path : `/${path}`;
+  const urlObj = new URL(`${normalizedBaseUrl}${cleanPath}`);
   for (const [k, v] of Object.entries(queryParams)) {
     if (v === undefined || v === null || v === "") continue;
     if (Array.isArray(v)) {
@@ -371,9 +483,13 @@ export async function buildOfficialProviderRequest(
   const headers = new Headers({
     "Content-Type": "application/json",
     Accept: "application/json",
-    Authorization: `Bearer ${token}`,
     ...credential.headers,
   });
+  if (credential.auth === "api_key" && credential.api_key) {
+    headers.set(credential.api_key_header || "x-api-key", credential.api_key);
+  } else {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
 
   return {
     url: urlObj.toString(),
@@ -381,12 +497,19 @@ export async function buildOfficialProviderRequest(
       method,
       headers,
       body: bodyData !== undefined ? JSON.stringify(bodyData) : undefined,
-      redirect: "error",
+      redirect: "manual",
     },
   };
 }
 
 export async function parseProviderResponse(response: Response): Promise<unknown> {
+  if (response.status >= 300 && response.status < 400) {
+    throw new ConnectorError(
+      "SSRF_REDIRECT_BLOCKED",
+      `Redirecionamento HTTP ${response.status} bloqueado na API InfoTravel.`,
+      403,
+    );
+  }
   const text = await response.text();
   let payload: unknown = null;
   try {
@@ -395,10 +518,23 @@ export async function parseProviderResponse(response: Response): Promise<unknown
     payload = { raw: text.slice(0, 2000) };
   }
   if (!response.ok) {
-    throw new ConnectorError("PROVIDER_ERROR", `Provider InfoTravel respondeu HTTP ${response.status}: ${text.slice(0, 200)}`, response.status >= 500 ? 502 : response.status === 401 ? 401 : 424);
+    const { exceptionCode, detail } = extractInfotravelErrorDetails(text);
+    const suffix = `${exceptionCode ? ` · ${exceptionCode}` : ""}${detail ? `: ${detail}` : ""}`;
+    throw new ConnectorError(
+      "PROVIDER_ERROR",
+      `Provider InfoTravel respondeu HTTP ${response.status}${suffix}`,
+      response.status >= 500 ? 502 : response.status === 401 ? 401 : 424,
+      exceptionCode,
+    );
   }
   if (payload && typeof payload === "object" && !Array.isArray(payload) && (payload as Record<string, unknown>).error) {
-    throw new ConnectorError("PROVIDER_ERROR", "Provider InfoTravel retornou erro de negócio.", 424);
+    const { exceptionCode, detail } = extractInfotravelErrorDetails(text);
+    throw new ConnectorError(
+      "PROVIDER_ERROR",
+      detail || "Provider InfoTravel retornou erro de negócio.",
+      424,
+      exceptionCode,
+    );
   }
   return payload;
 }
@@ -429,21 +565,25 @@ function stableId(prefix: string, value: unknown, fallback: string): string {
 
 function mapHotelV1(item: unknown): Record<string, unknown> {
   const raw = objectPayload(item);
-  const id = stringOrNull(raw.external_id, raw.externalCode, raw.id, raw.hotelId, raw.hotel?.id) || stableId("hotel", raw.name || raw.hotel?.name, JSON.stringify(raw));
   const hotelObj = objectPayload(raw.hotel);
+  const hotelAddress = objectPayload(hotelObj.address);
+  const lowestFare = objectPayload(raw.lowestFare);
+  const lowestFareFirst = Array.isArray(lowestFare.fares) ? objectPayload(lowestFare.fares[0]) : {};
+  const id = stringOrNull(raw.external_id, raw.externalCode, raw.id, raw.hotelId, hotelObj.id) || stableId("hotel", raw.name || hotelObj.name, JSON.stringify(raw));
   return {
     ...raw,
     external_id: id,
     name: stringOrNull(raw.name, raw.hotelName, hotelObj.name) || "Hotel",
-    city: stringOrNull(raw.city, raw.cityName, hotelObj.address?.city),
+    city: stringOrNull(raw.city, raw.cityName, hotelAddress.city),
     checkin: stringOrNull(raw.checkin, raw.checkIn),
     checkout: stringOrNull(raw.checkout, raw.checkOut),
-    price: Number(raw.lowestFare?.fares?.[0]?.priceSale ?? raw.price ?? raw.totalPrice ?? 0),
+    price: Number(lowestFareFirst.priceSale ?? raw.price ?? raw.totalPrice ?? 0),
   };
 }
 
 function mapFlightV1(item: unknown): Record<string, unknown> {
   const raw = objectPayload(item);
+  const firstFare = Array.isArray(raw.fares) ? objectPayload(raw.fares[0]) : {};
   const id = stringOrNull(raw.external_id, raw.externalId, raw.id, raw.code, raw.flightNumber) || stableId("flight", raw.date || raw.departure, JSON.stringify(raw));
   return {
     ...raw,
@@ -452,7 +592,7 @@ function mapFlightV1(item: unknown): Record<string, unknown> {
     destination: stringOrNull(raw.destination),
     date: stringOrNull(raw.date, raw.departure),
     flight_number: stringOrNull(raw.number, raw.flight_number, raw.flightNumber),
-    price: Number(raw.fares?.[0]?.priceSale ?? raw.price ?? raw.totalPrice ?? 0),
+    price: Number(firstFare.priceSale ?? raw.price ?? raw.totalPrice ?? 0),
   };
 }
 
@@ -460,6 +600,11 @@ export function normalizeBookingPayload(raw: unknown): Record<string, unknown> {
   const source = objectPayload(raw);
   const bookingObj = source.booking && typeof source.booking === "object" ? objectPayload(source.booking) : source;
   const client = objectPayload(bookingObj.client);
+  const contact = objectPayload(bookingObj.contact);
+  const bookingAmount = objectPayload(bookingObj.bookingAmount);
+  const paidAmount = objectPayload(bookingObj.paidAmount);
+  const firstClientDoc = Array.isArray(client.documents) ? objectPayload(client.documents[0]) : {};
+  const firstClientPhone = Array.isArray(client.telephones) ? objectPayload(client.telephones[0]) : {};
   const bookingId = stringOrNull(bookingObj.id, bookingObj.bookingId, bookingObj.booking_id, bookingObj.externalId);
   if (!bookingId) throw new ConnectorError("PROVIDER_SCHEMA_MISMATCH", "Payload InfoTravel sem identificador de reserva.", 424);
 
@@ -483,14 +628,14 @@ export function normalizeBookingPayload(raw: unknown): Record<string, unknown> {
   return {
     contract_version: INFOTRAVEL_CONTRACT_VERSION,
     booking_id: bookingId,
-    locator: locators[0] || stringOrNull(bookingObj.externalId, bookingObj.id) || bookingId,
+    locator: locators[0] || stringOrNull(bookingObj.pnr, bookingObj.locator, bookingObj.externalId, bookingObj.id) || bookingId,
     locators,
     destination: stringOrNull(bookingObj.destination, hotels[0]?.city),
-    client_name: stringOrNull(client.name, bookingObj.contact?.name) || "Cliente",
-    client_cpf: stringOrNull(client.documents?.[0]?.number, client.document),
-    client_email: stringOrNull(client.email, bookingObj.contact?.email),
-    client_phone: stringOrNull(client.telephones?.[0]?.number, bookingObj.contact?.telephone),
-    total_sale: Number(bookingObj.bookingAmount?.amount ?? bookingObj.paidAmount?.amount ?? bookingObj.totalAmount ?? 0),
+    client_name: stringOrNull(client.name, contact.name) || "Cliente",
+    client_cpf: stringOrNull(firstClientDoc.number, client.document),
+    client_email: stringOrNull(client.email, contact.email),
+    client_phone: stringOrNull(firstClientPhone.number, contact.telephone),
+    total_sale: Number(bookingAmount.amount ?? paidAmount.amount ?? bookingObj.totalAmount ?? 0),
     status: stringOrNull(bookingObj.status) || "confirmed",
     url_voucher: stringOrNull(bookingObj.urlVoucher),
     passengers: firstArray(bookingObj, ["names", "passengers", "travelers"]),

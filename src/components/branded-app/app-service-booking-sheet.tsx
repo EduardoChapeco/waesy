@@ -14,6 +14,7 @@ export interface AppServiceBookingSheetProps {
   storeId: string;
   service: any | null;
   resources?: Array<{ id: string; name: string; resource_type: string }>;
+  onViewAppointments?: () => void;
 }
 
 function buildNextSevenDays() {
@@ -39,6 +40,7 @@ export function AppServiceBookingSheet({
   storeId,
   service,
   resources = [],
+  onViewAppointments,
 }: AppServiceBookingSheetProps) {
   const queryClient = useQueryClient();
   const nextDays = useMemo(() => buildNextSevenDays(), []);
@@ -160,6 +162,7 @@ export function AppServiceBookingSheet({
       isSuccess={isSuccess}
       onSubmit={handleSubmit}
       isPending={isPending}
+      onViewAppointments={onViewAppointments}
     />
   );
 }

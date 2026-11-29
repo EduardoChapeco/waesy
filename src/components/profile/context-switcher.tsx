@@ -243,7 +243,7 @@ export const ContextSwitcher: React.FC<ContextSwitcherProps> = ({
             variant="outline"
             size="sm"
             className={cn(
-              "h-11 min-h-11 px-3 rounded-full border-border/80 bg-background hover:bg-muted/40 text-xs font-semibold flex items-center gap-2 max-w-56 cursor-pointer shadow-2xs focus-visible:ring-2 focus-visible:ring-primary",
+              "h-11 min-h-11 px-3 rounded-lg border-border/80 bg-background hover:bg-muted/40 text-xs font-semibold flex items-center gap-2 max-w-56 cursor-pointer shadow-2xs focus-visible:ring-2 focus-visible:ring-primary",
               className
             )}
           >

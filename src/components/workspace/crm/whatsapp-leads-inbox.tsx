@@ -35,7 +35,7 @@ export function WhatsAppLeadsInbox() {
   const qualifyMutation = useMutation({
     mutationFn: (leadId: string) => updateLeadStatus({ data: { leadId, status: "qualified" } }),
     onSuccess: () => {
-      toast.success("Lead qualificado com sucesso. Evento enviado para Meta CAPI e Google Ads.");
+      toast.success("Lead qualificado com sucesso.");
       queryClient.invalidateQueries({ queryKey: ["workspace-whatsapp-leads"] });
       queryClient.invalidateQueries({ queryKey: ["leads"] });
     },
@@ -50,8 +50,9 @@ export function WhatsAppLeadsInbox() {
       toast.error("Telefone inválido.");
       return;
     }
+    const waPhone = cleanPhone.startsWith("55") && cleanPhone.length >= 12 ? cleanPhone : `55${cleanPhone}`;
     const message = encodeURIComponent(`Olá, ${name}! Sou da equipe de atendimento. Como posso te ajudar hoje?`);
-    window.open(`https://wa.me/55${cleanPhone}?text=${message}`, "_blank");
+    window.open(`https://wa.me/${waPhone}?text=${message}`, "_blank");
   };
 
   return (
@@ -186,7 +187,7 @@ export function WhatsAppLeadsInbox() {
                 </Button>
 
                 <Button asChild variant="default" size="sm" className="min-h-11 px-4 rounded-md text-xs font-semibold gap-2 flex-1 sm:flex-none cursor-pointer focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-hidden">
-                  <Link to="/workspace/atendimento" search={{ search: lead.phone || undefined, threadId: undefined }}>
+                  <Link to="/workspace/atendimento/chat" search={{ search: lead.phone || undefined, threadId: undefined }}>
                     <MessageSquare className="size-3.5" />
                     <span>SAC</span>
                   </Link>

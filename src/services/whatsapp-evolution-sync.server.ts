@@ -12,6 +12,14 @@ import type { getServerClient } from "@/lib/supabase";
 import { isRawLidOrSyntheticName, isSyntheticMetaLid } from "@/lib/chat-media-attachment";
 import { buildBrazilPhoneVariants } from "@/lib/phone-match";
 import { isBrokenOrMissingMediaUri } from "@/lib/whatsapp-media-utils";
+import { computeWhatsAppThreadCanonicalKey } from "@/lib/whatsapp-canonical-phone";
+import {
+  computeInboxThreadDedupeKey,
+  isValidEvolutionChatRemoteJid,
+  normalizeWhatsAppGroupJidCanonical,
+  pickCanonicalKeeperThread,
+} from "@/lib/whatsapp-thread-dedupe";
+import { mergeDuplicateChatThreadsSafe } from "@/services/whatsapp-thread-merge.server";
 import {
   extractParticipantPhone,
   isGroupJidOrSyntheticPhone,
@@ -270,6 +278,7 @@ export async function runEvolutionDeltaSyncForInstance(params: {
   instance: EvolutionInstanceRow;
   storeId: string;
   requestedBy?: string | null;
+  existingJobId?: string | null;
   mode?: DeltaSyncMode;
   maxChats?: number;
   messagesPerChat?: number;
@@ -280,6 +289,7 @@ export async function runEvolutionDeltaSyncForInstance(params: {
     instance,
     storeId,
     requestedBy = null,
+    existingJobId = null,
     mode = "delta",
     maxChats = mode === "manual_full" ? 35 : 15,
     messagesPerChat = mode === "manual_full" ? 20 : 10,
@@ -294,10 +304,11 @@ export async function runEvolutionDeltaSyncForInstance(params: {
 
   await reapStaleWhatsAppSyncJobs(db, storeId, instance.id);
 
-  // Cooldown e trava concorrente para chamadores automaticos (tabs, reconexao, cron)
-  if (!force && mode !== "manual_full") {
+  // Cooldown (so para automaticos) e trava concorrente (SEMPRE, inclusive force/manual):
+  // dois syncs simultaneos eram a principal causa de conversas duplicadas.
+  {
     const lastAutoMs = parseTimestampMs(cfg.last_auto_sync_at || cfg.last_synced_at);
-    if (lastAutoMs && nowMs - lastAutoMs < 25_000) {
+    if (!force && mode !== "manual_full" && lastAutoMs && nowMs - lastAutoMs < 25_000) {
       return {
         success: true,
         skipped: true,
@@ -321,7 +332,7 @@ export async function runEvolutionDeltaSyncForInstance(params: {
       .limit(1)
       .maybeSingle();
 
-    if (activeJob) {
+    if (activeJob && (!existingJobId || activeJob.id !== existingJobId)) {
       return {
         success: true,
         skipped: true,
@@ -387,22 +398,24 @@ export async function runEvolutionDeltaSyncForInstance(params: {
     // Nao abortar sync caso /webhook/find oscile
   }
 
-  const { data: createdJob } = await db
-    .from("whatsapp_history_sync_jobs")
-    .insert({
-      store_id: storeId,
-      instance_id: instance.id,
-      requested_by: requestedBy,
-      sync_mode: mode,
-      status: "running",
-      total_found: 0,
-      imported_chats: 0,
-      started_at: nowIso,
-    })
-    .select("id")
-    .maybeSingle();
-
-  const jobId = createdJob?.id || null;
+  let jobId: string | null = existingJobId || null;
+  if (!jobId) {
+    const { data: createdJob } = await db
+      .from("whatsapp_history_sync_jobs")
+      .insert({
+        store_id: storeId,
+        instance_id: instance.id,
+        requested_by: requestedBy,
+        sync_mode: mode,
+        status: "running",
+        total_found: 0,
+        imported_chats: 0,
+        started_at: nowIso,
+      })
+      .select("id")
+      .maybeSingle();
+    jobId = createdJob?.id || null;
+  }
   let totalFound = 0;
   let importedChats = 0;
   let importedMessages = 0;
@@ -430,9 +443,17 @@ export async function runEvolutionDeltaSyncForInstance(params: {
     }
 
     const chatsJson = await chatsRes.json().catch(() => []);
+    const seenIncomingChatKeys = new Set<string>();
     const allChats = extractChatsArray(chatsJson).filter((c) => {
-      const jid = String(c.remoteJid || c.id || "").trim();
-      return Boolean(jid) && !isExcludedJid(jid);
+      const candidateJid = pickFirstString(c.remoteJid, c.jid, c.id) || "";
+      if (!candidateJid || isExcludedJid(candidateJid) || !isValidEvolutionChatRemoteJid(candidateJid)) {
+        return false;
+      }
+      const normalizedKey =
+        normalizeWhatsAppGroupJidCanonical(candidateJid) || candidateJid.trim().toLowerCase();
+      if (seenIncomingChatKeys.has(normalizedKey)) return false;
+      seenIncomingChatKeys.add(normalizedKey);
+      return true;
     });
     totalFound = allChats.length;
 
@@ -490,17 +511,18 @@ export async function runEvolutionDeltaSyncForInstance(params: {
       db
         .from("chat_threads")
         .select(
-          "id, store_id, channel_instance_id, lead_id, customer_id, guest_name, entity_id, primary_phone_e164, status, last_message_at, last_message_text, metadata, thread_type, group_subject, unread_count",
+          "id, store_id, channel_instance_id, lead_id, customer_id, guest_name, entity_id, primary_phone_e164, status, created_at, canonical_key, last_message_at, last_message_text, metadata, thread_type, group_subject, unread_count",
         )
         .eq("store_id", storeId)
         .eq("context_type", "whatsapp")
+        .neq("status", "archived")
         .order("updated_at", { ascending: false })
         .limit(1000),
       db
         .from("whatsapp_channel_instances")
-        .select("id")
+        .select("id, is_active")
         .eq("store_id", storeId)
-        .eq("status", "active"),
+        .in("status", ["connected", "active"]),
       db
         .from("leads_crm")
         .select("id, phone, customer_id")
@@ -508,7 +530,9 @@ export async function runEvolutionDeltaSyncForInstance(params: {
         .limit(500),
     ]);
     const activeInstanceIds = new Set<string>(
-      (activeInstanceRows || []).map((r: { id: string }) => r.id).filter(Boolean),
+      (activeInstanceRows || [])
+        .filter((r: any) => r?.id && r.is_active !== false)
+        .map((r: { id: string }) => r.id),
     );
     activeInstanceIds.add(instance.id);
     const leadByPhoneVariant = new Map<string, { id: string; customer_id: string | null }>();
@@ -521,17 +545,47 @@ export async function runEvolutionDeltaSyncForInstance(params: {
       }
     }
 
+    // Auto-cura preventiva de threads duplicadas ja existentes (grupos @g.us e DMs)
+    const activeNonMergedThreads = (existingThreads || []).filter((th: any) => {
+      const meta = (th.metadata && typeof th.metadata === "object" ? th.metadata : {}) as JsonObject;
+      if (meta.merged_into || th.status === "archived") return false;
+      const entityLower = typeof th.entity_id === "string" ? th.entity_id.trim().toLowerCase() : "";
+      const thIsChannel = th.thread_type === "channel" || meta.is_channel === true || entityLower.includes("@newsletter");
+      return !thIsChannel;
+    });
+    const existingByCanonicalBucket = new Map<string, JsonObject[]>();
+    const healedDuplicateIds = new Set<string>();
+    for (const th of activeNonMergedThreads) {
+      const key = computeInboxThreadDedupeKey(th);
+      if (!key) continue;
+      const list = existingByCanonicalBucket.get(key);
+      if (list) list.push(th);
+      else existingByCanonicalBucket.set(key, [th]);
+    }
+    let syncHealMerges = 0;
+    for (const bucket of existingByCanonicalBucket.values()) {
+      if (bucket.length < 2) continue;
+      const keeper = pickCanonicalKeeperThread(bucket);
+      for (const dup of bucket) {
+        if (dup.id === keeper.id) continue;
+        healedDuplicateIds.add(String(dup.id));
+        if (syncHealMerges < 15) {
+          syncHealMerges += 1;
+          await mergeDuplicateChatThreadsSafe(db, String(keeper.id), String(dup.id));
+        }
+      }
+    }
+
     const groupThreadByJid = new Map<string, JsonObject>();
     const groupThreadByEntity = new Map<string, JsonObject>();
     const dmThreadByJid = new Map<string, JsonObject>();
     const dmThreadByEntity = new Map<string, JsonObject>();
     const dmThreadByPhone = new Map<string, JsonObject>();
 
-    for (const th of existingThreads || []) {
+    for (const th of activeNonMergedThreads) {
+      if (healedDuplicateIds.has(String(th.id))) continue;
       const meta = (th.metadata && typeof th.metadata === "object" ? th.metadata : {}) as JsonObject;
       const entityLower = typeof th.entity_id === "string" ? th.entity_id.trim().toLowerCase() : "";
-      const thIsChannel = th.thread_type === "channel" || meta.is_channel === true || entityLower.includes("@newsletter");
-      if (thIsChannel) continue;
       const thIsGroup = Boolean(
         th.thread_type === "group" ||
           meta.is_group === true ||
@@ -541,10 +595,17 @@ export async function runEvolutionDeltaSyncForInstance(params: {
       const j1 = typeof meta.whatsapp_jid === "string" ? meta.whatsapp_jid.trim().toLowerCase() : "";
       const j2 =
         typeof meta.whatsapp_jid_alt === "string" ? meta.whatsapp_jid_alt.trim().toLowerCase() : "";
+      const jGroup =
+        normalizeWhatsAppGroupJidCanonical(meta.group_jid) ||
+        normalizeWhatsAppGroupJidCanonical(j1) ||
+        normalizeWhatsAppGroupJidCanonical(entityLower);
 
       if (thIsGroup) {
+        if (jGroup && !groupThreadByJid.has(jGroup)) groupThreadByJid.set(jGroup, th);
         if (j1 && !groupThreadByJid.has(j1)) groupThreadByJid.set(j1, th);
         if (entityLower && !groupThreadByEntity.has(entityLower)) groupThreadByEntity.set(entityLower, th);
+        const gDigits = (jGroup || entityLower).replace(/\D/g, "");
+        if (gDigits && !groupThreadByEntity.has(gDigits)) groupThreadByEntity.set(gDigits, th);
       } else {
         if (j1 && !j1.includes("@g.us") && !dmThreadByJid.has(j1)) dmThreadByJid.set(j1, th);
         if (j2 && !j2.includes("@g.us") && !dmThreadByJid.has(j2)) dmThreadByJid.set(j2, th);
@@ -552,8 +613,10 @@ export async function runEvolutionDeltaSyncForInstance(params: {
           dmThreadByEntity.set(entityLower, th);
         }
         if (typeof th.primary_phone_e164 === "string" && th.primary_phone_e164.trim()) {
-          if (!dmThreadByPhone.has(th.primary_phone_e164.trim())) {
-            dmThreadByPhone.set(th.primary_phone_e164.trim(), th);
+          for (const variant of buildBrazilPhoneVariants(th.primary_phone_e164.trim())) {
+            if (!dmThreadByPhone.has(variant)) {
+              dmThreadByPhone.set(variant, th);
+            }
           }
         }
       }
@@ -585,10 +648,14 @@ export async function runEvolutionDeltaSyncForInstance(params: {
     const groupDirectoryUpserts: Array<Record<string, any>> = [];
 
     for (const chat of sortedChats) {
-      const remoteJid = String(chat.remoteJid || chat.id || "").trim();
+      const rawChatJid = pickFirstString(chat.remoteJid, chat.jid, chat.id) || "";
+      const isGroupRaw = isGroupJidOrSyntheticPhone(rawChatJid, normalizeCandidateDigits(rawChatJid)) || rawChatJid.toLowerCase().endsWith("@g.us");
+      const remoteJid = isGroupRaw
+        ? (normalizeWhatsAppGroupJidCanonical(rawChatJid) || rawChatJid)
+        : rawChatJid;
       const lowerJid = remoteJid.toLowerCase();
       const digits = normalizeCandidateDigits(remoteJid);
-      const isGroup = isGroupJidOrSyntheticPhone(remoteJid, digits) || lowerJid.endsWith("@g.us");
+      const isGroup = isGroupRaw;
       const lastMsg = chat.lastMessage && typeof chat.lastMessage === "object" ? (chat.lastMessage as JsonObject) : null;
       const altJid = isGroup
         ? null
@@ -622,8 +689,67 @@ export async function runEvolutionDeltaSyncForInstance(params: {
           (altLower ? dmThreadByJid.get(altLower) : undefined) ||
           dmThreadByEntity.get(lowerJid) ||
           (resolvedPhone ? dmThreadByPhone.get(resolvedPhone) : undefined) ||
-          (!isPureLid && digits ? dmThreadByEntity.get(digits) : undefined) ||
+          (!isPureLid && digits ? dmThreadByEntity.get(digits) || dmThreadByEntity.get(`+${digits}`) : undefined) ||
           null;
+
+      // Cura automatica LID <-> Telefone: se havia uma thread @lid orfa ("Contato Meta #xxxx")
+      // e outra thread real com o telefone, mescla as mensagens na thread real e arquiva a orfa.
+      if (!isGroup && resolvedPhone) {
+        const byJid = dmThreadByJid.get(lowerJid) || dmThreadByEntity.get(lowerJid) || null;
+        const byPhone =
+          (altLower ? dmThreadByJid.get(altLower) : undefined) ||
+          dmThreadByPhone.get(resolvedPhone) ||
+          null;
+        if (byJid && byPhone && byJid.id !== byPhone.id) {
+          const keeper = byPhone.primary_phone_e164 ? byPhone : byJid;
+          const orphan = keeper.id === byPhone.id ? byJid : byPhone;
+          try {
+            let mergedViaRpc = false;
+            if (typeof (db as any).rpc === "function") {
+              const rpcRes = await (db as any).rpc("merge_duplicate_chat_threads", {
+                p_keeper_id: keeper.id,
+                p_orphan_id: orphan.id,
+              });
+              if (!rpcRes?.error) {
+                mergedViaRpc = true;
+              }
+            }
+            if (!mergedViaRpc) {
+              // Fallback seguro: remove colisoes external_message_id antes de mover para nao falhar com 23505
+              const [{ data: keeperMsgs }, { data: orphanMsgs }] = await Promise.all([
+                db.from("chat_messages").select("external_message_id").eq("thread_id", keeper.id).not("external_message_id", "is", null),
+                db.from("chat_messages").select("id, external_message_id").eq("thread_id", orphan.id).not("external_message_id", "is", null),
+              ]);
+              const keeperExtSet = new Set(((keeperMsgs as any[]) || []).map((m) => String(m.external_message_id)));
+              const dupOrphanMsgIds = ((orphanMsgs as any[]) || [])
+                .filter((m) => keeperExtSet.has(String(m.external_message_id)))
+                .map((m) => m.id);
+              if (dupOrphanMsgIds.length > 0) {
+                await db.from("chat_messages").delete().in("id", dupOrphanMsgIds);
+              }
+              await db.from("chat_messages").update({ thread_id: keeper.id }).eq("thread_id", orphan.id);
+              const orphanMeta = (orphan.metadata && typeof orphan.metadata === "object" ? orphan.metadata : {}) as JsonObject;
+              await db
+                .from("chat_threads")
+                .update({
+                  status: "archived",
+                  canonical_key: null,
+                  metadata: { ...orphanMeta, merged_into: keeper.id, merged_at: nowIso },
+                  updated_at: nowIso,
+                })
+                .eq("id", orphan.id);
+            }
+            dmThreadByJid.set(lowerJid, keeper);
+            if (altLower) dmThreadByJid.set(altLower, keeper);
+            for (const variant of buildBrazilPhoneVariants(resolvedPhone)) {
+              dmThreadByPhone.set(variant, keeper);
+            }
+            existing = keeper;
+          } catch {
+            // Nao interrompe o sync se o merge falhar; a constraint canonica protege contra novos duplicados.
+          }
+        }
+      }
 
       const lastMsgSenderName = !isGroup && !lastMsg?.key?.fromMe ? lastMsg?.pushName : null;
       const candidateName = isGroup
@@ -681,7 +807,6 @@ export async function runEvolutionDeltaSyncForInstance(params: {
           store_id: storeId,
           channel_instance_id: instance.id,
           ...(matchedLead ? { lead_id: matchedLead.id } : {}),
-          ...(matchedLead?.customer_id ? { customer_id: matchedLead.customer_id } : {}),
           guest_name: displayName,
           guest_email: `${digits || remoteJid.replace(/[^a-zA-Z0-9]/g, "")}@whatsapp.waesy`,
           primary_phone_e164: resolvedPhone,
@@ -701,34 +826,91 @@ export async function runEvolutionDeltaSyncForInstance(params: {
             history_bootstrap_done: false,
             ...(chatLastMsgMs > 0 ? { sync_cursor_ms: chatLastMsgMs } : {}),
             ...(matchedLead ? { active_lead_id: matchedLead.id } : {}),
+            ...(matchedLead?.customer_id ? { crm_customer_id: matchedLead.customer_id } : {}),
             ...(altJid ? { whatsapp_jid_alt: altJid } : {}),
-            ...(isGroup ? { is_group: true, ...(safeName ? { group_subject: safeName } : {}) } : {}),
-            ...(isPureLid ? { is_lid: true } : {}),
+            ...(isGroup ? { is_group: true, group_jid: remoteJid, ...(safeName ? { group_subject: safeName } : {}) } : {}),
+            ...(isPureLid ? { is_lid: true, whatsapp_lid: lowerJid } : {}),
             ...(avatarUrl ? { avatar_url: avatarUrl } : {}),
             ...(safeName && !isGroup ? { push_name: safeName } : {}),
           },
         };
 
-        const { data: insertedThread, error: insErr } = await db
+        let insertedThread: any = null;
+        const insRes = await db
           .from("chat_threads")
           .insert(insertPayload)
           .select(
             "id, store_id, channel_instance_id, lead_id, customer_id, guest_name, entity_id, primary_phone_e164, status, last_message_at, last_message_text, metadata, thread_type, group_subject, unread_count",
           )
           .single();
+        insertedThread = insRes.data;
+        const insErr = insRes.error;
 
-        if (insErr || !insertedThread) {
+        // 23505 = chave canonica ja existe (sync concorrente/webhook): reutiliza a thread existente usando canonical_key, group_jid e variantes de 9o digito.
+        if (insErr && (insErr as any).code === "23505") {
+          const phoneVariants = resolvedPhone ? buildBrazilPhoneVariants(resolvedPhone) : [];
+          const expectedKey = computeWhatsAppThreadCanonicalKey({
+            storeId,
+            contextType: "whatsapp",
+            threadType: isGroup ? "group" : "store",
+            entityId: insertPayload.entity_id,
+            phone: isGroup ? null : resolvedPhone,
+            whatsappJid: remoteJid,
+            whatsappLid: isPureLid ? lowerJid : null,
+            groupJid: isGroup ? remoteJid : null,
+            isGroup,
+          });
+          const recoveryParts = Array.from(
+            new Set([
+              ...(expectedKey ? [`canonical_key.eq.${expectedKey}`] : []),
+              `entity_id.eq.${insertPayload.entity_id}`,
+              `metadata->>whatsapp_jid.eq.${remoteJid}`,
+              ...(isGroup ? [`metadata->>group_jid.eq.${remoteJid}`] : []),
+              ...phoneVariants.flatMap((v) => [`primary_phone_e164.eq.${v}`, `entity_id.eq.${v}`]),
+            ]),
+          );
+          const { data: raced } = await db
+            .from("chat_threads")
+            .select(
+              "id, store_id, channel_instance_id, lead_id, customer_id, guest_name, entity_id, primary_phone_e164, status, last_message_at, last_message_text, metadata, thread_type, group_subject, unread_count",
+            )
+            .eq("store_id", storeId)
+            .eq("context_type", "whatsapp")
+            .neq("status", "archived")
+            .or(recoveryParts.join(","))
+            .order("created_at", { ascending: true })
+            .limit(1)
+            .maybeSingle();
+          if (raced) {
+            existing = raced;
+            if (isGroup) {
+              groupThreadByJid.set(lowerJid, existing);
+            } else {
+              dmThreadByJid.set(lowerJid, existing);
+              for (const variant of phoneVariants) {
+                dmThreadByPhone.set(variant, existing);
+              }
+            }
+          }
+          if (!existing) continue;
+        } else if (insErr || !insertedThread) {
           continue;
+        } else {
+          existing = insertedThread;
+          importedChats += 1;
         }
-        existing = insertedThread;
+        if (!existing) continue;
         if (isGroup) {
           groupThreadByJid.set(lowerJid, existing);
           groupThreadByEntity.set(lowerJid, existing);
         } else {
           dmThreadByJid.set(lowerJid, existing);
-          if (resolvedPhone) dmThreadByPhone.set(resolvedPhone, existing);
+          if (resolvedPhone) {
+            for (const variant of buildBrazilPhoneVariants(resolvedPhone)) {
+              dmThreadByPhone.set(variant, existing);
+            }
+          }
         }
-        importedChats += 1;
       } else {
         const prevMeta = (existing.metadata && typeof existing.metadata === "object"
           ? existing.metadata

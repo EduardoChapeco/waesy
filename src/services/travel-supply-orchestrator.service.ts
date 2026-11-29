@@ -5,7 +5,8 @@
  */
 
 import { getServerClient } from "@/lib/supabase";
-import { calculateNormalizedPricing } from "@/lib/travel-pricing";
+import { calculateNormalizedPricing, resolveSupplierChannelMarkup, type TravelSalesChannel } from "@/lib/travel-pricing";
+import { loadSupplierMarkupPolicyForStore } from "./travel-suppliers.functions";
 import {
   searchWoobaFlights,
   searchWoobaCars,
@@ -52,7 +53,7 @@ export interface NormalizedSearchQuery {
 
 export function resolveProviderCodesForSearch(query: Pick<NormalizedSearchQuery, "productType" | "providerCodes">): string[] | undefined {
   if (query.providerCodes?.length) return query.providerCodes;
-  // Permite busca paralela multi-fornecedor (Wooba + InfoTravel) quando ambos estiverem configurados
+  if (query.productType === "flight") return ["wooba"];
   return undefined;
 }
 
@@ -170,7 +171,21 @@ export async function executeMultiProviderSearch(
       if (isInfoTravelProvider) {
         const opSlug = normalizeInfoTravelOperatorSlug(String(provider.operator_slug || codeLower));
         const providerTag = codeLower === "infotravel" ? "infotravel" : opSlug;
-        const markupPct = Number(provider.default_markup_percent ?? 10);
+        const pricingChannel: TravelSalesChannel =
+          (query as any).salesChannel ||
+          ((query as any).corporateAccountId ? "corporate" : "agency");
+        const supplierPolicy = await loadSupplierMarkupPolicyForStore(
+          supabase,
+          query.agencyId,
+          opSlug,
+        );
+        const resolvedSupplierMarkup = resolveSupplierChannelMarkup({
+          channel: pricingChannel,
+          supplier: supplierPolicy,
+          fallbackPercent: Number(provider.default_markup_percent ?? 10),
+        });
+        const markupPct = resolvedSupplierMarkup.effectiveMarkupPercent;
+        const farePricingMode = resolvedSupplierMarkup.farePricingMode;
         let ranHandler = false;
 
         if (query.productType === "car") {
@@ -200,6 +215,7 @@ export async function executeMultiProviderSearch(
             const pricing = calculateNormalizedPricing({
               netAmountCents: totalCents,
               agencyMarkupPercent: markupPct,
+              farePricingMode,
             });
             offers.push({
               offer_id: `${providerTag}_car_${car.id}`,
@@ -246,6 +262,7 @@ export async function executeMultiProviderSearch(
             const pricing = calculateNormalizedPricing({
               netAmountCents: netCents,
               agencyMarkupPercent: markupPct,
+              farePricingMode,
             });
             offers.push({
               offer_id: `${providerTag}_flt_${flightNumber}`,
@@ -291,6 +308,7 @@ export async function executeMultiProviderSearch(
             const pricing = calculateNormalizedPricing({
               netAmountCents: netCents,
               agencyMarkupPercent: markupPct,
+              farePricingMode,
             });
             offers.push({
               offer_id: `${providerTag}_htl_${hotelName}`,
@@ -325,6 +343,7 @@ export async function executeMultiProviderSearch(
           ranHandler = true;
           const pkgRes = await fetch(`${directCreds.baseUrl}/api/v1/utility/packageAvail`, {
             method: "POST",
+            redirect: "manual",
             headers: directCreds.authHeader,
             body: JSON.stringify({
               destination: destTarget,
@@ -355,6 +374,7 @@ export async function executeMultiProviderSearch(
               netAmountCents: Math.round(netBrl * 100),
               taxAmountCents: Math.round(taxesBrl * 100),
               agencyMarkupPercent: markupPct,
+              farePricingMode,
             });
             offers.push({
               offer_id: `${providerTag}_pkg_${pkgId}`,

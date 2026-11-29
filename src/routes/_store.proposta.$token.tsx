@@ -1,4 +1,4 @@
-import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
+import { createFileRoute, Link, Outlet, useChildMatches, useRouter } from "@tanstack/react-router";
 import { useState, useMemo, useEffect } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Download, MessageCircle, ShieldCheck, Star, Bot, Loader2, FileText, Globe, Lock, KeyRound, Eye, EyeOff } from "lucide-react";
@@ -52,6 +52,7 @@ export const Route = createFileRoute("/_store/proposta/$token")({
 });
 
 function PublicTravelProposalPage() {
+  const childMatches = useChildMatches();
   const { proposal: loaderProposal, loadError } = ((Route.useLoaderData?.() as any) || {});
   const [unlockedProposal, setUnlockedProposal] = useState<TravelProposalDTO | null>(null);
   const proposal: TravelProposalDTO | null = unlockedProposal || loaderProposal || null;
@@ -181,6 +182,10 @@ function PublicTravelProposalPage() {
     }
   };
 
+  if (childMatches.length > 0) {
+    return <Outlet />;
+  }
+
   if (proposal?.access_locked) {
     const cleanAgencyWa = (proposal.agency_whatsapp || "").replace(/\D/g, "");
     const agencyWaUrl = cleanAgencyWa
@@ -201,14 +206,14 @@ function PublicTravelProposalPage() {
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2">
             {agencyWaUrl && (
-              <Button asChild variant="outline" className="h-11 min-h-11 rounded-xl gap-2">
+              <Button asChild variant="outline" className="h-11 min-h-11 rounded-lg gap-2">
                 <a href={agencyWaUrl} target="_blank" rel="noopener noreferrer">
                   <MessageCircle className="size-4 text-emerald-600" />
                   <span>Falar com {proposal.agency_name}</span>
                 </a>
               </Button>
             )}
-            <Button asChild variant="ghost" className="h-11 min-h-11 rounded-xl">
+            <Button asChild variant="ghost" className="h-11 min-h-11 rounded-lg">
               <Link to="/turismo">Explorar outros destinos</Link>
             </Button>
           </div>
@@ -281,7 +286,7 @@ function PublicTravelProposalPage() {
             <Button
               type="submit"
               disabled={isUnlocking || !pinInput.trim()}
-              className="w-full h-11 min-h-11 rounded-xl font-semibold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+              className="w-full h-11 min-h-11 rounded-lg font-semibold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
             >
               {isUnlocking ? (
                 <>

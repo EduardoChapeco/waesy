@@ -4,6 +4,7 @@
  */
 
 export const LEAD_SOURCES = [
+  { value: "App Oficial", label: "App Oficial" },
   { value: "whatsapp", label: "WhatsApp" },
   { value: "meta_ads", label: "Meta Ads (CTWA / Formulário)" },
   { value: "lead_form", label: "Formulário / Quiz" },

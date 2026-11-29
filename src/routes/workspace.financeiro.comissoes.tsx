@@ -210,17 +210,14 @@ function CommissionsPage() {
   return (
     <div className="w-full px-0 sm:px-0 space-y-6 pb-20 animate-in fade-in duration-200">
       <PageHeader /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
-        eyebrow="Financeiro"
-        title="Comissões de Vendas"
-        description="Acompanhe repasses por pedido, defina regras percentuais e realize quitações individuais ou em lote."
+        title="Comissões"
         actions={
           <Button
             onClick={handleExportCSV}
             variant="outline"
-            size="sm"
-            className="rounded-lg text-xs font-bold h-9 gap-2 cursor-pointer"
+            className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <FileSpreadsheet className="size-3.5 text-emerald-600" />
+            <FileSpreadsheet className="size-4 text-muted-foreground" />
             <span>Exportar CSV</span>
           </Button>
         }

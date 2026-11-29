@@ -213,7 +213,7 @@ export const listChatThreads = createServerFn({ method: "GET" })
  id, store_id, customer_id, guest_name, guest_email, status, subject,
  department, assigned_to_profile_id, channel_instance_id, order_id, priority, satisfaction_rating,
  internal_notes, first_response_at, closed_at, updated_at, created_at, thread_type, context_type, entity_id, metadata, tags,
- group_subject, primary_phone_e164, lead_id, attribution,
+ group_subject, primary_phone_e164, lead_id, attribution, canonical_key,
  last_message_text, last_message_at, last_customer_message_at, last_staff_reply_at
  `;
  const legacySelectColumns = `
@@ -320,7 +320,12 @@ export const listChatThreads = createServerFn({ method: "GET" })
   }
 
  let { data: rawThreads, error } = await query;
- if (error && (String(error.code || "") === "42703" || String(error.message || "").includes("last_customer_message_at"))) {
+ if (
+   error &&
+   (String(error.code || "") === "42703" ||
+     String(error.message || "").includes("last_customer_message_at") ||
+     String(error.message || "").includes("canonical_key"))
+ ) {
    const fallbackQuery = applyListThreadFilters(db.from("chat_threads").select(legacySelectColumns));
    const retryRes = await fallbackQuery;
    rawThreads = retryRes.data;
@@ -339,6 +344,7 @@ export const listChatThreads = createServerFn({ method: "GET" })
     if (t.thread_type === 'ai_assistant' || t.thread_type === 'copilot' || t.thread_type === 'project') return false;
     if (t.context_type === 'ai_assistant' || t.context_type === 'copilot' || t.context_type === 'project') return false;
     if (t.metadata?.is_copilot || t.metadata?.is_civil || t.metadata?.agent_mode) return false;
+    if (t.metadata?.merged_into) return false;
     if (!isSupervisor && t.metadata?.hidden_from_staff === true) return false;
     if (!isSupervisor && t.channel_instance_id && deniedInstanceIds.has(String(t.channel_instance_id))) return false;
     if (
@@ -537,6 +543,9 @@ export const listChatThreads = createServerFn({ method: "GET" })
 
   return {
   id: thread.id,
+  canonical_key: thread.canonical_key ?? null,
+  entity_id: thread.entity_id ?? null,
+  primary_phone_e164: thread.primary_phone_e164 ?? null,
   status: thread.status,
   subject: thread.subject,
   department: deptSlug,
@@ -609,20 +618,31 @@ export const listChatThreads = createServerFn({ method: "GET" })
   };
   });
 
-  const slaAlerts = computeSlaAlertsSummary(formattedThreads, forgottenLeadsRes);
+  // Deduplicação determinística + auto-cura persistente de conversas/grupos duplicados (zero repetição na inbox)
+  const { deduplicateInboxThreads } = await import("@/lib/whatsapp-thread-dedupe");
+  const dedupedInbox = deduplicateInboxThreads(formattedThreads);
+  const canonicalThreads = dedupedInbox.threads as typeof formattedThreads;
+  if (dedupedInbox.duplicatePairs.length > 0 && data?.status !== "archived") {
+    const { mergeDuplicateChatThreadsSafe } = await import("@/services/whatsapp-thread-merge.server");
+    for (const pair of dedupedInbox.duplicatePairs.slice(0, 10)) {
+      await mergeDuplicateChatThreadsSafe(db, pair.keeperId, pair.orphanId);
+    }
+  }
 
-  let visibleThreads = formattedThreads;
+  const slaAlerts = computeSlaAlertsSummary(canonicalThreads, forgottenLeadsRes);
+
+  let visibleThreads = canonicalThreads;
   if (data?.status === "waiting") {
-    visibleThreads = formattedThreads
+    visibleThreads = canonicalThreads
       .filter((t: any) => t.waiting_for_reply === true)
       .sort((a: any, b: any) => (b.waiting_minutes || 0) - (a.waiting_minutes || 0));
   } else if (data?.status === "forgotten") {
-    visibleThreads = formattedThreads
+    visibleThreads = canonicalThreads
       .filter((t: any) => t.is_forgotten_today === true)
       .sort((a: any, b: any) => (b.waiting_minutes || 0) - (a.waiting_minutes || 0));
   }
 
-  const ratedThreads = threadsList.filter(
+  const ratedThreads = canonicalThreads.filter(
    (t: any) => typeof t.satisfaction_rating === "number" && t.satisfaction_rating > 0,
   );
   const avg_rating =
@@ -637,9 +657,9 @@ export const listChatThreads = createServerFn({ method: "GET" })
 
   // Métricas de Governança Autênticas (Zero Mocks / Invariante B.33)
   const metrics = {
-  total: threadsList.length,
-  open: threadsList.filter((t: any) => t.status === "open").length,
-  closed: threadsList.filter((t: any) => t.status === "closed" || t.status === "resolved").length,
+  total: canonicalThreads.length,
+  open: canonicalThreads.filter((t: any) => t.status === "open").length,
+  closed: canonicalThreads.filter((t: any) => t.status === "closed" || t.status === "resolved").length,
   avg_rating,
   sla_first_response_min: null,
   };
@@ -706,7 +726,7 @@ export const getChatMessages = createServerFn({ method: "GET" })
 
   if (afterCreatedAt) {
     msgQuery = msgQuery
-      .gte("created_at", afterCreatedAt)
+      .gt("created_at", afterCreatedAt)
       .order("created_at", { ascending: true })
       .limit(effectiveLimit);
   } else {
@@ -971,7 +991,11 @@ export const getChatMessages = createServerFn({ method: "GET" })
           ...(latestSyncedMs > prevCursorMs ? { sync_cursor_ms: latestSyncedMs } : {}),
           ...(syncedRemoteJid && !threadMetaForSync.whatsapp_jid ? { whatsapp_jid: syncedRemoteJid } : {}),
         };
-        const threadSyncPatch: Record<string, any> = { metadata: nextSyncMeta };
+        const threadSyncPatch: Record<string, any> = {
+          metadata: nextSyncMeta,
+          history_bootstrap_done: true,
+          sync_cursor_at: latestSynced?.created_at || nowSyncIso,
+        };
         if (latestSynced) {
           const prevLastMs = (thread as any).last_message_at ? new Date(String((thread as any).last_message_at)).getTime() : 0;
           if (latestSyncedMs > prevLastMs || !(thread as any).last_message_text) {
@@ -979,11 +1003,19 @@ export const getChatMessages = createServerFn({ method: "GET" })
             threadSyncPatch.last_message_at = latestSynced.created_at;
           }
         }
-        await db
+        const syncUpdRes = await db
           .from("chat_threads")
           .update(threadSyncPatch)
           .eq("id", thread.id)
           .eq("store_id", thread.store_id);
+        if (syncUpdRes.error && /column|history_bootstrap_done|sync_cursor_at/i.test(String(syncUpdRes.error.message || ""))) {
+          const { history_bootstrap_done: _hb, sync_cursor_at: _sc, ...fallbackSyncPatch } = threadSyncPatch;
+          await db
+            .from("chat_threads")
+            .update(fallbackSyncPatch)
+            .eq("id", thread.id)
+            .eq("store_id", thread.store_id);
+        }
       }
     } catch (pullErr) {
       console.warn("[chat] Erro ao sincronizar historico da Evolution API:", pullErr);
@@ -1222,13 +1254,16 @@ export async function resolveOutboundWhatsAppInstanceForThread(
   provider: string;
   source: "thread" | "agent" | "department" | "store_default" | "none";
 }> {
-  const isUsable = (inst: any) =>
-    Boolean(inst && inst.id && inst.is_active !== false && inst.status !== "revoked" && inst.status !== "disabled");
+  const { isWhatsAppInstanceTrulyConnected } = await import(
+    "@/lib/whatsapp/whatsapp-connection-ssot.server"
+  );
+  const isUsable = (inst: any) => isWhatsAppInstanceTrulyConnected(inst);
+  const selectCols = "id, provider, is_active, status, phone_number_id, public_config";
 
   if (params.threadChannelInstanceId) {
     const { data: inst } = await db
       .from("whatsapp_channel_instances")
-      .select("id, provider, is_active, status")
+      .select(selectCols)
       .eq("id", params.threadChannelInstanceId)
       .eq("store_id", params.storeId)
       .maybeSingle();
@@ -1247,7 +1282,7 @@ export async function resolveOutboundWhatsAppInstanceForThread(
     if (member?.whatsapp_instance_id) {
       const { data: agentInst } = await db
         .from("whatsapp_channel_instances")
-        .select("id, provider, is_active, status")
+        .select(selectCols)
         .eq("id", member.whatsapp_instance_id)
         .eq("store_id", params.storeId)
         .maybeSingle();
@@ -1267,7 +1302,7 @@ export async function resolveOutboundWhatsAppInstanceForThread(
     if (dept?.whatsapp_instance_id) {
       const { data: deptInst } = await db
         .from("whatsapp_channel_instances")
-        .select("id, provider, is_active, status")
+        .select(selectCols)
         .eq("id", dept.whatsapp_instance_id)
         .eq("store_id", params.storeId)
         .maybeSingle();
@@ -1279,11 +1314,10 @@ export async function resolveOutboundWhatsAppInstanceForThread(
 
   const { data: defaultInst } = await db
     .from("whatsapp_channel_instances")
-    .select("id, provider, is_active, status")
+    .select(selectCols)
     .eq("store_id", params.storeId)
     .eq("is_active", true)
-    .neq("status", "revoked")
-    .neq("status", "disabled")
+    .eq("status", "connected")
     .order("is_default", { ascending: false })
     .order("updated_at", { ascending: false })
     .limit(1)
@@ -1471,14 +1505,37 @@ export async function _sendChatMessage(
           }
         } else {
           const { sendWhatsAppNotification } = await import("./integrations.functions");
-          await sendWhatsAppNotification({
+          const waFallbackRes = await sendWhatsAppNotification({
             storeId: thread.store_id,
             recipientPhone: cleanPhone,
             messageText: normalizedInputText,
           });
+          if (!waFallbackRes?.sent) {
+            await db
+              .from("chat_messages")
+              .update({
+                delivery_status: "failed",
+                failed_at: new Date().toISOString(),
+                error_code: "WHATSAPP_NOT_CONNECTED",
+                error_message:
+                  waFallbackRes?.reason ||
+                  "Nenhuma instância WhatsApp conectada nesta empresa. Conecte um canal em Atendimento > Canais WhatsApp.",
+              })
+              .eq("id", msg.id);
+          }
         }
-      } catch (waErr) {
+      } catch (waErr: any) {
         console.warn("[chat.functions] Falha ao despachar resposta via WhatsApp:", waErr);
+        await db
+          .from("chat_messages")
+          .update({
+            delivery_status: "failed",
+            failed_at: new Date().toISOString(),
+            error_code: "WHATSAPP_DISPATCH_ERROR",
+            error_message: waErr?.message || "Falha ao despachar mensagem via WhatsApp.",
+          })
+          .eq("id", msg.id)
+          .then(() => null, () => null);
       }
     } else if (thread.context_type === "mercadolivre" && thread.entity_id) {
       try {
@@ -1601,65 +1658,88 @@ export const getCustomer360Context = createServerFn({ method: "GET" })
      String(threadContext?.entity_id || "").includes("@g.us") ||
      /^120363\d{10,}$/.test(entityDigits),
  );
- let resolvedCustomerId = isGroupThread ? null : (customerId || threadContext?.customer_id || null);
+ let resolvedProfileId: string | null = null;
+ const candidateProfileId = isGroupThread ? null : (customerId || threadContext?.customer_id || null);
  const rawPhone = isGroupThread
    ? null
    : (guestPhone || threadContext?.primary_phone_e164 || threadContext?.entity_id || null);
  const cleanDigits = rawPhone ? String(rawPhone).replace(/\D/g, "") : "";
 
  let profileData: any = null;
- if (resolvedCustomerId) {
+ if (candidateProfileId) {
    const profileRes = await db
      .from("profiles")
      .select("id, full_name, phone, avatar_url, created_at, cpf, city")
-     .eq("id", resolvedCustomerId)
+     .eq("id", candidateProfileId)
      .maybeSingle();
    profileData = profileRes.data || null;
- } else if (cleanDigits.length >= 8) {
+   if (profileData?.id) {
+     resolvedProfileId = profileData.id;
+   }
+ }
+ if (!resolvedProfileId && !isGroupThread && cleanDigits.length >= 8) {
+   const phoneLookupVariants = buildBrazilPhoneVariants(rawPhone);
+   const profilePhoneOr = phoneLookupVariants.length > 0
+     ? phoneLookupVariants.map((v) => `phone.eq.${v}`).join(",")
+     : `phone.eq.+${cleanDigits},phone.eq.${cleanDigits}`;
    const profileByPhone = await db
      .from("profiles")
      .select("id, full_name, phone, avatar_url, created_at, cpf, city")
-     .or(`phone.eq.${rawPhone},phone.eq.+${cleanDigits},phone.eq.${cleanDigits}`)
+     .or(profilePhoneOr)
      .limit(1)
      .maybeSingle();
    if (profileByPhone.data) {
      profileData = profileByPhone.data;
-     resolvedCustomerId = profileByPhone.data.id;
+     resolvedProfileId = profileByPhone.data.id;
    }
  }
 
- // Consulta também o cadastro comercial na carteira da loja (customers_crm) para enriquecimento 360º
+ // Consulta também o cadastro comercial na carteira da loja (customers_crm) separado de profiles.id (Zero Split-Brain)
  let crmCustomer: any = null;
- if (resolvedCustomerId || cleanDigits.length >= 8) {
+ const hintedCrmCustomerId = !isGroupThread
+   ? ((threadContext as any)?.crm_customer_id || threadMeta?.crm_customer_id || (!resolvedProfileId ? candidateProfileId : null) || null)
+   : null;
+ if (!isGroupThread && (hintedCrmCustomerId || resolvedProfileId || cleanDigits.length >= 8)) {
    const crmOrParts: string[] = [];
-   if (resolvedCustomerId) crmOrParts.push(`id.eq.${resolvedCustomerId}`);
-   if (cleanDigits.length >= 8) {
-     crmOrParts.push(`phone.eq.+${cleanDigits}`, `phone.eq.${cleanDigits}`);
-     if (rawPhone) crmOrParts.push(`phone.eq.${rawPhone}`);
+   if (hintedCrmCustomerId) crmOrParts.push(`id.eq.${hintedCrmCustomerId}`);
+   if (resolvedProfileId && resolvedProfileId !== hintedCrmCustomerId) crmOrParts.push(`id.eq.${resolvedProfileId}`);
+   for (const variant of buildBrazilPhoneVariants(rawPhone)) {
+     crmOrParts.push(`phone.eq.${variant}`);
    }
-   const { data: crmRow } = await db
-     .from("customers_crm")
-     .select("id, full_name, phone, email, document, city, tags, notes, created_at")
-     .eq("store_id", storeId)
-     .is("deleted_at", null)
-     .or(crmOrParts.join(","))
-     .order("updated_at", { ascending: false })
-     .limit(1)
-     .maybeSingle();
-   if (crmRow) {
-     crmCustomer = crmRow;
-     if (!resolvedCustomerId) resolvedCustomerId = crmRow.id;
+   if (crmOrParts.length > 0) {
+     const { data: crmRow } = await db
+       .from("customers_crm")
+       .select("id, full_name, phone, email, document, city, avatar_url, tags, notes, custom_fields, created_at, updated_at")
+       .eq("store_id", storeId)
+       .is("deleted_at", null)
+       .or(crmOrParts.join(","))
+       .order("updated_at", { ascending: false })
+       .limit(1)
+       .maybeSingle();
+     if (crmRow) {
+       crmCustomer = crmRow;
+     }
    }
  }
+ const resolvedCrmCustomerId: string | null = crmCustomer?.id || hintedCrmCustomerId || null;
+ const resolvedCustomerId: string | null = resolvedProfileId || resolvedCrmCustomerId || null;
 
  const { sanitizeCustomerEmail } = await import("@/lib/contact-sanitize");
  const isMetaLidThread = !isGroupThread && isSyntheticMetaLid(threadContext?.entity_id, rawPhone, threadMeta);
- const customerPhone = profileData?.phone || crmCustomer?.phone || (isMetaLidThread ? null : rawPhone) || null;
+ const customerPhone = crmCustomer?.phone || profileData?.phone || (isMetaLidThread ? null : rawPhone) || null;
  const overrideMeta = (threadContext?.metadata as any)?.customer_profile_override || null;
- const rawCandidateEmail = String(overrideMeta?.email || crmCustomer?.email || threadContext?.guest_email || "").trim();
+ // Master CRM (customers_crm) e profiles tem precedencia sobre override antigo da thread quando atualizados no Master
+ const crmUpdatedMs = crmCustomer?.updated_at ? new Date(String(crmCustomer.updated_at)).getTime() : 0;
+ const overrideUpdatedMs = overrideMeta?.updated_at ? new Date(String(overrideMeta.updated_at)).getTime() : 0;
+ const preferMasterCrm = Boolean(crmCustomer && crmUpdatedMs >= overrideUpdatedMs);
+ const rawCandidateEmail = String(
+   (preferMasterCrm ? crmCustomer?.email || overrideMeta?.email : overrideMeta?.email || crmCustomer?.email) ||
+     threadContext?.guest_email ||
+     "",
+ ).trim();
  const sanitizedCustomerEmail = sanitizeCustomerEmail(rawCandidateEmail);
  const resolvedAvatarUrl =
-   overrideMeta?.avatar_url ||
+   (preferMasterCrm ? crmCustomer?.avatar_url || overrideMeta?.avatar_url : overrideMeta?.avatar_url || crmCustomer?.avatar_url) ||
    profileData?.avatar_url ||
    (threadContext?.metadata as any)?.avatar_url ||
    null;
@@ -1669,6 +1749,8 @@ export const getCustomer360Context = createServerFn({ method: "GET" })
  const safeThreadPushName = !isRawLidOrSyntheticName(threadMeta?.push_name, threadContext?.entity_id, threadMeta) ? threadMeta?.push_name : null;
  profileData = {
    id: resolvedCustomerId,
+   profile_id: resolvedProfileId,
+   crm_customer_id: resolvedCrmCustomerId,
    full_name: isGroupThread
      ? (threadContext?.group_subject ||
          overrideMeta?.full_name ||
@@ -1676,54 +1758,112 @@ export const getCustomer360Context = createServerFn({ method: "GET" })
          safeContextGuestName ||
          safeThreadGuestName ||
          "Grupo WhatsApp")
-     : (overrideMeta?.full_name ||
-         crmCustomer?.full_name ||
+     : ((preferMasterCrm ? crmCustomer?.full_name || overrideMeta?.full_name : overrideMeta?.full_name || crmCustomer?.full_name) ||
          profileData?.full_name ||
          safeContextGuestName ||
          safeThreadGuestName ||
          safeThreadPushName ||
          customerPhone ||
          (isMetaLidThread ? `Contato WhatsApp #${entityDigits.slice(-4) || "LID"}` : "Visitante em Atendimento")),
-   phone: isGroupThread ? null : (overrideMeta?.phone || customerPhone),
+   phone: isGroupThread ? null : ((preferMasterCrm ? crmCustomer?.phone || overrideMeta?.phone : overrideMeta?.phone || crmCustomer?.phone) || customerPhone),
    email: isGroupThread ? null : sanitizedCustomerEmail,
-   document_cpf: isGroupThread ? null : (overrideMeta?.document_cpf || crmCustomer?.document || profileData?.cpf || null),
-   city: isGroupThread ? null : (overrideMeta?.city || crmCustomer?.city || profileData?.city || null),
+   document_cpf: isGroupThread
+     ? null
+     : ((preferMasterCrm ? crmCustomer?.document || overrideMeta?.document_cpf : overrideMeta?.document_cpf || crmCustomer?.document) || profileData?.cpf || null),
+   city: isGroupThread ? null : ((preferMasterCrm ? crmCustomer?.city || overrideMeta?.city : overrideMeta?.city || crmCustomer?.city) || profileData?.city || null),
    avatar_url: resolvedAvatarUrl,
    created_at: profileData?.created_at || crmCustomer?.created_at || null,
  };
 
  const leadOrFilters: string[] = [];
  if (threadContext?.lead_id) leadOrFilters.push(`id.eq.${threadContext.lead_id}`);
- if (resolvedCustomerId) leadOrFilters.push(`customer_id.eq.${resolvedCustomerId}`);
+ if (resolvedCrmCustomerId) leadOrFilters.push(`customer_id.eq.${resolvedCrmCustomerId}`);
+ if (resolvedProfileId && resolvedProfileId !== resolvedCrmCustomerId) leadOrFilters.push(`customer_id.eq.${resolvedProfileId}`);
  if (!isGroupThread) {
-   for (const variant of buildBrazilPhoneVariants(overrideMeta?.phone || customerPhone)) {
+   for (const variant of buildBrazilPhoneVariants(profileData?.phone || customerPhone)) {
      leadOrFilters.push(`phone.eq.${variant}`);
    }
  }
 
+ // P0-03: Resolve estritamente traveler_profiles pertencentes a este cliente antes de consultar air_ticket_credits
+ let customerTravelerIds: string[] = [];
+ if (!isGroupThread) {
+   const travelerOrParts: string[] = [];
+   if (resolvedProfileId) travelerOrParts.push(`profile_id.eq.${resolvedProfileId}`);
+   const cleanCpf = String(profileData?.document_cpf || "").replace(/\D/g, "");
+   if (cleanCpf.length >= 11) {
+     travelerOrParts.push(`document_number.eq.${cleanCpf}`);
+     if (profileData?.document_cpf) travelerOrParts.push(`document_number.eq.${profileData.document_cpf}`);
+   }
+   if (sanitizedCustomerEmail) travelerOrParts.push(`email.eq.${sanitizedCustomerEmail}`);
+   for (const variant of buildBrazilPhoneVariants(profileData?.phone || customerPhone)) {
+     travelerOrParts.push(`phone.eq.${variant}`);
+   }
+   if (travelerOrParts.length > 0) {
+     try {
+       const { data: tpRows } = await db
+         .from("traveler_profiles")
+         .select("id")
+         .or(travelerOrParts.join(","))
+         .limit(10);
+       customerTravelerIds = ((tpRows as any[]) || []).map((r) => r.id).filter(Boolean);
+     } catch {
+       customerTravelerIds = [];
+     }
+   }
+ }
+
  const [ordersRes, ticketsRes, opTicketsRes, tasksRes, tripsRes, creditsRes, leadsRes, quotesRes, contractsRes, debtRes, docsRes, proposalsRes] = await Promise.all([
-   resolvedCustomerId
-     ? db.from("orders").select("id, total_cents, status, created_at, payments(method)").eq("store_id", storeId).eq("customer_id", resolvedCustomerId).order("created_at", { ascending: false }).limit(10)
+   resolvedProfileId
+     ? db.from("orders").select("id, total_cents, status, created_at, payments(method)").eq("store_id", storeId).eq("customer_id", resolvedProfileId).order("created_at", { ascending: false }).limit(10)
      : Promise.resolve({ data: [] as any[] }),
-   resolvedCustomerId
-     ? db.from("store_support_tickets").select("*").eq("store_id", storeId).eq("customer_id", resolvedCustomerId).order("created_at", { ascending: false })
-     : threadId
-       ? db.from("store_support_tickets").select("*").eq("store_id", storeId).eq("thread_id", threadId).order("created_at", { ascending: false })
-       : Promise.resolve({ data: [] as any[] }),
-   resolvedCustomerId
-     ? db.from("operator_support_tickets").select("*").eq("store_id", storeId).eq("customer_id", resolvedCustomerId).order("created_at", { ascending: false }).limit(10)
+   (() => {
+     const ticketOrParts: string[] = [];
+     if (resolvedProfileId) ticketOrParts.push(`customer_id.eq.${resolvedProfileId}`);
+     if (resolvedCrmCustomerId && resolvedCrmCustomerId !== resolvedProfileId) ticketOrParts.push(`customer_id.eq.${resolvedCrmCustomerId}`);
+     if (threadId) ticketOrParts.push(`thread_id.eq.${threadId}`);
+     return ticketOrParts.length > 0
+       ? db.from("store_support_tickets").select("*").eq("store_id", storeId).or(ticketOrParts.join(",")).order("created_at", { ascending: false })
+       : Promise.resolve({ data: [] as any[] });
+   })(),
+   (() => {
+     const opOrFilters: string[] = [];
+     if (resolvedProfileId) opOrFilters.push(`customer_id.eq.${resolvedProfileId}`);
+     if (resolvedCrmCustomerId && resolvedCrmCustomerId !== resolvedProfileId) opOrFilters.push(`customer_id.eq.${resolvedCrmCustomerId}`);
+     if (threadId) opOrFilters.push(`thread_id.eq.${threadId}`);
+     if (customerPhone) opOrFilters.push(`customer_phone.eq.${customerPhone}`);
+     if (cleanDigits.length >= 8) opOrFilters.push(`customer_phone.ilike.%${cleanDigits.slice(-8)}%`);
+     return opOrFilters.length > 0
+       ? db
+           .from("operator_support_tickets")
+           .select("*")
+           .eq("store_id", storeId)
+           .or(opOrFilters.join(","))
+           .order("created_at", { ascending: false })
+           .limit(20)
+       : Promise.resolve({ data: [] as any[] });
+   })(),
+   (() => {
+     const taskOrParts: string[] = [];
+     if (resolvedCrmCustomerId) taskOrParts.push(`customer_id.eq.${resolvedCrmCustomerId}`, `context_id.eq.${resolvedCrmCustomerId}`);
+     if (resolvedProfileId && resolvedProfileId !== resolvedCrmCustomerId) taskOrParts.push(`context_id.eq.${resolvedProfileId}`);
+     if (threadContext?.lead_id) taskOrParts.push(`crm_lead_id.eq.${threadContext.lead_id}`);
+     let taskQuery = db
+       .from("workspace_tasks")
+       .select("id, task_code, title, description, priority, status, due_date, context_type, context_id, context_label, crm_lead_id, customer_id, tags, is_my_day, custom_fields, created_at")
+       .eq("store_id", storeId)
+       .neq("status", "archived");
+     if (taskOrParts.length > 0 && !threadId) {
+       taskQuery = taskQuery.or(taskOrParts.join(","));
+     }
+     return taskQuery.order("created_at", { ascending: false }).limit(200);
+   })(),
+   resolvedProfileId
+     ? db.from("tourism_trips").select("id, trip_number, title, destination_city, travel_start_date, travel_end_date, total_cents, status, financial_details").eq("store_id", storeId).eq("customer_id", resolvedProfileId).order("travel_start_date", { ascending: false }).limit(5)
      : Promise.resolve({ data: [] as any[] }),
-   db
-     .from("workspace_tasks")
-     .select("id, task_code, title, description, priority, status, due_date, context_type, context_id, context_label, tags, is_my_day, custom_fields, created_at")
-     .eq("store_id", storeId)
-     .neq("status", "archived")
-     .order("created_at", { ascending: false })
-     .limit(40),
-   resolvedCustomerId
-     ? db.from("tourism_trips").select("id, trip_number, title, destination_city, travel_start_date, travel_end_date, total_cents, status, financial_details").eq("store_id", storeId).eq("customer_id", resolvedCustomerId).order("travel_start_date", { ascending: false }).limit(5)
+   customerTravelerIds.length > 0
+     ? db.from("air_ticket_credits").select("id, airline, original_pnr, remaining_amount_cents, expires_at, status").eq("agency_id", storeId).eq("status", "active").in("traveler_id", customerTravelerIds).limit(5)
      : Promise.resolve({ data: [] as any[] }),
-   db.from("air_ticket_credits").select("id, airline, original_pnr, remaining_amount_cents, expires_at, status").eq("agency_id", storeId).eq("status", "active").limit(5),
    leadOrFilters.length > 0
      ? db
          .from("leads_crm")
@@ -1747,25 +1887,35 @@ export const getCustomer360Context = createServerFn({ method: "GET" })
        .order("created_at", { ascending: false })
        .limit(5);
    })(),
-   (resolvedCustomerId || threadContext?.lead_id)
+   (resolvedCrmCustomerId || resolvedProfileId || threadContext?.lead_id)
      ? db
          .from("contracts")
          .select("id, verification_code, title, status, metadata, created_at")
          .eq("store_id", storeId)
          .or(
            [
-             ...(resolvedCustomerId ? [`customer_id.eq.${resolvedCustomerId}`] : []),
+             ...(resolvedCrmCustomerId ? [`customer_id.eq.${resolvedCrmCustomerId}`] : []),
+             ...(resolvedProfileId && resolvedProfileId !== resolvedCrmCustomerId ? [`customer_id.eq.${resolvedProfileId}`] : []),
              ...(threadContext?.lead_id ? [`lead_id.eq.${threadContext.lead_id}`] : []),
            ].join(","),
          )
          .order("created_at", { ascending: false })
          .limit(8)
      : Promise.resolve({ data: [] as any[] }),
-   resolvedCustomerId
-     ? db.from("customer_debt_ledger").select("id, amount_cents, status, reason, created_at").eq("customer_id", resolvedCustomerId).eq("status", "pending")
+   resolvedProfileId
+     ? db.from("customer_debt_ledger").select("id, amount_cents, status, reason, created_at").eq("customer_id", resolvedProfileId).eq("status", "pending")
      : Promise.resolve({ data: [] as any[] }),
-   resolvedCustomerId
-     ? db.from("customer_documents").select("*").eq("store_id", storeId).eq("customer_id", resolvedCustomerId).order("created_at", { ascending: false }).limit(20)
+   (resolvedCrmCustomerId || resolvedProfileId)
+     ? db
+         .from("customer_documents")
+         .select("*")
+         .eq("store_id", storeId)
+         .in(
+           "customer_id",
+           Array.from(new Set([resolvedCrmCustomerId, resolvedProfileId].filter(Boolean) as string[])),
+         )
+         .order("created_at", { ascending: false })
+         .limit(20)
      : Promise.resolve({ data: [] as any[] }),
    (() => {
      const propOrParts: string[] = [];
@@ -1811,7 +1961,7 @@ export const getCustomer360Context = createServerFn({ method: "GET" })
      .select("id, invoice_code, document_type, status, customer_id, lead_id, customer_snapshot, total_cents, public_token, valid_until, created_at")
      .eq("store_id", storeId)
      .order("created_at", { ascending: false })
-     .limit(25),
+     .limit(100),
    customerQuoteIds.length > 0
      ? db
          .from("travel_proposals")
@@ -1826,12 +1976,12 @@ export const getCustomer360Context = createServerFn({ method: "GET" })
      .select("id, name, slug, custom_domain, primary_niche_id, settings")
      .eq("id", storeId)
      .maybeSingle(),
-   resolvedCustomerId
+   resolvedProfileId
      ? db
          .from("user_form_submissions_log")
          .select("id, form_type, form_name, route, route_path, metadata, created_at")
          .eq("store_id", storeId)
-         .eq("user_id", resolvedCustomerId)
+         .eq("user_id", resolvedProfileId)
          .order("created_at", { ascending: false })
          .limit(25)
      : db
@@ -1840,44 +1990,81 @@ export const getCustomer360Context = createServerFn({ method: "GET" })
          .eq("store_id", storeId)
          .order("created_at", { ascending: false })
          .limit(40),
-   resolvedCustomerId
+   resolvedProfileId
      ? db
          .from("customer_credits")
          .select("id, balance_cents, created_at")
-         .eq("customer_id", resolvedCustomerId)
+         .eq("customer_id", resolvedProfileId)
          .order("created_at", { ascending: false })
          .limit(10)
      : Promise.resolve({ data: [] as any[] }),
-   resolvedCustomerId
+   resolvedProfileId
      ? db
          .from("installment_plans")
          .select("id, order_id, total_cents, status, created_at, installments(id, amount_cents, due_date, status, paid_at)")
-         .eq("customer_id", resolvedCustomerId)
+         .eq("customer_id", resolvedProfileId)
          .order("created_at", { ascending: false })
          .limit(10)
      : Promise.resolve({ data: [] as any[] }),
-   resolvedCustomerId
+   (resolvedCrmCustomerId || resolvedProfileId)
      ? db
          .from("crm_clinical_records")
          .select("id, record_type, content, appointment_id, created_at")
          .eq("store_id", storeId)
-         .eq("customer_id", resolvedCustomerId)
+         .in(
+           "customer_id",
+           Array.from(new Set([resolvedCrmCustomerId, resolvedProfileId].filter(Boolean) as string[])),
+         )
          .order("created_at", { ascending: false })
          .limit(20)
      : Promise.resolve({ data: [] as any[] }),
-   resolvedCustomerId
-     ? db
-         .from("booking_appointments")
-         .select("id, start_time, end_time, status, notes, service_id, created_at")
-         .eq("store_id", storeId)
-         .eq("customer_id", resolvedCustomerId)
-         .order("start_time", { ascending: false })
-         .limit(10)
-     : Promise.resolve({ data: [] as any[] }),
+   (() => {
+     const apptOrParts: string[] = [];
+     if (resolvedProfileId) apptOrParts.push(`customer_id.eq.${resolvedProfileId}`);
+     if (!isGroupThread) {
+       for (const variant of buildBrazilPhoneVariants(profileData?.phone || customerPhone)) {
+         apptOrParts.push(`guest_phone.eq.${variant}`);
+       }
+     }
+     if (apptOrParts.length === 0) return Promise.resolve({ data: [] as any[] });
+     return db
+       .from("booking_appointments")
+       .select("id, scheduled_at, status, notes, service_id, guest_name, guest_phone, created_at")
+       .eq("store_id", storeId)
+       .or(apptOrParts.join(","))
+       .order("scheduled_at", { ascending: false })
+       .limit(10);
+   })(),
  ]);
 
+ // Tambem carrega orcamentos canonicos da tabela `quotes` (multi-nicho) quando houver vinculo
+ let canonicalGeneralQuotes: any[] = [];
+ if (!isGroupThread && (resolvedProfileId || resolvedCrmCustomerId || cleanDigits.length >= 8)) {
+   try {
+     const qOrParts: string[] = [];
+     if (resolvedProfileId) qOrParts.push(`customer_id.eq.${resolvedProfileId}`);
+     if (resolvedCrmCustomerId && resolvedCrmCustomerId !== resolvedProfileId) qOrParts.push(`customer_id.eq.${resolvedCrmCustomerId}`);
+     for (const variant of buildBrazilPhoneVariants(profileData?.phone || customerPhone)) {
+       qOrParts.push(`customer_phone.eq.${variant}`);
+     }
+     if (qOrParts.length > 0) {
+       const { data: gqRows } = await db
+         .from("quotes")
+         .select("id, title, total_cents, status, notes, created_at")
+         .eq("store_id", storeId)
+         .or(qOrParts.join(","))
+         .order("created_at", { ascending: false })
+         .limit(8);
+       canonicalGeneralQuotes = (gqRows as any[]) || [];
+     }
+   } catch {
+     canonicalGeneralQuotes = [];
+   }
+ }
+
  const matchedCommercialInvoices = ((commercialInvoicesRes?.data as any[]) || []).filter((ci: any) => {
-   if (resolvedCustomerId && ci.customer_id === resolvedCustomerId) return true;
+   if (resolvedCrmCustomerId && ci.customer_id === resolvedCrmCustomerId) return true;
+   if (resolvedProfileId && ci.customer_id === resolvedProfileId) return true;
    if (threadContext?.lead_id && ci.lead_id === threadContext.lead_id) return true;
    const snap = (ci.customer_snapshot && typeof ci.customer_snapshot === "object" ? ci.customer_snapshot : {}) as Record<string, any>;
    const snapDigits = String(snap.phone || snap.whatsapp || "").replace(/\D/g, "");
@@ -1981,7 +2168,20 @@ export const getCustomer360Context = createServerFn({ method: "GET" })
      total_cents: q.quote_amount_cents ?? 0,
    }));
 
- const normalizedQuotes = [...proposalEntries, ...unlinkedQuoteEntries];
+ const generalQuoteEntries = canonicalGeneralQuotes.map((gq: any) => ({
+   id: gq.id,
+   proposal_id: null,
+   public_token: null,
+   source_type: "quote" as const,
+   quote_number: String(gq.id || "").slice(0, 8).toUpperCase(),
+   title: gq.title || "Orçamento",
+   destination: null,
+   total_cents: Number(gq.total_cents ?? 0),
+   status: gq.status || "pending",
+   created_at: gq.created_at,
+ }));
+
+ const normalizedQuotes = [...proposalEntries, ...unlinkedQuoteEntries, ...generalQuoteEntries];
  const normalizedContracts = ((contractsRes?.data as any[]) || []).map((c: any) => ({
    ...c,
    contract_number: c.verification_code || c.metadata?.contract_number || null,
@@ -2028,7 +2228,9 @@ export const getCustomer360Context = createServerFn({ method: "GET" })
  const allStoreTasks = ((tasksRes?.data as any[]) || []);
  const customerTasks = allStoreTasks.filter((t: any) => {
    const cf = (t.custom_fields || {}) as Record<string, any>;
-   if (resolvedCustomerId && (t.context_id === resolvedCustomerId || cf.customer_id === resolvedCustomerId)) return true;
+   if (resolvedCrmCustomerId && (t.customer_id === resolvedCrmCustomerId || t.context_id === resolvedCrmCustomerId || cf.customer_id === resolvedCrmCustomerId)) return true;
+   if (resolvedProfileId && (t.customer_id === resolvedProfileId || t.context_id === resolvedProfileId || cf.customer_id === resolvedProfileId)) return true;
+   if (threadContext?.lead_id && t.crm_lead_id === threadContext.lead_id) return true;
    if (threadId && cf.thread_id === threadId) return true;
    if (cleanDigits.length >= 8 && cf.customer_phone && String(cf.customer_phone).replace(/\D/g, "") === cleanDigits) return true;
    if (Array.isArray(t.tags) && t.tags.some((tg: string) => tg.toUpperCase().includes(customerTraceHash))) return true;
@@ -2038,15 +2240,16 @@ export const getCustomer360Context = createServerFn({ method: "GET" })
 
  const tripsList = (tripsRes?.data as any[]) || [];
  const primaryTripSteps = (tripsList[0]?.financial_details as any)?.cs_onboarding_steps || {};
+ const crmOnboardingSteps = ((crmCustomer?.custom_fields as any)?.cs_onboarding_steps || {}) as Record<string, boolean>;
  const threadOnboardingSteps = ((threadContext?.metadata as any)?.cs_onboarding_steps || {}) as Record<string, boolean>;
  const onboardingSteps: Record<string, boolean> = {
-   docs_received: Boolean(threadOnboardingSteps.docs_received ?? primaryTripSteps.docs_received ?? ((docsRes?.data as any[])?.length > 0)),
-   contract_signed: Boolean(threadOnboardingSteps.contract_signed ?? primaryTripSteps.contract_signed ?? normalizedContracts.some((c: any) => c.status === "signed" || c.status === "active")),
-   payment_verified: Boolean(threadOnboardingSteps.payment_verified ?? primaryTripSteps.payment_verified ?? paidOrders.length > 0),
-   issuance_completed: Boolean(threadOnboardingSteps.issuance_completed ?? primaryTripSteps.issuance_completed ?? (rawTravelDossiers.some((d: any) => Boolean(d.pnr_locator || d.pnrLocator)) || tripsList.some((tr: any) => tr.status === "confirmed"))),
-   vouchers_sent: Boolean(threadOnboardingSteps.vouchers_sent ?? primaryTripSteps.vouchers_sent ?? false),
-   onboarding_ready: Boolean(threadOnboardingSteps.onboarding_ready ?? primaryTripSteps.onboarding_ready ?? false),
-   cs_completed: Boolean(threadOnboardingSteps.cs_completed ?? primaryTripSteps.cs_completed ?? false),
+   docs_received: Boolean(threadOnboardingSteps.docs_received ?? crmOnboardingSteps.docs_received ?? primaryTripSteps.docs_received ?? ((docsRes?.data as any[])?.length > 0)),
+   contract_signed: Boolean(threadOnboardingSteps.contract_signed ?? crmOnboardingSteps.contract_signed ?? primaryTripSteps.contract_signed ?? normalizedContracts.some((c: any) => c.status === "signed" || c.status === "active")),
+   payment_verified: Boolean(threadOnboardingSteps.payment_verified ?? crmOnboardingSteps.payment_verified ?? primaryTripSteps.payment_verified ?? paidOrders.length > 0),
+   issuance_completed: Boolean(threadOnboardingSteps.issuance_completed ?? crmOnboardingSteps.issuance_completed ?? primaryTripSteps.issuance_completed ?? (rawTravelDossiers.some((d: any) => Boolean(d.pnr_locator || d.pnrLocator)) || tripsList.some((tr: any) => tr.status === "confirmed"))),
+   vouchers_sent: Boolean(threadOnboardingSteps.vouchers_sent ?? crmOnboardingSteps.vouchers_sent ?? primaryTripSteps.vouchers_sent ?? false),
+   onboarding_ready: Boolean(threadOnboardingSteps.onboarding_ready ?? crmOnboardingSteps.onboarding_ready ?? primaryTripSteps.onboarding_ready ?? false),
+   cs_completed: Boolean(threadOnboardingSteps.cs_completed ?? crmOnboardingSteps.cs_completed ?? primaryTripSteps.cs_completed ?? false),
  };
 
  const storeTicketsList = (ticketsRes.data || []) as any[];
@@ -2317,7 +2520,7 @@ export const getCustomer360Context = createServerFn({ method: "GET" })
      slug: storeRow?.slug || null,
      custom_domain: storeRow?.custom_domain || null,
      custom_domain_status: storeSettings?.custom_domain_status || null,
-     niche: storeRow?.niche || null,
+     niche: storeRow?.primary_niche_id || storeRow?.niche || storeSettings?.niche || null,
      app_url: baseCompanyAppUrl || null,
      portal_url: storePortalUrl || null,
      client_app_access: storeRow?.slug
@@ -2341,6 +2544,7 @@ export const getCustomer360Context = createServerFn({ method: "GET" })
    crmCustomer,
    threadContext,
    thread: threadContext,
+   threadMetadata: threadMeta,
    isGroup: isGroupThread,
    groupSubject: isGroupThread ? (threadContext?.group_subject || threadMeta.group_subject || threadContext?.guest_name || null) : null,
    groupJid: isGroupThread ? (threadMeta.whatsapp_jid || threadContext?.entity_id || null) : null,
@@ -2432,21 +2636,29 @@ export const linkThreadToCrmOpportunity = createServerFn({ method: "POST" })
     const nextMeta = {
       ...(((current.metadata as any) || {}) as Record<string, any>),
       active_lead_id: normalizedLeadId || "none",
+      ...(linkedLead?.customer_id ? { crm_customer_id: linkedLead.customer_id } : {}),
       linked_opportunity_updated_at: nowIso,
     };
 
-    await db
+    const linkUpdatePayload: Record<string, any> = {
+      lead_id: normalizedLeadId,
+      ...(linkedLead?.customer_id ? { crm_customer_id: linkedLead.customer_id } : {}),
+      metadata: nextMeta,
+      updated_at: nowIso,
+    };
+    const linkUpdRes = await db
       .from("chat_threads")
-      .update({
-        lead_id: normalizedLeadId,
-        ...(linkedLead?.customer_id && !(current as any).customer_id
-          ? { customer_id: linkedLead.customer_id }
-          : {}),
-        metadata: nextMeta,
-        updated_at: nowIso,
-      })
+      .update(linkUpdatePayload)
       .eq("id", threadId)
       .eq("store_id", identity.store_id);
+    if (linkUpdRes.error && /crm_customer_id|column/i.test(String(linkUpdRes.error.message || ""))) {
+      const { crm_customer_id: _cc, ...fallbackLinkPayload } = linkUpdatePayload;
+      await db
+        .from("chat_threads")
+        .update(fallbackLinkPayload)
+        .eq("id", threadId)
+        .eq("store_id", identity.store_id);
+    }
 
     await db.from("chat_messages").insert({
       thread_id: threadId,
@@ -2500,7 +2712,7 @@ export const registerCrmCommercialActivity = createServerFn({ method: "POST" })
     };
     const updatedChecklist = [...existingChecklist, newEntry];
 
-    const { data: updatedLead, error: updErr } = await db
+    const { data: updatedLeadRaw, error: updErr } = await db
       .from("leads_crm")
       .update({
         checklist: updatedChecklist,
@@ -2509,10 +2721,13 @@ export const registerCrmCommercialActivity = createServerFn({ method: "POST" })
       })
       .eq("id", leadId)
       .eq("store_id", identity.store_id)
-      .select("id, status, title, estimated_budget, source, destination_of_interest, assigned_to, notes, checklist, created_at, updated_at")
+      .select("id, status, title, estimated_value_cents, source, destination_of_interest, assigned_to, notes, checklist, created_at, updated_at")
       .single();
 
     if (updErr) throw new Error(`Falha ao registrar atividade comercial: ${updErr.message}`);
+    const updatedLead = updatedLeadRaw
+      ? { ...updatedLeadRaw, estimated_budget: (updatedLeadRaw as any).estimated_value_cents ?? 0 }
+      : updatedLeadRaw;
 
     if (threadId) {
       await db.from("chat_messages").insert({
@@ -2555,10 +2770,21 @@ export const updateCustomerFunnelStage = createServerFn({ method: "POST" })
         .update({ status: stage, updated_at: new Date().toISOString() })
         .eq("id", leadId)
         .eq("store_id", storeId)
-        .select("id, status, title, estimated_budget, source, destination_of_interest, assigned_to, notes, checklist, created_at, updated_at")
+        .select("id, status, title, estimated_value_cents, source, destination_of_interest, assigned_to, notes, checklist, created_at, updated_at")
         .single();
       if (error) throw new Error(`Erro ao atualizar etapa do funil: ${error.message}`);
-      return updated;
+      return updated ? { ...updated, estimated_budget: (updated as any).estimated_value_cents ?? 0 } : updated;
+    }
+
+    let verifiedCrmCustomerId: string | null = null;
+    if (customerId) {
+      const { data: crmCheck } = await db
+        .from("customers_crm")
+        .select("id")
+        .eq("id", customerId)
+        .eq("store_id", storeId)
+        .maybeSingle();
+      verifiedCrmCustomerId = crmCheck?.id || null;
     }
 
     const { data: created, error } = await db
@@ -2567,8 +2793,9 @@ export const updateCustomerFunnelStage = createServerFn({ method: "POST" })
         store_id: storeId,
         title: `Atendimento — ${customerName || customerPhone || "Cliente"}`,
         full_name: customerName || "Cliente",
+        email: `${String(customerPhone || "contato").replace(/\D/g, "") || Date.now()}@whatsapp.waesy`,
         phone: customerPhone || "",
-        customer_id: customerId || null,
+        customer_id: verifiedCrmCustomerId,
         assigned_to: identity.id,
         source: "Chat Omnichannel",
         status: stage,
@@ -2576,19 +2803,20 @@ export const updateCustomerFunnelStage = createServerFn({ method: "POST" })
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       })
-      .select("id, status, title, estimated_budget, source, destination_of_interest, assigned_to, notes, checklist, created_at, updated_at")
+      .select("id, status, title, estimated_value_cents, source, destination_of_interest, assigned_to, notes, checklist, created_at, updated_at")
       .single();
     if (error) throw new Error(`Erro ao criar registro no funil: ${error.message}`);
 
     if (threadId && created?.id) {
       const { data: currentThread } = await db.from("chat_threads").select("metadata").eq("id", threadId).eq("store_id", storeId).maybeSingle();
       await db.from("chat_threads").update({
+        lead_id: created.id,
         metadata: { ...(((currentThread?.metadata as any) || {}) as Record<string, any>), active_lead_id: created.id },
         updated_at: new Date().toISOString(),
       }).eq("id", threadId).eq("store_id", storeId);
     }
 
-    return created;
+    return created ? { ...created, estimated_budget: (created as any).estimated_value_cents ?? 0 } : created;
   });
 
 /**
@@ -3039,6 +3267,34 @@ export const archiveChatThread = createServerFn({ method: "POST" })
 		const identity = await getServerIdentity();
 		assertStoreAccess(identity, STAFF_ROLES, identity.store_id);
 		const db = getServerClient();
+		if (archived) {
+			const targetMembership = (identity.memberships || []).find((m) => m.store_id === identity.store_id);
+			const effectiveRole = targetMembership?.role || identity.role;
+			const isSupervisor =
+				[...MANAGER_ROLES].includes(effectiveRole as any) ||
+				identity.role === "platform_admin" ||
+				identity.role === "master";
+			if (!isSupervisor) {
+				const { data: thPermRow } = await db
+					.from("chat_threads")
+					.select("channel_instance_id")
+					.eq("id", threadId)
+					.eq("store_id", identity.store_id)
+					.maybeSingle();
+				if ((thPermRow as any)?.channel_instance_id) {
+					const { data: perm } = await db
+						.from("whatsapp_instance_member_permissions")
+						.select("can_close")
+						.eq("store_id", identity.store_id)
+						.eq("instance_id", (thPermRow as any).channel_instance_id)
+						.eq("profile_id", identity.id)
+						.maybeSingle();
+					if (perm && perm.can_close === false) {
+						throw new Error("Você não tem permissão para encerrar ou arquivar conversas neste canal WhatsApp.");
+					}
+				}
+			}
+		}
 		const newStatus = archived ? "archived" : "open";
 		const { error } = await db
 			.from("chat_threads")
@@ -3075,11 +3331,77 @@ export const supportScheduleItemSchema = z.object({
 	active: z.boolean(),
 });
 
+export const sectorScheduleRuleSchema = z.object({
+	id: z.string().min(1),
+	sectorKey: z.string().min(1),
+	sectorName: z.string().min(1),
+	days: z.array(z.number().int().min(0).max(6)).default([1, 2, 3, 4, 5]),
+	startTime: z.string().default("08:00"),
+	endTime: z.string().default("18:00"),
+	active: z.boolean().default(true),
+	fallbackSectorKey: z.string().optional().nullable(),
+	awayMessage: z.string().max(600).optional().nullable(),
+});
+
+export const agentScheduleRuleSchema = z.object({
+	id: z.string().min(1),
+	agentProfileId: z.string().min(1),
+	agentName: z.string().min(1),
+	sectorKey: z.string().min(1),
+	days: z.array(z.number().int().min(0).max(6)).default([1, 2, 3, 4, 5]),
+	startTime: z.string().default("08:00"),
+	endTime: z.string().default("18:00"),
+	shifts: z.array(z.object({ startTime: z.string(), endTime: z.string() })).optional(),
+	active: z.boolean().default(true),
+	attendancePresence: z.enum(["online", "busy", "away", "offline"]).optional(),
+	maxConcurrentChats: z.number().int().min(1).max(10000).nullable().default(10),
+	maxConcurrentTickets: z.number().int().min(1).max(10000).nullable().optional(),
+});
+
+const shiftWindowSchema = z.object({
+	startTime: z.string().min(4).max(5),
+	endTime: z.string().min(4).max(5),
+});
+
+const holidayExceptionSchema = z.object({
+	date: z.string().min(8).max(12),
+	label: z.string().min(1).max(120),
+	closed: z.boolean().default(true),
+	shifts: z.array(shiftWindowSchema).optional(),
+});
+
+const companyScheduleSchema = z.object({
+	timeZone: z.string().min(2).max(64).default("America/Sao_Paulo"),
+	weekdays: z.record(
+		z.string(),
+		z.object({
+			active: z.boolean(),
+			shifts: z.array(shiftWindowSchema).default([]),
+		}),
+	),
+	holidays: z.array(holidayExceptionSchema).optional(),
+});
+
 export const saveStoreSupportSettingsSchema = z.object({
 	storeId: z.string().uuid().optional(),
 	away_message: z.string().max(1000).optional(),
 	auto_reply_enabled: z.boolean().optional(),
+	auto_routing_enabled: z.boolean().optional(),
+	company_schedule: companyScheduleSchema.optional(),
 	support_schedules: z.array(supportScheduleItemSchema).optional(),
+	sector_schedules: z
+		.array(
+			sectorScheduleRuleSchema.extend({
+				shifts: z.array(shiftWindowSchema).optional(),
+				inheritCompanySchedule: z.boolean().optional(),
+				routingMode: z.enum(["round_robin", "least_load"]).optional(),
+				idleOverflowMinutes: z.number().int().min(1).max(120).optional(),
+				aiOffHoursEnabled: z.boolean().optional(),
+			}),
+		)
+		.optional(),
+	agent_schedules: z.array(agentScheduleRuleSchema).optional(),
+	holidays: z.array(holidayExceptionSchema).optional(),
 });
 
 export const saveStoreSupportSettings = createServerFn({ method: "POST" })
@@ -3107,7 +3429,12 @@ export const saveStoreSupportSettings = createServerFn({ method: "POST" })
 			...(currentSettings.support_settings || {}),
 			...(data.away_message !== undefined ? { away_message: data.away_message } : {}),
 			...(data.auto_reply_enabled !== undefined ? { auto_reply_enabled: data.auto_reply_enabled } : {}),
+			...(data.auto_routing_enabled !== undefined ? { auto_routing_enabled: data.auto_routing_enabled } : {}),
+			...(data.company_schedule !== undefined ? { company_schedule: data.company_schedule } : {}),
 			...(data.support_schedules !== undefined ? { support_schedules: data.support_schedules } : {}),
+			...(data.sector_schedules !== undefined ? { sector_schedules: data.sector_schedules } : {}),
+			...(data.agent_schedules !== undefined ? { agent_schedules: data.agent_schedules } : {}),
+			...(data.holidays !== undefined ? { holidays: data.holidays } : {}),
 			updated_at: new Date().toISOString(),
 		};
 
@@ -3125,7 +3452,91 @@ export const saveStoreSupportSettings = createServerFn({ method: "POST" })
 
 		if (updateErr) throw new Error(`Falha ao salvar configurações de atendimento: ${updateErr.message}`);
 
+		// Sincronização bidirecional SSOT: propaga regras de setores para chat_departments
+		if (Array.isArray(data.sector_schedules) && data.sector_schedules.length > 0) {
+			const nowIso = new Date().toISOString();
+			const tz = data.company_schedule?.timeZone || "America/Sao_Paulo";
+			for (const sec of data.sector_schedules) {
+				try {
+					const dayNames = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+					const scheduleDaysLabel =
+						sec.days.length === 7
+							? "Todos os dias"
+							: sec.days.map((d) => dayNames[d] || "").filter(Boolean).join(", ");
+					await db
+						.from("chat_departments")
+						.update({
+							schedule_start: sec.startTime,
+							schedule_end: sec.endTime,
+							schedule_days: scheduleDaysLabel || "Seg a Sex",
+							inherit_company_schedule: sec.inheritCompanySchedule ?? false,
+							schedule_shifts: sec.shifts || [],
+							idle_overflow_minutes: sec.idleOverflowMinutes ?? 5,
+							ai_off_hours_enabled: sec.aiOffHoursEnabled ?? true,
+							fallback_sector_slug: sec.fallbackSectorKey || null,
+							away_message: sec.awayMessage || null,
+							schedule_timezone: tz,
+							...(sec.routingMode
+								? {
+										routing_mode: sec.routingMode === "round_robin" ? "round_robin" : "least_load",
+										round_robin_enabled: sec.routingMode === "round_robin",
+									}
+								: {}),
+							is_active: sec.active,
+							updated_at: nowIso,
+						})
+						.eq("store_id", targetStoreId)
+						.eq("slug", sec.sectorKey);
+				} catch (syncErr) {
+					console.warn("[saveStoreSupportSettings] Aviso ao espelhar setor em chat_departments:", syncErr);
+				}
+			}
+		}
+
+		// Sincronização bidirecional SSOT: propaga escala individual para workspace_members.attendance_schedule
+		if (Array.isArray(data.agent_schedules) && data.agent_schedules.length > 0) {
+			const byProfile = new Map<string, Array<{ days: number[]; startTime: string; endTime: string; shifts?: Array<{ startTime: string; endTime: string }>; active: boolean }>>();
+			for (const ag of data.agent_schedules) {
+				if (!ag.agentProfileId) continue;
+				const list = byProfile.get(ag.agentProfileId) || [];
+				list.push({
+					days: ag.days,
+					startTime: ag.startTime,
+					endTime: ag.endTime,
+					shifts: ag.shifts,
+					active: ag.active,
+				});
+				byProfile.set(ag.agentProfileId, list);
+			}
+			for (const [profileId, entries] of byProfile.entries()) {
+				try {
+					await db
+						.from("workspace_members")
+						.update({ attendance_schedule: entries })
+						.eq("store_id", targetStoreId)
+						.eq("profile_id", profileId);
+				} catch {}
+			}
+		}
+
 		return { success: true, support_settings: updatedSupportSettings };
+	});
+
+export const runAttendanceOverflowSweep = createServerFn({ method: "POST" })
+	.validator(z.object({ storeId: z.string().uuid().optional() }).optional())
+	.handler(async ({ data }) => {
+		const identity = await getServerIdentity();
+		const targetStoreId =
+			identity.role === "platform_admin" && data?.storeId
+				? data.storeId
+				: identity.store_id || identity.memberships?.[0]?.store_id;
+		if (!targetStoreId) throw new Error("Loja obrigatória.");
+		assertStoreAccess(identity, STAFF_ROLES, targetStoreId);
+		const db = getServerClient();
+		const { sweepIdleAttendanceOverflow } = await import(
+			"@/services/attendance-routing-engine.server"
+		);
+		return sweepIdleAttendanceOverflow({ db, storeId: targetStoreId });
 	});
 
 
@@ -3150,26 +3561,75 @@ export const transferChatThread = createServerFn({ method: "POST" })
     // 1. Consultar thread atual
     const { data: thread } = await db
       .from("chat_threads")
-      .select("id, store_id, department, assigned_to_profile_id")
+      .select("id, store_id, department, assigned_to_profile_id, guest_name, guest_phone, customer_id, lead_id, channel_instance_id, internal_notes")
       .eq("id", data.threadId)
       .eq("store_id", identity.store_id)
       .single();
 
     if (!thread) throw new Error("Conversa não encontrada.");
 
-    // 2. Atualizar thread com novo departamento e notas
+    // 1.2 Governanca RBAC: verifica permissao can_transfer na instancia para nao-supervisores
+    const targetMembership = (identity.memberships || []).find((m) => m.store_id === identity.store_id);
+    const effectiveRole = targetMembership?.role || identity.role;
+    const isSupervisor =
+      [...MANAGER_ROLES].includes(effectiveRole as any) ||
+      identity.role === "platform_admin" ||
+      identity.role === "master";
+    if (!isSupervisor && (thread as any).channel_instance_id) {
+      const { data: perm } = await db
+        .from("whatsapp_instance_member_permissions")
+        .select("can_transfer")
+        .eq("store_id", identity.store_id)
+        .eq("instance_id", (thread as any).channel_instance_id)
+        .eq("profile_id", identity.id)
+        .maybeSingle();
+      if (perm && perm.can_transfer === false) {
+        throw new Error("Você não tem permissão para transferir conversas neste canal WhatsApp.");
+      }
+    }
+
+    // 1.5 Se nenhum atendente específico foi escolhido, atribui automaticamente no setor destino via motor 3 níveis
+    let resolvedAssigneeId: string | null = data.toProfileId || null;
+    let resolvedAssigneeName: string | null = null;
+    if (!resolvedAssigneeId) {
+      try {
+        const { routeIncomingChatConversation } = await import(
+          "@/services/attendance-routing-engine.server"
+        );
+        const routed = await routeIncomingChatConversation({
+          db,
+          storeId: identity.store_id,
+          threadId: data.threadId,
+          requestedSectorSlug: data.toDepartment,
+          customerName: thread.guest_name || null,
+          customerPhone: thread.guest_phone || null,
+          customerId: thread.customer_id || null,
+          leadId: thread.lead_id || null,
+          isNewThread: true,
+        });
+        resolvedAssigneeId = routed.assignedAgentId;
+        resolvedAssigneeName = routed.assignedAgentName;
+      } catch (routeErr) {
+        console.warn("[transferChatThread] Fallback sem atendente automático:", routeErr);
+      }
+    }
+
+    // 2. Atualizar thread com novo departamento preservando notas anteriores (nao sobrescreve!)
+    const prevNotes = String((thread as any).internal_notes || "").trim();
+    const transferStamp = `[Transferência → ${data.toDepartment}] ${data.contextNotes.trim()}`;
+    const appendedNotes = prevNotes ? `${prevNotes}\n${transferStamp}` : transferStamp;
     await db
       .from("chat_threads")
       .update({
         department: data.toDepartment,
-        assigned_to_profile_id: data.toProfileId || null,
-        internal_notes: data.contextNotes,
+        assigned_to_profile_id: resolvedAssigneeId,
+        internal_notes: appendedNotes,
         updated_at: new Date().toISOString(),
       })
       .eq("id", data.threadId)
       .eq("store_id", identity.store_id);
 
-    // 3. Registrar log de transferência
+    // 3. Registrar log de transferência e auditoria de roteamento
     try {
       await db.from("chat_thread_transfers").insert({
         thread_id: data.threadId,
@@ -3178,34 +3638,59 @@ export const transferChatThread = createServerFn({ method: "POST" })
         from_department: thread.department,
         to_department: data.toDepartment,
         from_profile_id: thread.assigned_to_profile_id,
-        to_profile_id: data.toProfileId || null,
+        to_profile_id: resolvedAssigneeId,
         context_notes: data.contextNotes,
+      });
+      const { recordRoutingEvent } = await import("@/services/attendance-routing-engine.server");
+      await recordRoutingEvent(db, {
+        storeId: identity.store_id,
+        entityType: "chat_thread",
+        entityId: data.threadId,
+        eventType: "manual_transfer",
+        departmentSlug: data.toDepartment,
+        fromProfileId: thread.assigned_to_profile_id,
+        toProfileId: resolvedAssigneeId,
+        reason: data.contextNotes,
       });
     } catch {
       // Best-effort audit log
     }
 
+    if (resolvedAssigneeId && resolvedAssigneeId !== identity.id) {
+      try {
+        await db.from("notifications").insert({
+          user_id: resolvedAssigneeId,
+          type: "chat_transfer_assigned",
+          title: `Conversa transferida para ${data.toDepartment}`,
+          message: `${thread.guest_name || "Cliente"}: ${data.contextNotes}`,
+          link_url: `/workspace/atendimento/chat?threadId=${data.threadId}`,
+        });
+      } catch {}
+    }
+
     // 4. Inserir nota interna (whisper) com contexto para a nova equipe
+    const assigneeSuffix = resolvedAssigneeName ? ` → ${resolvedAssigneeName}` : "";
     const { data: whisperMsg } = await db.from("chat_messages").insert({
       thread_id: data.threadId,
-      message: `[TRANSFERÊNCIA] Transferência para [${data.toDepartment.toUpperCase()}]: ${data.contextNotes}`,
+      message: `[TRANSFERÊNCIA] Transferência para [${data.toDepartment.toUpperCase()}${assigneeSuffix}]: ${data.contextNotes}`,
       message_type: "system_event",
       is_staff_reply: true,
       sender_profile_id: identity.id,
       payload: {
+        is_internal: true,
         is_whisper: true,
         transfer: {
           fromDepartment: thread.department,
           toDepartment: data.toDepartment,
           fromProfileId: thread.assigned_to_profile_id,
-          toProfileId: data.toProfileId,
+          toProfileId: resolvedAssigneeId,
           notes: data.contextNotes,
           transferredByName: (identity as any).full_name || (identity as any).fullName || "Operador",
         },
       },
     }).select().single();
 
-    return { success: true, whisperMsg };
+    return { success: true, whisperMsg, assignedToProfileId: resolvedAssigneeId };
   });
 
 export const updateThreadTags = createServerFn({ method: "POST" })
@@ -3228,11 +3713,44 @@ export const updateThreadTags = createServerFn({ method: "POST" })
       })
       .eq("id", data.threadId)
       .eq("store_id", identity.store_id)
-      .select("id, tags")
+      .select("id, tags, lead_id, primary_phone_e164, metadata")
       .single();
 
     if (error) throw new Error(`Falha ao atualizar tags: ${error.message}`);
-    return updated;
+
+    // Propagacao bidirecional para Master CRM (leads_crm e customers_crm)
+    try {
+      const tMeta = (((updated as any)?.metadata || {}) as Record<string, any>);
+      const targetLeadId = (updated as any)?.lead_id || (tMeta.active_lead_id !== "none" ? tMeta.active_lead_id : null);
+      if (targetLeadId) {
+        await db
+          .from("leads_crm")
+          .update({ tags: data.tags, updated_at: new Date().toISOString() })
+          .eq("id", targetLeadId)
+          .eq("store_id", identity.store_id);
+      }
+      const targetCrmCustId = (updated as any)?.crm_customer_id || tMeta.crm_customer_id || null;
+      if (targetCrmCustId) {
+        await db
+          .from("customers_crm")
+          .update({ tags: data.tags, updated_at: new Date().toISOString() })
+          .eq("id", targetCrmCustId)
+          .eq("store_id", identity.store_id);
+      } else if ((updated as any)?.primary_phone_e164) {
+        const variants = buildBrazilPhoneVariants((updated as any).primary_phone_e164);
+        if (variants.length > 0) {
+          await db
+            .from("customers_crm")
+            .update({ tags: data.tags, updated_at: new Date().toISOString() })
+            .eq("store_id", identity.store_id)
+            .in("phone", variants);
+        }
+      }
+    } catch {
+      // Best-effort sync
+    }
+
+    return { id: updated.id, tags: updated.tags };
   });
 
 export const listChatQuickReplies = createServerFn({ method: "GET" })
@@ -3365,17 +3883,25 @@ export const updateCustomerProfileFromChat = createServerFn({ method: "POST" })
     let detectedGroup = Boolean(isGroup);
 
     if (customerId && !detectedGroup) {
-      await db
+      // Atualiza profiles apenas se customerId for realmente um profile civil (evita no-op / confusao com customers_crm.id)
+      const { data: existingProfile } = await db
         .from("profiles")
-        .update({
-          full_name: fullName,
-          ...(phone !== undefined ? { phone: normalizedPhone } : {}),
-          ...(avatarUrl !== undefined ? { avatar_url: avatarUrl || null } : {}),
-          ...(documentCpf !== undefined ? { cpf: documentCpf || null } : {}),
-          ...(city !== undefined ? { city: city || null } : {}),
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", customerId);
+        .select("id")
+        .eq("id", customerId)
+        .maybeSingle();
+      if (existingProfile?.id) {
+        await db
+          .from("profiles")
+          .update({
+            full_name: fullName,
+            ...(phone !== undefined ? { phone: normalizedPhone } : {}),
+            ...(avatarUrl !== undefined ? { avatar_url: avatarUrl || null } : {}),
+            ...(documentCpf !== undefined ? { cpf: documentCpf || null } : {}),
+            ...(city !== undefined ? { city: city || null } : {}),
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", existingProfile.id);
+      }
     }
 
     if (threadId) {
@@ -3775,14 +4301,72 @@ export const addSupportTicketStep = createServerFn({ method: "POST" })
     assertStoreAccess(identity);
     const db = getServerClient();
 
-    const { data: ticket, error: fetchErr } = await db
+    const { data: ticket } = await db
       .from("store_support_tickets")
       .select("*")
       .eq("id", ticketId)
       .eq("store_id", identity.store_id)
-      .single();
+      .maybeSingle();
 
-    if (fetchErr || !ticket) throw new Error("Ticket não encontrado.");
+    if (!ticket) {
+      // Suporte unificado para tickets criados na tabela canônica operator_support_tickets
+      const { data: opTicket } = await db
+        .from("operator_support_tickets")
+        .select("*")
+        .eq("id", ticketId)
+        .eq("store_id", identity.store_id)
+        .maybeSingle();
+
+      if (!opTicket) throw new Error("Ticket não encontrado.");
+
+      const mappedOpStatus =
+        nextStatus === "resolved"
+          ? "resolved"
+          : nextStatus === "action_required"
+            ? "waiting_customer"
+            : nextStatus === "under_review"
+              ? "in_progress"
+              : nextStatus || opTicket.status;
+
+      const nowIso = new Date().toISOString();
+      const { data: updatedOp, error: opUpdateErr } = await db
+        .from("operator_support_tickets")
+        .update({
+          status: mappedOpStatus,
+          ...(mappedOpStatus === "resolved" ? { resolved_at: nowIso } : {}),
+          updated_at: nowIso,
+        })
+        .eq("id", ticketId)
+        .eq("store_id", identity.store_id)
+        .select("*")
+        .single();
+
+      if (opUpdateErr) throw new Error(`Falha ao atualizar chamado: ${opUpdateErr.message}`);
+
+      await db.from("operator_support_messages").insert({
+        ticket_id: ticketId,
+        sender_profile_id: identity.id,
+        author_name: (identity as any).fullName || (identity as any).full_name || "Atendente",
+        is_staff_reply: true,
+        is_internal: false,
+        message: `[Etapa] ${stepLabel}`,
+      });
+
+      const targetThreadId = threadId || opTicket.thread_id;
+      if (targetThreadId) {
+        await db.from("chat_messages").insert({
+          thread_id: targetThreadId,
+          sender_id: identity.id,
+          sender_profile_id: identity.id,
+          is_staff_reply: true,
+          message_type: "system_whisper",
+          message: `[Chamado ${opTicket.ticket_code || ""}] ${stepLabel}`,
+          payload: { is_internal: true, is_whisper: true, ticket_id: ticketId },
+        });
+      }
+
+      return { success: true, ticket: updatedOp };
+    }
 
     let parsedMeta: { steps?: Array<{ id: string; label: string; status: string; created_at: string }>; public_summary?: string; csat?: any } = {};
     if (ticket.resolution_notes && String(ticket.resolution_notes).startsWith("{")) {
@@ -3822,6 +4406,22 @@ export const addSupportTicketStep = createServerFn({ method: "POST" })
     if (updateErr) throw new Error(`Falha ao adicionar etapa: ${updateErr.message}`);
 
     const targetThreadId = threadId || ticket.thread_id;
+    // Sincroniza status com espelho em operator_support_tickets (fecha split-brain)
+    try {
+      const mappedOpStatus = finalStatus === "under_review" ? "in_progress" : finalStatus;
+      let opSyncQuery = db
+        .from("operator_support_tickets")
+        .update({ status: mappedOpStatus, updated_at: new Date().toISOString() })
+        .eq("store_id", ticket.store_id);
+      if (targetThreadId) {
+        opSyncQuery = opSyncQuery.eq("thread_id", targetThreadId).eq("subject", ticket.title);
+      } else {
+        opSyncQuery = opSyncQuery.eq("subject", ticket.title);
+      }
+      await opSyncQuery;
+    } catch {
+      // Best-effort sync
+    }
     const appOrigin = process.env.VITE_APP_URL || process.env.VITE_SITE_URL || "https://waesy.com.br";
     const trackingUrl = `${appOrigin.replace(/\/$/, "")}/chamado/${ticket.id}`;
 
@@ -4440,7 +5040,7 @@ export const generateTourismAiCopilotReply = createServerFn({ method: "POST" })
 
     const { data: thread } = await db
       .from("chat_threads")
-      .select("id, store_id, guest_name, entity_id")
+      .select("id, store_id, guest_name, entity_id, context_type")
       .eq("id", threadId)
       .single();
 
@@ -4448,53 +5048,89 @@ export const generateTourismAiCopilotReply = createServerFn({ method: "POST" })
     const effectiveStoreId = inputStoreId || thread.store_id || identity.store_id;
     assertStoreAccess(identity, STAFF_ROLES, effectiveStoreId);
 
+    const { requireStoreModuleAccess } = await import("@/lib/auth-guards.server");
+    await requireStoreModuleAccess("module_ai_copilot_voice", effectiveStoreId, { db, identity });
+    await requireStoreModuleAccess("module_tourism_studio", effectiveStoreId, { db, identity });
+
     const { data: store } = await db.from("stores").select("name").eq("id", effectiveStoreId).single();
     const storeName = store?.name || "Nossa Agência";
     const customerName = thread.guest_name || "Cliente";
 
-    let queryText = userQuery || "";
+    let queryText = (userQuery || "").trim();
+    const { data: recentMsgs } = await db
+      .from("chat_messages")
+      .select("message, is_staff_reply, created_at")
+      .eq("thread_id", threadId)
+      .order("created_at", { ascending: false })
+      .limit(10);
+
+    const msgList = [...(recentMsgs || [])].reverse();
     if (!queryText) {
-      const { data: lastCustomerMsg } = await db
-        .from("chat_messages")
-        .select("message")
-        .eq("thread_id", threadId)
-        .eq("is_staff_reply", false)
-        .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      queryText = lastCustomerMsg?.message || "pacotes e roteiros de viagem";
+      const lastCustomerMsg = [...msgList].reverse().find((m: any) => !m.is_staff_reply && String(m.message || "").trim());
+      queryText = String(lastCustomerMsg?.message || "").trim();
+    }
+    if (!queryText) {
+      throw new Error("A conversa ainda não possui mensagem do cliente ou consulta digitada para o Copiloto de Turismo.");
     }
 
     const { toolLookupTourismPackages, toolGetTourismAviationPolicies } = await import("./whatsapp-ai-agent-tools.server");
-    const packages = await toolLookupTourismPackages({ storeId: effectiveStoreId, query: queryText, limit: 2 }).catch(() => []);
+    const packages = await toolLookupTourismPackages({ storeId: effectiveStoreId, query: queryText, limit: 3 }).catch(() => []);
 
-    let packageBlock = "";
-    if (packages && packages.length > 0) {
-      const p = packages[0];
-      packageBlock = `\n\n[PACOTE DISPONÍVEL] *${p.title}* (${p.destination})\n- Valor: ${p.priceDisplay}\n- Parcelamento: ${p.installmentTerms}\n- Saídas: ${p.datesDescription || "Consulte saídas"}\n- Inclusões: ${(p.includedItems || []).slice(0, 3).join(", ")}`;
-    }
+    const packageContext =
+      packages.length > 0
+        ? packages
+            .map(
+              (p) =>
+                `- ${p.title} (${p.destination}) | Valor: ${p.priceDisplay} | Parcelamento: ${p.installmentTerms} | Saídas: ${p.datesDescription || "Consulte"} | Inclusões: ${(p.includedItems || []).slice(0, 4).join(", ")}`,
+            )
+            .join("\n")
+        : "Nenhum pacote correspondente encontrado no catálogo da agência.";
 
-    let anacBlock = "";
+    let anacContext = "";
     if (/(anac|bagagem|mala|cancelamento|arrependimento|no-show|no show|atraso|regras)/i.test(queryText)) {
       const aviation = toolGetTourismAviationPolicies();
-      if (/(bagagem|mala)/i.test(queryText)) {
-        const p = aviation.policies.find((pol) => pol.topic.includes("Bagagem"));
-        if (p) anacBlock = `\n\n[Regras de Bagagem ANAC]:\n- ${p.rules[0]}\n- ${p.rules[1]}`;
-      } else if (/(cancelamento|arrependimento)/i.test(queryText)) {
-        const p = aviation.policies.find((pol) => pol.topic.includes("Arrependimento"));
-        if (p) anacBlock = `\n\n[Política ANAC / Cancelamento]:\n- ${p.rules[0]}\n- ${p.rules[1]}`;
-      } else {
-        const p = aviation.policies.find((pol) => pol.topic.includes("No-Show"));
-        if (p) anacBlock = `\n\n[Regras da Aviação Civil ANAC]:\n- ${p.rules[0]}`;
-      }
+      anacContext = aviation.policies
+        .map((pol) => `[${pol.topic}]: ${pol.rules.slice(0, 2).join(" | ")}`)
+        .join("\n");
     }
 
-    const reply = `Olá, ${customerName}! Aqui é da equipe da ${storeName}.${packageBlock}${anacBlock}\n\nFicou alguma dúvida ou gostaria de verificar a disponibilidade para a sua data de preferência?`;
+    const historyText = msgList
+      .map((m: any) => `${m.is_staff_reply ? "Atendente" : "Cliente"}: ${String(m.message || "").slice(0, 400)}`)
+      .join("\n");
+
+    const { executeUnifiedAiCall } = await import("./api-orchestrator.functions");
+    const aiRes = await executeUnifiedAiCall({
+      storeId: effectiveStoreId,
+      ownerId: identity.id,
+      feature: "tourism_chat_copilot_reply",
+      taskType: "chat",
+      temperature: 0.3,
+      maxTokens: 500,
+      systemPrompt: `Você é consultor de viagens da agência "${storeName}". Redija UMA resposta clara, direta e humana para enviar ao cliente no atendimento.
+REGRAS:
+- Use SOMENTE pacotes e regras reais fornecidos abaixo. Nunca invente valores, voos ou disponibilidade.
+- Se não houver pacote pronto no catálogo, responda consultivamente qualificando datas/origem/passageiros.
+- Não use jargões robóticos nem prometa o que não está listado.`,
+      userPrompt: `Cliente: ${customerName}
+Consulta/foco: ${queryText}
+Pacotes reais do catálogo:
+${packageContext}
+${anacContext ? `Normas ANAC:\n${anacContext}` : ""}
+Histórico recente:
+${historyText || "(sem histórico anterior)"}`,
+    });
+
+    const reply = String(aiRes?.content || aiRes?.text || "").trim();
+    if (!reply) {
+      throw new Error("O provedor de IA não retornou uma resposta válida no momento.");
+    }
 
     return {
       suggestedReply: reply,
       packagesCount: packages.length,
-      hasAviationRules: Boolean(anacBlock),
+      hasAviationRules: Boolean(anacContext),
+      usedAi: true,
+      aiProvider: aiRes?.provider || "llm",
     };
   });
 
@@ -4576,6 +5212,9 @@ export const generateSmartContextualAiReply = createServerFn({ method: "POST" })
     const effectiveStoreId = inputStoreId || thread.store_id || identity.store_id;
     assertStoreAccess(identity, STAFF_ROLES, effectiveStoreId);
 
+    const { requireStoreModuleAccess } = await import("@/lib/auth-guards.server");
+    await requireStoreModuleAccess("module_ai_copilot_voice", effectiveStoreId, { db, identity });
+
     // 1. Carrega histórico de mensagens recentes (últimas 15)
     const { data: rawMessages } = await db
       .from("chat_messages")
@@ -4634,21 +5273,25 @@ export const generateSmartContextualAiReply = createServerFn({ method: "POST" })
     });
     const suggestedReply = copilotInsight.suggestedReply;
 
-    // 7. Geração de Áudio Opcional com Preview
+    // 7. Geração de Áudio Opcional com Preview (sem mascarar falha de TTS)
     let audioPreviewUrl: string | null = null;
     let audioDuration = 0;
+    let audioError: string | null = null;
     if (generateAudioPreview) {
       const { generateAiVoiceAudio } = await import("./whatsapp-voice-ai.functions");
-      const audioResult = await generateAiVoiceAudio({
-        data: {
-          text: suggestedReply,
-          persona: persona || { gender: "female", age: "adult", accent: "neutro", environment: "office" },
-        },
-      }).catch(() => null);
-
-      if (audioResult) {
-        audioPreviewUrl = audioResult.audioDataUri;
-        audioDuration = audioResult.durationSeconds;
+      try {
+        const audioResult = await generateAiVoiceAudio({
+          data: {
+            text: suggestedReply,
+            persona: persona || { gender: "female", age: "adult", accent: "neutro", environment: "office" },
+          },
+        });
+        if (audioResult?.audioDataUri) {
+          audioPreviewUrl = audioResult.audioDataUri;
+          audioDuration = audioResult.durationSeconds;
+        }
+      } catch (ttsErr: any) {
+        audioError = ttsErr?.message || "Não foi possível sintetizar o áudio neste momento.";
       }
     }
 
@@ -4657,6 +5300,7 @@ export const generateSmartContextualAiReply = createServerFn({ method: "POST" })
       copilotInsight,
       audioPreviewUrl,
       audioDuration,
+      audioError,
       promiseDetection,
       customerInsights: {
         isVipOrReturning,
@@ -4905,7 +5549,17 @@ export const startStaffWhatsAppThread = createServerFn({ method: "POST" })
       identity.role === "master";
 
     let resolvedInstId = data.channelInstanceId || null;
+    let resolvedProvider: string = "evolution_api";
     if (resolvedInstId) {
+      const { data: selectedInst } = await db
+        .from("whatsapp_channel_instances")
+        .select("id, provider")
+        .eq("id", resolvedInstId)
+        .eq("store_id", storeId)
+        .maybeSingle();
+      if (selectedInst?.provider) {
+        resolvedProvider = selectedInst.provider;
+      }
       if (!isSupervisor) {
         const { data: perm } = await db
           .from("whatsapp_instance_member_permissions")
@@ -4921,13 +5575,16 @@ export const startStaffWhatsAppThread = createServerFn({ method: "POST" })
     } else {
       const { data: defaultInst } = await db
         .from("whatsapp_channel_instances")
-        .select("id")
+        .select("id, provider")
         .eq("store_id", storeId)
         .eq("is_active", true)
         .order("is_default", { ascending: false })
         .limit(1)
         .maybeSingle();
       resolvedInstId = defaultInst?.id || null;
+      if (defaultInst?.provider) {
+        resolvedProvider = defaultInst.provider;
+      }
     }
 
     if (!resolvedInstId) {
@@ -4935,23 +5592,61 @@ export const startStaffWhatsAppThread = createServerFn({ method: "POST" })
     }
 
     const { resolveWhatsAppIdentity } = await import("./whatsapp-automation-runtime.server");
+    const { buildCanonicalPhoneVariants, computeWhatsAppThreadCanonicalKey } = await import(
+      "@/lib/whatsapp-canonical-phone"
+    );
     const identityRec = await resolveWhatsAppIdentity({
       storeId,
       instanceId: resolvedInstId,
-      provider: "evolution_api",
+      provider: resolvedProvider as any,
       externalUserId: `${normalized.digits}@s.whatsapp.net`,
       phone: normalized.e164,
       displayName: data.contactName?.trim() || null,
     });
 
-    const { data: existingThread } = await db
+    const phoneLookupVariants = buildCanonicalPhoneVariants(normalized.e164);
+    const computedCanonicalKey = computeWhatsAppThreadCanonicalKey({
+      storeId,
+      contextType: "whatsapp",
+      threadType: "store",
+      phone: normalized.e164,
+    });
+    const lookupOrParts = [
+      ...(computedCanonicalKey ? [`canonical_key.eq.${computedCanonicalKey}`] : []),
+      ...phoneLookupVariants.flatMap((v) => [`primary_phone_e164.eq.${v}`, `entity_id.eq.${v}`]),
+    ];
+
+    const { isThreadMergedDuplicate, pickCanonicalKeeperThread } = await import(
+      "@/lib/whatsapp-thread-dedupe"
+    );
+    const { mergeDuplicateChatThreadsSafe } = await import(
+      "./whatsapp-thread-merge.server"
+    );
+
+    const { data: existingCandidates } = await db
       .from("chat_threads")
-      .select("id, channel_instance_id, guest_name, status")
+      .select("id, channel_instance_id, guest_name, status, metadata, created_at, last_message_at, updated_at, customer_id, lead_id")
       .eq("store_id", storeId)
-      .or(`primary_phone_e164.eq.${normalized.e164},entity_id.eq.${normalized.e164},entity_id.eq.${normalized.digits}`)
+      .eq("context_type", "whatsapp")
+      .neq("status", "archived")
+      .or(lookupOrParts.join(","))
       .order("updated_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
+      .limit(10);
+
+    const activeStaffCandidates = (existingCandidates || []).filter(
+      (candidate: any) => !isThreadMergedDuplicate(candidate),
+    );
+    let existingThread: any = null;
+    if (activeStaffCandidates.length >= 2) {
+      existingThread = pickCanonicalKeeperThread(activeStaffCandidates);
+      for (const orphan of activeStaffCandidates) {
+        if (orphan.id && existingThread?.id && orphan.id !== existingThread.id) {
+          await mergeDuplicateChatThreadsSafe(db, existingThread.id, orphan.id).catch(() => null);
+        }
+      }
+    } else {
+      existingThread = activeStaffCandidates[0] || null;
+    }
 
     let threadId = existingThread?.id || null;
     if (threadId) {
@@ -4992,10 +5687,42 @@ export const startStaffWhatsAppThread = createServerFn({ method: "POST" })
         })
         .select("id")
         .single();
-      if (createErr || !createdThread) {
+      if (createErr && (createErr as any).code === "23505") {
+        const recoveryOrParts = [
+          ...(computedCanonicalKey ? [`canonical_key.eq.${computedCanonicalKey}`] : []),
+          ...phoneLookupVariants.map((v) => `primary_phone_e164.eq.${v}`),
+        ];
+        const { data: recoveryCandidates } = await db
+          .from("chat_threads")
+          .select("id, status, metadata, created_at, last_message_at, updated_at, customer_id, lead_id, guest_name")
+          .eq("store_id", storeId)
+          .eq("context_type", "whatsapp")
+          .neq("status", "archived")
+          .or(recoveryOrParts.join(","))
+          .order("created_at", { ascending: true })
+          .limit(10);
+        const activeRecovery = (recoveryCandidates || []).filter(
+          (candidate: any) => !isThreadMergedDuplicate(candidate),
+        );
+        const canonical =
+          activeRecovery.length >= 2
+            ? pickCanonicalKeeperThread(activeRecovery)
+            : activeRecovery[0] || null;
+        if (canonical?.id) {
+          for (const orphan of activeRecovery) {
+            if (orphan.id && orphan.id !== canonical.id) {
+              await mergeDuplicateChatThreadsSafe(db, canonical.id, orphan.id).catch(() => null);
+            }
+          }
+          threadId = canonical.id;
+        } else {
+          throw new Error(`Falha ao abrir conversa WhatsApp: ${createErr.message}`);
+        }
+      } else if (createErr || !createdThread) {
         throw new Error(`Falha ao abrir conversa WhatsApp: ${createErr?.message}`);
+      } else {
+        threadId = createdThread.id;
       }
-      threadId = createdThread.id;
     }
 
     if (data.initialMessage?.trim() && threadId) {
@@ -5595,16 +6322,45 @@ export const updateThreadInternalNotes = createServerFn({ method: "POST" })
     assertStoreAccess(identity, STAFF_ROLES, storeId);
     const db = getServerClient();
 
-    const { error } = await db
+    const { data: updatedNoteThread, error } = await db
       .from("chat_threads")
       .update({
         internal_notes: internalNotes.trim() || null,
         updated_at: new Date().toISOString(),
       })
       .eq("id", threadId)
-      .eq("store_id", storeId);
+      .eq("store_id", storeId)
+      .select("id, lead_id, metadata, primary_phone_e164")
+      .maybeSingle();
 
     if (error) throw new Error(`Falha ao salvar observações: ${error.message}`);
+
+    // Sincroniza observacao com Master CRM (customers_crm) quando o cliente estiver vinculado e sem nota ou para manter espelho
+    try {
+      const tMeta = (((updatedNoteThread as any)?.metadata || {}) as Record<string, any>);
+      const targetCrmCustId = (updatedNoteThread as any)?.crm_customer_id || tMeta.crm_customer_id || null;
+      if (targetCrmCustId && internalNotes.trim()) {
+        const { data: crmRow } = await db
+          .from("customers_crm")
+          .select("id, notes")
+          .eq("id", targetCrmCustId)
+          .eq("store_id", storeId)
+          .maybeSingle();
+        if (crmRow && !String(crmRow.notes || "").includes(internalNotes.trim())) {
+          const mergedCrmNotes = crmRow.notes
+            ? `${crmRow.notes}\n[Atendimento] ${internalNotes.trim()}`
+            : `[Atendimento] ${internalNotes.trim()}`;
+          await db
+            .from("customers_crm")
+            .update({ notes: mergedCrmNotes, updated_at: new Date().toISOString() })
+            .eq("id", targetCrmCustId)
+            .eq("store_id", storeId);
+        }
+      }
+    } catch {
+      // Best-effort sync
+    }
+
     return { success: true, internalNotes: internalNotes.trim() };
   });
 
@@ -5754,6 +6510,42 @@ export const upsertCustomerTravelDossier = createServerFn({ method: "POST" })
       .update({ metadata: nextMeta, updated_at: new Date().toISOString() })
       .eq("id", threadId)
       .eq("store_id", storeId);
+
+    // Espelha dossie PNR/operadora em tourism_trips vinculado ao cliente no Modulo Master Turismo (se existir)
+    try {
+      const { data: fullThread } = await db
+        .from("chat_threads")
+        .select("customer_id")
+        .eq("id", threadId)
+        .eq("store_id", storeId)
+        .maybeSingle();
+      if (fullThread?.customer_id) {
+        const { data: latestTrip } = await db
+          .from("tourism_trips")
+          .select("id, financial_details")
+          .eq("store_id", storeId)
+          .eq("customer_id", fullThread.customer_id)
+          .order("travel_start_date", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (latestTrip?.id) {
+          const curFin = (((latestTrip.financial_details as any) || {}) as Record<string, any>);
+          await db
+            .from("tourism_trips")
+            .update({
+              financial_details: {
+                ...curFin,
+                chat_travel_dossiers: existingList,
+              },
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", latestTrip.id)
+            .eq("store_id", storeId);
+        }
+      }
+    } catch {
+      // Best-effort sync with Master Tourism
+    }
 
     return { success: true, dossier: entry, travelDossiers: existingList };
   });

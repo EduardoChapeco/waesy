@@ -10,11 +10,13 @@ import { Badge } from "@/components/ui/badge";
 import { MediaUploader } from "@/components/ui/media-uploader";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
-import { Download, FileText, Copy, Check, Share2, ChevronLeft, ChevronRight, Star, Layers, Palette, Type, Maximize2, Save, RefreshCw, X } from "lucide-react";
+import { Download, FileText, Copy, Check, Share2, ChevronLeft, ChevronRight, Star, Layers, Palette, Type, Maximize2, Save, RefreshCw, X, Calendar } from "lucide-react";
 import { WhatsappLogo } from "@phosphor-icons/react";
 import { saveStudioProject, publishStudioCarouselToSocial, refineSlideTextWithAI, type RefinedSlideOption } from "@/services/studio.functions";
+import { schedulePost } from "@/services/editorial.functions";
 import { downloadCanvasAsPng, renderElementToCanvasSafe } from "@/lib/canvas/html2canvas-safe";
 import { exportMultipleElementsAsPdf } from "@/lib/pdf-export";
+import { PlatformBrandMark } from "@/components/brand/platform-brand-mark";
 
 const DEFAULT_CANVAS_BG = String.fromCharCode(35) + "090d16";
 
@@ -23,6 +25,13 @@ interface CarouselStudioEditorProps {
   isOpen: boolean;
   onClose: () => void;
   onProjectUpdated?: (updated: EscamasCarouselProject) => void;
+  onScheduleToCalendar?: (payload: {
+    projectId?: string;
+    title: string;
+    caption: string;
+    slideUrls: string[];
+    aspectRatio: EscamasAspectRatio;
+  }) => void;
 }
 
 export function CarouselStudioEditor({
@@ -30,6 +39,7 @@ export function CarouselStudioEditor({
   isOpen,
   onClose,
   onProjectUpdated,
+  onScheduleToCalendar,
 }: CarouselStudioEditorProps) {
   const [project, setProject] = useState<EscamasCarouselProject>(initialProject);
   const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
@@ -39,6 +49,7 @@ export function CarouselStudioEditor({
   const [copied, setCopied] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isPublishing, setIsPublishing] = useState(false);
+  const [isSchedulingCalendar, setIsSchedulingCalendar] = useState(false);
   const [aspectRatio, setAspectRatio] = useState<EscamasAspectRatio>(initialProject.aspectRatio || "portrait_4_5");
 
   // Canvas zoom/scale factor para exibição ergonômica
@@ -303,6 +314,72 @@ export function CarouselStudioEditor({
     }
   };
 
+  // Agendar carrossel diretamente no Calendário Editorial ou retornar ao Composer
+  const handleScheduleCalendar = async () => {
+    const allMedia = project.slides
+      .map((s) => s.background_url)
+      .filter((u): u is string => Boolean(u && u.trim()));
+    const caption = [
+      currentSlide?.text_content?.headline || "",
+      currentSlide?.text_content?.body || "",
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+
+    if (onScheduleToCalendar) {
+      onScheduleToCalendar({
+        projectId: project.id,
+        title: project.title,
+        caption,
+        slideUrls: allMedia,
+        aspectRatio,
+      });
+      toast.success("Carrossel anexado ao Calendário Editorial.");
+      onClose();
+      return;
+    }
+
+    setIsSchedulingCalendar(true);
+    try {
+      const tomorrow = new Date();
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      tomorrow.setHours(18, 0, 0, 0);
+      await schedulePost({
+        data: {
+          title: project.title || "Carrossel do Estúdio",
+          content: caption || undefined,
+          type: aspectRatio === "story_9_16" ? "story" : "flyer",
+          channels:
+            aspectRatio === "story_9_16"
+              ? ["instagram_stories", "whatsapp_status"]
+              : ["instagram_feed", "app_vitrine"],
+          mediaItems: allMedia.map((url, idx) => ({
+            id: `studio-${idx}`,
+            url,
+            kind: "image" as const,
+            source: "studio" as const,
+            order: idx,
+          })),
+          imageUrl: allMedia[0] || undefined,
+          editorialStage: "scheduled",
+          status: "scheduled",
+          scheduledFor: tomorrow.toISOString(),
+          linkedStudioProjectId:
+            /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+              project.id || "",
+            )
+              ? project.id
+              : null,
+        },
+      });
+      toast.success("Carrossel agendado no Calendário Editorial.");
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao agendar no Calendário Editorial.");
+    } finally {
+      setIsSchedulingCalendar(false);
+    }
+  };
+
   if (!currentSlide) return null;
 
   return (
@@ -311,9 +388,15 @@ export function CarouselStudioEditor({
         {/* TOPBAR DO STUDIO */}
         <div className="h-14 border-b border-border px-4 flex items-center justify-between shrink-0 bg-card">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="size-8 rounded-lg bg-primary text-primary-foreground flex items-center justify-center font-black text-sm">
-              W
-            </div>
+            {project.brand.logoUrl ? (
+              <img
+                src={project.brand.logoUrl}
+                alt={project.brand.name}
+                className="size-8 rounded-lg object-contain bg-background border border-border/60 shrink-0"
+              />
+            ) : (
+              <PlatformBrandMark size="sm" brand={{ show_name: false }} />
+            )}
             <div className="min-w-0">
               <h3 className="text-sm font-bold truncate text-foreground leading-tight">
                 {project.title}
@@ -370,6 +453,21 @@ export function CarouselStudioEditor({
 
           {/* ACTIONS */}
           <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void handleScheduleCalendar()}
+              disabled={isSchedulingCalendar}
+              className="gap-2 h-11 min-h-11 sm:h-9 rounded-lg text-xs font-semibold cursor-pointer"
+            >
+              <Calendar className="size-3.5" />
+              {isSchedulingCalendar
+                ? "Agendando..."
+                : onScheduleToCalendar
+                  ? "Usar Arte"
+                  : "Agendar"}
+            </Button>
+
             <Button
               variant="outline"
               size="sm"

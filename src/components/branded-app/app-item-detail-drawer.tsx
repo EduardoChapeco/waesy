@@ -218,7 +218,7 @@ export function AppItemDetailDrawer({
                 onOpenChange(false);
                 onOpenQuote(item.destination || item.title);
               }}
-              className="flex-1 h-11 min-h-11 rounded-xl text-xs font-bold gap-2 cursor-pointer"
+              className="flex-1 h-11 min-h-11 rounded-lg text-xs font-bold gap-2 cursor-pointer"
             >
               <AirplaneTilt className="size-4" weight="bold" />
               <span>Solicitar Cotação</span>
@@ -232,7 +232,7 @@ export function AppItemDetailDrawer({
                 onOpenChange(false);
                 onBuyEventTicket(item, availableLot);
               }}
-              className="flex-1 h-11 min-h-11 rounded-xl text-xs font-bold gap-2 cursor-pointer"
+              className="flex-1 h-11 min-h-11 rounded-lg text-xs font-bold gap-2 cursor-pointer"
             >
               <Ticket className="size-4" weight="bold" />
               <span>Garantir Ingresso</span>
@@ -243,7 +243,7 @@ export function AppItemDetailDrawer({
             <Button
               asChild
               variant={kind === "classified" ? "default" : "outline"}
-              className="flex-1 h-11 min-h-11 rounded-xl text-xs font-bold gap-2"
+              className="flex-1 h-11 min-h-11 rounded-lg text-xs font-bold gap-2"
             >
               <a href={waHref} target="_blank" rel="noopener noreferrer">
                 <WhatsappLogo className="size-4" weight="fill" />

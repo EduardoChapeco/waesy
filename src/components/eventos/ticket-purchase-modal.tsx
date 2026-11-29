@@ -31,6 +31,7 @@ interface TicketPurchaseModalProps {
     email?: string | null;
     tax_id?: string | null;
   } | null;
+  onViewTickets?: () => void;
 }
 
 export function TicketPurchaseModal({
@@ -39,6 +40,7 @@ export function TicketPurchaseModal({
   event,
   lot,
   userProfile,
+  onViewTickets,
 }: TicketPurchaseModalProps) {
   const router = useRouter();
   const [quantity, setQuantity] = useState(1);
@@ -83,7 +85,11 @@ export function TicketPurchaseModal({
       if (res.status === "success") {
         toast.success(res.message || "Ingressos emitidos com sucesso!");
         onOpenChange(false);
-        router.navigate({ to: "/conta/ingressos" });
+        if (onViewTickets) {
+          onViewTickets();
+        } else {
+          router.navigate({ to: "/conta/ingressos" });
+        }
       } else if (res.status === "pending_pix") {
         setPixResult({
           orderId: res.orderId,
@@ -185,7 +191,11 @@ export function TicketPurchaseModal({
                 variant="default"
                 onClick={() => {
                   onOpenChange(false);
-                  router.navigate({ to: "/conta/ingressos" });
+                  if (onViewTickets) {
+                    onViewTickets();
+                  } else {
+                    router.navigate({ to: "/conta/ingressos" });
+                  }
                 }}
                 className="w-full h-11 min-h-11 font-bold text-xs rounded-lg cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
               >

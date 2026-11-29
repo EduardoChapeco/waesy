@@ -208,6 +208,47 @@ export async function handleCronWhatsAppSync(request: Request): Promise<Response
     });
   }
 
+  // 5. Transbordo automático anti-fila parada (Chat + Suporte) para lojas ativas (limite seguro de subrequests)
+  const overflowOutcomes: Array<{
+    storeId: string;
+    transferredThreads: number;
+    escalatedThreads: number;
+    transferredTickets: number;
+    escalatedTickets: number;
+  }> = [];
+  try {
+    const { sweepIdleAttendanceOverflow } = await import(
+      "@/services/attendance-routing-engine.server"
+    );
+    const { data: openThreadStores } = await db
+      .from("chat_threads")
+      .select("store_id")
+      .eq("status", "open")
+      .not("store_id", "is", null)
+      .order("updated_at", { ascending: false })
+      .limit(25);
+    const uniqueStoreIds = Array.from(
+      new Set([
+        ...(candidateInstances || []).map((i: any) => String(i.store_id || "")),
+        ...((openThreadStores as any[]) || []).map((t: any) => String(t.store_id || "")),
+      ].filter(Boolean)),
+    ).slice(0, 8);
+    for (const sid of uniqueStoreIds) {
+      const res = await sweepIdleAttendanceOverflow({ db, storeId: sid }).catch(() => null);
+      if (res) {
+        overflowOutcomes.push({
+          storeId: sid,
+          transferredThreads: res.transferredThreads,
+          escalatedThreads: res.escalatedThreads,
+          transferredTickets: res.transferredTickets,
+          escalatedTickets: res.escalatedTickets,
+        });
+      }
+    }
+  } catch (overflowErr) {
+    console.warn("[api.cron.whatsapp-sync] Erro no transbordo automático:", overflowErr);
+  }
+
   return Response.json({
     ok: true,
     startedAt,
@@ -216,6 +257,7 @@ export async function handleCronWhatsAppSync(request: Request): Promise<Response
     outbox: outboxResult,
     webhookReplay,
     instances: instanceOutcomes,
+    overflowSweep: overflowOutcomes,
   });
 }
 

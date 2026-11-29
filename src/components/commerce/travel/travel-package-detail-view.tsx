@@ -1493,7 +1493,7 @@ export function TravelPackageDetailView({
  type="button"
  size="lg"
  onClick={handleBooking}
- className="rounded-full px-6 sm:px-8 h-11 text-xs sm:text-sm font-bold bg-primary text-primary-foreground hover:bg-primary/90  cursor-pointer flex items-center gap-2"
+ className="rounded-lg px-6 sm:px-8 h-11 text-xs sm:text-sm font-bold bg-primary text-primary-foreground hover:bg-primary/90  cursor-pointer flex items-center gap-2"
  >
  <MessageCircle className="size-4" />
  <span>Reservar Pacote</span>

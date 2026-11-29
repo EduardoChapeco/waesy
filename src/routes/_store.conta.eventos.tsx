@@ -327,7 +327,7 @@ function CivilianEventsPage() {
             <Button
               onClick={openEditorForNew}
               size="sm"
-              className="h-11 min-h-11 px-3 rounded-xl font-bold bg-primary text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-11 min-h-11 px-3 rounded-lg font-bold bg-primary text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Plus className="size-4 mr-1" />
               Novo
@@ -347,7 +347,7 @@ function CivilianEventsPage() {
           </div>
           <Button
             onClick={openEditorForNew}
-            className="h-11 min-h-11 px-5 rounded-xl font-bold bg-primary text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-11 min-h-11 px-5 rounded-lg font-bold bg-primary text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Plus className="size-4 mr-2" />
             Criar Novo Evento
@@ -446,7 +446,7 @@ function CivilianEventsPage() {
             {!searchQuery && (
               <Button
                 onClick={openEditorForNew}
-                className="h-11 min-h-11 px-6 rounded-xl font-bold bg-primary text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="h-11 min-h-11 px-6 rounded-lg font-bold bg-primary text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <Plus className="size-4 mr-2" />
                 Criar Meu Primeiro Evento
@@ -544,7 +544,7 @@ function CivilianEventsPage() {
                         variant="ghost"
                         size="sm"
                         onClick={() => openEditorForEdit(ev)}
-                        className="h-11 min-h-11 px-3 rounded-xl text-xs font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="h-11 min-h-11 px-3 rounded-lg text-xs font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         <Edit className="size-3.5 mr-2" />
                         Editar
@@ -553,7 +553,7 @@ function CivilianEventsPage() {
                         variant="ghost"
                         size="sm"
                         onClick={() => handleCopyPublicLink(ev.id, isLinkOnly)}
-                        className="h-11 min-h-11 px-3 rounded-xl text-xs font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="h-11 min-h-11 px-3 rounded-lg text-xs font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         <Copy className="size-3.5 mr-2" />
                         Copiar Link
@@ -565,7 +565,7 @@ function CivilianEventsPage() {
                         asChild
                         variant="ghost"
                         size="sm"
-                        className="h-11 min-h-11 px-3 rounded-xl text-xs font-medium text-primary hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="h-11 min-h-11 px-3 rounded-lg text-xs font-medium text-primary hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         <Link to="/evento/$id" params={{ id: ev.id }}>
                           <ExternalLink className="size-3.5 mr-2" />
@@ -576,7 +576,7 @@ function CivilianEventsPage() {
                         variant="ghost"
                         size="sm"
                         onClick={() => handleDuplicate(ev.id)}
-                        className="h-11 min-h-11 size-11 p-0 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="h-11 min-h-11 size-11 p-0 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         title="Duplicar evento"
                       >
                         <RotateCcw className="size-3.5" />
@@ -585,7 +585,7 @@ function CivilianEventsPage() {
                         variant="ghost"
                         size="sm"
                         onClick={() => handleArchive(ev.id, isArchived)}
-                        className="h-11 min-h-11 size-11 p-0 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="h-11 min-h-11 size-11 p-0 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         title={isArchived ? "Desarquivar" : "Arquivar"}
                       >
                         <Archive className="size-3.5" />
@@ -594,7 +594,7 @@ function CivilianEventsPage() {
                         variant="ghost"
                         size="sm"
                         onClick={() => handleDelete(ev.id)}
-                        className="h-11 min-h-11 size-11 p-0 rounded-xl text-destructive hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="h-11 min-h-11 size-11 p-0 rounded-lg text-destructive hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         title="Excluir evento"
                       >
                         <Trash2 className="size-3.5" />
@@ -862,14 +862,14 @@ function CivilianEventsPage() {
                 type="button"
                 variant="outline"
                 onClick={() => setIsEditorOpen(false)}
-                className="h-11 min-h-11 px-4 rounded-xl font-semibold border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="h-11 min-h-11 px-4 rounded-lg font-semibold border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 Cancelar
               </Button>
               <Button
                 type="submit"
                 disabled={isSubmitting}
-                className="h-11 min-h-11 px-5 rounded-xl font-bold bg-primary text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="h-11 min-h-11 px-5 rounded-lg font-bold bg-primary text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {isSubmitting ? "Salvando..." : editingEvent ? "Salvar Alterações" : "Publicar Evento"}
               </Button>

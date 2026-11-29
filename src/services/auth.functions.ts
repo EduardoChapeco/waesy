@@ -12,6 +12,11 @@ import { getRequest, getResponseHeaders, setResponseHeader } from "@tanstack/sta
 import { z } from "zod";
 
 import { getSSRClient, getServerIdentity } from "@/lib/server-access";
+import {
+  isPlatformAdminRole,
+  isPlatformAdminSession,
+  type ServerIdentity,
+} from "@/lib/identity-core";
 import { getServerClient } from "@/lib/supabase";
 import { logSystemError } from "@/lib/logger";
 import { mergeGuestCart } from "./cart.functions";
@@ -50,85 +55,108 @@ function getClientIp(req: Request): string {
 // Functions
 // ---------------------------------------------------------------------------
 
-export const getUserSession = createServerFn({ method: "GET" }).handler(async () => {
-  try {
-    const identity = await getServerIdentity();
+/**
+ * Constrói a sessão canônica do usuário a partir da identidade de servidor,
+ * garantindo preservação absoluta de `isPlatformAdmin` / `isMaster` mesmo quando
+ * o Admin Master atua dentro do contexto de uma loja (`store_id` com `role: "owner"`).
+ */
+export function buildCanonicalUserSessionFromIdentity(
+  identity: Partial<ServerIdentity> | null | undefined,
+) {
+  const effectiveUserId = identity?.id;
+  if (!effectiveUserId) {
+    return null;
+  }
 
-    // Se a identidade não tem user, não há sessão ativa.
-    const effectiveUserId = identity.id;
-    if (!effectiveUserId) {
-      return null;
-    }
+  const user = (identity as any).user || null;
+  const profile = (identity as any).profile || null;
+  const userMeta = user?.user_metadata || {};
+  const effectiveEmail = (identity as any).email || user?.email || "";
+  const effectiveFullName =
+    (identity as any).fullName ||
+    profile?.full_name ||
+    userMeta?.full_name ||
+    effectiveEmail?.split("@")[0] ||
+    "Membro Waesy";
 
-    const user = (identity as any).user || null;
-    const profile = (identity as any).profile || null;
-    const userMeta = user?.user_metadata || {};
-    const effectiveEmail = (identity as any).email || user?.email || "";
-    const effectiveFullName =
-      (identity as any).fullName ||
-      profile?.full_name ||
-      userMeta?.full_name ||
-      effectiveEmail?.split("@")[0] ||
-      "Membro Waesy";
+  const identityData = user?.identities?.[0]?.identity_data || {};
+  const effectiveAvatar =
+    (identity as any).avatar_url ||
+    (identity as any).avatarUrl ||
+    profile?.avatar_url ||
+    userMeta?.avatar_url ||
+    userMeta?.picture ||
+    identityData?.avatar_url ||
+    identityData?.picture ||
+    null;
+  const effectiveUsername =
+    (identity as any).username ||
+    profile?.username ||
+    userMeta?.username ||
+    effectiveEmail?.split("@")[0] ||
+    "membro";
 
-    const identityData = user?.identities?.[0]?.identity_data || {};
-    const effectiveAvatar =
-      (identity as any).avatar_url ||
-      (identity as any).avatarUrl ||
-      profile?.avatar_url ||
-      userMeta?.avatar_url ||
-      userMeta?.picture ||
-      identityData?.avatar_url ||
-      identityData?.picture ||
-      null;
-    const effectiveUsername =
-      (identity as any).username ||
-      profile?.username ||
-      userMeta?.username ||
-      effectiveEmail?.split("@")[0] ||
-      "membro";
+  const memberships = Array.isArray(identity?.memberships) ? identity.memberships : [];
+  const activeStoreId = identity?.store_id ?? null;
+  const activeMembership = activeStoreId
+    ? memberships.find((m) => m.store_id === activeStoreId) || null
+    : null;
 
-    const storeBoundRole =
-      identity.role && identity.role !== "customer" ? identity.role : null;
-    const resolvedRole = storeBoundRole || profile?.role || identity.role || "customer";
-    const resolvedIsPlatformAdmin = Boolean(
-      (identity as any).isPlatformAdmin ||
-        resolvedRole === "platform_admin" ||
-        resolvedRole === "master" ||
-        resolvedRole === "admin_master" ||
-        resolvedRole === "superadmin" ||
-        user?.app_metadata?.is_master,
-    );
+  const storeBoundRole =
+    identity?.role && identity.role !== "customer" ? identity.role : null;
+  const resolvedRole = storeBoundRole || profile?.role || identity?.role || "customer";
 
-    return {
+  const resolvedIsPlatformAdmin = Boolean(
+    isPlatformAdminSession(identity) ||
+      isPlatformAdminRole(profile?.role) ||
+      isPlatformAdminRole(user?.app_metadata?.role) ||
+      user?.app_metadata?.is_master === true ||
+      user?.app_metadata?.is_platform_admin === true,
+  );
+
+  const canonicalRole = resolvedIsPlatformAdmin ? "platform_admin" : resolvedRole;
+
+  return {
+    id: effectiveUserId,
+    avatar_url: effectiveAvatar,
+    avatarUrl: effectiveAvatar,
+    isPlatformAdmin: resolvedIsPlatformAdmin,
+    isMaster: resolvedIsPlatformAdmin,
+    storeRole: activeMembership?.role || (!isPlatformAdminRole(storeBoundRole) ? storeBoundRole : null),
+    profile: profile || {
       id: effectiveUserId,
+      full_name: effectiveFullName,
       avatar_url: effectiveAvatar,
-      avatarUrl: effectiveAvatar,
-      isPlatformAdmin: resolvedIsPlatformAdmin,
-      isMaster: resolvedIsPlatformAdmin,
-      profile: profile || {
-        id: effectiveUserId,
+      username: effectiveUsername,
+      ...(resolvedIsPlatformAdmin ? { role: "platform_admin" } : {}),
+    },
+    user: {
+      id: effectiveUserId,
+      email: effectiveEmail,
+      role: canonicalRole,
+      avatar_url: effectiveAvatar,
+      app_metadata: {
+        ...(user?.app_metadata || {}),
+        ...(resolvedIsPlatformAdmin ? { is_master: true } : {}),
+      },
+      user_metadata: {
+        ...userMeta,
         full_name: effectiveFullName,
         avatar_url: effectiveAvatar,
         username: effectiveUsername,
       },
-      user: {
-        id: effectiveUserId,
-        email: effectiveEmail,
-        avatar_url: effectiveAvatar,
-        app_metadata: user?.app_metadata || {},
-        user_metadata: {
-          ...userMeta,
-          full_name: effectiveFullName,
-          avatar_url: effectiveAvatar,
-          username: effectiveUsername,
-        },
-      },
-      email: effectiveEmail,
-      role: resolvedIsPlatformAdmin ? "platform_admin" : resolvedRole,
-      store_id: identity.store_id,
-      memberships: identity.memberships,
-    };
+    },
+    email: effectiveEmail,
+    role: canonicalRole,
+    store_id: activeStoreId,
+    memberships,
+  };
+}
+
+export const getUserSession = createServerFn({ method: "GET" }).handler(async () => {
+  try {
+    const identity = await getServerIdentity();
+    return buildCanonicalUserSessionFromIdentity(identity);
   } catch (e) {
     logSystemError({ route: "auth.functions.getUserSession", error: e });
     console.error("[auth] Erro em getUserSession:", e);

@@ -22,12 +22,12 @@ export interface AppContextualAuthCardProps {
   tokenInvalid?: boolean;
   initialClientCode?: string | null;
   isUnlockingCode?: boolean;
-  onUnlockByCode: (payload: {
+  onUnlockByCode?: (payload: {
     storeId: string;
     clientCodeOrToken: string;
     verificationFactor?: string;
   }) => void;
-  onAuthenticatedSession: (profileHint?: { fullName?: string; phone?: string; email?: string }) => Promise<void> | void;
+  onAuthenticatedSession?: (profileHint?: { fullName?: string; phone?: string; email?: string }) => Promise<void> | void;
   className?: string;
 }
 
@@ -68,7 +68,7 @@ export function AppContextualAuthCard({
       toast.error("Informe os 4 últimos dígitos do WhatsApp, CPF ou e-mail cadastrado.");
       return;
     }
-    onUnlockByCode({
+    onUnlockByCode?.({
       storeId,
       clientCodeOrToken: codeInput.trim(),
       verificationFactor: verificationInput.trim() || undefined,
@@ -98,7 +98,7 @@ export function AppContextualAuthCard({
         });
       }
       toast.success(`Bem-vindo ao App de ${storeName}!`);
-      await onAuthenticatedSession({ email: email.trim().toLowerCase() });
+      await onAuthenticatedSession?.({ email: email.trim().toLowerCase() });
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : "Não foi possível entrar.");
     } finally {
@@ -162,7 +162,7 @@ export function AppContextualAuthCard({
           },
         });
         toast.success(`Conta criada no App de ${storeName}!`);
-        await onAuthenticatedSession({
+        await onAuthenticatedSession?.({
           fullName: fullName.trim(),
           phone: phone.trim() || undefined,
           email: email.trim().toLowerCase(),
@@ -269,7 +269,7 @@ export function AppContextualAuthCard({
           <Button
             type="submit"
             disabled={isUnlockingCode}
-            className="w-full h-11 min-h-11 px-6 rounded-xl text-xs font-bold gap-2 cursor-pointer"
+            className="w-full h-11 min-h-11 px-6 rounded-lg text-xs font-bold gap-2 cursor-pointer"
           >
             <span>{isUnlockingCode ? "Validando acesso..." : "Acessar com Código"}</span>
             <ArrowRight className="size-4" />
@@ -316,7 +316,7 @@ export function AppContextualAuthCard({
             <Button
               type="submit"
               disabled={isBusy}
-              className="w-full h-11 min-h-11 rounded-xl text-xs font-bold gap-2 cursor-pointer"
+              className="w-full h-11 min-h-11 rounded-lg text-xs font-bold gap-2 cursor-pointer"
             >
               <span>{isBusy ? "Entrando..." : "Entrar no App"}</span>
               <ArrowRight className="size-4" />
@@ -326,7 +326,7 @@ export function AppContextualAuthCard({
               variant="outline"
               disabled={isBusy}
               onClick={handleSendOtpLink}
-              className="w-full h-11 min-h-11 rounded-xl text-xs font-semibold cursor-pointer"
+              className="w-full h-11 min-h-11 rounded-lg text-xs font-semibold cursor-pointer"
             >
               Receber link rápido por e-mail
             </Button>
@@ -391,7 +391,7 @@ export function AppContextualAuthCard({
           <Button
             type="submit"
             disabled={isBusy}
-            className="w-full h-11 min-h-11 rounded-xl text-xs font-bold gap-2 cursor-pointer"
+            className="w-full h-11 min-h-11 rounded-lg text-xs font-bold gap-2 cursor-pointer"
           >
             <UserPlus className="size-4" />
             <span>{isBusy ? "Criando conta..." : `Criar Acesso em ${storeName}`}</span>
@@ -409,7 +409,7 @@ export function AppContextualAuthCard({
             rel="noreferrer"
             className="min-h-11 inline-flex items-center gap-2 text-xs font-semibold text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded px-2"
           >
-            <WhatsappLogo className="size-4 text-emerald-600" weight="fill" />
+            <WhatsappLogo className="size-4 text-success" weight="fill" />
             <span>Solicitar código no WhatsApp da loja</span>
           </a>
         </div>

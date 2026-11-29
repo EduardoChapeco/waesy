@@ -138,7 +138,7 @@ function CopilotPage() {
         asChild
         variant="ghost"
         size="icon"
-        className="size-11 min-h-11 min-w-11 rounded-xl text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="size-11 min-h-11 min-w-11 rounded-lg text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         title="Voltar ao Início"
         aria-label="Voltar ao Início"
       >
@@ -156,7 +156,7 @@ function CopilotPage() {
             toast.success("Link da sessão copiado.");
           }
         }}
-        className="size-11 min-h-11 min-w-11 rounded-xl text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="size-11 min-h-11 min-w-11 rounded-lg text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         title="Compartilhar sessão"
         aria-label="Compartilhar sessão"
       >

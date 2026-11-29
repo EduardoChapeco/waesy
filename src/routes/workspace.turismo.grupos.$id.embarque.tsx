@@ -449,7 +449,7 @@ function GroupTourBoardingPage() {
  )
  }
  title={isNoShow ? "Cancelar ausência" : "Marcar como ausente"}
- className="size-11 min-h-11 min-w-11 rounded-xl cursor-pointer text-muted-foreground hover:text-rose-600 shrink-0"
+ className="size-11 min-h-11 min-w-11 rounded-lg cursor-pointer text-muted-foreground hover:text-rose-600 shrink-0"
  >
  <UserX className="size-4" />
  </Button>
@@ -474,12 +474,9 @@ function GroupTourBoardingPage() {
    >
      <div>
        <SheetHeader>
-         <SheetTitle className="text-base font-bold text-foreground">
-           Pontos de Embarque e Paradas
+         <SheetTitle className="text-base font-semibold text-foreground">
+           Pontos de Embarque
          </SheetTitle>
-         <SheetDescription className="text-xs text-muted-foreground">
-           Cadastre e gerencie os pontos de encontro e horários para o grupo.
-         </SheetDescription>
        </SheetHeader>
 
        {/* Lista de Pontos Atuais */}
@@ -505,7 +502,7 @@ function GroupTourBoardingPage() {
                    variant="ghost"
                    size="icon"
                    onClick={() => handleDeletePoint(p.id)}
-                   className="size-11 min-h-11 min-w-11 text-muted-foreground hover:text-rose-600 rounded-xl cursor-pointer"
+                   className="size-11 min-h-11 min-w-11 text-muted-foreground hover:text-rose-600 rounded-lg cursor-pointer"
                  >
                    <Trash2 className="size-3" />
                  </Button>

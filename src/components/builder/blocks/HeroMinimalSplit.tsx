@@ -5,6 +5,10 @@ import { useEffectiveViewport } from "@/design-system/vitrine/viewport-context";
 import { ArrowRight, Play, Star } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getSafeBuilderHref } from "@/lib/builder/safe-href";
+import { sanitizeBrandedAppHref } from "@/lib/branded-app-links";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
+import { resolveMediaVisualProps } from "@/lib/builder/media-styling-utils";
+import { cn } from "@/lib/utils";
 
 export interface HeroMinimalSplitProps {
   id?: string;
@@ -15,9 +19,22 @@ export interface HeroMinimalSplitProps {
 
 export const HeroMinimalSplit: React.FC<HeroMinimalSplitProps> = ({ id, data, styling, className = "" }) => {
   const { isMobile, isMedium } = useEffectiveViewport();
+  const brandScope = useBrandedAppScope();
   const sectionStyle = getSectionStyle(styling, isMobile);
-  const primaryHref = data?.primaryCta?.href ? getSafeBuilderHref(data.primaryCta.href) ?? "#" : "#";
-  const secondaryHref = data?.secondaryCta?.href ? getSafeBuilderHref(data.secondaryCta.href) ?? "#" : undefined;
+  const primaryHref = brandScope.isBrandedApp
+    ? data?.primaryCta?.href
+      ? sanitizeBrandedAppHref(data.primaryCta.href, { storeSlug: brandScope.storeSlug }) ?? undefined
+      : undefined
+    : data?.primaryCta?.href
+      ? getSafeBuilderHref(data.primaryCta.href) ?? "#"
+      : "#";
+  const secondaryHref = brandScope.isBrandedApp
+    ? data?.secondaryCta?.href
+      ? sanitizeBrandedAppHref(data.secondaryCta.href, { storeSlug: brandScope.storeSlug }) ?? undefined
+      : undefined
+    : data?.secondaryCta?.href
+      ? getSafeBuilderHref(data.secondaryCta.href) ?? "#"
+      : undefined;
   return (
     <section
       id={id}
@@ -63,12 +80,15 @@ export const HeroMinimalSplit: React.FC<HeroMinimalSplitProps> = ({ id, data, st
 
             {/* Cluster de Ações Primária e Secundária */}
             <div className="flex flex-wrap items-center gap-4 w-full sm:w-auto">
-              {(data.primaryCta as any)?.onClick ? (
+              {(data.primaryCta as any)?.onClick || (brandScope.isBrandedApp && !primaryHref) ? (
                 <Button
                   type="button"
                   size="lg"
                   className="h-12 min-h-11 px-7 text-base font-semibold rounded-lg bg-foreground text-background hover:bg-foreground/90 transition-transform active:scale-95 group  cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                  onClick={(data.primaryCta as any)?.onClick}
+                  onClick={
+                    (data.primaryCta as any)?.onClick ||
+                    (() => brandScope.onOpenCatalog?.())
+                  }
                 >
                   <span className="flex items-center gap-2">
                     {data.primaryCta.label}
@@ -89,13 +109,16 @@ export const HeroMinimalSplit: React.FC<HeroMinimalSplitProps> = ({ id, data, st
               )}
 
               {data.secondaryCta && (
-                (data.secondaryCta as any)?.onClick ? (
+                (data.secondaryCta as any)?.onClick || (brandScope.isBrandedApp && !secondaryHref) ? (
                   <Button
                     type="button"
                     variant="outline"
                     size="lg"
                     className="h-12 min-h-11 px-6 text-base font-medium rounded-lg border-border hover:bg-muted/50 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                    onClick={(data.secondaryCta as any)?.onClick}
+                    onClick={
+                      (data.secondaryCta as any)?.onClick ||
+                      (() => brandScope.onOpenCatalog?.())
+                    }
                   >
                     <span className="flex items-center gap-2">
                       <Play className="size-4 fill-current opacity-80" />
@@ -120,15 +143,31 @@ export const HeroMinimalSplit: React.FC<HeroMinimalSplitProps> = ({ id, data, st
           </div>
 
           {/* Lado Direito: 40% da Largura Útil (5 de 12 colunas) */}
-          <div className={isMobile || isMedium ? "col-span-1 relative" : "col-span-1 lg:col-span-5 relative"}>
-            <div className="relative mx-auto max-w-md lg:max-w-none rounded-lg overflow-hidden border border-border/60 bg-muted/20 shadow-xs aspect-4/5 sm:aspect-square lg:aspect-4/5">
-              {data.imageUrl ? (
-                <img
-                  src={data.imageUrl}
-                  alt={data.imageAlt || data.title}
-                  className="w-full h-full object-cover"
-                />
-              ) : (
+          {(() => {
+            const mediaVisuals = resolveMediaVisualProps(styling, {
+              defaultShape: "original",
+              defaultFit: "cover",
+              defaultItemBorder: true,
+              defaultItemBackgroundMode: "filled",
+            });
+            return (
+              <div className={isMobile || isMedium ? "col-span-1 relative" : "col-span-1 lg:col-span-5 relative"}>
+                <div
+                  style={mediaVisuals.itemSurfaceStyle}
+                  className={cn(
+                    "relative mx-auto max-w-md lg:max-w-none overflow-hidden shadow-xs",
+                    styling?.mediaShape ? mediaVisuals.shapeClass : "rounded-lg aspect-4/5 sm:aspect-square lg:aspect-4/5",
+                    mediaVisuals.itemSurfaceClass,
+                  )}
+                >
+                  {data.imageUrl ? (
+                    <img
+                      src={data.imageUrl}
+                      alt={data.imageAlt || data.title}
+                      style={mediaVisuals.imgStyle}
+                      className={cn("w-full h-full", mediaVisuals.fitClass, mediaVisuals.effectClass)}
+                    />
+                  ) : (
                 <div className="w-full h-full flex flex-col items-center justify-center bg-muted/30 text-muted-foreground p-8 text-center">
                   <div className="size-16 rounded-lg bg-background border border-border/80 flex items-center justify-center mb-3">
                     <Star className="size-8 text-primary" />
@@ -161,6 +200,8 @@ export const HeroMinimalSplit: React.FC<HeroMinimalSplitProps> = ({ id, data, st
               )}
             </div>
           </div>
+            );
+          })()}
 
         </div>
       </div>

@@ -16,6 +16,7 @@ import {
   Users,
 } from "lucide-react";
 import { AtendimentoSubmoduleHeader } from "@/components/atendimento/AtendimentoSubmoduleHeader";
+import { SegmentedControl } from "@/design-system/components/segmented-control";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -54,7 +55,7 @@ import {
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/workspace/atendimento/grupos")({
-  head: () => ({ meta: [{ title: "Grupos & Canais — Atendimento" }] }),
+  head: () => ({ meta: [{ title: "Grupos — Atendimento" }] }),
   loader: async () => {
     try {
       const store = await getStoreSettings();
@@ -333,8 +334,7 @@ function WorkspaceAtendimentoGruposPage() {
       ) : null}
       <AtendimentoSubmoduleHeader
         activeKey="grupos"
-        title="Grupos, Membros & Transbordo"
-        subtitle="Gerencie grupos e canais das instâncias, detecte membros repetidos e automatize lançamentos."
+        title="Grupos"
         showPrimaryChatCta={false}
         rightSlot={
           <div className="flex flex-wrap items-center gap-2">
@@ -389,27 +389,16 @@ function WorkspaceAtendimentoGruposPage() {
 
       {/* Filtro de canal e abas */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          {[
+        <SegmentedControl
+          size="sm"
+          value={activeTab}
+          onChange={(next) => setActiveTab(next as "groups" | "repeated" | "campaigns")}
+          options={[
             { id: "groups", label: `Grupos (${filteredGroups.length})` },
             { id: "repeated", label: `Membros Repetidos (${repeatedMembers.length})` },
-            { id: "campaigns", label: `Campanhas & Links (${campaigns.length})` },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id as any)}
-              className={cn(
-                "h-11 min-h-11 px-4 rounded-xl text-xs font-semibold border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                activeTab === tab.id
-                  ? "bg-primary text-primary-foreground border-primary"
-                  : "bg-card text-muted-foreground border-border/60 hover:text-foreground",
-              )}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
+            { id: "campaigns", label: `Campanhas (${campaigns.length})` },
+          ]}
+        />
 
         {instances.length > 1 && (
           <Select value={instanceFilter} onValueChange={setInstanceFilter}>

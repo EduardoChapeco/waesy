@@ -452,7 +452,7 @@ export function OtaSelfServiceCheckoutModal({
             </div>
 
             <Tabs value={paymentMethod} onValueChange={(v) => setPaymentMethod(v as any)} className="w-full">
-              <TabsList className="flex w-full h-11 min-h-11 p-1 bg-muted rounded-xl">
+              <TabsList className="flex w-full h-11 min-h-11 p-1 bg-muted rounded-lg">
                 <TabsTrigger value="pix" className="flex-1 text-xs font-bold gap-2 h-9">
                   <QrCode size={16} />
                   <span>Pix</span>

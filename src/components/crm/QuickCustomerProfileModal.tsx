@@ -429,15 +429,15 @@ export function QuickCustomerProfileModal({
             />
           </div>
 
-          {/* ── 5. INDICADOR DE SINCRONIZAÇÃO WHATSAPP / CRM ── */}
+          {/* ── 5. TELEFONE DE CONTATO NO CRM (sem presumir conexão WhatsApp) ── */}
           {form.phone && (
-            <div className="p-3 rounded-lg border border-success/30 bg-success/5 text-xs space-y-1">
-              <div className="flex items-center gap-2 font-bold text-success">
-                <CheckCircle2 className="size-3.5" />
-                <span>Alinhamento em Tempo Real com WhatsApp</span>
+            <div className="p-3 rounded-lg border border-border bg-muted/40 text-xs space-y-1">
+              <div className="flex items-center gap-2 font-semibold text-foreground">
+                <CheckCircle2 className="size-4 text-primary shrink-0" />
+                <span>Telefone cadastrado no CRM</span>
               </div>
               <p className="text-2xs text-muted-foreground">
-                Todas as conversas com o telefone {form.phone} estão unificadas e vinculadas a esta ficha de cliente.
+                O número {form.phone} será usado como chave de contato nesta ficha. Conversas do WhatsApp só são sincronizadas quando um canal estiver conectado em Atendimento.
               </p>
             </div>
           )}

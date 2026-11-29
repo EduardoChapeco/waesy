@@ -13,10 +13,10 @@ import {
   CircleNotch,
   ArrowRight,
   ArrowsLeftRight,
-  GlobeHemisphereWest,
   ShieldCheck,
   Car,
   CheckCircle,
+  WhatsappLogo,
 } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -61,7 +61,10 @@ interface TourismDynamicSearchPanelProps {
   onOpenQuote: (destination?: string, prefill?: TourismQuotePrefill) => void;
   storeId?: string;
   agencyName?: string;
+  agencyCatalogItems?: any[];
+  whatsappNumber?: string | null;
   showCorporateTab?: boolean;
+  hideChannelTabs?: boolean;
   onCorporateAction?: () => void;
   initialSeedParams?: TourismQuotePrefill;
   className?: string;
@@ -73,7 +76,10 @@ export function TourismDynamicSearchPanel({
   onOpenQuote,
   storeId,
   agencyName,
+  agencyCatalogItems = [],
+  whatsappNumber,
   showCorporateTab = true,
+  hideChannelTabs = false,
   onCorporateAction,
   initialSeedParams,
   className,
@@ -125,8 +131,57 @@ export function TourismDynamicSearchPanel({
   const usesAirportCombobox =
     activeChannel === "aereos" ||
     activeChannel === "pacotes" ||
+    activeChannel === "aereo_hotel" ||
     activeChannel === "hospedagens" ||
     activeChannel === "aluguel";
+
+  const cleanWhatsappDigits = (whatsappNumber || "").replace(/\D/g, "");
+  const buildWhatsappFallbackUrl = (extraLabel?: string) => {
+    if (!cleanWhatsappDigits) return null;
+    const phone = cleanWhatsappDigits.startsWith("55")
+      ? cleanWhatsappDigits
+      : `55${cleanWhatsappDigits}`;
+    const typeLabel =
+      activeChannel === "aereos"
+        ? "Aéreo"
+        : activeChannel === "hospedagens"
+          ? "Hotéis"
+          : activeChannel === "aereo_hotel"
+            ? "Aéreo + Hotel"
+            : "Pacotes";
+    const lines = [
+      `Olá${agencyName ? ` ${agencyName}` : ""}! Gostaria de uma cotação (${typeLabel}):`,
+      origin ? `Origem: ${origin}` : null,
+      destination ? `Destino: ${destination}` : null,
+      departureDate ? `Ida: ${departureDate}` : null,
+      tripMode === "round_trip" && returnDate ? `Volta: ${returnDate}` : null,
+      `Viajantes: ${summarizeRoomOccupancies(rooms)}`,
+      extraLabel || null,
+    ].filter(Boolean);
+    return `https://wa.me/${phone}?text=${encodeURIComponent(lines.join("\n"))}`;
+  };
+
+  const matchAgencyCatalog = (query: string) => {
+    const q = query.trim().toLowerCase();
+    if (!Array.isArray(agencyCatalogItems) || agencyCatalogItems.length === 0) return [];
+    return agencyCatalogItems
+      .filter((item: any) => {
+        if (!q) return true;
+        const hay = `${item.title || ""} ${item.destination || ""} ${item.city || ""} ${item.category || ""}`.toLowerCase();
+        return hay.includes(q);
+      })
+      .slice(0, 6)
+      .map((item: any) => ({
+        id: `catalog-${item.id}`,
+        title: item.title || "Pacote da Agência",
+        subtitle: item.destination || item.city || item.duration_label || "Catálogo oficial",
+        destination: item.destination || item.title,
+        priceCents: Number(item.price_cents ?? item.priceCents ?? item.price_min_cents ?? 0),
+        badge: item.category || "Catálogo Oficial",
+        source: "catalog",
+        includes: Array.isArray(item.highlights) ? item.highlights : [],
+      }));
+  };
 
   const handleSwapOriginDestination = () => {
     setOrigin(destination);
@@ -166,6 +221,8 @@ export function TourismDynamicSearchPanel({
     setIsSearching(true);
     setHasSearched(true);
 
+    const catalogMatches = matchAgencyCatalog(effectiveDest);
+
     try {
       const serviceType =
         activeChannel === "hospedagens"
@@ -200,19 +257,29 @@ export function TourismDynamicSearchPanel({
         },
       });
 
-      setSearchResults(res.results || []);
+      const seenTitles = new Set(catalogMatches.map((m) => String(m.title || "").toLowerCase()));
+      const mergedResults = [
+        ...catalogMatches,
+        ...(res.results || []).filter(
+          (r: any) => !seenTitles.has(String(r.title || "").toLowerCase()),
+        ),
+      ];
+
+      setSearchResults(mergedResults);
       setIsLiveGdsActive(Boolean(res.infotravelLiveActive));
       setIsWoobaLiveActive(Boolean((res as any).woobaLiveActive));
 
-      if (!res.results || res.results.length === 0) {
-        toast.info("Nenhum resultado imediato encontrado para esta data. Solicite uma cotação personalizada.");
+      if (mergedResults.length === 0) {
+        toast.info("Sem tarifa imediata para esta data. Solicite uma cotação personalizada.");
       } else {
-        toast.success(`${res.results.length} opções encontradas${agencyName ? ` com ${agencyName}` : ""}!`);
+        toast.success(`${mergedResults.length} opções encontradas${agencyName ? ` com ${agencyName}` : ""}!`);
       }
     } catch (err: any) {
       console.warn("[DynamicSearch] Auto-service search fallback:", err);
-      setSearchResults([]);
-      toast.info("Consulta encaminhada aos nossos agentes. Clique em Solicitar Cotação para atendimento prioritário.");
+      setSearchResults(catalogMatches);
+      if (catalogMatches.length === 0) {
+        toast.info("Consulta pronta para cotação com especialista ou WhatsApp.");
+      }
     } finally {
       setIsSearching(false);
     }
@@ -225,15 +292,15 @@ export function TourismDynamicSearchPanel({
         className
       )}
     >
-      {/* ── Sub-Aba Horizontal de Seleção Rápida de Tipo de Busca ── */}
-      <div className="flex items-center gap-2 overflow-x-auto scroll-area-carousel no-scrollbar pb-1 border-b border-border/40">
+      {/* ── Seletor de Tipo OTA (Pacotes, Aéreo, Hotéis, Aéreo + Hotel sempre acessíveis) ── */}
+      <div className="flex items-center gap-2 overflow-x-auto scroll-area-carousel no-scrollbar pb-2 border-b border-border/40">
         <button
           type="button"
           onClick={() => onChannelChange("pacotes")}
           className={cn(
             "h-11 min-h-11 px-4 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 shrink-0 transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
             activeChannel === "pacotes"
-              ? "bg-primary text-primary-foreground shadow-2xs"
+              ? "bg-primary text-primary-foreground"
               : "bg-muted/40 text-muted-foreground hover:text-foreground hover:bg-muted/70"
           )}
         >
@@ -247,12 +314,12 @@ export function TourismDynamicSearchPanel({
           className={cn(
             "h-11 min-h-11 px-4 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 shrink-0 transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
             activeChannel === "aereos"
-              ? "bg-primary text-primary-foreground shadow-2xs"
+              ? "bg-primary text-primary-foreground"
               : "bg-muted/40 text-muted-foreground hover:text-foreground hover:bg-muted/70"
           )}
         >
           <AirplaneTilt size={18} weight="bold" />
-          <span>Passagens</span>
+          <span>Aéreo</span>
         </button>
 
         <button
@@ -261,7 +328,7 @@ export function TourismDynamicSearchPanel({
           className={cn(
             "h-11 min-h-11 px-4 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 shrink-0 transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
             activeChannel === "hospedagens"
-              ? "bg-primary text-primary-foreground shadow-2xs"
+              ? "bg-primary text-primary-foreground"
               : "bg-muted/40 text-muted-foreground hover:text-foreground hover:bg-muted/70"
           )}
         >
@@ -271,74 +338,92 @@ export function TourismDynamicSearchPanel({
 
         <button
           type="button"
-          onClick={() => onChannelChange("onibus")}
+          onClick={() => onChannelChange("aereo_hotel")}
           className={cn(
             "h-11 min-h-11 px-4 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 shrink-0 transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            activeChannel === "onibus"
-              ? "bg-primary text-primary-foreground shadow-2xs"
+            activeChannel === "aereo_hotel"
+              ? "bg-primary text-primary-foreground"
               : "bg-muted/40 text-muted-foreground hover:text-foreground hover:bg-muted/70"
           )}
         >
-          <Bus size={18} weight="bold" />
-          <span>Ônibus</span>
+          <AirplaneTilt size={18} weight="bold" />
+          <span>Aéreo + Hotel</span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => onChannelChange("cruzeiros")}
-          className={cn(
-            "h-11 min-h-11 px-4 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 shrink-0 transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            activeChannel === "cruzeiros"
-              ? "bg-primary text-primary-foreground shadow-2xs"
-              : "bg-muted/40 text-muted-foreground hover:text-foreground hover:bg-muted/70"
-          )}
-        >
-          <Sailboat size={18} weight="bold" />
-          <span>Cruzeiros</span>
-        </button>
+        {!hideChannelTabs && (
+          <>
+            <button
+              type="button"
+              onClick={() => onChannelChange("onibus")}
+              className={cn(
+                "h-11 min-h-11 px-4 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 shrink-0 transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                activeChannel === "onibus"
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-muted/40 text-muted-foreground hover:text-foreground hover:bg-muted/70"
+              )}
+            >
+              <Bus size={18} weight="bold" />
+              <span>Ônibus</span>
+            </button>
 
-        <button
-          type="button"
-          onClick={() => onChannelChange("aluguel")}
-          className={cn(
-            "h-11 min-h-11 px-4 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 shrink-0 transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            activeChannel === "aluguel"
-              ? "bg-primary text-primary-foreground shadow-2xs"
-              : "bg-muted/40 text-muted-foreground hover:text-foreground hover:bg-muted/70"
-          )}
-        >
-          <Car size={18} weight="bold" />
-          <span>Carros</span>
-        </button>
+            <button
+              type="button"
+              onClick={() => onChannelChange("cruzeiros")}
+              className={cn(
+                "h-11 min-h-11 px-4 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 shrink-0 transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                activeChannel === "cruzeiros"
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-muted/40 text-muted-foreground hover:text-foreground hover:bg-muted/70"
+              )}
+            >
+              <Sailboat size={18} weight="bold" />
+              <span>Cruzeiros</span>
+            </button>
 
-        <button
-          type="button"
-          onClick={() => onChannelChange("seguro")}
-          className={cn(
-            "h-11 min-h-11 px-4 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 shrink-0 transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            activeChannel === "seguro"
-              ? "bg-primary text-primary-foreground shadow-2xs"
-              : "bg-muted/40 text-muted-foreground hover:text-foreground hover:bg-muted/70"
-          )}
-        >
-          <ShieldCheck size={18} weight="bold" />
-          <span>Seguro Viagem</span>
-        </button>
+            <button
+              type="button"
+              onClick={() => onChannelChange("aluguel")}
+              className={cn(
+                "h-11 min-h-11 px-4 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 shrink-0 transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                activeChannel === "aluguel"
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-muted/40 text-muted-foreground hover:text-foreground hover:bg-muted/70"
+              )}
+            >
+              <Car size={18} weight="bold" />
+              <span>Carros</span>
+            </button>
 
-        {showCorporateTab && (
-          <button
-            type="button"
-            onClick={() => (onCorporateAction ? onCorporateAction() : onChannelChange("corporativo"))}
-            className={cn(
-              "h-11 min-h-11 px-4 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 shrink-0 transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              activeChannel === "corporativo"
-                ? "bg-orange-600 text-primary-foreground shadow-2xs"
-                : "bg-orange-500/10 text-orange-600 hover:bg-orange-500/20"
+            <button
+              type="button"
+              onClick={() => onChannelChange("seguro")}
+              className={cn(
+                "h-11 min-h-11 px-4 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 shrink-0 transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                activeChannel === "seguro"
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-muted/40 text-muted-foreground hover:text-foreground hover:bg-muted/70"
+              )}
+            >
+              <ShieldCheck size={18} weight="bold" />
+              <span>Seguro Viagem</span>
+            </button>
+
+            {showCorporateTab && (
+              <button
+                type="button"
+                onClick={() => (onCorporateAction ? onCorporateAction() : onChannelChange("corporativo"))}
+                className={cn(
+                  "h-11 min-h-11 px-4 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 shrink-0 transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  activeChannel === "corporativo"
+                    ? "bg-primary text-primary-foreground"
+                    : "bg-muted/40 text-muted-foreground hover:text-foreground hover:bg-muted/70"
+                )}
+              >
+                <Briefcase size={18} weight="bold" />
+                <span>Corporativo</span>
+              </button>
             )}
-          >
-            <Briefcase size={18} weight="bold" />
-            <span>Viagens Corporativas</span>
-          </button>
+          </>
         )}
       </div>
 
@@ -465,7 +550,7 @@ export function TourismDynamicSearchPanel({
               <CalendarBlank size={14} className="text-sky-500" />
               <span>{tripMode === "round_trip" ? "Datas (Ida / Volta)" : "Data de Embarque"}</span>
             </Label>
-            <div className={cn("grid gap-2", tripMode === "round_trip" ? "grid-cols-2" : "grid-cols-1")}>
+            <div className={cn("grid gap-2", tripMode === "round_trip" ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-1")}>
               <Input
                 type="date"
                 value={departureDate}
@@ -495,98 +580,100 @@ export function TourismDynamicSearchPanel({
         </div>
 
         {/* ── Botão de Execução de Busca com Feedback Tátil (DL-14 Piso 44px) ── */}
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2 border-t border-border/40">
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <GlobeHemisphereWest size={16} className="text-primary shrink-0" weight="bold" />
-            <span>
-              Integração ativa:{" "}
-              <strong className="text-foreground">InfoTravel &amp; Wooba GDS em Tempo Real</strong>
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2 w-full sm:w-auto">
+        <div className="flex flex-col sm:flex-row items-center justify-end gap-2 pt-2 border-t border-border/40">
+          {buildWhatsappFallbackUrl() && (
             <Button
-              type="button"
+              asChild
               variant="outline"
-              onClick={() => onOpenQuote(destination || "Cotação Personalizada", buildPrefillPayload())}
-              className="h-11 min-h-11 px-4 text-xs font-bold rounded-lg cursor-pointer focus-visible:ring-2 focus-visible:ring-ring w-full sm:w-auto"
+              className="h-11 min-h-11 px-4 text-xs font-bold rounded-lg gap-2 focus-visible:ring-2 focus-visible:ring-ring w-full sm:w-auto"
             >
-              Cotação Especial
+              <a href={buildWhatsappFallbackUrl()!} target="_blank" rel="noopener noreferrer">
+                <WhatsappLogo size={16} weight="fill" className="text-emerald-600" />
+                <span>WhatsApp</span>
+              </a>
             </Button>
+          )}
 
-            <Button
-              type="submit"
-              disabled={isSearching}
-              className="h-11 min-h-11 px-6 rounded-lg bg-primary text-primary-foreground font-black text-xs sm:text-sm gap-2 cursor-pointer transition-transform active:scale-98 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring w-full sm:w-auto"
-            >
-              {isSearching ? (
-                <>
-                  <CircleNotch size={18} className="animate-spin" />
-                  <span>Consultando GDS...</span>
-                </>
-              ) : (
-                <>
-                  <MagnifyingGlass size={18} weight="bold" />
-                  <span>
-                    Buscar{" "}
-                    {activeChannel === "hospedagens"
-                      ? "Hotéis"
-                      : activeChannel === "aereos"
-                        ? "Voos"
-                        : activeChannel === "onibus"
-                          ? "Ônibus"
-                          : activeChannel === "aluguel"
-                            ? "Carros"
-                            : activeChannel === "cruzeiros"
-                              ? "Cruzeiros"
-                              : activeChannel === "seguro"
-                                ? "Seguros"
-                                : "Pacotes"}
-                  </span>
-                </>
-              )}
-            </Button>
-          </div>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => onOpenQuote(destination || "Cotação Personalizada", buildPrefillPayload())}
+            className="h-11 min-h-11 px-4 text-xs font-bold rounded-lg cursor-pointer focus-visible:ring-2 focus-visible:ring-ring w-full sm:w-auto"
+          >
+            Cotação Sob Medida
+          </Button>
+
+          <Button
+            type="submit"
+            disabled={isSearching}
+            className="h-11 min-h-11 px-6 rounded-lg bg-primary text-primary-foreground font-bold text-xs sm:text-sm gap-2 cursor-pointer transition-transform active:scale-98 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring w-full sm:w-auto"
+          >
+            {isSearching ? (
+              <>
+                <CircleNotch size={18} className="animate-spin motion-reduce:animate-none" />
+                <span>Buscando opções...</span>
+              </>
+            ) : (
+              <>
+                <MagnifyingGlass size={18} weight="bold" />
+                <span>Buscar / Solicitar Cotação</span>
+              </>
+            )}
+          </Button>
         </div>
       </form>
 
-      {/* ── Exibição Dinâmica de Resultados da Busca InfoTravel / Wooba / Catálogo ── */}
+      {/* ── Exibição Dinâmica de Resultados da Busca Catálogo + Tarifas Online ── */}
       {hasSearched && (
         <div className="pt-3 border-t border-border/50 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-xs sm:text-sm font-bold text-foreground flex items-center gap-2">
               <CheckCircle size={16} className="text-emerald-500" weight="fill" />
-              <span>Resultados encontrados para &quot;{destination || destinationIata}&quot;</span>
+              <span>Resultados para &quot;{destination || destinationIata}&quot;</span>
             </h3>
             {(isLiveGdsActive || isWoobaLiveActive) && (
               <span className="text-xs font-bold px-3 py-1 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-400">
-                Tarifas GDS em Tempo Real
+                Tarifas Online Ativas
               </span>
             )}
           </div>
 
           {searchResults.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-border/70 p-6 text-center space-y-2 bg-muted/20">
+            <div className="rounded-xl border border-dashed border-border/70 p-6 text-center space-y-3 bg-muted/20">
               <p className="text-xs font-bold text-foreground">
-                Nenhum roteiro automático imediato para estas datas exatas.
+                Nenhum roteiro imediato encontrado para estas datas exatas.
               </p>
               <p className="text-xs text-muted-foreground max-w-md mx-auto">
-                Nossos consultores{agencyName ? ` da ${agencyName}` : ""} possuem tarifas consolidadas exclusivas sob consulta.
+                Envie os dados da sua busca para um consultor{agencyName ? ` da ${agencyName}` : ""} montar sua proposta personalizada.
               </p>
-              <Button
-                type="button"
-                onClick={() => onOpenQuote(destination, buildPrefillPayload())}
-                className="h-11 min-h-11 px-5 rounded-lg text-xs font-bold mt-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                Solicitar Cotação com Especialista
-              </Button>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <Button
+                  type="button"
+                  onClick={() => onOpenQuote(destination, buildPrefillPayload())}
+                  className="h-11 min-h-11 px-5 rounded-lg text-xs font-bold cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  Solicitar Cotação
+                </Button>
+                {buildWhatsappFallbackUrl() && (
+                  <Button
+                    asChild
+                    variant="outline"
+                    className="h-11 min-h-11 px-5 rounded-lg text-xs font-bold gap-2 focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <a href={buildWhatsappFallbackUrl()!} target="_blank" rel="noopener noreferrer">
+                      <WhatsappLogo size={16} weight="fill" className="text-emerald-600" />
+                      <span>Enviar no WhatsApp</span>
+                    </a>
+                  </Button>
+                )}
+              </div>
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {searchResults.map((item) => (
                 <div
                   key={item.id}
-                  className="rounded-xl border border-border/70 bg-card p-3 space-y-2 hover:border-foreground/30 transition-colors shadow-2xs flex flex-col justify-between"
+                  className="rounded-xl border border-border/70 bg-card p-3 space-y-2 hover:border-foreground/30 transition-colors flex flex-col justify-between"
                 >
                   <div className="space-y-1">
                     <span className="text-xs font-extrabold uppercase tracking-wider px-2 py-1 rounded-full bg-primary/10 text-primary inline-block">

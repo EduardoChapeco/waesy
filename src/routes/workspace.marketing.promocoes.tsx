@@ -216,7 +216,7 @@ function WorkspacePromotionsPage() {
               }
             }}
             size="sm"
-            className="rounded-lg font-bold bg-primary text-primary-foreground text-xs gap-2 h-9 px-4 cursor-pointer"
+            className="rounded-lg font-bold bg-primary text-primary-foreground text-xs gap-2 h-11 min-h-11 sm:h-9 px-4 cursor-pointer"
           >
             <Plus className="size-3.5" />
             <span>{activeTab === "promotions" ? "Nova Promoção" : "Novo Cupom"}</span>
@@ -509,14 +509,14 @@ function WorkspacePromotionsPage() {
               type="button"
               variant="outline"
               onClick={() => setIsPromoOpen(false)}
-              className="h-10 px-4 rounded-lg text-xs font-bold"
+              className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold"
             >
               Cancelar
             </Button>
             <Button
               onClick={handleCreatePromo}
               disabled={isPromoSubmitting}
-              className="h-10 px-5 rounded-lg font-bold text-xs bg-primary text-primary-foreground gap-2"
+              className="h-11 min-h-11 px-5 rounded-lg font-bold text-xs bg-primary text-primary-foreground gap-2"
             >
               {isPromoSubmitting ? (
                 <>
@@ -647,14 +647,14 @@ function WorkspacePromotionsPage() {
               type="button"
               variant="outline"
               onClick={() => setIsCouponOpen(false)}
-              className="h-10 px-4 rounded-lg text-xs font-bold"
+              className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold"
             >
               Cancelar
             </Button>
             <Button
               onClick={handleCreateCoupon}
               disabled={isCouponSubmitting}
-              className="h-10 px-5 rounded-lg font-bold text-xs bg-primary text-primary-foreground gap-2"
+              className="h-11 min-h-11 px-5 rounded-lg font-bold text-xs bg-primary text-primary-foreground gap-2"
             >
               {isCouponSubmitting ? (
                 <>

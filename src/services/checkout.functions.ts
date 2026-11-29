@@ -255,6 +255,7 @@ export const CheckoutSchema = z
   deliveryToDoor: z.boolean().optional(),
   doorDeliveryFeeCents: z.number().int().optional(),
   deliveryLocationType: z.enum(["reception", "apartment_door", "direct_hand", "apartment_reception"]).optional(),
+  selectedItemIds: z.array(z.string().uuid()).optional(),
  })
  .superRefine((val, ctx) => {
  if (val.shippingMethod === "manual_table" || val.shippingMethod === "provider") {
@@ -317,7 +318,7 @@ export const processCheckout = createServerFn({ method: "POST" })
 
  const { data: ownedCart, error: cartOwnershipError } = await db
   .from("carts")
-  .select("id, customer_id, session_token, status")
+  .select("id, store_id, customer_id, session_token, status")
   .eq("id", params.cartId)
   .maybeSingle();
  if (cartOwnershipError || !ownedCart || ownedCart.status !== "active") {
@@ -353,6 +354,75 @@ export const processCheckout = createServerFn({ method: "POST" })
       throw new Error(
         `Bloqueio por Inadimplência: Consta débito pendente no valor de R$ ${(totalDebt / 100).toFixed(2)} vinculado ao seu CPF no Waesy Go. Regularize para concluir novos pedidos de delivery ou compras.`
       );
+    }
+  }
+
+  let preservedCartId: string | null = null;
+  const movedUnselectedIds: string[] = [];
+  const restorePreservedCart = async () => {
+    if (!preservedCartId || movedUnselectedIds.length === 0) return;
+    try {
+      await db
+        .from("cart_items")
+        .update({ cart_id: params.cartId })
+        .eq("cart_id", preservedCartId)
+        .in("id", movedUnselectedIds);
+      await db.from("carts").delete().eq("id", preservedCartId);
+    } catch (restoreErr) {
+      console.warn("[checkout.functions] Falha ao restaurar itens não selecionados:", restoreErr);
+    }
+  };
+
+  if (Array.isArray(params.selectedItemIds) && params.selectedItemIds.length > 0) {
+    const { data: allCartItems, error: itemsFetchErr } = await db
+      .from("cart_items")
+      .select("id")
+      .eq("cart_id", params.cartId);
+
+    if (itemsFetchErr) {
+      throw new Error("Não foi possível validar os itens selecionados do carrinho.");
+    }
+
+    const selectedSet = new Set(params.selectedItemIds);
+    const cartItemIds = (allCartItems || []).map((it: any) => String(it.id)).filter(Boolean);
+    const selectedExistingIds = cartItemIds.filter((id: string) => selectedSet.has(id));
+
+    if (selectedExistingIds.length === 0) {
+      return {
+        status: "error" as const,
+        message: "Nenhum item selecionado disponível neste carrinho.",
+      };
+    }
+
+    const unselectedIds = cartItemIds.filter((id: string) => !selectedSet.has(id));
+    if (unselectedIds.length > 0) {
+      const { data: newPreservedCart, error: preservedCartErr } = await db
+        .from("carts")
+        .insert({
+          store_id: (ownedCart as any).store_id,
+          customer_id: ownedCart.customer_id,
+          session_token: ownedCart.session_token,
+          status: "active",
+        })
+        .select("id")
+        .single();
+
+      if (preservedCartErr || !newPreservedCart?.id) {
+        throw new Error("Não foi possível preservar os itens não selecionados do carrinho.");
+      }
+
+      preservedCartId = String(newPreservedCart.id);
+      const { error: moveErr } = await db
+        .from("cart_items")
+        .update({ cart_id: preservedCartId })
+        .eq("cart_id", params.cartId)
+        .in("id", unselectedIds);
+
+      if (moveErr) {
+        await db.from("carts").delete().eq("id", preservedCartId);
+        throw new Error("Não foi possível separar os itens selecionados do carrinho.");
+      }
+      movedUnselectedIds.push(...unselectedIds);
     }
   }
 
@@ -394,6 +464,7 @@ export const processCheckout = createServerFn({ method: "POST" })
  );
 
  if (matchedRate && Math.abs(matchedRate.price_cents - cartValidation.shipping_cents) > 500) {
+ await restorePreservedCart();
  // Pequena tolerância para oscilações mínimas de centavos, alerta apenas se diferença > R$ 5,00
  return { status: "error" as const, message: 
  "O valor do frete mudou desde a cotação inicial. Por favor, revise o frete no carrinho.",
@@ -410,22 +481,35 @@ export const processCheckout = createServerFn({ method: "POST" })
  }
  }
 
- const { data, error } = await db.rpc("process_checkout_transaction_v2", {
- p_cart_id: params.cartId,
- p_idempotency_key: idempotencyKey,
- p_customer_name: params.customerName,
- p_customer_email: params.customerEmail,
- p_customer_document: params.customerDocument || null,
- p_customer_phone: params.customerPhone || null,
- p_shipping_method: params.shippingMethod,
- p_shipping_address: params.shippingAddress || {},
- p_payment_method: params.paymentMethod,
- p_gift_card_code: params.giftCardCode || null,
- p_manual_payment_method_id: params.paymentMethodId || null,
- p_affiliate_id: affiliateId || null,
- });
+ let rpcData: any = null;
+ let rpcError: any = null;
+ try {
+   const rpcRes = await db.rpc("process_checkout_transaction_v2", {
+     p_cart_id: params.cartId,
+     p_idempotency_key: idempotencyKey,
+     p_customer_name: params.customerName,
+     p_customer_email: params.customerEmail,
+     p_customer_document: params.customerDocument || null,
+     p_customer_phone: params.customerPhone || null,
+     p_shipping_method: params.shippingMethod,
+     p_shipping_address: params.shippingAddress || {},
+     p_payment_method: params.paymentMethod,
+     p_gift_card_code: params.giftCardCode || null,
+     p_manual_payment_method_id: params.paymentMethodId || null,
+     p_affiliate_id: affiliateId || null,
+   });
+   rpcData = rpcRes.data;
+   rpcError = rpcRes.error;
+ } catch (rpcEx) {
+   await restorePreservedCart();
+   throw rpcEx;
+ }
+
+ const data = rpcData;
+ const error = rpcError;
 
  if (error) {
+ await restorePreservedCart();
  const errMsg = error instanceof Error ? error.message : String(error);
  
  // Translating PostgreSQL constraint errors into user-friendly messages
@@ -448,6 +532,7 @@ export const processCheckout = createServerFn({ method: "POST" })
  };
 
  if (result.status !== "success") {
+ await restorePreservedCart();
  return { status: "error" as const, message: "Checkout falhou." };
  }
 

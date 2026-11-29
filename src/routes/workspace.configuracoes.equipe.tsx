@@ -50,6 +50,12 @@ import { Switch } from "@/components/ui/switch";
 import { SavedSignatureSettingsCard } from "@/components/contracts/saved-signature-settings";
 import { listTeamSignatureStatuses } from "@/services/contracts-vault.functions";
 import { ErrorState } from "@/components/state/states";
+import { ConcurrencyLimitField } from "@/components/atendimento/ConcurrencyLimitField";
+import {
+  formatConcurrencyBadgeSummary,
+  normalizeConcurrencyLimit,
+  type ConcurrencyLimitValue,
+} from "@/lib/atendimento/concurrency-limits";
 
 export const Route = createFileRoute("/workspace/configuracoes/equipe")({
  head: () => ({
@@ -217,7 +223,8 @@ export default function WorkspaceTeamPage() {
   const [inviteDepartmentId, setInviteDepartmentId] = useState<string>("__none__");
   const [inviteWhatsappInstanceId, setInviteWhatsappInstanceId] = useState<string>("__none__");
   const [inviteIsAttendanceAgent, setInviteIsAttendanceAgent] = useState<boolean>(true);
-  const [inviteMaxConcurrentChats, setInviteMaxConcurrentChats] = useState<number>(10);
+  const [inviteMaxConcurrentChats, setInviteMaxConcurrentChats] = useState<ConcurrencyLimitValue>(10);
+  const [inviteMaxConcurrentTickets, setInviteMaxConcurrentTickets] = useState<ConcurrencyLimitValue>(10);
   const [inviteCanTransferChats, setInviteCanTransferChats] = useState<boolean>(true);
   const [inviteCanCloseChats, setInviteCanCloseChats] = useState<boolean>(true);
   const [inviteCanManageWhatsappQr, setInviteCanManageWhatsappQr] = useState<boolean>(false);
@@ -242,7 +249,8 @@ export default function WorkspaceTeamPage() {
     whatsappInstanceId: "__none__",
     isAttendanceAgent: true,
     attendancePresence: "online" as "online" | "busy" | "away" | "offline",
-    maxConcurrentChats: 10,
+    maxConcurrentChats: 10 as ConcurrencyLimitValue,
+    maxConcurrentTickets: 10 as ConcurrencyLimitValue,
     canTransferChats: true,
     canCloseChats: true,
     canManageWhatsappQr: false,
@@ -322,7 +330,8 @@ export default function WorkspaceTeamPage() {
    whatsappInstanceId: member.whatsapp_instance_id || "__none__",
    isAttendanceAgent: member.is_attendance_agent ?? true,
    attendancePresence: (member.attendance_presence || "online") as any,
-   maxConcurrentChats: Number(member.max_concurrent_chats) || 10,
+   maxConcurrentChats: normalizeConcurrencyLimit(member.max_concurrent_chats),
+   maxConcurrentTickets: normalizeConcurrencyLimit(member.max_concurrent_tickets),
    canTransferChats: member.can_transfer_chats ?? true,
    canCloseChats: member.can_close_chats ?? true,
    canManageWhatsappQr: Boolean(member.can_manage_whatsapp_qr),
@@ -358,7 +367,14 @@ export default function WorkspaceTeamPage() {
       editMemberForm.whatsappInstanceId !== "__none__" ? editMemberForm.whatsappInstanceId : null,
      isAttendanceAgent: editMemberForm.isAttendanceAgent,
      attendancePresence: editMemberForm.attendancePresence,
-     maxConcurrentChats: Math.max(1, Math.min(200, Number(editMemberForm.maxConcurrentChats) || 10)),
+     maxConcurrentChats:
+      editMemberForm.maxConcurrentChats === null
+       ? null
+       : normalizeConcurrencyLimit(editMemberForm.maxConcurrentChats),
+     maxConcurrentTickets:
+      editMemberForm.maxConcurrentTickets === null
+       ? null
+       : normalizeConcurrencyLimit(editMemberForm.maxConcurrentTickets),
      canTransferChats: editMemberForm.canTransferChats,
      canCloseChats: editMemberForm.canCloseChats,
      canManageWhatsappQr: editMemberForm.canManageWhatsappQr,
@@ -410,7 +426,10 @@ export default function WorkspaceTeamPage() {
  whatsappInstanceId:
   inviteWhatsappInstanceId !== "__none__" ? inviteWhatsappInstanceId : null,
  isAttendanceAgent: inviteIsAttendanceAgent,
- maxConcurrentChats: Math.max(1, Math.min(200, Number(inviteMaxConcurrentChats) || 10)),
+ maxConcurrentChats:
+  inviteMaxConcurrentChats === null ? null : normalizeConcurrencyLimit(inviteMaxConcurrentChats),
+ maxConcurrentTickets:
+  inviteMaxConcurrentTickets === null ? null : normalizeConcurrencyLimit(inviteMaxConcurrentTickets),
  canTransferChats: inviteCanTransferChats,
  canCloseChats: inviteCanCloseChats,
  canManageWhatsappQr: inviteCanManageWhatsappQr,
@@ -747,7 +766,7 @@ export default function WorkspaceTeamPage() {
  </Badge>
  {m.is_attendance_agent === true && (
   <Badge variant="secondary" className="text-xs px-2 py-1 font-medium rounded-lg">
-   {presenceText} · Limite {m.max_concurrent_chats ?? 10}
+   {presenceText} · {formatConcurrencyBadgeSummary(m.max_concurrent_chats)}
   </Badge>
  )}
  {memberDept && (
@@ -1417,25 +1436,26 @@ export default function WorkspaceTeamPage() {
  </div>
  </div>
 
- <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
- <div className="space-y-1">
- <Label className="text-xs font-semibold text-foreground">Máx. Chats Simultâneos</Label>
- <Input
- type="number"
- min={1}
- max={200}
- value={inviteMaxConcurrentChats}
- onChange={(e) => setInviteMaxConcurrentChats(Math.max(1, Number(e.target.value) || 10))}
- className="h-11 min-h-11 rounded-lg text-xs font-mono font-bold bg-muted/30"
- />
- </div>
- <div className="flex items-center justify-between p-3 rounded-lg bg-muted/30 border border-border/50 h-11 min-h-11">
- <span className="text-xs font-semibold text-foreground">Atua como Atendente</span>
- <Switch
- checked={inviteIsAttendanceAgent}
- onCheckedChange={setInviteIsAttendanceAgent}
- />
- </div>
+ <div className="space-y-3">
+  <ConcurrencyLimitField
+   id="invite-max-concurrent-chats"
+   label="Limite de Conversas Simultâneas"
+   value={inviteMaxConcurrentChats}
+   onChange={setInviteMaxConcurrentChats}
+  />
+  <ConcurrencyLimitField
+   id="invite-max-concurrent-tickets"
+   label="Limite de Tickets Simultâneos"
+   value={inviteMaxConcurrentTickets}
+   onChange={setInviteMaxConcurrentTickets}
+  />
+  <div className="flex items-center justify-between p-3 rounded-lg bg-muted/30 border border-border/50 h-11 min-h-11">
+   <span className="text-xs font-semibold text-foreground">Atua como Atendente</span>
+   <Switch
+    checked={inviteIsAttendanceAgent}
+    onCheckedChange={setInviteIsAttendanceAgent}
+   />
+  </div>
  </div>
 
  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -1913,7 +1933,7 @@ export default function WorkspaceTeamPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-3">
                 <div className="space-y-1">
                   <Label className="text-xs font-semibold">Presença no Chat</Label>
                   <Select
@@ -1932,22 +1952,29 @@ export default function WorkspaceTeamPage() {
                   </Select>
                 </div>
 
-                <div className="space-y-1">
-                  <Label className="text-xs font-semibold">Máx. Chats Simultâneos</Label>
-                  <Input
-                    type="number"
-                    min={1}
-                    max={200}
-                    value={editMemberForm.maxConcurrentChats}
-                    onChange={(e) =>
-                      setEditMemberForm({
-                        ...editMemberForm,
-                        maxConcurrentChats: Math.max(1, Number(e.target.value) || 10),
-                      })
-                    }
-                    className="h-11 min-h-11 rounded-lg text-xs font-mono font-bold"
-                  />
-                </div>
+                <ConcurrencyLimitField
+                  id="edit-member-max-concurrent-chats"
+                  label="Limite de Conversas Simultâneas"
+                  value={editMemberForm.maxConcurrentChats}
+                  onChange={(next) =>
+                    setEditMemberForm({
+                      ...editMemberForm,
+                      maxConcurrentChats: next,
+                    })
+                  }
+                />
+
+                <ConcurrencyLimitField
+                  id="edit-member-max-concurrent-tickets"
+                  label="Limite de Tickets Simultâneos"
+                  value={editMemberForm.maxConcurrentTickets}
+                  onChange={(next) =>
+                    setEditMemberForm({
+                      ...editMemberForm,
+                      maxConcurrentTickets: next,
+                    })
+                  }
+                />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">

@@ -547,7 +547,7 @@ export async function internalTestSecretKeyConnection(
 
     if (provider === "steel") {
       const res = await fetch("https://api.steel.dev/v1/sessions", {
-        headers: { "x-steel-api-key": keyToTest },
+        headers: { "Steel-Api-Key": keyToTest },
         signal: AbortSignal.timeout(8000),
       });
       if (res.ok || res.status === 200) {

@@ -58,6 +58,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
+import { WaesyDocumentEditor } from "@/components/studio/WaesyDocumentEditor";
 import { CurrencyField } from "@/components/ui/currency-field";
 import {
   Select,
@@ -123,6 +124,7 @@ import { normalizeProposalNicheId } from "@/lib/tourism/proposal-theme-palettes"
 import type { UnifiedBridgeCatalogContext } from "@/lib/niches/unified-field-bridge";
 import { CANONICAL_DESTINATIONS } from "@/lib/tourism/destinations-catalog";
 import { normalizeOpportunityText } from "@/lib/travel/opportunity-matching-engine";
+import { reconcileFlightDates, sanitizeTripRange } from "@/lib/travel/trip-dates";
 import type { DestinationCatalogSearchHit } from "@/lib/travel/travel-intent-parser";
 import { searchUnifiedDestinationsCatalogFn } from "@/services/travel-intent-ai.functions";
 
@@ -315,6 +317,20 @@ export function UnifiedProposalWorkspace({
   // Malha Aérea Dinâmica (Voos - PassHub / Infotravel)
   const [proposalFlights, setProposalFlights] = useState<FlightSegmentDTO[]>([]);
 
+  // Gate de datas: volta nunca antes da ida (corrige o ano da volta) e voos herdam datas ausentes.
+  useEffect(() => {
+    const r = sanitizeTripRange(departureDate, returnDate);
+    if (r.adjusted && r.end && r.end !== returnDate) setReturnDate(r.end);
+  }, [departureDate, returnDate]);
+
+  useEffect(() => {
+    setProposalFlights((prev) => {
+      if (prev.length === 0) return prev;
+      const needsFill = prev.some((f) => !f.departure_date || !f.arrival_date);
+      if (!needsFill) return prev;
+      return reconcileFlightDates(prev as any[], { start: departureDate, end: returnDate }).flights as FlightSegmentDTO[];
+    });
+  }, [departureDate, returnDate, proposalFlights.length]);
   const handleAddFlight = () => {
     const isSecond = proposalFlights.length === 1;
     const newFlight: FlightSegmentDTO = {
@@ -2353,7 +2369,7 @@ export function UnifiedProposalWorkspace({
         id: propRes.id,
         quote_id: createdQuoteId || propRes.id,
         public_token: propRes.publicToken,
-        agency_name: "Agência de Viagens",
+        agency_name: "",
         title: effectiveTitle,
         client_name: clientName || "Cliente Convidado",
         client_whatsapp: clientPhone || "",
@@ -2509,15 +2525,15 @@ export function UnifiedProposalWorkspace({
   return (
     <>
       <Sheet open={open} onOpenChange={onOpenChange}>
-        <SheetContent side="right" className="w-full sm:max-w-2xl md:max-w-3xl lg:max-w-4xl xl:max-w-6xl 2xl:max-w-7xl p-0 flex flex-col h-full bg-background border-l border-border/60">
-          {/* Cabeçalho */}
-          <SheetHeader className="p-4 sm:p-6 border-b border-border/40 shrink-0">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <span className="p-2 rounded-lg bg-primary/10 text-primary">
+        <SheetContent side="right" className="w-full max-w-full sm:max-w-2xl md:max-w-3xl lg:max-w-5xl xl:max-w-6xl 2xl:max-w-7xl p-0 flex flex-col h-full bg-background border-l border-border/60">
+          {/* Cabeçalho com folga lateral pr-16 para jamais colidir com o botão Fechar (X) */}
+          <SheetHeader className="p-4 sm:p-6 pr-16 sm:pr-16 border-b border-border/40 shrink-0">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="p-2 rounded-lg bg-primary/10 text-primary shrink-0">
                   <FileText className="size-4" />
                 </span>
-                <div>
+                <div className="min-w-0">
                   <SheetTitle className="text-base sm:text-lg font-bold text-foreground">
                     Nova Proposta
                   </SheetTitle>
@@ -2528,17 +2544,17 @@ export function UnifiedProposalWorkspace({
               </div>
 
               {/* Gatilho OCR & Catálogo Rápido */}
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
                   onClick={() => setShowCatalogModal(true)}
-                  className="h-11 min-h-11 px-3 text-xs gap-2 font-medium"
+                  className="h-11 min-h-11 px-3 text-xs gap-2 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   title="Puxar pacote ou roteiro pré-configurado do catálogo"
                 >
-                  <Package className="size-3.5 text-primary" />
-                  <span className="hidden sm:inline">Puxar do Catálogo</span>
+                  <Package className="size-4 text-primary shrink-0" />
+                  <span className="sr-only sm:not-sr-only">Puxar do Catálogo</span>
                 </Button>
                 <input
                   type="file"
@@ -2553,26 +2569,26 @@ export function UnifiedProposalWorkspace({
                   size="sm"
                   onClick={() => ocrFileInputRef.current?.click()}
                   disabled={isScanningOcr}
-                  className="h-11 min-h-11 px-3 text-xs gap-2 font-medium"
+                  className="h-11 min-h-11 px-3 text-xs gap-2 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   title="Importar proposta ou voucher de operadora via OCR"
                 >
                   {isScanningOcr ? (
-                    <Loader2 className="size-3.5 animate-spin text-primary" />
+                    <Loader2 className="size-4 animate-spin motion-reduce:animate-none text-primary shrink-0" />
                   ) : (
-                    <Upload className="size-3.5 text-primary" />
+                    <Upload className="size-4 text-primary shrink-0" />
                   )}
-                  <span className="hidden sm:inline">Importar OCR</span>
+                  <span className="sr-only sm:not-sr-only">Importar OCR</span>
                 </Button>
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
                   onClick={() => setShowOcrTextModal((prev) => !prev)}
-                  className="h-11 min-h-11 px-3 text-xs gap-2 font-medium"
+                  className="h-11 min-h-11 px-3 text-xs gap-2 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   title="Colar texto bruto de orçamento WhatsApp, GDS ou Operadora"
                 >
-                  <FileText className="size-3.5 text-primary" />
-                  <span className="hidden sm:inline">Colar Texto</span>
+                  <FileText className="size-4 text-primary shrink-0" />
+                  <span className="sr-only sm:not-sr-only">Colar Texto</span>
                 </Button>
                 <Button
                   type="button"
@@ -2580,15 +2596,15 @@ export function UnifiedProposalWorkspace({
                   size="sm"
                   onClick={handlePublishProposalToCatalogAndRadar}
                   disabled={isPublishingOcrToRadar || !destinationQuery.trim()}
-                  className="h-11 min-h-11 px-3 text-xs gap-2 font-medium"
+                  className="h-11 min-h-11 px-3 text-xs gap-2 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   title="Autopublicar no Catálogo de Viagens e cruzar com Radar de Oportunidades"
                 >
                   {isPublishingOcrToRadar ? (
-                    <Loader2 className="size-3.5 animate-spin text-primary" />
+                    <Loader2 className="size-4 animate-spin motion-reduce:animate-none text-primary shrink-0" />
                   ) : (
-                    <CheckCircle2 className="size-3.5 text-primary" />
+                    <CheckCircle2 className="size-4 text-primary shrink-0" />
                   )}
-                  <span className="hidden sm:inline">Publicar no Radar</span>
+                  <span className="sr-only sm:not-sr-only">Publicar no Radar</span>
                 </Button>
               </div>
             </div>
@@ -2627,8 +2643,8 @@ export function UnifiedProposalWorkspace({
             )}
 
             {/* Seletor de Modo: Modo Rápido (Tudo em 1 Tela) vs Passo a Passo */}
-            <div className="flex items-center justify-between gap-2 mt-4 pt-2 border-t border-border/30">
-              <div className="inline-flex items-center p-1 rounded-lg bg-muted/60 border border-border/40">
+            <div className="flex flex-wrap items-center justify-between gap-2 mt-4 pt-2 border-t border-border/30">
+              <div className="inline-flex flex-wrap items-center p-1 rounded-lg bg-muted/60 border border-border/40 max-w-full">
                 <button
                   type="button"
                   onClick={() => setBuilderViewMode("quick_canvas")}
@@ -2800,7 +2816,7 @@ export function UnifiedProposalWorkspace({
           {/* Corpo com Grid Adaptativo (Formulário + Dock PassHub em telas grandes) */}
           <div className="flex-1 min-h-0 overflow-hidden grid grid-cols-1 xl:grid-cols-12">
             {/* Coluna Principal: Formulário de Cotação */}
-            <div className="xl:col-span-8 overflow-y-auto p-4 sm:p-6 space-y-6">
+            <div className="xl:col-span-8 min-w-0 overflow-y-auto p-4 sm:p-6 space-y-6">
             {/* Banner Informativo de OCR Recém-Processado */}
             {lastOcrExtraction && (
               <div className="p-4 rounded-xl bg-primary/10 border border-primary/20 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
@@ -3385,7 +3401,7 @@ export function UnifiedProposalWorkspace({
                       <div className="flex items-center justify-between border-b border-border/30 pb-2">
                         <div className="flex items-center gap-2">
                           <Badge variant="secondary" className="text-2xs font-bold uppercase">
-                            {flight.leg === "volta" ? "Trecho Volta" : `Trecho #${fIdx + 1} (Ida)`}
+                            {flight.leg === "volta" || fIdx > 0 ? (fIdx > 1 ? `Trecho #${fIdx + 1}` : "Trecho Volta") : `Trecho #${fIdx + 1} (Ida)`}
                           </Badge>
                           <Input
                             placeholder="Companhia (Ex: LATAM, GOL, AZUL)"
@@ -3455,17 +3471,41 @@ export function UnifiedProposalWorkspace({
                           <div className="grid grid-cols-2 gap-1 mt-1">
                             <Input
                               type="time"
-                              value={flight.departure_time || "08:30"}
+                              value={flight.departure_time || ""}
                               onChange={(e) => handleUpdateFlight(fIdx, { departure_time: e.target.value })}
                               className="h-9 text-xs font-mono px-1"
                             />
                             <Input
                               type="time"
-                              value={flight.arrival_time || "10:00"}
+                              value={flight.arrival_time || ""}
                               onChange={(e) => handleUpdateFlight(fIdx, { arrival_time: e.target.value })}
                               className="h-9 text-xs font-mono px-1"
                             />
                           </div>
+                        </div>
+
+                        <div className="col-span-2">
+                          <Label className="text-2xs text-muted-foreground">Data Saída ↔ Chegada</Label>
+                          <div className="grid grid-cols-2 gap-1 mt-1">
+                            <Input
+                              type="date"
+                              aria-label="Data de saída do voo"
+                              value={(flight.departure_date || "").slice(0, 10)}
+                              onChange={(e) => handleUpdateFlight(fIdx, { departure_date: e.target.value })}
+                              className="h-9 text-xs font-mono px-1"
+                            />
+                            <Input
+                              type="date"
+                              aria-label="Data de chegada do voo"
+                              value={(flight.arrival_date || "").slice(0, 10)}
+                              min={(flight.departure_date || "").slice(0, 10) || undefined}
+                              onChange={(e) => handleUpdateFlight(fIdx, { arrival_date: e.target.value })}
+                              className="h-9 text-xs font-mono px-1"
+                            />
+                          </div>
+                          {flight.departure_date && flight.arrival_date && flight.arrival_date < flight.departure_date && (
+                            <p className="text-2xs text-destructive mt-1">Chegada antes da saída.</p>
+                          )}
                         </div>
 
                         <div>
@@ -3777,9 +3817,11 @@ export function UnifiedProposalWorkspace({
                             (a) => a.label.toLowerCase() === sug.label.toLowerCase()
                           );
                           return (
-                            <button
+                            <Button
                               key={sug.code}
                               type="button"
+                              variant="outline"
+                              size="sm"
                               disabled={alreadyAdded}
                               onClick={() => {
                                 const newAddon = {
@@ -3791,14 +3833,14 @@ export function UnifiedProposalWorkspace({
                                   addons: [...room.addons, newAddon],
                                 });
                               }}
-                              className={`min-h-11 h-11 px-3 rounded-full text-2xs font-medium transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                              className={`px-3 rounded-lg text-2xs font-medium shrink-0 ${
                                 alreadyAdded
-                                  ? "bg-muted text-muted-foreground/60 cursor-default"
-                                  : "bg-muted/40 hover:bg-muted text-foreground border border-border/30 hover:border-border/60"
+                                  ? "bg-muted text-muted-foreground/60"
+                                  : "bg-muted/40 hover:bg-muted text-foreground"
                               }`}
                             >
                               + {sug.label}
-                            </button>
+                            </Button>
                           );
                         })}
                       </div>
@@ -4968,9 +5010,11 @@ export function UnifiedProposalWorkspace({
                       <>
                         <span className="text-2xs text-muted-foreground mr-1">Fornecedores da Agência:</span>
                         {registeredSuppliers.map((sup: any) => (
-                          <button
+                          <Button
                             key={sup.id}
                             type="button"
+                            variant={operatorName.toLowerCase() === sup.name.toLowerCase() ? "secondary" : "outline"}
+                            size="sm"
                             onClick={() => {
                               setOperatorName(sup.name);
                               if (typeof sup.commission_rate === "number") {
@@ -4996,15 +5040,15 @@ export function UnifiedProposalWorkspace({
                                 setPixDiscountPct(sup.pixDiscountPct);
                               }
                             }}
-                            className={`h-11 min-h-11 px-3 rounded-full text-2xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                            className={`px-3 rounded-lg text-2xs font-medium ${
                               operatorName.toLowerCase() === sup.name.toLowerCase()
-                                ? "bg-primary text-primary-foreground font-bold"
-                                : "bg-muted/40 hover:bg-muted text-muted-foreground hover:text-foreground border border-border/30"
+                                ? "border-primary bg-primary/10 text-primary font-semibold"
+                                : "bg-muted/40 hover:bg-muted text-muted-foreground hover:text-foreground"
                             }`}
                           >
                             {sup.name}
                             {sup.commission_rate > 0 && ` (${sup.commission_rate}%)`}
-                          </button>
+                          </Button>
                         ))}
                       </>
                     ) : (
@@ -5045,17 +5089,19 @@ export function UnifiedProposalWorkspace({
                       {enableBoleto && (
                         <div className="flex items-center gap-2">
                           <span className="text-2xs text-muted-foreground">Exigir Entrada?</span>
-                          <button
+                          <Button
                             type="button"
+                            variant="outline"
+                            size="sm"
                             onClick={() => setHasBoletoDownpayment(!hasBoletoDownpayment)}
-                            className={`h-11 min-h-11 px-3 rounded-full text-2xs font-bold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                            className={`px-3 rounded-lg text-2xs font-bold ${
                               hasBoletoDownpayment
-                                ? "bg-warning text-warning-foreground border border-warning"
+                                ? "bg-warning/15 text-warning-strong border-warning/40 hover:bg-warning/20"
                                 : "bg-muted text-muted-foreground"
                             }`}
                           >
                             {hasBoletoDownpayment ? "Com Entrada" : "Sem Entrada (Livre)"}
-                          </button>
+                          </Button>
                         </div>
                       )}
                     </div>
@@ -5213,15 +5259,22 @@ export function UnifiedProposalWorkspace({
                         </button>
                       )}
                     </div>
-                    <Textarea
-                      rows={2}
+                    <WaesyDocumentEditor
                       value={isTermsCustomized ? customPaymentTermsText : generatedTermsText}
-                      onChange={(e) => {
+                      onChange={(nextVal) => {
                         setIsTermsCustomized(true);
-                        setCustomPaymentTermsText(e.target.value);
+                        setCustomPaymentTermsText(nextVal);
                       }}
+                      minHeightClass="min-h-40"
                       placeholder="Texto comercial que sairá na proposta do passageiro..."
-                      className="text-xs rounded-lg"
+                      variables={[
+                        { key: "{{cliente_nome}}", label: "Passageiro" },
+                        { key: "{{destino}}", label: "Destino" },
+                        { key: "{{passageiros}}", label: "Passageiros" },
+                        { key: "{{valor_total}}", label: "Valor Total" },
+                        { key: "{{validade}}", label: "Validade" },
+                        { key: "{{condicoes_pagamento}}", label: "Pagamento" },
+                      ]}
                     />
                   </div>
                 </div>
@@ -5486,7 +5539,7 @@ export function UnifiedProposalWorkspace({
           </div>
 
           {/* ── DOCK PASSHUB: SEU RESUMO EM TEMPO REAL ── */}
-            <div className="hidden xl:flex xl:col-span-4 flex-col border-l border-border/50 bg-muted/20 p-5 overflow-y-auto scrollbar-waesy space-y-4">
+            <div className="hidden xl:flex xl:col-span-4 min-w-0 flex-col border-l border-border/50 bg-muted/20 p-5 overflow-y-auto scrollbar-waesy space-y-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <ShoppingCart className="size-4 text-primary" />
@@ -5510,7 +5563,9 @@ export function UnifiedProposalWorkspace({
                         <span className="font-mono font-bold">{fl.origin_iata || fl.origin || "Origem"}</span>
                         <span className="text-muted-foreground mx-1">→</span>
                         <span className="font-mono font-bold">{fl.destination_iata || fl.destination || "Destino"}</span>
-                        <span className="text-2xs text-muted-foreground block">{fl.departure_time || "08:30"} - {fl.arrival_time || "10:00"}</span>
+                        <span className="text-2xs text-muted-foreground block">
+                          {[fl.departure_date ? fl.departure_date.slice(0, 10).split("-").reverse().join("/") : null, fl.departure_time, fl.arrival_time ? `→ ${fl.arrival_date && fl.arrival_date !== fl.departure_date ? `${fl.arrival_date.slice(0, 10).split("-").reverse().join("/")} ` : ""}${fl.arrival_time}` : null].filter(Boolean).join(" ")}
+                        </span>
                       </div>
                       <Badge variant="secondary" className="text-2xs">{fl.baggage_included || "10kg"}</Badge>
                     </div>
@@ -5690,9 +5745,9 @@ export function UnifiedProposalWorkspace({
             </div>
           </div>
 
-          {/* Rodapé de Ações com Toque 44px */}
-          <SheetFooter className="p-4 sm:p-6 border-t border-border/40 shrink-0 bg-background flex flex-col sm:flex-row items-center justify-between gap-3">
-            <div className="flex items-center gap-2 w-full sm:w-auto">
+          {/* Rodapé de Ações com Toque 44px — pareado em xl:hidden com o dock hidden xl:flex (zero zona morta) */}
+          <SheetFooter className="p-4 sm:px-6 sm:py-4 border-t border-border/40 shrink-0 bg-background flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:space-x-0">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto min-w-0">
               {builderViewMode === "wizard" && stepTab !== "destino" && (
                 <Button
                   type="button"
@@ -5704,7 +5759,7 @@ export function UnifiedProposalWorkspace({
                     else if (stepTab === "quartos") setStepTab("aereo");
                     else if (stepTab === "aereo") setStepTab("destino");
                   }}
-                  className="h-11 min-h-11 px-4 text-xs font-medium"
+                  className="h-11 min-h-11 px-4 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   Voltar
                 </Button>
@@ -5720,38 +5775,49 @@ export function UnifiedProposalWorkspace({
                     else if (stepTab === "opcoes") setStepTab("rodoviario");
                     else if (stepTab === "rodoviario") setStepTab("pagamento");
                   }}
-                  className="h-11 min-h-11 px-4 text-xs font-semibold gap-2"
+                  className="h-11 min-h-11 px-4 text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <span>Próximo</span>
-                  <ArrowRight className="size-3.5" />
+                  <ArrowRight className="size-4 shrink-0" />
                 </Button>
               )}
 
               {builderViewMode === "quick_canvas" && (
-                <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                   <Badge variant="outline" className="text-2xs font-mono">
                     {calculation.totalPassengers} passageiros ({calculation.totalAdults} ADT{calculation.totalChildren > 0 ? ` + ${calculation.totalChildren} CHD` : ""})
                   </Badge>
-                  <span className="hidden sm:inline font-mono">
-                    Total: <strong className="text-foreground">{formatMoney(calculation.grandTotalCents)}</strong>
+                  <span className="font-mono">
+                    Total: <strong className="text-foreground">{formatMoney(effectiveGrandTotalCents)}</strong>
                   </span>
                 </div>
               )}
             </div>
 
-            {/* Ações primárias no rodapé visíveis apenas no mobile/tablet (< lg), evitando duplicação com o dock no desktop */}
-            <div className="flex items-center gap-2 w-full sm:w-auto justify-end lg:hidden">
+            {/* Ações primárias no rodapé visíveis em todo viewport < xl (mobile, tablet e telas comprimidas), evitando zona morta e duplicação com o dock xl */}
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end xl:hidden">
+              <label className="inline-flex items-center gap-2 h-11 min-h-11 px-3 rounded-lg border border-border bg-card cursor-pointer text-xs font-semibold text-foreground focus-within:ring-2 focus-within:ring-ring">
+                <input
+                  type="checkbox"
+                  checked={createWebPageToo}
+                  onChange={(e) => setCreateWebPageToo(e.target.checked)}
+                  className="size-4"
+                />
+                <Globe className="size-4 text-primary shrink-0" />
+                <span>Criar página web</span>
+              </label>
+
               <Button
                 type="button"
                 variant="outline"
                 onClick={() => saveProposalMutation.mutate({ openStudioAfterSave: false })}
                 disabled={saveProposalMutation.isPending}
-                className="h-11 min-h-11 px-4 text-xs font-medium gap-2"
+                className="h-11 min-h-11 px-4 text-xs font-medium gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {saveProposalMutation.isPending ? (
-                  <Loader2 className="size-3.5 animate-spin" />
+                  <Loader2 className="size-4 animate-spin motion-reduce:animate-none shrink-0" />
                 ) : (
-                  <Send className="size-3.5 text-primary" />
+                  <Send className="size-4 text-primary shrink-0" />
                 )}
                 <span>Salvar & WhatsApp</span>
               </Button>
@@ -5760,12 +5826,12 @@ export function UnifiedProposalWorkspace({
                 type="button"
                 onClick={() => saveProposalMutation.mutate({ openStudioAfterSave: true })}
                 disabled={saveProposalMutation.isPending}
-                className="h-11 min-h-11 px-4 text-xs font-bold gap-2 bg-primary text-primary-foreground"
+                className="h-11 min-h-11 px-4 text-xs font-bold gap-2 bg-primary text-primary-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {saveProposalMutation.isPending ? (
-                  <Loader2 className="size-3.5 animate-spin" />
+                  <Loader2 className="size-4 animate-spin motion-reduce:animate-none shrink-0" />
                 ) : (
-                  <Eye className="size-3.5" />
+                  <Layers className="size-4 shrink-0" />
                 )}
                 <span>Salvar & Abrir Studio</span>
               </Button>

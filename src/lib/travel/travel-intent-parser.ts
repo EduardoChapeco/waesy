@@ -42,6 +42,8 @@ export interface ParsedTravelIntentResult {
   rooms: StructuredRoomOccupancy[];
   adultsCount: number;
   childrenAges: number[];
+  childrenCount?: number;
+  adultsExplicit?: boolean;
   budget: ParsedTravelIntentBudget;
   preferences: ParsedTravelIntentPreferences;
   rawMarkdownPreserved: string;
@@ -102,9 +104,47 @@ export function normalizeIsoDateFromBr(
   return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 }
 
+/**
+ * Resolve ida/volta a partir de datas dd/mm[/aaaa].
+ * Sem ano: usa o proximo dia futuro; a volta herda o ano da ida e avanca 1 ano se ficar antes dela.
+ */
+export function resolveBrDateRange(
+  parts: Array<{ day: string; month: string; year?: string }>,
+  refYear: number,
+  today: Date = new Date(),
+): { startDate: string | null; endDate: string | null; flag: string | null } {
+  const todayIso = today.toISOString().slice(0, 10);
+  const first = parts[0];
+  if (!first) return { startDate: null, endDate: null, flag: null };
+
+  let startDate = normalizeIsoDateFromBr(first.day, first.month, first.year, refYear);
+  if (startDate && !first.year && startDate < todayIso) {
+    startDate = normalizeIsoDateFromBr(first.day, first.month, undefined, refYear + 1);
+  }
+  const second = parts[1];
+  if (!second) return { startDate, endDate: null, flag: null };
+  if (!startDate) {
+    let fallbackEnd = normalizeIsoDateFromBr(second.day, second.month, second.year, refYear);
+    if (fallbackEnd && !second.year && fallbackEnd < todayIso) {
+      fallbackEnd = normalizeIsoDateFromBr(second.day, second.month, undefined, refYear + 1);
+    }
+    return { startDate: null, endDate: fallbackEnd, flag: "invalid_start_date" };
+  }
+
+  const startYear = Number(startDate.slice(0, 4));
+  let endDate = normalizeIsoDateFromBr(second.day, second.month, second.year, startYear);
+  if (endDate && !second.year && endDate < startDate) {
+    endDate = normalizeIsoDateFromBr(second.day, second.month, undefined, startYear + 1);
+  }
+  if (endDate && endDate < startDate) {
+    return { startDate, endDate: null, flag: "period_end_before_start" };
+  }
+  return { startDate, endDate, flag: null };
+}
+
 export function parseTravelIntentDeterministically(
   rawText: string,
-  options?: { defaultOriginCity?: string | null; referenceYear?: number }
+  options?: { defaultOriginCity?: string | null; referenceYear?: number; today?: Date }
 ): ParsedTravelIntentResult {
   const text = String(rawText || "").trim();
   const refYear = options?.referenceYear ?? new Date().getUTCFullYear();
@@ -179,10 +219,19 @@ export function parseTravelIntentDeterministically(
     startDate = isoDateMatches[0][1];
     endDate = isoDateMatches[1]?.[1] || null;
   } else if (brDateMatches.length > 0) {
-    startDate = normalizeIsoDateFromBr(brDateMatches[0][1], brDateMatches[0][2], brDateMatches[0][3], refYear);
-    if (brDateMatches[1]) {
-      endDate = normalizeIsoDateFromBr(brDateMatches[1][1], brDateMatches[1][2], brDateMatches[1][3], refYear);
-    }
+    const resolved = resolveBrDateRange(
+      brDateMatches.slice(0, 2).map((m) => ({ day: m[1], month: m[2], year: m[3] })),
+      refYear,
+      options?.today,
+    );
+    startDate = resolved.startDate;
+    endDate = resolved.endDate;
+    if (resolved.flag) reviewFlags.push(resolved.flag);
+  }
+  if (startDate && endDate && endDate < startDate) {
+    // Nunca devolver volta anterior a ida: descarta a volta e sinaliza revisao.
+    endDate = null;
+    reviewFlags.push("period_end_before_start");
   }
 
   const period = normalizePeriodSpec({
@@ -198,12 +247,8 @@ export function parseTravelIntentDeterministically(
   const adultsMatch = text.match(/(\d+)\s*(?:adultos?|adt)/i);
   const childrenCountMatch = text.match(/(\d+)\s*(?:crian[çc]as?|chd|filhos?)/i);
 
-  const ageMatches = [
-    ...text.matchAll(
-      /(?:crian[çc]a\s*\d*\s*(?:com|de)?\s*|idade[s]?\s*[:-]?\s*)(\d{1,2})\s*(?:anos?|a\b)/gi
-    ),
-    ...text.matchAll(/\b(\d{1,2})\s*anos?\b/gi),
-  ];
+  // Uma unica regex ancorada em "N anos" evita que "criança 13 anos" vire 3.
+  const ageMatches = [...text.matchAll(/(?<![\d/])(\d{1,2})\s*anos?\b/gi)];
 
   const extractedAges: number[] = [];
   for (const m of ageMatches) {
@@ -269,12 +314,22 @@ export function parseTravelIntentDeterministically(
   if (foundDestinations.length === 0) reviewFlags.push("Nenhum destino reconhecido automaticamente; selecione na lista.");
   if (period.mode === "unspecified") reviewFlags.push("Período/datas não identificados; defina mês, datas ou flexibilidade.");
 
+  const detectedSignals =
+    (foundDestinations.length > 0 ? 1 : 0) +
+    (period.mode !== "unspecified" ? 1 : 0) +
+    (adultsMatch || extractedAges.length > 0 ? 1 : 0) +
+    (maxTotalBudgetCents || maxInstallmentCents ? 1 : 0) +
+    (fullName || whatsapp || email ? 1 : 0);
+
   const score =
-    25 +
-    (foundDestinations.length > 0 ? 25 : 0) +
-    (period.mode !== "unspecified" ? 20 : 0) +
-    (adultsMatch || extractedAges.length > 0 ? 15 : 0) +
-    (maxTotalBudgetCents || maxInstallmentCents ? 15 : 0);
+    detectedSignals === 0
+      ? 0
+      : 15 +
+        (foundDestinations.length > 0 ? 25 : 0) +
+        (period.mode !== "unspecified" ? 20 : 0) +
+        (adultsMatch || extractedAges.length > 0 ? 15 : 0) +
+        (maxTotalBudgetCents || maxInstallmentCents ? 15 : 0) +
+        (fullName || whatsapp || email ? 5 : 0);
 
   return {
     contact: {
@@ -289,6 +344,8 @@ export function parseTravelIntentDeterministically(
     rooms: normalizedRooms.rooms,
     adultsCount: normalizedRooms.adultsCount,
     childrenAges: normalizedRooms.childrenAges,
+    childrenCount: parsedChildrenCount,
+    adultsExplicit: Boolean(adultsMatch),
     budget: {
       maxTotalBudgetCents,
       maxInstallmentCents,

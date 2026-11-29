@@ -58,7 +58,7 @@ export function SupermarketCategoryCircleDock({
               key={cat.id}
               type="button"
               onClick={() => onSelectCategory(cat.id)}
-              className="flex flex-col items-center gap-2 focus-visible:outline-none group shrink-0 min-w-16"
+              className="flex flex-col items-center gap-2 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group shrink-0 min-w-16"
               aria-label={`Departamento ${cat.label}`}
               aria-pressed={isSelected}
             >

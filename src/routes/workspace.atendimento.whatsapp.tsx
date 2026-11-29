@@ -250,7 +250,7 @@ function WorkspaceAtendimentoWhatsAppPage() {
       toast.success(`Canal sincronizado: ${res.state}`);
       await reloadInstances();
     } catch (err: any) {
-      toast.error(err?.message || "Falha ao sincronizar status na VPS.");
+      toast.error(err?.message || "Falha ao sincronizar status do canal.");
     }
   };
 
@@ -317,7 +317,6 @@ function WorkspaceAtendimentoWhatsAppPage() {
       <AtendimentoSubmoduleHeader
         activeKey="whatsapp"
         title="Canais WhatsApp"
-        subtitle="Conecte múltiplos números, gerencie sessões e exclua conexões não utilizadas"
         showPrimaryChatCta={false}
         rightSlot={
           <>
@@ -395,7 +394,7 @@ function WorkspaceAtendimentoWhatsAppPage() {
                     <span>Setor: {String(inst.public_config?.department || "Geral")}</span>
                     <span>•</span>
                     <span>
-                      Motor: {inst.provider === "meta_cloud_api" ? "Meta Cloud Oficial" : "QR Code VPS"}
+                      Conexão: {inst.provider === "meta_cloud_api" ? "Meta Cloud Oficial" : "WhatsApp Web (QR Code)"}
                     </span>
                   </div>
                 </div>
@@ -417,8 +416,10 @@ function WorkspaceAtendimentoWhatsAppPage() {
                     className="h-11 min-h-11 px-3 text-xs font-medium gap-2 border-border/60 focus-visible:ring-2 focus-visible:ring-primary"
                   >
                     <Link
-                      to={"/workspace/atendimento/chat" as any}
-                      search={{ channelInstanceId: inst.id } as any}
+                      to="/workspace/atendimento/chat"
+                      search={{ channelInstanceId: inst.id }}
+                      target="_blank"
+                      rel="noopener noreferrer"
                     >
                       <MessageSquare className="size-4" />
                       <span className="hidden sm:inline">Conversas</span>
@@ -450,7 +451,7 @@ function WorkspaceAtendimentoWhatsAppPage() {
                       )}
                       <DropdownMenuItem onClick={() => handleSyncInstance(inst)}>
                         <RefreshCw className="size-4 mr-2" />
-                        Sincronizar Status & Chats
+                        Sincronizar Status e Conversas
                       </DropdownMenuItem>
                       {(isConnected || inst.status === "pending") && (
                         <DropdownMenuItem onClick={() => handleDisconnectInstance(inst)}>
@@ -475,22 +476,17 @@ function WorkspaceAtendimentoWhatsAppPage() {
         </section>
       )}
 
-      {/* Diagnóstico & Higienização Local */}
-      <section className="rounded-xl border border-border/60 bg-card p-4 space-y-4">
+      {/* Operação da Fila & Limpeza Local (Casca Única — Zero DL-31) */}
+      <div className="space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="space-y-1">
-            <h2 className="text-sm font-semibold text-foreground">
-              Saúde do Gateway & Higienização Local
-            </h2>
-            <p className="text-xs text-muted-foreground">
-              O reset local apaga apenas conversas cacheadas no Waesy sem afetar aparelhos dos clientes.
-            </p>
-          </div>
+          <h2 className="text-sm font-semibold text-foreground">
+            Operação da Fila
+          </h2>
           <Button
             type="button"
             variant="outline"
             onClick={() => setResetModalOpen(true)}
-            className="h-11 min-h-11 px-4 text-xs font-medium text-destructive border-destructive/40 hover:bg-destructive/10 gap-2 shrink-0 focus-visible:ring-2 focus-visible:ring-destructive"
+            className="h-11 min-h-11 px-4 rounded-lg text-xs font-medium text-destructive border-destructive/40 hover:bg-destructive/10 gap-2 shrink-0 focus-visible:ring-2 focus-visible:ring-destructive"
           >
             <Trash2 className="size-4" />
             <span>Resetar Histórico Local</span>
@@ -498,7 +494,7 @@ function WorkspaceAtendimentoWhatsAppPage() {
         </div>
 
         <WhatsAppOperationsMetricsPanel />
-      </section>
+      </div>
 
       {/* Modal QR Code com isolamento por targetInstanceId e initialMode */}
       <WhatsAppQrConnectModal
@@ -586,7 +582,7 @@ function WorkspaceAtendimentoWhatsAppPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Excluir conexão "{deleteTarget?.display_name}"?</AlertDialogTitle>
             <AlertDialogDescription>
-              Esta ação desconecta a instância na Evolution API e exclui definitivamente este canal da loja. Conversas antigas continuam preservadas no histórico sem perder mensagens.
+              Esta ação desconecta o aparelho e exclui definitivamente este canal da loja. Conversas antigas continuam preservadas no histórico sem perder mensagens.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

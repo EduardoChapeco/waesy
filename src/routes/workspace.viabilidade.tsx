@@ -25,6 +25,11 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { formatMoney as formatBrlFromCents } from "@/lib/money";
 import { getStoreSettings } from "@/services/store.functions";
+import { getUserSession } from "@/services/auth.functions";
+import {
+  checkSessionVerticalAccess,
+  type VerticalAccessCheckResult,
+} from "@/lib/architecture/vertical-entitlement";
 import {
   listViabilityStudies,
   runCortexViabilityAndGeomarketingStudy,
@@ -49,14 +54,23 @@ export const Route = createFileRoute("/workspace/viabilidade")({
   }),
   loader: async () => {
     try {
+      const session = await getUserSession().catch(() => null);
+      const effectiveUserId = session?.id || session?.user?.id || null;
+      const activeStoreId = session?.store_id || session?.memberships?.[0]?.store_id || null;
+      const verticalAccess = checkSessionVerticalAccess(session, {
+        pathname: "/workspace/viabilidade",
+      });
+      if (effectiveUserId && activeStoreId && !verticalAccess.allowed) {
+        return { store: null, initialStudies: [], verticalAccessDenied: verticalAccess };
+      }
       const [store, studies] = await Promise.all([
         getStoreSettings().catch(() => null),
         listViabilityStudies({ data: { limit: 10 } }).catch(() => []),
       ]);
-      return { store, initialStudies: studies || [] };
+      return { store, initialStudies: studies || [], verticalAccessDenied: null };
     } catch (err) {
       console.error("[loader:workspace.viabilidade] Erro:", err);
-      return { store: null, initialStudies: [] };
+      return { store: null, initialStudies: [], verticalAccessDenied: null };
     }
   },
   component: WorkspaceViabilityPage,
@@ -93,8 +107,40 @@ export function WorkspaceViabilityPage() {
   const loaderData = (Route.useLoaderData?.() as {
     store: any;
     initialStudies: ViabilityStudyDTO[];
-  }) || { store: null, initialStudies: [] };
+    verticalAccessDenied?: VerticalAccessCheckResult | null;
+  }) || { store: null, initialStudies: [], verticalAccessDenied: null };
 
+  if (loaderData.verticalAccessDenied) {
+    return (
+      <div className="min-h-96 flex items-center justify-center p-6">
+        <div className="max-w-md w-full rounded-2xl border border-border bg-card p-6 sm:p-8 text-center space-y-4">
+          <h2 className="text-lg font-bold text-foreground">
+            Plano não ativo em {loaderData.verticalAccessDenied.targetLabel}
+          </h2>
+          <p className="text-xs text-muted-foreground leading-relaxed">
+            {loaderData.verticalAccessDenied.reason}
+          </p>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-2 pt-2">
+            <Button asChild className="w-full sm:w-auto h-11 min-h-11 px-5 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <Link to="/workspace/configuracoes/planos">Ativar Waesy Pro</Link>
+            </Button>
+            <Button asChild variant="outline" className="w-full sm:w-auto h-11 min-h-11 px-4 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <Link to="/workspace">Ir para meu Painel</Link>
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return <WorkspaceViabilityAuthorizedView loaderData={loaderData} />;
+}
+
+function WorkspaceViabilityAuthorizedView({
+  loaderData,
+}: {
+  loaderData: { store: any; initialStudies: ViabilityStudyDTO[] };
+}) {
   const store = loaderData.store;
   const [studies, setStudies] = useState<ViabilityStudyDTO[]>(loaderData.initialStudies || []);
   const [activeStudy, setActiveStudy] = useState<ViabilityStudyDTO | null>(

@@ -187,7 +187,7 @@ export async function scrapeUrl(
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
-              'x-steel-api-key': steelKey.rawKey,
+              'Steel-Api-Key': steelKey.rawKey,
             },
             body: JSON.stringify({
               url: normalized,

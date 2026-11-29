@@ -793,6 +793,11 @@ export const requestTravelQuote = createServerFn({ method: "POST" })
         .optional(),
       trip_type: z.enum(TRAVEL_QUOTE_TRIP_TYPES).default("air_package"),
       flexible_dates: z.boolean().default(false),
+      flexible_duration: z.string().optional(),
+      meal_plan: z.string().optional(),
+      trip_reason: z.string().optional(),
+      estimated_budget_cents: z.number().int().nonnegative().optional(),
+      origin_channel: z.string().optional(),
       contact_name: z.string().min(1, "Nome obrigatório"),
       contact_whatsapp: z.string().min(8, "WhatsApp obrigatório"),
       contact_email: z.string().optional(),
@@ -857,42 +862,42 @@ export const requestTravelQuote = createServerFn({ method: "POST" })
       return { success: false, id: "", protocol: "" };
     }
 
-    // Gravação defensiva também em travel_quote_requests + sincronia omnichannel em leads_crm
+    // Sincronização bilateral com Kanban (leads_crm + customers_crm) + rooms_distribution + sondagem_checklist
     let leadId: string | null = null;
     if (data.store_id) {
       try {
-        const { ingestOmnichannelLead } = await import("./omnichannel-lead-ingestion");
-        const ingested = await ingestOmnichannelLead(supabase, {
+        const { captureAppTravelQuoteToCrm } = await import("./travel-quote-capture.functions");
+        const captured = await captureAppTravelQuoteToCrm(supabase, {
           storeId: data.store_id,
-          source: "travel_quote_wizard",
-          sourceDetail: `Cotacao ${protocol}`,
-          fullName: data.contact_name,
-          phone: data.contact_whatsapp,
-          email: data.contact_email || null,
-          destination: data.destination_city,
-          travelStart: data.departure_date || null,
-          travelEnd: data.return_date || null,
-          paxAdults: effectiveAdults,
-          paxChildren: effectiveChildren,
-          paxAges: normalizedAges.length > 0 ? normalizedAges : data.children_ages,
-          childrenAges: normalizedAges.length > 0 ? normalizedAges : data.children_ages,
-          message: data.special_notes || null,
+          protocol,
           sourceQuoteId: inserted.id,
-          customFields: {
-            protocol,
-            origin_city: data.origin_city,
-            origin_iata: data.origin_iata || null,
-            destination_iata: data.destination_iata || null,
-            rooms_count: Math.max(data.rooms_count || 1, normalizedRooms.length),
-            children_ages: normalizedAges.length > 0 ? normalizedAges : data.children_ages,
-            room_occupancies: normalizedRooms,
-            trip_type: data.trip_type,
-            flexible_dates: data.flexible_dates,
-            budget_tier: data.budget_tier,
-            ...(data.attribution && typeof data.attribution === "object" ? data.attribution : {}),
-          },
+          originCity: data.origin_city,
+          originIata: data.origin_iata || null,
+          destinationCity: data.destination_city,
+          destinationIata: data.destination_iata || null,
+          departureDate: data.departure_date || null,
+          returnDate: data.return_date || null,
+          flexibleDates: data.flexible_dates,
+          flexibleDuration: data.flexible_duration || null,
+          roomsCount: Math.max(data.rooms_count || 1, normalizedRooms.length),
+          adultsCount: effectiveAdults,
+          childrenCount: effectiveChildren,
+          childrenAges: normalizedAges.length > 0 ? normalizedAges : data.children_ages,
+          roomOccupancies: normalizedRooms,
+          roomsDistribution: normalizedRooms,
+          tripType: data.trip_type,
+          mealPlan: data.meal_plan || null,
+          tripReason: data.trip_reason || null,
+          budgetTier: data.budget_tier,
+          estimatedBudgetCents: data.estimated_budget_cents || null,
+          contactName: data.contact_name,
+          contactWhatsapp: data.contact_whatsapp,
+          contactEmail: data.contact_email || null,
+          specialNotes: data.special_notes || null,
+          originChannel: data.origin_channel || "App Oficial",
+          attribution: data.attribution || null,
         });
-        leadId = ingested.leadId;
+        leadId = captured.leadId;
 
         if (data.attribution && typeof data.attribution === "object") {
           const attr = data.attribution as Record<string, any>;

@@ -1,59 +1,54 @@
-import { Truck, RotateCcw, Shield, CreditCard, Tag, Star, HelpCircle } from "lucide-react";
+import * as React from "react";
+import { TrustBadges, type TrustBadgeItem } from "./trust-badges";
+import type { OmniBlockStyling } from "@/types/omni-builder";
 
 interface InfoCardsProps {
- content: {
- cards?: Array<{
- icon?: "truck" | "rotate-ccw" | "shield" | "credit-card" | "tag" | "star";
- title: string;
- description?: string;
- }>;
- };
+  title?: string;
+  subtitle?: string;
+  layout?: "grid" | "carousel" | "marquee" | "mosaic" | "list";
+  desktopColumns?: number;
+  showVerifiedCnpj?: boolean;
+  showVerifiedWaesy?: boolean;
+  cards?: TrustBadgeItem[];
+  badges?: TrustBadgeItem[];
+  storeData?: Record<string, any> | null;
+  content?: {
+    title?: string;
+    subtitle?: string;
+    layout?: "grid" | "carousel" | "marquee" | "mosaic" | "list";
+    desktopColumns?: number;
+    showVerifiedCnpj?: boolean;
+    showVerifiedWaesy?: boolean;
+    cards?: TrustBadgeItem[];
+    badges?: TrustBadgeItem[];
+  };
+  design_tokens?: Partial<OmniBlockStyling> & { className?: string };
 }
 
-const ICON_MAP = {
- truck: Truck,
- "rotate-ccw": RotateCcw,
- shield: Shield,
- "credit-card": CreditCard,
- tag: Tag,
- star: Star,
-};
-
-export function InfoCards({ content }: InfoCardsProps) {
- const cards = content.cards || [];
-
- return (
- <section className="w-full max-w-7xl mx-auto px-4 py-8">
- {cards.length === 0 ? (
- <div className="p-8 text-center text-xs text-muted-foreground border border-dashed">
- Nenhum cartão de informação cadastrado.
- </div>
- ) : (
- <div className="grid grid-cols-1 @sm:grid-cols-2 @lg:grid-cols-3 gap-6">
- {cards.map((card, idx) => {
- const IconComponent = card.icon ? ICON_MAP[card.icon] : HelpCircle;
-
- return (
- <div
- key={idx}
- className="flex items-start gap-4 p-5 bg-card transition-colors duration-200 duration-300 hover: hover:border-primary/20"
- >
- <div className="flex h-10 w-10 shrink-0 items-center justify-center bg-primary/10 text-primary">
- {IconComponent && <IconComponent className="size-5" />}
- </div>
- <div className="space-y-1">
- <h3 className="text-sm font-bold text-foreground leading-none line-clamp-1">{card.title}</h3>
- {card.description && (
- <p className="text-xs text-muted-foreground leading-relaxed">
- {card.description}
- </p>
- )}
- </div>
- </div>
- );
- })}
- </div>
- )}
- </section>
- );
+export function InfoCards({
+  title,
+  subtitle,
+  layout,
+  desktopColumns,
+  showVerifiedCnpj,
+  showVerifiedWaesy,
+  cards,
+  badges,
+  storeData,
+  content,
+  design_tokens,
+}: InfoCardsProps) {
+  return (
+    <TrustBadges
+      title={title ?? content?.title}
+      subtitle={subtitle ?? content?.subtitle}
+      layout={layout ?? content?.layout}
+      desktopColumns={desktopColumns ?? content?.desktopColumns}
+      showVerifiedCnpj={showVerifiedCnpj ?? content?.showVerifiedCnpj}
+      showVerifiedWaesy={showVerifiedWaesy ?? content?.showVerifiedWaesy}
+      badges={badges ?? content?.badges ?? cards ?? content?.cards ?? []}
+      storeData={storeData}
+      design_tokens={design_tokens}
+    />
+  );
 }

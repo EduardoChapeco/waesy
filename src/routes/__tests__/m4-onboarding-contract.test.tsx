@@ -218,4 +218,34 @@ describe("M4 Onboarding Contract & Error Propagation", () => {
     expect(fastRegisterFn).toContain('from("organizations").delete().eq("id", org.id)');
     expect(fastRegisterFn).toContain('from("stores").delete().eq("id", store.id)');
   });
+
+  it("mapeia targetRoute com deep-links ?tab= para checkout, contato, horarios, politicas e vitrine via SSOT de nichos", async () => {
+    const { parseOnboardingTargetRoute } = await import("../workspace.onboarding.index");
+    const { getNicheOnboardingStepBlueprints } = await vi.importActual<
+      typeof import("@/lib/niches/niche-ssot")
+    >("@/lib/niches/niche-ssot");
+
+    expect(parseOnboardingTargetRoute("/workspace/configuracoes?tab=checkout")).toEqual({
+      to: "/workspace/configuracoes",
+      search: { tab: "checkout" },
+    });
+    expect(parseOnboardingTargetRoute("/workspace/configuracoes?tab=contato")).toEqual({
+      to: "/workspace/configuracoes",
+      search: { tab: "contato" },
+    });
+    expect(parseOnboardingTargetRoute("/workspace/turismo/fornecedores")).toEqual({
+      to: "/workspace/turismo/fornecedores",
+    });
+
+    const tourismRoutes = getNicheOnboardingStepBlueprints("tourism").map((s) => s.targetRoute);
+    const gastroRoutes = getNicheOnboardingStepBlueprints("gastronomy").map((s) => s.targetRoute);
+
+    expect(tourismRoutes).toContain("/workspace/configuracoes?tab=checkout");
+    expect(tourismRoutes).toContain("/workspace/configuracoes?tab=contato");
+    expect(tourismRoutes).toContain("/workspace/configuracoes?tab=politicas");
+    expect(tourismRoutes).toContain("/workspace/configuracoes?tab=vitrine");
+    expect(tourismRoutes).toContain("/workspace/turismo/fornecedores");
+    expect(gastroRoutes).toContain("/workspace/configuracoes?tab=horarios");
+    expect(gastroRoutes).toContain("/workspace/configuracoes?tab=entrega");
+  });
 });

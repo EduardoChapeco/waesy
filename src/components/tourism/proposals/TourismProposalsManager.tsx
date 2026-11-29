@@ -498,7 +498,6 @@ export function TourismProposalsManager({
         onSearchChange={setSearch}
         searchPlaceholder="Buscar por título, cliente ou destino..."
         onMetricsClick={() => setIsDashboardOpen(true)}
-        metricsBadge={totalOfferedCents > 0 ? formatMoney(totalOfferedCents) : undefined}
         secondaryActions={[
           {
             label: "Cotações Recebidas",
@@ -516,42 +515,12 @@ export function TourismProposalsManager({
           icon: Plus,
           onClick: triggerCreateProposal,
         }}
-        viewSwitcher={
-          <div className="flex items-center gap-1 bg-muted/40 border border-border/60 p-1 rounded-lg">
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => setViewMode("sheet")}
-              title="Modo Lista / Planilha (Sheet)"
-              aria-label="Visualização em Lista"
-              className={cn(
-                "h-11 min-h-11 sm:h-7 sm:min-h-7 px-3 rounded-lg text-xs font-medium gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring",
-                viewMode === "sheet"
-                  ? "bg-background text-foreground font-semibold"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              <List className="size-3.5" />
-              <span className="hidden sm:inline">Lista</span>
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => setViewMode("grid")}
-              title="Modo Grade de Cards"
-              aria-label="Visualização em Grade"
-              className={cn(
-                "h-11 min-h-11 sm:h-7 sm:min-h-7 px-3 rounded-lg text-xs font-medium gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring",
-                viewMode === "grid"
-                  ? "bg-background text-foreground font-semibold"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              <LayoutGrid className="size-3.5" />
-              <span className="hidden sm:inline">Grid</span>
-            </Button>
-          </div>
-        }
+        viewModes={[
+          { id: "sheet", label: "Lista", icon: List },
+          { id: "grid", label: "Grid", icon: LayoutGrid },
+        ]}
+        activeViewMode={viewMode}
+        onViewModeChange={(mode) => setViewMode(mode === "grid" ? "grid" : "sheet")}
       />
 
       {selectedIds.length > 0 && (

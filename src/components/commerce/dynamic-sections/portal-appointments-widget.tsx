@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/state/states";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 import { cn } from "@/lib/utils";
 
 export interface PortalAppointmentItem {
@@ -27,6 +28,7 @@ interface PortalAppointmentsWidgetProps {
 }
 
 export function PortalAppointmentsWidget({ content, design_tokens }: PortalAppointmentsWidgetProps) {
+ const brandScope = useBrandedAppScope();
  const appointments: PortalAppointmentItem[] = content?.appointments || [];
 
  return (
@@ -96,6 +98,18 @@ export function PortalAppointmentsWidget({ content, design_tokens }: PortalAppoi
  </div>
 
  <div className="flex items-center gap-2 w-full md:w-auto">
+ {brandScope.isBrandedApp ? (
+ <Button
+ type="button"
+ onClick={() => brandScope.onOpenPortalModule?.("appointments")}
+ size="sm"
+ variant="outline"
+ className="min-h-11 flex-1 md:flex-none gap-2 text-xs cursor-pointer"
+ >
+ <RefreshCw className="w-3.5 h-3.5" />
+ Gerenciar Agendamento
+ </Button>
+ ) : (
  <Button
  asChild
  size="sm"
@@ -107,6 +121,7 @@ export function PortalAppointmentsWidget({ content, design_tokens }: PortalAppoi
  Gerenciar Agendamento
  </Link>
  </Button>
+ )}
  </div>
  </div>
  ))}

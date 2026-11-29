@@ -16,6 +16,7 @@ import {
 } from "./types";
 import {
   SITE_BUILDER_BLOCKS,
+  getVisibleBuilderBlocks,
   getSiteBlockById,
   WixBlockCategory,
   WIX_CATEGORY_CONFIG,
@@ -79,6 +80,7 @@ import {
   getDocumentThemeIsolationScheme,
   isBlockWithinSchedule,
 } from "@/lib/builder/block-data-resolver";
+import { getBlockMediaScopeProps } from "@/lib/builder/media-styling-utils";
 import { CANONICAL_PLATFORM_SURFACES, openOrCreatePageExperienceDocument } from "@/services/surface-cms.functions";
 import { BuilderViewportFrame, type BuilderZoomMode } from "./BuilderViewportFrame";
 import { getNavigationMenus } from "@/services/cms.functions";
@@ -152,6 +154,13 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { toast } from "sonner";
 
 import { MediaUploader } from "@/components/admin/builder/MediaUploader";
+import { ColorPicker } from "@/components/admin/builder/ColorPicker";
+import { getStoreBrandKit } from "@/services/brand-kit.functions";
+import {
+  mergeInstalledAppPagesIntoTree,
+  resolveStoreEffectiveNiche,
+  sortBlocksForStoreNiche,
+} from "@/lib/builder/omni-apps-niche-helper";
 import { BuilderViewportProvider } from "@/design-system/vitrine";
 import {
   BidirectionalDeviceStylingFields,
@@ -244,7 +253,7 @@ interface BlockContentFieldsProps {
   onOpenAssetPicker?: (field: any) => void;
   onOpenPhotoStudio?: () => void;
   onOpenMenuManager?: () => void;
-  onUpdateConfig: (key: string, value: any) => void;
+  onUpdateConfig: (keyOrPatch: string | Record<string, any>, value?: any) => void;
   onUpdateAssetRef?: (asset: BuilderAssetRef) => void;
   onClearAssetRef?: (usageSlot?: string) => void;
   onUpdateAssetAltText?: (usageSlot: string, altText: string) => void;
@@ -310,7 +319,7 @@ export const BlockContentFields: React.FC<BlockContentFieldsProps> = ({
     return (
       <VitrineBlockInspector
         selectedBlock={selectedBlock}
-        onUpdateConfig={onUpdateConfig}
+        onUpdateConfig={(k, v) => onUpdateConfig(k, v)}
         products={products}
         categories={categories}
         classifieds={classifieds}
@@ -1636,11 +1645,177 @@ export const BlockContentFields: React.FC<BlockContentFieldsProps> = ({
         </div>
       )}
 
+      {/* 6C. Perfil BioLink (biolink_profile_header) */}
+      {selectedBlock.type === "biolink_profile_header" && (
+        <div className="pt-3 border-t border-border/50 space-y-4">
+          <div className="space-y-3">
+            <span className="text-xs font-bold text-foreground block">Identidade do Perfil BioLink</span>
+            <MediaUploader
+              value={config.avatarUrl || ""}
+              onChange={(url) => onUpdateConfig("avatarUrl", url)}
+              bucket="public_media"
+              folder="builder"
+              aspect={1}
+              cropShape={(config.avatarShape || "circle") === "circle" ? "round" : "rect"}
+              label="Avatar / Logo do Perfil"
+              studioAssetUsageSlot={`${selectedBlock.id}-biolink-avatar`}
+              onAssetUploaded={onUpdateAssetRef}
+              onAssetCleared={onClearAssetRef}
+            />
+            <div className="space-y-2">
+              <label className="block text-xs font-semibold text-foreground">Formato do Avatar</label>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {(
+                  [
+                    { id: "circle", label: "Redondo" },
+                    { id: "squircle", label: "Squircle" },
+                    { id: "square", label: "Quadrado" },
+                  ] as const
+                ).map((shape) => {
+                  const isActive = (config.avatarShape || "circle") === shape.id;
+                  return (
+                    <button
+                      key={shape.id}
+                      type="button"
+                      onClick={() => onUpdateConfig("avatarShape", shape.id)}
+                      className={`h-11 min-h-11 px-2 rounded-lg border text-xs font-semibold transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                        isActive
+                          ? "border-primary bg-primary/10 text-primary"
+                          : "border-border text-muted-foreground hover:bg-muted"
+                      }`}
+                    >
+                      {shape.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="space-y-2">
+              <label className="block text-xs font-semibold text-foreground">Enquadramento do Avatar</label>
+              <div className="grid grid-cols-2 gap-2">
+                {(
+                  [
+                    { id: "cover", label: "Preencher (Cover)" },
+                    { id: "contain", label: "Conter (Logo inteiro)" },
+                  ] as const
+                ).map((fit) => {
+                  const isActive = (config.avatarObjectFit || "cover") === fit.id;
+                  return (
+                    <button
+                      key={fit.id}
+                      type="button"
+                      onClick={() => onUpdateConfig("avatarObjectFit", fit.id)}
+                      className={`h-11 min-h-11 px-2 rounded-lg border text-xs font-semibold transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                        isActive
+                          ? "border-primary bg-primary/10 text-primary"
+                          : "border-border text-muted-foreground hover:bg-muted"
+                      }`}
+                    >
+                      {fit.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <MediaUploader
+              value={config.coverUrl || ""}
+              onChange={(url) => onUpdateConfig("coverUrl", url)}
+              bucket="public_media"
+              folder="builder"
+              aspect={16 / 6}
+              label="Capa / Banner do Perfil"
+              studioAssetUsageSlot={`${selectedBlock.id}-biolink-cover`}
+              onAssetUploaded={onUpdateAssetRef}
+              onAssetCleared={onClearAssetRef}
+            />
+          </div>
+
+          <div className="space-y-2">
+            <label className="block text-xs font-semibold text-foreground">Nome de Exibição</label>
+            <Input
+              value={config.name ?? config.displayName ?? ""}
+              onChange={(e) => onUpdateConfig({ name: e.target.value, displayName: e.target.value })}
+              placeholder="Ex: Studio Maria & Co."
+              className="h-11 min-h-11 text-xs"
+            />
+          </div>
+
+          <div className="space-y-2">
+            <label className="block text-xs font-semibold text-foreground">@handle</label>
+            <Input
+              value={config.handle || ""}
+              onChange={(e) => onUpdateConfig("handle", e.target.value)}
+              placeholder="@suamarca"
+              className="h-11 min-h-11 text-xs font-mono"
+            />
+          </div>
+
+          <div className="space-y-2">
+            <label className="block text-xs font-semibold text-foreground">Bio</label>
+            <Textarea
+              value={config.bio || ""}
+              onChange={(e) => onUpdateConfig("bio", e.target.value)}
+              rows={3}
+              placeholder="Descreva sua marca, especialidade ou atendimento..."
+              className="text-xs resize-none"
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-2 py-1">
+            <span className="text-xs font-semibold text-foreground">Selo de Perfil Verificado</span>
+            <button
+              type="button"
+              onClick={() => {
+                const next = !(config.isVerified ?? config.verified ?? true);
+                onUpdateConfig({ isVerified: next, verified: next });
+              }}
+              className={`h-11 min-h-11 px-3 rounded-lg border text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                (config.isVerified ?? config.verified ?? true)
+                  ? "border-primary bg-primary/10 text-primary"
+                  : "border-border text-muted-foreground hover:bg-muted"
+              }`}
+            >
+              {(config.isVerified ?? config.verified ?? true) ? "Verificado Ativo" : "Oculto"}
+            </button>
+          </div>
+
+          <div className="space-y-2 pt-3 border-t border-border/40">
+            <span className="text-xs font-bold text-foreground block">Ícones Sociais</span>
+            {(
+              [
+                { key: "instagram", label: "Instagram", placeholder: "@suamarca ou https://instagram.com/..." },
+                { key: "whatsapp", label: "WhatsApp", placeholder: "49999999999 ou https://wa.me/..." },
+                { key: "tiktok", label: "TikTok", placeholder: "@suamarca ou https://tiktok.com/..." },
+                { key: "youtube", label: "YouTube", placeholder: "@seucanal ou https://youtube.com/..." },
+                { key: "website", label: "Site Oficial", placeholder: "https://seusite.com.br" },
+              ] as const
+            ).map((field) => (
+              <div key={field.key} className="space-y-1">
+                <label className="block text-2xs font-semibold text-muted-foreground">
+                  {field.label}
+                </label>
+                <Input
+                  value={config.socialLinks?.[field.key] || ""}
+                  onChange={(e) =>
+                    onUpdateConfig("socialLinks", {
+                      ...(config.socialLinks || {}),
+                      [field.key]: e.target.value,
+                    })
+                  }
+                  placeholder={field.placeholder}
+                  className="h-11 min-h-11 text-xs"
+                />
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* 6D. Botões de Ação BioLink (biolink_action_buttons) */}
       {selectedBlock.type === "biolink_action_buttons" && (
         <div className="pt-3 border-t border-border/50 space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-foreground">Botões de Link</span>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold text-foreground">Botões de Ação</span>
             <Button
               type="button"
               size="sm"
@@ -1651,79 +1826,254 @@ export const BlockContentFields: React.FC<BlockContentFieldsProps> = ({
                   ...current,
                   {
                     id: `link-${Date.now()}`,
+                    title: "Novo Link",
                     label: "Novo Link",
+                    subtitle: "Acesse agora",
                     sublabel: "Acesse agora",
+                    url: "https://",
                     href: "https://",
-                    highlight: false,
+                    actionType: "url",
+                    icon: "link",
+                    buttonStyle: "outline",
+                    borderRadius: "squircle",
+                    isHighlight: false,
                   },
                 ]);
               }}
               className="h-11 min-h-11 text-xs px-3 rounded-lg gap-1 cursor-pointer"
             >
               <Plus className="size-3.5" />
-              Adicionar Link
+              <span>Adicionar Link</span>
             </Button>
           </div>
           <div className="space-y-3 max-h-96 overflow-y-auto pr-1">
-            {(config.links || []).map((lnk: any, idx: number) => (
-              <div key={lnk.id || idx} className="p-3 rounded-lg border border-border/60 bg-muted/20 space-y-2">
-                <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
-                  <span>Botão #{idx + 1}</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const current = config.links || [];
-                      onUpdateConfig(
-                        "links",
-                        current.filter((_: any, i: number) => i !== idx)
-                      );
-                    }}
-                    className="text-destructive hover:underline text-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    Remover
-                  </button>
+            {(config.links || []).map((lnk: any, idx: number) => {
+              const patchLink = (patch: Record<string, any>) => {
+                const current = [...(config.links || [])];
+                current[idx] = { ...current[idx], ...patch };
+                onUpdateConfig("links", current);
+              };
+              const resolvedTitle = lnk.title ?? lnk.label ?? "";
+              const resolvedSubtitle = lnk.subtitle ?? lnk.sublabel ?? "";
+              const resolvedUrl = lnk.url ?? lnk.href ?? "";
+              return (
+                <div key={lnk.id || idx} className="p-3 rounded-lg border border-border/60 bg-muted/20 space-y-2">
+                  <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
+                    <span>Botão #{idx + 1}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const current = config.links || [];
+                        onUpdateConfig(
+                          "links",
+                          current.filter((_: any, i: number) => i !== idx),
+                        );
+                      }}
+                      className="h-11 min-h-11 px-2 text-destructive hover:underline text-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      Remover
+                    </button>
+                  </div>
+                  <Input
+                    value={resolvedTitle}
+                    onChange={(e) => patchLink({ title: e.target.value, label: e.target.value })}
+                    placeholder="Texto do botão"
+                    className="h-11 min-h-11 text-xs"
+                  />
+                  <Input
+                    value={resolvedSubtitle}
+                    onChange={(e) => patchLink({ subtitle: e.target.value, sublabel: e.target.value })}
+                    placeholder="Subtítulo opcional"
+                    className="h-11 min-h-11 text-xs"
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <select
+                      aria-label={`Ação do botão ${idx + 1}`}
+                      value={lnk.actionType || "url"}
+                      onChange={(e) => patchLink({ actionType: e.target.value })}
+                      className="h-11 min-h-11 px-2 rounded-lg border border-border bg-background text-xs"
+                    >
+                      <option value="url">Link URL</option>
+                      <option value="whatsapp">WhatsApp</option>
+                      <option value="pix">Pix</option>
+                      <option value="catalog">Catálogo</option>
+                    </select>
+                    <select
+                      aria-label={`Ícone do botão ${idx + 1}`}
+                      value={lnk.icon || ""}
+                      onChange={(e) => patchLink({ icon: e.target.value || undefined })}
+                      className="h-11 min-h-11 px-2 rounded-lg border border-border bg-background text-xs"
+                    >
+                      <option value="">Sem ícone</option>
+                      <option value="whatsapp">WhatsApp</option>
+                      <option value="instagram">Instagram</option>
+                      <option value="catalog">Catálogo</option>
+                      <option value="pix">Pix / QR</option>
+                      <option value="phone">Telefone</option>
+                      <option value="location">Localização</option>
+                      <option value="calendar">Agenda</option>
+                      <option value="sparkles">Destaque</option>
+                      <option value="globe">Site</option>
+                      <option value="link">Link</option>
+                    </select>
+                  </div>
+                  <Input
+                    value={resolvedUrl}
+                    onChange={(e) => patchLink({ url: e.target.value, href: e.target.value })}
+                    placeholder="https://..., número WhatsApp ou /catalogo"
+                    className="h-11 min-h-11 text-xs"
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <select
+                      aria-label={`Estilo do botão ${idx + 1}`}
+                      value={lnk.buttonStyle || (lnk.isHighlight ? "solid" : "outline")}
+                      onChange={(e) =>
+                        patchLink({
+                          buttonStyle: e.target.value,
+                          isHighlight: e.target.value === "solid",
+                        })
+                      }
+                      className="h-11 min-h-11 px-2 rounded-lg border border-border bg-background text-xs"
+                    >
+                      <option value="solid">Sólido</option>
+                      <option value="outline">Contorno</option>
+                      <option value="glass">Glass</option>
+                      <option value="gradient">Gradiente</option>
+                      <option value="image">Imagem</option>
+                    </select>
+                    <select
+                      aria-label={`Formato do botão ${idx + 1}`}
+                      value={lnk.borderRadius || "squircle"}
+                      onChange={(e) => patchLink({ borderRadius: e.target.value })}
+                      className="h-11 min-h-11 px-2 rounded-lg border border-border bg-background text-xs"
+                    >
+                      <option value="pill">Pill</option>
+                      <option value="squircle">Squircle</option>
+                      <option value="square">Reto (Quadrado)</option>
+                    </select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <select
+                      aria-label={`Fonte do botão ${idx + 1}`}
+                      value={lnk.fontFamily || "inherit"}
+                      onChange={(e) =>
+                        patchLink({
+                          fontFamily: e.target.value === "inherit" ? undefined : e.target.value,
+                        })
+                      }
+                      className="h-11 min-h-11 px-2 rounded-lg border border-border bg-background text-xs"
+                    >
+                      <option value="inherit">Fonte padrão</option>
+                      <option value="Inter, sans-serif">Inter</option>
+                      <option value="'Plus Jakarta Sans', sans-serif">Jakarta</option>
+                      <option value="'Space Grotesk', sans-serif">Space Grotesk</option>
+                      <option value="'Playfair Display', Georgia, serif">Playfair</option>
+                    </select>
+                    <select
+                      aria-label={`Espessura da borda do botão ${idx + 1}`}
+                      value={lnk.borderWidth || "1"}
+                      onChange={(e) => patchLink({ borderWidth: e.target.value })}
+                      className="h-11 min-h-11 px-2 rounded-lg border border-border bg-background text-xs"
+                    >
+                      <option value="0">Sem borda</option>
+                      <option value="1">Borda 1px</option>
+                      <option value="2">Borda 2px</option>
+                      <option value="4">Borda 4px</option>
+                    </select>
+                  </div>
+                  <ColorPicker
+                    label="Cor do Texto do Botão"
+                    value={lnk.textColor || ""}
+                    onChange={(val) => patchLink({ textColor: val.trim() || undefined })}
+                  />
+                  <ColorPicker
+                    label="Cor da Borda do Botão"
+                    value={lnk.borderColor || ""}
+                    onChange={(val) => patchLink({ borderColor: val.trim() || undefined })}
+                  />
+                  <MediaUploader
+                    value={lnk.backgroundImageUrl || ""}
+                    onChange={(url) =>
+                      patchLink({
+                        backgroundImageUrl: url || undefined,
+                        buttonStyle: url ? "image" : lnk.buttonStyle === "image" ? "outline" : lnk.buttonStyle,
+                      })
+                    }
+                    bucket="public_media"
+                    folder="builder"
+                    aspect={16 / 4}
+                    label="Imagem de Fundo do Botão"
+                    studioAssetUsageSlot={`${selectedBlock.id}-biolink-btn-${lnk.id || idx}`}
+                    onAssetUploaded={onUpdateAssetRef}
+                    onAssetCleared={onClearAssetRef}
+                  />
                 </div>
-                <Input
-                  value={lnk.label || ""}
-                  onChange={(e) => {
-                    const current = [...(config.links || [])];
-                    current[idx] = { ...current[idx], label: e.target.value };
-                    onUpdateConfig("links", current);
-                  }}
-                  placeholder="Título do botão"
-                  className="h-11 min-h-11 text-xs"
-                />
-                <Input
-                  value={lnk.sublabel || ""}
-                  onChange={(e) => {
-                    const current = [...(config.links || [])];
-                    current[idx] = { ...current[idx], sublabel: e.target.value };
-                    onUpdateConfig("links", current);
-                  }}
-                  placeholder="Subtítulo opcional"
-                  className="h-11 min-h-11 text-xs"
-                />
-                <Input
-                  value={lnk.href || ""}
-                  onChange={(e) => {
-                    const current = [...(config.links || [])];
-                    current[idx] = { ...current[idx], href: e.target.value };
-                    onUpdateConfig("links", current);
-                  }}
-                  placeholder="URL de destino (https://... ou /paginas/...)"
-                  className="h-11 min-h-11 text-xs"
-                />
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
 
-      {/* 7. Depoimentos de Clientes (Avatares com Upload Real) */}
-      {selectedBlock.type === "testimonials_social_proof" && (
+      {/* 7. Depoimentos & Avaliações (Edição Inline Completa) */}
+      {(selectedBlock.type === "testimonials_social_proof" ||
+        selectedBlock.type === "testimonial_carousel") && (
         <div className="pt-2 border-t border-border/40 space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-foreground">Depoimentos</span>
+          <div className="space-y-2">
+            <label className="block text-xs font-semibold text-foreground">Modo de Exibição</label>
+            <div className="grid grid-cols-2 gap-2">
+              {(
+                [
+                  { id: "grid", label: "Grade" },
+                  { id: "carousel", label: "Carrossel" },
+                  { id: "marquee", label: "Marquee" },
+                  { id: "mosaic", label: "Mosaico" },
+                  { id: "list", label: "Lista" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => onUpdateConfig("layout", opt.id)}
+                  className={`h-11 min-h-11 px-3 rounded-lg border text-xs font-semibold transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                    (config.layout || (selectedBlock.type === "testimonial_carousel" ? "carousel" : "grid")) === opt.id
+                      ? "border-primary bg-primary/10 text-primary"
+                      : "border-border text-muted-foreground hover:bg-muted"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <label className="block text-xs font-semibold text-foreground">Formato da Foto do Cliente</label>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {(
+                [
+                  { id: "circle", label: "Redondo" },
+                  { id: "squircle", label: "Squircle" },
+                  { id: "square", label: "Quadrado" },
+                ] as const
+              ).map((shape) => (
+                <button
+                  key={shape.id}
+                  type="button"
+                  onClick={() => onUpdateConfig("avatarShape", shape.id)}
+                  className={`h-11 min-h-11 px-2 rounded-lg border text-xs font-semibold transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                    (config.avatarShape || "circle") === shape.id
+                      ? "border-primary bg-primary/10 text-primary"
+                      : "border-border text-muted-foreground hover:bg-muted"
+                  }`}
+                >
+                  {shape.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold text-foreground">Avaliações ({(config.testimonials || []).length})</span>
             <Button
               type="button"
               size="sm"
@@ -1733,11 +2083,14 @@ export const BlockContentFields: React.FC<BlockContentFieldsProps> = ({
                 const newT = {
                   id: `t-${Date.now()}`,
                   name: "Nome do Cliente",
+                  author: "Nome do Cliente",
                   role: "Empresa / Cidade",
                   avatarUrl: "",
+                  avatar_url: "",
                   imageAlt: "",
                   rating: 5,
                   comment: "Excelente experiência e atendimento pontual.",
+                  content: "Excelente experiência e atendimento pontual.",
                   verified: true,
                 };
                 onUpdateConfig("testimonials", [...current, newT]);
@@ -1745,79 +2098,467 @@ export const BlockContentFields: React.FC<BlockContentFieldsProps> = ({
               className="h-11 min-h-11 text-xs px-3 rounded-lg gap-1 cursor-pointer"
             >
               <Plus className="size-3.5" />
-              Adicionar
+              <span>Adicionar Item</span>
             </Button>
           </div>
 
-          <div className="space-y-3 max-h-80 overflow-y-auto pr-1">
-            {(config.testimonials || []).map((t: any, idx: number) => (
-              <div key={t.id || idx} className="p-3 rounded-lg border border-border/60 bg-muted/20 space-y-2">
-                <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
-                  <span>Depoimento #{idx + 1}</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const current = config.testimonials || [];
-                      onClearAssetRef?.(`${selectedBlock.id}-testimonial-${t.id || idx}`);
-                      onUpdateConfig(
-                        "testimonials",
-                        current.filter((_: any, i: number) => i !== idx)
-                      );
-                    }}
-                    className="text-destructive hover:underline text-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    Remover
-                  </button>
+          <div className="space-y-3 max-h-96 overflow-y-auto pr-1">
+            {(config.testimonials || []).map((t: any, idx: number) => {
+              const patchReview = (patch: Record<string, any>) => {
+                const current = [...(config.testimonials || [])];
+                current[idx] = { ...current[idx], ...patch };
+                onUpdateConfig("testimonials", current);
+              };
+              const ratingVal = Number(t.rating) || 5;
+              return (
+                <div key={t.id || idx} className="p-3 rounded-lg border border-border/60 bg-muted/20 space-y-2">
+                  <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
+                    <span>Avaliação #{idx + 1}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const current = config.testimonials || [];
+                        onClearAssetRef?.(`${selectedBlock.id}-testimonial-${t.id || idx}`);
+                        onUpdateConfig(
+                          "testimonials",
+                          current.filter((_: any, i: number) => i !== idx),
+                        );
+                      }}
+                      className="h-11 min-h-11 px-2 text-destructive hover:underline text-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      Remover
+                    </button>
+                  </div>
+                  <MediaUploader
+                    value={t.avatarUrl || t.avatar_url || ""}
+                    onChange={(url) => patchReview({ avatarUrl: url, avatar_url: url })}
+                    bucket="public_media"
+                    folder="builder"
+                    aspect={1}
+                    cropShape="round"
+                    label="Foto do Cliente"
+                    studioAssetUsageSlot={`${selectedBlock.id}-testimonial-${t.id || idx}`}
+                    onAssetUploaded={onUpdateAssetRef}
+                    onAssetCleared={onClearAssetRef}
+                  />
+                  <Input
+                    value={t.name ?? t.author ?? ""}
+                    onChange={(e) => patchReview({ name: e.target.value, author: e.target.value })}
+                    placeholder="Nome do Cliente"
+                    className="h-11 min-h-11 text-xs"
+                  />
+                  <Input
+                    value={t.role || ""}
+                    onChange={(e) => patchReview({ role: e.target.value })}
+                    placeholder="Cargo ou Cidade"
+                    className="h-11 min-h-11 text-xs"
+                  />
+                  <div className="space-y-1">
+                    <span className="text-2xs font-semibold text-muted-foreground block">
+                      Nota ({ratingVal} de 5)
+                    </span>
+                    <div className="flex items-center gap-1">
+                      {[1, 2, 3, 4, 5].map((star) => (
+                        <button
+                          key={star}
+                          type="button"
+                          onClick={() => patchReview({ rating: star })}
+                          className={`flex-1 h-11 min-h-11 rounded-lg border text-xs font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                            star <= ratingVal
+                              ? "border-primary bg-primary/10 text-primary"
+                              : "border-border text-muted-foreground hover:bg-muted"
+                          }`}
+                        >
+                          {star}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <Textarea
+                    value={t.comment ?? t.content ?? ""}
+                    onChange={(e) => patchReview({ comment: e.target.value, content: e.target.value })}
+                    rows={2}
+                    placeholder="Comentário real do cliente"
+                    className="text-xs resize-none"
+                  />
                 </div>
-                <MediaUploader
-                  value={t.avatarUrl || ""}
-                  onChange={(url) => {
-                    const current = [...(config.testimonials || [])];
-                    current[idx] = { ...current[idx], avatarUrl: url };
-                    onUpdateConfig("testimonials", current);
-                  }}
-                  bucket="public_media"
-                  folder="builder"
-                  aspect={1}
-                  cropShape="round"
-                  label="Foto do Cliente"
-                  studioAssetUsageSlot={`${selectedBlock.id}-testimonial-${t.id || idx}`}
-                  onAssetUploaded={onUpdateAssetRef}
-                  onAssetCleared={onClearAssetRef}
-                />
-                <Input
-                  value={t.name || ""}
-                  onChange={(e) => {
-                    const current = [...(config.testimonials || [])];
-                    current[idx] = { ...current[idx], name: e.target.value };
-                    onUpdateConfig("testimonials", current);
-                  }}
-                  placeholder="Nome do Cliente"
-                  className="h-11 min-h-11 text-xs"
-                />
-                <Input
-                  value={t.role || ""}
-                  onChange={(e) => {
-                    const current = [...(config.testimonials || [])];
-                    current[idx] = { ...current[idx], role: e.target.value };
-                    onUpdateConfig("testimonials", current);
-                  }}
-                  placeholder="Cargo ou Cidade"
-                  className="h-11 min-h-11 text-xs"
-                />
-                <Textarea
-                  value={t.comment || ""}
-                  onChange={(e) => {
-                    const current = [...(config.testimonials || [])];
-                    current[idx] = { ...current[idx], comment: e.target.value };
-                    onUpdateConfig("testimonials", current);
-                  }}
-                  rows={2}
-                  placeholder="Comentário do cliente"
-                  className="text-xs resize-none"
-                />
-              </div>
-            ))}
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* 7B. Faixa de Selos, Logos & Parceiros (trust_badges / info_cards / reputation_badges_strip) */}
+      {(selectedBlock.type === "trust_badges" ||
+        selectedBlock.type === "info_cards" ||
+        selectedBlock.type === "reputation_badges_strip") && (
+        <div className="pt-3 border-t border-border/40 space-y-4">
+          {(() => {
+            const listKey = Array.isArray(config.cards) && !Array.isArray(config.badges) ? "cards" : "badges";
+            const itemsList = (config[listKey] || []) as any[];
+            const activeLayout = config.layout || "grid";
+            const activeCols = Number(config.desktopColumns) || 4;
+            const moveItem = (fromIdx: number, toIdx: number) => {
+              if (toIdx < 0 || toIdx >= itemsList.length) return;
+              const next = [...itemsList];
+              const [moved] = next.splice(fromIdx, 1);
+              next.splice(toIdx, 0, moved);
+              onUpdateConfig(listKey, next);
+            };
+            return (
+              <>
+                <div className="space-y-2">
+                  <label className="block text-xs font-semibold text-foreground">Título da Faixa</label>
+                  <Input
+                    value={config.title ?? ""}
+                    onChange={(e) => onUpdateConfig("title", e.target.value)}
+                    placeholder="Ex: Certificações, Parceiros & Selos"
+                    className="h-11 min-h-11 text-xs"
+                  />
+                  <label className="block text-xs font-semibold text-foreground">Subtítulo (opcional)</label>
+                  <Input
+                    value={config.subtitle ?? ""}
+                    onChange={(e) => onUpdateConfig("subtitle", e.target.value)}
+                    placeholder="Ex: Credenciais oficiais e marcas atendidas"
+                    className="h-11 min-h-11 text-xs"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <label className="block text-xs font-semibold text-foreground">Disposição Visual</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {(
+                      [
+                        { id: "grid", label: "Grade" },
+                        { id: "carousel", label: "Carrossel" },
+                        { id: "marquee", label: "Marquee Contínuo" },
+                        { id: "list", label: "Lista" },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => onUpdateConfig("layout", opt.id)}
+                        className={`h-11 min-h-11 px-3 rounded-lg border text-xs font-semibold transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                          activeLayout === opt.id
+                            ? "border-primary bg-primary/10 text-primary"
+                            : "border-border text-muted-foreground hover:bg-muted"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {activeLayout === "grid" && (
+                  <div className="space-y-2">
+                    <label className="block text-xs font-semibold text-foreground">Colunas na Grade (Desktop)</label>
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                      {[2, 3, 4, 5, 6].map((cols) => (
+                        <button
+                          key={cols}
+                          type="button"
+                          onClick={() => onUpdateConfig("desktopColumns", cols)}
+                          className={`h-11 min-h-11 rounded-lg border text-xs font-bold transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                            activeCols === cols
+                              ? "border-primary bg-primary/10 text-primary"
+                              : "border-border text-muted-foreground hover:bg-muted"
+                          }`}
+                        >
+                          {cols}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-2 pt-2 border-t border-border/40">
+                  <span className="text-xs font-bold text-foreground block">
+                    Selos Verificados Oficiais (Banco)
+                  </span>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs text-foreground">CNPJ Verificado</span>
+                    <button
+                      type="button"
+                      onClick={() => onUpdateConfig("showVerifiedCnpj", !config.showVerifiedCnpj)}
+                      className={`h-11 min-h-11 px-3 rounded-lg border text-xs font-semibold transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                        config.showVerifiedCnpj
+                          ? "border-primary bg-primary/10 text-primary"
+                          : "border-border text-muted-foreground hover:bg-muted"
+                      }`}
+                    >
+                      {config.showVerifiedCnpj ? "Ativado" : "Desativado"}
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs text-foreground">Empresa Verificada Waesy</span>
+                    <button
+                      type="button"
+                      onClick={() => onUpdateConfig("showVerifiedWaesy", !config.showVerifiedWaesy)}
+                      className={`h-11 min-h-11 px-3 rounded-lg border text-xs font-semibold transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                        config.showVerifiedWaesy
+                          ? "border-primary bg-primary/10 text-primary"
+                          : "border-border text-muted-foreground hover:bg-muted"
+                      }`}
+                    >
+                      {config.showVerifiedWaesy ? "Ativado" : "Desativado"}
+                    </button>
+                  </div>
+                  <p className="text-2xs text-muted-foreground">
+                    Exibidos somente quando auditados e ativos no cadastro real da empresa.
+                  </p>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-border/40">
+                  <span className="text-xs font-bold text-foreground">
+                    Logos, Selos & Parceiros ({itemsList.length})
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      onUpdateConfig(listKey, [
+                        ...itemsList,
+                        {
+                          id: `badge-${Date.now()}`,
+                          imageUrl: "",
+                          alt: "Novo Logo / Selo",
+                          href: "",
+                          icon: "award",
+                          title: "Novo Logo / Selo",
+                          description: "",
+                        },
+                      ]);
+                    }}
+                    className="h-11 min-h-11 text-xs px-3 rounded-lg gap-1 cursor-pointer"
+                  >
+                    <Plus className="size-4" />
+                    <span>Adicionar Logo/Selo</span>
+                  </Button>
+                </div>
+                <div className="space-y-3 max-h-96 overflow-y-auto pr-1">
+                  {itemsList.map((item: any, idx: number) => {
+                    const patchItem = (patch: Record<string, any>) => {
+                      const next = [...itemsList];
+                      next[idx] = { ...next[idx], ...patch };
+                      onUpdateConfig(listKey, next);
+                    };
+                    const currentImage =
+                      item.imageUrl ||
+                      item.logoUrl ||
+                      (typeof item.icon === "string" && (item.icon.startsWith("http") || item.icon.startsWith("/"))
+                        ? item.icon
+                        : "");
+                    return (
+                      <div key={item.id || idx} className="p-3 rounded-lg border border-border/60 bg-muted/20 space-y-2">
+                        <div className="flex items-center justify-between gap-2 text-xs font-semibold text-muted-foreground">
+                          <span>Item #{idx + 1}</span>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              aria-label={`Mover item ${idx + 1} para cima`}
+                              disabled={idx === 0}
+                              onClick={() => moveItem(idx, idx - 1)}
+                              className="size-11 min-h-11 min-w-11 rounded-lg border border-border/60 flex items-center justify-center text-foreground hover:bg-muted disabled:opacity-40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              <ChevronUp className="size-4" />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Mover item ${idx + 1} para baixo`}
+                              disabled={idx === itemsList.length - 1}
+                              onClick={() => moveItem(idx, idx + 1)}
+                              className="size-11 min-h-11 min-w-11 rounded-lg border border-border/60 flex items-center justify-center text-foreground hover:bg-muted disabled:opacity-40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              <ChevronDown className="size-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onClearAssetRef?.(`${selectedBlock.id}-badge-${item.id || idx}`);
+                                onUpdateConfig(
+                                  listKey,
+                                  itemsList.filter((_: any, i: number) => i !== idx),
+                                );
+                              }}
+                              className="h-11 min-h-11 px-2 text-destructive hover:underline text-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              Remover
+                            </button>
+                          </div>
+                        </div>
+                        <MediaUploader
+                          value={currentImage}
+                          onChange={(url) => patchItem({ imageUrl: url || "", logoUrl: url || "" })}
+                          bucket="public_media"
+                          folder="builder"
+                          label="Logo / Selo / Certificado"
+                          studioAssetUsageSlot={`${selectedBlock.id}-badge-${item.id || idx}`}
+                          onAssetUploaded={onUpdateAssetRef}
+                          onAssetCleared={onClearAssetRef}
+                        />
+                        <Input
+                          value={item.title || ""}
+                          onChange={(e) => patchItem({ title: e.target.value, alt: e.target.value })}
+                          placeholder="Título / Alt (ex: Cadastur, IATA, Parceiro)"
+                          className="h-11 min-h-11 text-xs"
+                        />
+                        <Input
+                          value={item.href ?? item.linkUrl ?? ""}
+                          onChange={(e) => patchItem({ href: e.target.value, linkUrl: e.target.value })}
+                          placeholder="Link ao clicar (opcional — https://...)"
+                          className="h-11 min-h-11 text-xs"
+                        />
+                        <Textarea
+                          value={item.description ?? item.subtitle ?? ""}
+                          onChange={(e) =>
+                            patchItem({ description: e.target.value, subtitle: e.target.value })
+                          }
+                          rows={2}
+                          placeholder="Descrição curta (opcional)"
+                          className="text-xs resize-none"
+                        />
+                        {!currentImage && (
+                          <select
+                            aria-label={`Ícone de fallback do item ${idx + 1}`}
+                            value={item.icon && !String(item.icon).startsWith("http") ? item.icon : "shield"}
+                            onChange={(e) => patchItem({ icon: e.target.value })}
+                            className="w-full h-11 min-h-11 px-2 rounded-lg border border-border bg-background text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            <option value="shield">Escudo / Confiança</option>
+                            <option value="award">Prêmio / Certificação</option>
+                            <option value="check">Verificado</option>
+                            <option value="truck">Entrega / Logística</option>
+                            <option value="return">Troca / Garantia</option>
+                            <option value="lock">Pagamento Seguro</option>
+                            <option value="card">Parcelamento</option>
+                            <option value="clock">Agilidade</option>
+                            <option value="support">Atendimento Humano</option>
+                            <option value="sparkles">Exclusividade</option>
+                          </select>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            );
+          })()}
+        </div>
+      )}
+
+      {/* 7C. Placar de Reputação (reputation_score_header) */}
+      {selectedBlock.type === "reputation_score_header" && (
+        <div className="pt-2 border-t border-border/40 space-y-3">
+          <span className="text-xs font-bold text-foreground block">Indicadores de Reputação</span>
+          <Input
+            value={config.company_name || ""}
+            onChange={(e) => onUpdateConfig("company_name", e.target.value)}
+            placeholder="Nome da Empresa"
+            className="h-11 min-h-11 text-xs"
+          />
+          <div className="grid grid-cols-2 gap-2">
+            <div className="space-y-1">
+              <label className="block text-2xs text-muted-foreground">Nota (0 a 10)</label>
+              <Input
+                type="number"
+                step="0.1"
+                min={0}
+                max={10}
+                value={config.reputation_score ?? ""}
+                onChange={(e) =>
+                  onUpdateConfig({
+                    reputation_score: e.target.value === "" ? undefined : Number(e.target.value),
+                    provenance_status: config.provenance_status || "user_reported",
+                  })
+                }
+                placeholder="Ex: 9.6"
+                className="h-11 min-h-11 text-xs"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="block text-2xs text-muted-foreground">Classificação</label>
+              <Input
+                value={config.reputation_badge || ""}
+                onChange={(e) => onUpdateConfig("reputation_badge", e.target.value)}
+                placeholder="Ex: Ótimo"
+                className="h-11 min-h-11 text-xs"
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div className="space-y-1">
+              <label className="block text-2xs text-muted-foreground">Solução (%)</label>
+              <Input
+                type="number"
+                min={0}
+                max={100}
+                value={config.resolved_percentage ?? ""}
+                onChange={(e) =>
+                  onUpdateConfig({
+                    resolved_percentage: e.target.value === "" ? undefined : Number(e.target.value),
+                    provenance_status: config.provenance_status || "user_reported",
+                  })
+                }
+                placeholder="Ex: 98"
+                className="h-11 min-h-11 text-xs"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="block text-2xs text-muted-foreground">Voltariam (%)</label>
+              <Input
+                type="number"
+                min={0}
+                max={100}
+                value={config.would_buy_again_percentage ?? ""}
+                onChange={(e) =>
+                  onUpdateConfig({
+                    would_buy_again_percentage:
+                      e.target.value === "" ? undefined : Number(e.target.value),
+                    provenance_status: config.provenance_status || "user_reported",
+                  })
+                }
+                placeholder="Ex: 95"
+                className="h-11 min-h-11 text-xs"
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div className="space-y-1">
+              <label className="block text-2xs text-muted-foreground">Resposta (horas)</label>
+              <Input
+                type="number"
+                min={0}
+                value={config.average_response_hours ?? ""}
+                onChange={(e) =>
+                  onUpdateConfig({
+                    average_response_hours:
+                      e.target.value === "" ? undefined : Number(e.target.value),
+                    provenance_status: config.provenance_status || "user_reported",
+                  })
+                }
+                placeholder="Ex: 2"
+                className="h-11 min-h-11 text-xs"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="block text-2xs text-muted-foreground">Total Registros</label>
+              <Input
+                type="number"
+                min={0}
+                value={config.total_complaints ?? ""}
+                onChange={(e) =>
+                  onUpdateConfig({
+                    total_complaints: e.target.value === "" ? undefined : Number(e.target.value),
+                    provenance_status: config.provenance_status || "user_reported",
+                  })
+                }
+                placeholder="Ex: 14"
+                className="h-11 min-h-11 text-xs"
+              />
+            </div>
           </div>
         </div>
       )}
@@ -2509,6 +3250,7 @@ interface OmniEditorProps {
   initialDocument: OmniPageDocument;
   onSave?: (document: OmniPageDocument) => Promise<void> | void;
   onPublish?: (document: OmniPageDocument) => Promise<void> | void;
+  onNavigateToDocument?: (documentId: string) => Promise<void> | void;
   onBack?: () => void;
   products?: any[];
   categories?: any[];
@@ -2521,6 +3263,7 @@ interface OmniEditorProps {
   stores?: any[];
   banners?: any[];
   hotpages?: any[];
+  reviews?: any[];
   storeData?: any;
   navigationMenus?: any[];
   cmsCollections?: CmsCollectionDTO[];
@@ -2531,6 +3274,7 @@ export const OmniEditor: React.FC<OmniEditorProps> = ({
   initialDocument,
   onSave,
   onPublish,
+  onNavigateToDocument,
   onBack,
   products = [],
   categories = [],
@@ -2543,6 +3287,7 @@ export const OmniEditor: React.FC<OmniEditorProps> = ({
   stores = [],
   banners = [],
   hotpages = [],
+  reviews = [],
   storeData = null,
   navigationMenus: initialNavigationMenus = [],
   cmsCollections: initialCmsCollections = [],
@@ -2582,11 +3327,23 @@ export const OmniEditor: React.FC<OmniEditorProps> = ({
     },
   ]);
   const [activePageId, setActivePageId] = useState<string>(initialDocument.id || "home");
+  const [installedAppIds, setInstalledAppIds] = useState<string[]>(() => {
+    const fromDoc = String((initialDocument.settings as any)?.installed_app_id || "").trim();
+    return fromDoc ? [fromDoc] : [];
+  });
   const [globalTheme, setGlobalTheme] = useState<GlobalThemeConfig>(() => ({
     // design-lint-ignore DL-01 reason:"Valores iniciais do contrato de estado de tema global" expiry:"2027-12-31"
     primaryColor: initialDocument.theme?.primaryColor || "#09090b",
+    backgroundMode: (initialDocument.theme as any)?.backgroundMode || (initialDocument.theme?.backgroundImageUrl ? "image" : (initialDocument.theme as any)?.backgroundGradient ? "gradient" : "solid"),
     // design-lint-ignore DL-01 reason:"Valores iniciais do contrato de estado de tema global" expiry:"2027-12-31"
     backgroundColor: initialDocument.theme?.backgroundColor || "#ffffff",
+    backgroundGradient: (initialDocument.theme as any)?.backgroundGradient,
+    backgroundImageUrl: initialDocument.theme?.backgroundImageUrl,
+    backgroundVideoUrl: (initialDocument.theme as any)?.backgroundVideoUrl,
+    backgroundFixed: (initialDocument.theme as any)?.backgroundFixed ?? false,
+    backgroundOverlayTone: (initialDocument.theme as any)?.backgroundOverlayTone,
+    backgroundOverlayOpacity: initialDocument.theme?.backgroundOverlayOpacity,
+    backgroundBlur: (initialDocument.theme as any)?.backgroundBlur,
     // design-lint-ignore DL-01 reason:"Valores iniciais do contrato de estado de tema global" expiry:"2027-12-31"
     textColor: initialDocument.theme?.textColor || "#09090b",
     headingFont: (initialDocument.theme as any)?.headingFont || (initialDocument.theme as any)?.fontFamily || "Inter, sans-serif",
@@ -2595,6 +3352,7 @@ export const OmniEditor: React.FC<OmniEditorProps> = ({
     surfaceStyle: (initialDocument.theme as any)?.surfaceStyle || "clean",
     customThemeEnabled: (initialDocument.theme as any)?.customThemeEnabled ?? false,
   }));
+  const [isApplyingBrandKit, setIsApplyingBrandKit] = useState(false);
   const [appNavConfig, setAppNavConfig] = useState<WixAppNavConfig>(() => {
     const saved = (initialDocument.settings as any)?.appNavConfig;
     return {
@@ -2738,6 +3496,11 @@ export const OmniEditor: React.FC<OmniEditorProps> = ({
     const target = sitePages.find((p) => p.id === pageId);
     if (!target) return;
     if (target.id === document.id) return;
+    if (onNavigateToDocument) {
+      toast.info(`Abrindo "${target.title}" no editor...`);
+      await onNavigateToDocument(target.id);
+      return;
+    }
     if (typeof window !== "undefined") {
       toast.info(`Carregando página "${target.title}" no editor...`);
       window.location.href = `/workspace/builder/${target.id}/editor`;
@@ -2859,18 +3622,85 @@ export const OmniEditor: React.FC<OmniEditorProps> = ({
         theme: {
           ...curr.theme,
           primaryColor: updated.primaryColor,
+          backgroundMode: updated.backgroundMode,
           backgroundColor: updated.backgroundColor,
+          backgroundGradient: updated.backgroundGradient,
+          backgroundImageUrl: updated.backgroundImageUrl,
+          backgroundVideoUrl: updated.backgroundVideoUrl,
+          backgroundFixed: updated.backgroundFixed,
+          backgroundOverlayTone: updated.backgroundOverlayTone,
+          backgroundOverlayOpacity: updated.backgroundOverlayOpacity,
+          backgroundBlur: updated.backgroundBlur,
           textColor: updated.textColor,
           headingFont: updated.headingFont,
           bodyFont: updated.bodyFont,
           surfaceStyle: updated.surfaceStyle,
           fontFamily: updated.bodyFont || updated.headingFont || curr.theme?.fontFamily || "Inter, sans-serif",
           borderRadius: updated.borderRadius,
-          customThemeEnabled: true,
+          customThemeEnabled: updated.customThemeEnabled ?? true,
         },
       }));
       return updated;
     });
+  };
+
+  const handleApplyOfficialBrandKit = async () => {
+    const storeId = document.store_id || storeData?.id;
+    setIsApplyingBrandKit(true);
+    try {
+      let applied = false;
+      if (storeId) {
+        const kit = await getStoreBrandKit({ data: { storeId } });
+        if (kit) {
+          const patch: Partial<GlobalThemeConfig> = {
+            customThemeEnabled: true,
+          };
+          if (kit.colors?.primary) patch.primaryColor = kit.colors.primary;
+          if (kit.colors?.background) patch.backgroundColor = kit.colors.background;
+          if (kit.colors?.text) patch.textColor = kit.colors.text;
+          if (kit.typography?.heading) patch.headingFont = kit.typography.heading;
+          if (kit.typography?.body) patch.bodyFont = kit.typography.body;
+          if (kit.visual_style?.border_radius) {
+            const rMap: Record<string, string> = {
+              none: "none",
+              small: "sm",
+              medium: "xl",
+              large: "2xl",
+              full: "full",
+            };
+            patch.borderRadius = rMap[kit.visual_style.border_radius] || "xl";
+          }
+          if (
+            patch.primaryColor ||
+            patch.backgroundColor ||
+            patch.textColor ||
+            patch.headingFont ||
+            patch.bodyFont
+          ) {
+            handleUpdateTheme(patch);
+            applied = true;
+          }
+        }
+      }
+
+      if (!applied && (storeData?.primary_color || storeData?.theme_color)) {
+        handleUpdateTheme({
+          primaryColor: storeData.primary_color || storeData.theme_color,
+          customThemeEnabled: true,
+        });
+        applied = true;
+      }
+
+      if (applied) {
+        toast.success("Brand Kit oficial aplicado à página!");
+      } else {
+        toast.info("Configure cores ou tipografia em Brand Kit para aplicar automaticamente.");
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "Não foi possível carregar o Brand Kit da loja.");
+    } finally {
+      setIsApplyingBrandKit(false);
+    }
   };
 
   useEffect(() => {
@@ -2927,6 +3757,12 @@ export const OmniEditor: React.FC<OmniEditorProps> = ({
             seo_description: d.settings?.seo?.description || "Página oficial da loja.",
           })),
         );
+        const discoveredAppIds = docs
+          .map((d: any) => String(d.settings?.installed_app_id || "").trim())
+          .filter(Boolean);
+        if (discoveredAppIds.length > 0) {
+          setInstalledAppIds((prev) => Array.from(new Set([...prev, ...discoveredAppIds])));
+        }
       })
       .catch(() => undefined);
     return () => {
@@ -2949,6 +3785,7 @@ export const OmniEditor: React.FC<OmniEditorProps> = ({
   // Painéis do Desktop
   const [leftTab, setLeftTab] = useState<"blocks" | "templates">("blocks");
   const [activeBlockCategory, setActiveBlockCategory] = useState<WixBlockCategory>("all");
+  const [blockSearchQuery, setBlockSearchQuery] = useState("");
   const [previewTemplate, setPreviewTemplate] = useState<NicheTemplateDefinition | null>(null);
   const [inspectorTab, setInspectorTab] = useState<"content" | "styling" | "animation_cms">("content");
 
@@ -2959,10 +3796,23 @@ export const OmniEditor: React.FC<OmniEditorProps> = ({
   const [isMobileLayersOpen, setIsMobileLayersOpen] = useState(false);
   const [mobileInspectorTab, setMobileInspectorTab] = useState<"content" | "styling">("content");
 
-  const filteredBlocks = SITE_BUILDER_BLOCKS.filter((block) => {
-    if (activeBlockCategory === "all") return true;
-    return BLOCK_TO_WIX_CATEGORY[block.id] === activeBlockCategory;
-  });
+  const effectiveStoreNiche = resolveStoreEffectiveNiche(storeData, document.niche);
+  const filteredBlocks = sortBlocksForStoreNiche(
+    getVisibleBuilderBlocks().filter((block) => {
+      if (activeBlockCategory !== "all" && BLOCK_TO_WIX_CATEGORY[block.id] !== activeBlockCategory) {
+        return false;
+      }
+      const q = blockSearchQuery.trim().toLowerCase();
+      if (!q) return true;
+      return (
+        block.name.toLowerCase().includes(q) ||
+        block.description.toLowerCase().includes(q) ||
+        block.id.toLowerCase().includes(q)
+      );
+    }),
+    BLOCK_TO_WIX_CATEGORY,
+    effectiveStoreNiche,
+  );
 
   const selectedBlock = document.blocks.find((b) => b.id === selectedBlockId);
   const selectedBlockIndex = selectedBlock
@@ -3001,7 +3851,15 @@ export const OmniEditor: React.FC<OmniEditorProps> = ({
     setGlobalTheme((prev) => ({
       ...prev,
       primaryColor: doc.theme.primaryColor || prev.primaryColor,
+      backgroundMode: (doc.theme as any).backgroundMode || prev.backgroundMode,
       backgroundColor: doc.theme.backgroundColor || prev.backgroundColor,
+      backgroundGradient: (doc.theme as any).backgroundGradient,
+      backgroundImageUrl: doc.theme.backgroundImageUrl,
+      backgroundVideoUrl: (doc.theme as any).backgroundVideoUrl,
+      backgroundFixed: (doc.theme as any).backgroundFixed ?? prev.backgroundFixed,
+      backgroundOverlayTone: (doc.theme as any).backgroundOverlayTone,
+      backgroundOverlayOpacity: doc.theme.backgroundOverlayOpacity,
+      backgroundBlur: (doc.theme as any).backgroundBlur,
       textColor: doc.theme.textColor || prev.textColor,
       headingFont: (doc.theme as any).headingFont || doc.theme.fontFamily || prev.headingFont,
       bodyFont: (doc.theme as any).bodyFont || doc.theme.fontFamily || prev.bodyFont,
@@ -3559,13 +4417,27 @@ export const OmniEditor: React.FC<OmniEditorProps> = ({
           />
         )}
 
-        {/* 1B. Painel Flutuante de 3 Colunas estilo Wix Studio (+ Adicionar Elementos) */}
+        {/* 1B. Biblioteca de Seções ancorada rente à rail esquerda (z-40) */}
         {!isPreviewMode && (
           <BuilderAddPanel3Col
             isOpen={isAddPanel3ColOpen}
             onClose={() => setIsAddPanel3ColOpen(false)}
+            storeNiche={
+              storeData?.primary_niche_id ||
+              storeData?.niche_id ||
+              storeData?.niche ||
+              storeData?.segment ||
+              (document as any)?.niche ||
+              null
+            }
             onSelectTemplate={(tpl) => {
-              handleAddBlock((tpl as any).type || (tpl as any).blocks?.[0]?.type || "bento_asymmetric_grid");
+              const resolvedType =
+                tpl.nodes?.find((n) => n.node_type === "composition")?.block_type ||
+                (tpl as any).type ||
+                (tpl as any).blocks?.[0]?.type ||
+                tpl.id ||
+                "bento_asymmetric_grid";
+              handleAddBlock(resolvedType);
               setIsAddPanel3ColOpen(false);
             }}
             onInsertSingleBlock={(blockType) => {
@@ -3578,7 +4450,7 @@ export const OmniEditor: React.FC<OmniEditorProps> = ({
         {/* 1C. Gaveta Esquerda Dinâmica conforme Ícone Ativo na BuilderDockedRail */}
         {!isPreviewMode && dockedPanel === "add" && (
           <aside className="w-80 border-r border-border bg-sidebar flex flex-col shrink-0">
-            {/* Abas Superiores: Blocos | Modelos + Gatilho 3 Colunas Wix */}
+            {/* Abas Superiores: Blocos | Modelos + Biblioteca de Seções */}
             <div className="p-2 border-b border-border space-y-2 bg-muted">
               <div className="grid grid-cols-2 gap-1">
                 <button
@@ -3604,63 +4476,66 @@ export const OmniEditor: React.FC<OmniEditorProps> = ({
                 type="button"
                 size="sm"
                 variant="outline"
+                aria-expanded={isAddPanel3ColOpen}
                 onClick={() => setIsAddPanel3ColOpen(!isAddPanel3ColOpen)}
-                className="w-full h-11 min-h-11 rounded-lg text-xs font-bold gap-2 border-border bg-card text-foreground hover:bg-muted cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="w-full h-11 min-h-11 rounded-lg text-xs font-semibold gap-2 border-border bg-card text-foreground hover:bg-muted cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <Plus className="size-3.5 text-primary" />
-                <span>Catálogo 3 Colunas</span>
+                <Plus className="size-4 text-primary" />
+                <span>Biblioteca de Seções</span>
               </Button>
             </div>
 
             <div className="flex-1 overflow-y-auto p-3 space-y-2">
               {leftTab === "blocks" ? (
                 <>
-                  {/* Chips de Categorias Estilo Wix */}
-                  <div className="flex flex-wrap items-center gap-2 pb-2 mb-1">
-                    {WIX_CATEGORY_CONFIG.map((cat) => {
-                      const CatIcon = cat.icon;
-                      const isActive = activeBlockCategory === cat.id;
-                      return (
-                        <button
-                          key={cat.id}
-                          type="button"
-                          onClick={() => setActiveBlockCategory(cat.id)}
-                          className={`min-h-11 px-3 py-1 rounded-lg text-xs font-semibold flex items-center gap-2 shrink-0 transition-colors cursor-pointer ${
-                            isActive
-                              ? "bg-foreground text-background"
-                              : "bg-muted text-muted-foreground hover:text-foreground"
-                          } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
-                        >
-                          <CatIcon className="size-3" />
-                          <span>{cat.label}</span>
-                        </button>
-                      );
-                    })}
+                  {/* Filtro Compacto: Categoria + Busca (Substitui parede de 13 chips) */}
+                  <div className="space-y-2 pb-2 mb-1 border-b border-border/60">
+                    <Input
+                      value={blockSearchQuery}
+                      onChange={(e) => setBlockSearchQuery(e.target.value)}
+                      placeholder="Buscar bloco ou seção..."
+                      aria-label="Buscar bloco ou seção"
+                      className="h-11 min-h-11 rounded-lg text-xs bg-background"
+                    />
+                    <select
+                      aria-label="Filtrar blocos por categoria"
+                      value={activeBlockCategory}
+                      onChange={(e) => setActiveBlockCategory(e.target.value as WixBlockCategory)}
+                      className="w-full h-11 min-h-11 rounded-lg border border-border bg-background px-3 text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      {WIX_CATEGORY_CONFIG.map((cat) => (
+                        <option key={cat.id} value={cat.id}>
+                          {cat.label}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="text-2xs text-muted-foreground px-1 tabular-nums">
+                      {filteredBlocks.length} bloco(s) · priorizados para seu nicho
+                    </p>
                   </div>
 
                   {filteredBlocks.map((block) => {
                     const Icon = BLOCK_ICONS[block.id] || LayoutTemplate;
                     return (
-                      <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
+                      <button
                         key={block.id}
+                        type="button"
                         onClick={() => handleAddBlock(block.id)}
-                        className="p-3 rounded-lg border border-border bg-card hover:border-foreground transition-colors duration-200 cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="w-full text-left min-h-11 p-3 rounded-lg border border-border bg-card hover:border-foreground transition-colors motion-reduce:transition-none duration-200 cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
-                        <div className="flex items-center justify-between mb-1">
-                          <div className="flex items-center gap-2">
-                            <div className="size-6 rounded-md bg-muted flex items-center justify-center text-muted-foreground group-hover:text-foreground">
-                              <Icon className="size-3.5" />
-                            </div>
-                            <span className="text-xs font-bold text-foreground group-hover:text-primary transition-colors">
+                        <div className="flex items-start justify-between gap-2 mb-1">
+                          <div className="flex items-start gap-2 min-w-0">
+                            <Icon className="size-4 text-muted-foreground group-hover:text-foreground shrink-0 mt-1" />
+                            <span className="text-xs font-bold text-foreground group-hover:text-primary transition-colors motion-reduce:transition-none break-words leading-snug">
                               {block.name}
                             </span>
                           </div>
-                          <Plus className="size-3.5 text-muted-foreground group-hover:text-foreground group-hover:scale-110 transition-transform" />
+                          <Plus className="size-4 text-muted-foreground group-hover:text-foreground shrink-0" />
                         </div>
-                        <p className="text-xs text-muted-foreground leading-relaxed line-clamp-1 pl-8">
+                        <p className="text-xs text-muted-foreground leading-relaxed line-clamp-1 pl-6">
                           {block.description}
                         </p>
-                      </div>
+                      </button>
                     );
                   })}
                 </>
@@ -3894,6 +4769,8 @@ export const OmniEditor: React.FC<OmniEditorProps> = ({
             <BuilderGlobalThemePanel
               theme={globalTheme}
               onChangeTheme={handleUpdateTheme}
+              onApplyBrandKit={handleApplyOfficialBrandKit}
+              isApplyingBrandKit={isApplyingBrandKit}
               onClose={() => setDockedPanel(null)}
             />
             <div className="p-4 border-t border-border bg-muted/10">
@@ -4110,7 +4987,75 @@ export const OmniEditor: React.FC<OmniEditorProps> = ({
                 ) : null
               }
             >
-              <div className="min-h-full flex flex-col bg-background text-foreground">
+              <div
+                className="relative min-h-full flex flex-col bg-background text-foreground"
+                style={{
+                  backgroundColor: document.theme?.backgroundColor || undefined,
+                  backgroundImage:
+                    document.theme?.backgroundMode !== "solid" &&
+                    document.theme?.backgroundMode !== "gradient" &&
+                    document.theme?.backgroundImageUrl
+                      ? `url("${document.theme.backgroundImageUrl}")`
+                      : document.theme?.backgroundMode !== "solid" &&
+                          document.theme?.backgroundMode !== "image" &&
+                          document.theme?.backgroundMode !== "media" &&
+                          document.theme?.backgroundGradient
+                        ? document.theme.backgroundGradient
+                        : undefined,
+                  backgroundSize: document.theme?.backgroundImageUrl ? "cover" : undefined,
+                  backgroundPosition: document.theme?.backgroundImageUrl ? "center" : undefined,
+                  backgroundAttachment:
+                    document.theme?.backgroundImageUrl && document.theme?.backgroundFixed
+                      ? "fixed"
+                      : undefined,
+                }}
+              >
+                {document.theme?.backgroundMode !== "solid" &&
+                  document.theme?.backgroundMode !== "gradient" &&
+                  document.theme?.backgroundVideoUrl && (
+                    <video
+                      src={document.theme.backgroundVideoUrl}
+                      autoPlay
+                      muted
+                      loop
+                      playsInline
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 size-full object-cover z-0"
+                    />
+                  )}
+                {((typeof document.theme?.backgroundOverlayOpacity === "number" &&
+                  document.theme.backgroundOverlayOpacity > 0) ||
+                  (document.theme?.backgroundBlur && document.theme.backgroundBlur !== "none")) &&
+                  Boolean(
+                    document.theme?.backgroundImageUrl ||
+                      document.theme?.backgroundVideoUrl ||
+                      document.theme?.backgroundGradient,
+                  ) && (
+                    <div
+                      aria-hidden="true"
+                      className={`pointer-events-none absolute inset-0 z-0 ${
+                        (document.theme?.backgroundOverlayTone || "dark") === "light"
+                          ? "bg-background"
+                          : "bg-foreground"
+                      } ${
+                        document.theme?.backgroundBlur === "lg"
+                          ? "backdrop-blur-lg"
+                          : document.theme?.backgroundBlur === "md"
+                            ? "backdrop-blur-md"
+                            : document.theme?.backgroundBlur === "sm"
+                              ? "backdrop-blur-sm"
+                              : ""
+                      }`.trim()}
+                      style={{
+                        opacity:
+                          typeof document.theme?.backgroundOverlayOpacity === "number" &&
+                          document.theme.backgroundOverlayOpacity > 0
+                            ? Math.min(90, Math.max(0, document.theme.backgroundOverlayOpacity)) / 100
+                            : undefined,
+                      }}
+                    />
+                  )}
+                <div className="relative z-10 flex flex-col flex-1">
                 {/* Barra Rápida de Header Global ausente */}
                 {!isPreviewMode && !document.blocks.some((b) => b.type === "site_header") && (
                   <div className="px-4 py-2 border-b border-dashed border-border/70 bg-muted/20 flex items-center justify-between gap-2 shrink-0">
@@ -4196,10 +5141,16 @@ export const OmniEditor: React.FC<OmniEditorProps> = ({
                         stores,
                         banners,
                         hotpages,
+                        reviews,
                         newsArticles: liveNewsArticles,
                         cmsCollections: liveCmsCollections,
                         navigationMenus: liveNavigationMenus,
                       });
+                      const mediaScope = getBlockMediaScopeProps(block.styling);
+                      const shouldPassReviews =
+                        block.dataBinding?.entity === "reviews" ||
+                        block.config?.dataSource === "store_reviews" ||
+                        block.config?.dataSource === "dynamic_reviews";
 
                       return (
                         <React.Fragment key={block.id}>
@@ -4207,6 +5158,8 @@ export const OmniEditor: React.FC<OmniEditorProps> = ({
                             role="button"
                             tabIndex={0}
                             draggable={!isPreviewMode}
+                            {...mediaScope.dataAttrs}
+                            style={mediaScope.style}
                             onDragStart={(e) => {
                               if (isPreviewMode) return;
                               setDraggedBlockIndex(index);
@@ -4250,7 +5203,7 @@ export const OmniEditor: React.FC<OmniEditorProps> = ({
                                 : ""
                             } ${block.isHidden ? "opacity-60 border-dashed border border-muted-foreground/40" : ""} ${
                               isDropTarget ? "ring-2 ring-primary/60" : ""
-                            } ${visibilityClass}`}
+                            } ${mediaScope.className} ${visibilityClass}`}
                           >
                             {/* Etiqueta discreta da seção dentro do viewport (controles ficam na barra do editor acima sem clip) */}
                             {!isPreviewMode && (
@@ -4269,7 +5222,7 @@ export const OmniEditor: React.FC<OmniEditorProps> = ({
                             >
                               <Component
                                 id={block.id}
-                                data={block.config}
+                                data={{ ...(def.defaultProps || {}), ...(block.config || {}) }}
                                 styling={block.styling}
                                 isEditing={!isPreviewMode}
                                 products={boundData.products}
@@ -4284,6 +5237,7 @@ export const OmniEditor: React.FC<OmniEditorProps> = ({
                                 banners={boundData.banners}
                                 hotpages={boundData.hotpages}
                                 storeData={storeData}
+                                resolvedReviews={shouldPassReviews ? boundData.reviews : undefined}
                                 newsArticles={boundData.newsArticles}
                                 navigationMenus={liveNavigationMenus}
                                 cmsCollections={liveCmsCollections}
@@ -4394,6 +5348,7 @@ export const OmniEditor: React.FC<OmniEditorProps> = ({
                     ))}
                   </div>
                 )}
+                </div>
               </div>
             </BuilderViewportFrame>
           </BuilderViewportProvider>
@@ -4453,6 +5408,11 @@ export const OmniEditor: React.FC<OmniEditorProps> = ({
             cmsCollections={liveCmsCollections}
             navigationMenus={liveNavigationMenus}
             stores={stores}
+            documentTheme={document.theme}
+            onUpdateGlobalTheme={(partialTheme) => {
+              handleUpdateTheme(partialTheme as Partial<GlobalThemeConfig>);
+            }}
+            onApplyBrandKit={handleApplyOfficialBrandKit}
           />
         )}
       </div>
@@ -4463,12 +5423,73 @@ export const OmniEditor: React.FC<OmniEditorProps> = ({
         data-builder-canvas-isolated={getDocumentThemeIsolationScheme(document.theme, {
           forceIsolate: true,
         })}
-        style={getDocumentThemeCanvasStyle(document.theme, {
-          forceIsolate: true,
-          settings: { ...(document.settings || {}), buttonStyler },
-        })}
+        style={{
+          ...getDocumentThemeCanvasStyle(document.theme, {
+            forceIsolate: true,
+            settings: { ...(document.settings || {}), buttonStyler },
+          }),
+          backgroundImage:
+            document.theme?.backgroundMode !== "solid" &&
+            document.theme?.backgroundMode !== "gradient" &&
+            document.theme?.backgroundImageUrl
+              ? `url("${document.theme.backgroundImageUrl}")`
+              : document.theme?.backgroundMode !== "solid" &&
+                  document.theme?.backgroundMode !== "image" &&
+                  document.theme?.backgroundMode !== "media" &&
+                  document.theme?.backgroundGradient
+                ? document.theme.backgroundGradient
+                : undefined,
+          backgroundSize: document.theme?.backgroundImageUrl ? "cover" : undefined,
+          backgroundPosition: document.theme?.backgroundImageUrl ? "center" : undefined,
+        }}
         className="flex md:hidden flex-1 flex-col overflow-y-auto relative pb-28 bg-background text-foreground"
       >
+        {document.theme?.backgroundMode !== "solid" &&
+          document.theme?.backgroundMode !== "gradient" &&
+          document.theme?.backgroundVideoUrl && (
+            <video
+              src={document.theme.backgroundVideoUrl}
+              autoPlay
+              muted
+              loop
+              playsInline
+              aria-hidden="true"
+              className="pointer-events-none fixed inset-0 size-full object-cover z-0"
+            />
+          )}
+        {((typeof document.theme?.backgroundOverlayOpacity === "number" &&
+          document.theme.backgroundOverlayOpacity > 0) ||
+          (document.theme?.backgroundBlur && document.theme.backgroundBlur !== "none")) &&
+          Boolean(
+            document.theme?.backgroundImageUrl ||
+              document.theme?.backgroundVideoUrl ||
+              document.theme?.backgroundGradient,
+          ) && (
+            <div
+              aria-hidden="true"
+              className={`pointer-events-none fixed inset-0 z-0 ${
+                (document.theme?.backgroundOverlayTone || "dark") === "light"
+                  ? "bg-background"
+                  : "bg-foreground"
+              } ${
+                document.theme?.backgroundBlur === "lg"
+                  ? "backdrop-blur-lg"
+                  : document.theme?.backgroundBlur === "md"
+                    ? "backdrop-blur-md"
+                    : document.theme?.backgroundBlur === "sm"
+                      ? "backdrop-blur-sm"
+                      : ""
+              }`.trim()}
+              style={{
+                opacity:
+                  typeof document.theme?.backgroundOverlayOpacity === "number" &&
+                  document.theme.backgroundOverlayOpacity > 0
+                    ? Math.min(90, Math.max(0, document.theme.backgroundOverlayOpacity)) / 100
+                    : undefined,
+              }}
+            />
+          )}
+        <div className="relative z-10 flex flex-col flex-1">
         {document.blocks.length === 0 ? (
           <div className="py-24 text-center p-6 flex flex-col items-center justify-center flex-1">
             <LayoutTemplate className="size-8 text-muted-foreground/30 mb-3" />
@@ -4504,22 +5525,30 @@ export const OmniEditor: React.FC<OmniEditorProps> = ({
                 stores,
                 banners,
                 hotpages,
+                reviews,
                 newsArticles: liveNewsArticles,
                 cmsCollections: liveCmsCollections,
                 navigationMenus: liveNavigationMenus,
               });
+              const mediaScope = getBlockMediaScopeProps(block.styling);
+              const shouldPassReviews =
+                block.dataBinding?.entity === "reviews" ||
+                block.config?.dataSource === "store_reviews" ||
+                block.config?.dataSource === "dynamic_reviews";
 
               return (
                 <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
                   key={block.id}
+                  {...mediaScope.dataAttrs}
+                  style={mediaScope.style}
                   onClick={() => {
                     if (!isPreviewMode) {
                       setSelectedBlockId(block.id);
                     }
                   }}
-                  className={`relative rounded-lg overflow-hidden transition-colors duration-200 ${
+                  className={`relative rounded-lg overflow-hidden transition-colors duration-200 motion-reduce:transition-none ${
                     isSelected ? "ring-2 ring-foreground ring-offset-2 ring-offset-background" : ""
-                  } ${block.isHidden ? "opacity-60 border-dashed border border-muted-foreground/40" : ""} ${visibilityClass} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
+                  } ${block.isHidden ? "opacity-60 border-dashed border border-muted-foreground/40" : ""} ${mediaScope.className} ${visibilityClass} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
                 >
                   {/* Tag do Bloco Ativo no Mobile */}
                   {isSelected && (
@@ -4536,7 +5565,7 @@ export const OmniEditor: React.FC<OmniEditorProps> = ({
                   >
                     <Component
                       id={block.id}
-                      data={block.config}
+                      data={{ ...(def.defaultProps || {}), ...(block.config || {}) }}
                       styling={block.styling}
                       isEditing={!isPreviewMode}
                       products={boundData.products}
@@ -4551,6 +5580,7 @@ export const OmniEditor: React.FC<OmniEditorProps> = ({
                       banners={boundData.banners}
                       hotpages={boundData.hotpages}
                       storeData={storeData}
+                      resolvedReviews={shouldPassReviews ? boundData.reviews : undefined}
                       newsArticles={boundData.newsArticles}
                       navigationMenus={liveNavigationMenus}
                       cmsCollections={liveCmsCollections}
@@ -4567,6 +5597,7 @@ export const OmniEditor: React.FC<OmniEditorProps> = ({
             })}
           </div>
         )}
+        </div>
 
         {/* Barra Inferior Flutuante (Floating Bottom Bar - 44px Touch Targets) */}
         {!isPreviewMode && (
@@ -4621,51 +5652,52 @@ export const OmniEditor: React.FC<OmniEditorProps> = ({
             <SheetTitle className="text-sm font-bold tracking-tight">Adicionar Bloco</SheetTitle>
           </SheetHeader>
 
-          {/* Chips de filtro de categoria Wix no Mobile */}
-          <div className="flex items-center gap-2 overflow-x-auto scroll-area-carousel pb-2 mb-2 scrollbar-none shrink-0">
-            {WIX_CATEGORY_CONFIG.map((cat) => {
-              const CatIcon = cat.icon;
-              const isActive = activeBlockCategory === cat.id;
-              return (
-                <button
-                  key={cat.id}
-                  type="button"
-                  onClick={() => setActiveBlockCategory(cat.id)}
-                  className={`px-3 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 shrink-0 transition-colors cursor-pointer ${
-                    isActive
-                      ? "bg-foreground text-background shadow-xs"
-                      : "bg-muted/60 text-muted-foreground"
-                  } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
-                >
-                  <CatIcon className="size-4" />
-                  <span>{cat.label}</span>
-                </button>
-              );
-            })}
+          {/* Filtro Compacto de Categoria + Busca no Mobile */}
+          <div className="flex items-center gap-2 pb-2 mb-2 shrink-0">
+            <Input
+              value={blockSearchQuery}
+              onChange={(e) => setBlockSearchQuery(e.target.value)}
+              placeholder="Buscar bloco..."
+              aria-label="Buscar bloco"
+              className="h-11 min-h-11 flex-1 rounded-lg text-xs bg-background"
+            />
+            <select
+              aria-label="Filtrar blocos por categoria"
+              value={activeBlockCategory}
+              onChange={(e) => setActiveBlockCategory(e.target.value as WixBlockCategory)}
+              className="h-11 min-h-11 rounded-lg border border-border bg-background px-2 text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {WIX_CATEGORY_CONFIG.map((cat) => (
+                <option key={cat.id} value={cat.id}>
+                  {cat.label}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div className="flex-1 overflow-y-auto space-y-2">
             {filteredBlocks.map((block) => {
               const Icon = BLOCK_ICONS[block.id] || LayoutTemplate;
               return (
-                <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
+                <button
                   key={block.id}
+                  type="button"
                   onClick={() => handleAddBlock(block.id)}
-                  className="p-3 rounded-lg border border-border/70 bg-card active:bg-muted/60 flex items-center justify-between cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="w-full text-left min-h-11 p-3 rounded-lg border border-border/70 bg-card active:bg-muted/60 flex items-center justify-between gap-2 cursor-pointer transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <div className="flex items-center gap-3 min-w-0 pr-2">
-                    <div className="size-8 rounded-lg bg-muted flex items-center justify-center text-foreground shrink-0">
-                      <Icon className="size-4" />
-                    </div>
+                  <div className="flex items-start gap-3 min-w-0 pr-2">
+                    <Icon className="size-4 text-foreground shrink-0 mt-1" />
                     <div className="min-w-0">
-                      <h4 className="text-xs font-bold text-foreground truncate">{block.name}</h4>
+                      <span className="block text-xs font-bold text-foreground break-words leading-snug">
+                        {block.name}
+                      </span>
                       <p className="text-xs text-muted-foreground line-clamp-1 mt-1">
                         {block.description}
                       </p>
                     </div>
                   </div>
                   <Plus className="size-4 text-foreground shrink-0" />
-                </div>
+                </button>
               );
             })}
           </div>
@@ -4715,12 +5747,31 @@ export const OmniEditor: React.FC<OmniEditorProps> = ({
                 cmsCollections={liveCmsCollections}
                 navigationMenus={liveNavigationMenus}
                 stores={stores}
+                documentTheme={document.theme}
+                onUpdateGlobalTheme={(partialTheme) => {
+                  handleUpdateTheme(partialTheme as Partial<GlobalThemeConfig>);
+                }}
+                onApplyBrandKit={handleApplyOfficialBrandKit}
                 contentSlot={
                   <BlockContentFields
+                    selectedBlock={selectedBlock}
                     block={selectedBlock}
                     onUpdateConfig={handleUpdateConfig}
+                    onUpdateAssetRef={handleUpdateAssetRef}
+                    onClearAssetRef={handleClearAssetRef}
+                    onUpdateAssetAltText={handleUpdateAssetAltText}
+                    products={products}
+                    categories={categories}
+                    collections={collections}
+                    classifieds={classifieds}
+                    posts={posts}
+                    flyers={flyers}
+                    events={events}
+                    jobs={jobs}
+                    stores={stores}
+                    banners={banners}
+                    hotpages={hotpages}
                     onOpenAssetPicker={(_field: any) => {
-                      // asset picker delegated to PhotoStudio
                       setIsPhotoStudioOpen(true);
                     }}
                     onOpenPhotoStudio={() => {
@@ -4921,24 +5972,57 @@ export const OmniEditor: React.FC<OmniEditorProps> = ({
             isOpen={isAppMarketOpen}
             onClose={() => setIsAppMarketOpen(false)}
             storeId={document.store_id}
-            onAppInstalled={(appId, pages) => {
+            storeNiche={effectiveStoreNiche}
+            installedAppKeys={installedAppIds}
+            existingPageSlugs={sitePages.map((p) => p.slug)}
+            onAppInstalled={async (appId, pages) => {
+              setInstalledAppIds((prev) => (prev.includes(appId) ? prev : [...prev, appId]));
+              setIsAppMarketOpen(false);
+
               if (Array.isArray(pages) && pages.length > 0) {
-                setSitePages((prev) => {
-                  const existingSlugs = new Set(prev.map((p) => p.slug.toLowerCase().replace(/^\//, "")));
-                  const newItems: BuilderPageItem[] = pages
-                    .filter((p) => !existingSlugs.has(p.slug.toLowerCase().replace(/^\//, "")))
-                    .map((p) => ({
-                      id: p.id,
-                      title: p.title,
-                      slug: p.slug.startsWith("/") ? p.slug : `/${p.slug}`,
-                      is_home: false,
-                      seo_title: `${p.title} | ${document.title || "Loja"}`,
-                      seo_description: `Acesse ${p.title} na loja oficial.`,
-                    }));
-                  return [...prev, ...newItems];
-                });
+                const { nextPages, primaryPage } = mergeInstalledAppPagesIntoTree(
+                  sitePages,
+                  pages,
+                  document.title || "Loja",
+                );
+                setSitePages(nextPages);
+
+                if (primaryPage) {
+                  setActivePageId(primaryPage.id);
+
+                  if (
+                    primaryPage.snapshot &&
+                    Array.isArray(primaryPage.snapshot.blocks) &&
+                    primaryPage.snapshot.blocks.length > 0
+                  ) {
+                    const hydratedDoc: OmniPageDocument = {
+                      ...primaryPage.snapshot,
+                      id: primaryPage.id,
+                      store_id: document.store_id || primaryPage.snapshot.store_id,
+                      title: primaryPage.title || primaryPage.snapshot.title,
+                      settings: {
+                        ...(primaryPage.snapshot.settings || {}),
+                        installed_app_id: appId,
+                      },
+                    };
+                    lastSavedDocRef.current = JSON.stringify(hydratedDoc);
+                    setDocument(hydratedDoc);
+                    setTitleDraft(hydratedDoc.title);
+                    setSelectedBlockId(hydratedDoc.blocks[0]?.id || null);
+                    setAutosaveStatus("saved");
+                  }
+
+                  if (onNavigateToDocument) {
+                    await onNavigateToDocument(primaryPage.id);
+                    return;
+                  }
+
+                  if (primaryPage.id !== document.id && typeof window !== "undefined") {
+                    window.location.href = `/workspace/builder/${primaryPage.id}/editor`;
+                    return;
+                  }
+                }
               }
-              toast.success(`Módulo ${appId} ativado! Árvore de páginas atualizada.`);
             }}
           />
         )}

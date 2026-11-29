@@ -374,12 +374,13 @@ export function LeadInspirationMoodboard({
       toast.error("Lead sem telefone cadastrado para envio.");
       return;
     }
+    const waPhone = cleanPhone.startsWith("55") && cleanPhone.length >= 12 ? cleanPhone : `55${cleanPhone}`;
     const firstName = leadName.split(" ")[0];
     const captionText = photo.caption ? `\n\n_${photo.caption}_` : "";
     const msg = encodeURIComponent(
       `Olá, ${firstName}! Segue uma referência de inspiração selecionada por ${companyName}:\n\n${photo.url}${captionText}`
     );
-    window.open(`https://wa.me/55${cleanPhone}?text=${msg}`, "_blank");
+    window.open(`https://wa.me/${waPhone}?text=${msg}`, "_blank");
   };
 
   const handleCopyPhotoUrl = async (url: string) => {
@@ -576,7 +577,7 @@ export function LeadInspirationMoodboard({
                         e.stopPropagation();
                         setPreviewPhoto(photo);
                       }}
-                      className="h-11 min-h-11 min-w-11 px-3 sm:h-9 sm:min-h-9 sm:w-9 sm:px-0 rounded-full bg-background/90 hover:bg-background text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                      className="h-11 min-h-11 min-w-11 px-3 sm:h-9 sm:min-h-9 sm:w-9 sm:px-0 rounded-lg bg-background/90 hover:bg-background text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                       title="Ver em tela cheia"
                     >
                       <ZoomIn className="size-4" />
@@ -590,7 +591,7 @@ export function LeadInspirationMoodboard({
                         handleToggleFeatured(photo.id);
                       }}
                       className={cn(
-                        "h-11 min-h-11 min-w-11 px-3 sm:h-9 sm:min-h-9 sm:w-9 sm:px-0 rounded-full bg-background/90 hover:bg-background text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+                        "h-11 min-h-11 min-w-11 px-3 sm:h-9 sm:min-h-9 sm:w-9 sm:px-0 rounded-lg bg-background/90 hover:bg-background text-foreground focus-visible:ring-2 focus-visible:ring-ring",
                         photo.is_featured && "text-warning-strong"
                       )}
                       title={photo.is_featured ? "Remover destaque" : "Marcar como destaque da proposta"}

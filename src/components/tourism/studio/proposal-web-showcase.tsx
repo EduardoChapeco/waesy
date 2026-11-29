@@ -1536,7 +1536,7 @@ export function ProposalWebShowcase({
               type="button"
               disabled={ctaDisabled}
               onClick={() => onAcceptClick?.()}
-              className="h-11 min-h-11 px-6 rounded-xl text-sm font-bold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-11 min-h-11 px-6 rounded-lg text-sm font-bold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
             >
               <ShieldCheck className="size-4" />
               <span>{block.ctaLabel || effectiveCta}</span>
@@ -1618,7 +1618,7 @@ export function ProposalWebShowcase({
                 variant="outline"
                 onClick={handleOpenAiDrawer}
                 aria-label="Falar com Consultor IA"
-                className="size-11 min-h-11 min-w-11 rounded-xl border-warning/40 text-warning-strong bg-warning/10 focus-visible:ring-2 focus-visible:ring-ring"
+                className="size-11 min-h-11 min-w-11 rounded-lg border-warning/40 text-warning-strong bg-warning/10 focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <Bot className="size-5" />
               </Button>
@@ -1627,7 +1627,7 @@ export function ProposalWebShowcase({
               type="button"
               onClick={() => onAcceptClick?.()}
               disabled={ctaDisabled}
-              className="h-11 min-h-11 px-4 sm:px-5 rounded-xl font-bold gap-2 focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-11 min-h-11 px-4 sm:px-5 rounded-lg font-bold gap-2 focus-visible:ring-2 focus-visible:ring-ring"
             >
               <ShieldCheck className="size-4" />
               <span>{effectiveCta}</span>
@@ -1638,15 +1638,15 @@ export function ProposalWebShowcase({
 
       {/* Botão Flutuante de Consultor IA no Desktop */}
       {webConfig.ai_advisor_enabled !== false && !compactPreview && (
-        <button
+        <Button
           type="button"
           onClick={handleOpenAiDrawer}
-          className="fixed bottom-6 right-6 z-30 hidden lg:flex items-center gap-2 px-4 py-3 rounded-full bg-primary text-primary-foreground hover:opacity-90 transition-transform duration-200 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          className="fixed bottom-6 right-6 z-30 hidden lg:inline-flex items-center gap-2 px-4 h-11 rounded-lg bg-primary text-primary-foreground hover:opacity-90"
           aria-label="Falar com Consultor de Viagens IA"
         >
           <Bot className="size-5 text-primary-foreground" />
           <span className="text-xs font-bold tracking-wide">Dúvidas sobre o Roteiro? Fale com a IA</span>
-        </button>
+        </Button>
       )}
 
       {/* Drawer de Atendimento Consultor IA */}

@@ -4,6 +4,8 @@ import { getSectionStyle } from "../utils";
 import { Check, Star } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getSafeBuilderHref } from "@/lib/builder/safe-href";
+import { sanitizeBrandedAppHref } from "@/lib/branded-app-links";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 import { useEffectiveViewport } from "@/design-system/vitrine/viewport-context";
 
 export interface PricingTablesCleanProps {
@@ -16,6 +18,7 @@ export interface PricingTablesCleanProps {
 
 export const PricingTablesClean: React.FC<PricingTablesCleanProps> = ({ id, data, styling, className = "", onSelectTier }) => {
   const { isMobile, isMedium } = useEffectiveViewport();
+  const brandScope = useBrandedAppScope();
   const [isAnnual, setIsAnnual] = useState(false);
   const sectionStyle = getSectionStyle(styling);
   const rawTiers = Array.isArray(data?.tiers)
@@ -107,7 +110,11 @@ export const PricingTablesClean: React.FC<PricingTablesCleanProps> = ({ id, data
             const rawPrice = isAnnual && typeof tier.priceAnnualCents === "number" ? tier.priceAnnualCents : tier.priceMonthlyCents;
             const priceFormatted = formatPrice(rawPrice);
             const ctaTarget = tier.ctaHref?.trim() || tier.href?.trim();
-            const ctaHref = ctaTarget ? getSafeBuilderHref(ctaTarget) : null;
+            const ctaHref = ctaTarget
+              ? brandScope.isBrandedApp
+                ? sanitizeBrandedAppHref(ctaTarget, { storeSlug: brandScope.storeSlug })
+                : getSafeBuilderHref(ctaTarget)
+              : null;
 
             return (
               <div

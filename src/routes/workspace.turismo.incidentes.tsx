@@ -392,7 +392,7 @@ export default function TourismIncidentsPage() {
                         size="sm"
                         onClick={() => updateStatusMutation.mutate({ status: 'awaiting_airline' })}
                         disabled={updateStatusMutation.isPending}
-                        className="h-11 min-h-11 px-4 text-xs rounded-xl gap-1 font-semibold cursor-pointer"
+                        className="h-11 min-h-11 px-4 text-xs rounded-lg gap-1 font-semibold cursor-pointer"
                       >
                         Aguardando CIA
                       </Button>
@@ -402,7 +402,7 @@ export default function TourismIncidentsPage() {
                       size="sm"
                       onClick={() => updateStatusMutation.mutate({ status: 'resolved', note: 'Incidente resolvido pela agência.' })}
                       disabled={updateStatusMutation.isPending}
-                      className="h-11 min-h-11 px-4 text-xs rounded-xl gap-1 text-emerald-600 hover:text-emerald-700 font-semibold cursor-pointer"
+                      className="h-11 min-h-11 px-4 text-xs rounded-lg gap-1 text-emerald-600 hover:text-emerald-700 font-semibold cursor-pointer"
                     >
                       <CheckCircle2 className="size-3.5" />
                       Marcar Resolvido
@@ -471,8 +471,10 @@ export default function TourismIncidentsPage() {
                   />
                   <Button
                     type="submit"
+                    size="icon"
+                    aria-label="Enviar registro"
                     disabled={addEventMutation.isPending || !replyText.trim()}
-                    className="size-11 min-h-11 min-w-11 rounded-xl shrink-0 cursor-pointer"
+                    className="size-11 min-h-11 min-w-11 rounded-lg shrink-0 cursor-pointer"
                   >
                     <Send className="size-4" />
                   </Button>
@@ -639,14 +641,14 @@ export default function TourismIncidentsPage() {
                 type="button"
                 variant="outline"
                 onClick={() => setNewOpen(false)}
-                className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold cursor-pointer"
+                className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold cursor-pointer"
               >
                 Cancelar
               </Button>
               <Button
                 type="submit"
                 disabled={createMutation.isPending || !description.trim()}
-                className="h-11 min-h-11 px-5 rounded-xl text-xs font-bold cursor-pointer"
+                className="h-11 min-h-11 px-5 rounded-lg text-xs font-bold cursor-pointer"
               >
                 {createMutation.isPending ? (
                   <><Loader2 className="size-3 animate-spin motion-reduce:animate-none mr-2" />Registrando...</>

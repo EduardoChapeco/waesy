@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { noStoreJsonResponse as json } from "@/lib/utils";
-import { timingSafeCompare } from "@/lib/crypto-vault.server";
+import { hasValidWorkerToken } from "@/lib/ai/worker-auth";
 import { runGlobalMetaAdsTwiceDailySync, syncStoreMetaAdsHierarchy } from "@/services/meta-ads-sync.server";
 
 /**
@@ -12,12 +12,7 @@ export const Route = createFileRoute("/api/cron/meta-ads-sync")({
   server: {
     handlers: {
       POST: async ({ request }: { request: Request }) => {
-        const expectedSecret = process.env.CRON_SECRET?.trim() || process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || "";
-        const authHeader = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim() || "";
-        const cronHeader = request.headers.get("x-cron-secret")?.trim() || "";
-        const token = authHeader || cronHeader;
-
-        if (!expectedSecret || !token || !timingSafeCompare(token, expectedSecret)) {
+        if (!hasValidWorkerToken(request)) {
           return json({ error: "Unauthorized cron trigger" }, 401);
         }
 

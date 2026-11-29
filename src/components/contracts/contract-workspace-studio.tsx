@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -8,6 +8,7 @@ import {
   Bold,
   Check,
   CheckCircle2,
+  Code2,
   Copy,
   Database,
   Download,
@@ -15,6 +16,7 @@ import {
   Eye,
   FileCheck2,
   FilePlus2,
+  FileSpreadsheet,
   FileText,
   Folder,
   FolderPlus,
@@ -29,10 +31,10 @@ import {
   ScanLine,
   Send,
   ShieldCheck,
-  Sparkles,
   Table as TableIcon,
   Trash2,
   Upload,
+  User,
   UserCheck,
   UserPlus,
   XCircle,
@@ -42,6 +44,7 @@ import { toast } from "sonner";
 import { readFileAsDataUrl } from "@/lib/media-utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { SegmentedControl } from "@/design-system/components";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
@@ -64,6 +67,10 @@ import { ContractSignersListCard } from "@/components/contracts/ContractSignersL
 import type { StudioSignerDraft } from "@/lib/contracts/signer-roles";
 export type { StudioSignerDraft };
 import { Textarea } from "@/components/ui/textarea";
+import {
+  WaesyDocumentEditor,
+  type WaesyDocumentEditorHandle,
+} from "@/components/studio/WaesyDocumentEditor";
 import { ContractAuditManifest } from "@/components/contracts/contract-audit-manifest";
 import { ContractVariablePicker } from "@/components/contracts/contract-variable-picker";
 import {
@@ -114,11 +121,19 @@ import {
   resendContractEnvelope,
   saveUserSignatureAndInitials,
 } from "@/services/contracts-vault.functions";
-import { listLeads } from "@/services/crm.functions";
+import { listCustomers, listLeads } from "@/services/crm.functions";
 import { getQuoteDetail, listQuotes } from "@/services/quotes.functions";
 import { uploadMediaUniversal } from "@/services/storage.functions";
 import { getStoreSettings } from "@/services/store.functions";
 import { listAgencyTravelProposals } from "@/services/travel-proposal.functions";
+import { getAgencyTourismClauses } from "@/services/travel-contract.functions";
+import { getAgencySalesAndCommissionConfigFn } from "@/services/travel-pre-boarding-and-commissions.functions";
+import {
+  compileBlankContractForStudio,
+  compileCrmCustomerForStudio,
+  compileTravelProposalForStudio,
+  type StudioPrefillPayload,
+} from "@/lib/contracts/travel-contract-autofill";
 
 const SIGNER_PALETTE = [
   TOKEN_HEX.blue600,
@@ -164,6 +179,12 @@ interface ContractWorkspaceStudioProps {
   mode: "create" | "edit";
   initialContract?: any;
   initialFolderId?: string | null;
+  initialSource?: "proposal" | "crm" | "blank";
+  initialProposalId?: string | null;
+  initialCustomerId?: string | null;
+  initialNiche?: string | null;
+  initialTemplateId?: string | null;
+  initialPolicyKey?: string | null;
 }
 
 function mapAutoPositionedFieldsToDto(
@@ -187,6 +208,12 @@ export function ContractWorkspaceStudio({
   mode,
   initialContract,
   initialFolderId = null,
+  initialSource,
+  initialProposalId = null,
+  initialCustomerId = null,
+  initialNiche = null,
+  initialTemplateId = null,
+  initialPolicyKey = null,
 }: ContractWorkspaceStudioProps) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -226,12 +253,23 @@ export function ContractWorkspaceStudio({
   });
 
   const storeNiche = useMemo(() => {
+    if (initialNiche && initialNiche.trim()) return initialNiche.trim();
     const s = storeInfo as Record<string, any> | undefined;
     return s?.niche || s?.segment || s?.category || "general";
-  }, [storeInfo]);
+  }, [storeInfo, initialNiche]);
 
   const nicheProfile = useMemo(() => resolveContractNicheProfile(storeNiche), [storeNiche]);
   const foldersList = vaultFoldersData?.folders || [];
+
+  // Barra rápida de origem em mode="create" (De Proposta | Do CRM | Em Branco)
+  const [quickOrigin, setQuickOrigin] = useState<"proposal" | "crm" | "blank">(
+    initialSource || "blank",
+  );
+  const [quickOriginPanelOpen, setQuickOriginPanelOpen] = useState<boolean>(false);
+  const [quickCustomerQuery, setQuickCustomerQuery] = useState<string>("");
+  const [hasAppliedInitialPrefill, setHasAppliedInitialPrefill] = useState<boolean>(false);
+  const [studioMetadata, setStudioMetadata] = useState<Record<string, unknown>>({});
+  const [studioClauses, setStudioClauses] = useState<Array<Record<string, unknown>>>([]);
 
   // Estado principal do documento
   const [title, setTitle] = useState<string>(
@@ -344,7 +382,8 @@ export function ContractWorkspaceStudio({
     sourceFileUrl ? "upload" : "compose",
   );
   const [mobilePane, setMobilePane] = useState<"panel" | "canvas">("panel");
-  const [showVarPicker, setShowVarPicker] = useState(false);
+  const [showVarPicker, setShowVarPicker] = useState(true);
+  const docEditorRef = useRef<WaesyDocumentEditorHandle | null>(null);
 
   // Carregamento sob demanda de fontes CRM apenas na aba Importar
   const { data: quotesRes, isLoading: isLoadingQuotes } = useQuery({
@@ -368,8 +407,40 @@ export function ContractWorkspaceStudio({
   const { data: proposalsList = [], isLoading: isLoadingProposals } = useQuery({
     queryKey: ["contract-studio-proposals"],
     queryFn: () => listAgencyTravelProposals(),
-    enabled: sourceMode === "crm" && nicheProfile.allowTravelProposalsImport,
+    enabled:
+      (sourceMode === "crm" && nicheProfile.allowTravelProposalsImport) ||
+      Boolean(initialProposalId) ||
+      (mode === "create" && quickOriginPanelOpen && quickOrigin === "proposal"),
     staleTime: 30_000,
+  });
+
+  const { data: crmCustomersList = [], isLoading: isLoadingCrmCustomers } = useQuery({
+    queryKey: ["contract-studio-crm-customers", quickCustomerQuery, initialCustomerId || ""],
+    queryFn: () =>
+      listCustomers({
+        data: {
+          query: quickCustomerQuery.trim() || undefined,
+          limit: 50,
+        },
+      }),
+    enabled:
+      Boolean(initialCustomerId) ||
+      (mode === "create" && quickOriginPanelOpen && quickOrigin === "crm"),
+    staleTime: 30_000,
+  });
+
+  const { data: agencyTourismClauses = [] } = useQuery({
+    queryKey: ["contract-studio-agency-tourism-clauses"],
+    queryFn: () => getAgencyTourismClauses().catch(() => []),
+    enabled: mode === "create" && (nicheProfile.isTourism || Boolean(initialProposalId)),
+    staleTime: 60_000,
+  });
+
+  const { data: agencyErpSalesConfig } = useQuery({
+    queryKey: ["contract-studio-agency-erp-config"],
+    queryFn: () => getAgencySalesAndCommissionConfigFn({ data: {} }).catch(() => null),
+    enabled: mode === "create" && (nicheProfile.isTourism || Boolean(initialPolicyKey)),
+    staleTime: 60_000,
   });
 
   const [importSourceType, setImportSourceType] = useState<"quote" | "lead" | "invoice" | "proposal">("quote");
@@ -421,6 +492,118 @@ export function ContractWorkspaceStudio({
       setCategory(nicheProfile.defaultCategory);
     }
   }, [mode, initialContract, nicheProfile.defaultCategory]);
+
+  const applyStudioPrefill = (prefill: StudioPrefillPayload, toastLabel?: string) => {
+    const pages = Math.max(1, paginateContractMarkdown(prefill.contentMarkdown).length);
+    setTitle(prefill.title);
+    setCategory(prefill.category);
+    setContentMarkdown(prefill.contentMarkdown);
+    setVariablesApplied(prefill.variablesApplied || {});
+    setLinkedContext(prefill.linkedContext || {});
+    setStudioMetadata(prefill.metadata || {});
+    setStudioClauses((prefill.clauses || []).map((c) => ({ ...c })));
+    setPageCount(pages);
+    setSigners((prev) => [
+      {
+        ...prev[0],
+        name: prefill.signer0.name || prev[0]?.name || "",
+        email: prefill.signer0.email || prev[0]?.email || "",
+        phone: prefill.signer0.phone || prev[0]?.phone || "",
+        cpf: prefill.signer0.cpf || prev[0]?.cpf || "",
+        dispatchChannel: prefill.signer0.dispatchChannel,
+      },
+      ...prev.slice(1),
+    ]);
+    setSignatureFields(
+      mapAutoPositionedFieldsToDto(
+        autoPositionSignatureFieldsFromContent(prefill.contentMarkdown, pages, 1),
+      ),
+    );
+    setQuickOriginPanelOpen(false);
+    if (toastLabel) toast.success(toastLabel);
+  };
+
+  // Auto-hidratação quando aberto a partir do seletor de origem (Proposta / CRM / Em Branco)
+  useEffect(() => {
+    if (mode !== "create" || initialContract || hasAppliedInitialPrefill) return;
+    if (!initialSource && !initialProposalId && !initialCustomerId) return;
+
+    const configuredPolicies = agencyErpSalesConfig?.cancellationPolicies || [];
+    const matchedPolicy = initialPolicyKey
+      ? configuredPolicies.find(
+          (p: any) => p.policyKey === initialPolicyKey || p.policyName === initialPolicyKey,
+        ) || null
+      : null;
+
+    if ((initialSource === "proposal" || initialProposalId) && initialProposalId) {
+      if (isLoadingProposals) return;
+      const foundProp = (proposalsList as any[]).find((p) => p.id === initialProposalId);
+      if (!foundProp) return;
+      const prefill = compileTravelProposalForStudio({
+        proposal: foundProp,
+        storeInfo: (storeInfo as Record<string, any>) || null,
+        templateId: initialTemplateId,
+        agencyClauses: agencyTourismClauses,
+        cancellationPolicy: matchedPolicy,
+      });
+      setHasAppliedInitialPrefill(true);
+      setQuickOrigin("proposal");
+      applyStudioPrefill(prefill, `Proposta "${foundProp.title || foundProp.destination_city}" carregada no Studio.`);
+      return;
+    }
+
+    if ((initialSource === "crm" || initialCustomerId) && initialCustomerId) {
+      if (isLoadingCrmCustomers) return;
+      const foundCustomer = (crmCustomersList as any[]).find((c) => c.id === initialCustomerId);
+      if (!foundCustomer) return;
+      const prefill = compileCrmCustomerForStudio({
+        customer: foundCustomer,
+        storeInfo: (storeInfo as Record<string, any>) || null,
+        isTourism: nicheProfile.isTourism || initialNiche === "tourism",
+        templateId: initialTemplateId,
+        agencyClauses: agencyTourismClauses,
+        cancellationPolicy: matchedPolicy,
+      });
+      setHasAppliedInitialPrefill(true);
+      setQuickOrigin("crm");
+      applyStudioPrefill(
+        prefill,
+        `Cliente "${foundCustomer.fullName || foundCustomer.full_name || foundCustomer.name}" carregado no Studio.`,
+      );
+      return;
+    }
+
+    if (initialSource === "blank") {
+      const prefill = compileBlankContractForStudio({
+        storeInfo: (storeInfo as Record<string, any>) || null,
+        isTourism: nicheProfile.isTourism || initialNiche === "tourism",
+        templateId: initialTemplateId,
+        agencyClauses: agencyTourismClauses,
+        cancellationPolicy: matchedPolicy,
+      });
+      setHasAppliedInitialPrefill(true);
+      setQuickOrigin("blank");
+      applyStudioPrefill(prefill);
+    }
+  }, [
+    mode,
+    initialContract,
+    hasAppliedInitialPrefill,
+    initialSource,
+    initialProposalId,
+    initialCustomerId,
+    initialNiche,
+    initialTemplateId,
+    initialPolicyKey,
+    isLoadingProposals,
+    isLoadingCrmCustomers,
+    proposalsList,
+    crmCustomersList,
+    storeInfo,
+    agencyTourismClauses,
+    agencyErpSalesConfig,
+    nicheProfile.isTourism,
+  ]);
 
   // Compila prévia ao vivo com variáveis da loja + signatário 0
   const compiledPreviewMarkdown = useMemo(() => {
@@ -481,19 +664,30 @@ export function ContractWorkspaceStudio({
   // ─── Manipuladores de Documento e Upload ────────────────────────────────────
 
   const insertTextAtCursor = (snippet: string) => {
-    const textarea = document.getElementById("contract-studio-markdown-editor") as HTMLTextAreaElement | null;
-    if (textarea) {
-      const start = textarea.selectionStart;
-      const end = textarea.selectionEnd;
-      const next = contentMarkdown.slice(0, start) + snippet + contentMarkdown.slice(end);
-      setContentMarkdown(next);
-      setTimeout(() => {
-        textarea.focus();
-        textarea.setSelectionRange(start + snippet.length, start + snippet.length);
-      }, 20);
-    } else {
-      setContentMarkdown((prev) => `${prev}\n${snippet}`);
+    if (docEditorRef.current) {
+      docEditorRef.current.insertText(snippet);
+      return;
     }
+    setContentMarkdown((prev) => {
+      const trimmed = (prev || "").trim();
+      if (!trimmed) return `<p>${snippet.trim()}</p>`;
+      if (/<\/p>\s*$/i.test(trimmed)) {
+        return trimmed.replace(/<\/p>\s*$/i, ` ${snippet.trim()}</p>`);
+      }
+      return `${trimmed}<p>${snippet.trim()}</p>`;
+    });
+  };
+
+  const handleInsertNewClause = () => {
+    const clauseHtml =
+      "<h3>Cláusula — Disposições Complementares</h3><p>Descreva aqui as condições adicionais acordadas entre as partes.</p>";
+    if (docEditorRef.current) {
+      docEditorRef.current.insertHtml(clauseHtml);
+      toast.success("Nova cláusula inserida na folha A4.");
+      return;
+    }
+    setContentMarkdown((prev) => `${(prev || "").trim()}${clauseHtml}`);
+    toast.success("Nova cláusula adicionada à minuta.");
   };
 
   const handleApplyTemplate = (templateId: string) => {
@@ -617,31 +811,13 @@ export function ContractWorkspaceStudio({
       } else if (importSourceType === "proposal" && nicheProfile.allowTravelProposalsImport) {
         const prop: any = (proposalsList as any[]).find((p) => p.id === importRecordId);
         if (!prop) throw new Error("Proposta não encontrada.");
-        customerData = {
-          name: prop.client_name || "Viajante",
-          document: prop.client_document || "",
-          phone: prop.client_whatsapp || "",
-          email: prop.client_email || "",
-        };
-        totalValueCents = Number(prop.pricing?.total_price_cents || 0);
-        docTitle = `Contrato de Viagem — ${prop.title || prop.destination_city || customerData.name}`;
-        items = [
-          {
-            title: prop.title || `Pacote ${prop.destination_city || ""}`,
-            unit: "pacote",
-            quantity: 1,
-            unitPriceCents: totalValueCents,
-            totalPriceCents: totalValueCents,
-          },
-        ];
-        itinerary = Array.isArray(prop.itinerary)
-          ? prop.itinerary.map((d: any, i: number) => ({
-              day: d.day_number || i + 1,
-              title: d.title || `Dia ${i + 1}`,
-              description: d.description || "",
-            }))
-          : [];
-        entityType = "travel_proposal";
+        const prefill = compileTravelProposalForStudio({
+          proposal: prop,
+          storeInfo: (storeInfo as Record<string, any>) || null,
+          agencyClauses: agencyTourismClauses,
+        });
+        applyStudioPrefill(prefill, `Proposta "${prop.title || prop.destination_city}" compilada na minuta.`);
+        return;
       } else {
         const invRow: any = ((invoicesRes as any)?.invoices || []).find((i: any) => i.id === importRecordId);
         if (!invRow?.public_token) throw new Error("Fatura não encontrada.");
@@ -870,6 +1046,7 @@ export function ContractWorkspaceStudio({
           title: title.trim(),
           category: category as any,
           contentMarkdown: safeMarkdown,
+          clauses: studioClauses,
           variables: variablesApplied,
           folderId: folderId || undefined,
           entityType: linkedContext.entityType,
@@ -882,6 +1059,7 @@ export function ContractWorkspaceStudio({
           sourceFileMime: sourceFileMime || undefined,
           dispatchSettings,
           observers,
+          metadata: Object.keys(studioMetadata).length > 0 ? studioMetadata : undefined,
         },
       });
       await queryClient.invalidateQueries({ queryKey: ["contracts-list"] });
@@ -1289,6 +1467,190 @@ export function ContractWorkspaceStudio({
         </div>
       </header>
 
+      {/* Barra Rápida de Origem (De Proposta | Do CRM | Em Branco) — Apenas na Criação */}
+      {mode === "create" && !isLocked && (
+        <div className="border-b border-border/70 bg-muted/20 px-4 py-2 shrink-0 space-y-2">
+          <div className="max-w-4xl mx-auto flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex items-center gap-1 rounded-lg bg-muted/50 border border-border/70 p-1">
+              {(nicheProfile.allowTravelProposalsImport || initialNiche === "tourism") && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    const nextOpen = quickOrigin === "proposal" ? !quickOriginPanelOpen : true;
+                    setQuickOrigin("proposal");
+                    setQuickOriginPanelOpen(nextOpen);
+                  }}
+                  className={cn(
+                    "px-3 rounded-md text-xs font-semibold gap-2",
+                    quickOrigin === "proposal" && quickOriginPanelOpen
+                      ? "bg-background text-foreground border border-border/70 hover:bg-background"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  <FileSpreadsheet className="size-4 text-primary" />
+                  <span>De Proposta</span>
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  const nextOpen = quickOrigin === "crm" ? !quickOriginPanelOpen : true;
+                  setQuickOrigin("crm");
+                  setQuickOriginPanelOpen(nextOpen);
+                }}
+                className={cn(
+                  "px-3 rounded-md text-xs font-semibold gap-2",
+                  quickOrigin === "crm" && quickOriginPanelOpen
+                    ? "bg-background text-foreground border border-border/70 hover:bg-background"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <User className="size-4" />
+                <span>Do CRM</span>
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setQuickOrigin("blank");
+                  setQuickOriginPanelOpen(false);
+                  const blank = compileBlankContractForStudio({
+                    storeInfo: (storeInfo as Record<string, any>) || null,
+                    isTourism: nicheProfile.isTourism || initialNiche === "tourism",
+                    agencyClauses: agencyTourismClauses,
+                  });
+                  applyStudioPrefill(blank, "Minuta em branco pronta para edição.");
+                }}
+                className={cn(
+                  "px-3 rounded-md text-xs font-semibold gap-2",
+                  quickOrigin === "blank" && !quickOriginPanelOpen
+                    ? "bg-background text-foreground border border-border/70 hover:bg-background"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <FileText className="size-4" />
+                <span>Em Branco</span>
+              </Button>
+            </div>
+
+            {linkedContext.entityId && (
+              <span className="text-xs text-muted-foreground">
+                Preenchido de {linkedContext.entityType === "travel_proposal" ? "Proposta" : "CRM"}
+              </span>
+            )}
+          </div>
+
+          {quickOriginPanelOpen && quickOrigin === "proposal" && (
+            <div className="max-w-4xl mx-auto pt-1 pb-2 border-t border-border/50">
+              {isLoadingProposals ? (
+                <div className="py-3 flex items-center gap-2 text-xs text-muted-foreground">
+                  <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
+                  <span>Carregando propostas...</span>
+                </div>
+              ) : (proposalsList as any[]).length === 0 ? (
+                <p className="py-2 text-xs text-muted-foreground">Nenhuma proposta disponível.</p>
+              ) : (
+                <div className="divide-y divide-border/50 max-h-56 overflow-y-auto">
+                  {(proposalsList as any[]).map((prop) => (
+                    <button
+                      key={prop.id}
+                      type="button"
+                      onClick={() => {
+                        const prefill = compileTravelProposalForStudio({
+                          proposal: prop,
+                          storeInfo: (storeInfo as Record<string, any>) || null,
+                          agencyClauses: agencyTourismClauses,
+                        });
+                        applyStudioPrefill(
+                          prefill,
+                          `Proposta "${prop.title || prop.destination_city}" aplicada ao contrato.`,
+                        );
+                      }}
+                      className="w-full py-2 px-2 flex items-center justify-between gap-3 text-left hover:bg-muted/40 transition-colors rounded-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-semibold text-foreground truncate">
+                            {prop.title || prop.destination_city}
+                          </span>
+                          {prop.status === "approved" && (
+                            <Badge variant="outline" className="text-2xs">
+                              Aprovada
+                            </Badge>
+                          )}
+                        </div>
+                        <span className="text-2xs text-muted-foreground truncate block">
+                          {prop.client_name} · {prop.destination_city}
+                        </span>
+                      </div>
+                      <span className="text-xs font-mono font-semibold text-foreground tabular-nums shrink-0">
+                        {formatMoney(prop.pricing?.total_price_cents || 0)}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {quickOriginPanelOpen && quickOrigin === "crm" && (
+            <div className="max-w-4xl mx-auto pt-1 pb-2 border-t border-border/50 space-y-2">
+              <Input
+                value={quickCustomerQuery}
+                onChange={(e) => setQuickCustomerQuery(e.target.value)}
+                placeholder="Buscar cliente por nome, CPF/CNPJ ou telefone..."
+                className="h-11 sm:h-9 text-xs bg-background"
+              />
+              {isLoadingCrmCustomers ? (
+                <div className="py-2 flex items-center gap-2 text-xs text-muted-foreground">
+                  <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
+                  <span>Buscando clientes...</span>
+                </div>
+              ) : (crmCustomersList as any[]).length === 0 ? (
+                <p className="py-2 text-xs text-muted-foreground">Nenhum cliente encontrado.</p>
+              ) : (
+                <div className="divide-y divide-border/50 max-h-52 overflow-y-auto">
+                  {(crmCustomersList as any[]).slice(0, 12).map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => {
+                        const prefill = compileCrmCustomerForStudio({
+                          customer: c,
+                          storeInfo: (storeInfo as Record<string, any>) || null,
+                          isTourism: nicheProfile.isTourism || initialNiche === "tourism",
+                          agencyClauses: agencyTourismClauses,
+                        });
+                        applyStudioPrefill(
+                          prefill,
+                          `Cliente "${c.fullName || c.full_name || c.name}" aplicado ao contrato.`,
+                        );
+                      }}
+                      className="w-full py-2 px-2 flex items-center justify-between gap-3 text-left hover:bg-muted/40 transition-colors rounded-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <div className="min-w-0">
+                        <span className="text-xs font-semibold text-foreground truncate block">
+                          {c.fullName || c.full_name || c.name}
+                        </span>
+                        <span className="text-2xs text-muted-foreground truncate block">
+                          {[c.document || c.taxId, c.phone].filter(Boolean).join(" · ") || "Sem documento"}
+                        </span>
+                      </div>
+                      <span className="text-xs font-semibold text-primary shrink-0">Usar</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Stepper Linear Superior 4 Etapas */}
       <div className="border-b border-border bg-card px-4 py-2 shrink-0">
         <div className="max-w-4xl mx-auto flex items-center justify-between gap-2 overflow-x-auto table-container">
@@ -1336,63 +1698,29 @@ export function ContractWorkspaceStudio({
 
       {/* Workstation Dual-Column (Coluna 2 Contextual + Folha A4 Interativa) */}
       <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
-        {/* Coluna 2 Contextual (Painel de Edição, Upload, Assinantes, Pastas & Rastreamento) */}
+        {/* Coluna 2 Contextual (Painel de Estrutura, Upload, Assinantes, Pastas & Rastreamento) */}
         <aside
+          data-contract-sidebar="true"
           className={cn(
-            "w-full lg:w-96 xl:w-108 shrink-0 border-b lg:border-b-0 lg:border-r border-border bg-card flex flex-col min-h-0 overflow-hidden",
+            "w-full lg:w-80 xl:w-88 shrink-0 border-b lg:border-b-0 lg:border-r border-border bg-card flex flex-col min-h-0 overflow-hidden",
             mobilePane === "panel" ? "flex flex-1 lg:flex-initial" : "hidden lg:flex",
           )}
         >
           {/* Seletor Contextual de 4 Etapas */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 border-b border-border bg-muted/30 p-1 gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={() => setLeftTab("documento")}
-              className={cn(
-                "h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-md text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                leftTab === "documento"
-                  ? "bg-card text-foreground shadow-2xs border border-border/70"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              Documento
-            </button>
-            <button
-              type="button"
-              onClick={() => setLeftTab("assinantes")}
-              className={cn(
-                "h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-md text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                leftTab === "assinantes"
-                  ? "bg-card text-foreground shadow-2xs border border-border/70"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              Assinantes ({signers.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setLeftTab("posicionamento")}
-              className={cn(
-                "h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-md text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                leftTab === "posicionamento"
-                  ? "bg-card text-foreground shadow-2xs border border-border/70"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              Campos ({signatureFields.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setLeftTab("envio")}
-              className={cn(
-                "h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-md text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                leftTab === "envio"
-                  ? "bg-card text-foreground shadow-2xs border border-border/70"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              Cofre & Envio
-            </button>
+          <div className="border-b border-border bg-muted/20 p-2 shrink-0">
+            <SegmentedControl
+              size="sm"
+              fullWidth
+              value={leftTab}
+              onChange={(val) => setLeftTab(val as any)}
+              className="grid grid-cols-2 sm:grid-cols-4 h-auto sm:h-9"
+              options={[
+                { id: "documento", label: "Documento" },
+                { id: "assinantes", label: `Assinantes (${signers.length})` },
+                { id: "posicionamento", label: `Campos (${signatureFields.length})` },
+                { id: "envio", label: "Cofre & Envio" },
+              ]}
+            />
           </div>
 
           {/* Área Rolável da Coluna Contextual */}
@@ -1400,44 +1728,19 @@ export function ContractWorkspaceStudio({
             {/* TAB 1: DOCUMENTO (Redigir Word / Subir PDF-DOCX-MD / Importar CRM) */}
             {leftTab === "documento" && (
               <>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 bg-muted/40 p-1 rounded-lg">
-                  <button
-                    type="button"
-                    disabled={isLocked}
-                    onClick={() => setSourceMode("compose")}
-                    className={cn(
-                      "h-10 min-h-11 sm:min-h-0 rounded-md text-xs font-medium px-2 flex items-center justify-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      sourceMode === "compose" ? "bg-card text-foreground shadow-2xs" : "text-muted-foreground",
-                    )}
-                  >
-                    <FileText className="size-3.5 shrink-0" />
-                    <span>Minuta</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isLocked}
-                    onClick={() => setSourceMode("upload")}
-                    className={cn(
-                      "h-10 min-h-11 sm:min-h-0 rounded-md text-xs font-medium px-2 flex items-center justify-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      sourceMode === "upload" ? "bg-card text-foreground shadow-2xs" : "text-muted-foreground",
-                    )}
-                  >
-                    <Upload className="size-3.5 shrink-0" />
-                    <span>Upload</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isLocked}
-                    onClick={() => setSourceMode("crm")}
-                    className={cn(
-                      "h-10 min-h-11 sm:min-h-0 rounded-md text-xs font-medium px-2 flex items-center justify-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      sourceMode === "crm" ? "bg-card text-foreground shadow-2xs" : "text-muted-foreground",
-                    )}
-                  >
-                    <Database className="size-3.5 shrink-0" />
-                    <span>Negócio</span>
-                  </button>
-                </div>
+                <SegmentedControl
+                  size="sm"
+                  fullWidth
+                  value={sourceMode}
+                  onChange={(val) => {
+                    if (!isLocked) setSourceMode(val as any);
+                  }}
+                  options={[
+                    { id: "compose", label: "Minuta", icon: <FileText className="size-3.5" /> },
+                    { id: "upload", label: "Upload", icon: <Upload className="size-3.5" /> },
+                    { id: "crm", label: "Negócio", icon: <Database className="size-3.5" /> },
+                  ]}
+                />
 
                 {/* Categoria Jurídica */}
                 <div className="space-y-2">
@@ -1607,105 +1910,58 @@ export function ContractWorkspaceStudio({
                   </div>
                 )}
 
-                {/* Editor Estilo Word (Sempre acessível para ajustar texto ou gerar minuta sobre DOCX/MD) */}
-                <div className="space-y-2 pt-2 border-t border-border/70">
-                  <div className="flex flex-wrap items-center justify-between gap-1">
-                    <Label htmlFor="contract-studio-markdown-editor" className="text-xs font-semibold text-foreground">
-                      Redação do Instrumento
-                    </Label>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setShowVarPicker((prev) => !prev)}
-                      className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-2 text-xs text-primary gap-1"
-                    >
-                      <Sparkles className="size-3.5" />
-                      <span>Campos Automáticos</span>
-                    </Button>
-                  </div>
-
-                  {/* Barra de Formatação Estilo Word */}
-                  {!isLocked && (
-                    <div className="flex flex-wrap items-center gap-1 rounded-lg bg-muted/40 p-1">
+                {/* Inserção Rápida no Editor Central A4 (sem duplicar editor na barra lateral) */}
+                {!sourceFileSignedUrl && (
+                  <div className="space-y-3 pt-2 border-t border-border/70">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <Label className="text-xs font-semibold text-foreground">
+                        Inserir na Folha A4
+                      </Label>
                       <Button
                         type="button"
                         variant="ghost"
                         size="sm"
-                        aria-label="Inserir título principal"
-                        onClick={() => insertTextAtCursor("\n# Título da Seção\n")}
-                        className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-2 text-xs"
+                        onClick={() => setShowVarPicker((prev) => !prev)}
+                        className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-2 text-xs text-primary gap-1"
                       >
-                        <Heading1 className="size-3.5" />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        aria-label="Inserir cláusula"
-                        onClick={() => insertTextAtCursor("\n### Cláusula — ")}
-                        className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-2 text-xs"
-                      >
-                        <Heading2 className="size-3.5" />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        aria-label="Inserir texto em negrito"
-                        onClick={() => insertTextAtCursor("**texto em destaque**")}
-                        className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-2 text-xs"
-                      >
-                        <Bold className="size-3.5" />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        aria-label="Inserir tabela"
-                        onClick={() =>
-                          insertTextAtCursor("\n| Descrição | Qtde | Valor |\n| :--- | :---: | ---: |\n| Item | 1 | R$ 0,00 |\n")
-                        }
-                        className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-2 text-xs"
-                      >
-                        <TableIcon className="size-3.5" />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        aria-label="Inserir linha divisória"
-                        onClick={() => insertTextAtCursor("\n---\n")}
-                        className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-2 text-xs"
-                      >
-                        <Minus className="size-3.5" />
+                        <Code2 className="size-4" />
+                        <span>{showVarPicker ? "Ocultar Campos" : "Campos Automáticos"}</span>
                       </Button>
                     </div>
-                  )}
 
-                  {showVarPicker && !isLocked && (
-                    <ContractVariablePicker
-                      storeNiche={storeNiche}
-                      onInsertVariable={(token) => insertTextAtCursor(` ${token} `)}
-                    />
-                  )}
+                    {!isLocked && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={handleInsertNewClause}
+                          className="flex-1 h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 text-xs font-semibold gap-2"
+                        >
+                          <Plus className="size-4" />
+                          <span>Nova Cláusula</span>
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setMobilePane("canvas")}
+                          className="lg:hidden h-11 min-h-11 px-3 text-xs font-semibold gap-2"
+                        >
+                          <FileText className="size-4" />
+                          <span>Abrir Folha A4</span>
+                        </Button>
+                      </div>
+                    )}
 
-                  <Textarea
-                    id="contract-studio-markdown-editor"
-                    rows={12}
-                    disabled={isLocked}
-                    value={contentMarkdown}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setContentMarkdown(val);
-                      if (!sourceFileUrl) {
-                        setPageCount(Math.max(1, paginateContractMarkdown(val).length));
-                      }
-                    }}
-                    placeholder="Redija as cláusulas do contrato..."
-                    className="font-mono text-xs leading-relaxed resize-y"
-                  />
-                </div>
+                    {showVarPicker && !isLocked && (
+                      <ContractVariablePicker
+                        storeNiche={storeNiche}
+                        onInsertVariable={(token) => insertTextAtCursor(` ${token} `)}
+                      />
+                    )}
+                  </div>
+                )}
               </>
             )}
 
@@ -1719,38 +1975,22 @@ export function ContractWorkspaceStudio({
                       {dispatchSettings.signing_order === "sequential" ? "Sequencial" : "Simultânea"}
                     </p>
                   </div>
-                  <div className="flex items-center bg-muted p-1 rounded-lg">
-                    <button
-                      type="button"
-                      disabled={isLocked}
-                      onClick={() =>
-                        setDispatchSettings((prev) => ({ ...prev, signing_order: "parallel" }))
+                  <SegmentedControl
+                    size="sm"
+                    value={dispatchSettings.signing_order}
+                    onChange={(val) => {
+                      if (!isLocked) {
+                        setDispatchSettings((prev) => ({
+                          ...prev,
+                          signing_order: val as "parallel" | "sequential",
+                        }));
                       }
-                      className={cn(
-                        "px-3 h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-md text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                        dispatchSettings.signing_order === "parallel"
-                          ? "bg-card text-foreground shadow-2xs"
-                          : "text-muted-foreground",
-                      )}
-                    >
-                      Paralela
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isLocked}
-                      onClick={() =>
-                        setDispatchSettings((prev) => ({ ...prev, signing_order: "sequential" }))
-                      }
-                      className={cn(
-                        "px-3 h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-md text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                        dispatchSettings.signing_order === "sequential"
-                          ? "bg-card text-foreground shadow-2xs"
-                          : "text-muted-foreground",
-                      )}
-                    >
-                      Sequencial
-                    </button>
-                  </div>
+                    }}
+                    options={[
+                      { id: "parallel", label: "Paralela" },
+                      { id: "sequential", label: "Sequencial" },
+                    ]}
+                  />
                 </div>
 
                 {/* Atalho: Incluir criador como signatário + Adicionar novo */}
@@ -1856,14 +2096,14 @@ export function ContractWorkspaceStudio({
                   </Select>
                 </div>
 
-                {/* Auto-posicionamento Inteligente */}
+                {/* Auto-posicionamento */}
                 <Button
                   type="button"
                   variant="outline"
                   onClick={handleAutoPosition}
                   className="w-full h-11 min-h-11 sm:h-9 sm:min-h-0 text-xs font-semibold gap-2 border-primary/30 text-primary hover:bg-primary/5"
                 >
-                  <Sparkles className="size-4" />
+                  <PenTool className="size-4" />
                   <span>Auto-posicionar Assinaturas</span>
                 </Button>
 
@@ -2287,28 +2527,64 @@ export function ContractWorkspaceStudio({
             </div>
           )}
 
-          {/* Folha A4 Interativa com Drag-and-Drop e Resize Reais */}
-          <div className="flex-1 min-h-0 p-2 sm:p-4 overflow-hidden">
-            <SignaturePositionerCanvas
-              hideSidePanel
-              signers={signerVisualList}
-              fields={signatureFields}
-              pageCount={effectivePagesCount}
-              currentPage={currentPage}
-              onPageChange={setCurrentPage}
-              onFieldsChange={setSignatureFields}
-              selectedSignerIndex={selectedSignerIdx}
-              onSelectedSignerIndexChange={setSelectedSignerIdx}
-              documentTitle={title}
-              contentMarkdown={compiledPreviewMarkdown}
-              sourceFileSignedUrl={sourceFileSignedUrl}
-              sourceFileMime={sourceFileMime}
-              sourceFileName={sourceFileName}
-              readOnly={isLocked}
-              isEditingInPage={leftTab === "documento" && sourceMode === "compose"}
-              onContentMarkdownChange={setContentMarkdown}
-            />
-          </div>
+          {/* Área Central: Editor Word/Docs (Header Ribbon + Folha A4 WYSIWYG) na Etapa 1 ou Posicionador A4 nas Etapas 2-4 / PDF */}
+          {leftTab === "documento" && !isLocked && !sourceFileSignedUrl ? (
+            <div className="flex-1 min-h-0 flex flex-col overflow-hidden" data-contract-word-workspace="true">
+              <WaesyDocumentEditor
+                layoutMode="word_header"
+                value={contentMarkdown}
+                previewContent={compiledPreviewMarkdown}
+                readOnly={isLocked}
+                minHeightClass="min-h-140"
+                documentTitleHeader={title || "Instrumento Contratual"}
+                pageBadgeLabel={
+                  effectivePagesCount > 1
+                    ? `${effectivePagesCount} páginas A4`
+                    : "Página 1 de 1"
+                }
+                placeholder="Redija as cláusulas do contrato diretamente nesta folha A4, insira tabelas ou {{variáveis}}..."
+                variables={[
+                  { key: "{{cliente_nome}}", label: "Contratante" },
+                  { key: "{{cpf}}", label: "CPF/CNPJ" },
+                  { key: "{{empresa_nome}}", label: "Empresa" },
+                  { key: "{{empresa_cnpj}}", label: "CNPJ" },
+                  { key: "{{valor_total}}", label: "Valor Total" },
+                  { key: "{{data_hoje}}", label: "Data Atual" },
+                ]}
+                onEditorReady={(handle) => {
+                  docEditorRef.current = handle;
+                }}
+                onChange={(val) => {
+                  setContentMarkdown(val);
+                  if (!sourceFileUrl) {
+                    setPageCount(Math.max(1, paginateContractMarkdown(val).length));
+                  }
+                }}
+              />
+            </div>
+          ) : (
+            <div className="flex-1 min-h-0 p-2 sm:p-4 overflow-hidden">
+              <SignaturePositionerCanvas
+                hideSidePanel
+                signers={signerVisualList}
+                fields={signatureFields}
+                pageCount={effectivePagesCount}
+                currentPage={currentPage}
+                onPageChange={setCurrentPage}
+                onFieldsChange={setSignatureFields}
+                selectedSignerIndex={selectedSignerIdx}
+                onSelectedSignerIndexChange={setSelectedSignerIdx}
+                documentTitle={title}
+                contentMarkdown={compiledPreviewMarkdown}
+                sourceFileSignedUrl={sourceFileSignedUrl}
+                sourceFileMime={sourceFileMime}
+                sourceFileName={sourceFileName}
+                readOnly={isLocked}
+                isEditingInPage={false}
+                onContentMarkdownChange={setContentMarkdown}
+              />
+            </div>
+          )}
 
           {/* Protocolo Criptográfico Compacto abaixo quando selado (acessível no fim do manifesto) */}
           {isSealed && initialContract?.verification_code && currentVersion?.hash_sha256 && (

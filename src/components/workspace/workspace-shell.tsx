@@ -25,7 +25,6 @@ import { getNicheTranslation } from "@/lib/niches/niche-dictionary";
 import { WorkspaceAccountSwitcher } from "./workspace-account-switcher";
 import { NotificationBell } from "./notification-bell";
 import { WorkspaceAllToolsDialog } from "./workspace-all-tools-dialog";
-import { WorkspaceSidebarFlyout } from "./workspace-sidebar-flyout";
 import { WorkspaceAccessDenied } from "./workspace-access-denied";
 import {
   getBrandVerticalById,
@@ -34,6 +33,7 @@ import {
   type SubscriptionTierId,
 } from "@/lib/multi-brand-engine";
 import { checkStoreVerticalAccess } from "@/lib/architecture/vertical-entitlement";
+import { isPlatformAdminSession } from "@/lib/identity-core";
 
 
 function getStoreContextualAction(storeData: any) {
@@ -155,13 +155,7 @@ export function WorkspaceShell({
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
   const [isSwitching, setIsSwitching] = useState(false);
-  const isPlatformAdmin = Boolean(
-    session?.user?.role === "platform_admin" ||
-    session?.role === "platform_admin" ||
-    session?.role === "master" ||
-    session?.user?.role === "master" ||
-    session?.user?.user_metadata?.role === "platform_admin"
-  );
+  const isPlatformAdmin = isPlatformAdminSession(session);
 
   const memberships = (session?.memberships as any[]) || [];
   const searchParams = new URLSearchParams(typeof window !== "undefined" ? window.location.search : "");
@@ -192,7 +186,11 @@ export function WorkspaceShell({
     return getBrandVerticalById("waesy");
   })();
   const activeStoreTier: SubscriptionTierId =
-    (rawStoreEntity?.subscription_tier || rawStoreEntity?.settings?.subscription_tier || "pro") as SubscriptionTierId;
+    (rawStoreEntity?.subscription_tier ||
+      rawStoreEntity?.plan_tier ||
+      rawStoreEntity?.settings?.subscription_tier ||
+      rawStoreEntity?.settings?.plan_tier ||
+      "free") as SubscriptionTierId;
   const activeEnabledModules: string[] = Array.isArray(rawStoreEntity?.enabled_modules)
     ? rawStoreEntity.enabled_modules
     : Array.isArray(rawStoreEntity?.settings?.enabled_modules)
@@ -424,9 +422,21 @@ export function WorkspaceShell({
 
   const userInitial = userDisplayName.charAt(0).toUpperCase();
 
+  const mergedStoreContext = useMemo(
+    () => ({
+      ...(activeStore || {}),
+      ...(rawStoreEntity || {}),
+      settings: {
+        ...(activeStore?.settings || {}),
+        ...(rawStoreEntity?.settings || {}),
+      },
+    }),
+    [activeStore, rawStoreEntity],
+  );
+
   const masterPillars = useMemo(
-    () => getMasterSidebarPillars(activeModules, activeStore),
-    [activeModules, activeStore]
+    () => getMasterSidebarPillars(activeModules, mergedStoreContext),
+    [activeModules, mergedStoreContext]
   );
 
   const matchedRoutePillarId = useMemo(() => {
@@ -545,54 +555,98 @@ export function WorkspaceShell({
 
   const NavLinks = ({ isMobile = false }: { isMobile?: boolean }) => (
     <div className="flex flex-col space-y-1 select-none">
+      {masterPillars.length === 0 ? (
+        <div className="rounded-lg border border-border/60 px-3 py-4 text-xs text-muted-foreground">
+          Nenhum módulo disponível.
+        </div>
+      ) : (
+        masterPillars.map((pillar) => {
+          const PillarIcon = pillar.icon;
+          const isPillarActive = matchedRoutePillarId === pillar.id;
+          const isExpanded = expandedGroups[pillar.id] ?? isPillarActive;
 
- {/* Lista de Grupos de Navegação com Flyout Flutuante / Accordion */}
- {activeModules.length === 0 ? (
- <div className="rounded-lg border border-border/60 px-3 py-4 text-xs text-muted-foreground">
- Nenhum módulo disponível.
- </div>
- ) : activeModules.map((group, idx) => {
- const prevGroup = idx > 0 ? activeModules[idx - 1] : undefined;
- const isNewSection = prevGroup && group.section && group.section !== prevGroup.section;
+          return (
+            <div key={pillar.id} className="space-y-1">
+              <button
+                type="button"
+                onClick={() => toggleGroup(pillar.id)}
+                className={cn(
+                  "flex min-h-11 w-full items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+                  isPillarActive
+                    ? "text-foreground bg-muted/60 font-bold"
+                    : "text-muted-foreground hover:text-foreground hover:bg-muted/60",
+                )}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <PillarIcon className="size-4 shrink-0" />
+                  <span className="truncate">{pillar.label}</span>
+                </div>
+                {isExpanded ? (
+                  <ChevronDown className="size-3.5 text-muted-foreground shrink-0" />
+                ) : (
+                  <ChevronRight className="size-3.5 text-muted-foreground shrink-0" />
+                )}
+              </button>
 
- const sectionLabel =
- group.section === "master"
- ? "Principal"
- : group.section === "niche"
- ? (currentSemantics?.name ? `Operação · ${currentSemantics.name}` : "Operação do Segmento")
- : group.section === "corporate"
- ? "Gestão Corporativa"
- : undefined;
+              {isExpanded && (
+                <div className="ml-3 pl-3 space-y-1 pt-1 border-l border-border/40">
+                  {pillar.items.map((item) => {
+                    const isItemActive =
+                      item.path === "/workspace"
+                        ? currentPath === "/workspace" || currentPath === "/workspace/"
+                        : currentPath === item.path || currentPath.startsWith(item.path + "/");
+                    const itemClass = cn(
+                      "flex min-h-11 items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+                      isItemActive
+                        ? "bg-sidebar-active text-foreground font-semibold"
+                        : "text-muted-foreground hover:text-foreground hover:bg-muted/60",
+                    );
 
- const isGroupActive = group.items.some((item) =>
- item.path === "/workspace"
- ? currentPath === "/workspace"
- : currentPath.startsWith(item.path),
- );
- const isExpanded = expandedGroups[group.id] ?? isGroupActive;
+                    if (item.externalNewTab) {
+                      return (
+                        <a
+                          key={item.path}
+                          href={item.path}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={() => {
+                            if (isMobile) setIsMobileMenuOpen(false);
+                          }}
+                          className={cn(
+                            itemClass,
+                            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          )}
+                        >
+                          <span className="truncate">{item.label}</span>
+                          <ExternalLink className="size-3.5 text-muted-foreground shrink-0" />
+                        </a>
+                      );
+                    }
 
- return (
- <div key={group.id} className="space-y-1">
- {isNewSection && sectionLabel && (
- <div className="pt-3 pb-1 px-3 flex items-center gap-2 select-none">
- <span className="text-xs font-mono font-bold tracking-wider text-muted-foreground/60 uppercase truncate">
- {sectionLabel}
- </span>
- <div className="h-px bg-border/40 flex-1 shrink-0" />
- </div>
- )}
- <WorkspaceSidebarFlyout
- group={group}
- currentPath={currentPath}
- isExpanded={isExpanded}
- onToggleExpand={() => toggleGroup(group.id)}
- isMobile={isMobile}
- />
- </div>
- );
- })}
- </div>
- );
+                    return (
+                      <Link
+                        key={item.path}
+                        to={item.path as any}
+                        onClick={() => {
+                          if (isMobile) setIsMobileMenuOpen(false);
+                        }}
+                        className={cn(
+                          itemClass,
+                          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        )}
+                      >
+                        <span className="truncate">{item.label}</span>
+                      </Link>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        })
+      )}
+    </div>
+  );
 
   return (
     <div className="flex h-dvh w-full overflow-hidden bg-background text-foreground selection:bg-primary selection:text-primary-foreground font-sans relative">
@@ -651,7 +705,12 @@ export function WorkspaceShell({
                             setIsSubSidebarOpen(true);
                           }
                           if (!isRouteInPillar && pillar.defaultPath) {
-                            navigate({ to: pillar.defaultPath as never });
+                            const defaultItem = pillar.items.find((i) => i.path === pillar.defaultPath);
+                            if (defaultItem?.externalNewTab && typeof window !== "undefined") {
+                              window.open(pillar.defaultPath, "_blank", "noopener,noreferrer");
+                            } else {
+                              navigate({ to: pillar.defaultPath as any });
+                            }
                           }
                         }}
                         aria-label={pillar.label}
@@ -672,7 +731,7 @@ export function WorkspaceShell({
                       </button>
                     </TooltipTrigger>
                     <TooltipContent side="right" sideOffset={8}>
-                      {pillar.label}
+                      {pillar.badge ? `${pillar.label} · ${pillar.badge}` : pillar.label}
                     </TooltipContent>
                   </Tooltip>
                 );
@@ -684,7 +743,8 @@ export function WorkspaceShell({
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Link
-                    to={"/workspace/builder" as never}
+                    to="/workspace/builder"
+                    search={{ doc: undefined }}
                     aria-label="Sites"
                     aria-current={currentPath.startsWith("/workspace/builder") ? "page" : undefined}
                     className={cn(
@@ -721,7 +781,7 @@ export function WorkspaceShell({
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Link
-                    to={"/workspace/inteligencia/ia" as never}
+                    to="/workspace/configuracoes/inteligencia-artificial"
                     aria-label="Capacidade Operacional"
                     className="size-11 min-w-11 min-h-11 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-rail-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
@@ -788,10 +848,15 @@ export function WorkspaceShell({
               <div className="space-y-3">
                 {activeMasterPillar && (
                   <div className="space-y-3">
-                    <div className="px-3 pt-1">
+                    <div className="px-3 pt-1 flex items-center justify-between gap-2">
                       <span className="text-xs font-semibold text-foreground truncate block">
                         {activeMasterPillar.label}
                       </span>
+                      {activeMasterPillar.badge && (
+                        <span className="px-2 py-1 text-3xs font-mono font-semibold rounded-md bg-sidebar-active text-foreground shrink-0 tabular-nums">
+                          {activeMasterPillar.badge}
+                        </span>
+                      )}
                     </div>
                     {activeMasterPillar.groups.map((group) => (
                       <div key={group.id} className="space-y-1">
@@ -811,16 +876,44 @@ export function WorkspaceShell({
                                 : currentPath === item.path ||
                                   currentPath.startsWith(item.path + "/");
 
+                            const linkClassName = cn(
+                              "flex items-center justify-between gap-2 px-3 min-h-11 py-2 rounded-xl text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                              isItemActive
+                                ? "bg-sidebar-active text-foreground font-semibold"
+                                : "text-muted-foreground hover:text-foreground hover:bg-rail-hover font-medium",
+                            );
+
+                            if (item.externalNewTab) {
+                              return (
+                                <a
+                                  key={item.path}
+                                  href={item.path}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className={linkClassName}
+                                >
+                                  <div className="flex items-center gap-3 min-w-0">
+                                    <StatefulNavIcon
+                                      icon={ItemIcon}
+                                      active={isItemActive}
+                                      size={18}
+                                      className={cn(
+                                        "size-4.5 shrink-0",
+                                        isItemActive ? "text-foreground" : "text-muted-foreground",
+                                      )}
+                                    />
+                                    <span className="truncate">{item.label}</span>
+                                  </div>
+                                  <ExternalLink className="size-3.5 text-muted-foreground shrink-0" />
+                                </a>
+                              );
+                            }
+
                             return (
                               <Link
                                 key={item.path}
-                                to={item.path as never}
-                                className={cn(
-                                  "flex items-center justify-between gap-2 px-3 min-h-11 py-2 rounded-xl text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                                  isItemActive
-                                    ? "bg-sidebar-active text-foreground font-semibold"
-                                    : "text-muted-foreground hover:text-foreground hover:bg-rail-hover font-medium"
-                                )}
+                                to={item.path as any}
+                                className={linkClassName}
                               >
                                 <div className="flex items-center gap-3 min-w-0">
                                   <StatefulNavIcon
@@ -901,7 +994,7 @@ export function WorkspaceShell({
                   <Button
                     variant="outline"
                     size="icon"
-                    className="size-11 min-w-11 min-h-11 rounded-xl border-border/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                    className="size-11 min-w-11 min-h-11 rounded-lg border-border/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                   >
                     <Sliders className="size-4" />
                   </Button>
@@ -1030,7 +1123,7 @@ export function WorkspaceShell({
                   asChild
                   size="sm"
                   variant="ghost"
-                  className="h-11 min-h-11 rounded-xl text-xs font-semibold gap-2 hidden waesy-expanded-flex text-muted-foreground hover:text-foreground hover:bg-rail-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  className="h-11 min-h-11 rounded-lg text-xs font-semibold gap-2 hidden waesy-expanded-flex text-muted-foreground hover:text-foreground hover:bg-rail-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 >
                   <Link
                     to="/app/$slug"
@@ -1057,9 +1150,9 @@ export function WorkspaceShell({
                   asChild
                   size="sm"
                   variant="ghost"
-                  className="h-11 min-h-11 rounded-xl text-xs font-semibold gap-2 hidden waesy-expanded-flex text-muted-foreground hover:text-foreground hover:bg-rail-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  className="h-11 min-h-11 rounded-lg text-xs font-semibold gap-2 hidden waesy-expanded-flex text-muted-foreground hover:text-foreground hover:bg-rail-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 >
-                  <Link to={opAction.path as never}>
+                  <Link to={opAction.path as any}>
                     <OpIcon className="size-3.5 text-muted-foreground" />
                     <span>{opAction.label}</span>
                   </Link>
@@ -1112,7 +1205,7 @@ export function WorkspaceShell({
                       {session?.email || session?.user?.email}
                     </p>
                     <span className="inline-block mt-1 px-2 py-1 rounded-md text-2xs font-bold bg-muted text-foreground truncate max-w-full">
-                      {activeStore?.name || "Loja"}
+                      {activeStore?.name || "Empresa"}
                     </span>
                   </div>
                 </DropdownMenuLabel>
@@ -1183,7 +1276,8 @@ export function WorkspaceShell({
                 currentPath === "/workspace/atendimento/chat" ||
                 currentPath.startsWith("/workspace/atendimento/chat/") ||
                 currentPath.startsWith("/workspace/copilot") ||
-                currentPath.startsWith("/workspace/whatsapp") ||
+                (currentPath.startsWith("/workspace/whatsapp") &&
+                  !currentPath.startsWith("/workspace/whatsapp/automacoes")) ||
                 currentPath.startsWith("/workspace/suporte") ||
                 (currentPath.startsWith("/workspace/contratos/") &&
                   currentPath !== "/workspace/contratos" &&
@@ -1252,7 +1346,17 @@ export function WorkspaceShell({
           const OpIcon = opAction.icon;
           const isOverview = currentPath === "/workspace" || currentPath === "/workspace/";
           const isOpActive = currentPath.startsWith(opAction.path);
-          const isCatalogActive = currentPath.startsWith("/workspace/catalogo") || currentPath.startsWith("/workspace/agenda/servicos");
+          const thirdTab =
+            currentSemantics.nicheId === "tourism"
+              ? { path: "/workspace/turismo/viagens", label: "Viagens", icon: Plane }
+              : currentSemantics.nicheId === "services"
+                ? { path: "/workspace/agenda/servicos", label: "Serviços", icon: Calendar }
+                : currentSemantics.nicheId === "gastronomy"
+                  ? { path: "/workspace/catalogo/produtos", label: "Cardápio", icon: UtensilsCrossed }
+                  : { path: "/workspace/catalogo/produtos", label: "Catálogo", icon: Package };
+          const ThirdTabIcon = thirdTab.icon;
+          const isThirdTabActive =
+            currentPath === thirdTab.path || currentPath.startsWith(thirdTab.path + "/");
           const isFinanceActive = currentPath.startsWith("/workspace/financeiro");
 
           return (
@@ -1268,7 +1372,7 @@ export function WorkspaceShell({
                 )}
               >
                 <StatefulNavIcon icon={LayoutDashboard} active={isOverview} size={18} className="size-4 shrink-0" />
-                <span className="truncate">Painel</span>
+                <span className="truncate">Início</span>
               </Link>
 
               <Link
@@ -1283,14 +1387,14 @@ export function WorkspaceShell({
               </Link>
 
               <Link
-                to="/workspace/catalogo/produtos"
+                to={thirdTab.path as any}
                 className={cn(
                   "h-11 min-h-11 rounded-lg flex flex-col items-center justify-center gap-1 text-xs transition-colors active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
-                  isCatalogActive ? "text-foreground font-semibold bg-sidebar-active" : "text-muted-foreground hover:text-foreground font-medium"
+                  isThirdTabActive ? "text-foreground font-semibold bg-sidebar-active" : "text-muted-foreground hover:text-foreground font-medium"
                 )}
               >
-                <StatefulNavIcon icon={Package} active={isCatalogActive} size={18} className="size-4 shrink-0" />
-                <span className="truncate">Catálogo</span>
+                <StatefulNavIcon icon={ThirdTabIcon} active={isThirdTabActive} size={18} className="size-4 shrink-0" />
+                <span className="truncate">{thirdTab.label}</span>
               </Link>
 
               <Link

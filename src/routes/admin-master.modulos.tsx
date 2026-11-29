@@ -741,7 +741,7 @@ function AdminMasterModulosPage() {
                   type="button"
                   variant="ghost"
                   onClick={() => setStoreModalType("infotravel_extension")}
-                  className="w-full h-10 font-semibold text-xs focus-visible:ring-2 focus-visible:ring-ring gap-2 border border-border/60 hover:bg-muted"
+                  className="w-full h-11 min-h-11 font-semibold text-xs focus-visible:ring-2 focus-visible:ring-ring gap-2 border border-border/60 hover:bg-muted"
                 >
                   <Eye className="size-4" />
                   <span>Visualizar na Store</span>
@@ -789,7 +789,7 @@ function AdminMasterModulosPage() {
                   type="button"
                   variant="ghost"
                   onClick={() => setStoreModalType("whatsapp_extension")}
-                  className="w-full h-10 font-semibold text-xs focus-visible:ring-2 focus-visible:ring-ring gap-2 border border-border/60 hover:bg-muted"
+                  className="w-full h-11 min-h-11 font-semibold text-xs focus-visible:ring-2 focus-visible:ring-ring gap-2 border border-border/60 hover:bg-muted"
                 >
                   <Eye className="size-4" />
                   <span>Visualizar na Store</span>
@@ -837,7 +837,7 @@ function AdminMasterModulosPage() {
                   type="button"
                   variant="ghost"
                   onClick={() => setStoreModalType("infotravel_miner")}
-                  className="w-full h-10 font-semibold text-xs focus-visible:ring-2 focus-visible:ring-ring gap-2 border border-border/60 hover:bg-muted"
+                  className="w-full h-11 min-h-11 font-semibold text-xs focus-visible:ring-2 focus-visible:ring-ring gap-2 border border-border/60 hover:bg-muted"
                 >
                   <Eye className="size-4" />
                   <span>Visualizar na Store</span>
@@ -871,7 +871,7 @@ function AdminMasterModulosPage() {
                 size="sm"
                 disabled={isLoadingRequests}
                 onClick={refreshExtensionData}
-                className="h-9 px-3 text-xs font-semibold gap-2 self-start sm:self-auto focus-visible:ring-2 focus-visible:ring-ring"
+                className="h-11 min-h-11 sm:h-9 px-3 text-xs font-semibold gap-2 self-start sm:self-auto focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <RefreshCw className={`size-3.5 ${isLoadingRequests ? "animate-spin motion-reduce:animate-none" : ""}`} />
                 <span>Atualizar Fila</span>
@@ -954,7 +954,7 @@ function AdminMasterModulosPage() {
                               size="sm"
                               disabled={isProcessing}
                               onClick={() => handleReviewRequest(req, "approved")}
-                              className="h-9 px-3 text-xs font-bold border-success/40 text-success hover:bg-success/10 focus-visible:ring-2 focus-visible:ring-ring gap-2"
+                              className="h-11 min-h-11 sm:h-9 px-3 text-xs font-bold border-success/40 text-success hover:bg-success/10 focus-visible:ring-2 focus-visible:ring-ring gap-2"
                             >
                               {isProcessing ? (
                                 <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
@@ -969,7 +969,7 @@ function AdminMasterModulosPage() {
                               size="sm"
                               disabled={isProcessing}
                               onClick={() => handleReviewRequest(req, "rejected")}
-                              className="h-9 px-3 text-xs font-semibold text-destructive hover:bg-destructive/10 focus-visible:ring-2 focus-visible:ring-ring gap-2"
+                              className="h-11 min-h-11 sm:h-9 px-3 text-xs font-semibold text-destructive hover:bg-destructive/10 focus-visible:ring-2 focus-visible:ring-ring gap-2"
                             >
                               <X className="size-3.5" />
                               <span>Rejeitar</span>
@@ -982,7 +982,7 @@ function AdminMasterModulosPage() {
                             size="sm"
                             disabled={isProcessing}
                             onClick={() => handleReviewRequest(req, "rejected")}
-                            className="h-9 px-3 text-xs font-semibold text-destructive hover:bg-destructive/10 focus-visible:ring-2 focus-visible:ring-ring gap-2"
+                            className="h-11 min-h-11 sm:h-9 px-3 text-xs font-semibold text-destructive hover:bg-destructive/10 focus-visible:ring-2 focus-visible:ring-ring gap-2"
                           >
                             <UserX className="size-3.5" />
                             <span>Revogar Acesso</span>
@@ -994,7 +994,7 @@ function AdminMasterModulosPage() {
                             size="sm"
                             disabled={isProcessing}
                             onClick={() => handleReviewRequest(req, "approved")}
-                            className="h-9 px-3 text-xs font-bold border-success/40 text-success hover:bg-success/10 focus-visible:ring-2 focus-visible:ring-ring gap-2"
+                            className="h-11 min-h-11 sm:h-9 px-3 text-xs font-bold border-success/40 text-success hover:bg-success/10 focus-visible:ring-2 focus-visible:ring-ring gap-2"
                           >
                             <Check className="size-3.5" />
                             <span>Reconsiderar & Liberar</span>
@@ -1080,7 +1080,7 @@ function AdminMasterModulosPage() {
                                   size="sm"
                                   disabled={togglingStoreExtension === `${store.id}_infotravel_extension`}
                                   onClick={() => handleToggleStoreExtension(store.id, "infotravel_extension", authInfotravel)}
-                                  className={`h-8 px-2 text-2xs font-semibold focus-visible:ring-2 focus-visible:ring-ring ${
+                                  className={`h-11 min-h-11 sm:h-8 px-2 text-2xs font-semibold focus-visible:ring-2 focus-visible:ring-ring ${
                                     authInfotravel
                                       ? "border-success/50 text-success bg-success/10"
                                       : "text-muted-foreground hover:text-foreground"
@@ -1111,7 +1111,7 @@ function AdminMasterModulosPage() {
                                   size="sm"
                                   disabled={togglingStoreExtension === `${store.id}_whatsapp_extension`}
                                   onClick={() => handleToggleStoreExtension(store.id, "whatsapp_extension", authWhatsapp)}
-                                  className={`h-8 px-2 text-2xs font-semibold focus-visible:ring-2 focus-visible:ring-ring ${
+                                  className={`h-11 min-h-11 sm:h-8 px-2 text-2xs font-semibold focus-visible:ring-2 focus-visible:ring-ring ${
                                     authWhatsapp
                                       ? "border-success/50 text-success bg-success/10"
                                       : "text-muted-foreground hover:text-foreground"
@@ -1142,7 +1142,7 @@ function AdminMasterModulosPage() {
                                   size="sm"
                                   disabled={togglingStoreExtension === `${store.id}_infotravel_miner`}
                                   onClick={() => handleToggleStoreExtension(store.id, "infotravel_miner", authMiner)}
-                                  className={`h-8 px-2 text-2xs font-semibold focus-visible:ring-2 focus-visible:ring-ring ${
+                                  className={`h-11 min-h-11 sm:h-8 px-2 text-2xs font-semibold focus-visible:ring-2 focus-visible:ring-ring ${
                                     authMiner
                                       ? "border-success/50 text-success bg-success/10"
                                       : "text-muted-foreground hover:text-foreground"
@@ -1176,7 +1176,7 @@ function AdminMasterModulosPage() {
                     variant="ghost"
                     size="sm"
                     onClick={() => setShowAllStores((prev) => !prev)}
-                    className="h-8 px-2 text-2xs font-semibold text-primary focus-visible:ring-2 focus-visible:ring-ring"
+                    className="h-11 min-h-11 sm:h-8 px-2 text-2xs font-semibold text-primary focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {showAllStores ? "Recolher lista" : "Ver todas"}
                   </Button>
@@ -1510,7 +1510,7 @@ function AdminMasterModulosPage() {
                                       size="sm"
                                       disabled={isToggling}
                                       onClick={() => handleToggleStoreModule(store.id, cm.id, isAddonSubscribed)}
-                                      className={`h-8 px-2 text-2xs font-semibold focus-visible:ring-2 focus-visible:ring-ring ${
+                                      className={`h-11 min-h-11 sm:h-8 px-2 text-2xs font-semibold focus-visible:ring-2 focus-visible:ring-ring ${
                                         isAddonSubscribed
                                           ? "border-success/50 text-success bg-success/10"
                                           : "text-muted-foreground hover:text-foreground"
@@ -1551,7 +1551,7 @@ function AdminMasterModulosPage() {
                                   variant="outline"
                                   size="sm"
                                   onClick={() => openInvoiceDialogForStore(store)}
-                                  className="h-8 px-2 text-2xs font-semibold gap-1 focus-visible:ring-2 focus-visible:ring-ring"
+                                  className="h-11 min-h-11 sm:h-8 px-2 text-2xs font-semibold gap-1 focus-visible:ring-2 focus-visible:ring-ring"
                                 >
                                   <Receipt className="size-3" />
                                   <span>Emitir Fatura</span>

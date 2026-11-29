@@ -384,13 +384,15 @@ export function CustomerSuccessOnboardingSheet({
                             )}
 
                             <Link
-                              to={"/workspace/atendimento/chat" as any}
+                              to="/workspace/atendimento/chat"
                               search={{
                                 threadId: row.thread_id || undefined,
                                 search: !row.thread_id ? row.customer_name : undefined,
-                              } as any}
+                              }}
+                              target="_blank"
+                              rel="noopener noreferrer"
                               className="px-2 py-1 rounded-md border border-border/70 bg-background hover:bg-muted text-foreground text-xs font-medium inline-flex items-center gap-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                              title="Abrir conversa no Atendimento"
+                              title="Abrir conversa no Chat"
                             >
                               <MessageSquare className="size-3 text-emerald-600" />
                               <span>Chat</span>

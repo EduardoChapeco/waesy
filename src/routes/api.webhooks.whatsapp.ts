@@ -377,15 +377,53 @@ export const Route = createFileRoute("/api/webhooks/whatsapp")({
                   }
                 }
 
+                const { buildCanonicalPhoneVariants, computeWhatsAppThreadCanonicalKey } = await import(
+                  "@/lib/whatsapp-canonical-phone"
+                );
                 const entityId = `${phoneNumberId}:${senderPhone}`;
-                const { data: existingThread } = await supabase
+                const expectedMetaCanonicalKey = computeWhatsAppThreadCanonicalKey({
+                  storeId: targetStoreId,
+                  contextType: "whatsapp",
+                  threadType: "store",
+                  phone: normalizedSenderPhone,
+                });
+                const senderPhoneVariants = buildCanonicalPhoneVariants(normalizedSenderPhone);
+                const metaLookupOr = [
+                  `entity_id.eq.${entityId}`,
+                  `channel_identity_id.eq.${channelIdentity.id}`,
+                  ...(expectedMetaCanonicalKey ? [`canonical_key.eq.${expectedMetaCanonicalKey}`] : []),
+                  ...senderPhoneVariants.flatMap((v) => [`primary_phone_e164.eq.${v}`, `entity_id.eq.${v}`]),
+                ];
+                const { isThreadMergedDuplicate, pickCanonicalKeeperThread } = await import(
+                  "@/lib/whatsapp-thread-dedupe"
+                );
+                const { mergeDuplicateChatThreadsSafe } = await import(
+                  "@/services/whatsapp-thread-merge.server"
+                );
+                const { data: existingCandidates } = await supabase
                   .from("chat_threads")
-                  .select("id, metadata, attribution")
+                  .select("id, status, metadata, attribution, created_at, last_message_at, updated_at, customer_id, lead_id, guest_name")
                   .eq("store_id", targetStoreId)
-                  .eq("channel_identity_id", channelIdentity.id)
                   .eq("context_type", "whatsapp")
-                  .eq("entity_id", entityId)
-                  .maybeSingle();
+                  .neq("status", "archived")
+                  .or(metaLookupOr.join(","))
+                  .order("updated_at", { ascending: false })
+                  .limit(10);
+
+                const activeMetaCandidates = (existingCandidates || []).filter(
+                  (candidate: any) => !isThreadMergedDuplicate(candidate),
+                );
+                let existingThread: any = null;
+                if (activeMetaCandidates.length >= 2) {
+                  existingThread = pickCanonicalKeeperThread(activeMetaCandidates);
+                  for (const orphan of activeMetaCandidates) {
+                    if (orphan.id && existingThread?.id && orphan.id !== existingThread.id) {
+                      await mergeDuplicateChatThreadsSafe(supabase, existingThread.id, orphan.id).catch(() => null);
+                    }
+                  }
+                } else {
+                  existingThread = activeMetaCandidates[0] || null;
+                }
 
                 let threadId: string | null = existingThread?.id || null;
                 let currentThreadMeta: Record<string, any> = (existingThread?.metadata as Record<string, any>) || {};
@@ -403,21 +441,49 @@ export const Route = createFileRoute("/api/webhooks/whatsapp")({
                     })
                     .eq("id", threadId);
                 } else {
+                  let metaRoutedDept = "geral";
+                  let metaRoutedAgentId: string | null = null;
+                  let metaRoutingMeta: Record<string, unknown> = {};
+                  let metaNeedsNextShiftTask = false;
+                  try {
+                    const { routeIncomingChatConversation } = await import(
+                      "@/services/attendance-routing-engine.server"
+                    );
+                    const routed = await routeIncomingChatConversation({
+                      db: supabase,
+                      storeId: targetStoreId,
+                      channelInstanceId: officialInstance?.id || null,
+                      customerName,
+                      customerPhone: normalizedSenderPhone,
+                      isNewThread: true,
+                    });
+                    metaRoutedDept = routed.department || "geral";
+                    metaRoutedAgentId = routed.assignedAgentId;
+                    metaRoutingMeta = routed.routingMetadata;
+                    metaNeedsNextShiftTask =
+                      routed.decision.mode === "after_hours" ||
+                      (!routed.assignedAgentId && routed.decision.activateAiOffHours);
+                  } catch (routeErr) {
+                    console.warn("[api.webhooks.whatsapp] Fallback roteamento Meta Cloud:", routeErr);
+                  }
+
                   currentThreadMeta = {
                     whatsapp_jid: String(message.from),
                     ...(rawContactName ? { push_name: rawContactName } : {}),
+                    ...metaRoutingMeta,
                   };
-                  const { data: createdThread } = await supabase
+                  const { data: createdThread, error: createThreadErr } = await supabase
                     .from("chat_threads")
                     .insert({
                       store_id: targetStoreId,
                       channel_instance_id: officialInstance?.id || null,
                       channel_identity_id: channelIdentity.id,
+                      ...(metaRoutedAgentId ? { assigned_to_profile_id: metaRoutedAgentId } : {}),
                       guest_name: customerName,
                       primary_phone_e164: normalizedSenderPhone,
                       status: "open",
                       subject: `WhatsApp ${normalizedSenderPhone}`,
-                      department: "geral",
+                      department: metaRoutedDept,
                       priority: "normal",
                       context_type: "whatsapp",
                       entity_id: entityId,
@@ -434,6 +500,74 @@ export const Route = createFileRoute("/api/webhooks/whatsapp")({
 
                   threadId = createdThread?.id || null;
                   if (createdThread?.attribution) currentThreadAttr = createdThread.attribution as Record<string, any>;
+
+                  if (metaNeedsNextShiftTask && threadId) {
+                    try {
+                      const { loadStoreRoutingSnapshot, ensureOffHoursNextShiftTask } = await import(
+                        "@/services/attendance-routing-engine.server"
+                      );
+                      const snap = await loadStoreRoutingSnapshot(supabase, targetStoreId);
+                      const sec = snap.sectors.find((s) => s.sectorKey === metaRoutedDept) || snap.sectors[0] || null;
+                      await ensureOffHoursNextShiftTask({
+                        db: supabase,
+                        storeId: targetStoreId,
+                        threadId,
+                        sector: sec,
+                        companySchedule: snap.companySchedule,
+                        holidays: snap.holidays,
+                        customerName,
+                        customerPhone: normalizedSenderPhone,
+                        managerIds: snap.managerIds,
+                      });
+                    } catch (taskErr) {
+                      console.warn("[api.webhooks.whatsapp] Falha ao criar tarefa próximo turno:", taskErr);
+                    }
+                  }
+
+                  // 23505 = ja existe conversa canonica deste telefone (ex.: criada pelo sync Evolution):
+                  // reutiliza em vez de descartar a mensagem, ignorando threads arquivadas ou fundidas.
+                  if (!threadId && (createThreadErr as any)?.code === "23505") {
+                    const recoveryOr = [
+                      ...(expectedMetaCanonicalKey ? [`canonical_key.eq.${expectedMetaCanonicalKey}`] : []),
+                      ...senderPhoneVariants.map((v) => `primary_phone_e164.eq.${v}`),
+                    ];
+                    const { data: recoveryCandidates } = await supabase
+                      .from("chat_threads")
+                      .select("id, status, metadata, attribution, created_at, last_message_at, updated_at, customer_id, lead_id, guest_name")
+                      .eq("store_id", targetStoreId)
+                      .eq("context_type", "whatsapp")
+                      .neq("status", "archived")
+                      .or(recoveryOr.join(","))
+                      .order("created_at", { ascending: true })
+                      .limit(10);
+                    const activeRecovery = (recoveryCandidates || []).filter(
+                      (candidate: any) => !isThreadMergedDuplicate(candidate),
+                    );
+                    const canonicalThread =
+                      activeRecovery.length >= 2
+                        ? pickCanonicalKeeperThread(activeRecovery)
+                        : activeRecovery[0] || null;
+                    if (canonicalThread?.id) {
+                      for (const orphan of activeRecovery) {
+                        if (orphan.id && orphan.id !== canonicalThread.id) {
+                          await mergeDuplicateChatThreadsSafe(supabase, canonicalThread.id, orphan.id).catch(() => null);
+                        }
+                      }
+                      threadId = canonicalThread.id;
+                      currentThreadMeta = (canonicalThread.metadata as Record<string, any>) || currentThreadMeta;
+                      currentThreadAttr = (canonicalThread as any).attribution || null;
+                      await supabase
+                        .from("chat_threads")
+                        .update({
+                          last_message_text: messageText.slice(0, 200),
+                          last_message_at: occurredAt,
+                          last_customer_message_at: occurredAt,
+                          status: "open",
+                          updated_at: new Date().toISOString(),
+                        })
+                        .eq("id", threadId);
+                    }
+                  }
                 }
 
                 if (!threadId) continue;
@@ -623,13 +757,26 @@ export const Route = createFileRoute("/api/webhooks/whatsapp")({
                   updatePayload.error_message = errorData?.title || errorData?.message || null;
                 }
 
+                const rankStatus = (st?: string | null): number => {
+                  const s = String(st || "").toLowerCase();
+                  if (s === "read") return 4;
+                  if (s === "delivered") return 3;
+                  if (s === "sent") return 2;
+                  if (s === "accepted" || s === "queued") return 1;
+                  return 0;
+                };
+
                 const { data: matchingMessages } = await supabase
                   .from("chat_messages")
-                  .select("id, thread_id, chat_threads!inner(store_id)")
+                  .select("id, thread_id, delivery_status, chat_threads!inner(store_id)")
                   .eq("channel", "whatsapp")
                   .eq("external_message_id", externalMessageId)
                   .eq("chat_threads.store_id", targetStoreId);
                 for (const matchingMessage of matchingMessages || []) {
+                  const prevStatus = (matchingMessage as any).delivery_status as string | undefined;
+                  if (deliveryStatus !== "failed" && rankStatus(deliveryStatus) < rankStatus(prevStatus)) {
+                    continue;
+                  }
                   await supabase
                     .from("chat_messages")
                     .update(updatePayload)

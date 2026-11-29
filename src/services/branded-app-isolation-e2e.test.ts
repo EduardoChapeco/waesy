@@ -1,13 +1,54 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({ to, params, search, children, ...rest }: any) => {
+    let href = typeof to === "string" ? to : "/";
+    if (params && typeof params === "object") {
+      for (const [k, v] of Object.entries(params)) {
+        href = href.replace(`$${k}`, encodeURIComponent(String(v)));
+      }
+    }
+    if (search && typeof search === "object") {
+      const qs = new URLSearchParams(
+        Object.entries(search).map(([k, v]) => [k, String(v)]),
+      ).toString();
+      if (qs) href = `${href}${href.includes("?") ? "&" : "?"}${qs}`;
+    }
+    return React.createElement("a", { href, ...rest }, children);
+  },
+  useNavigate: () => () => {},
+  useLocation: () => ({ pathname: "/", search: "" }),
+  useRouter: () => ({ navigate: () => {}, invalidate: async () => {} }),
+}));
+
+vi.mock("@tanstack/react-start", () => ({
+  createServerFn: () => ({
+    validator: () => ({
+      handler: (fn: any) => async (args: any) => fn(args || {}),
+    }),
+    handler: (fn: any) => async (args: any) => fn(args || {}),
+  }),
+}));
+
 import {
   buildCustomDomainLookupVariants,
   isTenantCustomDomainCandidate,
   normalizeIncomingHost,
   resolveCustomDomainRewritePath,
 } from "@/lib/custom-domain-routing";
+import {
+  isBrandedAppSafeOmniBlock,
+  sanitizeBrandedAppHref,
+} from "@/lib/branded-app-links";
+import { BrandedAppScopeProvider } from "@/lib/branded-app-scope-context";
 import { doesSectionMatchCity } from "@/components/branded-app/app-sections-renderer";
+import { BannerHeroCarousel } from "@/components/commerce/banner-hero-carousel";
+import { OmniPageRenderer } from "@/components/builder/OmniPageRenderer";
 import { summarizeRoomOccupancies } from "@/components/tourism/tourism-multi-room-picker";
 import { resolveBrandedAppPortalIdentity } from "@/services/branded-app-portal-actions.functions";
 
@@ -26,29 +67,47 @@ describe("WAVE 1 Verification — Custom Domain Edge/SSR & Zero Marketplace Esca
     expect(manifestSrc).toMatch(/isCustomDomainHost[\s\S]*["'`]\/\?source=pwa["'`]/);
   });
 
-  it("W1-03: BrandedAppShell, AppSectionsRenderer, AppProductDetailDrawer e AppClientPortalTab nunca contêm links escapando para rotas globais de vitrine sem modo escopado", () => {
-    const shell = fs.readFileSync(
-      path.resolve(process.cwd(), "src/components/branded-app/branded-app-shell.tsx"),
-      "utf8",
-    );
-    const renderer = fs.readFileSync(
-      path.resolve(process.cwd(), "src/components/branded-app/app-sections-renderer.tsx"),
-      "utf8",
-    );
-    const productDrawer = fs.readFileSync(
-      path.resolve(process.cwd(), "src/components/branded-app/app-product-detail-drawer.tsx"),
-      "utf8",
-    );
-    const portalTab = fs.readFileSync(
-      path.resolve(process.cwd(), "src/components/branded-app/app-client-portal-tab.tsx"),
-      "utf8",
-    );
+  it("W1-03: todas as superfícies públicas de BrandedApp, rotas /app/* e serviços branded-app* nunca renderizam links/navegações para rotas globais da Waesy (/checkout, /workspace, /conta, /_store)", () => {
+    const brandedAppDir = path.resolve(process.cwd(), "src/components/branded-app");
+    const collectPublicTsxFiles = (dir: string): string[] => {
+      const entries = fs.readdirSync(dir, { withFileTypes: true });
+      const results: string[] = [];
+      for (const entry of entries) {
+        const fullPath = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (entry.name === "studio") continue; // Studio panels live inside /workspace/configuracoes/pwa
+          results.push(...collectPublicTsxFiles(fullPath));
+        } else if (entry.name.endsWith(".tsx") && entry.name !== "branded-app-workspace-editor.tsx") {
+          results.push(fullPath);
+        }
+      }
+      return results;
+    };
 
-    expect(shell).not.toContain('to="/turismo/$id"');
-    expect(renderer).not.toContain('to="/turismo/$id"');
-    expect(renderer).not.toContain('to="/classificados/$id"');
-    expect(productDrawer).not.toContain('to="/produto/$slug"');
-    expect(portalTab).not.toContain('to="/entrar"');
+    const publicFiles = [
+      ...collectPublicTsxFiles(brandedAppDir),
+      path.resolve(process.cwd(), "src/routes/app.$slug.tsx"),
+      path.resolve(process.cwd(), "src/routes/app.preview.$slug.tsx"),
+      path.resolve(process.cwd(), "src/services/branded-app.functions.ts"),
+      path.resolve(process.cwd(), "src/services/branded-app-portal-actions.functions.ts"),
+      path.resolve(process.cwd(), "src/lib/branded-app-niche-taxonomy.ts"),
+      path.resolve(process.cwd(), "src/lib/branded-app-links.ts"),
+    ];
+
+    expect(publicFiles.length).toBeGreaterThanOrEqual(18);
+
+    const leakPatterns = [
+      /(?:to|href)\s*=\s*["'`]\/(?:checkout|workspace|conta|_store|mercado|entrar|loja|produto|turismo|evento|classificados)(?:\/|["'`?])/,
+      /navigate\s*\(\s*\{\s*to:\s*["'`]\/(?:checkout|workspace|conta|_store|mercado|entrar|loja|produto|turismo|evento|classificados)/,
+      /window\.location(?:\.href)?\s*=\s*["'`]\/(?:checkout|workspace|conta|_store|mercado|entrar|loja|produto|turismo|evento|classificados)/,
+    ];
+
+    for (const filePath of publicFiles) {
+      const content = fs.readFileSync(filePath, "utf8");
+      for (const pattern of leakPatterns) {
+        expect(content, `Leak detected in ${path.relative(process.cwd(), filePath)}`).not.toMatch(pattern);
+      }
+    }
   });
 
   it("W1-04 (Positivo + Negativo): normalização de domínio próprio aceita tenant domains e bloqueia Waesy/SaaS/localhost", () => {
@@ -289,6 +348,10 @@ describe("WAVE 4 Verification — Portal Contextual 9 Dimensões, Chat Isolado, 
       path.resolve(process.cwd(), "src/components/branded-app/app-client-portal-tab.tsx"),
       "utf8",
     );
+    const directChatDrawerSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "src/components/branded-app/app-direct-chat-drawer.tsx"),
+      "utf8",
+    );
     const companyTabSrc = fs.readFileSync(
       path.resolve(process.cwd(), "src/components/branded-app/app-company-info-tab.tsx"),
       "utf8",
@@ -304,9 +367,9 @@ describe("WAVE 4 Verification — Portal Contextual 9 Dimensões, Chat Isolado, 
     expect(portalActionsSrc).toContain("applyToBrandedAppJobFn");
     expect(portalActionsSrc).toContain('.eq("store_id", data.storeId)');
 
-    expect(portalTabSrc).toContain("AppClientPortalChatView");
+    expect(directChatDrawerSrc).toContain("AppClientPortalChatView");
+    expect(portalTabSrc).toContain("onOpenDirectChat");
     expect(portalTabSrc).toContain("AppClientPortalTicketsView");
-    expect(portalTabSrc).toContain('"chat"');
     expect(portalTabSrc).toContain('"support_tickets"');
 
     expect(companyTabSrc).toContain("submitBrandedAppStoreReviewFn");
@@ -398,7 +461,7 @@ describe("WAVE 6 Verification — Atribuição Multi-Pixel, Meta CAPI, UTM/CLID,
   });
 
   describe("WAVE 7 Verification — PWA Radical Tenant Isolation & Zero Marketplace Bleed", () => {
-    it("W7-01: CartSheet isola carrinho por storeId e appSlug, navegando com parâmetros escopados e bloqueando escape para /mercado", () => {
+    it("W7-01: CartSheet isola contagens/subtotal/rodapé em visibleCarts quando storeId está ativo e aciona onCheckout in-app sem navegar para /checkout ou /mercado", () => {
       const cartSheetSrc = fs.readFileSync(
         path.resolve(process.cwd(), "src/components/commerce/cart-sheet.tsx"),
         "utf8",
@@ -407,9 +470,16 @@ describe("WAVE 6 Verification — Atribuição Multi-Pixel, Meta CAPI, UTM/CLID,
       expect(cartSheetSrc).toContain("export interface CartSheetProps");
       expect(cartSheetSrc).toContain("storeId?: string");
       expect(cartSheetSrc).toContain("appSlug?: string");
-      expect(cartSheetSrc).toContain("search: { store: storeId, app: appSlug }");
+      expect(cartSheetSrc).toContain("onCheckout?: () => void");
+      expect(cartSheetSrc).toContain("visibleTotalItemCount");
+      expect(cartSheetSrc).toContain("visibleSelectedTotalCents");
+      expect(cartSheetSrc).toContain("visibleSelectedItemCount");
+      expect(cartSheetSrc).toContain('isScopedAppMode ? "Minha Sacola" : "Carrinho Multiloja"');
+      expect(cartSheetSrc).toContain("if (onCheckout)");
+      expect(cartSheetSrc).toContain("if (!appSlug && !storeId)");
       expect(cartSheetSrc).toContain("!storeId && globalCarts.length > 1");
-      expect(cartSheetSrc).toContain("appSlug ? \"Ver Catálogo\" : \"Explorar Mercado\"");
+      expect(cartSheetSrc).toContain('isScopedAppMode ? "Ver Catálogo" : "Explorar Mercado"');
+      expect(cartSheetSrc).not.toContain("search: { store: storeId, app: appSlug }");
     });
 
     it("W7-02: AppShell ativa isStandalonePage para /checkout e /pedido quando parâmetros app ou store estão presentes", () => {
@@ -451,15 +521,111 @@ describe("WAVE 6 Verification — Atribuição Multi-Pixel, Meta CAPI, UTM/CLID,
       expect(identityServerSrc).not.toContain('.order("created_at", { ascending: false })\n            .limit(1)');
     });
 
-    it("W7-05: BrandedAppShell passa storeId e appSlug para CartSheet", () => {
+    it("W7-05: BrandedAppShell passa storeId, appSlug e onCheckout para CartSheet e monta AppCheckoutSheet in-app", () => {
       const shellSrc = fs.readFileSync(
         path.resolve(process.cwd(), "src/components/branded-app/branded-app-shell.tsx"),
+        "utf8",
+      );
+      const checkoutSheetSrc = fs.readFileSync(
+        path.resolve(process.cwd(), "src/components/branded-app/app-checkout-sheet.tsx"),
         "utf8",
       );
 
       expect(shellSrc).toContain("<CartSheet");
       expect(shellSrc).toContain("storeId={store.id}");
       expect(shellSrc).toContain("appSlug={(appConfig as any)?.slug || store.slug}");
+      expect(shellSrc).toContain("onCheckout={() => setInAppCheckoutOpen(true)}");
+      expect(shellSrc).toContain("<AppCheckoutSheet");
+      expect(shellSrc).toContain('onNavigateToOrders={() => navigateToPortalModule("orders")}');
+
+      expect(checkoutSheetSrc).toContain("processCheckout");
+      expect(checkoutSheetSrc).toContain("initiatePaymentTransaction");
+      expect(checkoutSheetSrc).not.toContain('to="/checkout"');
+      expect(checkoutSheetSrc).not.toContain('to="/pedido/');
+    });
+
+    it("W7-08: Componentes filhos embutidos no BrandedApp suportam modo escopado sem escapes para /workspace, /conta, /produto ou /turismo", () => {
+      const conciergeSrc = fs.readFileSync(
+        path.resolve(process.cwd(), "src/components/tourism/corporate-voll-concierge-view.tsx"),
+        "utf8",
+      );
+      const carCardSrc = fs.readFileSync(
+        path.resolve(process.cwd(), "src/components/tourism/CarRentalOfferCard.tsx"),
+        "utf8",
+      );
+      const ticketModalSrc = fs.readFileSync(
+        path.resolve(process.cwd(), "src/components/eventos/ticket-purchase-modal.tsx"),
+        "utf8",
+      );
+      const sdrChatSrc = fs.readFileSync(
+        path.resolve(process.cwd(), "src/components/commerce/product-ai-sdr-chat.tsx"),
+        "utf8",
+      );
+      const bookingDrawerSrc = fs.readFileSync(
+        path.resolve(process.cwd(), "src/components/booking/booking-drawer-sheet.tsx"),
+        "utf8",
+      );
+      const serviceBookingSheetSrc = fs.readFileSync(
+        path.resolve(process.cwd(), "src/components/branded-app/app-service-booking-sheet.tsx"),
+        "utf8",
+      );
+      const storyViewerSrc = fs.readFileSync(
+        path.resolve(process.cwd(), "src/components/stories/advanced-story-viewer.tsx"),
+        "utf8",
+      );
+
+      expect(conciergeSrc).toContain("isBrandedApp");
+      expect(conciergeSrc).toContain("!isBrandedApp &&");
+      expect(carCardSrc).toContain("isBrandedApp");
+      expect(ticketModalSrc).toContain("onViewTickets");
+      expect(sdrChatSrc).toContain("onEscalateToStoreChat");
+      expect(bookingDrawerSrc).toContain("onViewAppointments");
+      expect(serviceBookingSheetSrc).toContain("onViewAppointments");
+      expect(storyViewerSrc).toContain("onSelectProduct");
+      expect(storyViewerSrc).toContain("isBlockedGlobalWaesyUrl");
+    });
+
+    it("W7-09: REQ-02/REQ-04/REQ-05/REQ-06 — Sync de token no chat direto, perfil/docs, abas news/jobs/profile e bloqueio corporativo no cotador", () => {
+      const shellSrc = fs.readFileSync(
+        path.resolve(process.cwd(), "src/components/branded-app/branded-app-shell.tsx"),
+        "utf8",
+      );
+      const rendererSrc = fs.readFileSync(
+        path.resolve(process.cwd(), "src/components/branded-app/app-sections-renderer.tsx"),
+        "utf8",
+      );
+      const editorSrc = fs.readFileSync(
+        path.resolve(process.cwd(), "src/components/branded-app/branded-app-workspace-editor.tsx"),
+        "utf8",
+      );
+      const profileDocsSrc = fs.readFileSync(
+        path.resolve(process.cwd(), "src/components/branded-app/app-profile-documents-view.tsx"),
+        "utf8",
+      );
+
+      expect(shellSrc).toContain("setPortalAccessToken");
+      expect(shellSrc).toContain("initialAccessToken={portalAccessToken}");
+      expect(shellSrc).toContain("onAccessTokenChange={setPortalAccessToken}");
+      expect(shellSrc).toContain("activeTabId={activeTab.id}");
+      expect(shellSrc).toContain("isLoadingPortal && !portalClient");
+      expect(shellSrc).toContain("isVideoMediaUrl");
+      expect(shellSrc).toContain("applyToJobFromShell");
+      expect(shellSrc).toContain("taxonomy.catalogTabLabel");
+      expect(shellSrc).toContain("taxonomy.portalTabLabel");
+
+      expect(rendererSrc).toContain("canAccessCorporatePortal");
+      expect(rendererSrc).toContain("resolveBrandedAppNicheTaxonomy");
+      expect(rendererSrc).toContain('taxonomy.templateId === "tourism_cvc"');
+      expect(rendererSrc).toContain("isBlockedGlobalWaesyUrl");
+      expect(rendererSrc).toContain("isVideoMediaUrl");
+
+      expect(profileDocsSrc).toContain("onRemove={() => setDocFileUrl(\"\")}");
+      expect(profileDocsSrc).toContain("application/pdf");
+
+      expect(editorSrc).toContain('<SelectItem value="news">Notícias / Blog</SelectItem>');
+      expect(editorSrc).toContain('val === "news"');
+      expect(editorSrc).toContain('val === "jobs"');
+      expect(editorSrc).toContain('val === "profile"');
     });
 
     it("W7-06: Confirmação de pedido (/pedido/$publicToken/confirmacao) redireciona para o app próprio sem vazar para /mercado", () => {
@@ -484,6 +650,435 @@ describe("WAVE 6 Verification — Atribuição Multi-Pixel, Meta CAPI, UTM/CLID,
       expect(portalSelectorSrc).toContain("handleSelectStore");
       expect(portalSelectorSrc).toContain("handleSelectCivil");
       expect(portalSelectorSrc).toContain('/onboarding/empresa');
+    });
+  });
+
+  describe("WAVE 8 Verification — Iteration 2 URL/Omni Containment, Honest Checkout & Portal Parity", () => {
+    it("W8-01 (Positivo + Negativo): sanitizeBrandedAppHref bloqueia rotas globais, protocolos perigosos e cross-tenant /app/other", () => {
+      const blocked = [
+        "/mercado",
+        "/checkout",
+        "/produto/x",
+        "/conta/pedidos",
+        "/workspace",
+        "/_store",
+        "/loja/x",
+        "/turismo",
+        "/evento/1",
+        "/gastronomia",
+        "/diretorio",
+        "/gift-cards",
+        "/",
+        "/./checkout",
+        "//evil.com",
+        "javascript:alert(1)",
+        "data:text/html,x",
+        "http://example.com",
+        "https://waesy.com.br/mercado",
+        "https://waesy.com.br/app/other",
+      ];
+      for (const candidate of blocked) {
+        expect(
+          sanitizeBrandedAppHref(candidate, { storeSlug: "minha-loja" }),
+          `Expected blocked URL: ${candidate}`,
+        ).toBeNull();
+      }
+
+      const allowed = [
+        "#produtos",
+        "tel:+554999999999",
+        "mailto:oi@loja.com",
+        "https://wa.me/554999999999",
+        "/app/minha-loja?tab=catalogo",
+        "https://waesy.com.br/app/minha-loja",
+      ];
+      for (const candidate of allowed) {
+        expect(
+          sanitizeBrandedAppHref(candidate, { storeSlug: "minha-loja" }),
+          `Expected allowed URL: ${candidate}`,
+        ).not.toBeNull();
+      }
+    });
+
+    it("W8-02 (Positivo + Negativo): BannerHeroCarousel bloqueia /mercado, javascript:, //evil.com e /produto/ em isBrandedApp, mantendo /_store intacto", () => {
+      const riskyTargets = ["/mercado", "javascript:alert(1)", "//evil.com", "/produto/abc"];
+      for (const targetUrl of riskyTargets) {
+        const html = renderToStaticMarkup(
+          React.createElement(BannerHeroCarousel, {
+            banners: [
+              {
+                id: "b1",
+                title: "Oferta Especial",
+                media_url: "https://cdn.example.com/banner.jpg",
+                media_type: "image",
+                target_url: targetUrl,
+                show_overlay: true,
+                show_cta: true,
+                cta_label: "Ver Oferta",
+              } as any,
+            ],
+            fallbackHref: null,
+            isBrandedApp: true,
+            storeSlug: "minha-loja",
+          }),
+        );
+        expect(html).not.toContain('href="/mercado"');
+        expect(html).not.toContain('href="javascript:');
+        expect(html).not.toContain('href="//evil.com"');
+        expect(html).not.toContain('href="/produto/');
+      }
+
+      // Positivo: link externo seguro HTTPS é renderizado no BrandedApp
+      const safeExternalHtml = renderToStaticMarkup(
+        React.createElement(BannerHeroCarousel, {
+          banners: [
+            {
+              id: "b-ext",
+              title: "Atendimento VIP",
+              media_url: "https://cdn.example.com/banner.jpg",
+              media_type: "image",
+              target_url: "https://wa.me/554999999999",
+              show_overlay: true,
+              show_cta: true,
+              cta_label: "Chamar",
+            } as any,
+          ],
+          fallbackHref: null,
+          isBrandedApp: true,
+          storeSlug: "minha-loja",
+        }),
+      );
+      expect(safeExternalHtml).toContain('href="https://wa.me/554999999999"');
+
+      // Negativo (regressão /_store): modo padrão sem isBrandedApp continua renderizando /mercado
+      const storeModeHtml = renderToStaticMarkup(
+        React.createElement(BannerHeroCarousel, {
+          banners: [
+            {
+              id: "b-store",
+              title: "Mercado Global",
+              media_url: "https://cdn.example.com/banner.jpg",
+              media_type: "image",
+              target_url: "/mercado",
+              show_overlay: true,
+              show_cta: true,
+              cta_label: "Explorar",
+            } as any,
+          ],
+        }),
+      );
+      expect(storeModeHtml).toContain('href="/mercado"');
+    });
+
+    it("W8-03 (Positivo + Negativo): OmniPageRenderer + BrandedAppScopeProvider contém blocos de risco e preserva /_store quando isBrandedApp=false", () => {
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const riskyDoc: any = {
+        id: "doc-1",
+        slug: "home",
+        title: "Home Teste",
+        store_id: "store-1",
+        blocks: [
+          { id: "blk-hdr", type: "vitrine_ifood_header", config: {} },
+          { id: "blk-drw", type: "vitrine_lateral_drawer", config: {} },
+          { id: "blk-rec", type: "vitrine_recent_stores_rail", config: {} },
+          { id: "blk-feed", type: "vitrine_stores_feed_list", config: {} },
+          { id: "blk-spot", type: "vitrine_visual_spotlight_rail", config: {} },
+          { id: "blk-mini", type: "vitrine_feature_mini_banners", config: {} },
+          { id: "blk-shdr", type: "site_header", config: {} },
+          { id: "blk-sftr", type: "site_footer", config: {} },
+          {
+            id: "blk-eco-stores",
+            type: "vitrine_ecosystem_rail",
+            config: { moduleType: "stores", viewAllHref: "/diretorio" },
+          },
+          {
+            id: "blk-shelf",
+            type: "vitrine_product_shelf",
+            config: {
+              sectionTitle: "Ofertas",
+              viewAllLabel: "Ver tudo",
+              viewAllHref: "/mercado",
+              dataSource: "store_products",
+            },
+          },
+          {
+            id: "blk-ads",
+            type: "vitrine_classifieds_rail",
+            config: {
+              sectionTitle: "Classificados",
+              viewAllLabel: "Ver todos",
+              viewAllHref: "/classificados",
+              dataSource: "store_classifieds",
+            },
+          },
+          {
+            id: "blk-soc",
+            type: "vitrine_social_stream",
+            config: {
+              sectionTitle: "Mural",
+              viewAllLabel: "Ver feed",
+              viewAllHref: "/feed",
+              dataSource: "store_posts",
+            },
+          },
+          {
+            id: "blk-eco-ev",
+            type: "vitrine_ecosystem_rail",
+            config: {
+              moduleType: "events",
+              viewAllLabel: "Ver eventos",
+              viewAllHref: "/eventos",
+              dataSource: "live",
+            },
+          },
+          {
+            id: "blk-pgrid",
+            type: "product_grid",
+            config: { title: "Produtos" },
+          },
+          {
+            id: "blk-erail",
+            type: "event_rail",
+            config: { title: "Agenda" },
+          },
+          {
+            id: "blk-apt",
+            type: "portal_appointments",
+            config: {
+              appointments: [
+                {
+                  id: "a1",
+                  service_name: "Consulta",
+                  scheduled_at: "2026-12-01T10:00:00Z",
+                  status: "confirmed",
+                },
+              ],
+            },
+          },
+          {
+            id: "blk-ord",
+            type: "portal_orders_rentals",
+            config: {
+              items: [
+                {
+                  id: "o1",
+                  order_number: "#101",
+                  type: "purchase",
+                  title: "Pedido",
+                  total_cents: 5000,
+                  status: "delivered",
+                  created_at: "2026-12-01T10:00:00Z",
+                },
+              ],
+            },
+          },
+          {
+            id: "blk-news-hdr",
+            type: "news_promethee_header",
+            config: { actionLabel: "Enviar", actionHref: "/paginas/enviar-pauta" },
+          },
+          {
+            id: "blk-news-ftr",
+            type: "news_promethee_footer",
+            config: {},
+          },
+          {
+            id: "blk-news-ad",
+            type: "news_promethee_ad_slot",
+            config: { ctaHref: "/paginas/anuncie" },
+          },
+          {
+            id: "blk-rich",
+            type: "rich_text",
+            config: {
+              title: "Sobre",
+              content: "Visite [nosso catálogo](/mercado) ou [WhatsApp](https://wa.me/554999999999).",
+              button_text: "Explorar",
+              button_link: "/explorar",
+            },
+          },
+          {
+            id: "blk-split",
+            type: "split_banner",
+            config: {
+              title: "Promo",
+              button_text: "Ver",
+              button_link: "/explorar",
+              secondary_button_text: "Mais",
+              secondary_button_link: "/produtos",
+            },
+          },
+          {
+            id: "blk-bio",
+            type: "biolink_action_buttons",
+            config: {},
+          },
+        ],
+      };
+
+      const sharedDataProps = {
+        document: riskyDoc,
+        storeData: { id: "store-1", slug: "minha-loja", name: "Minha Loja" },
+        products: [
+          {
+            id: "p1",
+            slug: "camiseta-azul",
+            title: "Camiseta Azul",
+            priceCents: 7900,
+          },
+        ],
+        classifieds: [{ id: "c1", title: "Civic 2022", price_cents: 9500000 }],
+        posts: [{ id: "post1", content: "Novidade na loja!" }],
+        events: [
+          {
+            id: "ev1",
+            title: "Show Acústico",
+            event_date: "2026-12-15T20:00:00Z",
+            price_cents: 4000,
+          },
+        ],
+        stores: [{ id: "st-other", slug: "outra-loja", name: "Outra Loja" }],
+      };
+
+      const brandedHtml = renderToStaticMarkup(
+        React.createElement(
+          QueryClientProvider,
+          { client: qc },
+          React.createElement(
+            BrandedAppScopeProvider,
+            {
+              value: {
+                isBrandedApp: true,
+                storeId: "store-1",
+                storeSlug: "minha-loja",
+                onInspectProduct: () => {},
+                onInspectClassified: () => {},
+                onInspectEvent: () => {},
+                onOpenCatalog: () => {},
+                onOpenPortalModule: () => {},
+                onNavigateTab: () => {},
+              },
+            },
+            React.createElement(OmniPageRenderer, {
+              ...sharedDataProps,
+              isBrandedApp: true,
+            }),
+          ),
+        ),
+      );
+
+      const forbiddenHrefPatterns = [
+        /href="\/mercado/i,
+        /href="\/produto\//i,
+        /href="\/evento\//i,
+        /href="\/conta/i,
+        /href="\/workspace/i,
+        /href="\/loja\//i,
+        /href="\/gastronomia/i,
+        /href="\/diretorio/i,
+        /href="\/gift-cards/i,
+        /href="\/explorar/i,
+        /href="\/agendar/i,
+        /href="\/classificados/i,
+        /href="\/feed/i,
+        /href="\/publicacao\//i,
+        /href="\/paginas\//i,
+        /href="\/catalogo/i,
+        /href="\/sobre/i,
+        /href="\/"/i,
+        /href="javascript:/i,
+        /href="\/\/evil\.com/i,
+      ];
+      for (const rx of forbiddenHrefPatterns) {
+        expect(brandedHtml, `Forbidden href pattern ${rx} matched in BrandedApp OmniPageRenderer`).not.toMatch(rx);
+      }
+      expect(brandedHtml).toContain('href="https://wa.me/554999999999"');
+      expect(brandedHtml).not.toContain('data-testid="ifood-recent-stores-rail"');
+      expect(brandedHtml).not.toContain('data-testid="omni-site-header"');
+
+      // Negativo (preservação /_store): fora do BrandedApp, os links do marketplace permanecem intactos
+      const storeHtml = renderToStaticMarkup(
+        React.createElement(
+          QueryClientProvider,
+          { client: qc },
+          React.createElement(OmniPageRenderer, sharedDataProps),
+        ),
+      );
+      expect(storeHtml).toContain('href="/mercado"');
+      expect(storeHtml).toContain('href="/produto/camiseta-azul"');
+      expect(storeHtml).toContain('href="/evento/ev1"');
+      expect(storeHtml).toContain('href="/conta/agendamentos"');
+    });
+
+    it("W8-04: AppCheckoutSheet, CartSheet, BrandedAppShell, AppClientPortalTab e WorkspaceEditor mantêm contratos honestos e semântica isolada", () => {
+      const checkoutSheetSrc = fs.readFileSync(
+        path.resolve(process.cwd(), "src/components/branded-app/app-checkout-sheet.tsx"),
+        "utf8",
+      );
+      const cartSheetSrc = fs.readFileSync(
+        path.resolve(process.cwd(), "src/components/commerce/cart-sheet.tsx"),
+        "utf8",
+      );
+      const shellSrc = fs.readFileSync(
+        path.resolve(process.cwd(), "src/components/branded-app/branded-app-shell.tsx"),
+        "utf8",
+      );
+      const portalTabSrc = fs.readFileSync(
+        path.resolve(process.cwd(), "src/components/branded-app/app-client-portal-tab.tsx"),
+        "utf8",
+      );
+      const chatTicketsSrc = fs.readFileSync(
+        path.resolve(process.cwd(), "src/components/branded-app/app-client-portal-chat-and-tickets.tsx"),
+        "utf8",
+      );
+      const docsViewSrc = fs.readFileSync(
+        path.resolve(process.cwd(), "src/components/branded-app/app-profile-documents-view.tsx"),
+        "utf8",
+      );
+      const editorSrc = fs.readFileSync(
+        path.resolve(process.cwd(), "src/components/branded-app/branded-app-workspace-editor.tsx"),
+        "utf8",
+      );
+
+      // AppCheckoutSheet: sem stub de credit_card, erro honesto, retry PIX, KYC, seleção parcial, acréscimo e shipping provider
+      expect(checkoutSheetSrc).not.toContain('"credit_card"');
+      expect(checkoutSheetSrc).toContain("payment_pending_error");
+      expect(checkoutSheetSrc).toContain("Pedido registrado · Pagamento Pendente");
+      expect(checkoutSheetSrc).toContain("Tentar gerar PIX novamente");
+      expect(checkoutSheetSrc).toContain('channel: "branded_app"');
+      expect(checkoutSheetSrc).toContain("unselectedItemIds");
+      expect(checkoutSheetSrc).toContain("selectedItemIds");
+      expect(checkoutSheetSrc).toContain("Acréscimo");
+      expect(checkoutSheetSrc).toContain("customerName.trim().length < 3");
+      expect(checkoutSheetSrc).toContain('"provider"');
+      expect(checkoutSheetSrc).toContain("getMyKycStatus");
+      expect(checkoutSheetSrc).not.toContain("/conta/verificacao");
+
+      // CartSheet usa seleção compartilhada do CartContext
+      expect(cartSheetSrc).toContain("toggleItemSelection");
+      expect(cartSheetSrc).toContain("setItemsSelection");
+      expect(cartSheetSrc).not.toContain("useState<Set<string>>");
+
+      // BrandedAppShell: isFieldRep exige authMode === "account" e vagas usam campos reais do schema
+      expect(shellSrc).toContain('portalClient?.authMode === "account"');
+      expect(shellSrc).toContain("job.contract_type");
+      expect(shellSrc).toContain("job.workplace_type");
+      expect(shellSrc).toContain("job.location");
+      expect(shellSrc).not.toContain("job.work_model");
+      expect(shellSrc).not.toContain("job.city");
+
+      // AppClientPortalTab: suporte a contador real de chamados
+      expect(portalTabSrc).toContain("Number(data.support_tickets_count || 0)");
+
+      // Defesa em profundidade em links de anexos e documentos
+      expect(chatTicketsSrc).toContain("isSafeHttpUrl");
+      expect(docsViewSrc).toContain("isSafeHttpUrl");
+
+      // Studio usa lista filtrada de blocos seguros
+      expect(editorSrc).toContain("getVisibleBuilderBlocks()");
+      expect(editorSrc).toContain("isBrandedAppSafeOmniBlock");
+      expect(editorSrc).not.toContain("SITE_BUILDER_BLOCKS.slice(0, 60)");
+      expect(isBrandedAppSafeOmniBlock("vitrine_ifood_header")).toBe(false);
     });
   });
 });

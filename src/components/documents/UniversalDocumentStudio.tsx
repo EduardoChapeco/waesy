@@ -38,6 +38,7 @@ import { ProposalCanvasRenderer } from "@/components/tourism/studio/proposal-can
 import type { ProposalCanvasFormat } from "@/services/travel-proposal.functions";
 import { StudioSidebar } from "@/components/tourism/studio/StudioSidebar";
 import { ContractMarkdownRenderer } from "@/components/contracts/contract-markdown-renderer";
+import { WaesyDocumentEditor } from "@/components/studio/WaesyDocumentEditor";
 import { BudgetCorporateClean } from "@/components/documents/templates/BudgetCorporateClean";
 import { ProposalEditorialAgency } from "@/components/documents/templates/ProposalEditorialAgency";
 import { TemplateVoucherA4 } from "@/components/tourism/vouchers/templates/template-voucher-a4";
@@ -250,7 +251,6 @@ export function UniversalDocumentStudio({
   const [activeSlideIdx, setActiveSlideIdx] = useState(0);
   const [viewAllSlidesInCanvas, setViewAllSlidesInCanvas] = useState(false);
   const [agencyLogoFailed, setAgencyLogoFailed] = useState(false);
-  const markdownRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
     setAgencyLogoFailed(false);
@@ -381,8 +381,6 @@ export function UniversalDocumentStudio({
     return ADVANCED_CONTRACT_TEMPLATES.find((t) => t.id === rawId) || null;
   }, [selectedTemplateId, formState.contractTemplateId]);
 
-  if (!open) return null;
-
   const activeTemplateMeta =
     DOCUMENT_STUDIO_TEMPLATES.find((t) => t.id === selectedTemplateId) ||
     templatesForArchetype[0];
@@ -417,6 +415,8 @@ export function UniversalDocumentStudio({
       })
       .join("\n\n---\n\n");
   }, [editableSlides]);
+
+  if (!open) return null;
 
   const currentEditableSlide = editableSlides[activeSlideIdx] || editableSlides[0];
 
@@ -561,20 +561,10 @@ export function UniversalDocumentStudio({
   };
 
   const handleInsertMergeTag = (token: string) => {
-    const el = markdownRef.current;
-    if (!el) {
-      setFormState((prev) => ({ ...prev, markdownBody: `${prev.markdownBody}\n${token}` }));
-      return;
-    }
-    const start = el.selectionStart ?? formState.markdownBody.length;
-    const end = el.selectionEnd ?? formState.markdownBody.length;
-    const updated =
-      formState.markdownBody.slice(0, start) + token + formState.markdownBody.slice(end);
-    setFormState((prev) => ({ ...prev, markdownBody: updated }));
-    requestAnimationFrame(() => {
-      el.focus();
-      el.setSelectionRange(start + token.length, start + token.length);
-    });
+    setFormState((prev) => ({
+      ...prev,
+      markdownBody: prev.markdownBody ? `${prev.markdownBody} ${token}` : token,
+    }));
   };
 
   const handleSave = async () => {
@@ -599,7 +589,7 @@ export function UniversalDocumentStudio({
     if (isPromoting) return;
     setIsPromoting(true);
     try {
-      if (archetype === "proposal_quote" && onPromoteToProposalStudio) {
+      if ((archetype === "proposal_quote" || archetype === "presentation_deck") && onPromoteToProposalStudio) {
         await onPromoteToProposalStudio({ formState, templateId: selectedTemplateId });
       } else if (archetype === "contract_legal" && onIssueOfficialContract) {
         await onIssueOfficialContract({
@@ -1519,32 +1509,22 @@ export function UniversalDocumentStudio({
                             </div>
                           </section>
 
-                          {/* Marcadores Dinâmicos & Editor Markdown Direto */}
+                          {/* Editor WYSIWYG TipTap + Variáveis Dinâmicas */}
                           <section className="space-y-3 border-t border-border pt-4">
                             <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground block">
-                              Marcadores Dinâmicos & Corpo Textual
+                              Corpo Textual do Documento
                             </Label>
-                            <div className="flex flex-wrap gap-2">
-                              {DOCUMENT_MERGE_TAGS.map((tag) => (
-                                <button
-                                  key={tag.key}
-                                  type="button"
-                                  onClick={() => handleInsertMergeTag(tag.token)}
-                                  className="h-11 min-h-11 rounded-md border border-border bg-muted/40 px-3 text-xs font-semibold text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                >
-                                  + {tag.label}
-                                </button>
-                              ))}
-                            </div>
-                            <Textarea
-                              ref={markdownRef}
+                            <WaesyDocumentEditor
                               value={formState.markdownBody}
-                              onChange={(e) =>
-                                setFormState((p) => ({ ...p, markdownBody: e.target.value }))
+                              toolbarVariant="compact"
+                              onChange={(nextHtml) =>
+                                setFormState((p) => ({ ...p, markdownBody: nextHtml }))
                               }
-                              rows={10}
-                              aria-label="Corpo textual Markdown do documento"
-                              className="font-mono text-xs"
+                              minHeightClass="min-h-64"
+                              variables={DOCUMENT_MERGE_TAGS.map((tag) => ({
+                                key: tag.token,
+                                label: tag.label,
+                              }))}
                             />
                           </section>
                         </>

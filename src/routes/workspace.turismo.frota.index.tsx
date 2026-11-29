@@ -218,7 +218,6 @@ function VehicleLayoutsListPage() {
  onClick: () => setModalOpen(true),
  }}
  onMetricsClick={() => setIsMetricsOpen(true)}
- metricsBadge={`${layouts.length} frotas`}
  />
 
  {/* ── 2. Grid de Modelos ── */}
@@ -278,7 +277,7 @@ function VehicleLayoutsListPage() {
  onClick={() => handleDuplicate(layout)}
  title="Duplicar modelo"
  aria-label="Duplicar modelo"
- className="size-11 min-h-11 min-w-11 rounded-xl text-muted-foreground hover:text-foreground cursor-pointer"
+ className="size-11 min-h-11 min-w-11 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
  >
  <Copy className="size-4 sm:size-3.5" />
  </Button>
@@ -289,7 +288,7 @@ function VehicleLayoutsListPage() {
  onClick={() => handleDelete(layout)}
  title="Excluir modelo"
  aria-label="Excluir modelo"
- className="size-11 min-h-11 min-w-11 rounded-xl text-muted-foreground hover:text-rose-600 cursor-pointer"
+ className="size-11 min-h-11 min-w-11 rounded-lg text-muted-foreground hover:text-rose-600 cursor-pointer"
  >
  <Trash2 className="size-4 sm:size-3.5" />
  </Button>
@@ -325,12 +324,9 @@ function VehicleLayoutsListPage() {
        className="w-full sm:max-w-3xl md:max-w-4xl lg:max-w-5xl border-l border-border/70 bg-card p-6 space-y-4 overflow-y-auto"
      >
       <SheetHeader>
-        <SheetTitle className="text-base font-bold text-foreground">
+        <SheetTitle className="text-base font-semibold text-foreground">
           Novo Modelo de Veículo
         </SheetTitle>
-        <SheetDescription className="text-xs text-muted-foreground">
-          Configure a estrutura de assentos do veículo para compor o mapa 2D.
-        </SheetDescription>
       </SheetHeader>
 
       <form onSubmit={handleCreate} className="space-y-4">

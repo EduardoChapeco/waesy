@@ -24,6 +24,7 @@ import { toast } from "sonner";
 export interface ThreadTagsPickerProps {
   threadId: string;
   storeId?: string;
+  niche?: string;
   tags: string[];
   onTagsChange?: (newTags: string[]) => void;
   className?: string;
@@ -73,33 +74,71 @@ export const TAG_COLOR_PALETTE: Record<TagColorKey, { label: string; pill: strin
 };
 
 export const DEFAULT_TAG_GROUPS_FALLBACK: StoreTagGroupItem[] = [
-  { id: "funil", name: "Funil Comercial & Temperatura", order: 1 },
+  { id: "default", name: "Funil Comercial & Qualificação", order: 1 },
+  { id: "financeiro", name: "Financeiro, PIX & Boletos", order: 2 },
+  { id: "operacao", name: "Pedidos & Operação", order: 3 },
+  { id: "suporte", name: "Pós-Venda & SAC", order: 4 },
+];
+
+export const TOURISM_TAG_GROUPS_FALLBACK: StoreTagGroupItem[] = [
+  { id: "default", name: "Funil Comercial & Temperatura", order: 1 },
   { id: "financeiro", name: "Financeiro, PIX & Boletos", order: 2 },
   { id: "viagens", name: "Viagens, PNR & Operadora", order: 3 },
   { id: "suporte", name: "Pós-Venda & SAC", order: 4 },
 ];
 
 export const CANONICAL_TAGS = [
-  { id: "vip", label: "VIP", colorKey: "violet" as TagColorKey, groupId: "funil", color: TAG_COLOR_PALETTE.violet.pill },
-  { id: "lead_quente", label: "Lead Quente", colorKey: "emerald" as TagColorKey, groupId: "funil", color: TAG_COLOR_PALETTE.emerald.pill },
-  { id: "cotacao-enviada", label: "Cotação Enviada", colorKey: "sky" as TagColorKey, groupId: "funil", color: TAG_COLOR_PALETTE.sky.pill },
+  { id: "vip", label: "VIP", colorKey: "violet" as TagColorKey, groupId: "default", color: TAG_COLOR_PALETTE.violet.pill },
+  { id: "lead_quente", label: "Lead Quente", colorKey: "emerald" as TagColorKey, groupId: "default", color: TAG_COLOR_PALETTE.emerald.pill },
+  { id: "cotacao-enviada", label: "Cotação Enviada", colorKey: "sky" as TagColorKey, groupId: "default", color: TAG_COLOR_PALETTE.sky.pill },
   { id: "aguardando_pix", label: "Aguardando PIX", colorKey: "warning" as TagColorKey, groupId: "financeiro", color: TAG_COLOR_PALETTE.warning.pill },
   { id: "boleto-emitido", label: "Boleto Emitido", colorKey: "warning" as TagColorKey, groupId: "financeiro", color: TAG_COLOR_PALETTE.warning.pill },
   { id: "pago-confirmado", label: "Pago / Confirmado", colorKey: "emerald" as TagColorKey, groupId: "financeiro", color: TAG_COLOR_PALETTE.emerald.pill },
-  { id: "voo-pnr-emitido", label: "Voo / PNR Emitido", colorKey: "emerald" as TagColorKey, groupId: "viagens", color: TAG_COLOR_PALETTE.emerald.pill },
-  { id: "alerta-voo-cia", label: "Alerta Voo / Cia", colorKey: "rose" as TagColorKey, groupId: "viagens", color: TAG_COLOR_PALETTE.rose.pill },
-  { id: "pacote-operadora", label: "Pacote Operadora", colorKey: "violet" as TagColorKey, groupId: "viagens", color: TAG_COLOR_PALETTE.violet.pill },
+  { id: "em-andamento", label: "Em Andamento", colorKey: "emerald" as TagColorKey, groupId: "operacao", color: TAG_COLOR_PALETTE.emerald.pill },
+  { id: "prioridade-urgente", label: "Prioridade / Urgente", colorKey: "rose" as TagColorKey, groupId: "operacao", color: TAG_COLOR_PALETTE.rose.pill },
+  { id: "entrega-agenda", label: "Entrega / Agenda", colorKey: "indigo" as TagColorKey, groupId: "operacao", color: TAG_COLOR_PALETTE.indigo.pill },
   { id: "reclamacao", label: "Reclamação", colorKey: "rose" as TagColorKey, groupId: "suporte", color: TAG_COLOR_PALETTE.rose.pill },
   { id: "pos_venda", label: "Pós-Venda", colorKey: "sky" as TagColorKey, groupId: "suporte", color: TAG_COLOR_PALETTE.sky.pill },
   { id: "suporte", label: "Suporte Técnico", colorKey: "indigo" as TagColorKey, groupId: "suporte", color: TAG_COLOR_PALETTE.indigo.pill },
 ];
+
+export const TOURISM_ONLY_TAGS = [
+  { id: "voo-pnr-emitido", label: "Voo / PNR Emitido", colorKey: "emerald" as TagColorKey, groupId: "viagens", color: TAG_COLOR_PALETTE.emerald.pill },
+  { id: "alerta-voo-cia", label: "Alerta Voo / Cia", colorKey: "rose" as TagColorKey, groupId: "viagens", color: TAG_COLOR_PALETTE.rose.pill },
+  { id: "pacote-operadora", label: "Pacote Operadora", colorKey: "violet" as TagColorKey, groupId: "viagens", color: TAG_COLOR_PALETTE.violet.pill },
+];
+
+const TOURISM_ONLY_TAG_IDS = new Set(TOURISM_ONLY_TAGS.map((t) => t.id));
+
+export function isTourismTagNiche(niche?: string | null): boolean {
+  const n = String(niche || "").trim().toLowerCase();
+  return n === "tourism" || n === "turismo" || n.includes("travel") || n.includes("viag");
+}
+
+export function getDefaultTagGroups(isTourism: boolean): StoreTagGroupItem[] {
+  return isTourism ? TOURISM_TAG_GROUPS_FALLBACK : DEFAULT_TAG_GROUPS_FALLBACK;
+}
+
+export function getDefaultTagCatalog(isTourism: boolean): StoreTagCatalogItem[] {
+  const source = isTourism
+    ? [...CANONICAL_TAGS.filter((t) => t.groupId !== "operacao"), ...TOURISM_ONLY_TAGS]
+    : CANONICAL_TAGS;
+  return source.map((t) => ({
+    id: t.id,
+    label: t.label,
+    colorKey: t.colorKey,
+    groupId: t.groupId,
+  }));
+}
 
 export function resolveTagPillClass(label: string, catalogTags?: StoreTagCatalogItem[]): string {
   const fromCatalog = (catalogTags || []).find((c) => c.label.toLowerCase() === label.toLowerCase());
   if (fromCatalog && TAG_COLOR_PALETTE[fromCatalog.colorKey]) {
     return TAG_COLOR_PALETTE[fromCatalog.colorKey].pill;
   }
-  const fromDefault = CANONICAL_TAGS.find((c) => c.label.toLowerCase() === label.toLowerCase());
+  const fromDefault = [...CANONICAL_TAGS, ...TOURISM_ONLY_TAGS].find(
+    (c) => c.label.toLowerCase() === label.toLowerCase(),
+  );
   if (fromDefault) return fromDefault.color;
   return TAG_COLOR_PALETTE.slate.pill;
 }
@@ -107,6 +146,7 @@ export function resolveTagPillClass(label: string, catalogTags?: StoreTagCatalog
 export function ThreadTagsPicker({
   threadId,
   storeId,
+  niche,
   tags = [],
   onTagsChange,
   className,
@@ -128,14 +168,15 @@ export function ThreadTagsPicker({
   const [editingPreviousLabel, setEditingPreviousLabel] = useState<string | null>(null);
   const [tagFormLabel, setTagFormLabel] = useState("");
   const [tagFormColor, setTagFormColor] = useState<TagColorKey>("sky");
-  const [tagFormGroup, setTagFormGroup] = useState<string>("funil");
+  const [tagFormGroup, setTagFormGroup] = useState<string>("default");
 
   // Modo de criação de Pasta/Grupo
   const [groupFormName, setGroupFormName] = useState("");
 
+  const serializedTags = JSON.stringify(tags);
   React.useEffect(() => {
-    setCurrentTags(tags);
-  }, [tags]);
+    setCurrentTags(Array.isArray(tags) ? tags : []);
+  }, [threadId, serializedTags]);
 
   const { data: catalogData, isLoading, isError } = useQuery({
     queryKey: ["store-tag-catalog", storeId || "default"],
@@ -143,20 +184,58 @@ export function ThreadTagsPicker({
     staleTime: 60_000,
   });
 
+  const isTourism = isTourismTagNiche(niche || (catalogData as any)?.niche);
+
+  const rawCatalogTags: StoreTagCatalogItem[] = useMemo(() => {
+    if (catalogData?.tags && catalogData.tags.length > 0) {
+      if (isTourism) return catalogData.tags;
+      return catalogData.tags.filter(
+        (t) => !TOURISM_ONLY_TAG_IDS.has(t.id) || currentTags.includes(t.label),
+      );
+    }
+    return getDefaultTagCatalog(isTourism);
+  }, [catalogData, isTourism, currentTags]);
+
   const catalogGroups: StoreTagGroupItem[] = useMemo(() => {
-    if (catalogData?.groups && catalogData.groups.length > 0) return catalogData.groups;
-    return DEFAULT_TAG_GROUPS_FALLBACK;
-  }, [catalogData]);
+    const baseGroups =
+      catalogData?.groups && catalogData.groups.length > 0
+        ? isTourism
+          ? catalogData.groups
+          : catalogData.groups.filter(
+              (g) => g.id !== "viagens" || rawCatalogTags.some((t) => t.groupId === "viagens"),
+            )
+        : getDefaultTagGroups(isTourism);
+
+    const groupIds = new Set(baseGroups.map((g) => g.id));
+    const augmented = [...baseGroups];
+    for (const tag of rawCatalogTags) {
+      const gid = tag.groupId || "default";
+      if (!groupIds.has(gid)) {
+        groupIds.add(gid);
+        augmented.push({
+          id: gid,
+          name: gid === "default" || gid === "active" ? "Geral & Atendimento" : gid,
+          order: augmented.length + 1,
+        });
+      }
+    }
+    return augmented.length > 0 ? augmented : getDefaultTagGroups(isTourism);
+  }, [catalogData, isTourism, rawCatalogTags]);
 
   const catalogTags: StoreTagCatalogItem[] = useMemo(() => {
-    if (catalogData?.tags && catalogData.tags.length > 0) return catalogData.tags;
-    return CANONICAL_TAGS.map((t) => ({
-      id: t.id,
-      label: t.label,
-      colorKey: t.colorKey,
-      groupId: t.groupId,
+    const fallbackGroupId = catalogGroups[0]?.id || "default";
+    const validGroupIds = new Set(catalogGroups.map((g) => g.id));
+    return rawCatalogTags.map((t) => ({
+      ...t,
+      groupId: t.groupId && validGroupIds.has(t.groupId) ? t.groupId : fallbackGroupId,
     }));
-  }, [catalogData]);
+  }, [rawCatalogTags, catalogGroups]);
+
+  React.useEffect(() => {
+    if (activeGroupId !== "all" && !catalogGroups.some((g) => g.id === activeGroupId)) {
+      setActiveGroupId("all");
+    }
+  }, [activeGroupId, catalogGroups]);
 
   const filteredTags = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -168,27 +247,31 @@ export function ThreadTagsPicker({
   }, [catalogTags, searchTerm, activeGroupId]);
 
   const handleToggleTag = async (tagLabel: string) => {
-    const isPresent = currentTags.includes(tagLabel);
+    const previousTags = [...currentTags];
+    const isPresent = previousTags.includes(tagLabel);
     const updated = isPresent
-      ? currentTags.filter((t) => t !== tagLabel)
-      : [...currentTags, tagLabel];
+      ? previousTags.filter((t) => t !== tagLabel)
+      : [...previousTags, tagLabel];
 
     setCurrentTags(updated);
-    if (onTagsChange) onTagsChange(updated);
+    onTagsChange?.(updated);
 
     try {
       setIsUpdating(true);
-      await updateThreadTags({
+      const res = await updateThreadTags({
         data: {
           threadId,
           tags: updated,
         },
       });
+      const authoritativeTags = Array.isArray((res as any)?.tags) ? (res as any).tags : updated;
+      setCurrentTags(authoritativeTags);
+      onTagsChange?.(authoritativeTags);
       queryClient.invalidateQueries({ queryKey: ["workspace-chat-threads"] });
     } catch (err: any) {
       toast.error(err?.message || "Erro ao atualizar tags.");
-      setCurrentTags(currentTags);
-      if (onTagsChange) onTagsChange(currentTags);
+      setCurrentTags(previousTags);
+      onTagsChange?.(previousTags);
     } finally {
       setIsUpdating(false);
     }
@@ -199,7 +282,7 @@ export function ThreadTagsPicker({
     setEditingPreviousLabel(null);
     setTagFormLabel(searchTerm.trim());
     setTagFormColor("sky");
-    setTagFormGroup(activeGroupId !== "all" ? activeGroupId : (catalogGroups[0]?.id || "funil"));
+    setTagFormGroup(activeGroupId !== "all" ? activeGroupId : (catalogGroups[0]?.id || "default"));
     setEditorMode("tag");
   };
 
@@ -209,7 +292,7 @@ export function ThreadTagsPicker({
     setEditingPreviousLabel(tag.label);
     setTagFormLabel(tag.label);
     setTagFormColor(tag.colorKey || "sky");
-    setTagFormGroup(tag.groupId || "funil");
+    setTagFormGroup(tag.groupId || catalogGroups[0]?.id || "default");
     setEditorMode("tag");
   };
 
@@ -478,7 +561,7 @@ export function ThreadTagsPicker({
                 <Input
                   value={groupFormName}
                   onChange={(e) => setGroupFormName(e.target.value)}
-                  placeholder="Ex: Operadoras / Aéreo"
+                  placeholder={isTourism ? "Ex: Operadoras / Aéreo" : "Ex: Pedidos / Entregas"}
                   className="text-xs py-1 flex-1 bg-background"
                 />
                 <button
@@ -511,7 +594,7 @@ export function ThreadTagsPicker({
               <Input
                 value={tagFormLabel}
                 onChange={(e) => setTagFormLabel(e.target.value)}
-                placeholder="Nome da tag (ex: CVC Confirmado)"
+                placeholder={isTourism ? "Nome da tag (ex: Reserva Confirmada)" : "Nome da tag (ex: Pedido Confirmado)"}
                 className="text-xs py-1 bg-background"
               />
               <div className="space-y-1">
@@ -601,7 +684,7 @@ export function ThreadTagsPicker({
                           <Folder className="size-3 text-primary/70" />
                           <span>{group.name}</span>
                         </span>
-                        {!["funil", "financeiro", "viagens", "suporte"].includes(group.id) && (
+                        {!["default", "active", "funil", "financeiro", "operacao", "viagens", "suporte"].includes(group.id) && (
                           <button
                             type="button"
                             onClick={(e) => handleDeleteGroup(group.id, e)}

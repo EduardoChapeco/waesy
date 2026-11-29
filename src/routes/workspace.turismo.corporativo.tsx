@@ -19,6 +19,7 @@ import {
   Send,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SegmentedControl } from "@/design-system/components";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
@@ -371,33 +372,20 @@ export default function AgencyCorporateCockpitPage() {
         </div>
 
         {/* Régua de Navegação Horizontal Contínua (B.39) */}
-        <div className="flex flex-nowrap items-center gap-2 overflow-x-auto no-scrollbar border-b border-border pb-2 tab-list" role="tablist">
-          {[
-            { id: "contas", label: `Empresas Clientes (${accounts.length})`, icon: Building2 },
-            { id: "pendencias", label: "Fila 'Precisa de Você'", icon: AlertTriangle },
-            { id: "faturamento", label: `Faturamento (${invoices.length})`, icon: CreditCard },
-            { id: "conciliacao", label: `Conciliação (${reconciliationCases.length})`, icon: RefreshCw },
-            { id: "creditos", label: "Créditos Aéreos (EMD)", icon: FileText },
-            { id: "whatsapp_ia", label: "Suporte & WhatsApp IA", icon: MessageSquare },
-          ].map((tab) => {
-            const Icon = tab.icon;
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id as TabType)}
-                className={`h-11 min-h-11 px-4 rounded-lg text-xs font-semibold flex items-center gap-2 whitespace-nowrap cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                  active
-                    ? "bg-primary text-primary-foreground"
-                    : "bg-muted/40 text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                <Icon className="size-4 shrink-0" />
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
+        <div className="waesy-tab-strip flex flex-nowrap items-center border-b border-border pb-3">
+          <SegmentedControl
+            size="sm"
+            value={activeTab}
+            onChange={(val) => setActiveTab(val as TabType)}
+            options={[
+              { id: "contas", label: "Empresas Clientes", icon: <Building2 className="size-3.5" />, badge: String(accounts.length) },
+              { id: "pendencias", label: "Fila 'Precisa de Você'", icon: <AlertTriangle className="size-3.5" /> },
+              { id: "faturamento", label: "Faturamento", icon: <CreditCard className="size-3.5" />, badge: String(invoices.length) },
+              { id: "conciliacao", label: "Conciliação", icon: <RefreshCw className="size-3.5" />, badge: String(reconciliationCases.length) },
+              { id: "creditos", label: "Créditos Aéreos (EMD)", icon: <FileText className="size-3.5" /> },
+              { id: "whatsapp_ia", label: "Suporte & WhatsApp IA", icon: <MessageSquare className="size-3.5" /> },
+            ]}
+          />
         </div>
 
         {/* ABA 1: EMPRESAS CLIENTES */}
@@ -649,8 +637,10 @@ export default function AgencyCorporateCockpitPage() {
                     </span>
                   </div>
                   <Link
-                    to={"/workspace/atendimento/chat" as any}
-                    search={{ search: "Carlos Eduardo" } as any}
+                    to="/workspace/atendimento/chat"
+                    search={{ search: "Carlos Eduardo" }}
+                    target="_blank"
+                    rel="noopener noreferrer"
                     className="inline-flex h-11 min-h-11 items-center justify-center rounded-lg px-4 text-xs font-semibold shrink-0 text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     Assumir Atendimento

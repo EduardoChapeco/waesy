@@ -354,7 +354,7 @@ export function CardDetailPanel({
                       }
                     }}
                     disabled={deleteDepartureMutation.isPending}
-                    className="size-11 min-h-11 min-w-11 rounded-xl text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer"
+                    className="size-11 min-h-11 min-w-11 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer"
                     title="Excluir embarque"
                   >
                     <Trash2 className="size-4" />
@@ -433,7 +433,7 @@ export function CardDetailPanel({
                               variant="ghost"
                               size="icon"
                               onClick={() => deleteItemMutation.mutate(item.id)}
-                              className="size-11 min-h-11 min-w-11 rounded-xl text-muted-foreground hover:text-destructive cursor-pointer shrink-0"
+                              className="size-11 min-h-11 min-w-11 rounded-lg text-muted-foreground hover:text-destructive cursor-pointer shrink-0"
                             >
                               <Trash2 className="size-3.5" />
                             </Button>
@@ -507,7 +507,7 @@ export function CardDetailPanel({
                               OCR 
                             </Badge>
                           )}
-                          <Button asChild size="icon" variant="ghost" className="size-11 min-h-11 min-w-11 rounded-xl text-muted-foreground">
+                          <Button asChild size="icon" variant="ghost" className="size-11 min-h-11 min-w-11 rounded-lg text-muted-foreground">
                             <a href={doc.file_url} target="_blank" rel="noreferrer" title="Visualizar arquivo">
                               <ExternalLink className="size-3.5" />
                             </a>
@@ -521,7 +521,7 @@ export function CardDetailPanel({
                               }
                             }}
                             disabled={deleteDocMutation.isPending}
-                            className="size-11 min-h-11 min-w-11 rounded-xl text-muted-foreground hover:text-destructive cursor-pointer"
+                            className="size-11 min-h-11 min-w-11 rounded-lg text-muted-foreground hover:text-destructive cursor-pointer"
                             title="Excluir documento"
                           >
                             <Trash2 className="size-3.5" />
@@ -567,7 +567,7 @@ export function CardDetailPanel({
                     <Button
                       onClick={() => uploadDocMutation.mutate()}
                       disabled={!docUrl || uploadDocMutation.isPending}
-                      className="w-full rounded-xl font-bold text-xs h-11 min-h-11 gap-2 cursor-pointer"
+                      className="w-full rounded-lg font-bold text-xs h-11 min-h-11 gap-2 cursor-pointer"
                     >
                       {uploadDocMutation.isPending ? (
                         <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
@@ -593,7 +593,7 @@ export function CardDetailPanel({
                         variant="ghost"
                         size="sm"
                         onClick={() => setIsEditing(!isEditing)}
-                        className="h-11 min-h-11 px-3 text-2xs font-bold rounded-xl cursor-pointer"
+                        className="h-11 min-h-11 px-3 text-2xs font-bold rounded-lg cursor-pointer"
                       >
                         {isEditing ? <Check className="size-3 mr-1 text-emerald-500" /> : <Pencil className="size-3 mr-1" />}
                         {isEditing ? 'Pronto' : 'Editar'}

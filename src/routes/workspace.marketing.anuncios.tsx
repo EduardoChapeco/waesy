@@ -1634,21 +1634,23 @@ function AnunciosWorkspacePage() {
                     return (
                       <tr key={c.id} className="hover:bg-muted/20 transition-colors">
                         <td className="py-3 px-4">
-                          <button
+                          <Button
                             type="button"
+                            variant="outline"
+                            size="sm"
                             onClick={() => handleToggle(c)}
                             disabled={updatingId === c.id}
                             className={cn(
-                              "inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-hidden",
+                              "gap-2 px-3 rounded-lg text-xs font-bold uppercase tracking-wider",
                               c.status === "active"
-                                ? "bg-emerald-500/10 text-emerald-600 border border-emerald-500/20"
-                                : "bg-muted text-muted-foreground border border-border/40"
+                                ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/20 hover:bg-emerald-500/15"
+                                : "bg-muted text-muted-foreground border-border/40"
                             )}
                             title={c.status === "active" ? "Clique para pausar" : "Clique para ativar"}
                           >
                             <span className={cn("size-2 rounded-full", c.status === "active" ? "bg-emerald-500 animate-pulse" : "bg-muted-foreground")} />
                             {c.status === "active" ? "Ativo" : "Pausado"}
-                          </button>
+                          </Button>
                         </td>
                         <td className="py-3 px-4 max-w-xs">
                           <div className="font-bold text-foreground truncate">{c.title}</div>
@@ -2090,8 +2092,8 @@ function AnunciosWorkspacePage() {
               priceCents: typeof aiDailyBudgetCents === "number" ? aiDailyBudgetCents : null,
               backgroundImageUrl: aiCreativePreview.imageUrl || null,
               promoBadge: aiCreativePreview.creative?.callToActionLabel || "Destaque",
-              storeName: "Minha Loja",
-              niche: "varejo",
+              storeName: storeTargets?.storeName || "Sua Marca",
+              niche: storeTargets?.niche || storeTargets?.segment || "geral",
             }}
           />
         )}

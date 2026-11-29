@@ -9,6 +9,7 @@ import { useState, useCallback, useEffect } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Download, Image as ImageIcon, Send, Check, Loader2, Copy, FileCheck2, Compass, Maximize2, SlidersHorizontal, ExternalLink, FileText, Globe, Monitor, Smartphone, Flame, TrendingDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SegmentedControl } from "@/design-system/components";
 import { NativeBackButton } from "@/components/ui/native-back-button";
 import { Badge } from "@/components/ui/badge";
 import { CrudActionsMenu } from "@/components/ui/crud-actions-menu";
@@ -442,90 +443,68 @@ function WorkspaceProposalStudioPage() {
 
  {/* Centro: Seletor Lâmina PDF / Página Web + Zoom ou Viewport */}
  <div className="flex items-center gap-2">
- <div className="flex items-center gap-1 bg-muted/40 p-1 rounded-lg border border-border/50">
-   <button
-     type="button"
-     onClick={() => setStageViewMode("canvas")}
-     className={cn(
-       "min-h-11 px-3 rounded-lg text-xs font-bold flex items-center gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring",
-       stageViewMode === "canvas" ? "bg-card text-foreground border border-border" : "text-muted-foreground hover:text-foreground",
-     )}
-     title="Visualizar e editar Lâmina PDF"
-   >
-     <FileText className="size-3.5" />
-     <span className="hidden waesy-expanded-flex">Lâmina PDF</span>
-   </button>
-   <button
-     type="button"
-     onClick={() => {
+ <SegmentedControl
+   size="sm"
+   value={stageViewMode}
+   onChange={(val) => {
+     if (val === "web") {
        setStageViewMode("web");
        setSidebarTabOverride("web");
-     }}
-     className={cn(
-       "min-h-11 px-3 rounded-lg text-xs font-bold flex items-center gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring",
-       stageViewMode === "web" ? "bg-card text-foreground border border-border" : "text-muted-foreground hover:text-foreground",
-     )}
-     title="Construir e visualizar Página Web"
-   >
-     <Globe className="size-3.5" />
-     <span className="hidden waesy-expanded-flex">Página Web</span>
-   </button>
- </div>
+     } else {
+       setStageViewMode("canvas");
+     }
+   }}
+   options={[
+     { id: "canvas", label: "Lâmina PDF", icon: <FileText className="size-3.5" /> },
+     { id: "web", label: "Página Web", icon: <Globe className="size-3.5" /> },
+   ]}
+ />
 
  {stageViewMode === "canvas" ? (
- <div className="flex items-center gap-1 bg-muted/40 p-1 rounded-lg border border-border/50">
- <button
- type="button"
- onClick={() => setZoomScale((prev) => Math.max(0.3, (prev !== null ? prev : autoFitScale) - 0.1))}
- className="min-h-11 min-w-11 rounded-lg text-xs font-bold text-muted-foreground hover:text-foreground flex items-center justify-center cursor-pointer focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
- title="Diminuir Zoom (-)"
+ <div className="inline-flex items-center gap-1 bg-muted/50 p-1 rounded-lg border border-border/70 h-11 min-h-11 sm:h-9 sm:min-h-9">
+ <Button
+   type="button"
+   variant="ghost"
+   size="iconSm"
+   aria-label="Diminuir Zoom"
+   onClick={() => setZoomScale((prev) => Math.max(0.3, (prev !== null ? prev : autoFitScale) - 0.1))}
+   className="h-full min-h-0 min-w-9 text-xs font-bold text-muted-foreground hover:text-foreground"
+   title="Diminuir Zoom (-)"
  >
  -
- </button>
- <button
- type="button"
- onClick={() => setZoomScale(null)}
- className="min-h-11 px-2 py-1 text-xs font-mono font-bold text-muted-foreground hover:text-foreground cursor-pointer focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
- title="Ajustar à Tela (Fit)"
+ </Button>
+ <Button
+   type="button"
+   variant="ghost"
+   size="sm"
+   onClick={() => setZoomScale(null)}
+   className="h-full min-h-0 px-2 text-xs font-mono font-bold text-muted-foreground hover:text-foreground"
+   title="Ajustar à Tela (Fit)"
  >
  {displayZoom}%
- </button>
- <button
- type="button"
- onClick={() => setZoomScale((prev) => Math.min(1.4, (prev !== null ? prev : autoFitScale) + 0.1))}
- className="min-h-11 min-w-11 rounded-lg text-xs font-bold text-muted-foreground hover:text-foreground flex items-center justify-center cursor-pointer focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
- title="Aumentar Zoom (+)"
+ </Button>
+ <Button
+   type="button"
+   variant="ghost"
+   size="iconSm"
+   aria-label="Aumentar Zoom"
+   onClick={() => setZoomScale((prev) => Math.min(1.4, (prev !== null ? prev : autoFitScale) + 0.1))}
+   className="h-full min-h-0 min-w-9 text-xs font-bold text-muted-foreground hover:text-foreground"
+   title="Aumentar Zoom (+)"
  >
  +
- </button>
+ </Button>
  </div>
  ) : (
- <div className="flex items-center gap-1 bg-muted/40 p-1 rounded-lg border border-border/50">
-   <button
-     type="button"
-     onClick={() => setWebViewport("desktop")}
-     aria-label="Preview Desktop"
-     className={cn(
-       "min-h-11 min-w-11 rounded-lg flex items-center justify-center cursor-pointer focus-visible:ring-2 focus-visible:ring-ring",
-       webViewport === "desktop" ? "bg-card text-foreground border border-border" : "text-muted-foreground hover:text-foreground",
-     )}
-     title="Visualização Desktop"
-   >
-     <Monitor className="size-4" />
-   </button>
-   <button
-     type="button"
-     onClick={() => setWebViewport("mobile")}
-     aria-label="Preview Mobile"
-     className={cn(
-       "min-h-11 min-w-11 rounded-lg flex items-center justify-center cursor-pointer focus-visible:ring-2 focus-visible:ring-ring",
-       webViewport === "mobile" ? "bg-card text-foreground border border-border" : "text-muted-foreground hover:text-foreground",
-     )}
-     title="Visualização Mobile"
-   >
-     <Smartphone className="size-4" />
-   </button>
- </div>
+ <SegmentedControl
+   size="sm"
+   value={webViewport}
+   onChange={(val) => setWebViewport(val === "mobile" ? "mobile" : "desktop")}
+   options={[
+     { id: "desktop", label: "Desktop", icon: <Monitor className="size-3.5" /> },
+     { id: "mobile", label: "Mobile", icon: <Smartphone className="size-3.5" /> },
+   ]}
+ />
  )}
  </div>
 

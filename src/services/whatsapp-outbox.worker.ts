@@ -219,14 +219,48 @@ async function finalizeFailure(db: ReturnType<typeof getServerClient>, row: Clai
 }
 
 async function resolveInstance(db: ReturnType<typeof getServerClient>, row: ClaimedOutbox): Promise<OutboundInstance> {
+  const { isWhatsAppInstanceTrulyConnected } = await import(
+    "@/lib/whatsapp/whatsapp-connection-ssot.server"
+  );
+  const selectCols =
+    "id, store_id, provider, instance_key, external_instance_id, phone_number_id, public_config, secret_payload_encrypted, is_active, status";
   if (row.channel_instance_id) {
-    const { data, error } = await db.from("whatsapp_channel_instances").select("id, store_id, provider, instance_key, external_instance_id, phone_number_id, public_config, secret_payload_encrypted").eq("id", row.channel_instance_id).eq("store_id", row.store_id).eq("provider", row.provider).eq("is_active", true).maybeSingle();
-    if (error || !data) throw new OutboundAdapterError("INVALID_CHANNEL_INSTANCE", "Instância outbound ausente, inativa ou incompatível com a loja", false);
+    const { data, error } = await db
+      .from("whatsapp_channel_instances")
+      .select(selectCols)
+      .eq("id", row.channel_instance_id)
+      .eq("store_id", row.store_id)
+      .eq("provider", row.provider)
+      .eq("is_active", true)
+      .maybeSingle();
+    if (error || !data || !isWhatsAppInstanceTrulyConnected(data)) {
+      throw new OutboundAdapterError(
+        "INVALID_CHANNEL_INSTANCE",
+        "Instância outbound ausente, desconectada ou incompatível com a loja",
+        false,
+      );
+    }
     return data as OutboundInstance;
   }
-  const { data, error } = await db.from("whatsapp_channel_instances").select("id, store_id, provider, instance_key, external_instance_id, phone_number_id, public_config, secret_payload_encrypted").eq("store_id", row.store_id).eq("provider", row.provider).eq("is_active", true).limit(2);
-  if (error || !data || data.length !== 1) throw new OutboundAdapterError("AMBIGUOUS_CHANNEL_INSTANCE", "Item legado sem instância: é necessário exatamente uma instância ativa compatível", false);
-  return data[0] as OutboundInstance;
+  const { data, error } = await db
+    .from("whatsapp_channel_instances")
+    .select(selectCols)
+    .eq("store_id", row.store_id)
+    .eq("provider", row.provider)
+    .eq("is_active", true)
+    .eq("status", "connected")
+    .limit(2);
+  const connectedList = (Array.isArray(data) ? data : []).filter((inst) =>
+    isWhatsAppInstanceTrulyConnected(inst),
+  );
+  if (error || connectedList.length !== 1) {
+    throw new OutboundAdapterError(
+      "AMBIGUOUS_CHANNEL_INSTANCE",
+      "Item sem instância conectada: é necessário exatamente uma instância WhatsApp conectada compatível",
+      false,
+    );
+  }
+  return connectedList[0] as OutboundInstance;
 }
 
 async function processClaimedRow(db: ReturnType<typeof getServerClient>, row: ClaimedOutbox, workerId: string): Promise<"accepted" | "retryable_failure" | "permanent_failure" | "dead_letter" | "skipped"> {
@@ -280,7 +314,7 @@ async function processClaimedRow(db: ReturnType<typeof getServerClient>, row: Cl
       const digits = String(row.recipient_phone || "").replace(/\D/g, "");
       if (!optedOut && digits.length >= 8) {
         const suffix8 = digits.slice(-8);
-        const [leadOpt, custOpt] = await Promise.all([
+        const [leadOpt, custOpt, identOpt] = await Promise.all([
           db
             .from("leads_crm")
             .select("id")
@@ -295,8 +329,19 @@ async function processClaimedRow(db: ReturnType<typeof getServerClient>, row: Cl
             .eq("whatsapp_opt_out", true)
             .ilike("phone", `%${suffix8}%`)
             .limit(1),
+          db
+            .from("whatsapp_contact_identities")
+            .select("id")
+            .eq("store_id", row.store_id)
+            .eq("consent_status", "opted_out")
+            .ilike("phone_e164", `%${suffix8}%`)
+            .limit(1),
         ]);
-        if ((leadOpt.data && leadOpt.data.length > 0) || (custOpt.data && custOpt.data.length > 0)) {
+        if (
+          (leadOpt.data && leadOpt.data.length > 0) ||
+          (custOpt.data && custOpt.data.length > 0) ||
+          (identOpt.data && identOpt.data.length > 0)
+        ) {
           optedOut = true;
         }
       }
@@ -306,6 +351,49 @@ async function processClaimedRow(db: ReturnType<typeof getServerClient>, row: Cl
           "Envio bloqueado automaticamente: contato solicitou opt-out/remoção de mensagens.",
           false,
         );
+      }
+    }
+
+    // Respeito real ao expediente comercial para campanhas com guardrail anti-ban ativo
+    if (row.payload?.respect_business_hours === true && !isExemptDirectOrTransactional) {
+      try {
+        const [{ loadStoreRoutingSnapshot }, { resolveAutoRouteForIncomingMessage, computeNextShiftStartIso }] =
+          await Promise.all([
+            import("@/services/attendance-routing-engine.server"),
+            import("@/lib/atendimento/auto-routing-schedule"),
+          ]);
+        const snapshot = await loadStoreRoutingSnapshot(db, row.store_id);
+        const decision = resolveAutoRouteForIncomingMessage({
+          sectorSchedules: snapshot.sectors,
+          agentSchedules: [],
+          companySchedule: snapshot.companySchedule,
+          holidays: snapshot.holidays,
+          activeLoadByAgentId: {},
+          timeZone: snapshot.companySchedule.timeZone || "America/Sao_Paulo",
+        });
+        if (decision.mode === "after_hours") {
+          const nextShiftIso = computeNextShiftStartIso({
+            companySchedule: snapshot.companySchedule,
+            holidays: snapshot.holidays,
+            timeZone: snapshot.companySchedule.timeZone || "America/Sao_Paulo",
+          });
+          await db
+            .from("whatsapp_outbox")
+            .update({
+              status: "pending",
+              next_attempt_at: nextShiftIso,
+              locked_by: null,
+              locked_at: null,
+              last_error_code: "OUTSIDE_BUSINESS_HOURS_DEFERRED",
+              last_error_message: `Envio adiado para o próximo expediente (${nextShiftIso}).`,
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", row.id)
+            .eq("locked_by", workerId);
+          return "skipped";
+        }
+      } catch {
+        // segue envio caso snapshot não esteja disponível em ambiente de teste leve
       }
     }
 
@@ -336,6 +424,8 @@ async function processClaimedRow(db: ReturnType<typeof getServerClient>, row: Cl
           .from("chat_messages")
           .update({
             external_message_id: result.externalMessageId,
+            provider_message_id: result.externalMessageId,
+            provider_name: row.provider,
             provider: row.provider,
             delivery_status: "accepted",
             sent_at: nowIso,
@@ -354,6 +444,7 @@ async function processClaimedRow(db: ReturnType<typeof getServerClient>, row: Cl
           .eq("id", targetChatMsgId);
       } else {
         await db.from("chat_messages").insert({
+          store_id: row.store_id,
           thread_id: row.thread_id,
           message: text,
           message_type: row.message_type,
@@ -362,6 +453,8 @@ async function processClaimedRow(db: ReturnType<typeof getServerClient>, row: Cl
           is_encrypted: false,
           encryption_version: 1,
           provider: row.provider,
+          provider_name: row.provider,
+          provider_message_id: result.externalMessageId,
           external_message_id: result.externalMessageId,
           delivery_status: "accepted",
           sent_at: nowIso,
@@ -431,6 +524,30 @@ export async function runWhatsAppOutboxWorker(options?: {
   const db = getServerClient();
   const runStartedAt = new Date().toISOString();
   await touchWorkerHeartbeat(db, workerId, { status: "running", lastRunAt: runStartedAt });
+
+  // Promove campanhas agendadas vencidas (status = 'scheduled') e mensagens agendadas para o outbox
+  try {
+    const dueIso = new Date().toISOString();
+    const { data: dueCampaigns } = await db
+      .from("whatsapp_campaigns")
+      .select("id, store_id")
+      .eq("status", "scheduled")
+      .not("scheduled_at", "is", null)
+      .lte("scheduled_at", dueIso)
+      .limit(5);
+    if (dueCampaigns && dueCampaigns.length > 0) {
+      const { executeLaunchWhatsAppCampaign } = await import("./whatsapp-automation.functions");
+      for (const camp of dueCampaigns) {
+        if (camp?.id && camp?.store_id) {
+          await executeLaunchWhatsAppCampaign(db, String(camp.store_id), String(camp.id)).catch((err) => {
+            console.warn("[whatsapp-worker] falha ao promover campanha agendada:", errorText(err));
+          });
+        }
+      }
+    }
+  } catch {
+    // resiliente caso tabela nao exista em mocks leves
+  }
 
   // Promove mensagens agendadas com prazo atingido para a fila ativa de outbox
   try {

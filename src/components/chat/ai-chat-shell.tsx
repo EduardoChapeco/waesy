@@ -44,7 +44,6 @@ import {
   FileSpreadsheet,
   PanelLeftClose,
   PanelLeftOpen,
-  Home,
 } from "lucide-react";
 import {
   CANVA_TEMPLATE_CATEGORIES,
@@ -1291,26 +1290,6 @@ export function AIChatShell({
               })}
             </div>
           </div>
-
-          {mode === "workspace" && (
-            <div className="w-full pt-2 border-t border-sidebar-border flex flex-col items-center gap-1 shrink-0">
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <a
-                    href={mobileFallbackHref || "/workspace"}
-                    aria-label="Voltar ao Workspace"
-                    className="size-11 min-w-11 min-h-11 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-rail-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <StatefulNavIcon icon={Home} active={false} size={20} className="size-5 shrink-0" />
-                    <span className="sr-only">Voltar ao Workspace</span>
-                  </a>
-                </TooltipTrigger>
-                <TooltipContent side="right" sideOffset={8}>
-                  Voltar ao Workspace
-                </TooltipContent>
-              </Tooltip>
-            </div>
-          )}
         </nav>
       </TooltipProvider>
 
@@ -1332,6 +1311,7 @@ export function AIChatShell({
           <NativeMobileHeader
             title={mobileTitle || "Waesy Copilot"}
             subtitle={mobileSubtitle}
+            showBack={mode !== "workspace"}
             fallbackHref={mobileFallbackHref || "/"}
             mobileOnly
           />
@@ -2332,7 +2312,11 @@ export function AIChatShell({
                                 msg.status === "failed" && "border border-destructive/50 bg-destructive/10 text-destructive px-4 py-3 rounded-2xl"
                               )}
                             >
-                              <CopilotMessageRenderer content={msg.text} isUser={isUser} />
+                              <CopilotMessageRenderer
+                                content={msg.text}
+                                isUser={isUser}
+                                openInternalLinksInNewTab={mode === "workspace"}
+                              />
 
                               {isUser && msg.status === "failed" && (
                                 <div className="flex items-center justify-end gap-2 mt-2 text-2xs">

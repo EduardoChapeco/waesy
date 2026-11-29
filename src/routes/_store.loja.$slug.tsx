@@ -275,7 +275,7 @@ function StoreSlugCanonicalPage() {
           </p>
           <Button
             asChild
-            className="w-full h-11 min-h-11 rounded-xl font-bold text-xs gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="w-full h-11 min-h-11 rounded-lg font-bold text-xs gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Link to="/app/$slug" params={{ slug }}>
               <Storefront size={16} weight="bold" />

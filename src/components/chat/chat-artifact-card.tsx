@@ -533,7 +533,7 @@ export function ChatArtifactCard({
               </table>
             </div>
           ) : typeof (artifact.data as any)?.content === "string" ? (
-            <CopilotMessageRenderer content={(artifact.data as any).content} />
+            <CopilotMessageRenderer content={(artifact.data as any).content} openInternalLinksInNewTab />
           ) : (
             <div className="rounded-lg border border-border/60 bg-muted/20 p-4">
               <pre className="font-mono text-2xs text-muted-foreground whitespace-pre-wrap">{JSON.stringify(artifact.data, null, 2)}</pre>

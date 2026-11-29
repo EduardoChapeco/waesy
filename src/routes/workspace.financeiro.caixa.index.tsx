@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { ArrowDownLeft, ArrowUpRight, Calculator, History, Lock, Play, ReceiptText, DollarSign, AlertTriangle, Plus, Minus, CheckCircle2, Clock, User, ShieldCheck, CreditCard, QrCode, Banknote, MonitorCheck, Layers, ExternalLink, ChevronRight, TrendingUp } from 'lucide-react';
 
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
-import { ModuleTourModal, ModuleTourTrigger, type TourSlide } from "@/components/ui/module-tour-modal";
+import { ModuleTourModal, type TourSlide } from "@/components/ui/module-tour-modal";
 import { ErrorState, EmptyState } from "@/components/state/states";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";

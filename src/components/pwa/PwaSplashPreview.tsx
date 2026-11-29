@@ -68,9 +68,9 @@ export const PwaSplashPreview: React.FC<PwaSplashPreviewProps> = ({
             style={{ "--dyn-bg": themeColor } as React.CSSProperties}
             className={`size-2 rounded-full waesy-dyn-bg ${
               animationType === "bounce"
-                ? "animate-bounce motion-reduce:animate-none [animation-delay:0.2s]"
+                ? "animate-bounce motion-reduce:animate-none waesy-splash-dot-delay-1"
                 : animationType === "pulse"
-                ? "animate-pulse motion-reduce:animate-none [animation-delay:0.2s]"
+                ? "animate-pulse motion-reduce:animate-none waesy-splash-dot-delay-1"
                 : "opacity-80"
             }`}
           />
@@ -78,21 +78,17 @@ export const PwaSplashPreview: React.FC<PwaSplashPreviewProps> = ({
             style={{ "--dyn-bg": themeColor } as React.CSSProperties}
             className={`size-2 rounded-full waesy-dyn-bg ${
               animationType === "bounce"
-                ? "animate-bounce motion-reduce:animate-none [animation-delay:0.4s]"
+                ? "animate-bounce motion-reduce:animate-none waesy-splash-dot-delay-2"
                 : animationType === "pulse"
-                ? "animate-pulse motion-reduce:animate-none [animation-delay:0.4s]"
+                ? "animate-pulse motion-reduce:animate-none waesy-splash-dot-delay-2"
                 : "opacity-80"
             }`}
           />
         </div>
       </div>
 
-      {/* Rodapé do Splash */}
-      <div className="text-center pb-2">
-        <span className="text-xs font-medium text-neutral-500 tracking-wider uppercase">
-          Powered by Waesy
-        </span>
-      </div>
+      {/* Rodapé limpo white-label (sem marca de plataforma externa) */}
+      <div className="h-4" />
     </div>
   );
 };

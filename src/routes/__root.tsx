@@ -314,7 +314,7 @@ function RootShell({ children }: { children: ReactNode }) {
   const tiktokPixel = pixels?.find((p: any) => p.provider === "tiktok_pixel")?.pixelId;
 
   return (
-    <html lang="pt-BR" data-theme-style={themeStyleAttr}>
+    <html lang="pt-BR" className="light" data-theme="light" data-theme-style={themeStyleAttr}>
       <head>
         <HeadContent />
         {/* Script anti-FOUC: aplica classe .dark/.light antes do primeiro paint */}
@@ -439,9 +439,11 @@ import { CartProvider } from "@/lib/cart-context";
 import { WindowSizeProvider } from "@/hooks/use-mobile";
 import { initSecuritySentinel } from "@/lib/security-sentinel";
 import { PwaUpdatePrompt } from "@/components/pwa/pwa-update-prompt";
+import { PlatformBrandProvider } from "@/components/brand/platform-brand-mark";
 
 function RootComponent() {
  const { queryClient } = Route.useRouteContext();
+ const { brand } = ((Route.useLoaderData?.() as any) || {});
 
  useEffect(() => {
   if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
@@ -569,15 +571,17 @@ function RootComponent() {
 
  return (
   <QueryClientProvider client={queryClient}>
-   <WindowSizeProvider>
-    <CartProvider>
-    {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-    <Outlet />
-    <Toaster />
-    {/* Seamless Release Protocol (V120): toast de atualização silencioso */}
-    <PwaUpdatePrompt />
-   </CartProvider>
-  </WindowSizeProvider>
+   <PlatformBrandProvider value={brand}>
+    <WindowSizeProvider>
+     <CartProvider>
+     {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
+     <Outlet />
+     <Toaster />
+     {/* Seamless Release Protocol (V120): toast de atualização silencioso */}
+     <PwaUpdatePrompt />
+    </CartProvider>
+   </WindowSizeProvider>
+   </PlatformBrandProvider>
   </QueryClientProvider>
  );
 }

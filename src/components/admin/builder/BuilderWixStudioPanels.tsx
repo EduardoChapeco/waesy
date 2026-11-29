@@ -574,12 +574,12 @@ export function WixVisualSitemapModal({
                       const enrichedDesc = `${selectedPage.title} com catálogo verificado, ficha cadastral CNPJ, geolocalização GEO, suporte WebMCP e atendimento oficial no Waesy Local Marketplace.`;
                       setSeoTitleDraft(enrichedTitle);
                       setSeoDescDraft(enrichedDesc);
-                      toast.success("SEO, GEO e Backlinks otimizados pelo AI Squad!");
+                      toast.success("Metadados SEO/GEO preenchidos. Salve a página para publicar.");
                     }}
                     className="w-full h-11 min-h-11 rounded-lg text-xs font-bold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    <Globe className="size-3.5 text-primary" />
-                    <span>Otimizar Metadados SEO/GEO</span>
+                    <Globe className="size-4 text-primary" />
+                    <span>Preencher Metadados SEO/GEO</span>
                   </Button>
 
                   <SeoGeoOptimizationPanel
@@ -739,7 +739,7 @@ export function WixMenuManagerDrawer({
   const [menuItems, setMenuItems] = useState<WixMenuItem[]>([
     { id: "m1", label: "Início", href: "/", icon: "Home", show_text: true },
     { id: "m2", label: "Explorar", href: "/explorar", icon: "Compass", show_text: true },
-    { id: "m3", label: "Noor IA", href: "/chats", icon: "MessageCircle", badge: "IA", show_text: true },
+    { id: "m3", label: "Noor IA", href: "/copilot", icon: "MessageCircle", badge: "IA", show_text: true },
     { id: "m4", label: "Feed", href: "/feed", icon: "LayoutGrid", show_text: true },
     { id: "m5", label: "Comunidades", href: "/comunidades", icon: "Users", show_text: true },
   ]);

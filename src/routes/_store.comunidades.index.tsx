@@ -87,7 +87,7 @@ function CommunitiesDirectoryPage() {
           <Button
             type="button"
             onClick={() => setIsCreateOpen(true)}
-            className="h-11 min-h-11 px-4 rounded-xl font-semibold text-xs sm:text-sm cursor-pointer focus-visible:ring-2 focus-visible:ring-primary shrink-0"
+            className="h-11 min-h-11 px-4 rounded-lg font-semibold text-xs sm:text-sm cursor-pointer focus-visible:ring-2 focus-visible:ring-primary shrink-0"
           >
             <Plus className="size-4 mr-2" />
             <span>Criar Comunidade</span>
@@ -166,7 +166,7 @@ function CommunitiesDirectoryPage() {
                 type="button"
                 variant="outline"
                 onClick={() => setIsCreateOpen(true)}
-                className="h-11 min-h-11 px-5 rounded-xl font-semibold text-xs cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
+                className="h-11 min-h-11 px-5 rounded-lg font-semibold text-xs cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
               >
                 <Plus className="size-4 mr-2" />
                 <span>Nova Comunidade</span>
@@ -178,7 +178,8 @@ function CommunitiesDirectoryPage() {
             {communities.map((comm: any) => (
               <Link
                 key={comm.id}
-                to={`/_store/c/${comm.slug}` as any}
+                to="/c/$slug"
+                params={{ slug: comm.slug }}
                 className="group relative rounded-2xl border border-border/50 bg-card hover:bg-muted/20 transition-colors p-4 space-y-3 block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 <div className="space-y-2">

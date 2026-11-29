@@ -4,6 +4,7 @@
  */
 
 import { computeThreadSlaStatus } from "./sla-metrics";
+import { deduplicateInboxThreads, isThreadMergedDuplicate } from "./whatsapp-thread-dedupe";
 
 export interface CoalescedController {
   schedule: (delayMs?: number) => void;
@@ -136,6 +137,10 @@ export function patchThreadListOnThreadUpdate<T extends Record<string, any>>(
   prev: T[],
   updatedRow: Record<string, any>,
 ): T[] {
+  if (updatedRow.status === "archived" || isThreadMergedDuplicate(updatedRow)) {
+    return prev.filter((t) => t.id !== updatedRow.id);
+  }
+
   const mapped = prev.map((t) => {
     if (t.id !== updatedRow.id) return t;
     const nextMeta =
@@ -171,8 +176,9 @@ export function patchThreadListOnThreadUpdate<T extends Record<string, any>>(
     };
   });
 
-  if (!updatedRow.last_message_at) return mapped;
-  return [...mapped].sort((a, b) => {
+  const deduped = deduplicateInboxThreads(mapped).threads;
+  if (!updatedRow.last_message_at) return deduped;
+  return [...deduped].sort((a, b) => {
     const aTs = Date.parse(String(a.last_message_at || a.updated_at || "")) || 0;
     const bTs = Date.parse(String(b.last_message_at || b.updated_at || "")) || 0;
     return bTs - aTs;

@@ -6,6 +6,262 @@ import {
   normalizeLegacyDemandToCanonical,
   normalizeLegacyOfferToCanonical,
 } from '@/lib/travel/opportunity-matching-engine';
+import { ingestOmnichannelLead } from '@/services/omnichannel-lead-ingestion';
+
+export interface AppTravelQuoteRoomDistributionItem {
+  roomNumber: number;
+  roomLabel: string;
+  adults: number;
+  adultsCount: number;
+  childrenCount: number;
+  childrenAges: number[];
+}
+
+export interface TravelQuoteSondagemPillarEntry {
+  completed: boolean;
+  snippet: string | null;
+}
+
+export interface TravelQuoteSondagemChecklist {
+  aonde: TravelQuoteSondagemPillarEntry;
+  agenda: TravelQuoteSondagemPillarEntry;
+  acompanhantes: TravelQuoteSondagemPillarEntry;
+  alvo: TravelQuoteSondagemPillarEntry;
+  ambiente: TravelQuoteSondagemPillarEntry;
+  prazo: TravelQuoteSondagemPillarEntry;
+  composicao: TravelQuoteSondagemPillarEntry;
+  orcamento: TravelQuoteSondagemPillarEntry;
+  canal: string;
+}
+
+export interface AppTravelQuoteCrmInput {
+  storeId: string;
+  protocol?: string | null;
+  sourceQuoteId?: string | null;
+  originCity?: string | null;
+  originIata?: string | null;
+  destinationCity: string;
+  destinationIata?: string | null;
+  departureDate?: string | null;
+  returnDate?: string | null;
+  flexibleDates?: boolean;
+  flexibleDuration?: string | null;
+  roomsCount?: number;
+  adultsCount?: number;
+  childrenCount?: number;
+  childrenAges?: number[];
+  roomOccupancies?: Array<{ adults?: number; adultsCount?: number; childrenAges?: number[] }>;
+  roomsDistribution?: Array<{ adults?: number; adultsCount?: number; childrenAges?: number[] }>;
+  tripType?: string | null;
+  mealPlan?: string | null;
+  tripReason?: string | null;
+  budgetTier?: string | null;
+  estimatedBudgetCents?: number | null;
+  contactName: string;
+  contactWhatsapp: string;
+  contactEmail?: string | null;
+  specialNotes?: string | null;
+  originChannel?: string | null;
+  attribution?: Record<string, unknown> | null;
+}
+
+export function normalizeAppTravelQuoteRooms(
+  input: Pick<
+    AppTravelQuoteCrmInput,
+    'roomOccupancies' | 'roomsDistribution' | 'adultsCount' | 'childrenAges'
+  >,
+): AppTravelQuoteRoomDistributionItem[] {
+  const rawList =
+    Array.isArray(input.roomsDistribution) && input.roomsDistribution.length > 0
+      ? input.roomsDistribution
+      : Array.isArray(input.roomOccupancies) && input.roomOccupancies.length > 0
+        ? input.roomOccupancies
+        : [
+            {
+              adults: Math.max(1, Number(input.adultsCount || 1)),
+              childrenAges: Array.isArray(input.childrenAges) ? input.childrenAges : [],
+            },
+          ];
+
+  return rawList.slice(0, 8).map((room, idx) => {
+    const adults = Math.max(1, Math.min(10, Math.floor(Number(room?.adults ?? room?.adultsCount ?? 1))));
+    const childrenAges = Array.isArray(room?.childrenAges)
+      ? room.childrenAges
+          .slice(0, 6)
+          .map((age) => Math.max(0, Math.min(17, Math.floor(Number(age ?? 6)))))
+      : [];
+    return {
+      roomNumber: idx + 1,
+      roomLabel: `Quarto ${idx + 1}`,
+      adults,
+      adultsCount: adults,
+      childrenCount: childrenAges.length,
+      childrenAges,
+    };
+  });
+}
+
+export function buildTravelQuoteSondagemChecklist(params: {
+  originCity?: string | null;
+  destinationCity?: string | null;
+  departureDate?: string | null;
+  returnDate?: string | null;
+  flexibleDates?: boolean;
+  flexibleDuration?: string | null;
+  roomsDistribution: AppTravelQuoteRoomDistributionItem[];
+  estimatedBudgetCents?: number | null;
+  budgetTier?: string | null;
+  mealPlan?: string | null;
+  tripReason?: string | null;
+  originChannel?: string | null;
+}): TravelQuoteSondagemChecklist {
+  const cleanDest = String(params.destinationCity || '').trim();
+  const cleanOrigin = String(params.originCity || '').trim();
+  const cleanOriginValid = cleanOrigin && cleanOrigin.toLowerCase() !== 'a definir' ? cleanOrigin : '';
+
+  const aondeSnippet = cleanDest
+    ? cleanOriginValid
+      ? `${cleanOriginValid} -> ${cleanDest}`
+      : cleanDest
+    : null;
+  const aondeEntry: TravelQuoteSondagemPillarEntry = {
+    completed: Boolean(cleanDest),
+    snippet: aondeSnippet,
+  };
+
+  const dateParts = [
+    params.departureDate
+      ? params.returnDate
+        ? `${params.departureDate} a ${params.returnDate}`
+        : params.departureDate
+      : null,
+    params.flexibleDuration ? `Duração: ${params.flexibleDuration}` : null,
+    params.flexibleDates ? 'Datas flexíveis' : null,
+  ].filter(Boolean);
+  const agendaEntry: TravelQuoteSondagemPillarEntry = {
+    completed: dateParts.length > 0,
+    snippet: dateParts.length > 0 ? dateParts.join(' · ') : null,
+  };
+
+  const totalAdults = params.roomsDistribution.reduce((sum, r) => sum + r.adults, 0);
+  const allAges = params.roomsDistribution.flatMap((r) => r.childrenAges);
+  const totalTravelers = totalAdults + allAges.length;
+  const roomsText = params.roomsDistribution
+    .map((r) =>
+      `${r.roomLabel}: ${r.adults} adt${r.childrenAges.length > 0 ? ` + ${r.childrenAges.length} cri (${r.childrenAges.join(', ')}a)` : ''}`,
+    )
+    .join(' | ');
+  const groupTag = totalTravelers >= 10 ? ' [Grupo / Excursão]' : '';
+  const acompanhantesEntry: TravelQuoteSondagemPillarEntry = {
+    completed: totalAdults > 0,
+    snippet: totalAdults > 0 ? `${roomsText}${groupTag}` : null,
+  };
+
+  const budgetCents = Number(params.estimatedBudgetCents || 0);
+  const targetParts = [
+    budgetCents > 0 ? `R$ ${(budgetCents / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}` : null,
+    params.mealPlan ? `Regime: ${params.mealPlan}` : null,
+    params.tripReason ? `Motivo: ${params.tripReason}` : null,
+    !budgetCents && params.budgetTier && params.budgetTier !== 'standard' ? `Perfil: ${params.budgetTier}` : null,
+  ].filter(Boolean);
+  const alvoEntry: TravelQuoteSondagemPillarEntry = {
+    completed: budgetCents > 0 || Boolean(params.budgetTier && params.budgetTier !== 'standard'),
+    snippet: targetParts.length > 0 ? targetParts.join(' · ') : null,
+  };
+
+  return {
+    aonde: aondeEntry,
+    agenda: agendaEntry,
+    acompanhantes: acompanhantesEntry,
+    alvo: alvoEntry,
+    ambiente: aondeEntry,
+    prazo: agendaEntry,
+    composicao: acompanhantesEntry,
+    orcamento: alvoEntry,
+    canal: String(params.originChannel || 'App Oficial').trim() || 'App Oficial',
+  };
+}
+
+/**
+ * Sincroniza bilateralmente uma cotação enviada no App Oficial para o Kanban (`leads_crm` + `customers_crm`),
+ * preenchendo distribuição real de quartos/idades (`rooms_distribution` + `room_occupancies`),
+ * orçamento, regime, motivo e `sondagem_checklist` já marcado para zero redigitação no CRM e na IA WhatsApp.
+ */
+export async function captureAppTravelQuoteToCrm(db: any, input: AppTravelQuoteCrmInput) {
+  const roomsDistribution = normalizeAppTravelQuoteRooms(input);
+  const totalAdults = roomsDistribution.reduce((sum, r) => sum + r.adults, 0);
+  const allChildrenAges = roomsDistribution.flatMap((r) => r.childrenAges);
+  const totalChildren = allChildrenAges.length;
+  const isGroupExcursion = totalAdults + totalChildren >= 10;
+  const originChannel = String(input.originChannel || 'App Oficial').trim() || 'App Oficial';
+  const estimatedBudgetCents =
+    typeof input.estimatedBudgetCents === 'number' && input.estimatedBudgetCents > 0
+      ? Math.round(input.estimatedBudgetCents)
+      : null;
+
+  const sondagemChecklist = buildTravelQuoteSondagemChecklist({
+    originCity: input.originCity,
+    destinationCity: input.destinationCity,
+    departureDate: input.departureDate,
+    returnDate: input.returnDate,
+    flexibleDates: input.flexibleDates,
+    flexibleDuration: input.flexibleDuration,
+    roomsDistribution,
+    estimatedBudgetCents,
+    budgetTier: input.budgetTier,
+    mealPlan: input.mealPlan,
+    tripReason: input.tripReason,
+    originChannel,
+  });
+
+  const ingested = await ingestOmnichannelLead(db, {
+    storeId: input.storeId,
+    source: originChannel,
+    sourceDetail: input.protocol ? `${originChannel} · ${input.protocol}` : originChannel,
+    fullName: input.contactName,
+    phone: input.contactWhatsapp,
+    email: input.contactEmail || null,
+    destination: input.destinationCity,
+    travelStart: input.departureDate || null,
+    travelEnd: input.returnDate || null,
+    paxAdults: totalAdults,
+    paxChildren: totalChildren,
+    paxAges: allChildrenAges,
+    childrenAges: allChildrenAges,
+    estimatedValueCents: estimatedBudgetCents,
+    message: input.specialNotes || null,
+    sourceQuoteId: input.sourceQuoteId || null,
+    nicheId: 'tourism',
+    customFields: {
+      ...(input.protocol ? { protocol: input.protocol } : {}),
+      origin_city: input.originCity || null,
+      origin_iata: input.originIata || null,
+      destination_iata: input.destinationIata || null,
+      rooms_count: roomsDistribution.length,
+      children_ages: allChildrenAges,
+      room_occupancies: roomsDistribution,
+      rooms_distribution: roomsDistribution,
+      is_group_excursion: isGroupExcursion,
+      sondagem_checklist: sondagemChecklist,
+      trip_type: input.tripType || 'air_package',
+      flexible_dates: Boolean(input.flexibleDates),
+      ...(input.flexibleDuration ? { flexible_duration: input.flexibleDuration } : {}),
+      ...(input.mealPlan ? { meal_plan: input.mealPlan } : {}),
+      ...(input.tripReason ? { trip_reason: input.tripReason } : {}),
+      ...(estimatedBudgetCents ? { estimated_budget_cents: estimatedBudgetCents } : {}),
+      ...(input.budgetTier ? { budget_tier: input.budgetTier } : {}),
+      origin_channel: originChannel,
+      ...(input.attribution && typeof input.attribution === 'object' ? input.attribution : {}),
+    },
+  });
+
+  return {
+    ...ingested,
+    roomsDistribution,
+    sondagemChecklist,
+    isGroupExcursion,
+  };
+}
 
 export const TravelQuoteCapturePayloadSchema = z.object({
   storeId: z.string().uuid(),
@@ -338,7 +594,7 @@ async function evaluateRadarForCapture(captureData: {
       flexibility_days: demand.flexibility_days ?? undefined,
       date_flexible: demand.date_flexible ?? undefined,
       budget_max_cents: Number(demand.budget_max_cents || 0) > 0 ? Number(demand.budget_max_cents) : null,
-      pax_adults: demand.adults_count || 2,
+      pax_adults: demand.adults_count || 1,
       pax_children: demand.children_count || 0,
       wanted_inclusions: [],
     });
@@ -500,7 +756,7 @@ async function evaluateRadarForCapture(captureData: {
       date_flexibility_mode: datesObj.flexibility === 'flexible_anytime' ? 'flexible_anytime' : undefined,
       date_flexible: datesObj.flexibility === 'flexible_anytime',
       room_occupancies: interestRow.room_occupancies,
-      pax_adults: partyObj.adults ?? 2,
+      pax_adults: partyObj.adults ?? 1,
       pax_children: partyObj.children ?? 0,
       children_ages: partyObj.childAges || partyObj.childrenAges || [],
       max_total_budget_cents: budgetObj.maxTotalBudgetCents || null,

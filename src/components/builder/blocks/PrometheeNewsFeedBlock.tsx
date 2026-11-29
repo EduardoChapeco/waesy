@@ -15,6 +15,7 @@ import { PrometheeNewsStudioModal } from "@/components/news/promethee-news-studi
 import { PrometheeTrendingMarkerStrip } from "@/components/news/promethee-trending-marker-strip";
 import { EditorialAdSlot } from "@/components/news/editorial-ad-slot";
 import { useEffectiveViewport } from "@/design-system/vitrine/viewport-context";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 
 export interface PrometheeNewsFeedBlockProps extends BaseSiteBlockProps {
   data: PrometheeNewsFeedBlockData;
@@ -35,7 +36,10 @@ export function PrometheeNewsFeedBlock({
   sponsors = [],
 }: PrometheeNewsFeedBlockProps) {
   const { isMobile } = useEffectiveViewport();
+  const brandScope = useBrandedAppScope();
   const portal = usePrometheePortalController();
+  const resolvedArticlePageHref =
+    isEditing || brandScope.isBrandedApp ? undefined : data?.articlePageHref || undefined;
   const [shareFeedbackId, setShareFeedbackId] = useState<string | null>(null);
 
   const allArticles = useMemo<NormalizedPrometheeArticle[]>(() => {
@@ -116,9 +120,10 @@ export function PrometheeNewsFeedBlock({
 
   const handleShare = async (art: NormalizedPrometheeArticle) => {
     if (typeof window === "undefined") return;
-    const base = data?.articlePageHref
-      ? new URL(data.articlePageHref, window.location.origin).toString()
-      : window.location.origin + window.location.pathname;
+    const base =
+      !brandScope.isBrandedApp && data?.articlePageHref
+        ? new URL(data.articlePageHref, window.location.origin).toString()
+        : window.location.origin + window.location.pathname;
     const sep = base.includes("?") ? "&" : "?";
     const shareUrl = `${base}${sep}artigo=${encodeURIComponent(art.slug || art.id)}`;
 
@@ -229,7 +234,7 @@ export function PrometheeNewsFeedBlock({
                           onClick={() =>
                             portal.openArticle(
                               art,
-                              isEditing ? undefined : data?.articlePageHref || undefined,
+                              resolvedArticlePageHref,
                             )
                           }
                           className="relative aspect-video w-full overflow-hidden rounded-2xl bg-muted block text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -274,7 +279,7 @@ export function PrometheeNewsFeedBlock({
                           onClick={() =>
                             portal.openArticle(
                               art,
-                              isEditing ? undefined : data?.articlePageHref || undefined,
+                              resolvedArticlePageHref,
                             )
                           }
                           className="text-left block w-full rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -291,7 +296,7 @@ export function PrometheeNewsFeedBlock({
                             onClick={() =>
                               portal.openArticle(
                                 art,
-                                isEditing ? undefined : data?.articlePageHref || undefined,
+                                resolvedArticlePageHref,
                               )
                             }
                             className="inline font-bold text-foreground underline underline-offset-4 hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
@@ -324,7 +329,7 @@ export function PrometheeNewsFeedBlock({
                           onClick={() =>
                             portal.openArticle(
                               art,
-                              isEditing ? undefined : data?.articlePageHref || undefined,
+                              resolvedArticlePageHref,
                             )
                           }
                           className="h-11 min-h-11 px-3 rounded-full inline-flex items-center gap-1 text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-muted/40 transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"

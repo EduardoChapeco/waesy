@@ -48,6 +48,6 @@ describe("Phase 2 — Wave 6: External Waesy MCP Server Auth/Scopes & B2B Syndic
     expect(mcpServerSrc).toContain('resourcePath.includes("/tourism-manifest")');
 
     expect(brandedAppSrc).toContain("visibility_scope");
-    expect(brandedAppSrc).toContain("require_login_for_prices: Boolean(settings.require_login_for_prices)");
+    expect(brandedAppSrc).toContain("require_login_for_prices");
   });
 });

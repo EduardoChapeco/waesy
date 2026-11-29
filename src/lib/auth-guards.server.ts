@@ -228,15 +228,8 @@ export async function requireStoreVerticalAccess(
     throw new Error("Não autenticado. Por favor, faça login.");
   }
 
-  const roleLower = String(identity.role || "").toLowerCase();
-  const isPlatformAdmin = Boolean(
-    (identity as any).isPlatformAdmin ||
-      (identity as any).isMaster ||
-      roleLower === "platform_admin" ||
-      roleLower === "master" ||
-      roleLower === "admin_master" ||
-      roleLower === "superadmin",
-  );
+  const { isPlatformAdminIdentity } = await import("./identity-core");
+  const isPlatformAdmin = isPlatformAdminIdentity(identity);
 
   if (isPlatformAdmin) {
     return {
@@ -255,7 +248,7 @@ export async function requireStoreVerticalAccess(
   const db = getServerClient();
   const { data: store, error } = await db
     .from("stores")
-    .select("id, is_platform_root, is_active, approval_status, brand_origin, settings")
+    .select("id, name, slug, is_platform_root, is_active, approval_status, brand_origin, subscription_tier, plan_tier, subscription_status, vertical_sku, enabled_modules, settings")
     .eq("id", targetStoreId)
     .maybeSingle();
 
@@ -274,4 +267,108 @@ export async function requireStoreVerticalAccess(
 
   return { identity, store, access };
 }
+
+const MODULE_TO_VERTICAL_MAP: Record<string, string> = {
+  module_omnichannel_whatsapp: "talk",
+  module_ai_copilot_voice: "copilot",
+  module_tourism_studio: "tourism",
+  module_food_delivery: "gastronomy",
+};
+
+const MODULE_HUMAN_LABELS: Record<string, string> = {
+  module_omnichannel_whatsapp: "Atendimento & WhatsApp",
+  module_ai_copilot_voice: "IA Copilot & Automação",
+  module_tourism_studio: "Turismo & Studio",
+  module_food_delivery: "Food & Delivery",
+  module_financial_erp: "Financeiro & ERP",
+  module_ads_booster: "Ads Booster",
+};
+
+/**
+ * Exige que a loja possua o módulo comercial ativo (e não desativado explicitamente em `settings.disabled_modules`)
+ * e assinatura regular. Admin Master ignora paywall de plano, mas respeita desativação explícita do módulo na loja.
+ */
+export async function requireStoreModuleAccess(
+  moduleId: string,
+  requestedStoreId?: string | null,
+  opts?: { db?: any; identity?: any; allowInactiveSubscription?: boolean },
+) {
+  const { getServerIdentity } = await import("./identity.server");
+  const { isPlatformAdminIdentity } = await import("./identity-core");
+  const { isStoreModuleActive } = await import("./architecture/module-plan-governance");
+  const { checkStoreVerticalAccess } = await import("./architecture/vertical-entitlement");
+
+  const identity = opts?.identity ?? (await getServerIdentity());
+  if (!identity?.id) {
+    throw new Error("Não autenticado. Por favor, faça login.");
+  }
+
+  const targetStoreId = requestedStoreId || identity.store_id || identity.memberships?.[0]?.store_id;
+  if (!targetStoreId) {
+    throw new Error("Nenhuma empresa ativa encontrada para validar este módulo.");
+  }
+
+  const db = opts?.db ?? (await import("@/lib/supabase")).getServerClient();
+  const { data: store, error } = await db
+    .from("stores")
+    .select(
+      "id, name, slug, is_platform_root, is_active, approval_status, brand_origin, subscription_tier, plan_tier, subscription_status, vertical_sku, enabled_modules, settings",
+    )
+    .eq("id", targetStoreId)
+    .maybeSingle();
+
+  if (error || !store) {
+    throw new Error("Empresa ativa não encontrada ou inacessível.");
+  }
+
+  const settings = store.settings && typeof store.settings === "object" ? (store.settings as Record<string, any>) : {};
+  const disabledModules = [
+    ...(Array.isArray(settings.disabled_modules) ? settings.disabled_modules : []),
+    ...(Array.isArray((store as any).disabled_modules) ? (store as any).disabled_modules : []),
+  ].map((m: unknown) => String(m || "").trim().toLowerCase());
+
+  const normalizedMod = String(moduleId || "").trim().toLowerCase();
+  const mappedVertical = MODULE_TO_VERTICAL_MAP[normalizedMod] || null;
+  const label = MODULE_HUMAN_LABELS[normalizedMod] || moduleId;
+
+  // Mesmo para Admin Master, se a loja desligou explicitamente este módulo nas configurações, bloqueia.
+  if (
+    disabledModules.includes(normalizedMod) ||
+    (mappedVertical && disabledModules.includes(mappedVertical)) ||
+    (normalizedMod === "module_omnichannel_whatsapp" &&
+      (disabledModules.includes("whatsapp") || disabledModules.includes("atendimento"))) ||
+    (normalizedMod === "module_ai_copilot_voice" &&
+      (disabledModules.includes("copilot") || disabledModules.includes("ia")))
+  ) {
+    throw new Error(
+      `O módulo "${label}" está desativado para esta empresa. Ative-o em Configurações > Módulos & Planos para usar esta função.`,
+    );
+  }
+
+  const isPlatformAdmin = isPlatformAdminIdentity(identity);
+  if (isPlatformAdmin) {
+    return { identity, store, moduleActive: true };
+  }
+
+  const subStatus = String(store.subscription_status || "active").toLowerCase();
+  if (!opts?.allowInactiveSubscription && (subStatus === "past_due" || subStatus === "cancelled" || subStatus === "canceled" || subStatus === "suspended")) {
+    throw new Error(
+      `A assinatura da empresa está ${subStatus === "past_due" ? "pendente de regularização" : "inativa"}. Regularize em Assinatura para utilizar "${label}".`,
+    );
+  }
+
+  const moduleActive = isStoreModuleActive(store as any, moduleId as any);
+  const verticalAllowed = mappedVertical
+    ? checkStoreVerticalAccess(store, { targetSubsystemId: mappedVertical, isPlatformAdmin: false }).allowed
+    : true;
+
+  if (!moduleActive || !verticalAllowed) {
+    throw new Error(
+      `O módulo "${label}" não está ativo no plano atual desta empresa. Ative o módulo em Configurações > Planos para continuar.`,
+    );
+  }
+
+  return { identity, store, moduleActive: true };
+}
+
 

@@ -1,3 +1,14 @@
+export interface StoreBrandKitSignatureDTO {
+  primary?: string | null;
+  secondary?: string | null;
+  accent?: string | null;
+  background?: string | null;
+  text?: string | null;
+  font_heading?: string | null;
+  font_body?: string | null;
+  logo_url?: string | null;
+}
+
 export interface StoreSignatureDTO {
   agency_name: string;
   agency_logo_url: string | null;
@@ -6,6 +17,7 @@ export interface StoreSignatureDTO {
   agency_whatsapp: string | null;
   agent_name: string | null;
   agent_whatsapp: string | null;
+  brand_kit?: StoreBrandKitSignatureDTO | null;
 }
 
 export interface ResolvedProposalClientDTO {
@@ -267,10 +279,24 @@ export async function resolveProposalParticipantsEnrichment(
   const creatorId = cleanNonEmptyString(row.created_by_profile_id);
   const activeSellerId = cleanNonEmptyString(identity?.id);
 
-  const [storeRow, creatorProfile] = await Promise.all([
+  const [storeRow, creatorProfile, brandKitRes] = await Promise.all([
     fetchStoreForSignature(supabase, storeId, row.stores, identity?.store),
     !customAgentName || !customAgentWhatsapp
       ? fetchProfileSafe(supabase, creatorId)
+      : Promise.resolve(null),
+    storeId
+      ? Promise.resolve()
+          .then(() => {
+            const q = supabase
+              .from("brand_dna_profiles")
+              .select("color_palette, typography, logos")
+              .eq("store_id", storeId);
+            if (typeof q?.maybeSingle === "function") {
+              return q.maybeSingle();
+            }
+            return q;
+          })
+          .then((res: any) => res?.data || null, () => null)
       : Promise.resolve(null),
   ]);
 
@@ -296,6 +322,24 @@ export async function resolveProposalParticipantsEnrichment(
     activeSellerProfile,
     identity?.fullName,
   );
+  if (brandKitRes && typeof brandKitRes === "object") {
+    const palette = (brandKitRes.color_palette || {}) as Record<string, any>;
+    const typo = (brandKitRes.typography || {}) as Record<string, any>;
+    const logos = (brandKitRes.logos || {}) as Record<string, any>;
+    agencySignature.brand_kit = {
+      primary: cleanNonEmptyString(palette.primary),
+      secondary: cleanNonEmptyString(palette.secondary),
+      accent: cleanNonEmptyString(palette.accent),
+      background: cleanNonEmptyString(palette.background),
+      text: cleanNonEmptyString(palette.text),
+      font_heading: cleanNonEmptyString(typo.heading),
+      font_body: cleanNonEmptyString(typo.body),
+      logo_url: cleanNonEmptyString(logos.main_url) || agencySignature.agency_logo_url,
+    };
+    if (!agencySignature.agency_logo_url && logos.main_url) {
+      agencySignature.agency_logo_url = cleanNonEmptyString(logos.main_url);
+    }
+  }
 
   let leadId = cleanNonEmptyString(row.lead_id) || cleanNonEmptyString(meta.lead_id);
   let customerId = cleanNonEmptyString(row.customer_id) || cleanNonEmptyString(meta.customer_id);

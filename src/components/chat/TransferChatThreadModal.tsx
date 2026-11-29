@@ -1,10 +1,10 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { assignChatThread } from "@/services/chat.functions";
+import { assignChatThread, transferChatThread } from "@/services/chat.functions";
 import { toast } from "sonner";
 import { UserCheck, ArrowRightLeft, Loader2, Building2 } from "lucide-react";
 
@@ -16,10 +16,12 @@ interface TeamMember {
 
 interface TransferChatThreadModalProps {
   isOpen: boolean;
+  open?: boolean;
   onClose: () => void;
   threadId: string;
   currentDepartment: string;
   currentAgentId?: string | null;
+  currentAssignedId?: string | null;
   departmentLabels: Record<string, string>;
   teamMembers?: TeamMember[];
   onSuccess: (newDept: string, newAgentId?: string | null) => void;
@@ -27,19 +29,32 @@ interface TransferChatThreadModalProps {
 
 export function TransferChatThreadModal({
   isOpen,
+  open,
   onClose,
   threadId,
   currentDepartment,
   currentAgentId,
+  currentAssignedId,
   departmentLabels,
   teamMembers = [],
   onSuccess,
 }: TransferChatThreadModalProps) {
+  const effectiveOpen = open ?? isOpen;
+  const resolvedAssignedId = currentAssignedId !== undefined ? currentAssignedId : currentAgentId;
   const [department, setDepartment] = useState(currentDepartment || "geral");
-  const [assignedAgentId, setAssignedAgentId] = useState<string>(currentAgentId || "unassigned");
+  const [assignedAgentId, setAssignedAgentId] = useState<string>(resolvedAssignedId || "unassigned");
   const [priority, setPriority] = useState<"low" | "normal" | "high" | "urgent">("normal");
   const [internalNotes, setInternalNotes] = useState("");
   const [isTransferring, setIsTransferring] = useState(false);
+
+  useEffect(() => {
+    setDepartment(currentDepartment || "geral");
+    setAssignedAgentId(resolvedAssignedId || "unassigned");
+    if (!effectiveOpen) {
+      setInternalNotes("");
+      setPriority("normal");
+    }
+  }, [effectiveOpen, threadId, currentDepartment, currentAgentId, currentAssignedId, resolvedAssignedId]);
 
   const handleTransfer = async () => {
     if (!threadId) return;
@@ -47,19 +62,32 @@ export function TransferChatThreadModal({
     try {
       setIsTransferring(true);
       const agentId = assignedAgentId === "unassigned" ? null : assignedAgentId;
+      const contextNotes =
+        internalNotes.trim() ||
+        `Transferência para ${departmentLabels[department] || department}`;
 
-      await assignChatThread({
+      const transferRes = await transferChatThread({
         data: {
           threadId,
-          department,
-          assigned_to_profile_id: agentId,
-          priority,
-          internal_notes: internalNotes.trim() || undefined,
+          toDepartment: department,
+          toProfileId: agentId,
+          contextNotes,
         },
       });
 
+      if (priority !== "normal") {
+        await assignChatThread({
+          data: {
+            threadId,
+            department,
+            assigned_to_profile_id: transferRes?.assignedToProfileId ?? agentId,
+            priority,
+          },
+        }).catch(() => {});
+      }
+
       toast.success("Conversa transferida com sucesso.");
-      onSuccess(department, agentId);
+      onSuccess(department, transferRes?.assignedToProfileId ?? agentId);
       onClose();
     } catch (err: any) {
       toast.error(err?.message || "Erro ao transferir conversa.");
@@ -69,7 +97,7 @@ export function TransferChatThreadModal({
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
+    <Dialog open={effectiveOpen} onOpenChange={(nextOpen) => !nextOpen && onClose()}>
       <DialogContent className="sm:max-w-md rounded-2xl bg-card border border-border">
         <DialogHeader>
           <div className="flex items-center gap-2">
@@ -121,7 +149,7 @@ export function TransferChatThreadModal({
                 </SelectTrigger>
                 <SelectContent className="rounded-xl">
                   <SelectItem value="unassigned" className="text-xs">
-                    Fila Geral (Não atribuído a ninguém)
+                    Distribuição Automática do Setor
                   </SelectItem>
                   {teamMembers.map((member) => (
                     <SelectItem key={member.id} value={member.id} className="text-xs">

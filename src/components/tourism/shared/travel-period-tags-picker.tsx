@@ -140,7 +140,7 @@ export function TravelPeriodTagsPicker({
   };
 
   return (
-    <div className="space-y-3 rounded-xl border border-border bg-muted/20 p-4">
+    <div className="dossier-card-container space-y-3 rounded-xl border border-border bg-muted/20 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="flex items-center gap-2 text-xs font-semibold text-foreground">
           <Calendar className="size-3.5 text-primary" />
@@ -180,8 +180,8 @@ export function TravelPeriodTagsPicker({
       </div>
 
       {activeTab === "dates" && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div className="space-y-1">
+        <div className="dossier-field-pair">
+          <div className="space-y-1 min-w-0">
             <Label htmlFor={startId} className="text-xs text-muted-foreground font-semibold">Data de ida</Label>
             <Input
               id={startId}
@@ -196,10 +196,10 @@ export function TravelPeriodTagsPicker({
                   flexibleAnytime: false,
                 });
               }}
-              className="h-11 min-h-11 text-base md:text-sm"
+              className="h-11 min-h-11 w-full text-base md:text-sm"
             />
           </div>
-          <div className="space-y-1">
+          <div className="space-y-1 min-w-0">
             <Label htmlFor={endId} className="text-xs text-muted-foreground font-semibold">Data de volta</Label>
             <Input
               id={endId}
@@ -207,10 +207,10 @@ export function TravelPeriodTagsPicker({
               disabled={disabled}
               value={value.endDate || ""}
               onChange={(e) => emit({ endDate: e.target.value || null })}
-              className="h-11 min-h-11 text-base md:text-sm"
+              className="h-11 min-h-11 w-full text-base md:text-sm"
             />
           </div>
-          <div className="space-y-1 sm:col-span-2">
+          <div className="space-y-1 col-span-full">
             <Label htmlFor={tolId} className="text-xs text-muted-foreground font-semibold">Flexibilidade / Tolerância</Label>
             <Select
               disabled={disabled}

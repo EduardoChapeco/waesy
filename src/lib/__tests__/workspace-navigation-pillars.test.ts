@@ -3,6 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   ADMIN_MASTER_ISOLATED_ROUTES,
+  CANONICAL_SUPERMODULE_IDS,
   WORKSPACE_REDIRECT_COMPAT_ROUTES,
   getMasterSidebarPillars,
   getSidebarConfig,
@@ -29,29 +30,16 @@ const ALL_NICHES = [
   "retail",
 ];
 
-const REQUIRED_MASTER_PILLAR_IDS = [
-  "overview",
-  "atendimento",
-  "crm",
-  "comercial",
-  "contratos",
-  "catalogo",
-  "marketing",
-  "logistica",
-  "suporte",
-  "financeiro",
-  "rh",
-  "inteligencia",
-  "configuracoes",
-];
+const REQUIRED_MASTER_PILLAR_IDS = [...CANONICAL_SUPERMODULE_IDS];
 
 describe("Workspace Master Sidebar Pillars & Multi-Niche Completeness", () => {
-  it("provides all 13 Master Pillars across every business niche without duplicates", () => {
+  it("provides all 9 cohesive Supermodules across every business niche without duplicates", () => {
     for (const niche of ALL_NICHES) {
-      const groups = resolveWorkspaceNavigation({ niche, category: niche });
+      const storeCtx = { niche, category: niche, settings: { onboarding_completed: true } };
+      const groups = resolveWorkspaceNavigation(storeCtx);
       expect(groups.length).toBeGreaterThan(0);
 
-      const pillars = getMasterSidebarPillars(groups, niche);
+      const pillars = getMasterSidebarPillars(groups, storeCtx);
       const pillarIds = pillars.map((p) => p.id);
 
       for (const requiredId of REQUIRED_MASTER_PILLAR_IDS) {
@@ -79,49 +67,41 @@ describe("Workspace Master Sidebar Pillars & Multi-Niche Completeness", () => {
     }
   });
 
-  it("dynamically adapts Master Sector titles and ordering without compound jargon", () => {
+  it("dynamically adapts Supermodule titles and ordering without compound jargon", () => {
     const gastroPillars = getMasterSidebarPillars(
       resolveWorkspaceNavigation({ niche: "gastronomy" }),
     );
-    expect(gastroPillars.find((p) => p.id === "comercial")?.label).toBe("Pedidos");
-    expect(gastroPillars.find((p) => p.id === "catalogo")?.label).toBe("Cardápio");
-    expect(gastroPillars.find((p) => p.id === "rh")?.label).toBe("Equipe");
+    expect(gastroPillars.find((p) => p.id === "comercial")?.label).toBe("Pedidos & PDV");
+    expect(gastroPillars.find((p) => p.id === "operacao")?.label).toBe("Cardápio & Entregas");
 
     const servicesPillars = getMasterSidebarPillars(
       resolveWorkspaceNavigation({ niche: "services" }),
     );
-    expect(servicesPillars.find((p) => p.id === "comercial")?.label).toBe("Agenda");
-    expect(servicesPillars.find((p) => p.id === "catalogo")?.label).toBe("Serviços");
-    expect(servicesPillars.find((p) => p.id === "rh")?.label).toBe("Profissionais");
+    expect(servicesPillars.find((p) => p.id === "operacao")?.label).toBe("Agenda & Serviços");
 
     const tourismPillars = getMasterSidebarPillars(
       resolveWorkspaceNavigation({ niche: "tourism" }),
     );
-    expect(tourismPillars.find((p) => p.id === "comercial")?.label).toBe("Cotações");
-    expect(tourismPillars.find((p) => p.id === "logistica")?.label).toBe("Embarques");
-    expect(tourismPillars.find((p) => p.id === "catalogo")?.label).toBe("Roteiros");
-    expect(tourismPillars.find((p) => p.id === "financeiro")?.label).toBe("Financeiro");
+    expect(tourismPillars.find((p) => p.id === "comercial")?.label).toBe("Comercial");
+    expect(tourismPillars.find((p) => p.id === "operacao")?.label).toBe("Viagens & Embarques");
+    expect(tourismPillars.find((p) => p.id === "financeiro")?.label).toBe("Financeiro & Docs");
 
     const legalPillars = getMasterSidebarPillars(
       resolveWorkspaceNavigation({ niche: "legal" }),
     );
-    expect(legalPillars.find((p) => p.id === "comercial")?.label).toBe("Processos");
-    expect(legalPillars.find((p) => p.id === "logistica")?.label).toBe("Prazos");
-    expect(legalPillars.find((p) => p.id === "financeiro")?.label).toBe("Honorários");
+    expect(legalPillars.find((p) => p.id === "operacao")?.label).toBe("Processos & Prazos");
+    expect(legalPillars.find((p) => p.id === "financeiro")?.label).toBe("Honorários & Contratos");
 
     const realEstatePillars = getMasterSidebarPillars(
       resolveWorkspaceNavigation({ niche: "real_estate" }),
     );
-    expect(realEstatePillars.find((p) => p.id === "catalogo")?.label).toBe("Imóveis");
-    expect(realEstatePillars.find((p) => p.id === "logistica")?.label).toBe("Vistorias");
-    expect(realEstatePillars.find((p) => p.id === "rh")?.label).toBe("Corretores");
+    expect(realEstatePillars.find((p) => p.id === "operacao")?.label).toBe("Imóveis & Vistorias");
 
     const retailPillars = getMasterSidebarPillars(
       resolveWorkspaceNavigation({ niche: "retail" }),
     );
     expect(retailPillars.find((p) => p.id === "comercial")?.label).toBe("Vendas");
-    expect(retailPillars.find((p) => p.id === "catalogo")?.label).toBe("Catálogo");
-    expect(retailPillars.find((p) => p.id === "logistica")?.label).toBe("Logística");
+    expect(retailPillars.find((p) => p.id === "operacao")?.label).toBe("Catálogo & Logística");
   });
 
   it("preserves essential operational submodules in getSidebarConfig across all 17 niches", () => {
@@ -278,23 +258,26 @@ describe("Workspace Master Sidebar Pillars & Multi-Niche Completeness", () => {
     expect(emptyPillars).toEqual([]);
 
     const fallbackGroups = resolveWorkspaceNavigation(undefined);
-    const fallbackPillars = getMasterSidebarPillars(fallbackGroups);
+    const fallbackPillars = getMasterSidebarPillars(fallbackGroups, {
+      settings: { onboarding_completed: true },
+    });
     expect(fallbackPillars.map((p) => p.id).sort()).toEqual(
       [...REQUIRED_MASTER_PILLAR_IDS].sort(),
     );
   });
 
-  it("isolates Contratos, Marketing, RH, IA, Turismo and Licitações into their exact sectors across all niches", () => {
+  it("isolates Contratos, Vitrine, Equipe, IA, Turismo and Licitações into their exact supermodules across all niches", () => {
     for (const niche of ALL_NICHES) {
-      const groups = resolveWorkspaceNavigation({ niche, category: niche });
-      const pillars = getMasterSidebarPillars(groups, niche);
+      const storeCtx = { niche, category: niche, settings: { onboarding_completed: true } };
+      const groups = resolveWorkspaceNavigation(storeCtx);
+      const pillars = getMasterSidebarPillars(groups, storeCtx);
 
-      const contractsPillar = pillars.find((p) => p.id === "contratos");
-      expect(contractsPillar, `Niche "${niche}" missing dedicated Contratos pillar`).toBeDefined();
-      const contractPaths = contractsPillar?.items.map((i) => i.path) ?? [];
-      expect(contractPaths).toContain("/workspace/contratos");
-      expect(contractPaths).toContain("/workspace/contratos/novo");
-      expect(contractPaths).toContain("/workspace/captacao/ndas");
+      const financePillar = pillars.find((p) => p.id === "financeiro");
+      expect(financePillar, `Niche "${niche}" missing Financeiro & Docs supermodule`).toBeDefined();
+      const financePillarPaths = financePillar?.items.map((i) => i.path) ?? [];
+      expect(financePillarPaths).toContain("/workspace/contratos");
+      expect(financePillarPaths).toContain("/workspace/contratos/novo");
+      expect(financePillarPaths).toContain("/workspace/captacao/ndas");
 
       const fiscalGroup = groups.find((g) => g.id === "fiscal-accounting");
       const fiscalPaths = fiscalGroup?.items.map((i) => i.path) ?? [];
@@ -325,10 +308,10 @@ describe("Workspace Master Sidebar Pillars & Multi-Niche Completeness", () => {
       const attendancePillar = pillars.find((p) => p.id === "atendimento");
       expect(attendancePillar?.items.map((i) => i.path)).toContain("/workspace/whatsapp/automacoes");
 
-      const marketingPillar = pillars.find((p) => p.id === "marketing");
-      expect(marketingPillar, `Niche "${niche}" missing dedicated Marketing pillar`).toBeDefined();
-      expect(marketingPillar?.items.map((i) => i.path)).toContain("/workspace/marketing/vitrine");
-      expect(marketingPillar?.items.map((i) => i.path)).toContain("/workspace/marketing/brand-kit");
+      const vitrinePillar = pillars.find((p) => p.id === "vitrine");
+      expect(vitrinePillar, `Niche "${niche}" missing Vitrine & Marca supermodule`).toBeDefined();
+      expect(vitrinePillar?.items.map((i) => i.path)).toContain("/workspace/marketing/vitrine");
+      expect(vitrinePillar?.items.map((i) => i.path)).toContain("/workspace/marketing/brand-kit");
     }
 
     const gastroCatalog = resolveWorkspaceNavigation({ niche: "gastronomy" }).find(
@@ -346,16 +329,16 @@ describe("Workspace Master Sidebar Pillars & Multi-Niche Completeness", () => {
       "tourism",
     );
     expect(
-      tourismPillars.find((p) => p.id === "contratos")?.items.map((i) => i.path),
+      tourismPillars.find((p) => p.id === "financeiro")?.items.map((i) => i.path),
     ).toContain("/workspace/turismo/contratos");
     expect(
       tourismPillars.find((p) => p.id === "financeiro")?.items.map((i) => i.path),
     ).toContain("/workspace/turismo/comissoes");
     expect(
-      tourismPillars.find((p) => p.id === "catalogo")?.items.map((i) => i.path),
+      tourismPillars.find((p) => p.id === "operacao")?.items.map((i) => i.path),
     ).not.toContain("/workspace/turismo/contratos");
     expect(
-      tourismPillars.find((p) => p.id === "catalogo")?.items.map((i) => i.path),
+      tourismPillars.find((p) => p.id === "operacao")?.items.map((i) => i.path),
     ).not.toContain("/workspace/turismo/comissoes");
 
     const rentalGroup = resolveWorkspaceNavigation({ niche: "rental" }).find(

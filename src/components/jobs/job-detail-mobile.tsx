@@ -39,7 +39,7 @@ export function JobDetailMobile({
             variant="outline"
             size="sm"
             onClick={onShare}
-            className="rounded-full font-semibold text-xs gap-2 h-11 px-4 border-border/60"
+            className="rounded-lg font-semibold text-xs gap-2 h-11 px-4 border-border/60"
           >
             <ShareNetwork size={16} weight="bold" />
             <span>Compartilhar</span>

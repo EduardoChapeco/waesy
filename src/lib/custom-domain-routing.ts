@@ -82,6 +82,53 @@ export function isTenantCustomDomainCandidate(rawHost?: string | null): boolean 
   return true;
 }
 
+const HOSTNAME_RFC_REGEX = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+const IPV4_REGEX = /^\d{1,3}(?:\.\d{1,3}){3}$/;
+
+/**
+ * Sanitiza e valida estritamente um domínio informado pelo usuário para Custom Hostname.
+ * Bloqueia domínios internos (*.waesy.com.br, *.pages.dev, etc.), IPs, localhost e caracteres inválidos.
+ */
+export function sanitizeAndValidateCustomDomain(rawInput: string): {
+  valid: boolean;
+  hostname: string;
+  error?: string;
+} {
+  const hostname = normalizeIncomingHost(rawInput);
+  if (!hostname || hostname.length < 4 || hostname.length > 253) {
+    return { valid: false, hostname: "", error: "Informe um domínio válido (ex: app.suaempresa.com.br)." };
+  }
+  if (IPV4_REGEX.test(hostname) || hostname.startsWith("[")) {
+    return { valid: false, hostname: "", error: "Endereços IP não são permitidos como domínio próprio." };
+  }
+  if (!HOSTNAME_RFC_REGEX.test(hostname)) {
+    return { valid: false, hostname: "", error: "Formato de domínio inválido. Use apenas letras, números, hífens e pontos." };
+  }
+  if (hostname.endsWith(".local") || hostname.endsWith(".internal")) {
+    return { valid: false, hostname: "", error: "Domínios internos de rede local não são permitidos." };
+  }
+  if (!isTenantCustomDomainCandidate(hostname)) {
+    return { valid: false, hostname: "", error: "Domínios reservados da plataforma Waesy não podem ser vinculados." };
+  }
+  return { valid: true, hostname };
+}
+
+/**
+ * Detecta se o domínio é raiz/apex (ex: empresa.com.br ou empresa.com) sem subdomínio (www/app/loja).
+ */
+export function isRootApexDomain(rawHost: string): boolean {
+  const host = normalizeIncomingHost(rawHost);
+  if (!host) return false;
+  const parts = host.split(".");
+  if (parts.length <= 2) return true;
+  const sld = parts[parts.length - 2];
+  const brSecondLevel = new Set(["com", "net", "org", "edu", "gov", "tur", "adv", "eng", "med", "arq", "ind"]);
+  if (parts.length === 3 && parts[2] === "br" && brSecondLevel.has(sld)) {
+    return true;
+  }
+  return false;
+}
+
 /**
  * Retorna variantes válidas para comparação no banco (ex: app.loja.com.br <-> www.app.loja.com.br ou loja.com.br <-> www.loja.com.br).
  */

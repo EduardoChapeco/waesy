@@ -13,6 +13,7 @@ import {
   normalizeExtractedQuoteResult,
   parseMoneyToCents,
 } from "@/lib/tourism/quote-ocr-normalizer";
+import { reconcileFlightDates, sanitizeTripRange } from "@/lib/travel/trip-dates";
 
 // ─── CONTRATOS DE DADOS DE COTAÇÃO DE OPERADORA B2B ─────────────────────────
 
@@ -28,6 +29,7 @@ export const OperatorFlightItemSchema = z.object({
   arrival_time: z.string().optional(),
   date: z.string().optional(),
   departure_date: z.string().optional(),
+  arrival_date: z.string().optional(),
   baggage: z.string().optional(),
   baggage_included: z.string().optional(),
   connections_count: z.number().int().optional(),
@@ -136,7 +138,27 @@ export const ProcessOperatorQuoteInputSchema = z.object({
 
 export const processOperatorQuoteOcr = createServerFn({ method: "POST" })
   .validator(ProcessOperatorQuoteInputSchema)
-  .handler(async ({ data }): Promise<{ success: boolean; data: OperatorQuoteExtractionResult }> => {
+  .handler(async ({ data }): Promise<{
+    success: boolean;
+    data: OperatorQuoteExtractionResult;
+    usedAi: boolean;
+    source: "llm_text" | "llm_multimodal" | "deterministic_fallback";
+    warning?: string | null;
+  }> => {
+    const { getServerIdentity, assertStoreAccess } = await import("@/lib/server-access");
+    const { STAFF_ROLES } = await import("@/lib/identity-core");
+    const { requireStoreModuleAccess } = await import("@/lib/auth-guards.server");
+    const identity = await getServerIdentity();
+    if (!identity?.id) {
+      throw new Error("Autenticação obrigatória para processar OCR de cotações.");
+    }
+    const effectiveStoreIdForGate = data.storeId || identity.store_id;
+    if (data.storeId) {
+      (assertStoreAccess as any)(identity, STAFF_ROLES, data.storeId);
+    }
+    if (effectiveStoreIdForGate) {
+      await requireStoreModuleAccess("module_tourism_studio", effectiveStoreIdForGate, { identity });
+    }
     const systemPrompt = `Você é o Agente Especialista de OCR e Cotações B2B de Turismo da Waesy.
 Sua missão é ler documentos, PDFs, vouchers ou prints de sistemas de operadoras de viagem (ex: CVC Corp, Orinter, Trend, Visual Turismo, E-HTL, Azul Viagens, RexturAdvance, Decolar B2B) e extrair os dados estruturados da cotação.
 
@@ -284,6 +306,8 @@ Retorne ESTRITAMENTE um JSON compatível com o schema OperatorQuoteExtractionRes
     }
 
     let rawJson: any = null;
+    let ocrSource: "llm_text" | "llm_multimodal" | "deterministic_fallback" = "deterministic_fallback";
+    let ocrWarning: string | null = null;
 
     // Estratégia Otimizada: Se já possuímos texto mecânico decodificado do PDF (>= 80 caracteres) ou texto puro,
     // priorizamos Groq em modo texto (sub-segundo). Se for imagem/scan ou falhar, recorremos a Gemini/Anthropic multimodal.
@@ -310,6 +334,7 @@ Retorne ESTRITAMENTE um JSON compatível com o schema OperatorQuoteExtractionRes
             rawJson = JSON.parse(match[0]);
           }
         }
+        if (rawJson) ocrSource = "llm_text";
       } catch (fastTextErr) {
         console.warn("[travel-operator-ocr] Extração rápida via texto Groq falhou, tentando multimodal:", fastTextErr);
       }
@@ -318,10 +343,11 @@ Retorne ESTRITAMENTE um JSON compatível com o schema OperatorQuoteExtractionRes
     // Tentativa Multimodal: se ainda não obteve resultado e há arquivo presente
     if (!rawJson && hasFile) {
       try {
+        const effectiveStoreId = data.storeId || identity.store_id || undefined;
         const aiResponse = await executeUnifiedAiCall({
           preferredProvider: "gemini",
           feature: "ocr_operator_quote_multimodal",
-          storeId: data.storeId || undefined,
+          storeId: effectiveStoreId,
           systemPrompt,
           userPrompt,
           fileBase64: effectiveBase64,
@@ -338,15 +364,33 @@ Retorne ESTRITAMENTE um JSON compatível com o schema OperatorQuoteExtractionRes
             rawJson = JSON.parse(match[0]);
           }
         }
+        if (rawJson) ocrSource = "llm_multimodal";
       } catch (aiErr) {
         console.warn("[travel-operator-ocr] Chamada IA multimodal falhou:", aiErr);
       }
     }
 
-    // Tentativa 3: Se ambas as IAs falharam (offline/chaves indisponíveis), recorre ao extrator determinístico nativo
+    // Tentativa 3: Se ambas as IAs falharam (offline/chaves indisponíveis), só aceita extrator determinístico se extrair dados REAIS
     if (!rawJson) {
       if (effectiveText && effectiveText.length >= 20) {
+        const detKeys = Object.entries(deterministicBase || {}).filter(
+          ([k, v]) =>
+            k !== "currency" &&
+            v !== undefined &&
+            v !== null &&
+            v !== "" &&
+            v !== "Destino a definir" &&
+            (!Array.isArray(v) || v.length > 0),
+        );
+        if (detKeys.length === 0) {
+          throw new Error(
+            "Os provedores de IA/OCR estão indisponíveis e não foi possível identificar dados estruturados (destino, voos, hotéis ou valores) neste arquivo.",
+          );
+        }
         rawJson = { ...deterministicBase };
+        ocrSource = "deterministic_fallback";
+        ocrWarning =
+          "Provedor de IA indisponível no momento; extração feita via leitura determinística local do texto. Revise os campos.";
       } else {
         throw new Error("Não foi possível decodificar os dados do documento. Tente outro arquivo ou use o modo Colar Texto.");
       }
@@ -506,6 +550,7 @@ Retorne ESTRITAMENTE um JSON compatível com o schema OperatorQuoteExtractionRes
           arrival_time: f.arrival_time || f.horario_chegada || f.chegada || f.pouso,
           date: f.date || f.departure_date || f.data,
           departure_date: f.departure_date || f.date || f.data,
+          arrival_date: f.arrival_date || f.data_chegada,
           baggage: f.baggage || f.bagagem || f.baggage_included,
           baggage_included: f.baggage_included || f.baggage || f.bagagem,
           connections_count: f.connections_count ?? f.stops_count ?? f.conexoes ?? f.stops,
@@ -534,6 +579,20 @@ Retorne ESTRITAMENTE um JSON compatível com o schema OperatorQuoteExtractionRes
       rawJson.infants_count = rawJson.infants_count ?? rawJson.infants ?? rawJson.bebes;
 
       rawJson = normalizeExtractedQuoteResult(rawJson);
+
+      // Gate unico de datas: volta nunca antes da ida; voos herdam datas do periodo e tratam voo noturno.
+      const sanitizedRange = sanitizeTripRange(rawJson.travel_start, rawJson.travel_end);
+      if (sanitizedRange.start) rawJson.travel_start = sanitizedRange.start;
+      if (sanitizedRange.adjusted) rawJson.travel_end = sanitizedRange.end;
+      if (Array.isArray(rawJson.flights) && rawJson.flights.length > 0) {
+        const rec = reconcileFlightDates(rawJson.flights, sanitizedRange);
+        rawJson.flights = rec.flights.map((fl: any) => ({
+          ...fl,
+          departure_date: fl.departure_date || undefined,
+          arrival_date: fl.arrival_date || undefined,
+          date: fl.date || fl.departure_date || undefined,
+        }));
+      }
     }
 
     const validated = OperatorQuoteExtractionResultSchema.parse(rawJson);
@@ -546,7 +605,8 @@ Retorne ESTRITAMENTE um JSON compatível com o schema OperatorQuoteExtractionRes
       if (validated.gross_price_cents && validated.destination) {
         const routeFingerprint = `${(validated.operator_name || "operadora").toLowerCase()}:${validated.destination.toLowerCase().replace(/\s+/g, "-")}`;
         const travelStartDate = validated.travel_start || new Date().toISOString().slice(0, 10);
-        await supabase.from("travel_price_observations").insert({
+        const { error: obsError } = await supabase.from("travel_price_observations").insert({
+          store_id: data.storeId || null,
           product_type: "package",
           route_fingerprint: routeFingerprint,
           travel_start_date: travelStartDate,
@@ -559,14 +619,33 @@ Retorne ESTRITAMENTE um JSON compatível com o schema OperatorQuoteExtractionRes
           search_context_hash: `ocr:${Date.now()}:${validated.quote_reference_number || "quote"}`,
           availability_state: "available",
         });
+        if (obsError) {
+          console.warn("[processOperatorQuoteOcr] Falha ao gravar travel_price_observations:", obsError.message);
+        }
       }
     } catch {
       // Falha de persistência analítica é tolerada defensivamente
     }
 
+    const hasMeaningfulQuoteData =
+      (validated.destination && validated.destination !== "Destino a definir") ||
+      Boolean(validated.gross_price_cents && validated.gross_price_cents > 0) ||
+      Boolean(validated.flights && validated.flights.length > 0) ||
+      Boolean(validated.hotels && validated.hotels.length > 0) ||
+      Boolean(validated.transfers && validated.transfers.length > 0);
+
+    if (!hasMeaningfulQuoteData) {
+      throw new Error(
+        "Não foi possível extrair destino, voos, hotéis ou valores reais deste documento. Verifique o arquivo enviado.",
+      );
+    }
+
     return {
       success: true,
       data: validated,
+      usedAi: ocrSource !== "deterministic_fallback",
+      source: ocrSource,
+      warning: ocrWarning,
     };
   });
 
@@ -611,6 +690,15 @@ export const ProcessBoletoInputSchema = z.object({
 export const processBoletoOcr = createServerFn({ method: "POST" })
   .validator(ProcessBoletoInputSchema)
   .handler(async ({ data }): Promise<{ success: boolean; data: BoletoExtractionResult }> => {
+    const { getServerIdentity, assertStoreAccess } = await import("@/lib/server-access");
+    const { STAFF_ROLES } = await import("@/lib/identity-core");
+    const identity = await getServerIdentity();
+    if (!identity?.id) {
+      throw new Error("Autenticação obrigatória para processar OCR de boletos.");
+    }
+    if (data.storeId) {
+      (assertStoreAccess as any)(identity, STAFF_ROLES, data.storeId);
+    }
     const systemPrompt = `Você é o Agente Especialista de OCR Financeiro e Conciliação Bancária da Waesy.
 Sua missão é analisar arquivos PDF ou imagens de carnês de viagem, boletos bancários únicos ou múltiplos boletos parcelados (Santander, Itaú, Bradesco, Banco do Brasil, Sicoob, Sicredi, Safra, Koin, etc.) e extrair todas as parcelas estruturadas.
 
@@ -651,9 +739,11 @@ Retorne ESTRITAMENTE um JSON compatível com o schema BoletoExtractionResult:
       ? `Analise este documento de carnê/boleto (${data.fileName || "carnê"}) e extraia todas as parcelas estruturadas no formato JSON.`
       : `Analise o texto do boleto e extraia as informações no formato JSON:\n\n${data.rawText || ""}`;
 
+    const effectiveStoreId = data.storeId || identity.store_id || undefined;
     const aiResponse = await executeUnifiedAiCall({
       preferredProvider: "gemini",
       feature: "ocr_boleto",
+      storeId: effectiveStoreId,
       systemPrompt,
       userPrompt,
       fileBase64: data.fileBase64,

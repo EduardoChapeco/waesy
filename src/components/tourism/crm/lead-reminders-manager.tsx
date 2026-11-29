@@ -110,12 +110,12 @@ export function LeadRemindersManager({
   };
 
   return (
-    <div className={cn("space-y-3", className)}>
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+    <div className={cn("dossier-card-container space-y-3", className)}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
           <Bell className="size-3.5 text-primary shrink-0" />
-          <span className="text-xs font-bold text-foreground">
-            Lembretes & Alarmes de Follow-up ({pendingReminders.length} pendentes)
+          <span className="text-xs font-bold text-foreground leading-snug">
+            Lembretes de Follow-up ({pendingReminders.length} pendentes)
           </span>
         </div>
 
@@ -125,7 +125,7 @@ export function LeadRemindersManager({
           size="sm"
           disabled={disabled}
           onClick={() => setIsOpen((prev) => !prev)}
-          className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-semibold gap-2 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
           <Plus className="size-4" />
           <span>Novo Alarme</span>
@@ -142,7 +142,7 @@ export function LeadRemindersManager({
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="dossier-field-pair">
             <div className="space-y-1">
               <span className="text-2xs font-semibold text-muted-foreground">Tipo de Alarme</span>
               <Select value={type} onValueChange={(val) => setType(val as ReminderType)}>

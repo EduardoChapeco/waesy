@@ -22,6 +22,7 @@ export interface BuilderRuntimeDatasets {
   hotpages?: any[];
   newsArticles?: any[];
   sponsors?: any[];
+  reviews?: any[];
   cmsCollections?: any[];
   navigationMenus?: any[];
   cmsItems?: any[];
@@ -640,6 +641,8 @@ export function resolveBlockBoundData(
     applyTo("classifieds");
   } else if (targetEntity === "posts") {
     applyTo("posts");
+  } else if (targetEntity === "reviews") {
+    applyTo("reviews");
   } else if (targetEntity === "events") {
     applyTo("events");
   } else if (targetEntity === "jobs") {
@@ -664,6 +667,8 @@ export function resolveBlockBoundData(
       applyTo("banners");
     } else if (block.type.includes("news")) {
       applyTo("newsArticles");
+    } else if (block.type.includes("testimonial") || block.type.includes("reputation")) {
+      applyTo("reviews");
     } else if (block.type === "vitrine_ecosystem_rail") {
       const entityType = cfg.entityType || "events";
       if (entityType === "events" || entityType === "jobs" || entityType === "stores" || entityType === "hotpages") {

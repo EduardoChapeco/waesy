@@ -14,7 +14,7 @@ export const Route = createFileRoute("/workspace/cms/bio")({
  params: { documentId: res.documentId },
  });
  }
- return { loadError: "Documento Biolink não encontrado para esta loja." };
+ return { loadError: "Documento Biolink não encontrado para esta empresa." };
  } catch (e: any) {
  // If it's already a redirect, re-throw it
  if (isRedirect(e) || e?.to || e?.status) throw e;

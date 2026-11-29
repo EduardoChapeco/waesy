@@ -29,6 +29,7 @@ export type AppSectionSourceType =
   | "corporate_cta"
   | "omni"
   | "jobs"
+  | "news"
   | "reviews";
 
 export type BrandedAppSectionType =
@@ -56,6 +57,7 @@ export type BrandedAppSectionType =
   | "omni_document"
   | "custom_domain_cta"
   | "jobs_board"
+  | "news_feed"
   | "reviews_showcase";
 
 export type AppEntryAnimation = "none" | "pulse" | "bounce" | "fade" | "slide_up";
@@ -67,6 +69,9 @@ export type AppNavTabKind =
   | "corporate"
   | "forms"
   | "client_portal"
+  | "profile"
+  | "jobs"
+  | "news"
   | "about"
   | "field_rep"
   | "omni_match"
@@ -127,6 +132,7 @@ export interface BrandedAppNicheFeatures {
   enableBus?: boolean;
   enableCars?: boolean;
   enableCruises?: boolean;
+  enableOtaSearch?: boolean;
   enableApiQuoter?: boolean;
   enableCorporateTravel?: boolean;
   corporateAppLabel?: string | null;
@@ -232,6 +238,7 @@ export interface BrandedAppRuntimeBundleDTO {
     category?: string | null;
     primary_niche_id?: string | null;
     is_verified?: boolean;
+    verified_badge_url?: string | null;
     waesy_marketplace_enabled?: boolean;
     publish_to_marketplace?: boolean;
     custom_domain?: string | null;
@@ -286,6 +293,7 @@ export interface ClientStorePortalSummaryDTO {
   userEmail?: string | null;
   userName?: string | null;
   staffRole?: string | null;
+  support_tickets_count?: number;
   assignedPriceTable?: {
     id: string;
     name: string;
@@ -369,4 +377,32 @@ export interface ClientStorePortalSummaryDTO {
       pix_copy_paste?: string | null;
     }>;
   }>;
+  profile?: {
+    id?: string | null;
+    full_name?: string | null;
+    email?: string | null;
+    phone?: string | null;
+    cpf?: string | null;
+    birth_date?: string | null;
+    city?: string | null;
+    state?: string | null;
+    avatar_url?: string | null;
+    documents?: Array<{
+      id: string;
+      title: string;
+      doc_type: string;
+      file_url: string;
+      status: string;
+      created_at: string;
+    }>;
+  } | null;
+  corporateAgencyApproved?: boolean;
+  corporateAccount?: {
+    id: string;
+    company_id?: string | null;
+    company_name: string;
+    cnpj?: string | null;
+    status: string;
+    role?: string | null;
+  } | null;
 }

@@ -198,18 +198,15 @@ function AdminPaymentsPage() {
   return (
     <div className="w-full px-0 sm:px-0 space-y-6 pb-20 animate-in fade-in duration-200">
       <PageHeader /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
-        eyebrow="Financeiro"
         title="Pagamentos"
-        description="Acompanhe entradas financeiras, aprove comprovantes pendentes e monitore o faturamento em tempo real."
         actions={
           <Button
             onClick={handleExportCsv}
             variant="outline"
-            size="sm"
-            className="rounded-lg text-xs font-bold h-9 gap-2 cursor-pointer"
+            className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <FileSpreadsheet className="size-3.5 text-emerald-600" />
-            <span>Exportar Conciliação CSV</span>
+            <FileSpreadsheet className="size-4 text-muted-foreground" />
+            <span>Exportar CSV</span>
           </Button>
         }
       />
@@ -438,14 +435,14 @@ function AdminPaymentsPage() {
               variant="outline"
               onClick={() => setApproveModal({ isOpen: false, order: null })}
               disabled={isApproving}
-              className="h-10 px-4 rounded-lg text-xs font-bold"
+              className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold"
             >
               Cancelar
             </Button>
             <Button
               onClick={handleConfirmApprove}
               disabled={isApproving}
-              className="h-10 px-5 rounded-lg font-bold text-xs bg-primary hover:bg-primary/90 text-primary-foreground gap-2"
+              className="h-11 min-h-11 px-5 rounded-lg font-bold text-xs bg-primary hover:bg-primary/90 text-primary-foreground gap-2"
             >
               {isApproving ? "Processando..." : "Confirmar Recebimento"}
             </Button>
@@ -526,14 +523,14 @@ function AdminPaymentsPage() {
               variant="outline"
               onClick={() => setRejectModal({ isOpen: false, order: null })}
               disabled={isRejecting}
-              className="h-10 px-4 rounded-lg text-xs font-bold"
+              className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold"
             >
               Voltar
             </Button>
             <Button
               onClick={handleConfirmReject}
               disabled={isRejecting}
-              className="h-10 px-5 rounded-lg font-bold text-xs bg-rose-600 hover:bg-rose-700 text-foreground gap-2"
+              className="h-11 min-h-11 px-5 rounded-lg font-bold text-xs bg-rose-600 hover:bg-rose-700 text-foreground gap-2"
             >
               {isRejecting ? "Recusando..." : "Confirmar Recusa"}
             </Button>

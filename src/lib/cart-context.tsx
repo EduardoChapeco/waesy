@@ -23,6 +23,10 @@ interface CartContextType {
   removeItem: (itemId: string) => Promise<void>;
   initCart: (initialCart: CartDTO | null, initialGlobalCarts?: CartDTO[]) => void;
   setCartData: (cart: CartDTO | null, globalCarts?: CartDTO[]) => void;
+  unselectedItemIds: Set<string>;
+  toggleItemSelection: (itemId: string) => void;
+  setItemsSelection: (itemIds: string[], selected: boolean) => void;
+  clearUnselectedItems: () => void;
 }
 
 const CartContext = createContext<CartContextType | undefined>(undefined);
@@ -32,9 +36,62 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const [globalCarts, setGlobalCarts] = useState<CartDTO[]>([]);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isCartUpdating, setIsCartUpdating] = useState(false);
+  const [unselectedItemIds, setUnselectedItemIds] = useState<Set<string>>(() => new Set());
   const router = useRouter();
 
   const isRefreshingRef = React.useRef(false);
+
+  useEffect(() => {
+    const validIds = new Set<string>();
+    for (const c of globalCarts) {
+      for (const it of c.items || []) {
+        if (it?.id) validIds.add(it.id);
+      }
+    }
+    setUnselectedItemIds((prev) => {
+      if (prev.size === 0) return prev;
+      let changed = false;
+      const next = new Set<string>();
+      for (const id of prev) {
+        if (validIds.has(id)) {
+          next.add(id);
+        } else {
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [globalCarts]);
+
+  const toggleItemSelection = (itemId: string) => {
+    setUnselectedItemIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(itemId)) {
+        next.delete(itemId);
+      } else {
+        next.add(itemId);
+      }
+      return next;
+    });
+  };
+
+  const setItemsSelection = (itemIds: string[], selected: boolean) => {
+    setUnselectedItemIds((prev) => {
+      const next = new Set(prev);
+      for (const id of itemIds) {
+        if (selected) {
+          next.delete(id);
+        } else {
+          next.add(id);
+        }
+      }
+      return next;
+    });
+  };
+
+  const clearUnselectedItems = () => {
+    setUnselectedItemIds(new Set());
+  };
 
   const initCart = (initialCart: CartDTO | null, initialGlobalCarts?: CartDTO[]) => {
     if (initialCart !== undefined) setCart(initialCart);
@@ -157,6 +214,10 @@ export function CartProvider({ children }: { children: ReactNode }) {
         removeItem,
         initCart,
         setCartData,
+        unselectedItemIds,
+        toggleItemSelection,
+        setItemsSelection,
+        clearUnselectedItems,
       }}
     >
       {children}
@@ -176,6 +237,10 @@ const fallbackCartContext: CartContextType = {
   removeItem: async () => {},
   initCart: () => {},
   setCartData: () => {},
+  unselectedItemIds: new Set<string>(),
+  toggleItemSelection: () => {},
+  setItemsSelection: () => {},
+  clearUnselectedItems: () => {},
 };
 
 export function useCartContext() {

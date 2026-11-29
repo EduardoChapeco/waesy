@@ -157,7 +157,7 @@ describe("MASTER PROMPT V138: Niche Taxonomy, Micro-Copy Metamorphosis & Design 
       expect(notif.message).toContain("Mariana");
       expect(notif.message).toContain("Masterclass de Storytelling");
       expect(notif.actionLabel).toBe("Acessar Área de Membros");
-      expect(notif.actionUrl).toBe("/conta/cursos");
+      expect(notif.actionUrl).toBe("/conta/criadores");
     });
   });
 });

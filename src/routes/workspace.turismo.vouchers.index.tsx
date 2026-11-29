@@ -248,7 +248,6 @@ export default function WorkspaceVouchersPage() {
         onSearchChange={setSearch}
         onOpenDashboard={() => setIsMetricsOpen(true)}
         dashboardLabel="Métricas"
-        metricsBadge={`${vouchers.length} docs`}
         primaryAction={{
           label: "Importar Operadora (OCR)",
           icon: FileText,

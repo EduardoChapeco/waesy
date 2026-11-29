@@ -319,9 +319,75 @@ export function detectPdfPageCount(pdfBytes: Uint8Array): number {
   return 1;
 }
 
+const HTML_DOCUMENT_PATTERN =
+  /<(p|h1|h2|h3|h4|h5|h6|ul|ol|table|blockquote|div|hr|pre)\b/i;
+
+const HTML_PAGE_BREAK_SPLIT_PATTERN =
+  /<hr\b[^>]*(?:data-page-break\s*=\s*["']?true["']?|class\s*=\s*["'][^"']*waesy-page-break[^"']*["'])[^>]*\/?>/gi;
+
+function measureVisibleHtmlTextLength(html: string): number {
+  return html
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim().length;
+}
+
 /**
- * Divide Markdown contratual em paginas A4 logicas respeitando divisores explicitos (`---`)
- * e limite de caracteres por folha, para preview fiel no canvas de posicionamento.
+ * Quebra um fragmento HTML em blocos de nível superior sem jamais fatiar tags
+ * ou tabelas ao meio.
+ */
+function splitTopLevelHtmlBlocks(html: string): string[] {
+  const trimmed = html.trim();
+  if (!trimmed) return [];
+
+  const blocks: string[] = [];
+  const voidTags = new Set(["br", "hr", "img", "col", "input"]);
+  const tagRegex = /<(\/?)([a-zA-Z0-9]+)\b[^>]*?(\/?)>/g;
+
+  let depth = 0;
+  let blockStart = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = tagRegex.exec(trimmed)) !== null) {
+    const isClosing = match[1] === "/";
+    const tagName = (match[2] || "").toLowerCase();
+    const isSelfClosing = match[3] === "/" || voidTags.has(tagName);
+    const matchEnd = match.index + match[0].length;
+
+    if (!isClosing && !isSelfClosing) {
+      if (depth === 0 && match.index > blockStart) {
+        const leadingText = trimmed.slice(blockStart, match.index).trim();
+        if (leadingText) blocks.push(leadingText);
+        blockStart = match.index;
+      }
+      depth += 1;
+    } else if (isClosing) {
+      depth = Math.max(0, depth - 1);
+      if (depth === 0) {
+        const chunk = trimmed.slice(blockStart, matchEnd).trim();
+        if (chunk) blocks.push(chunk);
+        blockStart = matchEnd;
+      }
+    } else if (isSelfClosing && depth === 0) {
+      const chunk = trimmed.slice(blockStart, matchEnd).trim();
+      if (chunk) blocks.push(chunk);
+      blockStart = matchEnd;
+    }
+  }
+
+  if (blockStart < trimmed.length) {
+    const tail = trimmed.slice(blockStart).trim();
+    if (tail) blocks.push(tail);
+  }
+
+  return blocks.length > 0 ? blocks : [trimmed];
+}
+
+/**
+ * Divide conteúdo contratual (Markdown ou HTML gerado pelo TipTap) em páginas A4 lógicas
+ * respeitando quebras de página explícitas (`---` ou `<hr data-page-break="true" />`)
+ * e limite de caracteres visíveis por folha, para preview fiel no canvas de posicionamento.
  */
 export function paginateContractMarkdown(markdown: string, targetMinPages = 1): string[] {
   const clean = (markdown || "").trim();
@@ -329,30 +395,65 @@ export function paginateContractMarkdown(markdown: string, targetMinPages = 1): 
     return Array.from({ length: Math.max(1, targetMinPages) }, () => "");
   }
 
-  const explicitSections = clean
-    .split(/\n\s*---+\s*\n/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-
   const pages: string[] = [];
-  for (const section of explicitSections.length > 0 ? explicitSections : [clean]) {
-    if (section.length <= CHARS_PER_A4_PAGE) {
-      pages.push(section);
-      continue;
-    }
 
-    const paragraphs = section.split(/\n\n+/);
-    let buffer = "";
-    for (const para of paragraphs) {
-      if (buffer.length > 0 && buffer.length + para.length + 2 > CHARS_PER_A4_PAGE) {
+  if (HTML_DOCUMENT_PATTERN.test(clean)) {
+    const explicitHtmlSections = clean
+      .split(HTML_PAGE_BREAK_SPLIT_PATTERN)
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    for (const section of explicitHtmlSections.length > 0 ? explicitHtmlSections : [clean]) {
+      if (measureVisibleHtmlTextLength(section) <= CHARS_PER_A4_PAGE) {
+        pages.push(section);
+        continue;
+      }
+
+      const htmlBlocks = splitTopLevelHtmlBlocks(section);
+      let buffer = "";
+      let bufferVisibleLen = 0;
+
+      for (const block of htmlBlocks) {
+        const blockVisibleLen = Math.max(1, measureVisibleHtmlTextLength(block));
+        if (buffer.length > 0 && bufferVisibleLen + blockVisibleLen > CHARS_PER_A4_PAGE) {
+          pages.push(buffer.trim());
+          buffer = block;
+          bufferVisibleLen = blockVisibleLen;
+        } else {
+          buffer = buffer ? `${buffer}${block}` : block;
+          bufferVisibleLen += blockVisibleLen;
+        }
+      }
+
+      if (buffer.trim()) {
         pages.push(buffer.trim());
-        buffer = para;
-      } else {
-        buffer = buffer ? `${buffer}\n\n${para}` : para;
       }
     }
-    if (buffer.trim()) {
-      pages.push(buffer.trim());
+  } else {
+    const explicitSections = clean
+      .split(/\n\s*---+\s*\n/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    for (const section of explicitSections.length > 0 ? explicitSections : [clean]) {
+      if (section.length <= CHARS_PER_A4_PAGE) {
+        pages.push(section);
+        continue;
+      }
+
+      const paragraphs = section.split(/\n\n+/);
+      let buffer = "";
+      for (const para of paragraphs) {
+        if (buffer.length > 0 && buffer.length + para.length + 2 > CHARS_PER_A4_PAGE) {
+          pages.push(buffer.trim());
+          buffer = para;
+        } else {
+          buffer = buffer ? `${buffer}\n\n${para}` : para;
+        }
+      }
+      if (buffer.trim()) {
+        pages.push(buffer.trim());
+      }
     }
   }
 

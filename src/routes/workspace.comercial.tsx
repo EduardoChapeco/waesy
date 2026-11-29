@@ -4,7 +4,7 @@ import { useState, useMemo, useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Kanban, Bus, MessageSquare, Pencil, Users, Plus, Search, DollarSign, Phone, Mail, UserCheck, CheckCircle2, Clock, MoreVertical, Plane, Edit3, Calendar, MapPin, Tag, CheckSquare, Square, AlertTriangle, ChevronRight, ChevronLeft, X, Trash2, Layers, Upload, Calculator, FileText, ExternalLink, BarChart3, Settings2, Brain, FileSignature, History, Copy, Check, Star } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { ModuleTourModal, ModuleTourTrigger, type TourSlide } from "@/components/ui/module-tour-modal";
+import { ModuleTourModal, type TourSlide } from "@/components/ui/module-tour-modal";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -175,6 +175,7 @@ export const INTEREST_TYPES = [
 ] as const;
 
 export const LEAD_SOURCES = [
+  { value: "App Oficial", label: "App Oficial" },
   { value: "whatsapp", label: "WhatsApp" },
   { value: "balcao", label: "Balcão / Loja Física" },
   { value: "instagram", label: "Instagram" },
@@ -294,10 +295,18 @@ function WorkspaceComercialPage() {
         res.created ? "Conversa WhatsApp criada e vinculada ao lead!" : "Abrindo conversa WhatsApp vinculada ao lead...",
       );
       setSelectedLead(null);
-      await navigate({
-        to: "/workspace/atendimento/chat" as any,
-        search: { threadId: res.threadId, leadId } as any,
-      });
+      if (typeof window !== "undefined") {
+        const params = new URLSearchParams();
+        if (res.threadId) params.set("threadId", String(res.threadId));
+        if (leadId) params.set("leadId", String(leadId));
+        const qs = params.toString();
+        window.open(`/workspace/atendimento/chat${qs ? `?${qs}` : ""}`, "_blank", "noopener,noreferrer");
+      } else {
+        await navigate({
+          to: "/workspace/atendimento/chat",
+          search: { threadId: res.threadId, leadId },
+        });
+      }
     } catch (err: any) {
       toast.error(err?.message || "Nao foi possivel abrir o WhatsApp Waesy para este lead.");
     }
@@ -605,8 +614,14 @@ function WorkspaceComercialPage() {
       setProposalLead(payload);
       return;
     }
-    setBudgetPadTargetLead(payload);
-    setBudgetPadLeadOpen(true);
+    navigate({
+      to: "/workspace/orcamentos/novo",
+      search: {
+        leadId: payload.id || undefined,
+        customerId: payload.customerId || undefined,
+        mode: "commercial",
+      },
+    });
   };
 
   const filteredLeads = useMemo(() => {
@@ -899,40 +914,39 @@ function WorkspaceComercialPage() {
   const handleSaveLeadFromDossier = async (updatedData: any) => {
     if (!selectedLead) return;
     try {
-      await updateLeadDetails({
-        data: {
-          leadId: selectedLead.id,
-          fullName: updatedData.name?.trim() || undefined,
-          phone: updatedData.phone?.trim() || undefined,
-          email: updatedData.email?.trim() || undefined,
-          destination: updatedData.destination || null,
-          destinationTags: updatedData.destination_tags,
-          interestType: updatedData.interest_type || null,
-          interestPeriod: updatedData.interest_period || undefined,
-          periodTags: updatedData.period_tags,
-          targetMonths: updatedData.target_months,
-          flexibilityDays: updatedData.flexibility_days,
-          dateFlexibilityMode: updatedData.date_flexibility_mode,
-          travelStart: updatedData.travel_start || null,
-          travelEnd: updatedData.travel_end || null,
-          roomOccupancies: updatedData.room_occupancies,
-          paxAdults: Number(updatedData.pax_adults) || 1,
-          paxChildren: Number(updatedData.pax_children) || 0,
-          paxInfants: Number(updatedData.pax_infants) || 0,
-          paxAges: updatedData.pax_ages,
-          rawIntentMarkdown: updatedData.raw_intent_markdown,
-          source: updatedData.source || null,
-          lead_source_detail: updatedData.lead_source_detail || null,
-          estimated_value_cents: updatedData.estimated_value_cents,
-          notes: updatedData.notes,
-          status: updatedData.status as any,
-          assigned_to: updatedData.assigned_to || null,
-          tags: updatedData.tags,
-          checklist: updatedData.checklist,
-          custom_fields: updatedData.custom_fields,
-        },
-      });
-      toast.success("Oportunidade comercial atualizada com sucesso!");
+      const payload: Record<string, any> = { leadId: selectedLead.id };
+      if (updatedData.name !== undefined) payload.fullName = updatedData.name?.trim() || undefined;
+      if (updatedData.phone !== undefined) payload.phone = updatedData.phone?.trim() || undefined;
+      if (updatedData.email !== undefined) payload.email = updatedData.email?.trim() || undefined;
+      if (updatedData.destination !== undefined) payload.destination = updatedData.destination || null;
+      if (updatedData.destination_tags !== undefined) payload.destinationTags = updatedData.destination_tags;
+      if (updatedData.interest_type !== undefined) payload.interestType = updatedData.interest_type || null;
+      if (updatedData.interest_period !== undefined) payload.interestPeriod = updatedData.interest_period || undefined;
+      if (updatedData.period_tags !== undefined) payload.periodTags = updatedData.period_tags;
+      if (updatedData.target_months !== undefined) payload.targetMonths = updatedData.target_months;
+      if (updatedData.flexibility_days !== undefined) payload.flexibilityDays = updatedData.flexibility_days;
+      if (updatedData.date_flexibility_mode !== undefined) payload.dateFlexibilityMode = updatedData.date_flexibility_mode;
+      if (updatedData.travel_start !== undefined) payload.travelStart = updatedData.travel_start || null;
+      if (updatedData.travel_end !== undefined) payload.travelEnd = updatedData.travel_end || null;
+      if (updatedData.room_occupancies !== undefined) payload.roomOccupancies = updatedData.room_occupancies;
+      if (updatedData.pax_adults !== undefined) payload.paxAdults = Number(updatedData.pax_adults) || 1;
+      if (updatedData.pax_children !== undefined) payload.paxChildren = Number(updatedData.pax_children) || 0;
+      if (updatedData.pax_infants !== undefined) payload.paxInfants = Number(updatedData.pax_infants) || 0;
+      if (updatedData.pax_ages !== undefined) payload.paxAges = updatedData.pax_ages;
+      if (updatedData.raw_intent_markdown !== undefined) payload.rawIntentMarkdown = updatedData.raw_intent_markdown;
+      if (updatedData.source !== undefined) payload.source = updatedData.source || null;
+      if (updatedData.lead_source_detail !== undefined) payload.lead_source_detail = updatedData.lead_source_detail || null;
+      if (updatedData.estimated_value_cents !== undefined) payload.estimated_value_cents = updatedData.estimated_value_cents;
+      if (updatedData.notes !== undefined) payload.notes = updatedData.notes;
+      if (updatedData.status !== undefined) payload.status = updatedData.status as any;
+      if (updatedData.assigned_to !== undefined) payload.assigned_to = updatedData.assigned_to || null;
+      if (updatedData.follow_up_at !== undefined) payload.follow_up_at = updatedData.follow_up_at || null;
+      if (updatedData.tags !== undefined) payload.tags = updatedData.tags;
+      if (updatedData.checklist !== undefined) payload.checklist = updatedData.checklist;
+      if (updatedData.attachments !== undefined) payload.attachments = updatedData.attachments;
+      if (updatedData.custom_fields !== undefined) payload.custom_fields = updatedData.custom_fields;
+
+      await updateLeadDetails({ data: payload as any });
       setLeads((prev) =>
         prev.map((l) =>
           l.id === selectedLead.id
@@ -992,7 +1006,6 @@ function WorkspaceComercialPage() {
       {loadError && <div role="alert" className="rounded-2xl bg-destructive/10 px-4 py-3 text-sm text-destructive">{loadError}</div>}
       <div className="flex items-center justify-between px-1 shrink-0">
         <p className="text-xs font-medium text-muted-foreground">{nicheBlueprint.kanbanTitle}</p>
-        <ModuleTourTrigger onClick={() => setIsTourOpen(true)} label="Guia do Módulo" className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
       </div>
 
       {/* ── BARRA OPERACIONAL CANÔNICA (SILENCIOSA & ALTA DENSIDADE) ── */}
@@ -1001,7 +1014,6 @@ function WorkspaceComercialPage() {
         onSearchChange={setSearchTerm}
         searchPlaceholder={nicheTerminology.searchPlaceholder}
         onMetricsClick={() => setIsDashboardOpen(true)}
-        metricsBadge={totalPipelineCents > 0 ? formatMoney(totalPipelineCents) : undefined}
         onColumnsClick={() => setIsCustomizerOpen(true)}
         secondaryAction={{
           label: "Importar Leads",

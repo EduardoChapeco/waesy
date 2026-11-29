@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { formatMoney } from "@/lib/money";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 import {
   isVideoAssetUrl,
   resolveBidirectionalMedia,
@@ -99,6 +100,7 @@ export function VitrineVerticalCarousel({
   className,
 }: VitrineVerticalCarouselProps) {
   const { isMobile, isMedium, isEditorCanvas } = useEffectiveViewport();
+  const brandScope = useBrandedAppScope();
   const [viewerIndex, setViewerIndex] = React.useState<number | null>(null);
 
   const resolvedItems = React.useMemo(() => {
@@ -254,7 +256,7 @@ export function VitrineVerticalCarousel({
           )}
         >
           {resolvedItems.map((item, idx) => {
-            const safeHref = isEditorCanvas ? undefined : resolveSafeLinkHref(item.href);
+            const safeHref = isEditorCanvas ? undefined : resolveSafeLinkHref(item.href, brandScope);
             const cardInner = (
               <div className="group rounded-lg border border-border bg-card overflow-hidden flex flex-col justify-between h-full hover:border-primary transition-colors duration-150 motion-reduce:transition-none">
                 <div className="relative aspect-post-vertical w-full overflow-hidden bg-muted">
@@ -310,7 +312,7 @@ export function VitrineVerticalCarousel({
       {activeFormat !== "stories_ring" && activeFormat !== "curated_2x2" && (
         <div className={cn("carousel flex flex-nowrap overflow-x-auto no-scrollbar pb-2 snap-x snap-mandatory", isMobile ? "gap-3" : "gap-4")}>
           {resolvedItems.map((item, idx) => {
-            const safeHref = isEditorCanvas ? undefined : resolveSafeLinkHref(item.href);
+            const safeHref = isEditorCanvas ? undefined : resolveSafeLinkHref(item.href, brandScope);
             const aspectCls = getAspectClass(activeFormat);
             const hasVideo = Boolean(
               item.videoUrl || isVideoAssetUrl(item.imageDesktopUrl || item.imageUrl, item.mediaType),
@@ -458,9 +460,9 @@ export function VitrineVerticalCarousel({
                   </button>
                 </div>
 
-                {resolveSafeLinkHref(activeModalItem.href) && (
+                {resolveSafeLinkHref(activeModalItem.href, brandScope) && (
                   <a
-                    href={resolveSafeLinkHref(activeModalItem.href)}
+                    href={resolveSafeLinkHref(activeModalItem.href, brandScope)}
                     className="h-11 min-h-11 px-4 rounded-lg bg-primary text-primary-foreground text-xs font-bold inline-flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <span>{activeModalItem.ctaLabel || "Acessar"}</span>

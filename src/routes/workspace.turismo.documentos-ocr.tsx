@@ -11,7 +11,6 @@ import {
   Plus,
   RefreshCw,
   ShieldCheck,
-  Sparkles,
   Upload,
   XCircle,
 } from "lucide-react";
@@ -423,7 +422,7 @@ export default function TravelDocumentReviewPage() {
                 </>
               ) : (
                 <>
-                  <Sparkles className="size-4" />
+                  <FileSearch className="size-4" />
                   Escanear com OCR
                 </>
               )}

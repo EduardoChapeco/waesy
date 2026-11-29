@@ -155,7 +155,18 @@ export function GlobalMenuHub({
     { label: "Classificados Regionais", icon: Tag, onClick: () => handleNavigate("/classificados") },
     { label: "Notícias Locais", icon: FileText, onClick: () => handleNavigate("/noticias") },
     { label: "Mobilidade Waesy Go", icon: Car, onClick: () => handleNavigate("/mobilidade") },
-    { label: "Waesy Copilot IA", icon: MessageCircle, onClick: () => handleNavigate("/workspace/copilot") },
+    {
+      label: "Waesy Copilot IA",
+      icon: MessageCircle,
+      onClick: () => {
+        onOpenChange(false);
+        if (typeof window !== "undefined") {
+          window.open("/workspace/copilot", "_blank", "noopener,noreferrer");
+        } else {
+          handleNavigate("/workspace/copilot");
+        }
+      },
+    },
     { label: "Waesy Talk CRM", icon: MessageCircle, onClick: () => handleNavigate("/workspace/atendimento") },
     { label: "Turismo", icon: Compass, onClick: () => handleNavigate("/turismo") },
     { label: "Empregos", icon: Briefcase, onClick: () => handleNavigate("/empregos") },

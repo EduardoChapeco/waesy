@@ -29,6 +29,7 @@ function isMissingColumnError(error: any): boolean {
 
 function stripOptionalWhatsAppColumns(row: Record<string, any>): Record<string, any> {
   const {
+    store_id: _st,
     provider_message_id: _pm,
     provider_name: _pn,
     encryption_version: _ev,
@@ -39,30 +40,42 @@ function stripOptionalWhatsAppColumns(row: Record<string, any>): Record<string, 
 }
 
 /**
- * Consulta globalmente em `chat_messages` (sem restringir por thread_id) quais
+ * Consulta em `chat_messages` (isolado por `store_id` ou `thread_id` quando informado) quais
  * `external_message_id` / `provider_message_id` já foram persistidos.
- * Evita que duplicatas cross-thread quebrem inserções em lote.
+ * Evita que duplicatas quebrem inserções em lote sem colidir entre tenants distintos.
  */
 export async function findExistingMessageExternalIds(
   db: ReturnType<typeof getServerClient>,
   candidateIds: string[],
+  scope?: { storeId?: string | null; threadIds?: string[] },
 ): Promise<Set<string>> {
   const existing = new Set<string>();
   const uniqueIds = Array.from(new Set(candidateIds.map((id) => String(id || "").trim()).filter(Boolean)));
   if (uniqueIds.length === 0) return existing;
 
+  const scopedStoreId = scope?.storeId ? String(scope.storeId).trim() : "";
+  const scopedThreadIds = Array.from(new Set((scope?.threadIds || []).map((id) => String(id || "").trim()).filter(Boolean)));
+
   for (let i = 0; i < uniqueIds.length; i += 150) {
     const chunk = uniqueIds.slice(i, i + 150);
-    const [byExtRes, byProvRes] = await Promise.all([
-      db
-        .from("chat_messages")
-        .select("external_message_id")
-        .in("external_message_id", chunk),
-      db
-        .from("chat_messages")
-        .select("provider_message_id")
-        .in("provider_message_id", chunk),
-    ]);
+    let extQuery = db.from("chat_messages").select("external_message_id").in("external_message_id", chunk);
+    let provQuery = db.from("chat_messages").select("provider_message_id").in("provider_message_id", chunk);
+
+    if (scopedStoreId) {
+      extQuery = extQuery.eq("store_id", scopedStoreId);
+      provQuery = provQuery.eq("store_id", scopedStoreId);
+    } else if (scopedThreadIds.length > 0 && scopedThreadIds.length <= 100) {
+      extQuery = extQuery.in("thread_id", scopedThreadIds);
+      provQuery = provQuery.in("thread_id", scopedThreadIds);
+    }
+
+    let [byExtRes, byProvRes] = await Promise.all([extQuery, provQuery]);
+    if (scopedStoreId && (isMissingColumnError(byExtRes?.error) || isMissingColumnError(byProvRes?.error))) {
+      [byExtRes, byProvRes] = await Promise.all([
+        db.from("chat_messages").select("external_message_id").in("external_message_id", chunk),
+        db.from("chat_messages").select("provider_message_id").in("provider_message_id", chunk),
+      ]);
+    }
 
     for (const row of (byExtRes?.data || []) as any[]) {
       if (row?.external_message_id) existing.add(String(row.external_message_id));
@@ -113,7 +126,12 @@ export async function persistWhatsAppMessagesIdempotently<T = Record<string, any
 
   let rowsToWrite = dedupedLocal;
   if (!options?.skipGlobalPrecheck && seenLocalExt.size > 0) {
-    const existingSet = await findExistingMessageExternalIds(db, Array.from(seenLocalExt));
+    const storeIds = Array.from(new Set(dedupedLocal.map((r) => String(r?.store_id || "").trim()).filter(Boolean)));
+    const threadIds = Array.from(new Set(dedupedLocal.map((r) => String(r?.thread_id || "").trim()).filter(Boolean)));
+    const existingSet = await findExistingMessageExternalIds(db, Array.from(seenLocalExt), {
+      storeId: storeIds.length === 1 ? storeIds[0] : null,
+      threadIds,
+    });
     if (existingSet.size > 0) {
       rowsToWrite = dedupedLocal.filter((row) => {
         const extId = String(row?.external_message_id || "").trim();

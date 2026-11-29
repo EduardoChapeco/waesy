@@ -100,20 +100,20 @@ describe("Canais de Delivery BR, Despacho Externo & Separação — Contrato E2E
     expect(expedicaoTsx).not.toContain("picking simultâneo");
   });
 
-  it("adapta pilar logística do nicho gastronomia sem módulos de ecommerce/transporte pesado", () => {
+  it("adapta supermódulo operacional do nicho gastronomia sem módulos de ecommerce/transporte pesado", () => {
     const gastroGroups = resolveWorkspaceNavigation({ niche: "gastronomy" });
     const pillars = getMasterSidebarPillars(gastroGroups, "gastronomy");
-    const logisticaPillar = pillars.find((p) => p.id === "logistica");
+    const operacaoPillar = pillars.find((p) => p.id === "operacao");
 
-    expect(logisticaPillar).toBeDefined();
-    expect(logisticaPillar?.items.some((i) => i.path === "/workspace/pedidos/frota")).toBe(
+    expect(operacaoPillar).toBeDefined();
+    expect(operacaoPillar?.items.some((i) => i.path === "/workspace/pedidos/frota")).toBe(
       true,
     );
     expect(
-      logisticaPillar?.items.some((i) => i.path === "/workspace/logistica/pudo"),
+      operacaoPillar?.items.some((i) => i.path === "/workspace/logistica/pudo"),
     ).toBe(false);
     expect(
-      logisticaPillar?.items.some((i) => i.path === "/workspace/logistica/cte"),
+      operacaoPillar?.items.some((i) => i.path === "/workspace/logistica/cte"),
     ).toBe(false);
   });
 });

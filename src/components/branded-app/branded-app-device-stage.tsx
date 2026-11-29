@@ -7,6 +7,7 @@ import {
   Check,
   ArrowSquareOut,
   MapPin,
+  ArrowsOutSimple,
 } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -27,6 +28,12 @@ import type { BrandedAppRuntimeBundleDTO } from "@/types/branded-app";
 
 const PREVIEW_READY = "WAESY_APP_PREVIEW_READY";
 const PREVIEW_STATE = "WAESY_APP_PREVIEW_STATE";
+export const WAESY_APP_PREVIEW_SELECT_SECTION = "WAESY_APP_PREVIEW_SELECT_SECTION";
+
+const MOBILE_VIEWPORT_WIDTH = 390;
+const MOBILE_VIEWPORT_HEIGHT = 760;
+const DESKTOP_VIEWPORT_WIDTH = 1280;
+const DESKTOP_VIEWPORT_HEIGHT = 800;
 
 export interface BrandedAppDeviceStageProps {
   slug: string;
@@ -37,9 +44,11 @@ export interface BrandedAppDeviceStageProps {
   previewDevice: "mobile" | "desktop";
   onPreviewDeviceChange: (device: "mobile" | "desktop") => void;
   activeTabId?: string;
+  selectedSectionId?: string | null;
   appUrl: string;
   customDomainStatus?: string | null;
   cityTargetingEnabled?: boolean;
+  onSelectSection?: (sectionId: string) => void;
 }
 
 export function BrandedAppDeviceStage({
@@ -51,39 +60,90 @@ export function BrandedAppDeviceStage({
   previewDevice,
   onPreviewDeviceChange,
   activeTabId,
+  selectedSectionId,
   appUrl,
   customDomainStatus,
   cityTargetingEnabled,
+  onSelectSection,
 }: BrandedAppDeviceStageProps) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const modalIframeRef = useRef<HTMLIFrameElement | null>(null);
+  const stageWellRef = useRef<HTMLDivElement | null>(null);
+  const modalWellRef = useRef<HTMLDivElement | null>(null);
   const [iframeReady, setIframeReady] = useState(false);
   const [previewCity, setPreviewCity] = useState("");
   const [qrOpen, setQrOpen] = useState(false);
+  const [desktopModalOpen, setDesktopModalOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [stageWidth, setStageWidth] = useState(MOBILE_VIEWPORT_WIDTH);
+  const [modalStageWidth, setModalStageWidth] = useState(960);
 
   const previewUrl = useMemo(() => {
     const clean = encodeURIComponent(String(slug || "app").trim() || "app");
     return `/app/preview/${clean}`;
   }, [slug]);
 
-  const sendStateToIframe = () => {
+  useEffect(() => {
     if (typeof window === "undefined") return;
-    const targetWindow = iframeRef.current?.contentWindow;
-    if (!targetWindow || !liveBundle) return;
-    try {
-      targetWindow.postMessage(
-        {
-          type: PREVIEW_STATE,
-          payload: {
-            bundle: liveBundle,
-            activeTabId: activeTabId || undefined,
-            activeCity: previewCity.trim() || null,
-          },
-        },
-        window.location.origin,
-      );
-    } catch {
-      // Ignora erro antes da hidratação do iframe
+    const el = stageWellRef.current;
+    if (!el) return;
+    const updateWidth = () => {
+      const w = el.clientWidth;
+      if (w > 0) {
+        setStageWidth(Math.max(240, w - 24));
+      }
+    };
+    updateWidth();
+    if (typeof ResizeObserver !== "undefined") {
+      const observer = new ResizeObserver(updateWidth);
+      observer.observe(el);
+      return () => observer.disconnect();
+    }
+    window.addEventListener("resize", updateWidth);
+    return () => window.removeEventListener("resize", updateWidth);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !desktopModalOpen) return;
+    const el = modalWellRef.current;
+    if (!el) return;
+    const updateModalWidth = () => {
+      const w = el.clientWidth;
+      if (w > 0) {
+        setModalStageWidth(Math.max(480, w - 24));
+      }
+    };
+    updateModalWidth();
+    if (typeof ResizeObserver !== "undefined") {
+      const observer = new ResizeObserver(updateModalWidth);
+      observer.observe(el);
+      return () => observer.disconnect();
+    }
+    window.addEventListener("resize", updateModalWidth);
+    return () => window.removeEventListener("resize", updateModalWidth);
+  }, [desktopModalOpen]);
+
+  const sendStateToIframe = () => {
+    if (typeof window === "undefined" || !liveBundle) return;
+    const payloadMsg = {
+      type: PREVIEW_STATE,
+      payload: {
+        bundle: liveBundle,
+        activeTabId: activeTabId || undefined,
+        activeCity: previewCity.trim() || null,
+        selectedSectionId: selectedSectionId ?? null,
+      },
+    };
+    for (const targetWindow of [
+      iframeRef.current?.contentWindow,
+      modalIframeRef.current?.contentWindow,
+    ]) {
+      if (!targetWindow) continue;
+      try {
+        targetWindow.postMessage(payloadMsg, window.location.origin);
+      } catch {
+        // Ignora erro antes da hidratação do iframe
+      }
     }
   };
 
@@ -94,16 +154,21 @@ export function BrandedAppDeviceStage({
       if (event.data?.type === PREVIEW_READY) {
         setIframeReady(true);
         sendStateToIframe();
+      } else if (
+        event.data?.type === WAESY_APP_PREVIEW_SELECT_SECTION &&
+        typeof event.data?.sectionId === "string"
+      ) {
+        onSelectSection?.(event.data.sectionId);
       }
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [liveBundle, activeTabId, previewCity]);
+  }, [liveBundle, activeTabId, previewCity, selectedSectionId, onSelectSection]);
 
   useEffect(() => {
     if (!iframeReady) return;
     sendStateToIframe();
-  }, [iframeReady, liveBundle, activeTabId, previewCity]);
+  }, [iframeReady, liveBundle, activeTabId, previewCity, selectedSectionId]);
 
   const handleCopyUrl = async () => {
     try {
@@ -116,13 +181,29 @@ export function BrandedAppDeviceStage({
     }
   };
 
+  const targetViewportWidth =
+    previewDevice === "desktop" ? DESKTOP_VIEWPORT_WIDTH : MOBILE_VIEWPORT_WIDTH;
+  const targetViewportHeight =
+    previewDevice === "desktop" ? DESKTOP_VIEWPORT_HEIGHT : MOBILE_VIEWPORT_HEIGHT;
+  const stageScale = useMemo(() => {
+    const raw = stageWidth / targetViewportWidth;
+    return Math.max(0.24, Math.min(1, Number(raw.toFixed(4))));
+  }, [stageWidth, targetViewportWidth]);
+  const scaledStageHeight = Math.round(targetViewportHeight * stageScale);
+
+  const modalDesktopScale = useMemo(() => {
+    const raw = modalStageWidth / DESKTOP_VIEWPORT_WIDTH;
+    return Math.max(0.4, Math.min(1, Number(raw.toFixed(4))));
+  }, [modalStageWidth]);
+  const scaledModalHeight = Math.round(DESKTOP_VIEWPORT_HEIGHT * modalDesktopScale);
+
   return (
-    <div className="rounded-2xl border border-border bg-card p-4 sm:p-5 space-y-4">
+    <div className="rounded-2xl border border-border bg-card p-4 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Smartphone className="size-4 text-primary" weight="bold" />
-          <h3 className="text-xs font-extrabold text-foreground">
-            Palco Isolado ao Vivo
+          <h3 className="text-xs font-semibold text-foreground">
+            Prévia ao Vivo
           </h3>
         </div>
         <div className="flex items-center gap-2">
@@ -131,127 +212,186 @@ export function BrandedAppDeviceStage({
               Domínio Próprio
             </Badge>
           )}
-          <Badge variant="outline">v{cacheVersion}</Badge>
+          <Badge variant="outline">
+            {previewDevice === "desktop" ? "1280px" : "390px"} · v{cacheVersion}
+          </Badge>
         </div>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1 rounded-xl border border-border bg-muted/30 p-1">
-          <button
+        <div className="flex items-center gap-1 rounded-xl bg-muted/50 p-1">
+          <Button
             type="button"
+            variant={previewMode === "app" ? "secondary" : "ghost"}
             onClick={() => onPreviewModeChange("app")}
             className={cn(
-              "h-11 min-h-11 px-3 rounded-lg text-xs font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               previewMode === "app"
-                ? "bg-primary text-primary-foreground"
+                ? "bg-background text-foreground hover:bg-background"
                 : "text-muted-foreground hover:text-foreground",
             )}
           >
             App Ao Vivo
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
+            variant={previewMode === "splash" ? "secondary" : "ghost"}
             onClick={() => onPreviewModeChange("splash")}
             className={cn(
-              "h-11 min-h-11 px-3 rounded-lg text-xs font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               previewMode === "splash"
-                ? "bg-primary text-primary-foreground"
+                ? "bg-background text-foreground hover:bg-background"
                 : "text-muted-foreground hover:text-foreground",
             )}
           >
             Abertura
-          </button>
+          </Button>
         </div>
 
         {previewMode === "app" && (
-          <div className="flex items-center gap-1 rounded-xl border border-border bg-muted/30 p-1">
-            <button
+          <div className="flex items-center gap-1 rounded-xl bg-muted/50 p-1">
+            <Button
               type="button"
+              variant={previewDevice === "mobile" ? "secondary" : "ghost"}
               onClick={() => onPreviewDeviceChange("mobile")}
-              aria-label="Visualizar como celular"
+              aria-label="Visualizar como celular (390px)"
               className={cn(
-                "size-11 min-h-11 min-w-11 rounded-lg flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "size-11 min-h-11 min-w-11 p-0 rounded-lg flex items-center justify-center cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 previewDevice === "mobile"
-                  ? "bg-primary text-primary-foreground"
+                  ? "bg-background text-foreground hover:bg-background"
                   : "text-muted-foreground hover:text-foreground",
               )}
             >
               <Smartphone className="size-4" weight="bold" />
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
+              variant={previewDevice === "desktop" ? "secondary" : "ghost"}
               onClick={() => onPreviewDeviceChange("desktop")}
-              aria-label="Visualizar em tela larga"
+              aria-label="Visualizar em tela larga (1280px)"
               className={cn(
-                "size-11 min-h-11 min-w-11 rounded-lg flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "size-11 min-h-11 min-w-11 p-0 rounded-lg flex items-center justify-center cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 previewDevice === "desktop"
-                  ? "bg-primary text-primary-foreground"
+                  ? "bg-background text-foreground hover:bg-background"
                   : "text-muted-foreground hover:text-foreground",
               )}
             >
               <Monitor className="size-4" weight="bold" />
-            </button>
+            </Button>
+            {previewDevice === "desktop" && (
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setDesktopModalOpen(true)}
+                aria-label="Expandir palco desktop"
+                className="size-11 min-h-11 min-w-11 p-0 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <ArrowsOutSimple className="size-4" weight="bold" />
+              </Button>
+            )}
           </div>
         )}
       </div>
 
       {cityTargetingEnabled && previewMode === "app" && (
-        <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/20 px-3 py-2">
+        <div className="flex items-center gap-2 rounded-xl bg-muted/30 px-3 py-1">
           <MapPin className="size-4 text-primary shrink-0" weight="bold" />
           <Input
             value={previewCity}
             onChange={(e) => setPreviewCity(e.target.value)}
-            placeholder="Simular cidade do visitante (ex: Chapecó)"
-            className="h-9 border-0 bg-transparent px-0 text-xs focus-visible:ring-0"
+            placeholder="Simular cidade (ex: Chapecó)"
+            className="h-11 min-h-11 border-0 bg-transparent px-0 text-xs focus-visible:ring-2 focus-visible:ring-ring"
           />
         </div>
       )}
 
-      {previewMode === "splash" ? (
-        <div className="aspect-9/16 max-w-64 mx-auto rounded-2xl border-4 border-foreground/80 overflow-hidden bg-background">
-          <PwaSplashPreview
-            appName={liveBundle?.appConfig?.app_name || "Meu App"}
-            shortName={liveBundle?.appConfig?.short_name || "App"}
-            themeColor={liveBundle?.appConfig?.theme_color || TOKEN_HEX.neutral900}
-            backgroundColor={liveBundle?.appConfig?.background_color || TOKEN_HEX.white}
-            iconUrl={liveBundle?.appConfig?.logo_square_url || liveBundle?.store?.logo_url || null}
-            splashImageUrl={liveBundle?.appConfig?.splash_image_url || liveBundle?.appConfig?.logo_square_url || null}
-            animationType={
-              liveBundle?.appConfig?.entry_animation === "slide_up" ||
-              liveBundle?.appConfig?.entry_animation === "none"
-                ? "fade"
-                : liveBundle?.appConfig?.entry_animation || "pulse"
-            }
-          />
-        </div>
-      ) : (
-        <div
-          className={cn(
-            "mx-auto rounded-3xl border-4 border-foreground/20 overflow-hidden bg-background transition-colors",
-            previewDevice === "mobile" ? "w-full max-w-96" : "w-full",
-          )}
-        >
-          <iframe
-            ref={iframeRef}
-            src={previewUrl}
-            title={`Prévia isolada do app ${liveBundle?.appConfig?.app_name || slug}`}
-            onLoad={() => sendStateToIframe()}
-            className="w-full h-144 border-0 bg-background block"
-          />
-        </div>
-      )}
+      <div
+        ref={stageWellRef}
+        className="rounded-2xl bg-muted/30 p-3 flex flex-col items-center justify-start overflow-hidden"
+      >
+        {previewMode === "splash" ? (
+          <div
+            style={{ height: `${scaledStageHeight}px` }}
+            className="w-full flex justify-center overflow-hidden"
+          >
+            <div
+              style={{
+                width: `${MOBILE_VIEWPORT_WIDTH}px`,
+                height: `${MOBILE_VIEWPORT_HEIGHT}px`,
+                transform: stageScale < 1 ? `scale(${stageScale})` : undefined,
+                transformOrigin: "top center",
+              }}
+              className="rounded-3xl border border-border overflow-hidden bg-background shrink-0"
+            >
+              <PwaSplashPreview
+                appName={liveBundle?.appConfig?.app_name || "Meu App"}
+                shortName={liveBundle?.appConfig?.short_name || "App"}
+                themeColor={liveBundle?.appConfig?.theme_color || TOKEN_HEX.neutral900}
+                backgroundColor={liveBundle?.appConfig?.background_color || TOKEN_HEX.white}
+                iconUrl={liveBundle?.appConfig?.logo_square_url || liveBundle?.store?.logo_url || null}
+                splashImageUrl={liveBundle?.appConfig?.splash_image_url || liveBundle?.appConfig?.logo_square_url || null}
+                animationType={
+                  liveBundle?.appConfig?.entry_animation === "slide_up" ||
+                  liveBundle?.appConfig?.entry_animation === "none"
+                    ? "fade"
+                    : liveBundle?.appConfig?.entry_animation || "pulse"
+                }
+              />
+            </div>
+          </div>
+        ) : (
+          <div className="w-full space-y-2">
+            <div
+              style={{ height: `${scaledStageHeight}px` }}
+              className="w-full flex justify-center overflow-hidden"
+            >
+              <div
+                style={{
+                  width: `${targetViewportWidth}px`,
+                  height: `${targetViewportHeight}px`,
+                  transform: stageScale < 1 ? `scale(${stageScale})` : undefined,
+                  transformOrigin: "top center",
+                }}
+                className={cn(
+                  "border border-border overflow-hidden bg-background shrink-0 transition-transform",
+                  previewDevice === "mobile" ? "rounded-3xl" : "rounded-2xl",
+                )}
+              >
+                <iframe
+                  ref={iframeRef}
+                  src={previewUrl}
+                  title={`Prévia isolada do app ${liveBundle?.appConfig?.app_name || slug}`}
+                  onLoad={() => sendStateToIframe()}
+                  className="size-full border-0 bg-background block"
+                />
+              </div>
+            </div>
+            {previewDevice === "desktop" && (
+              <div className="flex justify-center pt-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setDesktopModalOpen(true)}
+                  className="h-11 min-h-11 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <ArrowsOutSimple className="size-4" weight="bold" />
+                  <span>Expandir Palco Desktop (1280x800)</span>
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
 
-      {/* Kit Rápido de Compartilhamento & QR Code */}
-      <div className="rounded-xl border border-border bg-muted/20 p-3 space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-bold text-foreground truncate">{appUrl}</span>
-        </div>
+      {/* Compartilhamento & QR Code */}
+      <div className="pt-2 border-t border-border/60 space-y-2">
+        <span className="text-xs font-mono text-muted-foreground block truncate">{appUrl}</span>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
           <Button
             type="button"
             variant="outline"
             onClick={handleCopyUrl}
-            className="h-11 min-h-11 rounded-xl text-xs font-bold gap-2 cursor-pointer"
+            className="h-11 min-h-11 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {copied ? <Check className="size-4" weight="bold" /> : <Copy className="size-4" weight="bold" />}
             <span>{copied ? "Copiado" : "Copiar"}</span>
@@ -260,7 +400,7 @@ export function BrandedAppDeviceStage({
             type="button"
             variant="outline"
             onClick={() => setQrOpen(true)}
-            className="h-11 min-h-11 rounded-xl text-xs font-bold gap-2 cursor-pointer"
+            className="h-11 min-h-11 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <QrCode className="size-4" weight="bold" />
             <span>QR Code</span>
@@ -268,7 +408,7 @@ export function BrandedAppDeviceStage({
           <Button
             asChild
             variant="outline"
-            className="h-11 min-h-11 rounded-xl text-xs font-bold gap-2"
+            className="h-11 min-h-11 rounded-lg text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <a href={appUrl} target="_blank" rel="noopener noreferrer">
               <ArrowSquareOut className="size-4" weight="bold" />
@@ -278,14 +418,54 @@ export function BrandedAppDeviceStage({
         </div>
       </div>
 
+      <Dialog open={desktopModalOpen} onOpenChange={setDesktopModalOpen}>
+        <DialogContent className="max-w-6xl rounded-2xl p-4 sm:p-6">
+          <DialogHeader>
+            <DialogTitle className="text-base font-semibold">
+              Visualização Desktop (1280x800)
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">
+              {appUrl}
+            </DialogDescription>
+          </DialogHeader>
+          <div
+            ref={modalWellRef}
+            className="rounded-2xl bg-muted/30 p-3 flex justify-center overflow-hidden"
+          >
+            <div
+              style={{ height: `${scaledModalHeight}px` }}
+              className="w-full flex justify-center overflow-hidden"
+            >
+              <div
+                style={{
+                  width: `${DESKTOP_VIEWPORT_WIDTH}px`,
+                  height: `${DESKTOP_VIEWPORT_HEIGHT}px`,
+                  transform: modalDesktopScale < 1 ? `scale(${modalDesktopScale})` : undefined,
+                  transformOrigin: "top center",
+                }}
+                className="rounded-2xl border border-border overflow-hidden bg-background shrink-0"
+              >
+                <iframe
+                  ref={modalIframeRef}
+                  src={previewUrl}
+                  title={`Prévia widescreen do app ${liveBundle?.appConfig?.app_name || slug}`}
+                  onLoad={() => sendStateToIframe()}
+                  className="size-full border-0 bg-background block"
+                />
+              </div>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={qrOpen} onOpenChange={setQrOpen}>
         <DialogContent className="max-w-sm rounded-2xl">
           <DialogHeader>
-            <DialogTitle className="text-base font-extrabold">
-              QR Code do Aplicativo Oficial
+            <DialogTitle className="text-base font-semibold">
+              QR Code do Aplicativo
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">
-              Aponte a câmera ou imprima para instalação direta no balcão, vitrine ou cartões.
+              Escaneie para abrir ou instalar o aplicativo.
             </DialogDescription>
           </DialogHeader>
           <div className="flex flex-col items-center gap-3 py-2">
@@ -303,7 +483,7 @@ export function BrandedAppDeviceStage({
               type="button"
               variant="default"
               onClick={handleCopyUrl}
-              className="w-full h-11 min-h-11 rounded-xl text-xs font-bold gap-2 cursor-pointer"
+              className="w-full h-11 min-h-11 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Copy className="size-4" weight="bold" />
               <span>Copiar Link Oficial</span>

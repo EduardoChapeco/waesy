@@ -1447,17 +1447,11 @@ export function InlineSalesSpreadsheetAndGoalsPanel() {
         </div>
       </div>
 
-      {/* ── 4. CONFIGURADOR DE POLÍTICAS DE CANCELAMENTO, MULTAS ESCALONADAS E CLÁUSULAS DE CONTRATO (TABELA agency_contract_cancellation_policies) ── */}
-      <div className="p-5 rounded-lg border border-border bg-card space-y-4">
+      <section className="pt-4 border-t border-border/60 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-bold text-foreground">
-              Políticas de Cancelamento, Multas Escalonadas (%) e Cláusulas Contratuais da Agência
-            </h3>
-            <p className="text-xs text-muted-foreground">
-              Configure as regras de cancelamento, janelas de reembolso e cláusulas contratuais dinâmicas da agência.
-            </p>
-          </div>
+          <h3 className="text-sm font-semibold text-foreground">
+            Políticas de Cancelamento
+          </h3>
           {isManagerOrOwner && (
             <Button
               type="button"
@@ -1482,17 +1476,17 @@ export function InlineSalesSpreadsheetAndGoalsPanel() {
                 setCancellationPolicies(nextPolicies);
                 persistChanges(undefined, undefined, undefined, nextPolicies);
               }}
-              className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 cursor-pointer"
+              className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Plus className="size-4" />
-              <span>Nova Política de Cancelamento</span>
+              <span>Nova Política</span>
             </Button>
           )}
         </div>
 
         {cancellationPolicies.length === 0 ? (
           <div className="p-6 rounded-lg border border-dashed border-border text-center text-xs text-muted-foreground">
-            Nenhuma política de cancelamento cadastrada. Clique em "Nova Política de Cancelamento" para definir percentuais de multa, prazos e cláusulas do contrato da agência.
+            Nenhuma política de cancelamento cadastrada.
           </div>
         ) : (
           <div className="space-y-4">
@@ -1621,7 +1615,7 @@ export function InlineSalesSpreadsheetAndGoalsPanel() {
             ))}
           </div>
         )}
-      </div>
+      </section>
     </div>
   );
 }

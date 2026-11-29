@@ -20,6 +20,8 @@ import { Badge } from "@/components/ui/badge";
 import { getUserSession, signOutFn } from "@/services/auth.functions";
 import { getMyStoresList } from "@/services/store.functions";
 import { setTenantContext } from "@/services/identity.functions";
+import { setClientContextCookies } from "@/lib/context-auth";
+import { PlatformBrandMark } from "@/components/brand/platform-brand-mark";
 
 export const Route = createFileRoute("/auth/portal-selector")({
   head: () => ({
@@ -91,10 +93,11 @@ function PortalSelectorPage() {
   const handleSelectStore = async (storeId: string) => {
     try {
       setSwitchingStoreId(storeId);
+      setClientContextCookies({ context: "store", storeId });
       const res = await setTenantContext({ data: { store_id: storeId } });
       if (res?.success) {
         toast.success("Acessando espaço de trabalho...");
-        navigate({ to: "/workspace", replace: true });
+        navigate({ to: "/workspace", search: { storeId } as any, replace: true });
       } else {
         toast.error("Não foi possível acessar a empresa selecionada.");
       }
@@ -108,6 +111,7 @@ function PortalSelectorPage() {
   const handleSelectCivil = async () => {
     try {
       setSwitchingStoreId("civil");
+      setClientContextCookies({ context: "civil", storeId: null });
       await setTenantContext({ data: { store_id: null } });
       toast.success("Direcionando para o portal do consumidor.");
       navigate({ to: "/", replace: true });
@@ -139,14 +143,9 @@ function PortalSelectorPage() {
       {/* ── Barra Superior Canônica ── */}
       <header className="border-b border-border/80 bg-card/60 backdrop-blur-md sticky top-0 z-20">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="size-9 rounded-xl bg-primary text-primary-foreground flex items-center justify-center font-black text-xs tracking-wider">
-              W
-            </div>
-            <span className="font-extrabold text-sm tracking-tight text-foreground hidden sm:inline">
-              Waesy Workspace
-            </span>
-          </div>
+          <Link to="/" className="flex items-center gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg">
+            <PlatformBrandMark size="md" hideNameOnMobile />
+          </Link>
 
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-2 px-3 py-1 rounded-full border border-border/80 bg-background text-xs font-medium text-muted-foreground">
@@ -162,7 +161,7 @@ function PortalSelectorPage() {
               size="sm"
               disabled={isLoggingOut}
               onClick={handleLogout}
-              className="h-11 min-h-11 px-3 rounded-xl text-xs font-semibold text-muted-foreground hover:text-foreground gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold text-muted-foreground hover:text-foreground gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               <LogOut className="size-4" />
               <span className="hidden sm:inline">Sair</span>
@@ -201,7 +200,7 @@ function PortalSelectorPage() {
               </div>
               <Button
                 asChild
-                className="h-11 min-h-11 px-5 rounded-xl text-xs font-bold bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary gap-2 cursor-pointer"
+                className="h-11 min-h-11 px-5 rounded-lg text-xs font-bold bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary gap-2 cursor-pointer"
               >
                 <Link to="/onboarding/empresa">
                   <Plus className="size-4" />
@@ -267,7 +266,7 @@ function PortalSelectorPage() {
                     type="button"
                     disabled={isSwitching}
                     onClick={() => handleSelectStore(st.id)}
-                    className="h-11 min-h-11 px-5 rounded-xl text-xs font-bold bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary gap-2 shrink-0 cursor-pointer w-full sm:w-auto"
+                    className="h-11 min-h-11 px-5 rounded-lg text-xs font-bold bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary gap-2 shrink-0 cursor-pointer w-full sm:w-auto"
                   >
                     <span>{isSwitching ? "Acessando..." : "Entrar no Workspace"}</span>
                     <ArrowRight className="size-3.5" />
@@ -301,7 +300,7 @@ function PortalSelectorPage() {
 
               <Button
                 asChild
-                className="h-11 min-h-11 px-5 rounded-xl text-xs font-bold bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary gap-2 shrink-0 cursor-pointer w-full sm:w-auto"
+                className="h-11 min-h-11 px-5 rounded-lg text-xs font-bold bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary gap-2 shrink-0 cursor-pointer w-full sm:w-auto"
               >
                 <Link to="/admin-master">
                   <span>Acessar Master</span>
@@ -357,7 +356,7 @@ function PortalSelectorPage() {
               variant="outline"
               disabled={switchingStoreId === "civil"}
               onClick={handleSelectCivil}
-              className="h-11 min-h-11 px-4 rounded-xl text-xs font-bold border-border/80 bg-background text-foreground hover:bg-muted/50 gap-2 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary w-full sm:w-auto"
+              className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold border-border/80 bg-background text-foreground hover:bg-muted/50 gap-2 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary w-full sm:w-auto"
             >
               <span>{switchingStoreId === "civil" ? "Direcionando..." : "Ir para a Vitrine"}</span>
               <ArrowRight className="size-3.5" />

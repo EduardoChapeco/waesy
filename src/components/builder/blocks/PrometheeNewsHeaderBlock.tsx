@@ -6,6 +6,8 @@ import { PrometheeLocationSheet } from "@/components/news/promethee-location-she
 import { PrometheeExploreSearchModal } from "@/components/news/promethee-explore-search-modal";
 import { getStoredLocation } from "@/components/location/location-master-pill";
 import { useEffectiveViewport } from "@/design-system/vitrine/viewport-context";
+import { sanitizeBrandedAppHref } from "@/lib/branded-app-links";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 
 export function PrometheeWireframeDomeLogo({ className = "size-8" }: { className?: string }) {
   return (
@@ -57,7 +59,11 @@ export function PrometheeNewsHeaderBlock({
   isEditing = false,
 }: PrometheeNewsHeaderBlockProps) {
   const { isMobile } = useEffectiveViewport();
+  const brandScope = useBrandedAppScope();
   const portal = usePrometheePortalController();
+  const safeActionHref = brandScope.isBrandedApp
+    ? sanitizeBrandedAppHref(data?.actionHref, { storeSlug: brandScope.storeSlug })
+    : data?.actionHref;
   const mastheadTitle = data?.brandName || data?.mastheadTitle || "Waesynews";
   const allCitiesLabel = data?.allCitiesLabel || "Todas as Cidades";
 
@@ -147,9 +153,9 @@ export function PrometheeNewsHeaderBlock({
             </button>
           )}
 
-          {data?.actionLabel && data?.actionHref && (
+          {data?.actionLabel && safeActionHref && (
             <a
-              href={isEditing ? undefined : data.actionHref}
+              href={isEditing ? undefined : safeActionHref}
               onClick={(e) => {
                 if (isEditing) e.preventDefault();
               }}

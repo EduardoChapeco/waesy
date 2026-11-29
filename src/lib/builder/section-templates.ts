@@ -222,7 +222,7 @@ export const sectionTemplates: Record<string, SectionTemplate> = {
  content: {
  text: "Frete Grátis para todo o Brasil em compras acima de R$ 250",
  linkText: "Aproveitar Agora",
- linkUrl: "/produtos",
+ linkUrl: "/marketplace",
  },
  },
  ],

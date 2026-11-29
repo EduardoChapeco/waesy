@@ -36,7 +36,6 @@ import {
 import {
   Sheet,
   SheetContent,
-  SheetDescription,
   SheetFooter,
   SheetHeader,
   SheetTitle,
@@ -55,7 +54,7 @@ import {
 } from "@/services/whatsapp-channel-instances.functions";
 
 export const Route = createFileRoute("/workspace/atendimento/filas")({
-  head: () => ({ meta: [{ title: "Filas & Setores — Atendimento" }] }),
+  head: () => ({ meta: [{ title: "Filas — Atendimento" }] }),
   loader: async () => {
     try {
       const store = await getStoreSettings();
@@ -124,19 +123,23 @@ function WorkspaceAtendimentoFilasPage() {
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
   const [description, setDescription] = useState("");
+  const [color, setColor] = useState("emerald");
   const [routingMode, setRoutingMode] = useState<
-    "ai_sdr_first" | "round_robin" | "least_busy" | "manual_queue"
+    "ai_sdr_first" | "round_robin" | "least_busy" | "least_load" | "manual_queue"
   >("ai_sdr_first");
   const [slaMinutes, setSlaMinutes] = useState(15);
   const [whatsappInstanceId, setWhatsappInstanceId] = useState<string>("none");
   const [scheduleStart, setScheduleStart] = useState("08:00");
   const [scheduleEnd, setScheduleEnd] = useState("18:00");
   const [scheduleDays, setScheduleDays] = useState("Seg a Sex");
+  const [inheritCompanySchedule, setInheritCompanySchedule] = useState(true);
+  const [idleOverflowMinutes, setIdleOverflowMinutes] = useState(5);
+  const [aiOffHoursEnabled, setAiOffHoursEnabled] = useState(true);
+  const [fallbackSectorSlug, setFallbackSectorSlug] = useState("none");
   const [autoGreetingMessage, setAutoGreetingMessage] = useState("");
   const [awayMessage, setAwayMessage] = useState("");
   const [aiSdrEnabled, setAiSdrEnabled] = useState(true);
   const [aiSdrSkillPrompt, setAiSdrSkillPrompt] = useState("");
-  const [roundRobinEnabled, setRoundRobinEnabled] = useState(true);
   const [assignedAgentIds, setAssignedAgentIds] = useState<string[]>([]);
   const [aiTriageStages, setAiTriageStages] = useState<TriageStageDraft[]>([]);
   const [isActive, setIsActive] = useState(true);
@@ -167,9 +170,8 @@ function WorkspaceAtendimentoFilasPage() {
       if (debounceTimer !== null) window.clearTimeout(debounceTimer);
       debounceTimer = window.setTimeout(() => {
         debounceTimer = null;
-        void reloadDepartments();
         void router.invalidate();
-      }, 600);
+      }, 800);
     };
     const filter = `store_id=eq.${storeId}`;
     const { channel, unsubscribe } = getRealtimeChannel(`atendimento-filas:${storeId}`);
@@ -188,17 +190,21 @@ function WorkspaceAtendimentoFilasPage() {
     setName("");
     setSlug("");
     setDescription("");
-    setRoutingMode("ai_sdr_first");
+    setColor("emerald");
+    setRoutingMode("round_robin");
     setSlaMinutes(15);
     setWhatsappInstanceId("none");
     setScheduleStart("08:00");
     setScheduleEnd("18:00");
     setScheduleDays("Seg a Sex");
+    setInheritCompanySchedule(true);
+    setIdleOverflowMinutes(5);
+    setAiOffHoursEnabled(true);
+    setFallbackSectorSlug("none");
     setAutoGreetingMessage("");
     setAwayMessage("");
     setAiSdrEnabled(true);
     setAiSdrSkillPrompt("");
-    setRoundRobinEnabled(true);
     setAssignedAgentIds([]);
     setAiTriageStages([]);
     setIsActive(true);
@@ -210,17 +216,21 @@ function WorkspaceAtendimentoFilasPage() {
     setName(dept.name || "");
     setSlug(dept.slug || "");
     setDescription(dept.description || "");
+    setColor(dept.color || "emerald");
     setRoutingMode(dept.routing_mode || "ai_sdr_first");
     setSlaMinutes(Number(dept.sla_minutes || 15));
     setWhatsappInstanceId(dept.whatsapp_instance_id || "none");
     setScheduleStart(dept.schedule_start || "08:00");
     setScheduleEnd(dept.schedule_end || "18:00");
     setScheduleDays(dept.schedule_days || "Seg a Sex");
+    setInheritCompanySchedule(dept.inherit_company_schedule ?? true);
+    setIdleOverflowMinutes(Number(dept.idle_overflow_minutes || 5));
+    setAiOffHoursEnabled(dept.ai_off_hours_enabled ?? true);
+    setFallbackSectorSlug(dept.fallback_sector_slug || "none");
     setAutoGreetingMessage(dept.auto_greeting_message || "");
     setAwayMessage(dept.away_message || "");
     setAiSdrEnabled(dept.ai_sdr_enabled ?? true);
     setAiSdrSkillPrompt(dept.ai_sdr_skill_prompt || "");
-    setRoundRobinEnabled(dept.round_robin_enabled ?? true);
     setAssignedAgentIds(Array.isArray(dept.assigned_agent_ids) ? dept.assigned_agent_ids : []);
     setAiTriageStages(Array.isArray(dept.ai_triage_stages) ? dept.ai_triage_stages : []);
     setIsActive(dept.is_active ?? true);
@@ -259,18 +269,22 @@ function WorkspaceAtendimentoFilasPage() {
           name: name.trim(),
           slug: slug.trim() || undefined,
           description: description.trim() || null,
-          color: "emerald",
+          color: color || "emerald",
           routingMode,
           slaMinutes: Math.max(1, Math.min(1440, Number(slaMinutes) || 15)),
           whatsappInstanceId: whatsappInstanceId === "none" ? null : whatsappInstanceId,
           scheduleStart: scheduleStart.trim() || "08:00",
           scheduleEnd: scheduleEnd.trim() || "18:00",
           scheduleDays: scheduleDays.trim() || "Seg a Sex",
+          inheritCompanySchedule,
+          idleOverflowMinutes: Math.max(1, Math.min(120, Number(idleOverflowMinutes) || 5)),
+          aiOffHoursEnabled,
+          fallbackSectorSlug: fallbackSectorSlug === "none" ? null : fallbackSectorSlug,
           autoGreetingMessage: autoGreetingMessage.trim() || null,
           awayMessage: awayMessage.trim() || null,
           aiSdrEnabled,
           aiSdrSkillPrompt: aiSdrSkillPrompt.trim() || null,
-          roundRobinEnabled,
+          roundRobinEnabled: routingMode === "round_robin",
           assignedAgentIds,
           aiTriageStages: aiTriageStages.filter((s) => s.title.trim().length > 0),
           isActive,
@@ -313,8 +327,7 @@ function WorkspaceAtendimentoFilasPage() {
       )}
       <AtendimentoSubmoduleHeader
         activeKey="filas"
-        title="Filas & Setores"
-        subtitle="Configure roteamento, metas de SLA, canal WhatsApp preferencial e triagem IA por setor"
+        title="Filas"
         showPrimaryChatCta={false}
         rightSlot={
           <Button
@@ -439,10 +452,7 @@ function WorkspaceAtendimentoFilasPage() {
       <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
         <SheetContent className="w-full sm:max-w-lg flex flex-col gap-4 overflow-y-auto p-6">
           <SheetHeader>
-            <SheetTitle>{editingId ? "Editar Setor & Fila" : "Novo Setor de Atendimento"}</SheetTitle>
-            <SheetDescription className="text-xs">
-              Sincronizado diretamente com as filas de chat e roteamento de mensagens da loja.
-            </SheetDescription>
+            <SheetTitle>{editingId ? "Editar Setor" : "Novo Setor"}</SheetTitle>
           </SheetHeader>
 
           <div className="space-y-4">
@@ -484,7 +494,7 @@ function WorkspaceAtendimentoFilasPage() {
                   value={routingMode}
                   onValueChange={(val) =>
                     setRoutingMode(
-                      val as "ai_sdr_first" | "round_robin" | "least_busy" | "manual_queue",
+                      val as "ai_sdr_first" | "round_robin" | "least_busy" | "least_load" | "manual_queue",
                     )
                   }
                 >
@@ -493,7 +503,8 @@ function WorkspaceAtendimentoFilasPage() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="ai_sdr_first">IA Triagem primeiro</SelectItem>
-                    <SelectItem value="round_robin">Rodízio automático</SelectItem>
+                    <SelectItem value="round_robin">Rodízio automático (Round-Robin)</SelectItem>
+                    <SelectItem value="least_load">Menor carga ativa</SelectItem>
                     <SelectItem value="least_busy">Atendente menos ocupado</SelectItem>
                     <SelectItem value="manual_queue">Fila manual</SelectItem>
                   </SelectContent>
@@ -530,29 +541,90 @@ function WorkspaceAtendimentoFilasPage() {
               </Select>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <div className="space-y-1">
-                <Label className="text-xs font-medium">Início</Label>
-                <Input
-                  value={scheduleStart}
-                  onChange={(e) => setScheduleStart(e.target.value)}
-                  className="h-11 min-h-11 text-xs"
+            <div className="space-y-3 rounded-lg bg-muted/30 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="dept-inherit-company" className="text-xs font-medium cursor-pointer">
+                  Herdar horário da empresa
+                </Label>
+                <Switch
+                  id="dept-inherit-company"
+                  checked={inheritCompanySchedule}
+                  onCheckedChange={setInheritCompanySchedule}
                 />
               </div>
-              <div className="space-y-1">
-                <Label className="text-xs font-medium">Fim</Label>
-                <Input
-                  value={scheduleEnd}
-                  onChange={(e) => setScheduleEnd(e.target.value)}
-                  className="h-11 min-h-11 text-xs"
-                />
+
+              {!inheritCompanySchedule && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div className="space-y-1">
+                    <Label className="text-xs font-medium">Início</Label>
+                    <Input
+                      type="time"
+                      value={scheduleStart}
+                      onChange={(e) => setScheduleStart(e.target.value)}
+                      className="h-11 min-h-11 text-xs font-mono bg-background"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs font-medium">Fim</Label>
+                    <Input
+                      type="time"
+                      value={scheduleEnd}
+                      onChange={(e) => setScheduleEnd(e.target.value)}
+                      className="h-11 min-h-11 text-xs font-mono bg-background"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs font-medium">Dias</Label>
+                    <Input
+                      value={scheduleDays}
+                      onChange={(e) => setScheduleDays(e.target.value)}
+                      placeholder="Seg a Sex"
+                      className="h-11 min-h-11 text-xs bg-background"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="space-y-1">
+                  <Label className="text-xs font-medium">Transbordo por ociosidade (min)</Label>
+                  <Input
+                    type="number"
+                    min={1}
+                    max={120}
+                    value={idleOverflowMinutes}
+                    onChange={(e) => setIdleOverflowMinutes(Number(e.target.value))}
+                    className="h-11 min-h-11 text-xs bg-background"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs font-medium">Setor de transbordo</Label>
+                  <Select value={fallbackSectorSlug} onValueChange={setFallbackSectorSlug}>
+                    <SelectTrigger className="h-11 min-h-11 text-xs bg-background">
+                      <SelectValue placeholder="Sem transbordo" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">Sem transbordo</SelectItem>
+                      {departments
+                        .filter((d) => d.id !== editingId)
+                        .map((d) => (
+                          <SelectItem key={d.slug} value={d.slug}>
+                            {d.name}
+                          </SelectItem>
+                        ))}
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
-              <div className="space-y-1">
-                <Label className="text-xs font-medium">Dias</Label>
-                <Input
-                  value={scheduleDays}
-                  onChange={(e) => setScheduleDays(e.target.value)}
-                  className="h-11 min-h-11 text-xs"
+
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <Label htmlFor="dept-ai-off-hours" className="text-xs font-medium cursor-pointer">
+                  IA em modo plantão fora do horário
+                </Label>
+                <Switch
+                  id="dept-ai-off-hours"
+                  checked={aiOffHoursEnabled}
+                  onCheckedChange={setAiOffHoursEnabled}
                 />
               </div>
             </div>
@@ -569,28 +641,41 @@ function WorkspaceAtendimentoFilasPage() {
             </div>
 
             <div className="space-y-1">
+              <Label className="text-xs font-medium">Mensagem de Ausência do Setor</Label>
+              <Textarea
+                rows={2}
+                value={awayMessage}
+                onChange={(e) => setAwayMessage(e.target.value)}
+                placeholder="Mensagem enviada fora do expediente deste setor..."
+                className="text-xs"
+              />
+            </div>
+
+            <div className="space-y-1">
               <Label className="text-xs font-medium">Atendentes da Fila</Label>
               {members.length === 0 ? (
                 <p className="text-xs text-muted-foreground">Nenhum membro na loja.</p>
               ) : (
-                <div className="grid grid-cols-1 gap-2 max-h-40 overflow-y-auto border border-border/60 rounded-lg p-2">
+                <div className="divide-y divide-border/50 max-h-40 overflow-y-auto rounded-lg bg-muted/20 px-2">
                   {members.map((m) => {
                     const checked = assignedAgentIds.includes(m.id);
                     return (
-                      <label
+                      <div
                         key={m.id}
-                        className="flex items-center gap-3 px-2 h-11 min-h-11 rounded hover:bg-muted/40 cursor-pointer text-xs"
+                        className="flex items-center justify-between gap-3 px-2 h-11 min-h-11 text-xs"
                       >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => toggleAgentSelection(m.id)}
-                          className="size-4 accent-primary"
-                        />
-                        <span className="truncate font-medium text-foreground">
+                        <Label
+                          htmlFor={`dept-agent-${m.id}`}
+                          className="truncate font-medium text-foreground cursor-pointer flex-1"
+                        >
                           {m.full_name || m.email || "Colaborador"}
-                        </span>
-                      </label>
+                        </Label>
+                        <Switch
+                          id={`dept-agent-${m.id}`}
+                          checked={checked}
+                          onCheckedChange={() => toggleAgentSelection(m.id)}
+                        />
+                      </div>
                     );
                   })}
                 </div>
@@ -656,6 +741,7 @@ function WorkspaceAtendimentoFilasPage() {
                             type="button"
                             variant="ghost"
                             size="icon"
+                            aria-label={`Remover etapa ${stage.title || idx + 1}`}
                             onClick={() =>
                               setAiTriageStages((prev) => prev.filter((_, i) => i !== idx))
                             }
@@ -674,19 +760,20 @@ function WorkspaceAtendimentoFilasPage() {
                           placeholder="Pergunta ou objetivo desta etapa"
                           className="h-11 min-h-11 text-xs"
                         />
-                        <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
-                          <input
-                            type="checkbox"
+                        <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                          <Label htmlFor={`stage-handoff-${stage.id}`} className="text-xs cursor-pointer">
+                            Transferir para atendente humano ao concluir etapa
+                          </Label>
+                          <Switch
+                            id={`stage-handoff-${stage.id}`}
                             checked={stage.handoffToHuman}
-                            onChange={(e) => {
+                            onCheckedChange={(checked) => {
                               const copy = [...aiTriageStages];
-                              copy[idx] = { ...copy[idx], handoffToHuman: e.target.checked };
+                              copy[idx] = { ...copy[idx], handoffToHuman: checked };
                               setAiTriageStages(copy);
                             }}
-                            className="size-4 accent-primary"
                           />
-                          <span>Transferir para atendente humano ao concluir etapa</span>
-                        </label>
+                        </div>
                       </div>
                     ))}
                   </div>

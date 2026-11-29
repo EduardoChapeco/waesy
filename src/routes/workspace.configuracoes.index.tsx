@@ -1,5 +1,6 @@
-import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useState, useEffect } from "react";
+import { z } from "zod";
 import { Search, Store, Save, Loader2, Building2, Phone, Mail, MapPin, Clock, ShieldCheck, FileText, Upload, Image as ImageIcon, Check, CheckCircle2, ExternalLink, ChevronRight, Plus, Trash2, HelpCircle, Package, Truck, Bike, Users, CreditCard, ListChecks } from 'lucide-react';
 import { getStoreSettings, saveStoreSettings, getWorkingHours, saveWorkingHours, getPolicies, savePolicies } from "@/services/store.functions";
 import { lookupCnpj, lookupCep } from "@/services/public-apis.functions";
@@ -27,8 +28,48 @@ import { cn } from "@/lib/utils";
 import { getNicheSemantics } from "@/lib/niches/niche-semantics";
 import { MultiBrandEcosystemGovernanceCard } from "@/components/workspace/multi-brand-ecosystem-governance-card";
 
+export const ConfigTabSearchSchema = z.object({
+  tab: z
+    .enum(["vitrine", "geral", "contato", "entrega", "horarios", "politicas", "checkout"])
+    .optional(),
+});
+
+export type CanonicalConfigTab =
+  | "vitrine"
+  | "contato"
+  | "entrega"
+  | "horarios"
+  | "politicas"
+  | "checkout";
+
+export function resolveCanonicalConfigTab(rawTab?: string | null): CanonicalConfigTab {
+  const normalized = String(rawTab || "").trim().toLowerCase();
+  if (normalized === "contato" || normalized === "address" || normalized === "endereco") {
+    return "contato";
+  }
+  if (normalized === "entrega" || normalized === "shipping" || normalized === "frete") {
+    return "entrega";
+  }
+  if (normalized === "horarios" || normalized === "hours") {
+    return "horarios";
+  }
+  if (normalized === "politicas" || normalized === "policies") {
+    return "politicas";
+  }
+  if (
+    normalized === "checkout" ||
+    normalized === "payment" ||
+    normalized === "pagamentos" ||
+    normalized === "pix"
+  ) {
+    return "checkout";
+  }
+  return "vitrine";
+}
+
 export const Route = createFileRoute("/workspace/configuracoes/")({
  head: () => ({ meta: [{ title: "Configurações | Workspace Waesy" }] }),
+ validateSearch: (search: Record<string, unknown>) => ConfigTabSearchSchema.catch({}).parse(search),
  loader: async () => {
    try {
      const [settingsRes, hoursRes, policiesRes, manualMethodsRes] = await Promise.all([
@@ -42,7 +83,7 @@ export const Route = createFileRoute("/workspace/configuracoes/")({
        workingHours: hoursRes,
        policies: policiesRes?.policies || {},
        manualMethods: manualMethodsRes || [],
-       loadError: settingsRes ? null : "Nenhuma loja vinculada ao workspace atual.",
+       loadError: settingsRes ? null : "Nenhuma empresa vinculada ao workspace atual.",
      };
    } catch (err: any) {
      return {
@@ -50,7 +91,7 @@ export const Route = createFileRoute("/workspace/configuracoes/")({
        workingHours: null,
        policies: {},
        manualMethods: [],
-       loadError: err?.message || "Erro ao carregar as configurações da loja.",
+       loadError: err?.message || "Erro ao carregar as configurações da empresa.",
      };
    }
  },
@@ -75,12 +116,18 @@ export function getDefaultModulesForNiche(nicheId: string): string[] {
     "studio",
     "biolink",
     "pages",
-    "events",
-    "jobs",
     "rh_dp",
   ];
 
   const lower = (nicheId || "").toLowerCase();
+
+  if (lower.includes("event") || lower.includes("show") || lower.includes("ingresso")) {
+    return [...baseCorporate, "events"];
+  }
+
+  if (lower.includes("job") || lower.includes("empreg") || lower.includes("recrut") || lower.includes("vaga")) {
+    return [...baseCorporate, "jobs"];
+  }
 
   if (lower.includes("tour") || lower.includes("viag") || lower.includes("travel")) {
     return [
@@ -162,6 +209,30 @@ function WorkspaceConfiguracoesContent({
   initialManualMethods: any[];
 }) {
   const router = useRouter();
+  const navigate = useNavigate();
+  const routeSearch = ((Route.useSearch?.() as { tab?: string }) || {});
+  const [activeTab, setActiveTab] = useState<CanonicalConfigTab>(() => {
+    const urlTab =
+      routeSearch.tab ||
+      (typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("tab") : null);
+    return resolveCanonicalConfigTab(urlTab);
+  });
+
+  useEffect(() => {
+    if (routeSearch.tab) {
+      setActiveTab(resolveCanonicalConfigTab(routeSearch.tab));
+    }
+  }, [routeSearch.tab]);
+
+  const handleTabChange = (nextVal: string) => {
+    const canonical = resolveCanonicalConfigTab(nextVal);
+    setActiveTab(canonical);
+    navigate({
+      to: "/workspace/configuracoes",
+      search: { tab: canonical },
+      replace: true,
+    });
+  };
 
   // Estados da Loja
   const [name, setName] = useState(store?.name || "");
@@ -517,7 +588,7 @@ function WorkspaceConfiguracoesContent({
 
  const handleSaveAll = async () => {
     if (!name.trim()) {
-      toast.error("O nome da loja é obrigatório.");
+      toast.error("O nome comercial é obrigatório.");
       return;
     }
 
@@ -600,8 +671,23 @@ function WorkspaceConfiguracoesContent({
         await saveWorkingHours({ data: hours });
       }
 
-      toast.success("Configurações da loja salvas com sucesso!");
-      router.invalidate();
+      toast.success("Configurações salvas com sucesso!");
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(
+          new CustomEvent("waesy:store-branding-updated", {
+            detail: {
+              storeId: store?.id,
+              name: name.trim(),
+              logo_url: logoUrl.trim() || null,
+              banner_url: bannerUrl.trim() || null,
+              faviconUrl: faviconUrl.trim() || null,
+              city: city.trim() || null,
+              state: state.trim().toUpperCase() || null,
+            },
+          }),
+        );
+      }
+      await router.invalidate();
     } catch (err: any) {
       toast.error(err.message || "Erro ao salvar configurações.");
     } finally {
@@ -636,29 +722,38 @@ function WorkspaceConfiguracoesContent({
     currentNiche?.nicheId === "tourism";
   const hasDeliveryModule = enabledModules.includes("delivery") && isPhysicalDeliveryNiche;
 
+  const unitLabel = isTourism ? "Agência" : "Empresa";
+
  return (
  <div className="space-y-6 animate-in fade-in duration-200 motion-reduce:animate-none w-full px-0 sm:px-4 md:px-0 pb-20">
  {/* ── 1. Header Minimalista & Direto ── */}
  <PageHeader /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
- eyebrow={`Loja • ${currentNiche.name}`}
+ eyebrow={`${unitLabel} • ${currentNiche.name}`}
  title="Configurações"
  actions={
  <div className="flex flex-wrap items-center gap-2">
-            <Button asChild variant="outline" className="rounded-xl text-xs font-semibold gap-2 h-11 min-h-11">
+            <Button asChild variant="outline" className="rounded-lg text-xs font-semibold gap-2 h-11 min-h-11">
+              <Link to="/workspace/onboarding">
+                <CheckCircle2 className="size-4 text-primary" />
+                <span>Ativação</span>
+              </Link>
+            </Button>
+
+            <Button asChild variant="outline" className="rounded-lg text-xs font-semibold gap-2 h-11 min-h-11">
               <Link to="/workspace/configuracoes/privacidade-loja">
                 <ShieldCheck className="size-4 text-primary" />
                 <span>Privacidade</span>
               </Link>
             </Button>
 
-            <Button asChild variant="outline" className="rounded-xl text-xs font-semibold gap-2 h-11 min-h-11">
+            <Button asChild variant="outline" className="rounded-lg text-xs font-semibold gap-2 h-11 min-h-11">
               <Link to="/workspace/configuracoes/sessoes">
                 <ShieldCheck className="size-4 text-primary" />
                 <span>Sessões</span>
               </Link>
             </Button>
 
-            <Button asChild variant="outline" className="rounded-xl text-xs font-semibold gap-2 h-11 min-h-11">
+            <Button asChild variant="outline" className="rounded-lg text-xs font-semibold gap-2 h-11 min-h-11">
               <Link to="/workspace/configuracoes/equipe">
                 <Building2 className="size-4" />
                 <span>Equipe</span>
@@ -669,7 +764,7 @@ function WorkspaceConfiguracoesContent({
  onClick={handleSaveAll}
  disabled={isSaving}
  size="sm"
- className="rounded-xl text-xs font-semibold gap-2 bg-foreground text-background hover:bg-foreground/90 h-11 min-h-11 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+ className="rounded-lg text-xs font-semibold gap-2 bg-foreground text-background hover:bg-foreground/90 h-11 min-h-11 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
  >
  {isSaving ? (
  <>
@@ -687,33 +782,33 @@ function WorkspaceConfiguracoesContent({
  }
  />
 
- {/* ── 2. Abas de Governança Nichadas ── */}
- <Tabs defaultValue="geral" className="w-full space-y-6">
- <TabsList className="waesy-tab-strip items-center justify-start snap-x bg-muted/60 p-1 rounded-xl w-full gap-1 max-w-full min-w-0">
- <TabsTrigger value="geral" className="rounded-xl text-xs font-semibold px-4 py-2 shrink-0 snap-start whitespace-nowrap min-h-11 flex items-center justify-center cursor-pointer">
+ {/* ── 2. Abas de Governança Nichadas (Sincronizadas com ?tab=) ── */}
+ <Tabs value={activeTab} onValueChange={handleTabChange} className="w-full space-y-6">
+ <TabsList className="waesy-tab-strip items-center justify-start snap-x bg-muted/60 p-1 rounded-lg w-full gap-1 max-w-full min-w-0">
+ <TabsTrigger value="vitrine" className="rounded-md text-xs font-semibold px-4 py-2 shrink-0 snap-start whitespace-nowrap min-h-11 flex items-center justify-center cursor-pointer">
  Vitrine
  </TabsTrigger>
- <TabsTrigger value="contato" className="rounded-xl text-xs font-semibold px-4 py-2 shrink-0 snap-start whitespace-nowrap min-h-11 flex items-center justify-center cursor-pointer">
+ <TabsTrigger value="contato" className="rounded-md text-xs font-semibold px-4 py-2 shrink-0 snap-start whitespace-nowrap min-h-11 flex items-center justify-center cursor-pointer">
  Contato
  </TabsTrigger>
  {hasDeliveryModule && (
- <TabsTrigger value="entrega" className="rounded-xl text-xs font-semibold px-4 py-2 shrink-0 snap-start whitespace-nowrap min-h-11 flex items-center justify-center cursor-pointer">
+ <TabsTrigger value="entrega" className="rounded-md text-xs font-semibold px-4 py-2 shrink-0 snap-start whitespace-nowrap min-h-11 flex items-center justify-center cursor-pointer">
  Entrega
  </TabsTrigger>
  )}
- <TabsTrigger value="horarios" className="rounded-xl text-xs font-semibold px-4 py-2 shrink-0 snap-start whitespace-nowrap min-h-11 flex items-center justify-center cursor-pointer">
+ <TabsTrigger value="horarios" className="rounded-md text-xs font-semibold px-4 py-2 shrink-0 snap-start whitespace-nowrap min-h-11 flex items-center justify-center cursor-pointer">
  Horários
  </TabsTrigger>
- <TabsTrigger value="politicas" className="rounded-xl text-xs font-semibold px-4 py-2 shrink-0 snap-start whitespace-nowrap min-h-11 flex items-center justify-center cursor-pointer">
+ <TabsTrigger value="politicas" className="rounded-md text-xs font-semibold px-4 py-2 shrink-0 snap-start whitespace-nowrap min-h-11 flex items-center justify-center cursor-pointer">
  Políticas
  </TabsTrigger>
- <TabsTrigger value="checkout" className="rounded-xl text-xs font-semibold px-4 py-2 shrink-0 snap-start whitespace-nowrap min-h-11 flex items-center justify-center cursor-pointer">
+ <TabsTrigger value="checkout" className="rounded-md text-xs font-semibold px-4 py-2 shrink-0 snap-start whitespace-nowrap min-h-11 flex items-center justify-center cursor-pointer">
  Checkout
  </TabsTrigger>
  </TabsList>
 
  {/* ABA 1: Marca & Vitrine */}
- <TabsContent value="geral" className="space-y-6">
+ <TabsContent value="vitrine" className="space-y-6">
  <Card className="p-6 rounded-2xl border-border bg-card space-y-6 ">
  <div className=" pb-4">
  <h2 className="text-base font-semibold text-foreground">Identidade Visual</h2>
@@ -738,8 +833,32 @@ function WorkspaceConfiguracoesContent({
  <div className="size-24 sm:size-28">
  <ImageUpload
  value={logoUrl}
- onChange={(url) => setLogoUrl(url)}
- onRemove={() => setLogoUrl("")}
+ onChange={(url) => {
+   setLogoUrl(url);
+   if (typeof window !== "undefined") {
+     window.dispatchEvent(
+       new CustomEvent("waesy:store-branding-updated", {
+         detail: {
+           storeId: store?.id,
+           logo_url: url || null,
+         },
+       }),
+     );
+   }
+ }}
+ onRemove={() => {
+   setLogoUrl("");
+   if (typeof window !== "undefined") {
+     window.dispatchEvent(
+       new CustomEvent("waesy:store-branding-updated", {
+         detail: {
+           storeId: store?.id,
+           logo_url: null,
+         },
+       }),
+     );
+   }
+ }}
  bucket="cms-media"
  aspectPreset="square"
  variant="avatar"
@@ -767,7 +886,7 @@ function WorkspaceConfiguracoesContent({
  <div className="flex-1 space-y-1">
  <p className="text-xs font-semibold text-foreground">Favicon</p>
  <p className="text-xs text-muted-foreground">
- Identifica sua loja na aba do navegador e no aplicativo móvel.
+ Identifica sua marca na aba do navegador e no aplicativo móvel.
  </p>
  </div>
  </div>
@@ -775,18 +894,18 @@ function WorkspaceConfiguracoesContent({
 
  {/* Nome Comercial */}
  <div className="space-y-2 pt-2">
- <Label className="text-xs font-semibold text-foreground">Nome Comercial da Loja *</Label>
+ <Label className="text-xs font-semibold text-foreground">Nome Comercial *</Label>
  <Input
  value={name}
  onChange={(e) => setName(e.target.value)}
- placeholder="Ex: Waesy Store"
+ placeholder="Ex: Excelência Tour"
  className="rounded-xl text-xs h-11 min-h-11 font-semibold"
  required
  />
  </div>
 
  <div className="space-y-2">
- <Label className="text-xs font-bold text-foreground">Slogan e Bio da Loja</Label>
+ <Label className="text-xs font-bold text-foreground">Slogan e Bio</Label>
  <Textarea
  value={description}
  onChange={(e) => setDescription(e.target.value)}
@@ -1279,7 +1398,7 @@ function WorkspaceConfiguracoesContent({
  <div className="pb-2">
  <h2 className="text-base font-bold text-foreground">Horários de Funcionamento</h2>
  <p className="text-xs text-muted-foreground">
- Define os momentos em que a loja aceita pedidos imediatos para entrega, agendamentos ou retirada no balcão.
+ Define os horários de atendimento, agendamentos e recepção de novas solicitações.
  </p>
  </div>
 
@@ -1304,7 +1423,7 @@ function WorkspaceConfiguracoesContent({
  <div className=" pb-4">
  <h2 className="text-base font-bold text-foreground">Políticas Comerciais</h2>
  <p className="text-xs text-muted-foreground">
- Exibidos no rodapé da loja e nas páginas de checkout para garantir conformidade jurídica.
+ Exibidos no rodapé da vitrine e nas páginas de confirmação para garantir conformidade jurídica.
  </p>
  </div>
 
@@ -1314,18 +1433,30 @@ function WorkspaceConfiguracoesContent({
  <Textarea
  value={terms}
  onChange={(e) => setTerms(e.target.value)}
- placeholder="Escreva os termos de uso aplicáveis à sua loja..."
+ placeholder="Escreva os termos de uso aplicáveis à sua operação..."
  rows={4}
  className="rounded-lg text-xs"
  />
  </div>
 
  <div className="space-y-2">
- <Label className="text-xs font-bold text-foreground">Política de Trocas e Devoluções</Label>
+ <Label className="text-xs font-bold text-foreground">
+ {isTourism
+ ? "Política de Cancelamento e Remarcação"
+ : isPhysicalDeliveryNiche
+ ? "Política de Trocas e Devoluções"
+ : "Política de Cancelamento e Reagendamento"}
+ </Label>
  <Textarea
  value={returnPolicy}
  onChange={(e) => setReturnPolicy(e.target.value)}
- placeholder="Instruções sobre prazos de 7 dias, condições do produto e reembolso..."
+ placeholder={
+ isTourism
+ ? "Regras de cancelamento, multas de operadoras e companhias aéreas, remarcação e reembolso..."
+ : isPhysicalDeliveryNiche
+ ? "Instruções sobre prazos de 7 dias, condições do produto e reembolso..."
+ : "Regras de antecedência para remarcação, tolerância de atraso e cancelamento..."
+ }
  rows={4}
  className="rounded-lg text-xs"
  />
@@ -1336,7 +1467,7 @@ function WorkspaceConfiguracoesContent({
  <Textarea
  value={privacyPolicy}
  onChange={(e) => setPrivacyPolicy(e.target.value)}
- placeholder="Como sua loja trata os dados dos clientes e LGPD..."
+ placeholder="Como sua empresa trata os dados dos clientes e LGPD..."
  rows={4}
  className="rounded-lg text-xs"
  />
@@ -1347,14 +1478,99 @@ function WorkspaceConfiguracoesContent({
 
  {/* ABA 5: Checkout & Modalidades de Pagamento */}
  <TabsContent value="checkout" className="space-y-6">
+ {/* ── Modalidade de Processamento de Pagamentos & Gateway (Prioridade no Topo) ── */}
+ <Card className="p-6 rounded-lg border-border bg-card space-y-6">
+ <div className="pb-2 border-b border-border/40 flex items-center justify-between">
+ <div>
+ <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
+ <CreditCard className="size-4 text-primary" />
+ <span>Meios de Pagamento</span>
+ </h2>
+ <p className="text-xs text-muted-foreground mt-1">
+ Escolha se sua empresa prefere cobrar via Gateway Integrado da Plataforma ou com Pagamento Direto via Pix.
+ </p>
+ </div>
+ </div>
+
+ <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+ <button
+            type="button"
+            onClick={() => setPaymentProcessingMode("platform_gateway")}
+            className={cn(
+              "rounded-lg border p-4 cursor-pointer transition-colors motion-reduce:transition-none space-y-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+ paymentProcessingMode === "platform_gateway"
+ ? "border-primary bg-primary/5 ring-1 ring-primary"
+ : "border-border/70 hover:border-border"
+ )}
+ >
+ <div className="flex items-center justify-between">
+ <span className="text-xs font-bold text-foreground">Gateway Central Waesy</span>
+ {paymentProcessingMode === "platform_gateway" && (
+ <CheckCircle2 className="size-4 text-primary" />
+ )}
+ </div>
+ <p className="text-xs text-muted-foreground leading-relaxed">
+ Cartão de crédito online e Pix automático com split financeiro e conciliação instantânea.
+ </p>
+ </button>
+
+ <button
+            type="button"
+            onClick={() => setPaymentProcessingMode("direct_store")}
+            className={cn(
+              "rounded-lg border p-4 cursor-pointer transition-colors motion-reduce:transition-none space-y-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+ paymentProcessingMode === "direct_store"
+ ? "border-primary bg-primary/5 ring-1 ring-primary"
+ : "border-border/70 hover:border-border"
+ )}
+ >
+ <div className="flex items-center justify-between">
+ <span className="text-xs font-bold text-foreground">Cobrança Direta da Empresa</span>
+ {paymentProcessingMode === "direct_store" && (
+ <CheckCircle2 className="size-4 text-primary" />
+ )}
+ </div>
+ <p className="text-xs text-muted-foreground leading-relaxed">
+ Chave Pix da sua empresa sem taxas intermediárias, ou acerto presencial conforme combinarem.
+ </p>
+ </button>
+ </div>
+
+ <div className="space-y-4 pt-2 border-t border-border/40">
+ <div className="space-y-2">
+ <Label className="text-xs font-semibold text-foreground">Chave Pix da Empresa (Recebimento Direto e Recibos)</Label>
+ <Input
+ value={pixKey}
+ onChange={(e) => setPixKey(e.target.value)}
+ placeholder="CPF, CNPJ, E-mail, Telefone ou Chave Aleatória"
+ className="h-11 min-h-11 text-xs rounded-xl font-mono"
+ />
+ </div>
+
+ <div className="space-y-2">
+ <Label className="text-xs font-semibold text-foreground">Instruções de Pagamento aos Clientes</Label>
+ <Textarea
+ value={paymentInstructions}
+ onChange={(e) => setPaymentInstructions(e.target.value)}
+ placeholder={
+ isTourism
+ ? "Ex: Efetue o Pix do sinal da reserva e envie o comprovante pelo WhatsApp da agência, ou solicite link de parcelamento."
+ : "Ex: Efetue o Pix e envie o comprovante pelo WhatsApp da empresa, ou pague presencialmente."
+ }
+ className="min-h-20 text-xs rounded-xl"
+ />
+ </div>
+ </div>
+ </Card>
+
         {/* Super Checkout: Opções Multi-Nicho & Comportamento */}
         <Card className="p-6 rounded-lg border-border bg-card space-y-6">
           <div className="pb-3 border-b border-border/40">
             <h2 className="text-sm font-bold text-foreground">
-              Comportamento do Super Checkout Multi-Nicho
+              Comportamento do Checkout
             </h2>
             <p className="text-xs text-muted-foreground mt-1">
-              Ative ou adapte os recursos dinâmicos do fechamento de pedido de acordo com o modelo da sua empresa.
+              Ative ou adapte os recursos do fechamento de acordo com o modelo da sua empresa.
             </p>
           </div>
 
@@ -1395,61 +1611,69 @@ function WorkspaceConfiguracoesContent({
             </div>
 
             {/* Bloco 2: Logística & Quem Recebe */}
-            <div className="p-4 rounded-lg bg-muted/20 border border-border/40 space-y-3">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-xs font-bold text-foreground">Recebedor</h3>
-                  <p className="text-xs text-muted-foreground">Permite indicar outra pessoa (nome e telefone de contato)</p>
+            {isPhysicalDeliveryNiche && (
+              <div className="p-4 rounded-lg bg-muted/20 border border-border/40 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h3 className="text-xs font-bold text-foreground">Recebedor</h3>
+                    <p className="text-xs text-muted-foreground">Permite indicar outra pessoa (nome e telefone de contato)</p>
+                  </div>
+                  <Switch
+                    checked={receiverInfoEnabled}
+                    onCheckedChange={setReceiverInfoEnabled}
+                  />
                 </div>
-                <Switch
-                  checked={receiverInfoEnabled}
-                  onCheckedChange={setReceiverInfoEnabled}
-                />
               </div>
-            </div>
+            )}
 
             {/* Bloco 3: Hortifrúti & Mercado: Falta de Itens */}
-            <div className="p-4 rounded-lg bg-muted/20 border border-border/40 space-y-3">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-xs font-bold text-foreground">Falta de Itens</h3>
-                  <p className="text-xs text-muted-foreground">Opções para quando um produto estiver esgotado no momento da separação</p>
+            {isPhysicalDeliveryNiche && (
+              <div className="p-4 rounded-lg bg-muted/20 border border-border/40 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h3 className="text-xs font-bold text-foreground">Falta de Itens</h3>
+                    <p className="text-xs text-muted-foreground">Opções para quando um produto estiver esgotado no momento da separação</p>
+                  </div>
+                  <Switch
+                    checked={substitutionPolicyEnabled}
+                    onCheckedChange={setSubstitutionPolicyEnabled}
+                  />
                 </div>
-                <Switch
-                  checked={substitutionPolicyEnabled}
-                  onCheckedChange={setSubstitutionPolicyEnabled}
-                />
-              </div>
 
-              {substitutionPolicyEnabled && (
-                <div className="pt-2 border-t border-border/30 space-y-2 text-xs">
-                  <Label className="text-xs text-muted-foreground">Opção pré-selecionada sugerida:</Label>
-                  <select
-                    value={substitutionDefaultOption}
-                    onChange={(e) => setSubstitutionDefaultOption(e.target.value as any)}
-                    className="w-full h-8 px-3 rounded-lg bg-card border border-border/60 text-xs font-medium"
-                  >
-                    <option value="similar">Trocar por similar (mesma categoria)</option>
-                    <option value="contact">Confirmar com o cliente via WhatsApp</option>
-                    <option value="cancel">Cancelar item e abater valor</option>
-                  </select>
-                </div>
-              )}
-            </div>
+                {substitutionPolicyEnabled && (
+                  <div className="pt-2 border-t border-border/30 space-y-2 text-xs">
+                    <Label className="text-xs text-muted-foreground">Opção pré-selecionada sugerida:</Label>
+                    <select
+                      value={substitutionDefaultOption}
+                      onChange={(e) => setSubstitutionDefaultOption(e.target.value as any)}
+                      className="w-full h-8 px-3 rounded-lg bg-card border border-border/60 text-xs font-medium"
+                    >
+                      <option value="similar">Trocar por similar (mesma categoria)</option>
+                      <option value="contact">Confirmar com o cliente via WhatsApp</option>
+                      <option value="cancel">Cancelar item e abater valor</option>
+                    </select>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Bloco 4: Gastronomia: Talheres Descartáveis */}
-            <div className="p-4 rounded-lg bg-muted/20 border border-border/40 space-y-3">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-xs font-bold text-foreground">Talheres e Descartáveis</h3>
-                  <p className="text-xs text-muted-foreground">Pergunta ecológica: enviar talheres e guardanapos descartáveis?</p>
+            {["gastronomy", "gastronomia", "restaurante", "restaurant", "food"].includes(
+              segment?.toLowerCase() || "",
+            ) && (
+              <div className="p-4 rounded-lg bg-muted/20 border border-border/40 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h3 className="text-xs font-bold text-foreground">Talheres e Descartáveis</h3>
+                    <p className="text-xs text-muted-foreground">Pergunta ecológica: enviar talheres e guardanapos descartáveis?</p>
+                  </div>
+                  <Switch
+                    checked={utensilsPolicyEnabled}
+                    onCheckedChange={setUtensilsPolicyEnabled}
+                  />
                 </div>
-                <Switch
-                  checked={utensilsPolicyEnabled}
-                  onCheckedChange={setUtensilsPolicyEnabled}
-                />
               </div>
-            </div>
+            )}
 
             {/* Bloco 5: Observações por Item */}
             <div className="p-4 rounded-lg bg-muted/20 border border-border/40 space-y-3 md:col-span-2">
@@ -1555,52 +1779,58 @@ function WorkspaceConfiguracoesContent({
         </Card>
 
         {/* ── Módulo de Varejo por Quilo & Mercado (A14) ── */}
-        <Card className="p-6 rounded-lg border-border bg-card space-y-4">
-          <div className="pb-2 border-b border-border/40">
-            <h2 className="text-sm font-bold text-foreground">Produtos Pesáveis</h2>
-            <p className="text-xs text-muted-foreground mt-1">
-              Como sua empresa prefere gerenciar itens com microvariações de peso.
-            </p>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {[
-              { id: "bands", title: "Faixas Fixas de Peso (100g em 100g)", desc: "Venda por faixas estimadas. O caixa físico ou PDV próprio absorve o acerto final." },
-              { id: "scale_adjustment", title: "Separação com Ajuste de Balança", desc: "O separador digita o peso real medido no painel e o valor da nota/recibo é ajustado." },
-            ].map((pOpt) => (
-              <button
-                type="button"
-                key={pOpt.id}
-                onClick={() => setWeighablePricingMode(pOpt.id as any)}
-                className={cn(
-                  "p-4 rounded-lg border cursor-pointer transition-colors motion-reduce:transition-none space-y-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                  weighablePricingMode === pOpt.id
-                    ? "border-primary bg-primary/5 ring-1 ring-primary"
-                    : "border-border/60 hover:border-border"
-                )}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-foreground">{pOpt.title}</span>
-                  {weighablePricingMode === pOpt.id && <CheckCircle2 className="size-4 text-primary" />}
-                </div>
-                <p className="text-xs text-muted-foreground leading-snug">{pOpt.desc}</p>
-              </button>
-            ))}
-          </div>
-        </Card>
+        {isPhysicalDeliveryNiche && (
+          <Card className="p-6 rounded-lg border-border bg-card space-y-4">
+            <div className="pb-2 border-b border-border/40">
+              <h2 className="text-sm font-bold text-foreground">Produtos Pesáveis</h2>
+              <p className="text-xs text-muted-foreground mt-1">
+                Como sua empresa prefere gerenciar itens com microvariações de peso.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {[
+                { id: "bands", title: "Faixas Fixas de Peso (100g em 100g)", desc: "Venda por faixas estimadas. O caixa físico ou PDV próprio absorve o acerto final." },
+                { id: "scale_adjustment", title: "Separação com Ajuste de Balança", desc: "O separador digita o peso real medido no painel e o valor da nota/recibo é ajustado." },
+              ].map((pOpt) => (
+                <button
+                  type="button"
+                  key={pOpt.id}
+                  onClick={() => setWeighablePricingMode(pOpt.id as any)}
+                  className={cn(
+                    "p-4 rounded-lg border cursor-pointer transition-colors motion-reduce:transition-none space-y-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                    weighablePricingMode === pOpt.id
+                      ? "border-primary bg-primary/5 ring-1 ring-primary"
+                      : "border-border/60 hover:border-border"
+                  )}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-foreground">{pOpt.title}</span>
+                    {weighablePricingMode === pOpt.id && <CheckCircle2 className="size-4 text-primary" />}
+                  </div>
+                  <p className="text-xs text-muted-foreground leading-snug">{pOpt.desc}</p>
+                </button>
+              ))}
+            </div>
+          </Card>
+        )}
 
         {/* ── Módulo de Políticas Financeiras de Serviços & Agendamentos (A08) ── */}
         <Card className="p-6 rounded-lg border-border bg-card space-y-4">
           <div className="pb-2 border-b border-border/40">
-            <h2 className="text-sm font-bold text-foreground">Regras Financeiras de Agendamento</h2>
+            <h2 className="text-sm font-bold text-foreground">
+              {isTourism ? "Regras de Sinal e Reserva" : "Regras Financeiras de Agendamento"}
+            </h2>
             <p className="text-xs text-muted-foreground mt-1">
-              Políticas de cobrança e proteção contra faltas (no-show) em serviços.
+              {isTourism
+                ? "Políticas de cobrança de sinal antecipado e quitação para pacotes e excursões."
+                : "Políticas de cobrança e proteção contra faltas (no-show) em serviços."}
             </p>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {[
-              { id: "online_full", title: "100% Online Antecipado", desc: "Pagamento integral no ato da reserva pelo app para confirmar o horário." },
-              { id: "deposit_and_balance", title: "Sinal Antecipado + Saldo Local", desc: "Cobrança de percentual antecipado para garantir a vaga, com saldo no local." },
-              { id: "venue_pay", title: "Pagamento no Balcão", desc: "Apenas reserva de horário. Pagamento total presencial após o atendimento." },
+              { id: "online_full", title: "100% Online Antecipado", desc: "Pagamento integral no ato da reserva pelo app para confirmar a vaga." },
+              { id: "deposit_and_balance", title: "Sinal Antecipado + Saldo", desc: "Cobrança de percentual antecipado para garantir a vaga, com saldo combinado." },
+              { id: "venue_pay", title: "Pagamento Presencial", desc: "Apenas reserva de vaga ou horário. Pagamento total presencialmente." },
             ].map((sOpt) => (
               <button
                 type="button"
@@ -1632,107 +1862,28 @@ function WorkspaceConfiguracoesContent({
             </div>
           )}
         </Card>
- {/* ── Modalidade de Processamento de Pagamentos & Gateway ── */}
- <Card className="p-6 rounded-lg border-border bg-card space-y-6">
- <div className="pb-2 border-b border-border/40 flex items-center justify-between">
- <div>
- <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
- <CreditCard className="size-4 text-primary" />
- <span>Meios de Pagamento</span>
- </h2>
- <p className="text-xs text-muted-foreground mt-1">
- Escolha se sua loja prefere vender via Gateway Integrado da Plataforma ou com Pagamento Direto.
- </p>
- </div>
- </div>
 
- <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
- <button
-            type="button"
-            onClick={() => setPaymentProcessingMode("platform_gateway")}
-            className={cn(
-              "rounded-lg border p-4 cursor-pointer transition-colors motion-reduce:transition-none space-y-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
- paymentProcessingMode === "platform_gateway"
- ? "border-primary bg-primary/5 ring-1 ring-primary"
- : "border-border/70 hover:border-border"
- )}
- >
- <div className="flex items-center justify-between">
- <span className="text-xs font-bold text-foreground">Gateway Central Waesy</span>
- {paymentProcessingMode === "platform_gateway" && (
- <CheckCircle2 className="size-4 text-primary" />
- )}
- </div>
- <p className="text-xs text-muted-foreground leading-relaxed">
- Cartão de crédito online e Pix automático com split financeiro e conciliação instantânea.
- </p>
- </button>
-
- <button
-            type="button"
-            onClick={() => setPaymentProcessingMode("direct_store")}
-            className={cn(
-              "rounded-lg border p-4 cursor-pointer transition-colors motion-reduce:transition-none space-y-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
- paymentProcessingMode === "direct_store"
- ? "border-primary bg-primary/5 ring-1 ring-primary"
- : "border-border/70 hover:border-border"
- )}
- >
- <div className="flex items-center justify-between">
- <span className="text-xs font-bold text-foreground">Venda Direta da Loja</span>
- {paymentProcessingMode === "direct_store" && (
- <CheckCircle2 className="size-4 text-primary" />
- )}
- </div>
- <p className="text-xs text-muted-foreground leading-relaxed">
- Chave Pix da sua empresa sem taxas intermediárias, ou pagamento na entrega/retirada no balcão.
- </p>
- </button>
- </div>
-
- {paymentProcessingMode === "direct_store" && (
- <div className="space-y-4 pt-2 border-t border-border/40 animate-in fade-in duration-150">
- <div className="space-y-2">
- <Label className="text-xs font-semibold text-foreground">Chave Pix da Loja (Recebimento Direto)</Label>
- <Input
- value={pixKey}
- onChange={(e) => setPixKey(e.target.value)}
- placeholder="CPF, CNPJ, E-mail, Telefone ou Chave Aleatória"
- className="h-11 min-h-11 text-xs rounded-xl font-mono"
- />
- </div>
-
- <div className="space-y-2">
- <Label className="text-xs font-semibold text-foreground">Instruções de Pagamento aos Clientes</Label>
- <Textarea
- value={paymentInstructions}
- onChange={(e) => setPaymentInstructions(e.target.value)}
- placeholder="Ex: Efetue o Pix e envie o comprovante pelo WhatsApp da loja, ou pague com maquininha no momento da entrega."
- className="min-h-20 text-xs rounded-xl"
- />
- </div>
- </div>
- )}
- </Card>
-
- {/* ── Formas de Pagamento na Entrega / Balcão (Venda Direta) ── */}
+ {/* ── Formas de Pagamento Adicionais / Presenciais (Venda Direta) ── */}
  <Card className="p-6 rounded-2xl border-border bg-card space-y-6">
  <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border/40">
  <div>
  <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
  <CreditCard className="size-4 text-primary" />
- <span>Pagamento na Entrega</span>
+ <span>{isPhysicalDeliveryNiche ? "Pagamento na Entrega" : "Formas de Pagamento Adicionais"}</span>
  </h2>
  <p className="text-xs text-muted-foreground mt-1">
- Opções para o cliente pagar ao motorista/entregador ou no balcão da loja.
+ {isPhysicalDeliveryNiche
+ ? "Opções para o cliente pagar ao motorista/entregador ou no balcão da loja."
+ : "Opções complementares como link parcelado, boleto, transferência ou pagamento na sede."}
  </p>
  </div>
 
  <Button
  type="button"
+ variant="outline"
  size="sm"
  onClick={() => setIsAddingMethod(!isAddingMethod)}
- className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold gap-2 shrink-0 bg-primary text-primary-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+ className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
  >
  <Plus className="size-4" />
  <span>Nova Forma</span>
@@ -1743,6 +1894,8 @@ function WorkspaceConfiguracoesContent({
  <div className="space-y-2">
  <Label className="text-xs font-bold text-muted-foreground">Sugestões Rápidas:</Label>
  <div className="flex flex-wrap gap-2">
+ {isPhysicalDeliveryNiche ? (
+ <>
  <Button
  type="button"
  variant="outline"
@@ -1782,6 +1935,50 @@ function WorkspaceConfiguracoesContent({
  >
  + Pix no Balcão
  </Button>
+ </>
+ ) : (
+ <>
+ <Button
+ type="button"
+ variant="outline"
+ size="sm"
+ className="rounded-lg text-xs h-11 min-h-11"
+ onClick={() => {
+ setNewMethodName("Link de Cartão Parcelado (até 12x)");
+ setNewMethodInstructions("Enviamos o link seguro para parcelamento no cartão de crédito.");
+ setIsAddingMethod(true);
+ }}
+ >
+ + Link de Cartão Parcelado
+ </Button>
+ <Button
+ type="button"
+ variant="outline"
+ size="sm"
+ className="rounded-lg text-xs h-11 min-h-11"
+ onClick={() => {
+ setNewMethodName("Boleto Bancário / Faturamento");
+ setNewMethodInstructions("Emissão de boleto após confirmação dos dados cadastrais.");
+ setIsAddingMethod(true);
+ }}
+ >
+ + Boleto Bancário
+ </Button>
+ <Button
+ type="button"
+ variant="outline"
+ size="sm"
+ className="rounded-lg text-xs h-11 min-h-11"
+ onClick={() => {
+ setNewMethodName("Pix ou Cartão Presencial");
+ setNewMethodInstructions("Pagamento realizado diretamente na sede ou escritório.");
+ setIsAddingMethod(true);
+ }}
+ >
+ + Pix ou Cartão Presencial
+ </Button>
+ </>
+ )}
  </div>
  </div>
 
@@ -1816,7 +2013,7 @@ function WorkspaceConfiguracoesContent({
  setNewMethodName("");
  setNewMethodInstructions("");
  }}
- className="h-11 min-h-11 px-4 rounded-xl text-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+ className="h-11 min-h-11 px-4 rounded-lg text-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
  >
  Cancelar
  </Button>
@@ -1824,7 +2021,7 @@ function WorkspaceConfiguracoesContent({
  type="button"
  size="sm"
  onClick={handleCreateManualMethod}
- className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+ className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
  >
  Salvar Opção
  </Button>
@@ -1870,7 +2067,7 @@ function WorkspaceConfiguracoesContent({
  size="sm"
  aria-label={`Remover forma de pagamento ${method.name}`}
  onClick={() => handleDeleteManualMethod(method.id)}
- className="size-11 min-h-11 min-w-11 p-0 text-destructive/70 hover:text-destructive hover:bg-destructive/10 rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+ className="size-11 min-h-11 min-w-11 p-0 text-destructive/70 hover:text-destructive hover:bg-destructive/10 rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
  >
  <Trash2 className="size-4" />
  </Button>
@@ -1895,6 +2092,7 @@ function WorkspaceConfiguracoesContent({
 
  <Button
  type="button"
+ variant="outline"
  size="sm"
  onClick={() => {
  setCustomFields((prev) => [
@@ -1909,7 +2107,7 @@ function WorkspaceConfiguracoesContent({
  },
  ]);
  }}
- className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold gap-2 shrink-0 bg-primary text-primary-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+ className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
  >
  <Plus className="size-4" />
  <span>Adicionar Campo</span>
@@ -2006,14 +2204,9 @@ function WorkspaceConfiguracoesContent({
  </div>
 
  {customFields.length === 0 ? (
- <div className="py-8 text-center space-y-2 border border-dashed border-border/70 rounded-lg bg-card">
- <div className="size-10 rounded-lg bg-muted text-muted-foreground flex items-center justify-center mx-auto">
- <ListChecks className="size-5" />
- </div>
- <h3 className="text-sm font-bold text-foreground">Nenhum campo personalizado ativo</h3>
- <p className="text-xs text-muted-foreground max-w-sm mx-auto">
- Clique em um dos botões acima ou crie um campo personalizado para o checkout da sua loja.
- </p>
+ <div className="py-8 text-center space-y-1 border border-dashed border-border/70 rounded-lg">
+ <ListChecks className="size-5 text-muted-foreground mx-auto" />
+ <p className="text-xs font-medium text-muted-foreground">Nenhum campo personalizado ativo.</p>
  </div>
  ) : (
  <div className="space-y-4">
@@ -2034,7 +2227,7 @@ function WorkspaceConfiguracoesContent({
  onClick={() => {
  setCustomFields((prev) => prev.filter((_, i) => i !== idx));
  }}
- className="size-11 min-h-11 min-w-11 text-destructive hover:bg-destructive/10 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+ className="size-11 min-h-11 min-w-11 text-destructive hover:bg-destructive/10 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
  >
  <Trash2 className="size-4" />
  </Button>

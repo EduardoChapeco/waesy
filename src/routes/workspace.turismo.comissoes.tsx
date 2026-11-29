@@ -671,31 +671,17 @@ function TravelSalesFinancialCompositionPage() {
   };
 
   return (
-    <div className="p-4 sm:p-6 w-full space-y-6">
-      {/* ── Cabeçalho Executivo do Módulo Interno ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/60 pb-5">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <Badge variant="outline" className="text-xs font-semibold">
-              Backoffice Financeiro da Agência
-            </Badge>
-            <Badge variant="secondary" className="text-xs font-semibold">
-              Repasse Por Fora da Folha CLT
-            </Badge>
-          </div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
-            Comissões, Cobrança de Operadoras & Premiações
-          </h1>
-          <p className="text-xs sm:text-sm text-muted-foreground">
-            Controle de Venda Bruta, Taxas, Receita Líquida da Agência, Borderôs de Operadoras e Recibos Por Fora.
-          </p>
-        </div>
+    <div className="px-0 sm:px-6 py-4 sm:py-6 w-full space-y-6">
+      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/60 pb-4">
+        <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
+          Comissões
+        </h1>
 
         <div className="flex flex-wrap items-center gap-2">
           <Input
             type="month"
             aria-label="Competência mensal"
-            className="h-11 w-40"
+            className="h-11 min-h-11 w-40 rounded-lg tabular-nums"
             value={competenceMonth}
             onChange={(e) => {
               const nextMonth = e.target.value;
@@ -709,7 +695,7 @@ function TravelSalesFinancialCompositionPage() {
             type="button"
             variant="outline"
             onClick={handleRecalculateTiers}
-            className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:ring-2"
+            className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <RefreshCw className="size-4" />
             <span>Recalcular Faixas</span>
@@ -717,78 +703,77 @@ function TravelSalesFinancialCompositionPage() {
           <Button
             onClick={handleOpenNewSheet}
             variant="default"
-            className="h-11 min-h-11 px-5 rounded-lg font-bold text-xs sm:text-sm gap-2 cursor-pointer focus-visible:ring-2"
+            className="h-11 min-h-11 px-5 rounded-lg font-semibold text-xs sm:text-sm gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Plus className="size-4" />
             <span>Nova Composição</span>
           </Button>
         </div>
-      </div>
+      </header>
 
-      {/* ── Painel de Indicadores Contábeis Separados (Sem Confundir Venda com Receita) ── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Card 1: Volume Bruto vs Venda Líquida */}
-        <div className="p-4 rounded-2xl border border-border bg-card space-y-2">
-          <div className="flex items-center justify-between text-xs text-muted-foreground font-semibold">
-            <span>1. Venda Bruta vs. Líquida</span>
-            <DollarSign className="size-4 text-primary" />
-          </div>
-          <p className="text-xl font-bold text-foreground font-mono tabular-nums">
+      {/* Faixa de Resumo Contábil (Linear/Stripe) */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 border-y border-border/60 divide-y sm:divide-y-0 sm:divide-x divide-border/50">
+        <div className="py-4 px-3 sm:px-4 space-y-1">
+          <p className="text-xs text-muted-foreground">Venda bruta</p>
+          <p className="text-xl font-semibold text-foreground tabular-nums">
             {formatMoney(totals.grossSale)}
           </p>
-          <div className="text-xs text-muted-foreground flex items-center justify-between pt-1 border-t border-border/60">
-            <span>Venda Líquida (s/ taxas):</span>
-            <strong className="text-foreground font-mono tabular-nums">{formatMoney(totals.netSale)}</strong>
-          </div>
+          <p className="text-xs text-muted-foreground tabular-nums">
+            Líquida: {formatMoney(totals.netSale)}
+          </p>
         </div>
 
-        {/* Card 2: Receita da Agência (Comissão + Over Líquido) */}
-        <div className="p-4 rounded-2xl border border-primary/30 bg-primary/5 space-y-2">
-          <div className="flex items-center justify-between text-xs text-primary font-bold">
-            <span>2. Receita da Agência (Comissão + Over)</span>
-            <TrendingUp className="size-4 text-primary" />
-          </div>
-          <p className="text-xl font-bold text-primary font-mono tabular-nums">
+        <div className="py-4 px-3 sm:px-4 space-y-1">
+          <p className="text-xs text-muted-foreground">Receita agência</p>
+          <p
+            className={
+              totals.agencyRevenue > 0
+                ? "text-xl font-semibold text-primary tabular-nums"
+                : "text-xl font-semibold text-foreground tabular-nums"
+            }
+          >
             {formatMoney(totals.agencyRevenue)}
           </p>
-          <div className="text-xs text-muted-foreground flex items-center justify-between pt-1 border-t border-primary/20">
-            <span>Comissão: {formatMoney(totals.commission)}</span>
-            <strong className="text-foreground font-mono">Over Líq: {formatMoney(totals.overNet)}</strong>
-          </div>
+          <p className="text-xs text-muted-foreground tabular-nums">
+            Comissão {formatMoney(totals.commission)} · Over {formatMoney(totals.overNet)}
+          </p>
         </div>
 
-        {/* Card 3: Resultado Líquido da Agência (Receita - Custos Internos) */}
-        <div className="p-4 rounded-2xl border border-emerald-500/30 bg-emerald-500/5 space-y-2">
-          <div className="flex items-center justify-between text-xs text-emerald-700 dark:text-emerald-400 font-bold">
-            <span>3. Resultado Final (Lucro Real)</span>
-            <Wallet className="size-4 text-emerald-600" />
-          </div>
-          <p className="text-xl font-bold text-emerald-700 dark:text-emerald-400 font-mono tabular-nums">
+        <div className="py-4 px-3 sm:px-4 space-y-1">
+          <p className="text-xs text-muted-foreground">Resultado líquido</p>
+          <p
+            className={
+              totals.netResult > 0
+                ? "text-xl font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums"
+                : totals.netResult < 0
+                  ? "text-xl font-semibold text-destructive tabular-nums"
+                  : "text-xl font-semibold text-foreground tabular-nums"
+            }
+          >
             {formatMoney(totals.netResult)}
           </p>
-          <div className="text-xs text-muted-foreground flex items-center justify-between pt-1 border-t border-emerald-500/20">
-            <span>Custos Internos: {formatMoney(totals.internalCosts)}</span>
-            <strong className="text-emerald-700 dark:text-emerald-400 font-mono">
-              {totals.grossSale > 0
-                ? `${((totals.netResult / totals.grossSale) * 100).toFixed(1)}% s/ venda`
-                : "0%"}
-            </strong>
-          </div>
+          <p className="text-xs text-muted-foreground tabular-nums">
+            Custos {formatMoney(totals.internalCosts)}
+            {totals.grossSale > 0
+              ? ` · ${((totals.netResult / totals.grossSale) * 100).toFixed(1)}%`
+              : ""}
+          </p>
         </div>
 
-        {/* Card 4: Conciliação de Recebimento & Operadoras */}
-        <div className="p-4 rounded-2xl border border-border bg-card space-y-2">
-          <div className="flex items-center justify-between text-xs text-muted-foreground font-semibold">
-            <span>4. A Receber das Operadoras</span>
-            <Clock className="size-4 text-warning-strong" />
-          </div>
-          <p className="text-xl font-bold text-warning-strong font-mono tabular-nums">
+        <div className="py-4 px-3 sm:px-4 space-y-1">
+          <p className="text-xs text-muted-foreground">A receber</p>
+          <p
+            className={
+              Math.max(0, totals.expectedReceipt - totals.received) > 0
+                ? "text-xl font-semibold text-warning-strong tabular-nums"
+                : "text-xl font-semibold text-foreground tabular-nums"
+            }
+          >
             {formatMoney(Math.max(0, totals.expectedReceipt - totals.received))}
           </p>
-          <div className="text-xs text-muted-foreground flex items-center justify-between pt-1 border-t border-border/60">
-            <span>Já Recebido:</span>
-            <strong className="text-emerald-700 dark:text-emerald-300 font-mono">{formatMoney(totals.received)}</strong>
-          </div>
+          <p className="text-xs text-muted-foreground tabular-nums">
+            Recebido: {formatMoney(totals.received)}
+          </p>
         </div>
       </div>
 
@@ -802,18 +787,18 @@ function TravelSalesFinancialCompositionPage() {
         }}
         className="space-y-4 motion-reduce:transition-none"
       >
-        <TabsList className="w-full justify-start overflow-x-auto carousel h-auto p-1 gap-1">
-          <TabsTrigger value="operacoes" className="h-11 px-4 text-xs font-semibold">
-            Operações & 8 Blocos
+        <TabsList className="w-full sm:w-auto justify-start overflow-x-auto carousel h-auto p-1 gap-1">
+          <TabsTrigger value="operacoes" className="h-11 min-h-11 px-4 text-xs font-semibold">
+            Operações
           </TabsTrigger>
-          <TabsTrigger value="cobranca" className="h-11 px-4 text-xs font-semibold">
-            Cobrança Operadoras (Borderô & NFS-e)
+          <TabsTrigger value="cobranca" className="h-11 min-h-11 px-4 text-xs font-semibold">
+            Operadoras
           </TabsTrigger>
-          <TabsTrigger value="premiacoes" className="h-11 px-4 text-xs font-semibold">
-            Premiações Por Fora & Recibos
+          <TabsTrigger value="premiacoes" className="h-11 min-h-11 px-4 text-xs font-semibold">
+            Premiações
           </TabsTrigger>
-          <TabsTrigger value="regras" className="h-11 px-4 text-xs font-semibold">
-            Planilha, Faixas & Cancelamento
+          <TabsTrigger value="regras" className="h-11 min-h-11 px-4 text-xs font-semibold">
+            Regras
           </TabsTrigger>
         </TabsList>
 
@@ -1069,74 +1054,101 @@ function TravelSalesFinancialCompositionPage() {
             </div>
 
             {loadingAnalytics ? (
-              <div className="h-40 rounded-xl bg-muted animate-pulse motion-reduce:animate-none" />
+              <div className="h-40 rounded-lg bg-muted animate-pulse motion-reduce:animate-none" />
             ) : !agencyAnalytics ? (
-              <div className="py-8 text-center text-xs text-muted-foreground">
-                Clique em "Atualizar Painel" para carregar o comparativo por agente.
+              <div className="py-10 text-center text-xs text-muted-foreground border-t border-border/60">
+                Sem dados carregados para esta competência.
               </div>
             ) : (
               <div className="space-y-4">
-                <div className="overflow-x-auto table border border-border rounded-xl">
-                  <table className="w-full text-sm">
-                    <thead className="bg-muted/50 text-xs text-muted-foreground">
+                <div className="overflow-x-auto table-container">
+                  <table className="w-full text-sm border-collapse">
+                    <thead className="border-b border-border/60 text-xs text-muted-foreground">
                       <tr>
-                        <th className="text-left px-3 py-2 font-medium">Consultor</th>
-                        <th className="text-left px-3 py-2 font-medium">Faixa Ativa</th>
-                        <th className="text-right px-3 py-2 font-medium">Vendas Brutas</th>
-                        <th className="text-right px-3 py-2 font-medium">Cresc. MoM</th>
-                        <th className="text-right px-3 py-2 font-medium">Liberado p/ Recibo</th>
-                        <th className="text-right px-3 py-2 font-medium">Pago Por Fora</th>
-                        <th className="text-right px-3 py-2 font-medium">Ação</th>
+                        <th className="text-left px-3 py-3 font-medium">Consultor</th>
+                        <th className="text-left px-3 py-3 font-medium">Faixa</th>
+                        <th className="text-right px-3 py-3 font-medium">Vendas</th>
+                        <th className="text-right px-3 py-3 font-medium">Var.</th>
+                        <th className="text-right px-3 py-3 font-medium">Liberado</th>
+                        <th className="text-right px-3 py-3 font-medium">Pago</th>
+                        <th className="text-right px-3 py-3 font-medium">Ação</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-border">
-                      {agencyAnalytics.agentsBreakdown.map((ag: any) => (
-                        <tr key={ag.profileId || ag.agentName}>
-                          <td className="px-3 py-2 font-medium text-foreground">
-                            <div>{ag.agentName}</div>
-                            <div className="text-xs text-muted-foreground">{ag.salesCount} reserva(s)</div>
-                          </td>
-                          <td className="px-3 py-2">
-                            <Badge variant="outline">{ag.activeTierName}</Badge>
-                          </td>
-                          <td className="px-3 py-2 text-right tabular-nums">
-                            {formatMoney(ag.grossSalesCents)}
-                          </td>
-                          <td className="px-3 py-2 text-right tabular-nums text-xs">
-                            {ag.prevMonthGrowthPct >= 0 ? "+" : ""}
-                            {ag.prevMonthGrowthPct.toFixed(1)}%
-                          </td>
-                          <td className="px-3 py-2 text-right tabular-nums font-semibold text-blue-700 dark:text-blue-300">
-                            {formatMoney(ag.awardEligibleCents)}
-                          </td>
-                          <td className="px-3 py-2 text-right tabular-nums text-emerald-700 dark:text-emerald-300">
-                            {formatMoney(ag.awardPaidCents)}
-                          </td>
-                          <td className="px-3 py-2 text-right">
-                            {ag.unpaidEligibleSheetIds.length > 0 ? (
-                              <Button
-                                type="button"
-                                variant="secondary"
-                                className="h-11 min-h-11 focus-visible:ring-2"
-                                onClick={() => handlePayAgentOffPayroll(ag)}
-                              >
-                                <Receipt className="size-4 mr-2" />
-                                Pagar e Emitir Recibo
-                              </Button>
-                            ) : (
-                              <span className="text-xs text-muted-foreground">Sem pendências</span>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
+                    <tbody className="divide-y divide-border/50">
+                      {agencyAnalytics.agentsBreakdown.map((ag: any) => {
+                        const hasDelta = Number(ag.prevMonthGrowthPct || 0) !== 0;
+                        return (
+                          <tr key={ag.profileId || ag.agentName} className="hover:bg-muted/30 transition-colors">
+                            <td className="px-3 py-3 font-medium text-foreground">
+                              <div>{ag.agentName}</div>
+                              <div className="text-xs text-muted-foreground tabular-nums">{ag.salesCount} reserva(s)</div>
+                            </td>
+                            <td className="px-3 py-3">
+                              <Badge variant="outline" className="font-normal">{ag.activeTierName}</Badge>
+                            </td>
+                            <td className="px-3 py-3 text-right tabular-nums text-foreground">
+                              {formatMoney(ag.grossSalesCents)}
+                            </td>
+                            <td className="px-3 py-3 text-right tabular-nums text-xs">
+                              {hasDelta ? (
+                                <span
+                                  className={
+                                    ag.prevMonthGrowthPct > 0
+                                      ? "text-emerald-700 dark:text-emerald-400 font-medium"
+                                      : "text-destructive font-medium"
+                                  }
+                                >
+                                  {ag.prevMonthGrowthPct > 0 ? "+" : ""}
+                                  {ag.prevMonthGrowthPct.toFixed(1)}%
+                                </span>
+                              ) : (
+                                <span className="text-muted-foreground">—</span>
+                              )}
+                            </td>
+                            <td
+                              className={
+                                (ag.awardEligibleCents || 0) > 0
+                                  ? "px-3 py-3 text-right tabular-nums font-medium text-primary"
+                                  : "px-3 py-3 text-right tabular-nums text-muted-foreground"
+                              }
+                            >
+                              {formatMoney(ag.awardEligibleCents)}
+                            </td>
+                            <td
+                              className={
+                                (ag.awardPaidCents || 0) > 0
+                                  ? "px-3 py-3 text-right tabular-nums text-emerald-700 dark:text-emerald-400"
+                                  : "px-3 py-3 text-right tabular-nums text-muted-foreground"
+                              }
+                            >
+                              {formatMoney(ag.awardPaidCents)}
+                            </td>
+                            <td className="px-3 py-3 text-right">
+                              {ag.unpaidEligibleSheetIds.length > 0 ? (
+                                <Button
+                                  type="button"
+                                  variant="secondary"
+                                  className="h-11 min-h-11 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                  onClick={() => handlePayAgentOffPayroll(ag)}
+                                >
+                                  <Receipt className="size-4 mr-2" />
+                                  Pagar
+                                </Button>
+                              ) : (
+                                <span className="text-xs text-muted-foreground">—</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
 
                 {agencyAnalytics.receipts.length > 0 && (
-                  <div className="space-y-2">
+                  <div className="space-y-2 pt-2">
                     <h3 className="text-sm font-semibold text-foreground">
-                      Recibos Automáticos Emitidos na Competência
+                      Recibos Emitidos
                     </h3>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                       {agencyAnalytics.receipts.map((rec: any) => (

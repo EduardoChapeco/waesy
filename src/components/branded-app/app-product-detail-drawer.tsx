@@ -24,6 +24,7 @@ export interface AppProductDetailDrawerProps {
   product: any | null;
   store: BrandedAppRuntimeBundleDTO["store"];
   onRequestModifiers?: (product: any) => void;
+  onEscalateToStoreChat?: () => void;
 }
 
 export function AppProductDetailDrawer({
@@ -32,6 +33,7 @@ export function AppProductDetailDrawer({
   product,
   store,
   onRequestModifiers,
+  onEscalateToStoreChat,
 }: AppProductDetailDrawerProps) {
   const { setCartData, setIsCartOpen } = useCartContext();
   const [quantity, setQuantity] = useState(1);
@@ -279,7 +281,7 @@ export function AppProductDetailDrawer({
                   variant="outline"
                   onClick={() => setQuantity((q) => Math.max(1, q - 1))}
                   aria-label="Diminuir quantidade"
-                  className="size-11 min-h-11 min-w-11 p-0 rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="size-11 min-h-11 min-w-11 p-0 rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <Minus className="size-4" />
                 </Button>
@@ -289,7 +291,7 @@ export function AppProductDetailDrawer({
                   variant="outline"
                   onClick={() => setQuantity((q) => q + 1)}
                   aria-label="Aumentar quantidade"
-                  className="size-11 min-h-11 min-w-11 p-0 rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="size-11 min-h-11 min-w-11 p-0 rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <Plus className="size-4" />
                 </Button>
@@ -325,6 +327,10 @@ export function AppProductDetailDrawer({
                   itemTitle={product.title}
                   niche={store.primary_niche_id || undefined}
                   triggerVariant="button"
+                  onEscalateToStoreChat={() => {
+                    onOpenChange(false);
+                    onEscalateToStoreChat?.();
+                  }}
                 />
               </div>
             )}
@@ -336,7 +342,7 @@ export function AppProductDetailDrawer({
                 type="button"
                 variant="outline"
                 onClick={() => setQuickOrderOpen(true)}
-                className="h-11 min-h-11 rounded-xl text-xs font-bold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="h-11 min-h-11 rounded-lg text-xs font-bold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <Lightning className="size-4" weight="fill" />
                 <span>Pedir Express</span>
@@ -346,7 +352,7 @@ export function AppProductDetailDrawer({
                 type="button"
                 disabled={isAdding}
                 onClick={handleAddToCart}
-                className="h-11 min-h-11 rounded-xl text-xs font-bold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="h-11 min-h-11 rounded-lg text-xs font-bold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <ShoppingBag className="size-4" weight="fill" />
                 <span>
@@ -361,7 +367,7 @@ export function AppProductDetailDrawer({
               type="button"
               variant="ghost"
               onClick={() => onOpenChange(false)}
-              className="h-11 min-h-11 w-full rounded-xl text-xs font-semibold text-muted-foreground hover:text-foreground cursor-pointer"
+              className="h-11 min-h-11 w-full rounded-lg text-xs font-semibold text-muted-foreground hover:text-foreground cursor-pointer"
             >
               Continuar no aplicativo
             </Button>

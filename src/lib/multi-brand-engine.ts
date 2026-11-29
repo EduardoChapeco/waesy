@@ -10,6 +10,7 @@
  */
 
 import type { NicheId, NicheModuleKey, NicheEntityNomenclature } from "./niches/niche-manifest";
+import { isStorePlanExempt } from "./architecture/module-plan-governance";
 
 export type CanonicalBrandVerticalId =
   | "waesy"
@@ -31,7 +32,7 @@ export type BrandVerticalId =
   | "passhub"
   | "lexcloud";
 
-export type SubscriptionTierId = "starter" | "pro" | "enterprise";
+export type SubscriptionTierId = "free" | "starter" | "pro" | "enterprise";
 
 export interface BrandEntityNomenclature {
   itemSingular: string;
@@ -89,6 +90,19 @@ export interface StoreEntitlementInput {
 }
 
 export const SUBSCRIPTION_TIERS_REGISTRY: Record<SubscriptionTierId, SubscriptionTierConfig> = {
+  free: {
+    id: "free",
+    name: "Gratuito",
+    tagline: "Presença Inicial: Vitrine, App Oficial, Bio Link e operação básica para 1 usuário.",
+    badgeLabel: "Grátis",
+    includedModules: [
+      "catalog",
+      "orders",
+      "reservations",
+      "support",
+      "marketing",
+    ],
+  },
   starter: {
     id: "starter",
     name: "Starter",
@@ -124,6 +138,8 @@ export const SUBSCRIPTION_TIERS_REGISTRY: Record<SubscriptionTierId, Subscriptio
       "inventory",
       "marketing",
       "affiliates",
+      "copilot",
+      "simlab",
     ],
   },
   enterprise: {
@@ -653,8 +669,9 @@ export function resolveBrandContextFromHost(host?: string | null): BrandVertical
   return BRAND_VERTICALS_REGISTRY.waesy;
 }
 
-function normalizeTierId(rawTier?: string | null): SubscriptionTierId {
-  const clean = String(rawTier || "starter").trim().toLowerCase();
+export function normalizeTierId(rawTier?: string | null): SubscriptionTierId {
+  const clean = String(rawTier || "free").trim().toLowerCase();
+  if (clean === "free" || clean === "free_mvp") return "free";
   if (clean === "professional" || clean === "pro") return "pro";
   if (clean === "enterprise" || clean === "waesy_max") return "enterprise";
   return "starter";
@@ -685,7 +702,8 @@ const GROUP_ID_TO_CANONICAL_MODULE: Record<string, string> = {
   "b2b-procurement": "quotes",
   "contracts-global": "contracts",
   "marketing": "marketing",
-  "intelligence-squads": "tasks",
+  "intelligence-squads": "copilot",
+  "tourism-intelligence": "copilot",
   "finance": "financial",
   "fiscal-accounting": "financial",
   "team-rh": "hr",
@@ -763,7 +781,7 @@ export function canAccessModule(
   if (!store) return false;
 
   const rawAny = store as Record<string, any>;
-  if (rawAny.is_platform_root === true) {
+  if (rawAny.is_platform_root === true || isStorePlanExempt(rawAny)) {
     return true;
   }
   if (
@@ -776,16 +794,24 @@ export function canAccessModule(
   }
 
   const settings = store.settings ?? {};
-  const effectiveTier = normalizeTierId(
-    (store.subscription_tier ||
-      rawAny.plan_tier ||
-      settings.subscription_tier ||
-      settings.plan_tier ||
-      settings.subscriptionTier ||
-      "starter") as string,
-  );
+  const tierCandidates = [
+    store.subscription_tier,
+    rawAny.plan_tier,
+    settings.subscription_tier,
+    settings.plan_tier,
+    settings.subscriptionTier,
+  ]
+    .map((v) => String(v || "").trim().toLowerCase())
+    .filter(Boolean);
+  const prioritizedRawTier =
+    tierCandidates.find((t) => t === "enterprise" || t === "enterprise_pro" || t === "waesy_max" || t === "master" || t === "unlimited") ||
+    tierCandidates.find((t) => t === "professional" || t === "pro" || t === "vertical_standalone") ||
+    tierCandidates.find((t) => t === "starter") ||
+    tierCandidates[0] ||
+    "free";
+  const effectiveTier = normalizeTierId(prioritizedRawTier);
 
-  const tierConfig = SUBSCRIPTION_TIERS_REGISTRY[effectiveTier] ?? SUBSCRIPTION_TIERS_REGISTRY.starter;
+  const tierConfig = SUBSCRIPTION_TIERS_REGISTRY[effectiveTier] ?? SUBSCRIPTION_TIERS_REGISTRY.free;
   if (tierConfig.allowsAllModules) {
     return true;
   }
@@ -801,10 +827,13 @@ export function canAccessModule(
     return true;
   }
 
-  const skuKey = String(rawAny.vertical_sku || settings.vertical_sku || "").toLowerCase();
-  const skuModules = SKU_CAPABILITY_MODULES[skuKey] || [];
-  if (skuModules.includes(normalizedKey)) {
-    return true;
+  // Zero-Trust: plano gratuito nunca desbloqueia módulos pagos via SKU vertical
+  if (effectiveTier !== "free") {
+    const skuKey = String(rawAny.vertical_sku || settings.vertical_sku || "").toLowerCase();
+    const skuModules = SKU_CAPABILITY_MODULES[skuKey] || [];
+    if (skuModules.includes(normalizedKey)) {
+      return true;
+    }
   }
 
   return tierConfig.includedModules.includes(normalizedKey);
@@ -820,7 +849,7 @@ export function canAccessWorkspaceGroup(
 ): boolean {
   if (!store) return false;
   const rawAny = store as Record<string, any>;
-  if (rawAny.is_platform_root === true) return true;
+  if (rawAny.is_platform_root === true || isStorePlanExempt(rawAny)) return true;
   if (
     rawAny.is_active === false ||
     (rawAny.approval_status && rawAny.approval_status !== "approved") ||

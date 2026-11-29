@@ -143,7 +143,7 @@ export function MagicOnboardingCard({ storeId, onSuccess }: MagicOnboardingCardP
             <Button
               type="submit"
               disabled={isProcessing}
-              className="w-full sm:w-auto h-11 min-h-11 px-4 rounded-xl text-xs font-semibold gap-2 shrink-0"
+              className="w-full sm:w-auto h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 shrink-0"
             >
               {isProcessing ? (
                 <>
@@ -185,14 +185,16 @@ export function MagicOnboardingCard({ storeId, onSuccess }: MagicOnboardingCardP
                 <AlertCircle className="size-4 shrink-0" />
                 <span className="truncate">{errorMessage}</span>
               </div>
-              <button
+              <Button
                 type="button"
+                variant="link"
+                size="sm"
                 onClick={handleStartMagic}
-                className="min-h-11 px-3 rounded-lg font-medium underline shrink-0 hover:opacity-80 inline-flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                className="min-h-11 px-3 rounded-lg font-medium shrink-0 text-destructive gap-1"
               >
                 <RefreshCw className="size-3" />
                 Tentar de novo
-              </button>
+              </Button>
             </div>
           )}
         </form>
@@ -245,25 +247,25 @@ export function MagicOnboardingCard({ storeId, onSuccess }: MagicOnboardingCardP
 
           {/* Atalhos Rápidos para os Módulos Criados */}
           <div className="pt-3 border-t border-border/60 grid grid-cols-2 sm:grid-cols-4 gap-2">
-            <Button asChild variant="outline" size="sm" className="h-11 min-h-11 rounded-xl text-xs font-medium gap-2 justify-start">
+            <Button asChild variant="outline" size="sm" className="h-11 min-h-11 rounded-lg text-xs font-medium gap-2 justify-start">
               <Link to="/workspace/marketing/brand-kit">
                 <Palette className="size-4 text-primary" />
                 <span>Brand Kit</span>
               </Link>
             </Button>
-            <Button asChild variant="outline" size="sm" className="h-11 min-h-11 rounded-xl text-xs font-medium gap-2 justify-start">
+            <Button asChild variant="outline" size="sm" className="h-11 min-h-11 rounded-lg text-xs font-medium gap-2 justify-start">
               <Link to="/workspace/marketing/canvas-bmc">
                 <LayoutGrid className="size-4 text-primary" />
                 <span>Modelo BMC</span>
               </Link>
             </Button>
-            <Button asChild variant="outline" size="sm" className="h-11 min-h-11 rounded-xl text-xs font-medium gap-2 justify-start">
+            <Button asChild variant="outline" size="sm" className="h-11 min-h-11 rounded-lg text-xs font-medium gap-2 justify-start">
               <Link to="/workspace/marketing/swot">
                 <Compass className="size-4 text-primary" />
                 <span>Matriz SWOT</span>
               </Link>
             </Button>
-            <Button asChild variant="outline" size="sm" className="h-11 min-h-11 rounded-xl text-xs font-medium gap-2 justify-start">
+            <Button asChild variant="outline" size="sm" className="h-11 min-h-11 rounded-lg text-xs font-medium gap-2 justify-start">
               <Link to="/workspace/marketing/canvas-pecados">
                 <Flame className="size-4 text-primary" />
                 <span>7 Pecados</span>

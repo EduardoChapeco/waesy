@@ -434,28 +434,24 @@ export default function WorkspaceAssociacaoPage() {
           </div>
 
           {!metrics?.recentTransactions || metrics.recentTransactions.length === 0 ? (
-            <Card className="p-8 text-center rounded-lg border-border/60 bg-card space-y-2">
-              <TrendingUp className="size-8 text-muted-foreground mx-auto" />
-              <p className="text-sm font-semibold text-foreground">Nenhuma transação B2B registrada ainda.</p>
-              <p className="text-xs text-muted-foreground max-w-md mx-auto">
-                Quando empresas associadas comprarem entre si pela plataforma ou registrarem acordos offline, os números aparecerão aqui.
-              </p>
-            </Card>
+            <div className="border-t border-border/60 py-10 text-center space-y-1">
+              <p className="text-xs text-muted-foreground">Nenhuma transação B2B registrada.</p>
+            </div>
           ) : (
-            <div className="overflow-x-auto table-container rounded-lg border border-border/60 bg-card">
-              <table className="w-full text-xs text-left">
-                <thead className="bg-muted/40 text-muted-foreground font-semibold border-b border-border/50">
+            <div className="overflow-x-auto table-container">
+              <table className="w-full text-xs text-left border-collapse">
+                <thead className="border-b border-border/60 text-muted-foreground font-medium">
                   <tr>
                     <th className="p-3">Data</th>
                     <th className="p-3">Vendedor</th>
                     <th className="p-3">Comprador</th>
                     <th className="p-3">Canal</th>
-                    <th className="p-3 text-right">Valor Bruto</th>
-                    <th className="p-3 text-right">Desconto B2B</th>
-                    <th className="p-3 text-right">Valor Líquido</th>
+                    <th className="p-3 text-right">Bruto</th>
+                    <th className="p-3 text-right">Desconto</th>
+                    <th className="p-3 text-right">Líquido</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border/40">
+                <tbody className="divide-y divide-border/50">
                   {metrics.recentTransactions.map((tx: any) => (
                     <tr key={tx.id} className="hover:bg-muted/30 transition-colors">
                       <td className="p-3 font-mono text-muted-foreground whitespace-nowrap">

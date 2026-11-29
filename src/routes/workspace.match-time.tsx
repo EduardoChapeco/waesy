@@ -217,23 +217,10 @@ export default function WorkspaceMatchTimeStudioPage() {
     <div className="flex-1 space-y-6 p-4 sm:p-6 max-w-7xl mx-auto">
       {/* Header do Studio */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-4">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <Badge className="gap-2 px-3 py-1 text-xs font-bold uppercase">
-              <Brain className="size-3.5" />
-              OmniMatch & MatchTravel
-            </Badge>
-            <Badge variant="outline" className="gap-1 text-xs font-semibold text-primary">
-              <Sparkles className="size-3.5" />
-              IA Neural
-            </Badge>
-          </div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
-            Studio de Descoberta & Decks de Swipe
+        <div>
+          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
+            MatchTime
           </h1>
-          <p className="text-xs sm:text-sm text-muted-foreground">
-            Configure cartas de trade-off para extrair preferências, calibre o cérebro vetorial e conecte leads direto ao CRM.
-          </p>
         </div>
 
         <div className="flex items-center gap-2">
@@ -384,30 +371,36 @@ export default function WorkspaceMatchTimeStudioPage() {
 
                 {/* Botões de Ação Táteis (Piso 44px) */}
                 <div className="flex items-center justify-center gap-4 pt-2">
-                  <button
+                  <Button
                     type="button"
+                    variant="secondary"
+                    size="icon"
                     onClick={() => handleSimSwipe("pass")}
                     aria-label="Passar carta"
-                    className="flex size-11 min-h-11 min-w-11 items-center justify-center rounded-full bg-muted text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10"
                   >
                     <X className="size-5" />
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
+                    variant="outline"
+                    size="icon"
                     onClick={() => handleSimSwipe("superlike")}
                     aria-label="Superlike na carta"
-                    className="flex size-11 min-h-11 min-w-11 items-center justify-center rounded-full bg-primary/10 text-primary hover:bg-primary hover:text-primary-foreground cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="rounded-lg bg-primary/10 text-primary border-primary/20 hover:bg-primary hover:text-primary-foreground"
                   >
                     <Star className="size-5" />
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
+                    variant="outline"
+                    size="icon"
                     onClick={() => handleSimSwipe("like")}
                     aria-label="Gostar da carta"
-                    className="flex size-11 min-h-11 min-w-11 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-600 hover:bg-emerald-600 hover:text-primary-foreground cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="rounded-lg bg-emerald-500/10 text-emerald-600 border-emerald-500/20 hover:bg-emerald-600 hover:text-primary-foreground"
                   >
                     <Heart className="size-5" />
-                  </button>
+                  </Button>
                 </div>
               </div>
             </div>

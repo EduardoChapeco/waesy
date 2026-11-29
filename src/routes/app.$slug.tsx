@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { getPublicBrandedAppBySlugFn } from "@/services/branded-app.functions";
 import { BrandedAppShell } from "@/components/branded-app/branded-app-shell";
@@ -106,7 +106,7 @@ function BrandedAppRoutePage() {
             type="button"
             variant="outline"
             onClick={() => window.location.reload()}
-            className="h-11 min-h-11 rounded-xl"
+            className="h-11 min-h-11 rounded-lg"
           >
             Tentar Novamente
           </Button>
@@ -127,7 +127,7 @@ function BrandedAppRoutePage() {
             type="button"
             variant="outline"
             onClick={() => window.location.reload()}
-            className="h-11 min-h-11 rounded-xl font-bold"
+            className="h-11 min-h-11 rounded-lg font-bold"
           >
             Recarregar Aplicativo
           </Button>

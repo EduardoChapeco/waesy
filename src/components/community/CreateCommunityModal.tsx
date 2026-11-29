@@ -150,7 +150,7 @@ export function CreateCommunityModal({
       qc.invalidateQueries({ queryKey: ["communities-list"] });
       onCreated?.(newComm.slug);
       onClose();
-      router.navigate({ to: `/_store/c/${newComm.slug}` as any });
+      router.navigate({ to: "/c/$slug", params: { slug: newComm.slug } });
     },
     onError: (err: any) => {
       toast.error(err?.message || "Erro ao criar comunidade.");

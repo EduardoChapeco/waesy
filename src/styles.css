@@ -1129,16 +1129,176 @@
   width: 100%;
   max-width: 100%;
   @media (min-width: 1024px) {
-    width: 78vw;
-    max-width: 78vw;
+    width: 86vw;
+    max-width: 86vw;
   }
   @media (min-width: 1280px) {
-    width: 84vw;
-    max-width: 84vw;
+    width: 86vw;
+    max-width: 86vw;
   }
   @media (min-width: 1536px) {
     width: 88vw;
     max-width: 88vw;
+  }
+}
+
+/* ── Container-Query Dossier Layout (Anti-Compression / Anti-DL-32) ──────── */
+.dossier-container {
+  container-type: inline-size;
+  container-name: dossier-shell;
+}
+
+.dossier-header-row {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.dossier-workspace-scroll {
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.dossier-outer-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem;
+  align-items: start;
+}
+
+.dossier-main-pane {
+  container-type: inline-size;
+  container-name: dossier-main;
+  min-width: 0;
+  min-height: 0;
+}
+
+.dossier-sidecar-pane {
+  container-type: inline-size;
+  container-name: dossier-sidecar;
+  min-width: 0;
+  min-height: 0;
+}
+
+.dossier-form-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem;
+  min-width: 0;
+}
+
+.dossier-form-col {
+  container-type: inline-size;
+  container-name: dossier-card;
+  min-width: 0;
+  min-height: 0;
+}
+
+.dossier-card-container {
+  container-type: inline-size;
+  container-name: dossier-card;
+  min-width: 0;
+}
+
+.dossier-field-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.dossier-sidecar-btn-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+@container dossier-shell (min-width: 1080px) {
+  .dossier-header-row {
+    flex-direction: row;
+    align-items: center;
+  }
+}
+
+@container dossier-shell (min-width: 1020px) {
+  .dossier-workspace-scroll {
+    overflow: hidden;
+  }
+
+  .dossier-outer-grid {
+    grid-template-columns: minmax(0, 1fr) 20rem;
+    grid-template-rows: minmax(0, 1fr);
+    height: 100%;
+    min-height: 0;
+    align-items: stretch;
+  }
+
+  .dossier-main-pane[data-mode="form"] {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .dossier-main-pane[data-mode="scroll"] {
+    height: 100%;
+    overflow-y: auto;
+    padding-right: 0.5rem;
+    padding-bottom: 6rem;
+  }
+
+  .dossier-sidecar-pane {
+    height: 100%;
+    overflow-y: auto;
+    padding-right: 0.25rem;
+    padding-bottom: 6rem;
+  }
+}
+
+@container dossier-main (min-width: 860px) {
+  .dossier-form-columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dossier-form-columns[data-mode="form"] {
+    flex: 1 1 0%;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+    overflow: hidden;
+    align-items: stretch;
+  }
+
+  .dossier-form-col[data-mode="form"] {
+    height: 100%;
+    overflow-y: auto;
+    padding-right: 0.5rem;
+    padding-bottom: 6rem;
+  }
+}
+
+@container dossier-main (max-width: 859px) {
+  .dossier-form-columns[data-mode="form"] {
+    flex: 1 1 0%;
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 0.25rem;
+    padding-bottom: 6rem;
+  }
+}
+
+@container dossier-card (min-width: 440px) {
+  .dossier-field-pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container dossier-sidecar (min-width: 296px) {
+  .dossier-sidecar-btn-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -2264,12 +2424,279 @@ u.copilot-underline {
 
 @utility waesy-app-font-shell {
   font-family: var(--brand-body-font, var(--font-sans));
+  background-color: var(--brand-bg, var(--color-background));
+  color: var(--brand-fg, var(--color-foreground));
 }
 
 .waesy-app-font-shell h1,
 .waesy-app-font-shell h2,
 .waesy-app-font-shell h3 {
   font-family: var(--brand-heading-font, var(--font-sans));
+}
+
+/* ── Wix Branded App Studio Split Fixo (Full-Height + Rail + Drawer 360px + Stage) ── */
+.waesy-app-studio-split {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.waesy-app-studio-rail {
+  display: flex;
+  flex-direction: row;
+  gap: 0.5rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.waesy-app-studio-rail::-webkit-scrollbar {
+  display: none;
+}
+
+.waesy-app-studio-drawer {
+  min-width: 0;
+  container-type: inline-size;
+  container-name: studio-drawer;
+}
+
+.waesy-app-studio-stage {
+  min-width: 0;
+}
+
+@media (min-width: 1024px) {
+  .waesy-app-studio-split {
+    display: grid;
+    grid-template-columns: 5rem minmax(21.25rem, 23.75rem) minmax(0, 1fr);
+    gap: 1rem;
+    height: calc(100dvh - 8.5rem);
+    min-height: 44rem;
+    align-items: stretch;
+    overflow: hidden;
+  }
+
+  .waesy-app-studio-rail {
+    flex-direction: column;
+    overflow-y: auto;
+    overflow-x: hidden;
+    height: 100%;
+    padding: 0.5rem;
+  }
+
+  .waesy-app-studio-drawer {
+    height: 100%;
+    overflow-y: auto;
+    padding-right: 0.25rem;
+  }
+
+  .waesy-app-studio-stage {
+    height: 100%;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+  }
+}
+
+.waesy-splash-dot-delay-1 {
+  animation-delay: 0.2s;
+}
+
+.waesy-splash-dot-delay-2 {
+  animation-delay: 0.4s;
+}
+
+/* ── Waesy Document Studio (TipTap ProseMirror & Read Preview) ── */
+.waesy-doc-editor .ProseMirror {
+  outline: none;
+  min-height: 16rem;
+}
+
+.waesy-doc-editor table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-block: 1rem;
+}
+
+.waesy-doc-editor td,
+.waesy-doc-editor th {
+  border: 1px solid var(--color-border);
+  padding: 0.5rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.waesy-doc-editor th {
+  background-color: color-mix(in oklab, var(--color-muted) 50%, transparent);
+  font-weight: 600;
+}
+
+.waesy-doc-editor img {
+  border-radius: var(--radius-lg);
+  max-width: 100%;
+  height: auto;
+}
+
+.waesy-doc-spacing-compact .ProseMirror p {
+  margin-block: 0.25rem;
+}
+
+.waesy-doc-spacing-compact .ProseMirror h2 {
+  margin-top: 0.75rem;
+  margin-bottom: 0.25rem;
+}
+
+.waesy-doc-spacing-normal .ProseMirror p {
+  margin-block: 0.5rem;
+}
+
+.waesy-doc-spacing-normal .ProseMirror h2 {
+  margin-top: 1.25rem;
+  margin-bottom: 0.5rem;
+}
+
+.waesy-doc-spacing-relaxed .ProseMirror p {
+  margin-block: 0.75rem;
+}
+
+.waesy-doc-spacing-relaxed .ProseMirror h2 {
+  margin-top: 1.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.waesy-doc-editor hr[data-page-break="true"],
+.waesy-doc-editor hr.waesy-page-break {
+  border: 0;
+  border-top: 2px dashed var(--color-border);
+  margin-block: 1.5rem;
+  position: relative;
+}
+
+.waesy-doc-editor ul[data-type="taskList"] {
+  list-style: none;
+  padding-left: 0;
+}
+
+.waesy-doc-editor li[data-type="taskItem"] {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding-left: 0.25rem;
+}
+
+.waesy-doc-editor li[data-type="taskItem"]::before {
+  content: "";
+  width: 0.875rem;
+  height: 0.875rem;
+  margin-top: 0.25rem;
+  border-radius: 0.25rem;
+  border: 1.5px solid var(--color-muted-foreground);
+  background-color: transparent;
+  flex-shrink: 0;
+}
+
+.waesy-doc-editor li[data-type="taskItem"][data-checked="true"]::before {
+  content: "";
+  border-color: var(--color-primary);
+  background-color: var(--color-primary);
+}
+
+.waesy-doc-margin-narrow {
+  padding: 1rem 1.25rem;
+}
+
+.waesy-doc-margin-normal {
+  padding: 1.5rem 2rem;
+}
+
+.waesy-doc-margin-wide {
+  padding: 2.5rem 3rem;
+}
+
+@media print {
+  .waesy-doc-editor hr[data-page-break="true"],
+  .waesy-doc-editor hr.waesy-page-break {
+    border: 0;
+    margin: 0;
+    break-after: page;
+    page-break-after: always;
+  }
+}
+
+/* ===========================================================================
+ * OMNI-BUILDER MARQUEE CANÔNICO (SELO/LOGOS, DEPOIMENTOS, GALERIA)
+ * ===========================================================================*/
+@keyframes waesy-marquee-track {
+  from {
+    transform: translateX(0%);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+.waesy-marquee-track {
+  animation: waesy-marquee-track 28s linear infinite;
+  will-change: transform;
+}
+
+.waesy-marquee-container:hover .waesy-marquee-track {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .waesy-marquee-track {
+    animation: none;
+  }
+}
+
+/* ===========================================================================
+ * OMNI-BUILDER ESCOPO UNIVERSAL DE MÍDIA (SHAPE, FIT, OPACIDADE, MONOCROMÁTICO)
+ * ===========================================================================*/
+.waesy-block-media-scope[data-media-fit="contain"] img {
+  object-fit: contain;
+}
+
+.waesy-block-media-scope[data-media-fit="cover"] img {
+  object-fit: cover;
+}
+
+.waesy-block-media-scope[data-media-mono="true"] img {
+  filter: grayscale(1);
+  transition: filter 200ms ease;
+}
+
+.waesy-block-media-scope[data-media-mono="true"] img:hover {
+  filter: grayscale(0);
+}
+
+.waesy-block-media-scope[data-media-opacity="true"] img {
+  opacity: var(--waesy-media-opacity, 1);
+}
+
+.waesy-block-media-scope[data-media-shape="circle"] img {
+  border-radius: 9999px;
+  aspect-ratio: 1 / 1;
+}
+
+.waesy-block-media-scope[data-media-shape="squircle"] img {
+  border-radius: 1rem;
+  aspect-ratio: 1 / 1;
+}
+
+.waesy-block-media-scope[data-media-shape="square"] img {
+  border-radius: 0;
+  aspect-ratio: 1 / 1;
+}
+
+.waesy-block-media-scope[data-media-shape="landscape"] img {
+  border-radius: 0.75rem;
+  aspect-ratio: 16 / 9;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .waesy-block-media-scope[data-media-mono="true"] img {
+    transition: none;
+  }
 }
 
 

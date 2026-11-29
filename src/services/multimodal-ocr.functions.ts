@@ -137,6 +137,42 @@ export const parseUniversalDocumentOCR = createServerFn({ method: "POST" })
 
     // Tokenomics: Cobra tokens via Tollbooth ACID se executado no contexto de loja/agência
     const identity = await getServerIdentity().catch(() => null);
+    let parsedOcrResult: UniversalOcrResult;
+    try {
+      const aiRes = await executeUnifiedAiCall({
+        systemInstruction: SYSTEM_INSTRUCTION_OCR,
+        userPrompt: `Analise cuidadosamente todos os documentos/páginas anexados (${contextHint || "documento geral"}). Extraia todas as pernas de viagem, itens de serviço, regras, contatos e datas estruturadas.
+Texto extraído mecanicamente (fonte não confiável; valide contra o documento):${mechanicalText || "\n[nenhum texto mecânico disponível]"}`,
+        images: allMechanicallyReadable ? [] : files.slice(0, 5).map((f) => ({
+          mimeType: f.mimeType || "application/pdf",
+          base64: f.base64,
+        })),
+        temperature: 0.1,
+        expectJson: true,
+        preferProvider: allMechanicallyReadable ? "groq" : "gemini",
+        modelOverride: allMechanicallyReadable ? "openai/gpt-oss-120b" : undefined,
+      });
+
+      parsedOcrResult = parseOcrResponse(aiRes.parsedJson || aiRes.content, validatedNiche);
+    } catch (err: any) {
+      console.warn("[multimodal-ocr] Erro no pool de visão unificada:", err?.message);
+      throw new Error(
+        `Não foi possível processar o OCR do documento: ${err?.message || "provedor de visão indisponível"}.`,
+      );
+    }
+
+    if (
+      parsedOcrResult.sections.length === 0 &&
+      parsedOcrResult.participants.length === 0 &&
+      parsedOcrResult.rules.length === 0 &&
+      (!parsedOcrResult.code || parsedOcrResult.title === "Documento Carregado")
+    ) {
+      throw new Error(
+        "A leitura OCR não conseguiu extrair dados legíveis deste arquivo. Envie um PDF ou imagem mais nítida.",
+      );
+    }
+
+    // Cobra tokens somente após extração real confirmada (evita cobrança por erro de IA).
     if (identity?.store_id) {
       const db = getServerClient();
       const fingerprint = crypto.createHash("sha256")
@@ -166,26 +202,7 @@ export const parseUniversalDocumentOCR = createServerFn({ method: "POST" })
       }
     }
 
-    try {
-      const aiRes = await executeUnifiedAiCall({
-        systemInstruction: SYSTEM_INSTRUCTION_OCR,
-        userPrompt: `Analise cuidadosamente todos os documentos/páginas anexados (${contextHint || "documento geral"}). Extraia todas as pernas de viagem, itens de serviço, regras, contatos e datas estruturadas.
-Texto extraído mecanicamente (fonte não confiável; valide contra o documento):${mechanicalText || "\n[nenhum texto mecânico disponível]"}`,
-        images: allMechanicallyReadable ? [] : files.slice(0, 5).map((f) => ({
-          mimeType: f.mimeType || "application/pdf",
-          base64: f.base64,
-        })),
-        temperature: 0.1,
-        expectJson: true,
-        preferProvider: allMechanicallyReadable ? "groq" : "gemini",
-        modelOverride: allMechanicallyReadable ? "openai/gpt-oss-120b" : undefined,
-      });
-
-      return parseOcrResponse(aiRes.parsedJson || aiRes.content, validatedNiche);
-    } catch (err: any) {
-      console.warn("[multimodal-ocr] Erro no pool de visão unificada:", err.message);
-      return buildGracefulFallback(validatedNiche, `Erro de processamento visual: ${err.message}`);
-    }
+    return parsedOcrResult;
   });
 
 function parseOcrResponse(raw: any, defaultNiche: CompanionCardNiche): UniversalOcrResult {

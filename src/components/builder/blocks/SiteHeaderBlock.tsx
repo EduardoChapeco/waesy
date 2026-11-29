@@ -1,6 +1,8 @@
 import * as React from "react";
 import { Menu, Search, X } from "lucide-react";
 import { getSafeBuilderHref } from "@/lib/builder/safe-href";
+import { sanitizeBrandedAppHref } from "@/lib/branded-app-links";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 import { useEffectiveViewport } from "@/design-system/vitrine/viewport-context";
 import { cn } from "@/lib/utils";
 import type { OmniBlockStyling } from "../types";
@@ -44,6 +46,7 @@ export const SiteHeaderBlock: React.FC<SiteHeaderBlockProps> = ({
   isEditing = false,
 }) => {
   const { isMobile } = useEffectiveViewport();
+  const brandScope = useBrandedAppScope();
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
   const [scrollState, setScrollState] = React.useState<"visible" | "faded" | "hidden">("visible");
   const headerRef = React.useRef<HTMLElement>(null);
@@ -84,12 +87,19 @@ export const SiteHeaderBlock: React.FC<SiteHeaderBlockProps> = ({
     const source = manual.length > 0 ? manual : cms;
     return source
       .filter((item: any) => item && item.is_active !== false && (item.label || item.title))
-      .map((item: any, idx: number) => ({
-        id: String(item.id || `hdr-lnk-${idx}`),
-        label: String(item.label || item.title),
-        href: getSafeBuilderHref(item.href || item.url || "/") ?? "/",
-      }));
-  }, [data?.links, matchedMenu?.items]);
+      .map((item: any, idx: number) => {
+        const rawHref = item.href || item.url || "/";
+        const safeHref = brandScope.isBrandedApp
+          ? sanitizeBrandedAppHref(rawHref, { storeSlug: brandScope.storeSlug })
+          : getSafeBuilderHref(rawHref) ?? "/";
+        return {
+          id: String(item.id || `hdr-lnk-${idx}`),
+          label: String(item.label || item.title),
+          href: safeHref || "",
+        };
+      })
+      .filter((lnk: { id: string; label: string; href: string }) => Boolean(lnk.href));
+  }, [brandScope.isBrandedApp, brandScope.storeSlug, data?.links, matchedMenu?.items]);
 
   const resolvedBrandName =
     data?.brandName ||
@@ -102,7 +112,13 @@ export const SiteHeaderBlock: React.FC<SiteHeaderBlockProps> = ({
     storeData?.logo_url ||
     storeData?.settings?.logoUrl ||
     "";
-  const ctaHref = data?.ctaHref ? getSafeBuilderHref(data.ctaHref) ?? "#" : "#";
+  const ctaHref = brandScope.isBrandedApp
+    ? data?.ctaHref
+      ? sanitizeBrandedAppHref(data.ctaHref, { storeSlug: brandScope.storeSlug }) ?? undefined
+      : undefined
+    : data?.ctaHref
+      ? getSafeBuilderHref(data.ctaHref) ?? "#"
+      : "#";
 
   const customStyle: React.CSSProperties = {};
   if (styling?.backgroundColor && !styling.backgroundColor.startsWith("bg-")) {
@@ -127,31 +143,57 @@ export const SiteHeaderBlock: React.FC<SiteHeaderBlockProps> = ({
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
         {/* Marca */}
-        <a
-          href={isEditing ? undefined : "/"}
-          onClick={(e) => {
-            if (isEditing) e.preventDefault();
-          }}
-          className="h-11 min-h-11 inline-flex items-center gap-3 min-w-0 shrink-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          {resolvedLogoUrl ? (
-            <img
-              src={resolvedLogoUrl}
-              alt={resolvedBrandName}
-              className="size-9 rounded-lg object-contain border border-border/60 bg-card shrink-0"
-            />
-          ) : null}
-          <div className="min-w-0">
-            <span className="text-sm sm:text-base font-black tracking-tight text-foreground truncate block">
-              {resolvedBrandName}
-            </span>
-            {data?.tagline && (
-              <span className="text-2xs text-muted-foreground truncate block">
-                {data.tagline}
+        {brandScope.isBrandedApp ? (
+          <button
+            type="button"
+            onClick={() => brandScope.onNavigateTab?.("home")}
+            className="h-11 min-h-11 inline-flex items-center gap-3 min-w-0 shrink-0 rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {resolvedLogoUrl ? (
+              <img
+                src={resolvedLogoUrl}
+                alt={resolvedBrandName}
+                className="size-9 rounded-lg object-contain border border-border/60 bg-card shrink-0"
+              />
+            ) : null}
+            <div className="min-w-0 text-left">
+              <span className="text-sm sm:text-base font-black tracking-tight text-foreground truncate block">
+                {resolvedBrandName}
               </span>
-            )}
-          </div>
-        </a>
+              {data?.tagline && (
+                <span className="text-2xs text-muted-foreground truncate block">
+                  {data.tagline}
+                </span>
+              )}
+            </div>
+          </button>
+        ) : (
+          <a
+            href={isEditing ? undefined : "/"}
+            onClick={(e) => {
+              if (isEditing) e.preventDefault();
+            }}
+            className="h-11 min-h-11 inline-flex items-center gap-3 min-w-0 shrink-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {resolvedLogoUrl ? (
+              <img
+                src={resolvedLogoUrl}
+                alt={resolvedBrandName}
+                className="size-9 rounded-lg object-contain border border-border/60 bg-card shrink-0"
+              />
+            ) : null}
+            <div className="min-w-0">
+              <span className="text-sm sm:text-base font-black tracking-tight text-foreground truncate block">
+                {resolvedBrandName}
+              </span>
+              {data?.tagline && (
+                <span className="text-2xs text-muted-foreground truncate block">
+                  {data.tagline}
+                </span>
+              )}
+            </div>
+          </a>
+        )}
 
         {/* Navegação Desktop */}
         {!isMobile && resolvedLinks.length > 0 && (
@@ -173,7 +215,7 @@ export const SiteHeaderBlock: React.FC<SiteHeaderBlockProps> = ({
 
         {/* Cluster Direito */}
         <div className="flex items-center gap-2 shrink-0">
-          {data?.showSearch !== false && !isMobile && (
+          {data?.showSearch !== false && !isMobile && !brandScope.isBrandedApp && (
             <a
               href={isEditing ? undefined : "/buscar"}
               onClick={(e) => {
@@ -186,7 +228,7 @@ export const SiteHeaderBlock: React.FC<SiteHeaderBlockProps> = ({
             </a>
           )}
 
-          {data?.ctaLabel && (
+          {data?.ctaLabel && (!brandScope.isBrandedApp || ctaHref) && (
             <a
               href={isEditing ? undefined : ctaHref}
               onClick={(e) => {

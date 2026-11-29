@@ -580,14 +580,14 @@ async function internalDispatchHotOfferToWhatsAppGroups(params: {
         errorMessage = err?.message || "Erro ao enviar mensagem ao grupo";
         failedCount++;
       }
-    } else {
-      // Queue in whatsapp_outbox if no live adapter connection is active right now
+    } else if (chosenInstance?.id && String((chosenInstance as any).status || "").toLowerCase() === "connected") {
+      // Queue in whatsapp_outbox somente quando existe instância conectada
       const { data: outboxRow, error: outboxErr } = await supabase
         .from("whatsapp_outbox")
         .insert({
           store_id: params.storeId,
-          channel_instance_id: chosenInstance?.id || null,
-          provider: chosenInstance?.provider || "evolution_api",
+          channel_instance_id: chosenInstance.id,
+          provider: chosenInstance.provider || "evolution_api",
           idempotency_key: `hot_offer:${params.hotOffer.id}:grp:${groupId}`,
           recipient_phone: groupJid,
           message_type: effectiveMediaUrl ? "image" : "text",
@@ -612,6 +612,10 @@ async function internalDispatchHotOfferToWhatsAppGroups(params: {
         providerMessageId = outboxRow?.id ? String(outboxRow.id) : null;
         sentCount++;
       }
+    } else {
+      status = "failed";
+      errorMessage = "Nenhuma instância WhatsApp conectada na empresa para disparo no grupo.";
+      failedCount++;
     }
 
     await supabase.from("offer_campaign_dispatches").insert({

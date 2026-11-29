@@ -508,6 +508,24 @@ export const updateTicketStatus = createServerFn({ method: "POST" })
 
     if (error) throw new Error(`Falha ao atualizar chamado: ${error.message}`);
 
+    // Espelha mudanca de status em operator_support_tickets (evita split-brain)
+    try {
+      const mappedOpStatus = (data as any).status === "under_review" ? "in_progress" : (data as any).status;
+      if (mappedOpStatus && ticket.title) {
+        let opUpd = db
+          .from("operator_support_tickets")
+          .update({ status: mappedOpStatus, updated_at: new Date().toISOString() })
+          .eq("store_id", identity.store_id)
+          .eq("subject", ticket.title);
+        if (ticket.thread_id) {
+          opUpd = opUpd.eq("thread_id", ticket.thread_id);
+        }
+        await opUpd;
+      }
+    } catch {
+      // Best-effort sync
+    }
+
     if (ticket.thread_id) {
       await db.from("chat_messages").insert({
         thread_id: ticket.thread_id,
@@ -556,6 +574,9 @@ export const createLinkedCustomerTaskSchema = z.object({
   storeId: z.string().uuid().optional(),
   threadId: z.string().uuid().optional().nullable(),
   customerId: z.string().optional().nullable(),
+  crmLeadId: z.string().uuid().optional().nullable(),
+  linkedTicketId: z.string().uuid().optional().nullable(),
+  linkedTicketCode: z.string().optional().nullable(),
   customerName: z.string().trim().min(1).max(120),
   customerPhone: z.string().optional().nullable(),
   customerAvatarUrl: z.string().optional().nullable(),
@@ -581,6 +602,9 @@ export const createLinkedCustomerTask = createServerFn({ method: "POST" })
       storeId: inputStoreId,
       threadId,
       customerId,
+      crmLeadId,
+      linkedTicketId,
+      linkedTicketCode,
       customerName,
       customerPhone,
       customerAvatarUrl,
@@ -661,12 +685,43 @@ export const createLinkedCustomerTask = createServerFn({ method: "POST" })
       ),
     );
 
+    const resolvedTicketId = linkedTicketId || (entityType === "ticket" && entityId ? entityId : null);
+    const finalAssigneeId = assignedToProfileId || identity.id;
+    const isUuid = (val?: string | null) =>
+      Boolean(val && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val));
+
+    // Resolve vínculo normalizado com customers_crm / leads_crm sem violar FKs
+    let normalizedCustomerCrmId: string | null = null;
+    if (isUuid(customerId)) {
+      const { data: crmRow } = await db
+        .from("customers_crm")
+        .select("id")
+        .eq("store_id", storeId)
+        .or(`id.eq.${customerId},profile_id.eq.${customerId}`)
+        .limit(1)
+        .maybeSingle();
+      if (crmRow?.id) normalizedCustomerCrmId = crmRow.id;
+    }
+
+    let normalizedLeadId: string | null = crmLeadId || null;
+    if (!normalizedLeadId && threadId) {
+      const { data: tRow } = await db
+        .from("chat_threads")
+        .select("lead_id")
+        .eq("id", threadId)
+        .eq("store_id", storeId)
+        .maybeSingle();
+      if (tRow?.lead_id) normalizedLeadId = tRow.lead_id;
+    }
+
     const customFields = {
       customer_id: customerId || null,
       customer_name: customerName,
       customer_phone: customerPhone || null,
       customer_avatar_url: customerAvatarUrl || null,
       thread_id: threadId || null,
+      linked_ticket_id: resolvedTicketId,
+      linked_ticket_code: linkedTicketCode || (entityType === "ticket" ? entityCode || null : null),
       customer_trace_hash: customerTraceHash,
       entity_trace_hash: entityTraceHash,
       trace_hash: compositeTraceHash,
@@ -683,14 +738,17 @@ export const createLinkedCustomerTask = createServerFn({ method: "POST" })
         store_id: storeId,
         task_code: taskCode,
         created_by_profile_id: identity.id,
-        assigned_to_profile_id: assignedToProfileId || identity.id,
+        assigned_to_profile_id: finalAssigneeId,
+        assignee_ids: finalAssigneeId ? [finalAssigneeId] : [],
+        crm_lead_id: normalizedLeadId,
+        customer_id: normalizedCustomerCrmId,
         title: title.trim(),
         description: description?.trim() || `Vínculo automático: ${customerName} (${compositeTraceHash})`,
         priority,
         status: "todo",
         due_date: dueDate ? new Date(dueDate).toISOString() : null,
-        context_type: mappedContextType,
-        context_id: customerId || entityId || null,
+        context_type: resolvedTicketId ? "service" : mappedContextType,
+        context_id: resolvedTicketId || customerId || entityId || null,
         context_label: `${customerName} · ${compositeTraceHash}`,
         tags,
         is_my_day: isMyDay,
@@ -701,6 +759,28 @@ export const createLinkedCustomerTask = createServerFn({ method: "POST" })
       .single();
 
     if (error) throw new Error(`Falha ao criar tarefa vinculada: ${error.message}`);
+
+    // Atualiza visão 360º no CRM e notifica o responsável da tarefa
+    if (normalizedCustomerCrmId) {
+      await db
+        .from("customers_crm")
+        .update({ last_commercial_touch_at: new Date().toISOString() })
+        .eq("id", normalizedCustomerCrmId)
+        .eq("store_id", storeId)
+        .then(() => null, () => null);
+    }
+    if (finalAssigneeId && finalAssigneeId !== identity.id) {
+      try {
+        await db.from("notifications").insert({
+          user_id: finalAssigneeId,
+          type: "task_assigned_from_chat",
+          title: `Nova tarefa ${taskCode} atribuída`,
+          message: `${title.trim()} (${customerName})`,
+          link_url: `/workspace/tarefas?taskId=${created.id}`,
+        });
+      } catch {}
+    }
+
     return created;
   });
 
@@ -738,15 +818,22 @@ export const toggleCustomerOnboardingStep = createServerFn({ method: "POST" })
     assertStoreAccess(identity);
     const db = getServerClient();
 
+    if (!threadId && !tripId) {
+      throw new Error("Informe a conversa ou viagem para atualizar o checklist de onboarding.");
+    }
+
     let updatedSteps: Record<string, boolean> = {};
 
     if (threadId) {
-      const { data: threadRow } = await db
+      const { data: threadRow, error: threadReadErr } = await db
         .from("chat_threads")
-        .select("metadata")
+        .select("id, metadata, crm_customer_id")
         .eq("id", threadId)
         .eq("store_id", storeId)
         .maybeSingle();
+
+      if (threadReadErr) throw new Error(`Falha ao consultar conversa: ${threadReadErr.message}`);
+      if (!threadRow?.id) throw new Error("Conversa não encontrada para atualizar etapa de onboarding.");
 
       const currentMeta = ((threadRow?.metadata as any) || {}) as Record<string, any>;
       const existingSteps = (currentMeta.cs_onboarding_steps || {}) as Record<string, boolean>;
@@ -754,7 +841,7 @@ export const toggleCustomerOnboardingStep = createServerFn({ method: "POST" })
         ...existingSteps,
         [stepKey]: completed,
       };
-      await db
+      const { error: threadUpdateErr } = await db
         .from("chat_threads")
         .update({
           metadata: {
@@ -766,15 +853,51 @@ export const toggleCustomerOnboardingStep = createServerFn({ method: "POST" })
         })
         .eq("id", threadId)
         .eq("store_id", storeId);
+
+      if (threadUpdateErr) {
+        throw new Error(`Falha ao salvar etapa de onboarding na conversa: ${threadUpdateErr.message}`);
+      }
+
+      // Persiste tambem no cadastro Master do cliente (customers_crm.custom_fields) para nao ficar isolado na thread
+      const targetCrmCustId = (threadRow as any)?.crm_customer_id || currentMeta.crm_customer_id || null;
+      if (targetCrmCustId) {
+        try {
+          const { data: crmRow } = await db
+            .from("customers_crm")
+            .select("id, custom_fields")
+            .eq("id", targetCrmCustId)
+            .eq("store_id", storeId)
+            .maybeSingle();
+          if (crmRow?.id) {
+            const prevCf = (((crmRow.custom_fields as any) || {}) as Record<string, any>);
+            await db
+              .from("customers_crm")
+              .update({
+                custom_fields: {
+                  ...prevCf,
+                  cs_onboarding_steps: { ...(prevCf.cs_onboarding_steps || {}), ...updatedSteps },
+                },
+                updated_at: new Date().toISOString(),
+              })
+              .eq("id", crmRow.id)
+              .eq("store_id", storeId);
+          }
+        } catch {
+          // Best-effort sync
+        }
+      }
     }
 
     if (tripId) {
-      const { data: tripRow } = await db
+      const { data: tripRow, error: tripReadErr } = await db
         .from("tourism_trips")
-        .select("financial_details")
+        .select("id, financial_details")
         .eq("id", tripId)
         .eq("store_id", storeId)
         .maybeSingle();
+
+      if (tripReadErr) throw new Error(`Falha ao consultar viagem: ${tripReadErr.message}`);
+      if (!tripRow?.id) throw new Error("Viagem não encontrada para atualizar etapa de onboarding.");
 
       const currentFin = ((tripRow?.financial_details as any) || {}) as Record<string, any>;
       const existingSteps = (currentFin.cs_onboarding_steps || {}) as Record<string, boolean>;
@@ -783,7 +906,7 @@ export const toggleCustomerOnboardingStep = createServerFn({ method: "POST" })
         ...updatedSteps,
         [stepKey]: completed,
       };
-      await db
+      const { error: tripUpdateErr } = await db
         .from("tourism_trips")
         .update({
           financial_details: {
@@ -794,6 +917,10 @@ export const toggleCustomerOnboardingStep = createServerFn({ method: "POST" })
         } as any)
         .eq("id", tripId)
         .eq("store_id", storeId);
+
+      if (tripUpdateErr) {
+        throw new Error(`Falha ao salvar etapa de onboarding na viagem: ${tripUpdateErr.message}`);
+      }
     }
 
     return {
@@ -819,13 +946,19 @@ export const generateOmnichannelCopilotInsight = createServerFn({ method: "POST"
     const db = getServerClient();
     const { data: thread } = await db
       .from("chat_threads")
-      .select("id, store_id")
+      .select("id, store_id, context_type")
       .eq("id", data.threadId)
       .maybeSingle();
 
     if (!thread) throw new Error("Conversa não encontrada.");
     const storeId = data.storeId || thread.store_id;
     assertStoreAccess(identity, STAFF_ROLES, storeId);
+
+    const { requireStoreModuleAccess } = await import("@/lib/auth-guards.server");
+    await requireStoreModuleAccess("module_ai_copilot_voice", storeId, { db, identity });
+    if (thread.context_type === "whatsapp") {
+      await requireStoreModuleAccess("module_omnichannel_whatsapp", storeId, { db, identity });
+    }
 
     const { buildMultiNicheCopilotContextAndReply } = await import("../omnichannel-ai-copilot.server");
     return buildMultiNicheCopilotContextAndReply({
@@ -869,6 +1002,15 @@ export const autoFillLeadDossierFromChatAi = createServerFn({ method: "POST" })
     if (!storeId) throw new Error("Loja não identificada.");
     assertStoreAccess(identity, STAFF_ROLES, storeId);
 
+    // Gating estrito: exige módulos Atendimento/WhatsApp + IA Copilot ativos E WhatsApp REALMENTE conectado
+    const { requireStoreModuleAccess } = await import("@/lib/auth-guards.server");
+    const { requireStoreConnectedWhatsApp } = await import(
+      "@/lib/whatsapp/whatsapp-connection-ssot.server"
+    );
+    await requireStoreModuleAccess("module_omnichannel_whatsapp", storeId, { db, identity });
+    await requireStoreModuleAccess("module_ai_copilot_voice", storeId, { db, identity });
+    await requireStoreConnectedWhatsApp(db, storeId);
+
     const { extractLeadDossierFromThreadServer } = await import("../omnichannel-ai-copilot.server");
     return extractLeadDossierFromThreadServer({
       db,
@@ -878,5 +1020,6 @@ export const autoFillLeadDossierFromChatAi = createServerFn({ method: "POST" })
       ownerId: identity.id,
       apply: Boolean(data.apply),
       overwriteExisting: Boolean(data.overwriteExisting),
+      requireConnectedWhatsApp: true,
     });
   });

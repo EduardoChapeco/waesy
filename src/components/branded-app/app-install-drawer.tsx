@@ -197,7 +197,7 @@ export function AppInstallDrawer({
         variant="outline"
         onClick={() => setDrawerOpen(true)}
         className={cn(
-          "h-11 min-h-11 px-3 rounded-full text-xs font-bold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring shrink-0",
+          "h-11 min-h-11 px-3 rounded-lg text-xs font-bold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring shrink-0",
           className,
         )}
       >
@@ -288,7 +288,7 @@ export function AppInstallDrawer({
             ) : null}
 
             {isInstalledFeedback ? (
-              <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/30 p-3 flex items-center gap-2 text-xs font-bold text-emerald-700">
+              <div className="rounded-xl bg-success/10 border border-success/30 p-3 flex items-center gap-2 text-xs font-bold text-success">
                 <CheckCircle2 className="size-4 shrink-0" />
                 <span>Aplicativo instalado com sucesso!</span>
               </div>
@@ -304,7 +304,7 @@ export function AppInstallDrawer({
                 <button
                   type="button"
                   onClick={() => setShowQrCode((v) => !v)}
-                  className="text-xs font-bold text-primary hover:underline cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2"
+                  className="min-h-11 px-2 text-xs font-bold text-primary hover:underline cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2"
                 >
                   {showQrCode ? "Ocultar QR" : "Exibir QR Code"}
                 </button>
@@ -331,7 +331,7 @@ export function AppInstallDrawer({
                     toast.error("Não foi possível copiar o link.");
                   }
                 }}
-                className="w-full h-11 min-h-11 rounded-xl text-xs font-bold gap-2 cursor-pointer"
+                className="w-full h-11 min-h-11 rounded-lg text-xs font-bold gap-2 cursor-pointer"
               >
                 <Copy className="size-4" />
                 <span>Copiar Link do Aplicativo</span>
@@ -343,7 +343,7 @@ export function AppInstallDrawer({
                 type="button"
                 variant="outline"
                 onClick={handleDismiss}
-                className="flex-1 h-11 min-h-11 text-xs font-semibold rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="flex-1 h-11 min-h-11 text-xs font-semibold rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 Agora não
               </Button>
@@ -352,7 +352,7 @@ export function AppInstallDrawer({
                   type="button"
                   onClick={handleInstallAction}
                   style={{ "--dyn-bg": themeColor } as React.CSSProperties}
-                  className="flex-1 h-11 min-h-11 text-xs font-bold rounded-xl waesy-dyn-bg text-neutral-50 gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="flex-1 h-11 min-h-11 text-xs font-bold rounded-lg waesy-dyn-bg text-neutral-50 gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <Download className="size-4" />
                   <span>Instalar Agora</span>
@@ -361,7 +361,7 @@ export function AppInstallDrawer({
                 <Button
                   type="button"
                   onClick={handleDismiss}
-                  className="flex-1 h-11 min-h-11 text-xs font-bold rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="flex-1 h-11 min-h-11 text-xs font-bold rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   Entendi
                 </Button>

@@ -41,7 +41,7 @@ export interface FullViewportKanbanProps<T = any> {
 export function FullViewportKanban<T = any>({
   columns,
   className,
-  columnWidthClass = "w-76 sm:w-80",
+  columnWidthClass = "min-w-72 flex-1",
   onDropItem,
 }: FullViewportKanbanProps<T>) {
   const [dragOverColId, setDragOverColId] = React.useState<string | null>(null);
@@ -49,7 +49,7 @@ export function FullViewportKanban<T = any>({
   return (
     <div
       className={cn(
-        "tab-list flex gap-4 items-stretch flex-1 min-h-144 pb-4 overflow-x-auto no-scrollbar select-none",
+        "tab-list flex w-full gap-4 items-stretch flex-1 min-h-144 pb-4 overflow-x-auto no-scrollbar select-none",
         className
       )}
     >

@@ -145,7 +145,7 @@ async function sendEvolution(instance: OutboundInstance, message: OutboundMessag
         title: stringValue(message.payload.title) || "Opções disponíveis",
         description: promptText,
         buttonText: stringValue(message.payload.buttonText) || "Ver opções",
-        footerText: stringValue(message.payload.footer) || "Waesy",
+        footerText: stringValue(message.payload.footer) || "Selecione uma opção",
         sections,
       };
     } else if (buttons.length > 0) {
@@ -449,4 +449,235 @@ export async function sendWhatsAppReaction(
     return false;
   }
   return false;
+}
+
+/**
+ * Envia proposta completa no WhatsApp:
+ * (a) Imagem PNG visual do card (quando gerada),
+ * (b) Resumo curto e claro, e
+ * (c) Link interativo da Proposta Web (/proposta/:token).
+ */
+export async function dispatchProposalCardToWhatsApp(params: {
+  instance: OutboundInstance;
+  recipientPhone: string;
+  imageUrl?: string | null;
+  summaryText: string;
+  proposalUrl: string;
+}): Promise<{ ok: boolean; externalMessageId?: string; error?: string }> {
+  const fullCaption = `${params.summaryText.trim()}\n\nAcesse sua proposta interativa completa (fotos, roteiro e aprovação):\n${params.proposalUrl}`;
+
+  if (params.imageUrl) {
+    try {
+      const imgResult = await sendWithWhatsAppAdapter(params.instance, {
+        recipientPhone: params.recipientPhone,
+        messageType: "image",
+        payload: {
+          media_url: params.imageUrl,
+          caption: fullCaption,
+          text: fullCaption,
+        },
+      });
+      return { ok: true, externalMessageId: imgResult.externalMessageId };
+    } catch (err: any) {
+      console.warn("[dispatchProposalCardToWhatsApp] Falha ao enviar imagem, tentando texto:", err?.message || err);
+    }
+  }
+
+  try {
+    const txtResult = await sendWithWhatsAppAdapter(params.instance, {
+      recipientPhone: params.recipientPhone,
+      messageType: "text",
+      payload: { text: fullCaption },
+    });
+    return { ok: true, externalMessageId: txtResult.externalMessageId };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || "Falha ao enviar proposta no WhatsApp" };
+  }
+}
+
+/**
+ * Submete um template oficial na Meta Graph API v20.0 (`POST /{waba_id}/message_templates`).
+ * Requer instância `meta_cloud_api` com `business_account_id` (WABA ID) e `access_token`.
+ */
+export async function submitMetaOfficialTemplate(params: {
+  instance: OutboundInstance & { business_account_id?: string | null };
+  payload: Record<string, unknown>;
+}): Promise<{
+  submitted: boolean;
+  metaTemplateId: string | null;
+  status: "draft" | "pending" | "approved" | "rejected";
+  rejectionReason?: string | null;
+  errorMessage?: string | null;
+}> {
+  const { mapMetaGraphStatusToLocal } = await import("@/lib/whatsapp-hybrid-templates");
+  const secret = secrets(params.instance);
+  const accessToken = stringValue(secret.access_token, secret.api_key, secret.token);
+  const wabaId = stringValue(
+    params.instance.business_account_id,
+    params.instance.public_config?.business_account_id,
+    params.instance.public_config?.waba_id,
+    secret.business_account_id,
+    secret.waba_id,
+  );
+  if (!accessToken || !wabaId) {
+    return {
+      submitted: false,
+      metaTemplateId: null,
+      status: "draft",
+      errorMessage: "Configure WABA ID (business_account_id) e Access Token na instância Meta Cloud API para submissão oficial.",
+    };
+  }
+  const response = await fetch(
+    `https://graph.facebook.com/v20.0/${encodeURIComponent(wabaId)}/message_templates`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(params.payload),
+      signal: AbortSignal.timeout(15000),
+    },
+  );
+  const json = await readJson(response);
+  if (!response.ok) {
+    const errObj = json.error && typeof json.error === "object" ? (json.error as Record<string, unknown>) : {};
+    const msg =
+      stringValue(errObj.error_user_msg, errObj.message, json.message) ||
+      `Meta API HTTP ${response.status}`;
+    return {
+      submitted: false,
+      metaTemplateId: null,
+      status: "rejected",
+      rejectionReason: msg.slice(0, 400),
+      errorMessage: msg,
+    };
+  }
+  const localStatus = mapMetaGraphStatusToLocal(stringValue(json.status) || "PENDING");
+  return {
+    submitted: true,
+    metaTemplateId: stringValue(json.id),
+    status: localStatus === "local" ? "pending" : localStatus,
+    rejectionReason: null,
+  };
+}
+
+/**
+ * Sincroniza status oficiais de aprovação dos templates da WABA na Meta Graph API v20.0.
+ */
+export async function syncMetaOfficialTemplates(params: {
+  instance: OutboundInstance & { business_account_id?: string | null };
+}): Promise<{
+  synced: boolean;
+  templates: Array<{
+    id: string;
+    name: string;
+    language: string;
+    status: "draft" | "pending" | "approved" | "rejected";
+    rejectedReason: string | null;
+  }>;
+  errorMessage?: string | null;
+}> {
+  const { mapMetaGraphStatusToLocal } = await import("@/lib/whatsapp-hybrid-templates");
+  const secret = secrets(params.instance);
+  const accessToken = stringValue(secret.access_token, secret.api_key, secret.token);
+  const wabaId = stringValue(
+    params.instance.business_account_id,
+    params.instance.public_config?.business_account_id,
+    params.instance.public_config?.waba_id,
+    secret.business_account_id,
+    secret.waba_id,
+  );
+  if (!accessToken || !wabaId) {
+    return {
+      synced: false,
+      templates: [],
+      errorMessage: "Instância Meta sem WABA ID ou Access Token configurados.",
+    };
+  }
+  const response = await fetch(
+    `https://graph.facebook.com/v20.0/${encodeURIComponent(wabaId)}/message_templates?fields=id,name,language,status,rejected_reason&limit=100`,
+    {
+      method: "GET",
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(15000),
+    },
+  );
+  const json = await readJson(response);
+  if (!response.ok) {
+    const errObj = json.error && typeof json.error === "object" ? (json.error as Record<string, unknown>) : {};
+    return {
+      synced: false,
+      templates: [],
+      errorMessage: stringValue(errObj.message, json.message) || `Meta API HTTP ${response.status}`,
+    };
+  }
+  const rows = Array.isArray(json.data) ? (json.data as Array<Record<string, unknown>>) : [];
+  return {
+    synced: true,
+    templates: rows
+      .map((r) => {
+        const mapped = mapMetaGraphStatusToLocal(stringValue(r.status));
+        return {
+          id: stringValue(r.id) || "",
+          name: stringValue(r.name) || "",
+          language: stringValue(r.language) || "pt_BR",
+          status: (mapped === "local" ? "pending" : mapped) as "draft" | "pending" | "approved" | "rejected",
+          rejectedReason: stringValue(r.rejected_reason),
+        };
+      })
+      .filter((r) => r.name.length > 0),
+  };
+}
+
+/**
+ * Envia Template Híbrido (Waesy Core):
+ * - Meta Cloud API -> Template Oficial HSM (Header + Body + Footer + Buttons)
+ * - Evolution / WaSender -> Mídia + Texto renderizado com variáveis reais, rodapé e CTAs
+ */
+export async function sendHybridTemplateWithWhatsAppAdapter(params: {
+  instance: OutboundInstance;
+  recipientPhone: string;
+  templateSlug: string;
+  variables: Record<string, string | number | null | undefined>;
+  templateDefinition?: import("@/lib/whatsapp-hybrid-templates").HybridTemplateDefinition;
+}): Promise<AdapterResult & { mode: "meta_template" | "media" | "text"; renderedText: string }> {
+  const { resolveHybridTemplateBySlug, renderHybridTemplateForProvider } = await import(
+    "@/lib/whatsapp-hybrid-templates"
+  );
+  const template = params.templateDefinition || resolveHybridTemplateBySlug(params.templateSlug);
+  if (!template) {
+    throw new OutboundAdapterError("TEMPLATE_NOT_FOUND", `Template híbrido não encontrado: ${params.templateSlug}`, false);
+  }
+
+  const rendered = renderHybridTemplateForProvider({
+    template,
+    provider: params.instance.provider,
+    variables: params.variables,
+  });
+
+  if (rendered.mode === "meta_template") {
+    const res = await sendWithWhatsAppAdapter(params.instance, {
+      recipientPhone: params.recipientPhone,
+      messageType: "template",
+      payload: { template: rendered.template },
+    });
+    return { ...res, mode: "meta_template", renderedText: rendered.renderedText };
+  }
+
+  if (rendered.mode === "media") {
+    const res = await sendWithWhatsAppAdapter(params.instance, {
+      recipientPhone: params.recipientPhone,
+      messageType: rendered.mediaType,
+      payload: { media_url: rendered.mediaUrl, caption: rendered.renderedText, text: rendered.renderedText },
+    });
+    return { ...res, mode: "media", renderedText: rendered.renderedText };
+  }
+
+  const res = await sendWithWhatsAppAdapter(params.instance, {
+    recipientPhone: params.recipientPhone,
+    messageType: "text",
+    payload: { text: rendered.renderedText },
+  });
+  return { ...res, mode: "text", renderedText: rendered.renderedText };
 }

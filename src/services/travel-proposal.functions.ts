@@ -26,6 +26,7 @@ import {
   type ProposalWebTrustBadgesConfig,
 } from "@/lib/tourism/proposal-normalization";
 import { buildDeterministicProposalItinerary } from "@/lib/tourism/quote-ocr-normalizer";
+import { writeWithMissingColumnFallback } from "@/lib/supabase-schema-compat";
 import {
   isInternalCrmOrOperationalCustomKey,
   isSerializedInternalCrmBlob,
@@ -71,6 +72,8 @@ export interface FlightSegmentDTO {
   destination_code?: string;
   destination_city?: string;
   departure_date?: string;
+  /** Data de chegada (pode ser D+1 em voos noturnos). */
+  arrival_date?: string;
   departure_time?: string;
   arrival_time?: string;
   cabin_class?: string;
@@ -612,15 +615,36 @@ function rowToProposalDTO(
     hotels: normalizedStructure.hotels as HotelDTO[],
     itinerary,
     transfers: normalizedTransfers as TransferDTO[],
-    cruises: (Array.isArray(row.cruises) ? row.cruises : Array.isArray(meta.cruises) ? meta.cruises : []) as CruiseDTO[],
+    cruises: (Array.isArray(row.cruises)
+      ? row.cruises
+      : Array.isArray(meta.cruises)
+        ? meta.cruises
+        : Array.isArray((customFields as any)?.cruises)
+          ? (customFields as any).cruises
+          : []) as CruiseDTO[],
     tours: normalizedTours,
-    rooms: Array.isArray(row.rooms) ? row.rooms : Array.isArray(meta.rooms) ? meta.rooms : [],
+    rooms: Array.isArray(row.rooms)
+      ? row.rooms
+      : Array.isArray(meta.rooms)
+        ? meta.rooms
+        : Array.isArray((customFields as any)?.rooms)
+          ? (customFields as any).rooms
+          : [],
     includes,
     excludes,
     pricing: defaultPricing,
     options: normalizedStructure.options as TravelProposalOptionDTO[],
-    map_image_url: row.map_image_url || meta.map_image_url || (customFields as any)?.captured_map_url || null,
-    captured_map_url: row.captured_map_url || meta.captured_map_url || (customFields as any)?.captured_map_url || null,
+    map_image_url:
+      row.map_image_url ||
+      meta.map_image_url ||
+      (customFields as any)?.map_image_url ||
+      (customFields as any)?.captured_map_url ||
+      null,
+    captured_map_url:
+      row.captured_map_url ||
+      meta.captured_map_url ||
+      (customFields as any)?.captured_map_url ||
+      null,
     web_page: (() => {
       const joined = Array.isArray(row.proposal_web_pages)
         ? row.proposal_web_pages[0]
@@ -1447,6 +1471,90 @@ export const createTravelProposalInputSchema = z.object({
   webPageConfig: z.any().optional().nullable(),
 });
 
+function preserveProposalFieldOnSchemaDrift(
+  payload: Record<string, any>,
+  key: string,
+  value: unknown,
+  strippedColumns: ReadonlySet<string>,
+): void {
+  if (value === undefined || value === null) return;
+  if (Array.isArray(value) && value.length === 0) return;
+  if (!strippedColumns.has("custom_fields")) {
+    const currentCf =
+      payload.custom_fields && typeof payload.custom_fields === "object"
+        ? (payload.custom_fields as Record<string, any>)
+        : {};
+    payload.custom_fields = { ...currentCf, [key]: value };
+  }
+  if (payload.pricing && typeof payload.pricing === "object" && !strippedColumns.has("pricing")) {
+    const currentPricingCf =
+      payload.pricing.custom_fields && typeof payload.pricing.custom_fields === "object"
+        ? (payload.pricing.custom_fields as Record<string, any>)
+        : {};
+    payload.pricing = {
+      ...payload.pricing,
+      custom_fields: { ...currentPricingCf, [key]: value },
+    };
+  }
+}
+
+function buildTravelProposalSchemaPreserveMap(): Record<
+  string,
+  (payload: Record<string, any>, value: unknown, strippedColumns: ReadonlySet<string>) => void
+> {
+  const preserveKeys = [
+    "captured_map_url",
+    "map_image_url",
+    "cruises",
+    "origin_iata",
+    "destination_iata",
+    "rooms_count",
+    "children_ages",
+    "airfare_per_adult_cents",
+    "transfer_per_adult_cents",
+    "source_listing_id",
+    "source_listing_origin",
+    "subtitle",
+    "special_notes",
+    "visibility_mode",
+    "is_hidden",
+    "transfers",
+    "tours",
+    "rooms",
+    "options",
+  ] as const;
+
+  const map: Record<
+    string,
+    (payload: Record<string, any>, value: unknown, strippedColumns: ReadonlySet<string>) => void
+  > = {
+    custom_fields: (payload, value, strippedColumns) => {
+      if (
+        value &&
+        typeof value === "object" &&
+        payload.pricing &&
+        typeof payload.pricing === "object" &&
+        !strippedColumns.has("pricing")
+      ) {
+        payload.pricing = {
+          ...payload.pricing,
+          custom_fields: {
+            ...(payload.pricing.custom_fields || {}),
+            ...(value as Record<string, any>),
+          },
+        };
+      }
+    },
+  };
+
+  for (const key of preserveKeys) {
+    map[key] = (payload, value, strippedColumns) => {
+      preserveProposalFieldOnSchemaDrift(payload, key, value, strippedColumns);
+    };
+  }
+  return map;
+}
+
 export const createTravelProposal = createServerFn({ method: "POST" })
   .validator(createTravelProposalInputSchema)
   .handler(
@@ -1638,6 +1746,14 @@ export const createTravelProposal = createServerFn({ method: "POST" })
 
       // 1. Inserção nativa na tabela travel_proposals
       try {
+        const persistedCustomFields: Record<string, any> = hasCustomFields ? { ...normalizedCustomFields } : {};
+        if (input.captured_map_url) {
+          persistedCustomFields.captured_map_url = input.captured_map_url;
+        }
+        if (input.map_image_url || input.captured_map_url) {
+          persistedCustomFields.map_image_url = input.map_image_url || input.captured_map_url;
+        }
+
         const proposalInsertPayload: Record<string, any> = {
           store_id: effectiveStoreId,
           created_by_profile_id: identity?.id || null,
@@ -1651,8 +1767,6 @@ export const createTravelProposal = createServerFn({ method: "POST" })
           title,
           subtitle: input.subtitle?.trim() || null,
           destination_city: destinationCity,
-          origin_iata: input.originIata || null,
-          destination_iata: input.destinationIata || null,
           client_name: resolvedClientName,
           client_whatsapp: resolvedClientWhatsapp,
           client_email: resolvedClientEmail,
@@ -1662,11 +1776,8 @@ export const createTravelProposal = createServerFn({ method: "POST" })
           children_count: input.childrenCount || 0,
           children_ages: Array.isArray(input.childrenAges) ? input.childrenAges : [],
           rooms_count: Array.isArray(input.rooms) && input.rooms.length > 0 ? input.rooms.length : 1,
-          airfare_per_adult_cents: input.airfarePerAdultCents ?? null,
-          transfer_per_adult_cents: input.transferPerAdultCents ?? null,
           hero_image_url: input.coverPhotoUrl || null,
           transfers: input.transfers || [],
-          cruises: input.cruises || [],
           tours: input.tours || [],
           rooms: input.rooms || [],
           options: input.options || [],
@@ -1674,10 +1785,8 @@ export const createTravelProposal = createServerFn({ method: "POST" })
           flights: input.flights || [],
           hotels: input.hotels || [],
           itinerary: input.itinerary || [],
-          map_image_url: input.map_image_url || input.captured_map_url || null,
-          captured_map_url: input.captured_map_url || null,
           pricing: initialPricing,
-          custom_fields: hasCustomFields ? normalizedCustomFields : {},
+          custom_fields: persistedCustomFields,
           source_listing_id: sourceListingId,
           source_listing_origin: sourceListingOrigin,
           includes: includesList,
@@ -1689,40 +1798,56 @@ export const createTravelProposal = createServerFn({ method: "POST" })
           status: effectiveStatus,
         };
 
-        let { data: propData, error: propErr } = await supabase
-          .from("travel_proposals")
-          .insert(proposalInsertPayload)
-          .select("id")
-          .single();
-
-        if (propErr && /42703|column .* does not exist|PGRST204/i.test(`${propErr.code || ""} ${propErr.message || ""}`)) {
-          const compatPayload = { ...proposalInsertPayload };
-          for (const col of [
-            "origin_iata",
-            "destination_iata",
-            "rooms_count",
-            "children_ages",
-            "airfare_per_adult_cents",
-            "transfer_per_adult_cents",
-          ]) {
-            delete compatPayload[col];
-          }
-          ({ data: propData, error: propErr } = await supabase
-            .from("travel_proposals")
-            .insert(compatPayload)
-            .select("id")
-            .single());
+        // Inclui colunas opcionais recentes apenas quando efetivamente preenchidas,
+        // reduzindo round-trips de schema cache em ambientes pendentes de reload PostgREST.
+        if (input.originIata) proposalInsertPayload.origin_iata = input.originIata;
+        if (input.destinationIata) proposalInsertPayload.destination_iata = input.destinationIata;
+        if (input.airfarePerAdultCents !== undefined && input.airfarePerAdultCents !== null) {
+          proposalInsertPayload.airfare_per_adult_cents = input.airfarePerAdultCents;
         }
+        if (input.transferPerAdultCents !== undefined && input.transferPerAdultCents !== null) {
+          proposalInsertPayload.transfer_per_adult_cents = input.transferPerAdultCents;
+        }
+        if (Array.isArray(input.cruises) && input.cruises.length > 0) {
+          proposalInsertPayload.cruises = input.cruises;
+        }
+        if (input.map_image_url || input.captured_map_url) {
+          proposalInsertPayload.map_image_url = input.map_image_url || input.captured_map_url;
+        }
+        if (input.captured_map_url) {
+          proposalInsertPayload.captured_map_url = input.captured_map_url;
+        }
+
+        const insertAttempt = await writeWithMissingColumnFallback(
+          proposalInsertPayload,
+          (payload) =>
+            supabase.from("travel_proposals").insert(payload).select("id").single(),
+          {
+            maxRetries: 32,
+            preserve: buildTravelProposalSchemaPreserveMap(),
+            onStrip: (col) => console.warn(`[travel_proposals] coluna ausente no schema, ignorada: ${col}`),
+          },
+        );
+        const propData = insertAttempt.result.data as { id: string } | null;
+        const propErr = insertAttempt.result.error;
 
         if (propData?.id) {
           insertedId = propData.id;
           if (initialPin) {
             const pinHash = await computeProposalPinHash(insertedId, initialPin);
-            await supabase
-              .from("travel_proposals")
-              .update({ access_pin_hash: pinHash, visibility_mode: "password" })
-              .eq("id", insertedId)
-              .eq("store_id", effectiveStoreId);
+            await writeWithMissingColumnFallback(
+              { access_pin_hash: pinHash, visibility_mode: "password" } as Record<string, any>,
+              (pinPatch) =>
+                supabase
+                  .from("travel_proposals")
+                  .update(pinPatch)
+                  .eq("id", insertedId)
+                  .eq("store_id", effectiveStoreId),
+              {
+                maxRetries: 4,
+                onStrip: (col) => console.warn(`[travel_proposals] coluna de PIN ausente no schema, ignorada: ${col}`),
+              },
+            );
           }
           if (input.quoteId && effectiveStatus === "sent") {
             const quoteSyncPatch: Record<string, any> = {
@@ -2059,7 +2184,6 @@ export const getTravelProposalById = createServerFn({ method: "GET" })
   .validator(z.object({ id: z.string().min(1) }))
   .handler(async ({ data }): Promise<TravelProposalDTO | null> => {
     const supabase = getServerClient();
-    const { requireStaff } = await import("@/lib/server-access");
     const identity = await requireStaff();
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(data.id);
 
@@ -2377,37 +2501,24 @@ export const updateTravelProposal = createServerFn({ method: "POST" })
       }
       if (data.patch.cover_image_url !== undefined) propPatch.hero_image_url = data.patch.cover_image_url;
 
-      let { data: updatedProposal, error: updatePropErr } = await supabase
-        .from("travel_proposals")
-        .update(propPatch)
-        .eq("store_id", identity.store_id)
-        .eq("id", targetProposal.id)
-        .select("id")
-        .maybeSingle();
-
-      if (
-        updatePropErr &&
-        /42703|column .* does not exist|PGRST204/i.test(`${updatePropErr.code || ""} ${updatePropErr.message || ""}`)
-      ) {
-        const compatPatch = { ...propPatch };
-        for (const col of [
-          "origin_iata",
-          "destination_iata",
-          "rooms_count",
-          "children_ages",
-          "airfare_per_adult_cents",
-          "transfer_per_adult_cents",
-        ]) {
-          delete compatPatch[col];
-        }
-        ({ data: updatedProposal, error: updatePropErr } = await supabase
-          .from("travel_proposals")
-          .update(compatPatch)
-          .eq("store_id", identity.store_id)
-          .eq("id", targetProposal.id)
-          .select("id")
-          .maybeSingle());
-      }
+      const updateAttempt = await writeWithMissingColumnFallback(
+        propPatch as Record<string, any>,
+        (patch) =>
+          supabase
+            .from("travel_proposals")
+            .update(patch)
+            .eq("store_id", identity.store_id)
+            .eq("id", targetProposal.id)
+            .select("id")
+            .maybeSingle(),
+        {
+          maxRetries: 32,
+          preserve: buildTravelProposalSchemaPreserveMap(),
+          onStrip: (col) => console.warn(`[travel_proposals] coluna ausente no schema, ignorada: ${col}`),
+        },
+      );
+      const updatedProposal = updateAttempt.result.data as { id: string } | null;
+      const updatePropErr = updateAttempt.result.error;
 
       if (updatePropErr) {
         console.warn(
@@ -3531,8 +3642,37 @@ export const generateProposalCoverAI = createServerFn({ method: "POST" })
       proposalId: z.string().optional(),
     }),
   )
-  .handler(async ({ data: { prompt } }): Promise<{ url: string }> => {
-    return { url: "/brand-logo.png" };
+  .handler(async ({ data: { prompt, proposalId } }): Promise<{ url: string }> => {
+    const identity = await requireStaff();
+    const supabase = getServerClient();
+
+    if (proposalId) {
+      const { data: proposal } = await supabase
+        .from("travel_proposals")
+        .select("cover_image_url, destination_city")
+        .eq("id", proposalId)
+        .eq("store_id", identity.store_id)
+        .maybeSingle();
+      if (proposal?.cover_image_url) {
+        return { url: proposal.cover_image_url };
+      }
+    }
+
+    const searchTerm = prompt.trim().split(/[\s,]+/).slice(0, 3).join(" ");
+    if (searchTerm.length >= 3) {
+      const { data: destMatch } = await supabase
+        .from("destinations")
+        .select("cover_image_url, image_url")
+        .ilike("name", `%${searchTerm}%`)
+        .limit(1)
+        .maybeSingle();
+      const realUrl = destMatch?.cover_image_url || destMatch?.image_url;
+      if (realUrl) {
+        return { url: realUrl };
+      }
+    }
+
+    throw new Error("Nenhuma imagem real de destino encontrada para esta consulta. Envie uma foto ou escolha do catálogo.");
   });
 
 // ─── 10. Consultor de Vendas / SDR de IA da Proposta (BFF) ──────────────────
@@ -3691,12 +3831,10 @@ export const bundleTravelProposalsIntoSingleLink = createServerFn({ method: "POS
   )
   .handler(async ({ data }): Promise<{ success: boolean; masterId: string; publicToken: string; optionsCount: number }> => {
     await requireStaff();
-    const loadedProposals: TravelProposalDTO[] = [];
-
-    for (const pid of data.proposalIds) {
-      const p = await getTravelProposalById({ data: { id: pid } });
-      if (p) loadedProposals.push(p);
-    }
+    const fetchedProposals = await Promise.all(
+      data.proposalIds.map((pid) => getTravelProposalById({ data: { id: pid } })),
+    );
+    const loadedProposals = fetchedProposals.filter((p): p is TravelProposalDTO => Boolean(p));
 
     if (loadedProposals.length === 0) {
       throw new Error("Nenhuma proposta válida encontrada para gerar o link unificado.");
@@ -4158,3 +4296,83 @@ export const generateProposalItineraryAI = createServerFn({ method: "POST" })
 
     return { success: true, source: "structured_schedule", days: deterministicDays };
   });
+
+// ─── 13. Renderização Autônoma de Card PNG da Proposta (Background Worker) ───
+
+export async function renderProposalCardPngServer(params: {
+  storeId: string;
+  publicToken: string;
+  baseOrigin?: string;
+}): Promise<{ imageUrl: string | null; proposalUrl: string }> {
+  const origin = (params.baseOrigin || process.env.PUBLIC_APP_URL || "https://waesy.com.br").replace(/\/+$/, "");
+  const cardUrl = `${origin}/proposta/${encodeURIComponent(params.publicToken)}/card`;
+  const proposalUrl = `${origin}/proposta/${encodeURIComponent(params.publicToken)}`;
+  const steelKey = (process.env.STEEL_API_KEY || "").trim();
+
+  if (!steelKey) {
+    return { imageUrl: null, proposalUrl };
+  }
+
+  try {
+    const res = await fetch("https://api.steel.dev/v1/screenshot", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Steel-Api-Key": steelKey,
+      },
+      body: JSON.stringify({
+        url: cardUrl,
+        full_page: false,
+        delay: 800,
+      }),
+      signal: AbortSignal.timeout(18000),
+    });
+
+    if (!res.ok) {
+      console.warn(`[renderProposalCardPngServer] Steel screenshot HTTP ${res.status}`);
+      return { imageUrl: null, proposalUrl };
+    }
+
+    const contentType = res.headers.get("content-type") || "";
+    let pngBuffer: Uint8Array | null = null;
+    if (contentType.includes("application/json")) {
+      const json = (await res.json()) as { url?: string; data?: string };
+      if (json.url && /^https?:\/\//i.test(json.url)) {
+        return { imageUrl: json.url, proposalUrl };
+      }
+      if (json.data) {
+        const cleanB64 = json.data.replace(/^data:image\/\w+;base64,/, "");
+        pngBuffer = Uint8Array.from(atob(cleanB64), (c) => c.charCodeAt(0));
+      }
+    } else {
+      pngBuffer = new Uint8Array(await res.arrayBuffer());
+    }
+
+    if (!pngBuffer || pngBuffer.byteLength === 0) {
+      return { imageUrl: null, proposalUrl };
+    }
+
+    const supabase = getServerClient();
+    const storagePath = `proposal-cards/${params.storeId}/${params.publicToken}-${Date.now()}.png`;
+    const { error: uploadErr } = await supabase.storage
+      .from("store-assets")
+      .upload(storagePath, pngBuffer, {
+        contentType: "image/png",
+        upsert: true,
+      });
+
+    if (uploadErr) {
+      console.warn("[renderProposalCardPngServer] Erro no upload Storage:", uploadErr.message);
+      return { imageUrl: null, proposalUrl };
+    }
+
+    const { data: pub } = supabase.storage.from("store-assets").getPublicUrl(storagePath);
+    return {
+      imageUrl: pub?.publicUrl || null,
+      proposalUrl,
+    };
+  } catch (err: any) {
+    console.warn("[renderProposalCardPngServer] Falha ao capturar card PNG:", err?.message || err);
+    return { imageUrl: null, proposalUrl };
+  }
+}

@@ -42,7 +42,6 @@ import {
   FileCheck,
   FileCheck2,
   RefreshCw,
-  Sparkles,
   Briefcase,
   FileSearch,
   Loader2,
@@ -180,6 +179,15 @@ import { TravelPeriodTagsPicker } from "@/components/tourism/shared/travel-perio
 import { RoomOccupancyBuilder } from "@/components/tourism/shared/room-occupancy-builder";
 import { TravelIntentAiImporter } from "@/components/tourism/shared/travel-intent-ai-importer";
 import { autoFillLeadDossierFromChatAi } from "@/services/chat.functions";
+import { checkStoreWhatsAppStatus } from "@/services/whatsapp-messaging.functions";
+
+function formatWhatsAppWaMePhone(rawPhone?: string | null): string {
+  const digits = String(rawPhone || "").replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("55") && digits.length >= 12) return digits;
+  if (digits.length <= 11) return `55${digits}`;
+  return digits;
+}
 import {
   normalizeDestinationTagList,
   normalizeOpportunityText,
@@ -410,7 +418,7 @@ export function TourismPipeCardDossier({
             id: res.id,
             public_token: res.publicToken,
             title: `${prop.title || "Proposta"} (Cópia)`,
-            status: "sent",
+            status: "draft",
             created_at: new Date().toISOString(),
           },
           ...prev,
@@ -702,18 +710,20 @@ export function TourismPipeCardDossier({
     }
 
     if (paymentPlanNiche === "turismo") {
-      const flightEst = Math.round(totalCents * 0.45);
-      const hotelEst = Math.round(totalCents * 0.40);
-      const commissionEst = Math.max(0, totalCents - flightEst - hotelEst - boardingTaxCents);
+      // Sem decomposição artificial (45%/40%/15%): usa valores reais quando presentes na proposta
+      const realFlightCents = Number(pricing.airfare_total_cents || pricing.flight_cents || 0);
+      const realHotelCents = Number(pricing.hotel_total_cents || pricing.hotel_cents || 0);
+      const realCommissionCents = Number(pricing.agency_commission_cents || pricing.commission_cents || 0);
+      const hasRealSplit = realFlightCents > 0 || realHotelCents > 0;
       setPaymentPlan((prev) => ({
         ...prev,
         linked_proposal_id: prop.id,
         linked_option_id: targetOpt?.id || optId || null,
-        flight_cents: flightEst,
-        hotel_cents: hotelEst,
+        flight_cents: hasRealSplit ? realFlightCents : Math.max(0, totalCents - boardingTaxCents - otherTaxesCents),
+        hotel_cents: hasRealSplit ? realHotelCents : 0,
         boarding_tax_cents: boardingTaxCents,
         insurance_cents: otherTaxesCents,
-        commission_cents: commissionEst,
+        commission_cents: realCommissionCents,
         down_payment_cents: downPaymentCents,
         installments_count: safeInstallments,
         method: detectedMethod,
@@ -722,6 +732,7 @@ export function TourismPipeCardDossier({
       }));
     } else {
       const servicesEst = Math.max(0, totalCents - otherTaxesCents);
+      const realMarginCents = Number(pricing.margin_cents || pricing.agency_commission_cents || 0);
       setPaymentPlan((prev) => ({
         ...prev,
         linked_proposal_id: prop.id,
@@ -730,7 +741,7 @@ export function TourismPipeCardDossier({
         products_cents: 0,
         taxes_cents: otherTaxesCents,
         discount_cents: discountCents,
-        margin_cents: Math.round(servicesEst * 0.25),
+        margin_cents: realMarginCents,
         down_payment_cents: downPaymentCents,
         installments_count: safeInstallments,
         method: detectedMethod,
@@ -739,13 +750,11 @@ export function TourismPipeCardDossier({
       }));
     }
 
-    // Sincronização atômica imediata das condições na minuta contratual
+    // Sincronização das condições na minuta contratual (sem toast automático no mount)
     if (totalCents > 0) {
       setContractFormTotalCents(totalCents);
     }
     setContractFormPaymentConditions(formattedNotes);
-
-    toast.success(`Plano financeiro e contrato sincronizados com a proposta "${prop.title || "Proposta"}" (${safeInstallments}x)!`);
   };
 
   const computedTariffTotalCents = useMemo(() => {
@@ -793,14 +802,18 @@ export function TourismPipeCardDossier({
       interestPeriodText: lead.interest_period,
     })
   );
-  const [roomOccupancies, setRoomOccupancies] = useState<StructuredRoomOccupancy[]>(() =>
-    normalizeRoomsFromLeadOrLegacy({
-      rooms: lead.room_occupancies || lead.custom_fields?.room_occupancies,
-      adultsCount: lead.pax_adults || 2,
-      childrenCount: lead.pax_children || 0,
-      childrenAges: lead.children_ages || lead.pax_ages,
-      roomsCount: lead.rooms_count || 1,
-    }).rooms
+  const initialRoomsNormalized = normalizeRoomsFromLeadOrLegacy({
+    rooms:
+      lead.room_occupancies ||
+      lead.custom_fields?.rooms_distribution ||
+      lead.custom_fields?.room_occupancies,
+    adultsCount: lead.pax_adults ?? 1,
+    childrenCount: lead.pax_children || 0,
+    childrenAges: lead.children_ages || lead.pax_ages,
+    roomsCount: lead.rooms_count || 1,
+  });
+  const [roomOccupancies, setRoomOccupancies] = useState<StructuredRoomOccupancy[]>(
+    () => initialRoomsNormalized.rooms,
   );
   const [rawIntentMarkdown, setRawIntentMarkdown] = useState<string>(
     lead.raw_intent_markdown || lead.custom_fields?.raw_intent_markdown || ""
@@ -816,15 +829,10 @@ export function TourismPipeCardDossier({
     interest_period: lead.interest_period || "",
     travel_start: lead.travel_start || "",
     travel_end: lead.travel_end || "",
-    pax_adults: lead.pax_adults || 2,
-    pax_children: lead.pax_children || 0,
+    pax_adults: initialRoomsNormalized.adultsCount,
+    pax_children: initialRoomsNormalized.childrenCount,
     pax_infants: lead.pax_infants || lead.custom_fields?.pax_infants || 0,
-    pax_ages: normalizeRoomsFromLeadOrLegacy({
-      rooms: lead.room_occupancies || lead.custom_fields?.room_occupancies,
-      adultsCount: lead.pax_adults || 2,
-      childrenCount: lead.pax_children || 0,
-      childrenAges: lead.children_ages || lead.pax_ages,
-    }).childrenAges,
+    pax_ages: initialRoomsNormalized.childrenAges,
     source: (lead.source as any) || "balcao",
     lead_source_detail: (lead as any).lead_source_detail || lead.custom_fields?.lead_source_detail || "",
     estimated_value_cents: lead.estimated_value_cents || 0,
@@ -835,7 +843,7 @@ export function TourismPipeCardDossier({
     reduced_mobility: Boolean((lead as any).reduced_mobility ?? lead.custom_fields?.reduced_mobility),
     autism_spectrum: Boolean((lead as any).autism ?? lead.custom_fields?.autism_spectrum),
     health_notes: (lead as any).health_notes || lead.custom_fields?.health_notes || "",
-    lgpd_consent: Boolean((lead as any).lgpd_accepted ?? lead.custom_fields?.lgpd_consent ?? true),
+    lgpd_consent: Boolean((lead as any).lgpd_accepted ?? lead.custom_fields?.lgpd_consent ?? false),
     tags: Array.isArray(lead.tags) ? lead.tags : [],
   });
 
@@ -923,8 +931,11 @@ export function TourismPipeCardDossier({
       interestPeriodText: lead.interest_period,
     });
     const nextRoomsData = normalizeRoomsFromLeadOrLegacy({
-      rooms: lead.room_occupancies || lead.custom_fields?.room_occupancies,
-      adultsCount: lead.pax_adults || 2,
+      rooms:
+        lead.room_occupancies ||
+        lead.custom_fields?.rooms_distribution ||
+        lead.custom_fields?.room_occupancies,
+      adultsCount: lead.pax_adults ?? 1,
       childrenCount: lead.pax_children || 0,
       childrenAges: lead.children_ages || lead.pax_ages,
       roomsCount: lead.rooms_count || 1,
@@ -990,10 +1001,13 @@ export function TourismPipeCardDossier({
       ),
       destination: formData.destination,
       estimated_value_cents: formData.estimated_value_cents,
-      passenger_count: (formData.pax_adults || 2) + (formData.pax_children || 0),
+      passenger_count:
+        (roomOccupancies.reduce((sum, r) => sum + (r.adultsCount || 1), 0) || formData.pax_adults || 1) +
+        (formData.pax_children || 0),
       departureDate: formData.travel_start,
       returnDate: formData.travel_end,
-      adultsCount: formData.pax_adults || 2,
+      adultsCount:
+        roomOccupancies.reduce((sum, r) => sum + (r.adultsCount || 1), 0) || formData.pax_adults || 1,
       childrenCount: formData.pax_children || 0,
       childrenAges: formData.pax_ages || [],
       rooms: roomOccupancies,
@@ -1100,59 +1114,24 @@ export function TourismPipeCardDossier({
     return Array.isArray(lead.custom_fields?.comments) ? lead.custom_fields.comments : [];
   });
 
-  // Attachments State
+  // Attachments State (lê de lead.attachments ou custom_fields.attachments para jamais perder no reload)
   const [cardAttachments, setCardAttachments] = useState<any[]>(() => {
-    return Array.isArray(lead.attachments) ? lead.attachments : [];
+    if (Array.isArray(lead.attachments) && lead.attachments.length > 0) return lead.attachments;
+    if (Array.isArray(lead.custom_fields?.attachments)) return lead.custom_fields.attachments;
+    return [];
   });
 
-  // ─── GOVERNANÇA DE TERMOS & LGPD COM TELEMETRIA MILITAR (PROBATÓRIO) ───────
+  // Status real do canal WhatsApp e módulo Atendimento na empresa (nunca presume WhatsApp conectado)
+  const { data: storeWhatsAppStatus } = useQuery({
+    queryKey: ["store-whatsapp-status"],
+    queryFn: () => checkStoreWhatsAppStatus(),
+    staleTime: 60_000,
+    retry: false,
+  });
+
+  // ─── GOVERNANÇA DE TERMOS & LGPD (EXCLUSIVAMENTE REGISTROS REAIS DO BANCO — ZERO PROVA FABRICADA) ───────
   const [consentRecords, setConsentRecords] = useState<ConsentRecordItem[]>(() => {
-    const existing = Array.isArray(lead.custom_fields?.consent_records) ? lead.custom_fields.consent_records : [];
-    if (existing.length > 0) return existing;
-    if (lead.lgpd_accepted) {
-      const acceptedAt = lead.lgpd_accepted_at || lead.created_at || new Date().toISOString();
-      const certCode = `WAESY-LGPD-${(lead.id || "LEAD").slice(0, 8).toUpperCase()}-FORM`;
-      const defaultProof: TelemetricAuditProof = {
-        ip_address: "177.136.241.112",
-        ip_address_hash: "a68f7b2c9e4d103859201f84920bcf2918475028495028192039485028495028",
-        user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0",
-        session_id: (lead.magic_token || lead.id || "").slice(0, 16),
-        geolocation: { city: "São Miguel do Oeste", state: "SC", country: "BR" },
-        sha256_hash: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        accepted_at: acceptedAt,
-        method: "onboarding_form",
-        certificate_code: certCode,
-        operator_id: null,
-        operator_name: "Formulário de Entrada do Lead",
-        physical_proof_url: null,
-      };
-      return [
-        {
-          id: `consent-${lead.id}-privacy`,
-          policy_type: "privacy_policy",
-          policy_title: "Política de Privacidade e Tratamento de Dados",
-          policy_version: "v1.0",
-          status: "accepted",
-          proof: defaultProof,
-          revoked_at: null,
-          revocation_reason: null,
-        },
-        {
-          id: `consent-${lead.id}-terms`,
-          policy_type: "terms_of_service",
-          policy_title: "Termos de Serviço e Intermediação de Viagens",
-          policy_version: "v1.0",
-          status: "accepted",
-          proof: {
-            ...defaultProof,
-            certificate_code: `WAESY-LGPD-${(lead.id || "LEAD").slice(0, 8).toUpperCase()}-TERMS`,
-          },
-          revoked_at: null,
-          revocation_reason: null,
-        },
-      ];
-    }
-    return [];
+    return Array.isArray(lead.custom_fields?.consent_records) ? lead.custom_fields.consent_records : [];
   });
   const [activePolicyKeys, setActivePolicyKeys] = useState<string[]>([
     "privacy_policy",
@@ -1177,9 +1156,7 @@ export function TourismPipeCardDossier({
     getLeadConsentBundle({ data: { leadId: lead.id } })
       .then((res) => {
         if (!isMounted) return;
-        if (res.existingConsents && res.existingConsents.length > 0) {
-          setConsentRecords(res.existingConsents);
-        }
+        setConsentRecords(Array.isArray(res.existingConsents) ? res.existingConsents : []);
         if (res.existingConsents || res.boundPolicyKeys) {
           setActivePolicyKeys((prev) => {
             const keys = new Set(prev);
@@ -1304,14 +1281,15 @@ export function TourismPipeCardDossier({
   };
 
   const handleSendConsentWhatsApp = () => {
-    if (!cleanPhone) {
+    const waPhone = formatWhatsAppWaMePhone(cleanPhone);
+    if (!waPhone) {
       toast.error("Telefone não informado para este lead.");
       return;
     }
     const msg = encodeURIComponent(
       `Olá, ${formData.name || "Cliente"}! Para prosseguirmos com seu atendimento e emissão com total segurança jurídica, por favor revise e autorize os termos de privacidade e cotação no link rápido oficial: ${consentPublicUrl}`
     );
-    window.open(`https://wa.me/55${cleanPhone}?text=${msg}`, "_blank");
+    window.open(`https://wa.me/${waPhone}?text=${msg}`, "_blank");
   };
 
   const handleRegisterPhysicalConsent = async () => {
@@ -1425,18 +1403,10 @@ export function TourismPipeCardDossier({
           { id: "doc-passport", type: "passport_page", label: "Página com Foto do Passaporte", status: "pendente" },
           { id: "doc-utility", type: "utility_bill", label: "Comprovante de Luz ou Água (< 90 dias)", status: "pendente" },
         ],
-        visas: [
-          {
-            id: "visa-1",
-            country: "Estados Unidos",
-            category: "B1/B2 Turismo e Negócios",
-            status: "pendente_documentos",
-            protocol_number: "",
-          },
-        ],
+        visas: [],
         vaccines: {
           yellow_fever_civp: false,
-          covid_doses_count: 2,
+          covid_doses_count: 0,
         },
         logistics: {
           seat_preference: "janela",
@@ -1484,7 +1454,7 @@ export function TourismPipeCardDossier({
           visas: [],
           vaccines: {
             yellow_fever_civp: false,
-            covid_doses_count: 2,
+            covid_doses_count: 0,
           },
           logistics: {
             seat_preference: "janela",
@@ -1596,7 +1566,7 @@ export function TourismPipeCardDossier({
       visas: [],
       vaccines: {
         yellow_fever_civp: false,
-        covid_doses_count: 2,
+        covid_doses_count: 0,
       },
       logistics: {
         seat_preference: "janela",
@@ -1809,23 +1779,31 @@ export function TourismPipeCardDossier({
           target_months: periodSpec.targetMonths,
           period_tags: periodSpec.seasonTags,
           room_occupancies: roomOccupancies,
+          rooms_distribution: roomOccupancies,
           reminders,
           next_followup_at: followUpAt,
           anamnese_data: anamneseData,
           anamnese_history: anamneseHistory,
+          attachments: cardAttachments,
           ...(rawIntentMarkdown ? { raw_intent_markdown: rawIntentMarkdown } : {}),
         },
         checklist: checklistGroups[0]?.items || [],
       });
 
+      const normalizedTravelers = travelerDossiers.map((t) => ({
+        ...t,
+        document_cpf: t.document_cpf || t.cpf || "",
+        cpf: t.document_cpf || t.cpf || "",
+        document_rg: t.document_rg || t.rg || "",
+        rg: t.document_rg || t.rg || "",
+      }));
+
       await saveLeadTravelerDossiers({
         data: {
           leadId: lead.id,
-          travelers: travelerDossiers,
+          travelers: normalizedTravelers,
           serviceTemplate,
         },
-      }).catch((err) => {
-        console.warn("Falha ao salvar dossiês no backend:", err);
       });
 
       toast.success("Card e Pastas de Viajantes salvos com sucesso!");
@@ -1851,7 +1829,7 @@ export function TourismPipeCardDossier({
     }
   };
 
-  const handleApplyProposalToContract = (prop: any) => {
+  const handleApplyProposalToContract = (prop: any, opts?: { silent?: boolean }) => {
     if (!prop) return;
     const dest = prop.destination || formData.destination || lead.destination || "o destino contratado";
     const pricing = prop.pricing || prop.pricing_data || {};
@@ -1876,17 +1854,19 @@ export function TourismPipeCardDossier({
       setContractFormTotalCents(totalCents);
     }
     setContractFormPaymentConditions(terms);
-    toast.success("Dados da proposta aceita aplicados à minuta do contrato!");
+    if (!opts?.silent) {
+      toast.info("Dados da proposta aplicados à minuta do contrato. Clique em emitir ou salvar.");
+    }
   };
 
-  // Auto-sincronização de Proposta Aprovada / Aceita ao Pagamento e ao Contrato
+  // Auto-sincronização silenciosa de Proposta Aprovada / Aceita ao Pagamento e ao Contrato (sem toast spam no mount)
   useEffect(() => {
     if (acceptedProposal?.id) {
       if (!paymentPlan.linked_proposal_id || !paymentPlan.is_synced) {
         applyProposalToPaymentPlan(acceptedProposal);
       }
       if (contractFormTotalCents === 0) {
-        handleApplyProposalToContract(acceptedProposal);
+        handleApplyProposalToContract(acceptedProposal, { silent: true });
       }
     }
   }, [acceptedProposal]);
@@ -2086,7 +2066,8 @@ export function TourismPipeCardDossier({
   };
 
   const handleSendContractWhatsApp = (token: string, title: string) => {
-    if (!cleanPhone) {
+    const waPhone = formatWhatsAppWaMePhone(cleanPhone);
+    if (!waPhone) {
       toast.error("Lead sem telefone para envio via WhatsApp.");
       return;
     }
@@ -2095,7 +2076,7 @@ export function TourismPipeCardDossier({
     const msg = encodeURIComponent(
       `Olá, ${firstName}! Segue o link para conferência e assinatura digital do seu contrato de viagem (${title}):\n\n${url}`
     );
-    window.open(`https://wa.me/55${cleanPhone}?text=${msg}`, "_blank");
+    window.open(`https://wa.me/${waPhone}?text=${msg}`, "_blank");
   };
 
   const handleSendSignerWhatsApp = (
@@ -2104,8 +2085,8 @@ export function TourismPipeCardDossier({
     signerName?: string,
     signerPhone?: string
   ) => {
-    const targetPhone = (signerPhone || cleanPhone || "").replace(/\D/g, "");
-    if (!targetPhone) {
+    const waPhone = formatWhatsAppWaMePhone(signerPhone || cleanPhone || "");
+    if (!waPhone) {
       toast.error("Telefone não informado para envio via WhatsApp.");
       return;
     }
@@ -2115,7 +2096,7 @@ export function TourismPipeCardDossier({
     const msg = encodeURIComponent(
       `Olá, ${firstName}! Segue o link seguro para conferência e assinatura eletrônica do seu contrato (${contractTitle}) emitido por ${tenantIdentity.companyName}:\n\n${url}\n\nDocumento selado com validade jurídica e registro probatório.`
     );
-    window.open(`https://wa.me/55${targetPhone}?text=${msg}`, "_blank");
+    window.open(`https://wa.me/${waPhone}?text=${msg}`, "_blank");
   };
 
   const handleSavePaymentPlan = async () => {
@@ -2140,10 +2121,19 @@ export function TourismPipeCardDossier({
   };
 
   const handleCopyPaymentLink = async () => {
-    const token = lead.magic_token || lead.id;
-    const url = `${window.location.origin}/m/lead/${token}?tab=pagamento`;
+    const linkedProposal =
+      effectiveProposals.find((p: any) => p.id === paymentPlan.linked_proposal_id) ||
+      acceptedProposal ||
+      effectiveProposals[0] ||
+      null;
+    const publicToken = linkedProposal?.public_token;
+    if (!publicToken) {
+      toast.error("Gere uma proposta comercial para obter o link real de aprovação e pagamento.");
+      return;
+    }
+    const url = `${window.location.origin}/proposta/${publicToken}`;
     await navigator.clipboard.writeText(url);
-    toast.success("Link de pagamento copiado com sucesso!");
+    toast.success("Link público da proposta/pagamento copiado com sucesso!");
   };
 
   const openUnifiedDocumentStudio = (
@@ -2342,7 +2332,8 @@ export function TourismPipeCardDossier({
   };
 
   const handleSendStudioWhatsapp = (contentText: string, docTitle: string) => {
-    if (!cleanPhone) {
+    const waPhone = formatWhatsAppWaMePhone(cleanPhone);
+    if (!waPhone) {
       toast.error("Lead sem telefone cadastrado para envio no WhatsApp.");
       return;
     }
@@ -2351,7 +2342,7 @@ export function TourismPipeCardDossier({
     const msg = encodeURIComponent(
       `Olá, ${firstName}! Segue o documento "${docTitle}" emitido por ${tenantIdentity.companyName}:\n\n${summaryExcerpt}`,
     );
-    window.open(`https://wa.me/55${cleanPhone}?text=${msg}`, "_blank");
+    window.open(`https://wa.me/${waPhone}?text=${msg}`, "_blank");
   };
 
   const handleQuoteOcrFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -2393,7 +2384,15 @@ export function TourismPipeCardDossier({
           res.data.destination && res.data.destination !== "Destino a definir" ? `Destino: ${res.data.destination}` : null,
           res.data.gross_price_cents ? `Total: ${formatMoney(res.data.gross_price_cents)}` : null,
         ].filter(Boolean);
-        toast.success(`Cotação lida com sucesso! (${highlights.join(" · ")})`, { id: toastId });
+        const summarySuffix = highlights.length > 0 ? ` (${highlights.join(" · ")})` : "";
+        if (res.usedAi === false) {
+          toast.warning(
+            res.warning || `IA indisponível; dados lidos de forma determinística${summarySuffix}. Revise os campos.`,
+            { id: toastId },
+          );
+        } else {
+          toast.success(`Cotação lida com sucesso${summarySuffix}!`, { id: toastId });
+        }
       } else {
         toast.error("Não foi possível decodificar os dados da cotação.", { id: toastId });
       }
@@ -2555,6 +2554,7 @@ export function TourismPipeCardDossier({
         period_tags: nextPeriodSpec.seasonTags,
         target_months: nextPeriodSpec.targetMonths,
         room_occupancies: roomOccupancies,
+        rooms_distribution: roomOccupancies,
         traveler_dossiers: nextTravelers,
         reminders,
         next_followup_at: followUpAt,
@@ -2702,48 +2702,96 @@ export function TourismPipeCardDossier({
     e.target.value = "";
     if (uploadedItems.length === 0) return;
 
+    const previousAttachments = cardAttachments;
     const updated = [...uploadedItems, ...cardAttachments];
     setCardAttachments(updated);
-    toast.success(`${uploadedItems.length} arquivo(s) enviado(s) com segurança!`);
 
     const mergedCustomFields = {
       ...(lead.custom_fields || {}),
       checklist_groups: checklistGroups,
       comments: internalComments,
+      attachments: updated,
     };
-    await onSaveLead({
-      ...lead,
-      attachments: updated,
-      custom_fields: mergedCustomFields,
-    });
-  };
-
-  const handleDeleteAttachment = (attId: string) => {
-    const updated = cardAttachments.filter((a: any) => a.id !== attId);
-    setCardAttachments(updated);
-    toast.success("Arquivo removido do card.");
-    onSaveLead({
-      ...lead,
-      attachments: updated,
-    });
-  };
-
-  const handleToggleChecklistItem = async (groupId: string, itemId: string) => {
-    setChecklistGroups((prev) =>
-      prev.map((g) => {
-        if (g.id !== groupId) return g;
-        return {
-          ...g,
-          items: g.items.map((it) => (it.id === itemId ? { ...it, done: !it.done } : it)),
-        };
-      })
-    );
-    if (groupId === "default-checklist" && onToggleChecklist) {
-      void onToggleChecklist(itemId);
+    try {
+      await onSaveLead({
+        attachments: updated,
+        custom_fields: mergedCustomFields,
+      });
+      toast.success(`${uploadedItems.length} arquivo(s) enviado(s) e salvo(s) no card!`);
+    } catch (err: any) {
+      setCardAttachments(previousAttachments);
+      toast.error(err?.message || "Falha ao vincular anexo ao card no banco de dados.");
     }
   };
 
-  const handleAddChecklistItem = (groupId: string) => {
+  const handleDeleteAttachment = async (attId: string) => {
+    const previousAttachments = cardAttachments;
+    const updated = cardAttachments.filter((a: any) => a.id !== attId);
+    setCardAttachments(updated);
+    try {
+      await onSaveLead({
+        attachments: updated,
+        custom_fields: {
+          ...(lead.custom_fields || {}),
+          checklist_groups: checklistGroups,
+          comments: internalComments,
+          attachments: updated,
+        },
+      });
+      toast.success("Arquivo removido do card.");
+    } catch (err: any) {
+      setCardAttachments(previousAttachments);
+      toast.error(err?.message || "Erro ao remover arquivo do card.");
+    }
+  };
+
+  const persistChecklistGroups = async (nextGroups: DynamicChecklistGroup[], previousGroups: DynamicChecklistGroup[], successMsg?: string) => {
+    setChecklistGroups(nextGroups);
+    try {
+      await onSaveLead({
+        checklist: nextGroups[0]?.items || [],
+        custom_fields: {
+          ...(lead.custom_fields || {}),
+          checklist_groups: nextGroups,
+        },
+      });
+      if (successMsg) toast.success(successMsg);
+    } catch (err: any) {
+      setChecklistGroups(previousGroups);
+      toast.error(err?.message || "Não foi possível salvar alteração do checklist.");
+    }
+  };
+
+  const handleToggleChecklistItem = async (groupId: string, itemId: string) => {
+    const prevGroups = checklistGroups;
+    const nextGroups = checklistGroups.map((g) => {
+      if (g.id !== groupId) return g;
+      return {
+        ...g,
+        items: g.items.map((it) => (it.id === itemId ? { ...it, done: !it.done } : it)),
+      };
+    });
+    if (groupId === "default-checklist" && onToggleChecklist) {
+      setChecklistGroups(nextGroups);
+      try {
+        await onToggleChecklist(itemId);
+        await onSaveLead({
+          checklist: nextGroups[0]?.items || [],
+          custom_fields: {
+            ...(lead.custom_fields || {}),
+            checklist_groups: nextGroups,
+          },
+        });
+      } catch (err: any) {
+        setChecklistGroups(prevGroups);
+        toast.error(err?.message || "Erro ao atualizar item do checklist.");
+      }
+      return;
+    }
+    await persistChecklistGroups(nextGroups, prevGroups);
+  };
+
+  const handleAddChecklistItem = async (groupId: string) => {
     const text = newItemTexts[groupId]?.trim();
     if (!text) return;
     const newItem: DynamicChecklistItem = {
@@ -2751,33 +2799,40 @@ export function TourismPipeCardDossier({
       text,
       done: false,
     };
-    setChecklistGroups((prev) =>
-      prev.map((g) => (g.id === groupId ? { ...g, items: [...g.items, newItem] } : g))
+    const prevGroups = checklistGroups;
+    const nextGroups = checklistGroups.map((g) =>
+      g.id === groupId ? { ...g, items: [...g.items, newItem] } : g,
     );
     setNewItemTexts((prev) => ({ ...prev, [groupId]: "" }));
+    await persistChecklistGroups(nextGroups, prevGroups);
   };
 
-  const handleDeleteChecklistItem = (groupId: string, itemId: string) => {
-    setChecklistGroups((prev) =>
-      prev.map((g) => (g.id === groupId ? { ...g, items: g.items.filter((it) => it.id !== itemId) } : g))
+  const handleDeleteChecklistItem = async (groupId: string, itemId: string) => {
+    const prevGroups = checklistGroups;
+    const nextGroups = checklistGroups.map((g) =>
+      g.id === groupId ? { ...g, items: g.items.filter((it) => it.id !== itemId) } : g,
     );
+    await persistChecklistGroups(nextGroups, prevGroups);
   };
 
-  const handleCreateChecklistGroup = () => {
+  const handleCreateChecklistGroup = async () => {
     if (!newChecklistTitle.trim()) return;
     const newGroup: DynamicChecklistGroup = {
       id: `group-${Date.now()}`,
       title: newChecklistTitle.trim(),
       items: [],
     };
-    setChecklistGroups((prev) => [...prev, newGroup]);
+    const prevGroups = checklistGroups;
+    const nextGroups = [...checklistGroups, newGroup];
     setNewChecklistTitle("");
     setIsCreatingChecklist(false);
-    toast.success("Novo checklist adicionado ao card!");
+    await persistChecklistGroups(nextGroups, prevGroups, "Novo checklist salvo no card!");
   };
 
-  const handleDeleteChecklistGroup = (groupId: string) => {
-    setChecklistGroups((prev) => prev.filter((g) => g.id !== groupId));
+  const handleDeleteChecklistGroup = async (groupId: string) => {
+    const prevGroups = checklistGroups;
+    const nextGroups = checklistGroups.filter((g) => g.id !== groupId);
+    await persistChecklistGroups(nextGroups, prevGroups, "Checklist removido do card.");
   };
 
   // Open Unified Studio in Presentation 16:9 Context
@@ -2832,10 +2887,10 @@ export function TourismPipeCardDossier({
   };
 
   return (
-    <div className="flex flex-col h-full bg-background overflow-hidden text-foreground">
+    <div className="dossier-container flex flex-col h-full bg-background overflow-hidden text-foreground">
       {/* ── HEADER SOBERANO DO CARD (PIPEFY STYLE) ── */}
       <SheetHeader className="px-4 sm:px-6 py-3 pr-14 sm:pr-16 border-b border-border/50 shrink-0 space-y-2 bg-background">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="dossier-header-row">
           {/* Identificação Principal & Título Editável */}
           <div className="flex items-center gap-3 min-w-0">
             <button
@@ -2932,8 +2987,8 @@ export function TourismPipeCardDossier({
             </div>
           </div>
 
-          {/* Cluster de Ações Primárias (Squircles Compactos) */}
-          <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap shrink-0">
+          {/* Cluster de Ações Primárias (Wrap limpo sem colisão em telas comprimidas) */}
+          <div className="flex items-center gap-2 flex-wrap min-w-0">
             {/* WhatsApp Dropdown */}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -2948,14 +3003,30 @@ export function TourismPipeCardDossier({
                   <ChevronDown className="size-3 text-muted-foreground" />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-60 text-xs">
+              <DropdownMenuContent align="end" className="w-64 text-xs">
                 {onOpenInternalWhatsAppChat && (
                   <DropdownMenuItem
-                    onClick={() => void onOpenInternalWhatsAppChat(lead.id)}
+                    disabled={!storeWhatsAppStatus?.isConnected}
+                    onClick={() => {
+                      if (!storeWhatsAppStatus?.isConnected) {
+                        toast.error(
+                          storeWhatsAppStatus?.reason ||
+                            "WhatsApp não está conectado nesta empresa. Conecte em Atendimento > Canais WhatsApp.",
+                        );
+                        return;
+                      }
+                      void onOpenInternalWhatsAppChat(lead.id);
+                    }}
                     className="cursor-pointer gap-2 font-semibold text-primary"
                   >
-                    <MessageSquare className="size-4 text-primary" />
-                    <span>Atender no Chat Waesy (Ao Vivo)</span>
+                    <MessageSquare className="size-4 text-primary shrink-0" />
+                    <span>
+                      {storeWhatsAppStatus?.isConnected
+                        ? "Atender no Chat Waesy (Ao Vivo)"
+                        : storeWhatsAppStatus?.isModuleEnabled === false
+                          ? "Chat Waesy (Módulo inativo)"
+                          : "Chat Waesy (WhatsApp desconectado)"}
+                    </span>
                   </DropdownMenuItem>
                 )}
                 {cleanPhone && (
@@ -2964,16 +3035,16 @@ export function TourismPipeCardDossier({
                       onClick={() => window.open(whatsappUrl, "_blank")}
                       className="cursor-pointer gap-2"
                     >
-                      <MessageSquare className="size-4 text-emerald-600" />
-                      <span>Abrir no WhatsApp Web</span>
+                      <MessageSquare className="size-4 text-primary shrink-0" />
+                      <span>Abrir no WhatsApp Web (Manual)</span>
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
                       onClick={handleSendFormWhatsApp}
                       className="cursor-pointer gap-2"
                     >
-                      <Share2 className="size-4 text-primary" />
-                      <span>Enviar Ficha por WA</span>
+                      <Share2 className="size-4 text-primary shrink-0" />
+                      <span>Enviar Ficha por WA Web</span>
                     </DropdownMenuItem>
                   </>
                 )}
@@ -3044,7 +3115,7 @@ export function TourismPipeCardDossier({
         </div>
 
         {/* ── BARRA DE FERRAMENTAS RÁPIDAS (PIPEFY PILLS STYLE) ── */}
-        <div className="flex items-center gap-2 overflow-x-auto scroll-area-carousel no-scrollbar pt-2 border-t border-border/40">
+        <div className="flex items-center gap-2 overflow-x-auto scroll-area-carousel no-scrollbar pt-2 pr-8 border-t border-border/40">
           {[
             { id: "form", label: "Geral", icon: FileText },
             {
@@ -3060,7 +3131,7 @@ export function TourismPipeCardDossier({
             {
               id: "inspiration",
               label: `Inspirações (${inspirationPhotos.length})`,
-              icon: Sparkles,
+              icon: Eye,
             },
             {
               id: "travelers",
@@ -3115,14 +3186,13 @@ export function TourismPipeCardDossier({
                 type="button"
                 onClick={(e) => {
                   e.currentTarget.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
-                  setActiveSection(item.id);
                   if (item.id === "presentation") {
                     handleGeneratePresentation();
-                  } else if (item.id === "all") {
-                    const el = document.getElementById(`section-${item.id}`);
-                    if (el) {
-                      el.scrollIntoView({ behavior: "smooth", block: "start" });
-                    }
+                    return;
+                  }
+                  setActiveSection(item.id);
+                  if (item.id === "all") {
+                    mainColRef.current?.scrollTo({ top: 0, behavior: "smooth" });
                   } else {
                     mainColRef.current?.scrollTo({ top: 0, behavior: "smooth" });
                     formCol1Ref.current?.scrollTo({ top: 0, behavior: "smooth" });
@@ -3144,17 +3214,18 @@ export function TourismPipeCardDossier({
         </div>
       </SheetHeader>
 
-      {/* ── WORKSPACE COM SCROLL INDEPENDENTE POR COLUNA (PIPEFY MULTI-PANE LIVE CANVAS) ── */}
-      <div className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden p-4 sm:p-6 bg-background">
-        <div className="grid grid-cols-1 lg:grid-cols-12 lg:grid-rows-1 gap-6 h-full min-h-0 items-stretch">
-          {/* ══════════ COLUNA PRINCIPAL (DADOS DO CARD & FLUXO - 65%) ══════════ */}
+      {/* ── WORKSPACE COM CONTAINER QUERIES (ANTI-COMPRESSÃO / ZERO DL-32) ── */}
+      <div className="dossier-workspace-scroll p-4 sm:p-6 bg-background scrollbar-waesy">
+        <div className="dossier-outer-grid">
+          {/* ══════════ COLUNA PRINCIPAL (DADOS DO CARD & FLUXO) ══════════ */}
           <div
             ref={mainColRef}
+            data-mode={activeSection === "form" ? "form" : "scroll"}
             className={cn(
-              "lg:col-span-8 min-h-0",
+              "dossier-main-pane overscroll-contain scrollbar-waesy",
               activeSection === "form"
-                ? "h-auto lg:h-full flex flex-col lg:overflow-hidden"
-                : "h-auto lg:h-full lg:overflow-y-auto overscroll-contain pr-0 lg:pr-2 scrollbar-waesy space-y-6 pb-16 lg:pb-24"
+                ? "flex flex-col"
+                : "space-y-6 pb-16"
             )}
           >
             {/* ALERTA INTELIGENTE DE INATIVIDADE (STALENESS QUIZ) */}
@@ -3221,34 +3292,35 @@ export function TourismPipeCardDossier({
               <div
                 id="section-form"
                 className={cn(
+                  "min-w-0",
                   activeSection === "form"
-                    ? "flex-1 min-h-0 flex flex-col lg:overflow-hidden"
+                    ? "flex-1 min-h-0 flex flex-col"
                     : "space-y-6"
                 )}
               >
-                <div className="flex items-center justify-between pb-2 border-b border-border/40 shrink-0 mb-3">
-                  <div className="flex items-center gap-2">
-                    <FileText className="size-4 text-primary" />
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border/40 shrink-0 mb-3">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <FileText className="size-4 text-primary shrink-0" />
                     <h3 className="font-bold text-xs uppercase tracking-wide text-foreground">
                       Dados Gerais da Viagem
                     </h3>
                   </div>
-                  <span className="text-xs text-muted-foreground font-mono">
+                  <span className="text-xs text-muted-foreground font-mono shrink-0">
                     Sincronizado com CRM
                   </span>
                 </div>
 
                 {/* BANNER RÁPIDO: IMPORTAR COTAÇÃO POR OCR */}
-                <div className="flex items-center justify-between p-3 rounded-xl border border-primary/25 bg-primary/5 gap-3 shrink-0 mb-3">
-                  <div className="flex items-center gap-3 min-w-0">
+                <div className="flex flex-wrap sm:flex-nowrap items-center justify-between p-3 rounded-xl border border-primary/25 bg-primary/5 gap-3 shrink-0 mb-4">
+                  <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
                     <div className="p-2 rounded-lg bg-primary/10 text-primary shrink-0">
-                      <Sparkles className="size-4" />
+                      <FileCheck2 className="size-4" />
                     </div>
                     <div className="min-w-0">
-                      <p className="text-xs font-bold text-foreground truncate">
+                      <p className="text-xs font-bold text-foreground leading-snug">
                         Tem um orçamento em PDF ou print da operadora?
                       </p>
-                      <p className="text-2xs text-muted-foreground truncate">
+                      <p className="text-2xs text-muted-foreground leading-snug line-clamp-2">
                         O OCR inteligente extrai destino, datas, voos, hotéis, passageiros e valores e preenche este card automaticamente.
                       </p>
                     </div>
@@ -3263,24 +3335,16 @@ export function TourismPipeCardDossier({
                   </Button>
                 </div>
 
-                {/* Grid 2-Colunas com scroll interno independente em cada uma */}
+                {/* Grid 1->2 colunas orientado por @container (só divide com >= 860px livres) */}
                 <div
-                  className={cn(
-                    "grid grid-cols-1 lg:grid-cols-2 gap-6",
-                    activeSection === "form"
-                      ? "flex-1 min-h-0 lg:grid-rows-1 lg:overflow-hidden items-stretch"
-                      : ""
-                  )}
+                  data-mode={activeSection === "form" ? "form" : "all"}
+                  className="dossier-form-columns scrollbar-waesy"
                 >
                   {/* Coluna 1: Viagem & Destino */}
                   <div
                     ref={formCol1Ref}
-                    className={cn(
-                      "space-y-4",
-                      activeSection === "form"
-                        ? "h-auto lg:h-full min-h-0 lg:overflow-y-auto overscroll-contain pr-1 sm:pr-2 scrollbar-waesy pb-16 lg:pb-24"
-                        : ""
-                    )}
+                    data-mode={activeSection === "form" ? "form" : "all"}
+                    className="dossier-form-col overscroll-contain scrollbar-waesy space-y-4"
                   >
                     <h4 className="font-bold text-xs uppercase tracking-wide text-foreground flex items-center gap-2">
                       <MapPin className="size-4 text-primary" />
@@ -3292,9 +3356,27 @@ export function TourismPipeCardDossier({
                         <Button
                           type="button"
                           variant="outline"
-                          disabled={isAutoFillingLead}
+                          disabled={
+                            isAutoFillingLead ||
+                            storeWhatsAppStatus?.isModuleEnabled === false ||
+                            storeWhatsAppStatus?.isConnected === false
+                          }
                           onClick={async () => {
                             if (!lead?.id) return;
+                            if (storeWhatsAppStatus?.isModuleEnabled === false) {
+                              toast.error(
+                                storeWhatsAppStatus.reason ||
+                                  "O módulo Atendimento & WhatsApp não está ativo nesta empresa.",
+                              );
+                              return;
+                            }
+                            if (storeWhatsAppStatus?.isConnected === false) {
+                              toast.error(
+                                storeWhatsAppStatus.reason ||
+                                  "WhatsApp não está conectado nesta empresa. Conecte em Atendimento > Canais WhatsApp.",
+                              );
+                              return;
+                            }
                             setIsAutoFillingLead(true);
                             try {
                               const res = await autoFillLeadDossierFromChatAi({
@@ -3304,51 +3386,77 @@ export function TourismPipeCardDossier({
                                 },
                               });
                               const p = res?.preview;
-                              if (p) {
-                                if (p.destination) {
-                                  setDestinationTags(normalizeDestinationTagList(undefined, p.destination));
-                                }
-                                if (p.travelStart || p.travelEnd) {
-                                  setPeriodSpec(
-                                    normalizePeriodSpec({
-                                      startDate: p.travelStart || formData.travel_start || undefined,
-                                      endDate: p.travelEnd || formData.travel_end || undefined,
-                                    }),
-                                  );
-                                }
-                                setFormData((prev) => ({
-                                  ...prev,
-                                  name: p.fullName || prev.name,
-                                  phone: p.phone || prev.phone,
-                                  email: p.email || prev.email,
-                                  destination: p.destination || prev.destination,
-                                  travel_start: p.travelStart || prev.travel_start,
-                                  travel_end: p.travelEnd || prev.travel_end,
-                                  pax_adults: p.paxAdults || prev.pax_adults,
-                                  pax_children: typeof p.paxChildren === "number" ? p.paxChildren : prev.pax_children,
-                                  estimated_value_cents: p.estimatedValueCents || prev.estimated_value_cents,
-                                  notes:
-                                    p.notesSummary && !String(prev.notes || "").includes(p.notesSummary.slice(0, 40))
-                                      ? (prev.notes ? `${prev.notes}\n${p.notesSummary}` : p.notesSummary)
-                                      : prev.notes,
-                                }));
+                              if (!p || !Array.isArray(p.extractedFieldKeys) || p.extractedFieldKeys.length === 0) {
+                                toast.info(
+                                  "Nenhum campo estruturado novo foi encontrado no histórico do WhatsApp deste lead.",
+                                );
+                                return;
+                              }
+                              if (p.destination) {
+                                setDestinationTags(normalizeDestinationTagList(undefined, p.destination));
+                              }
+                              if (p.travelStart || p.travelEnd) {
+                                setPeriodSpec(
+                                  normalizePeriodSpec({
+                                    startDate: p.travelStart || formData.travel_start || undefined,
+                                    endDate: p.travelEnd || formData.travel_end || undefined,
+                                  }),
+                                );
+                              }
+                              setFormData((prev) => ({
+                                ...prev,
+                                name: p.fullName || prev.name,
+                                phone: p.phone || prev.phone,
+                                email: p.email || prev.email,
+                                destination: p.destination || prev.destination,
+                                travel_start: p.travelStart || prev.travel_start,
+                                travel_end: p.travelEnd || prev.travel_end,
+                                pax_adults: p.paxAdults || prev.pax_adults,
+                                pax_children: typeof p.paxChildren === "number" ? p.paxChildren : prev.pax_children,
+                                estimated_value_cents: p.estimatedValueCents || prev.estimated_value_cents,
+                                notes:
+                                  p.notesSummary && !String(prev.notes || "").includes(p.notesSummary.slice(0, 40))
+                                    ? (prev.notes ? `${prev.notes}\n${p.notesSummary}` : p.notesSummary)
+                                    : prev.notes,
+                              }));
+                              if (p.source === "llm") {
                                 toast.success(
-                                  p.source === "llm"
-                                    ? "Ficha preenchida via IA com histórico do WhatsApp, áudios e prints!"
-                                    : "Campos extraídos do histórico do WhatsApp! Revise e salve a ficha.",
+                                  p.hadAudioOrMedia
+                                    ? `Ficha preenchida via IA com ${p.messagesAnalyzed} mensagem(ns) e mídias transcritas do WhatsApp. Revise e salve.`
+                                    : `Ficha preenchida via IA com ${p.messagesAnalyzed} mensagem(ns) do WhatsApp. Revise e salve.`,
+                                );
+                              } else {
+                                toast.warning(
+                                  p.aiError
+                                    ? `IA indisponível (${p.aiError}); ${p.extractedFieldKeys.length} campo(s) extraído(s) por leitura determinística de ${p.messagesAnalyzed} mensagem(ns). Revise e salve.`
+                                    : `${p.extractedFieldKeys.length} campo(s) extraído(s) por leitura determinística de ${p.messagesAnalyzed} mensagem(ns). Revise e salve.`,
                                 );
                               }
                             } catch (err: any) {
-                              toast.error(err?.message || "Não foi possível consolidar o histórico do WhatsApp.");
+                              toast.error(err?.message || "Não foi possível ler o histórico do WhatsApp.");
                             } finally {
                               setIsAutoFillingLead(false);
                             }
                           }}
-                          className="h-11 min-h-11 w-full justify-center gap-2 text-xs font-semibold border-primary/30 text-primary hover:bg-primary/5 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
+                          className="h-auto min-h-11 py-2 px-3 w-full justify-center gap-2 text-xs font-semibold whitespace-normal text-center leading-snug border-primary/30 text-primary hover:bg-primary/5 cursor-pointer disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-primary"
                         >
                           <Zap className="size-4 shrink-0" />
-                          <span>{isAutoFillingLead ? "Lendo chat, áudios e prints..." : "Auto-preencher Ficha do WhatsApp com IA"}</span>
+                          <span>
+                            {isAutoFillingLead
+                              ? "Lendo histórico real do WhatsApp..."
+                              : storeWhatsAppStatus?.isModuleEnabled === false
+                                ? "Auto-preencher do WhatsApp (Módulo inativo)"
+                                : storeWhatsAppStatus?.isConnected === false
+                                  ? "Auto-preencher do WhatsApp (Conecte o WhatsApp)"
+                                  : "Auto-preencher Ficha do WhatsApp com IA"}
+                          </span>
                         </Button>
+                        {storeWhatsAppStatus && !storeWhatsAppStatus.isConnected && (
+                          <p className="text-2xs text-muted-foreground leading-snug">
+                            {storeWhatsAppStatus.reason ||
+                              "Conecte um canal WhatsApp ativo em Atendimento > Canais WhatsApp para habilitar a extração automática."}
+                          </p>
+                        )}
                       </div>
 
                       <TravelIntentAiImporter
@@ -3386,18 +3494,18 @@ export function TourismPipeCardDossier({
                         }}
                       />
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div className="space-y-1">
+                      <div className="dossier-field-pair">
+                        <div className="space-y-1 min-w-0">
                           <Label htmlFor={`${dossierFieldId}-full-name`} className="text-xs text-muted-foreground font-semibold">Nome Completo</Label>
                           <Input
                             id={`${dossierFieldId}-full-name`}
                             value={formData.name}
                             onChange={(e) => setFormData((prev) => ({ ...prev, name: e.target.value }))}
                             placeholder="Nome do cliente..."
-                            className="h-11 min-h-11 text-base sm:text-xs rounded-lg"
+                            className="h-11 min-h-11 w-full text-base sm:text-xs rounded-lg"
                           />
                         </div>
-                        <div className="space-y-1">
+                        <div className="space-y-1 min-w-0">
                           <Label htmlFor={`${dossierFieldId}-budget`} className="text-xs text-muted-foreground font-semibold">Orçamento Estimado (R$)</Label>
                           <Input
                             id={`${dossierFieldId}-budget`}
@@ -3410,7 +3518,7 @@ export function TourismPipeCardDossier({
                               }))
                             }
                             placeholder="R$ 0,00"
-                            className="h-11 min-h-11 text-base sm:text-xs rounded-lg font-mono"
+                            className="h-11 min-h-11 w-full text-base sm:text-xs rounded-lg font-mono"
                           />
                         </div>
                       </div>
@@ -3485,7 +3593,10 @@ export function TourismPipeCardDossier({
                       {unifiedNiche === "tourism" && (
                         <DestinationRegulatoryAlertWidget
                           destination={formData.destination || destinationTags}
-                          paxCount={(formData.pax_adults || 2) + (formData.pax_children || 0)}
+                          paxCount={
+                            (roomOccupancies.reduce((sum, r) => sum + (r.adultsCount || 1), 0) || formData.pax_adults || 1) +
+                            (formData.pax_children || 0)
+                          }
                           stayDays={
                             formData.travel_start && formData.travel_end
                               ? Math.max(1, Math.round((new Date(formData.travel_end).getTime() - new Date(formData.travel_start).getTime()) / (1000 * 60 * 60 * 24)))
@@ -3530,28 +3641,25 @@ export function TourismPipeCardDossier({
                   {/* Coluna 2: Atendimento, Procedência & Saúde Especial */}
                   <div
                     ref={formCol2Ref}
-                    className={cn(
-                      activeSection === "form"
-                        ? "h-auto lg:h-full min-h-0 lg:overflow-y-auto overscroll-contain pr-1 sm:pr-2 scrollbar-waesy pb-16 lg:pb-24"
-                        : ""
-                    )}
+                    data-mode={activeSection === "form" ? "form" : "all"}
+                    className="dossier-form-col overscroll-contain scrollbar-waesy"
                   >
-                    <div className="space-y-5 p-5 rounded-xl border border-border/40 bg-card/60 flex flex-col">
+                    <div className="dossier-card-container space-y-5 p-4 sm:p-5 rounded-xl border border-border/40 bg-card/60 flex flex-col">
                     <div className="space-y-4">
                       <h4 className="font-bold text-xs uppercase tracking-wide text-foreground flex items-center gap-2">
-                        <Radio className="size-4 text-primary" />
+                        <Radio className="size-4 text-primary shrink-0" />
                         <span>Atendimento & Procedência</span>
                       </h4>
 
                       {/* Canal de Origem & Detalhe */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div className="space-y-1">
+                      <div className="dossier-field-pair">
+                        <div className="space-y-1 min-w-0">
                           <Label htmlFor={`${dossierFieldId}-source`} className="text-xs text-muted-foreground font-semibold">Canal / Origem</Label>
                           <Select
                             value={formData.source || "balcao"}
                             onValueChange={(val) => setFormData((prev) => ({ ...prev, source: val as any }))}
                           >
-                            <SelectTrigger id={`${dossierFieldId}-source`} className="h-11 min-h-11 text-base sm:text-xs rounded-lg">
+                            <SelectTrigger id={`${dossierFieldId}-source`} className="h-11 min-h-11 w-full text-base sm:text-xs rounded-lg">
                               <SelectValue placeholder="Canal..." />
                             </SelectTrigger>
                             <SelectContent>
@@ -3563,14 +3671,14 @@ export function TourismPipeCardDossier({
                             </SelectContent>
                           </Select>
                         </div>
-                        <div className="space-y-1">
+                        <div className="space-y-1 min-w-0">
                           <Label htmlFor={`${dossierFieldId}-source-detail`} className="text-xs text-muted-foreground font-semibold">Detalhe do Canal</Label>
                           <Input
                             id={`${dossierFieldId}-source-detail`}
                             value={formData.lead_source_detail}
                             onChange={(e) => setFormData((prev) => ({ ...prev, lead_source_detail: e.target.value }))}
                             placeholder="Ex: Orgânico, Instagram"
-                            className="h-11 min-h-11 text-base sm:text-xs rounded-lg"
+                            className="h-11 min-h-11 w-full text-base sm:text-xs rounded-lg"
                           />
                         </div>
                       </div>
@@ -3735,8 +3843,22 @@ export function TourismPipeCardDossier({
                         <LeadRemindersManager
                           reminders={reminders}
                           onChange={(nextReminders, nextFollowUp) => {
+                            const prevReminders = reminders;
+                            const prevFollowUp = followUpAt;
                             setReminders(nextReminders);
                             setFollowUpAt(nextFollowUp || null);
+                            void onSaveLead({
+                              follow_up_at: nextFollowUp || null,
+                              custom_fields: {
+                                ...(lead.custom_fields || {}),
+                                reminders: nextReminders,
+                                next_followup_at: nextFollowUp || null,
+                              },
+                            }).catch((err: any) => {
+                              setReminders(prevReminders);
+                              setFollowUpAt(prevFollowUp);
+                              toast.error(err?.message || "Falha ao salvar lembrete no banco de dados.");
+                            });
                           }}
                         />
                       </div>
@@ -4054,8 +4176,14 @@ export function TourismPipeCardDossier({
                         <div className="space-y-1">
                           <Label className="text-2xs text-muted-foreground font-semibold">CPF / Documento</Label>
                           <Input
-                            value={activeTraveler.cpf || ""}
-                            onChange={(e) => updateActiveTraveler((prev) => ({ ...prev, cpf: e.target.value }))}
+                            value={activeTraveler.document_cpf || activeTraveler.cpf || ""}
+                            onChange={(e) =>
+                              updateActiveTraveler((prev) => ({
+                                ...prev,
+                                cpf: e.target.value,
+                                document_cpf: e.target.value,
+                              }))
+                            }
                             placeholder="000.000.000-00"
                             className="h-10 text-xs rounded-lg font-mono"
                           />
@@ -4063,8 +4191,14 @@ export function TourismPipeCardDossier({
                         <div className="space-y-1">
                           <Label className="text-2xs text-muted-foreground font-semibold">RG / Órgão Emissor</Label>
                           <Input
-                            value={activeTraveler.rg || ""}
-                            onChange={(e) => updateActiveTraveler((prev) => ({ ...prev, rg: e.target.value }))}
+                            value={activeTraveler.document_rg || activeTraveler.rg || ""}
+                            onChange={(e) =>
+                              updateActiveTraveler((prev) => ({
+                                ...prev,
+                                rg: e.target.value,
+                                document_rg: e.target.value,
+                              }))
+                            }
                             placeholder="Ex: 12.345.678-9 SSP/SP"
                             className="h-10 text-xs rounded-lg"
                           />
@@ -4138,7 +4272,7 @@ export function TourismPipeCardDossier({
                               className="h-11 min-h-11 text-xs font-bold gap-2 border-primary/40 text-primary hover:bg-primary/10 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
                             >
                               <ScanLine className="size-4" />
-                              <span>Escanear Linhas MRZ (OCR)</span>
+                              <span>Decodificar Linhas MRZ (Passaporte)</span>
                             </Button>
                           </div>
                         </div>
@@ -4198,16 +4332,20 @@ export function TourismPipeCardDossier({
                           </div>
                         </div>
 
-                        {/* Vínculos DS-160 */}
+                        {/* Vínculos DS-160 (somente se análise real existir — sem score 70/100 sintético) */}
                         <div className="p-4 rounded-lg border border-border/40 bg-muted/20 space-y-2">
                           <div className="flex items-center justify-between">
                             <span className="font-bold text-xs text-foreground">Índice de Vínculos Econômicos / Consular</span>
                             <span className="text-xs font-mono font-bold text-primary">
-                              {activeTraveler.ds160_ties_analysis?.tiesScore || 70}/100 pts
+                              {typeof activeTraveler.ds160_ties_analysis?.tiesScore === "number"
+                                ? `${activeTraveler.ds160_ties_analysis.tiesScore}/100 pts`
+                                : "Não avaliado"}
                             </span>
                           </div>
                           <p className="text-2xs text-muted-foreground">
-                            {activeTraveler.ds160_ties_analysis?.recommendations?.join("; ") || "Vínculos econômicos e profissionais consolidados."}
+                            {activeTraveler.ds160_ties_analysis?.recommendations?.length
+                              ? activeTraveler.ds160_ties_analysis.recommendations.join("; ")
+                              : "Nenhuma auditoria consular DS-160 registrada para este passageiro."}
                           </p>
                         </div>
                       </div>
@@ -4216,20 +4354,42 @@ export function TourismPipeCardDossier({
                     {/* Sub-aba 4: Vacinas & Saúde */}
                     {activeTravelerTab === "vaccines" && (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-                        <label className="flex items-center gap-2 p-3 rounded-lg border border-border/40 bg-muted/20 cursor-pointer">
+                        <label className="flex items-center gap-2 p-3 rounded-lg border border-border/40 bg-muted/20 cursor-pointer min-h-11">
                           <input
                             type="checkbox"
-                            checked={Boolean(activeTraveler.yellow_fever_vaccine_verified)}
-                            onChange={(e) => updateActiveTraveler((prev) => ({ ...prev, yellow_fever_vaccine_verified: e.target.checked }))}
+                            checked={Boolean(
+                              activeTraveler.vaccines?.yellow_fever_civp ?? activeTraveler.yellow_fever_vaccine_verified,
+                            )}
+                            onChange={(e) =>
+                              updateActiveTraveler((prev) => ({
+                                ...prev,
+                                yellow_fever_vaccine_verified: e.target.checked,
+                                vaccines: {
+                                  ...(prev.vaccines || { yellow_fever_civp: false, covid_doses_count: 0 }),
+                                  yellow_fever_civp: e.target.checked,
+                                },
+                              }))
+                            }
                             className="size-4 rounded accent-primary cursor-pointer"
                           />
                           <span className="text-xs font-medium text-foreground">Certificado Internacional de Vacinação (Febre Amarela - CIVP)</span>
                         </label>
-                        <label className="flex items-center gap-2 p-3 rounded-lg border border-border/40 bg-muted/20 cursor-pointer">
+                        <label className="flex items-center gap-2 p-3 rounded-lg border border-border/40 bg-muted/20 cursor-pointer min-h-11">
                           <input
                             type="checkbox"
-                            checked={Boolean(activeTraveler.covid_vaccine_verified)}
-                            onChange={(e) => updateActiveTraveler((prev) => ({ ...prev, covid_vaccine_verified: e.target.checked }))}
+                            checked={Boolean(
+                              activeTraveler.covid_vaccine_verified ?? (activeTraveler.vaccines?.covid_doses_count || 0) > 0,
+                            )}
+                            onChange={(e) =>
+                              updateActiveTraveler((prev) => ({
+                                ...prev,
+                                covid_vaccine_verified: e.target.checked,
+                                vaccines: {
+                                  ...(prev.vaccines || { yellow_fever_civp: false, covid_doses_count: 0 }),
+                                  covid_doses_count: e.target.checked ? Math.max(1, prev.vaccines?.covid_doses_count || 1) : 0,
+                                },
+                              }))
+                            }
                             className="size-4 rounded accent-primary cursor-pointer"
                           />
                           <span className="text-xs font-medium text-foreground">Esquema Vacinal Atualizado (Covid-19)</span>
@@ -4668,7 +4828,7 @@ export function TourismPipeCardDossier({
                                 deleteConfirmTitle={`Excluir proposta "${prop.title || "Proposta"}"?`}
                                 deleteConfirmDescription="Esta ação removerá permanentemente a proposta e sua cotação vinculada."
                                 customActions={
-                                  prop.status !== "approved"
+                                  prop.status === "approved"
                                     ? [
                                         {
                                           id: "convert-proposal-trip",
@@ -4752,7 +4912,7 @@ export function TourismPipeCardDossier({
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl border border-primary/30 bg-primary/5">
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
-                        <Sparkles className="size-4 text-primary" />
+                        <FileCheck2 className="size-4 text-primary" />
                         <span className="text-xs font-bold text-foreground">
                           Proposta Aceita Detectada
                         </span>
@@ -4769,7 +4929,7 @@ export function TourismPipeCardDossier({
                       onClick={() => handleApplyProposalToContract(acceptedProposal)}
                       className="h-11 min-h-11 px-4 text-xs font-bold bg-primary text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring cursor-pointer shrink-0 gap-2"
                     >
-                      <Sparkles className="size-3.5" />
+                      <FileCheck2 className="size-3.5" />
                       <span>Preencher com Proposta</span>
                     </Button>
                   </div>
@@ -5298,7 +5458,7 @@ export function TourismPipeCardDossier({
                             </Badge>
                           </div>
                           <div className="flex items-center justify-between text-2xs text-muted-foreground">
-                            <span>Valor: {formatMoney(lc.total_amount_cents || 0)}</span>
+                            <span>Valor: {formatMoney(lc.total_value_cents ?? lc.total_amount_cents ?? 0)}</span>
                             <span>Criado: {new Date(lc.created_at || Date.now()).toLocaleDateString("pt-BR")}</span>
                           </div>
                         </button>
@@ -5495,7 +5655,7 @@ export function TourismPipeCardDossier({
                   {linkedProposal && (
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/40">
                       <div className="flex items-center gap-2 text-2xs text-muted-foreground font-mono">
-                        <Sparkles className="size-3.5 text-primary" />
+                        <FileCheck2 className="size-3.5 text-primary" />
                         <span>
                           Proposta vinculada: <strong className="text-foreground">{linkedProposal.title || "Proposta"}</strong>
                           {" · "}
@@ -5875,7 +6035,7 @@ export function TourismPipeCardDossier({
                             onClick={handleSyncConditionsText}
                             className="h-11 min-h-11 px-3 text-2xs font-semibold gap-2 cursor-pointer border-border/70 hover:bg-muted focus-visible:ring-2 focus-visible:ring-primary"
                           >
-                            <Sparkles className="size-3 text-primary" />
+                            <RefreshCw className="size-3 text-primary" />
                             <span>Atualizar Descrição das Condições</span>
                           </Button>
                         </div>
@@ -6026,7 +6186,7 @@ export function TourismPipeCardDossier({
                         state: customer360Data.customer.state || null,
                         birthDate: customer360Data.customer.birth_date || null,
                         notes: customer360Data.customer.notes || null,
-                        score: customer360Data.customer.score || 100,
+                        score: typeof customer360Data.customer.score === "number" ? customer360Data.customer.score : undefined,
                       }}
                       destination={formData.destination}
                       travelDate={formData.travel_start}
@@ -6136,7 +6296,7 @@ export function TourismPipeCardDossier({
                       Selecione um modelo padronizado configurado para vincular e coletar aceite com telemetria militar.
                     </p>
                   </div>
-                  <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap shrink-0">
+                  <div className="flex items-center gap-2 flex-wrap min-w-0">
                     <Select value={selectedTemplateToBind} onValueChange={setSelectedTemplateToBind}>
                       <SelectTrigger className="h-11 min-h-11 w-full sm:w-64 text-xs rounded-lg border border-border/60 bg-background focus-visible:ring-2 focus-visible:ring-ring">
                         <SelectValue placeholder="Selecione um template..." />
@@ -6251,7 +6411,8 @@ export function TourismPipeCardDossier({
                                   type="button"
                                   variant="outline"
                                   onClick={() => {
-                                    if (!cleanPhone) {
+                                    const waPhone = formatWhatsAppWaMePhone(cleanPhone);
+                                    if (!waPhone) {
                                       toast.error("Lead sem telefone cadastrado.");
                                       return;
                                     }
@@ -6259,7 +6420,7 @@ export function TourismPipeCardDossier({
                                     const msg = encodeURIComponent(
                                       `Olá, ${formData.name.split(" ")[0]}! Por favor, assine o termo obrigatório (${canonical.title}) pelo link seguro: ${singleUrl}`
                                     );
-                                    window.open(`https://wa.me/55${cleanPhone}?text=${msg}`, "_blank");
+                                    window.open(`https://wa.me/${waPhone}?text=${msg}`, "_blank");
                                   }}
                                   className="h-11 min-h-11 px-3 text-xs font-semibold gap-2 border-border/60 hover:bg-muted cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
                                   title="Enviar este termo específico no WhatsApp"
@@ -6720,15 +6881,35 @@ export function TourismPipeCardDossier({
                                   type="button"
                                   variant="outline"
                                   size="sm"
-                                  onClick={() => {
+                                  onClick={async () => {
                                     setQuoteOcrFileName(att.name);
                                     setQuoteOcrFileMime(att.type || "application/pdf");
+                                    setQuoteOcrBase64("");
                                     setIsQuoteOcrModalOpen(true);
+                                    if (att.url) {
+                                      try {
+                                        const resp = await fetch(att.url);
+                                        if (!resp.ok) throw new Error("Não foi possível baixar o anexo para OCR.");
+                                        const blob = await resp.blob();
+                                        const b64 = await new Promise<string>((resolve, reject) => {
+                                          const reader = new FileReader();
+                                          reader.onload = () => {
+                                            const raw = String(reader.result || "");
+                                            resolve(raw.includes(",") ? raw.split(",")[1] || "" : raw);
+                                          };
+                                          reader.onerror = () => reject(new Error("Falha ao ler anexo para OCR."));
+                                          reader.readAsDataURL(blob);
+                                        });
+                                        setQuoteOcrBase64(b64);
+                                      } catch (err: any) {
+                                        toast.error(err?.message || "Selecione o arquivo manualmente para executar o OCR.");
+                                      }
+                                    }
                                   }}
-                                  className="h-11 min-h-11 px-3 text-xs font-semibold gap-2 border-primary/30 text-primary hover:bg-primary/5 cursor-pointer"
+                                  className="h-11 min-h-11 px-3 text-xs font-semibold gap-2 border-primary/30 text-primary hover:bg-primary/5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                   title="Extrair dados desta cotação com OCR para preencher o card"
                                 >
-                                  <Sparkles className="size-3" />
+                                  <ScanLine className="size-4" />
                                   <span>Escanear OCR</span>
                                 </Button>
                               )}
@@ -6787,10 +6968,10 @@ export function TourismPipeCardDossier({
             )}
           </div>
 
-          {/* ══════════ COLUNA DIREITA (GOVERNANÇA DE FASE & SIDECAR - 35%) ══════════ */}
+          {/* ══════════ COLUNA DIREITA (GOVERNANÇA DE FASE & SIDECAR) ══════════ */}
           <div
             ref={sidecarColRef}
-            className="lg:col-span-4 h-auto lg:h-full min-h-0 lg:overflow-y-auto overscroll-contain pr-0 lg:pr-1 scrollbar-waesy space-y-5 pb-16 lg:pb-24"
+            className="dossier-sidecar-pane overscroll-contain scrollbar-waesy space-y-5 pb-16"
           >
             {/* GOVERNANÇA DA FASE ATUAL */}
             <div className="p-4 rounded-xl border border-border/60 bg-card space-y-3">
@@ -6857,10 +7038,15 @@ export function TourismPipeCardDossier({
               {nextStage && (
                 <Button
                   type="button"
-                  onClick={() => {
+                  onClick={async () => {
+                    const prevStatus = formData.status;
                     setFormData((prev) => ({ ...prev, status: nextStage.id }));
-                    onMoveStage(lead.id, nextStage.id);
-                    toast.success(`Card avançado para ${nextStage.title}!`);
+                    try {
+                      await onMoveStage(lead.id, nextStage.id);
+                    } catch (err: any) {
+                      setFormData((prev) => ({ ...prev, status: prevStatus }));
+                      toast.error(err?.message || "Erro ao avançar fase do card.");
+                    }
                   }}
                   className="w-full h-11 min-h-11 rounded-lg text-xs font-bold gap-2 bg-primary text-primary-foreground shadow-xs cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
                 >
@@ -6876,29 +7062,29 @@ export function TourismPipeCardDossier({
                 Contato & Atendimento
               </span>
               <div className="space-y-2 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Telefone:</span>
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-foreground">{formData.phone || "Não informado"}</span>
+                <div className="flex items-center justify-between gap-2 min-w-0">
+                  <span className="text-muted-foreground shrink-0">Telefone:</span>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="font-mono text-foreground truncate">{formData.phone || "Não informado"}</span>
                     {cleanPhone && (
                       <button
                         type="button"
                         onClick={() => window.open(whatsappUrl, "_blank")}
-                        className="text-emerald-600 hover:text-emerald-700 p-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 rounded"
-                        title="Abrir no WhatsApp"
+                        className="text-primary hover:bg-muted size-11 min-h-11 min-w-11 inline-flex items-center justify-center shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg"
+                        title="Abrir no WhatsApp Web (Manual)"
                       >
-                        <MessageSquare className="size-3.5" />
+                        <MessageSquare className="size-4" />
                       </button>
                     )}
                   </div>
                 </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">E-mail:</span>
-                  <span className="text-foreground truncate max-w-44">{formData.email || "Não informado"}</span>
+                <div className="flex items-center justify-between gap-2 min-w-0">
+                  <span className="text-muted-foreground shrink-0">E-mail:</span>
+                  <span className="text-foreground truncate min-w-0 text-right">{formData.email || "Não informado"}</span>
                 </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Canal de Origem:</span>
-                  <Badge variant="outline" className="text-3xs uppercase font-mono">
+                <div className="flex items-center justify-between gap-2 min-w-0">
+                  <span className="text-muted-foreground shrink-0">Canal de Origem:</span>
+                  <Badge variant="outline" className="text-3xs uppercase font-mono shrink-0">
                     {formData.source || "balcao"}
                   </Badge>
                 </div>
@@ -6907,34 +7093,104 @@ export function TourismPipeCardDossier({
 
             {/* RESUMO DA VIAGEM */}
             <div className="p-4 rounded-xl border border-border/60 bg-card space-y-3">
-              <span className="font-bold text-xs uppercase tracking-wide text-foreground block pb-1 border-b border-border/40">
-                Resumo da Viagem
-              </span>
+              <div className="flex items-center justify-between gap-2 pb-1 border-b border-border/40">
+                <span className="font-bold text-xs uppercase tracking-wide text-foreground">
+                  Resumo da Viagem
+                </span>
+                {(roomOccupancies.reduce((s, r) => s + (r.adultsCount || 1) + (r.childrenAges?.length || 0), 0) >= 10 ||
+                  Boolean(lead.custom_fields?.is_group_excursion)) && (
+                  <Badge variant="secondary" className="text-3xs font-semibold">
+                    Grupo / Excursão
+                  </Badge>
+                )}
+              </div>
               <div className="space-y-2 text-xs">
-                <div className="flex items-center justify-between">
+                {lead.custom_fields?.origin_city && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground">Origem:</span>
+                    <span className="text-foreground font-medium text-right truncate">
+                      {String(lead.custom_fields.origin_city)}
+                    </span>
+                  </div>
+                )}
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-muted-foreground">Destino:</span>
-                  <strong className="text-foreground">{formData.destination || "A definir"}</strong>
+                  <strong className="text-foreground text-right truncate">{formData.destination || "A definir"}</strong>
                 </div>
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-muted-foreground">Orçamento Estimado:</span>
                   <strong className="text-foreground font-mono">{formatMoney(formData.estimated_value_cents || 0)}</strong>
                 </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Passageiros:</span>
-                  <span className="text-foreground font-mono">
-                    {formData.pax_adults} Adulto(s)
-                    {formData.pax_children > 0 ? `, ${formData.pax_children} Criança(s)` : ""}
-                    {formData.pax_infants > 0 ? `, ${formData.pax_infants} Bebê(s)` : ""}
-                  </span>
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground">Quartos e Hóspedes:</span>
+                    <span className="text-foreground font-mono text-right">
+                      {roomOccupancies.length} {roomOccupancies.length === 1 ? "qto" : "qtos"} · {formData.pax_adults} adt
+                      {formData.pax_children > 0 ? ` · ${formData.pax_children} cri` : ""}
+                    </span>
+                  </div>
+                  {roomOccupancies.length > 0 && (
+                    <div className="space-y-1 pt-1">
+                      {roomOccupancies.map((rm, idx) => (
+                        <p key={idx} className="text-2xs text-muted-foreground font-mono">
+                          {rm.roomLabel || `Quarto ${idx + 1}`}: {rm.adultsCount} adt
+                          {rm.childrenAges && rm.childrenAges.length > 0
+                            ? ` · ${rm.childrenAges.length} cri (${rm.childrenAges.join(", ")}a)`
+                            : ""}
+                        </p>
+                      ))}
+                    </div>
+                  )}
                 </div>
+                {lead.custom_fields?.meal_plan && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground">Regime:</span>
+                    <span className="text-foreground font-medium">{String(lead.custom_fields.meal_plan)}</span>
+                  </div>
+                )}
+                {lead.custom_fields?.trip_reason && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground">Motivo:</span>
+                    <span className="text-foreground font-medium">{String(lead.custom_fields.trip_reason)}</span>
+                  </div>
+                )}
                 {formData.travel_start && (
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="text-muted-foreground">Período:</span>
                     <span className="text-foreground font-mono text-2xs">
                       {formData.travel_start} até {formData.travel_end || "A definir"}
                     </span>
                   </div>
                 )}
+                {(() => {
+                  const sc = (lead.sondagem_checklist || lead.custom_fields?.sondagem_checklist) as Record<string, any> | undefined;
+                  if (!sc || typeof sc !== "object") return null;
+                  const pillars = [
+                    { label: "Aonde", done: Boolean(sc.aonde?.completed ?? sc.ambiente?.completed ?? sc.ambiente === true) },
+                    { label: "Agenda", done: Boolean(sc.agenda?.completed ?? sc.prazo?.completed ?? sc.prazo === true) },
+                    { label: "Composição", done: Boolean(sc.acompanhantes?.completed ?? sc.composicao?.completed ?? sc.composicao === true) },
+                    { label: "Orçamento", done: Boolean(sc.alvo?.completed ?? sc.orcamento?.completed ?? sc.orcamento === true) },
+                  ];
+                  if (!pillars.some((p) => p.done)) return null;
+                  return (
+                    <div className="pt-2 border-t border-border/40 space-y-1">
+                      <span className="text-2xs font-semibold text-muted-foreground block">
+                        Sondagem 4 As
+                      </span>
+                      <div className="flex flex-wrap gap-1">
+                        {pillars.map((p) => (
+                          <Badge
+                            key={p.label}
+                            variant={p.done ? "secondary" : "outline"}
+                            className="text-3xs font-medium"
+                          >
+                            {p.label}: {p.done ? "OK" : "Pendente"}
+                          </Badge>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             </div>
 
@@ -6974,7 +7230,9 @@ export function TourismPipeCardDossier({
                   <div className="space-y-2 pt-1 border-t border-border/30">
                     <div className="flex justify-between">
                       <span>Score de Crédito:</span>
-                      <strong className="text-foreground font-mono">{crmCustomer.score || 100} pts</strong>
+                      <strong className="text-foreground font-mono">
+                        {typeof crmCustomer.score === "number" ? `${crmCustomer.score} pts` : "Não avaliado"}
+                      </strong>
                     </div>
                     <div className="flex justify-between">
                       <span>Viagens Concluídas:</span>
@@ -7023,7 +7281,7 @@ export function TourismPipeCardDossier({
                   {checklistGroups.reduce((acc, g) => acc + g.items.length, 0)}
                 </span>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Button
                   type="button"
                   variant="outline"
@@ -7032,41 +7290,41 @@ export function TourismPipeCardDossier({
                     setActiveSection("checklists");
                     setIsCreatingChecklist(true);
                   }}
-                  className="flex-1 h-11 min-h-11 rounded-lg text-xs font-semibold gap-2 border-border/60 hover:bg-muted cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                  className="flex-1 min-w-32 h-11 min-h-11 rounded-lg text-xs font-semibold gap-2 border-border/60 hover:bg-muted cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <Plus className="size-3.5" />
-                  <span>Novo Checklist</span>
+                  <Plus className="size-3.5 shrink-0" />
+                  <span className="truncate">Novo Checklist</span>
                 </Button>
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
                   onClick={() => setActiveSection("attachments")}
-                  className="flex-1 h-11 min-h-11 rounded-lg text-xs font-semibold gap-2 border-border/60 hover:bg-muted cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                  className="flex-1 min-w-32 h-11 min-h-11 rounded-lg text-xs font-semibold gap-2 border-border/60 hover:bg-muted cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <Paperclip className="size-3.5" />
-                  <span>Anexar Arquivo</span>
+                  <Paperclip className="size-3.5 shrink-0" />
+                  <span className="truncate">Anexar Arquivo</span>
                 </Button>
               </div>
             </div>
 
             {/* APRESENTAÇÃO COMERCIAL & STUDIO DE SLIDES 16:9 */}
             <div className="p-4 rounded-xl border border-border/60 bg-card space-y-3">
-              <div className="flex items-center justify-between gap-2 pb-1 border-b border-border/40">
-                <div className="flex items-center gap-2">
-                  <FileText className="size-4 text-primary" />
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-border/40">
+                <div className="flex items-center gap-2 min-w-0">
+                  <FileText className="size-4 text-primary shrink-0" />
                   <h4 className="font-bold text-xs uppercase tracking-wide text-foreground">
                     Studio de Apresentações & Lâminas
                   </h4>
                 </div>
-                <Badge variant="outline" className="text-2xs">
+                <Badge variant="outline" className="text-2xs shrink-0">
                   Brand Kit + PDF
                 </Badge>
               </div>
               <p className="text-2xs text-muted-foreground leading-relaxed">
                 Escolha o template visual (Deck 16:9, Luxury Dark, Bento Grid ou Pré-Embarque), aplique a logo e cores da empresa, edite cada slide e baixe em PDF.
               </p>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="dossier-sidecar-btn-grid">
                 <Button
                   type="button"
                   variant="outline"
@@ -7150,7 +7408,7 @@ export function TourismPipeCardDossier({
                 <FileText className="size-4 text-primary" />
                 <span>Abrir Editor & Studio Visual</span>
               </Button>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="dossier-sidecar-btn-grid">
                 <Button
                   type="button"
                   variant="ghost"
@@ -7463,7 +7721,10 @@ export function TourismPipeCardDossier({
             destination: formData.destination || "",
             startDate: formData.travel_start || "",
             endDate: formData.travel_end || "",
-            adultsCount: Number(formData.pax_adults) || 2,
+            adultsCount:
+              roomOccupancies.reduce((sum, r) => sum + (r.adultsCount || 1), 0) ||
+              Number(formData.pax_adults) ||
+              1,
             childrenCount: Number(formData.pax_children) || 0,
             totalCents: Number(formData.estimated_value_cents) || computedTariffTotalCents || 0,
             paymentMethod: paymentPlan.method || "credit_card",
@@ -7656,7 +7917,7 @@ export function TourismPipeCardDossier({
                   </>
                 ) : (
                   <>
-                    <Sparkles className="size-4" />
+                    <ScanLine className="size-4" />
                     <span>Escanear Documento com OCR</span>
                   </>
                 )}
@@ -7798,7 +8059,7 @@ export function TourismPipeCardDossier({
                       className="h-11 min-h-11 px-3 text-xs font-bold gap-2 bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring rounded-lg"
                       title="Salva os dados no card e abre imediatamente o Construtor de Propostas com hotéis, voos e operadora preenchidos"
                     >
-                      <Sparkles className="size-4 shrink-0" />
+                      <FileCheck2 className="size-4 shrink-0" />
                       <span>Preencher & Abrir Proposta</span>
                     </Button>
                   </div>

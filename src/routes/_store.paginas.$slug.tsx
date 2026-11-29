@@ -62,6 +62,7 @@ export const Route = createFileRoute("/_store/paginas/$slug")({
       const stores = Array.isArray((res.data as any)?.stores) ? (res.data as any).stores : [];
       const banners = Array.isArray((res.data as any)?.banners) ? (res.data as any).banners : [];
       const hotpages = Array.isArray((res.data as any)?.hotpages) ? (res.data as any).hotpages : [];
+      const reviews = Array.isArray((res.data as any)?.reviews) ? (res.data as any).reviews : [];
 
       return {
         document: res.data.document,
@@ -79,6 +80,7 @@ export const Route = createFileRoute("/_store/paginas/$slug")({
         stores,
         banners,
         hotpages,
+        reviews,
         navigationMenus: Array.isArray(navigationMenus) ? navigationMenus : [],
         cmsCollections: Array.isArray(cmsCollections) ? cmsCollections : [],
       };
@@ -103,6 +105,7 @@ export const Route = createFileRoute("/_store/paginas/$slug")({
         stores: [],
         banners: [],
         hotpages: [],
+        reviews: [],
         navigationMenus: [],
         cmsCollections: [],
       };
@@ -172,6 +175,7 @@ function PublicPage() {
     stores,
     banners,
     hotpages,
+    reviews,
     navigationMenus,
     cmsCollections,
   } =
@@ -264,6 +268,7 @@ function PublicPage() {
           stores={stores}
           banners={banners}
           hotpages={hotpages}
+          reviews={reviews}
           navigationMenus={safeMenus}
           cmsCollections={safeCmsCollections}
         />

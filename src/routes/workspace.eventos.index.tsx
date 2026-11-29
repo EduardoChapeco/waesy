@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { Calendar, Plus, QrCode, ExternalLink, MapPin, Clock, Ticket, Users, CheckCircle2, Trash2, Flame, Building, TrendingUp } from "lucide-react";
 import { formatMoney } from "@/lib/money";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -223,7 +224,6 @@ export default function WorkspaceEventosPage() {
           onSearchChange={setSearch}
           onOpenDashboard={() => setIsDashboardOpen(true)}
           dashboardLabel="Métricas de Bilheteria"
-          metricsBadge={metrics.upcoming > 0 ? `${metrics.upcoming} ativos` : undefined}
           primaryAction={{
             label: "Novo Evento e Lotes",
             icon: Plus,
@@ -645,19 +645,11 @@ export default function WorkspaceEventosPage() {
                       <p className="text-xs font-bold text-foreground">Ingresso por Link Externo</p>
                       <p className="text-xs text-muted-foreground">Ative se os ingressos são vendidos em outra plataforma.</p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setForm({ ...form, is_external_ticket: !form.is_external_ticket })}
-                      className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer ${
-                        form.is_external_ticket ? "bg-primary" : "bg-muted"
-                      } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring min-h-11 sm:min-h-0`}
-                    >
-                      <span
-                        className={`inline-block size-4 transform rounded-full bg-background  transition-transform ${
-                          form.is_external_ticket ? "translate-x-6" : "translate-x-1"
-                        }`}
-                      />
-                    </button>
+                    <Switch
+                      checked={form.is_external_ticket}
+                      onCheckedChange={(checked) => setForm({ ...form, is_external_ticket: checked })}
+                      aria-label="Ingresso por Link Externo"
+                    />
                   </div>
 
                   {form.is_external_ticket && (

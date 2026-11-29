@@ -163,13 +163,13 @@ function PortalCompletoPage() {
           </p>
 
           <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
-            <Button asChild variant="outline" className="h-11 min-h-11 px-5 rounded-xl font-semibold text-xs gap-2">
+            <Button asChild variant="outline" className="h-11 min-h-11 px-5 rounded-lg font-semibold text-xs gap-2">
               <a href="#waitlist">
                 <span>Solicitar Demonstração</span>
                 <ArrowRight className="size-3.5" />
               </a>
             </Button>
-            <Button asChild variant="outline" className="h-11 min-h-11 px-4 rounded-xl font-semibold text-xs">
+            <Button asChild variant="outline" className="h-11 min-h-11 px-4 rounded-lg font-semibold text-xs">
               <Link to="/painel">
                 <span>Entrar no Painel Pro</span>
               </Link>
@@ -276,7 +276,7 @@ function PortalCompletoPage() {
                 Nossa equipe entrará em contato via WhatsApp para agendar a demonstração exclusiva e liberar seu acesso prioritário.
               </p>
               <div className="pt-2">
-                <Button asChild variant="outline" className="h-11 min-h-11 rounded-xl text-xs">
+                <Button asChild variant="outline" className="h-11 min-h-11 rounded-lg text-xs">
                   <Link to="/conta/empresa">
                     Voltar ao Meu Painel da Empresa
                   </Link>

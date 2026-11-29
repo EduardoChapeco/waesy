@@ -326,7 +326,7 @@ function EventDetailPage() {
               asChild
               variant="ghost"
               size="sm"
-              className="h-11 min-h-11 px-3 rounded-xl font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-11 min-h-11 px-3 rounded-lg font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Link to="/agenda">
                 <ArrowLeft size={16} className="mr-1" />
@@ -343,7 +343,7 @@ function EventDetailPage() {
                 variant="outline"
                 size="sm"
                 onClick={() => setIsStoryOpen(true)}
-                className="h-11 min-h-11 px-3 rounded-xl text-xs font-semibold text-purple-600 border-purple-500/30 hover:bg-purple-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold text-purple-600 border-purple-500/30 hover:bg-purple-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <Star className="size-3.5 mr-1" />
                 Story
@@ -358,7 +358,7 @@ function EventDetailPage() {
                   toast.success("Link do evento copiado!");
                 }
               }}
-              className="h-11 min-h-11 px-3 rounded-xl text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Share2 className="size-3.5 mr-1" />
               Compartilhar

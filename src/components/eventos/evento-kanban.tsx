@@ -320,14 +320,17 @@ export function EventoKanban({ eventId }: EventoKanbanProps) {
                   )}
                 </div>
 
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
+                  size="iconSm"
+                  aria-label="Excluir tarefa"
                   onClick={() => handleDeleteTask(task.id)}
-                  className="text-muted-foreground hover:text-destructive opacity-0 group-hover:opacity-100 transition-opacity p-1 cursor-pointer"
+                  className="text-muted-foreground hover:text-destructive opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
                   title="Excluir tarefa"
                 >
                   <Trash2 className="size-3.5" />
-                </button>
+                </Button>
               </div>
 
               {/* Rodapé do Card com Ações Rápidas de Transição de Coluna */}
@@ -348,16 +351,18 @@ export function EventoKanban({ eventId }: EventoKanbanProps) {
                   {columns
                     .filter((c) => c.id !== col.id)
                     .map((targetCol) => (
-                      <button
+                      <Button
                         key={targetCol.id}
                         type="button"
+                        variant="secondary"
+                        size="sm"
                         onClick={() => handleMoveTask(task.id, targetCol.id)}
-                        className="px-2 py-1 rounded-md bg-muted text-3xs hover:bg-muted/80 hover:text-foreground transition-colors flex items-center gap-1 cursor-pointer"
+                        className="px-2 rounded-lg text-3xs gap-1"
                         title={`Mover para ${targetCol.nome}`}
                       >
                         <span>{targetCol.nome.substring(0, 4)}</span>
                         <MoveRight className="size-2.5" />
-                      </button>
+                      </Button>
                     ))}
                 </div>
               </div>

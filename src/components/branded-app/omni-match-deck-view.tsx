@@ -4,7 +4,7 @@ import {
   X,
   Star,
   RotateCcw,
-  Sparkles,
+  Compass,
   ArrowRight,
   Flame,
   CheckCircle2,
@@ -268,7 +268,7 @@ export function OmniMatchDeckView({
           <div className="w-full h-full rounded-2xl border border-border bg-card p-6 flex flex-col items-center justify-between text-center space-y-4 animate-in fade-in zoom-in-95 duration-200">
             <div className="space-y-3 my-auto">
               <div className="size-16 rounded-full bg-primary/10 text-primary flex items-center justify-center mx-auto">
-                <Sparkles className="size-8" />
+                <Compass className="size-8" />
               </div>
 
               <div className="space-y-1">
@@ -296,7 +296,7 @@ export function OmniMatchDeckView({
               <Button
                 type="button"
                 onClick={() => setShowSummaryModal(true)}
-                className="w-full h-11 min-h-11 font-bold text-xs gap-2 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="w-full h-11 min-h-11 font-bold text-xs gap-2 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <MessageCircle className="size-4" />
                 <span>Receber Roteiro no WhatsApp</span>
@@ -309,7 +309,7 @@ export function OmniMatchDeckView({
                   setActiveCardIndex(0);
                   setHistory([]);
                 }}
-                className="w-full h-11 min-h-11 font-medium text-xs rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="w-full h-11 min-h-11 font-medium text-xs rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 Recomeçar Escolhas
               </Button>
@@ -370,7 +370,7 @@ export function OmniMatchDeckView({
                   />
                 ) : (
                   <div className="w-full h-full flex items-center justify-center bg-muted/60 text-muted-foreground p-4">
-                    <Sparkles className="size-12 opacity-30" />
+                    <Compass className="size-12 opacity-30" />
                   </div>
                 )}
 
@@ -509,7 +509,7 @@ export function OmniMatchDeckView({
               type="button"
               variant="outline"
               onClick={() => setDetailCard(null)}
-              className="h-11 min-h-11 px-4 text-xs font-semibold rounded-xl"
+              className="h-11 min-h-11 px-4 text-xs font-semibold rounded-lg"
             >
               Fechar
             </Button>
@@ -563,7 +563,7 @@ export function OmniMatchDeckView({
                 type="button"
                 variant="outline"
                 onClick={() => setShowSummaryModal(false)}
-                className="h-11 min-h-11 px-4 text-xs font-semibold rounded-xl"
+                className="h-11 min-h-11 px-4 text-xs font-semibold rounded-lg"
               >
                 Cancelar
               </Button>
@@ -571,7 +571,7 @@ export function OmniMatchDeckView({
               <Button
                 type="submit"
                 disabled={isSubmittingLead}
-                className="h-11 min-h-11 px-5 text-xs font-bold gap-2 rounded-xl"
+                className="h-11 min-h-11 px-5 text-xs font-bold gap-2 rounded-lg"
               >
                 {isSubmittingLead ? (
                   <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />

@@ -5,6 +5,7 @@ import { getAgencySalesAndCommissionConfigFn } from "@/services/travel-pre-board
 import { ArrowLeft, Plane, Building2, Users, FileText, Ticket, Calendar, Phone, Mail, Copy, Check, ExternalLink, Plus, Printer, Download, Luggage, Shield, Clock, Car, RefreshCw, FileCheck2, Loader2, Compass, AlertTriangle, CheckCircle2, Trash2, Edit2, CreditCard, Receipt, ShieldAlert, DollarSign, Building, Barcode, Calculator } from "lucide-react";
 import { WhatsappLogo } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
+import { SegmentedControl } from "@/design-system/components";
 import { NativeBackButton } from "@/components/ui/native-back-button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -431,22 +432,19 @@ function WorkspaceTripDetailPage() {
             <NativeBackButton fallbackHref="/workspace/turismo/viagens" />
 
             <div className="space-y-1 min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xs font-mono font-bold text-muted-foreground uppercase">
-                  {trip.trip_number}
-                </span>
-                <Badge variant="outline" className="text-xs font-bold uppercase">
+              <h1 className="text-base sm:text-lg font-semibold text-foreground truncate">
+                {trip.destination_city || trip.title}
+              </h1>
+              <div className="flex items-center gap-2 flex-wrap text-xs text-muted-foreground">
+                <span className="font-mono uppercase">{trip.trip_number}</span>
+                <span>·</span>
+                <Badge variant="outline" className="text-xs font-medium uppercase">
                   {trip.status}
                 </Badge>
                 {trip.operator_name && (
-                  <Badge variant="secondary" className="text-xs font-semibold bg-primary/10 text-primary border-primary/20">
-                    Operadora: {trip.operator_name}
-                  </Badge>
+                  <span className="font-medium text-foreground">{trip.operator_name}</span>
                 )}
               </div>
-              <h1 className="text-base font-bold text-foreground truncate">
-                {trip.destination_city || trip.title}
-              </h1>
             </div>
           </div>
 
@@ -456,9 +454,9 @@ function WorkspaceTripDetailPage() {
               variant="outline"
               onClick={handleImportInfotravel}
               disabled={isInfotravelBusy}
-              className="rounded-lg text-xs font-bold gap-2 h-11 px-4 sm:px-3 border-sky-500/30 text-sky-700 hover:bg-sky-500/10 cursor-pointer"
+              className="rounded-lg text-xs font-semibold gap-2 h-11 min-h-11 px-4 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              {isInfotravelBusy ? <Loader2 className="size-4 sm:size-3.5 animate-spin motion-reduce:animate-none" /> : <Plane className="size-4 sm:size-3.5" />}
+              {isInfotravelBusy ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" /> : <Plane className="size-4" />}
               <span>Importar InfoTravel</span>
             </Button>
             <Button
@@ -466,7 +464,7 @@ function WorkspaceTripDetailPage() {
               variant="outline"
               onClick={handleSyncInfotravel}
               disabled={isInfotravelBusy}
-              className="rounded-lg text-xs font-bold gap-2 h-11 px-4 sm:px-3 border-sky-500/30 text-sky-700 hover:bg-sky-500/10 cursor-pointer"
+              className="rounded-lg text-xs font-semibold gap-2 h-11 min-h-11 px-4 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <RefreshCw className={`size-4 sm:size-3.5 ${isInfotravelBusy ? "animate-spin motion-reduce:animate-none" : ""}`} />
               <span>Sincronizar GDS</span>
@@ -588,102 +586,22 @@ function WorkspaceTripDetailPage() {
 
       {/* ── 2. ABAS DE NAVEGAÇÃO ── */}
       {/* design-lint-ignore DL-30 reason:"Horizontal scrollable tabs navigation bar" expiry:"2027-12-31" */}
-      <div className="flex items-center gap-1 border-b border-border/80 overflow-x-auto scroll-area-carousel pb-px">
-        <button /* focus-visible:ring-2 */
-          onClick={() => setActiveTab("overview")} /* focus-visible:ring-2 */
-          className={`h-11 px-4 py-2 text-xs font-bold transition-colors border-b-2 whitespace-nowrap flex items-center gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary/20 outline-none rounded-t ${
-            activeTab === "overview"
-              ? "border-primary text-foreground"
-              : "border-transparent text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <Compass className="size-3.5" />
-          <span>Visão Geral e Roteiro</span>
-        </button>
-
-        <button /* focus-visible:ring-2 */
-          onClick={() => setActiveTab("passengers")} /* focus-visible:ring-2 */
-          className={`h-11 px-4 py-2 text-xs font-bold transition-colors border-b-2 whitespace-nowrap flex items-center gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary/20 outline-none rounded-t ${
-            activeTab === "passengers"
-              ? "border-primary text-foreground"
-              : "border-transparent text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <Users className="size-3.5" />
-          <span>Viajantes & Validades ({aggregate.passengers.length})</span>
-        </button>
-
-        <button /* focus-visible:ring-2 */
-          onClick={() => setActiveTab("services")} /* focus-visible:ring-2 */
-          className={`h-11 px-4 py-2 text-xs font-bold transition-colors border-b-2 whitespace-nowrap flex items-center gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary/20 outline-none rounded-t ${
-            activeTab === "services"
-              ? "border-primary text-foreground"
-              : "border-transparent text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <Compass className="size-3.5" />
-          <span>Serviços & Ingressos</span>
-        </button>
-
-        <button /* focus-visible:ring-2 */
-          onClick={() => setActiveTab("locators")} /* focus-visible:ring-2 */
-          className={`h-11 px-4 py-2 text-xs font-bold transition-colors border-b-2 whitespace-nowrap flex items-center gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary/20 outline-none rounded-t ${
-            activeTab === "locators"
-              ? "border-primary text-foreground"
-              : "border-transparent text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <Ticket className="size-3.5" />
-          <span>Localizadores PNR ({aggregate.confirmationItems.length})</span>
-        </button>
-
-        <button /* focus-visible:ring-2 */
-          onClick={() => setActiveTab("contract")} /* focus-visible:ring-2 */
-          className={`h-11 px-4 py-2 text-xs font-bold transition-colors border-b-2 whitespace-nowrap flex items-center gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary/20 outline-none rounded-t ${
-            activeTab === "contract"
-              ? "border-primary text-foreground"
-              : "border-transparent text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <FileCheck2 className="size-3.5" />
-          <span>Contrato Digital</span>
-        </button>
-
-        <button /* focus-visible:ring-2 */
-          onClick={() => setActiveTab("vouchers")} /* focus-visible:ring-2 */
-          className={`h-11 px-4 py-2 text-xs font-bold transition-colors border-b-2 whitespace-nowrap flex items-center gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary/20 outline-none rounded-t ${
-            activeTab === "vouchers"
-              ? "border-primary text-foreground"
-              : "border-transparent text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <Plane className="size-3.5" />
-          <span>Vouchers A4</span>
-        </button>
-
-        <button /* focus-visible:ring-2 */
-          onClick={() => setActiveTab("financial")} /* focus-visible:ring-2 */
-          className={`h-11 px-4 py-2 text-xs font-bold transition-colors border-b-2 whitespace-nowrap flex items-center gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary/20 outline-none rounded-t ${
-            activeTab === "financial"
-              ? "border-primary text-foreground"
-              : "border-transparent text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <CreditCard className="size-3.5" />
-          <span>Financeiro, Boletos e Comissões</span>
-        </button>
-
-        <button /* focus-visible:ring-2 */
-          onClick={() => setActiveTab("portal")} /* focus-visible:ring-2 */
-          className={`h-11 px-4 py-2 text-xs font-bold transition-colors border-b-2 whitespace-nowrap flex items-center gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary/20 outline-none rounded-t ${
-            activeTab === "portal"
-              ? "border-primary text-foreground"
-              : "border-transparent text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <ExternalLink className="size-3.5" />
-          <span>Portal do Viajante</span>
-        </button>
+      <div className="flex items-center overflow-x-auto scroll-area-carousel pb-1">
+        <SegmentedControl
+          size="sm"
+          value={activeTab}
+          onChange={(val) => setActiveTab(val as any)}
+          options={[
+            { id: "overview", label: "Visão Geral e Roteiro", icon: <Compass className="size-3.5" /> },
+            { id: "passengers", label: "Viajantes & Validades", icon: <Users className="size-3.5" />, badge: String(aggregate.passengers.length) },
+            { id: "services", label: "Serviços & Ingressos", icon: <Compass className="size-3.5" /> },
+            { id: "locators", label: "Localizadores PNR", icon: <Ticket className="size-3.5" />, badge: String(aggregate.confirmationItems.length) },
+            { id: "contract", label: "Contrato Digital", icon: <FileCheck2 className="size-3.5" /> },
+            { id: "vouchers", label: "Vouchers A4", icon: <Plane className="size-3.5" /> },
+            { id: "financial", label: "Financeiro, Boletos e Comissões", icon: <CreditCard className="size-3.5" /> },
+            { id: "portal", label: "Portal do Viajante", icon: <ExternalLink className="size-3.5" /> },
+          ]}
+        />
       </div>
 
       {/* ── 3. CONTEÚDO DAS ABAS ── */}
@@ -1879,8 +1797,11 @@ function WorkspaceTripDetailPage() {
                   return (
                     <div key={inst.id || idx} className="p-3 bg-card hover:bg-muted/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div className="flex items-center gap-3">
-                        <button
+                        <Button
                           type="button"
+                          variant="outline"
+                          size="icon"
+                          aria-label={isPaid ? "Marcar parcela como pendente" : "Marcar parcela como paga"}
                           onClick={() => {
                             setFinancialInstallments((prev) =>
                               prev.map((item, i) =>
@@ -1898,14 +1819,14 @@ function WorkspaceTripDetailPage() {
                               )
                             );
                           }}
-                          className={`size-11 rounded-lg border flex items-center justify-center transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-primary/20 ${
+                          className={
                             isPaid
-                              ? "bg-emerald-600 border-emerald-600 text-primary-foreground"
+                              ? "bg-emerald-600 border-emerald-600 text-primary-foreground hover:bg-emerald-700"
                               : "border-border/80 hover:border-primary text-transparent"
-                          }`}
+                          }
                         >
                           <Check className="size-4" />
-                        </button>
+                        </Button>
 
                         <div>
                           <div className="flex items-center gap-2">
@@ -2144,7 +2065,7 @@ function WorkspaceTripDetailPage() {
                     setIsAddInstallmentOpen(false);
                     toast.success("Parcela adicionada!");
                   }}
-                  className="rounded-xl h-11 min-h-11 text-xs font-bold"
+                  className="rounded-lg h-11 min-h-11 text-xs font-bold"
                 >
                   Adicionar
                 </Button>

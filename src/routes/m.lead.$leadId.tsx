@@ -539,7 +539,7 @@ function PublicLeadPassageirosPage() {
             type="button"
             variant="outline"
             onClick={() => setIsSubmitted(false)}
-            className="w-full h-11 min-h-11 rounded-xl text-xs font-semibold cursor-pointer"
+            className="w-full h-11 min-h-11 rounded-lg text-xs font-semibold cursor-pointer"
           >
             Revisar ou Editar Dados
           </Button>
@@ -1009,7 +1009,7 @@ function PublicLeadPassageirosPage() {
                 variant="outline"
                 size="sm"
                 onClick={openNewPaxModal}
-                className="rounded-xl h-11 min-h-11 px-4 text-xs font-semibold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                className="rounded-lg h-11 min-h-11 px-4 text-xs font-semibold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <Plus className="size-3.5" />
                 <span>Adicionar</span>
@@ -1070,7 +1070,7 @@ function PublicLeadPassageirosPage() {
                           size="icon"
                           aria-label="Editar acompanhante"
                           onClick={() => openEditPaxModal(index)}
-                          className="size-11 text-muted-foreground hover:text-foreground rounded-xl cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                          className="size-11 text-muted-foreground hover:text-foreground rounded-lg cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           <Edit3 className="size-3.5" />
                         </Button>
@@ -1080,7 +1080,7 @@ function PublicLeadPassageirosPage() {
                           size="icon"
                           aria-label="Remover acompanhante"
                           onClick={() => handleRemovePax(index)}
-                          className="size-11 text-muted-foreground hover:text-rose-500 rounded-xl cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                          className="size-11 text-muted-foreground hover:text-rose-500 rounded-lg cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           <Trash2 className="size-3.5" />
                         </Button>
@@ -1183,7 +1183,7 @@ function PublicLeadPassageirosPage() {
                 variant="outline"
                 disabled={isUploadingDoc}
                 onClick={() => fileInputRef.current?.click()}
-                className="w-full h-11 min-h-11 rounded-xl text-xs font-semibold gap-2 border-dashed border-primary/40 bg-card hover:bg-primary/5 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                className="w-full h-11 min-h-11 rounded-lg text-xs font-semibold gap-2 border-dashed border-primary/40 bg-card hover:bg-primary/5 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {isUploadingDoc ? (
                   <>
@@ -1262,7 +1262,7 @@ function PublicLeadPassageirosPage() {
                           size="icon"
                           aria-label="Remover documento"
                           onClick={() => handleDeleteDocument(doc.id)}
-                          className="size-11 text-muted-foreground hover:text-rose-500 rounded-xl cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                          className="size-11 text-muted-foreground hover:text-rose-500 rounded-lg cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           <Trash2 className="size-4" />
                         </Button>
@@ -1375,7 +1375,7 @@ function PublicLeadPassageirosPage() {
             type="submit"
             form="public-lead-intake-form"
             disabled={isSubmitting}
-            className="w-full sm:w-auto sm:min-w-60 h-11 min-h-11 rounded-xl text-sm font-semibold bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer gap-2 focus-visible:ring-2 focus-visible:ring-ring"
+            className="w-full sm:w-auto sm:min-w-60 h-11 min-h-11 rounded-lg text-sm font-semibold bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer gap-2 focus-visible:ring-2 focus-visible:ring-ring"
           >
             {isSubmitting ? (
               <>
@@ -1542,14 +1542,14 @@ function PublicLeadPassageirosPage() {
               type="button"
               variant="outline"
               onClick={() => setIsPaxModalOpen(false)}
-              className="h-11 min-h-11 rounded-xl text-xs font-semibold cursor-pointer"
+              className="h-11 min-h-11 rounded-lg text-xs font-semibold cursor-pointer"
             >
               Cancelar
             </Button>
             <Button
               type="button"
               onClick={handleSavePax}
-              className="h-11 min-h-11 rounded-xl text-xs font-semibold bg-primary text-primary-foreground cursor-pointer"
+              className="h-11 min-h-11 rounded-lg text-xs font-semibold bg-primary text-primary-foreground cursor-pointer"
             >
               {editingPaxIndex !== null ? "Salvar Alterações" : "Adicionar à Lista"}
             </Button>

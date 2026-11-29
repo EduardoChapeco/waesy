@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowSquareOut,
@@ -73,6 +73,10 @@ export function WorkspaceQuickChatDock({
   initialCopilotOpen = false,
   initialConversation = null,
 }: WorkspaceQuickChatDockProps) {
+  const location = useLocation?.();
+  const isOnFullChatRoute = Boolean(
+    location?.pathname?.startsWith("/workspace/atendimento/chat"),
+  );
   const queryClient = useQueryClient();
   const [isChatStripOpen, setIsChatStripOpen] = useState(initialChatStripOpen);
   const [isCopilotOpen, setIsCopilotOpen] = useState(initialCopilotOpen);
@@ -96,22 +100,26 @@ export function WorkspaceQuickChatDock({
           status: "open",
         },
       }),
-    enabled: Boolean(activeStoreId),
+    enabled: !isOnFullChatRoute && Boolean(activeStoreId),
     staleTime: 15_000,
-    refetchInterval: isChatStripOpen || activeConversation ? 15_000 : 45_000,
+    refetchInterval: isOnFullChatRoute
+      ? false
+      : isChatStripOpen || activeConversation
+        ? 15_000
+        : 45_000,
   });
 
   const { data: internalChannels } = useQuery({
     queryKey: ["workspace-dock-internal-channels", activeStoreId],
     queryFn: () => listIntranetChannels({ data: { store_id: activeStoreId } }),
-    enabled: Boolean(activeStoreId),
+    enabled: !isOnFullChatRoute && Boolean(activeStoreId),
     staleTime: 30_000,
   });
 
   const { data: aiThreads } = useQuery({
     queryKey: ["workspace-dock-ai-threads"],
     queryFn: () => listAiConversationThreads(),
-    enabled: isCopilotOpen,
+    enabled: !isOnFullChatRoute && isCopilotOpen,
     staleTime: 30_000,
   });
 
@@ -196,8 +204,8 @@ export function WorkspaceQuickChatDock({
         createdAt: m.created_at,
       }));
     },
-    enabled: Boolean(activeConversation),
-    refetchInterval: activeConversation ? 8_000 : false,
+    enabled: !isOnFullChatRoute && Boolean(activeConversation),
+    refetchInterval: !isOnFullChatRoute && activeConversation ? 8_000 : false,
   });
 
   useEffect(() => {
@@ -298,6 +306,10 @@ export function WorkspaceQuickChatDock({
     if (!clean || copilotMutation.isPending) return;
     copilotMutation.mutate(clean);
   };
+
+  if (isOnFullChatRoute) {
+    return null;
+  }
 
   return (
     <TooltipProvider delayDuration={120}>
@@ -512,8 +524,10 @@ export function WorkspaceQuickChatDock({
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <Link
-                        to={"/workspace/atendimento/chat" as any}
-                        search={{ threadId: activeConversation.id } as any}
+                        to="/workspace/atendimento/chat"
+                        search={{ threadId: activeConversation.id }}
+                        target="_blank"
+                        rel="noopener noreferrer"
                         aria-label="Abrir atendimento completo"
                         className="size-11 min-w-11 min-h-11 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
@@ -623,7 +637,9 @@ export function WorkspaceQuickChatDock({
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <Link
-                      to={"/workspace/copilot" as any}
+                      to="/workspace/copilot"
+                      target="_blank"
+                      rel="noopener noreferrer"
                       aria-label="Abrir Copilot completo"
                       className="size-11 min-w-11 min-h-11 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
@@ -652,8 +668,10 @@ export function WorkspaceQuickChatDock({
                   {aiThreads.slice(0, 4).map((thread) => (
                     <Link
                       key={thread.id}
-                      to={"/workspace/copilot" as any}
+                      to="/workspace/copilot"
                       search={{ threadId: thread.id } as any}
+                      target="_blank"
+                      rel="noopener noreferrer"
                       className="flex flex-col justify-center px-3 min-h-11 py-2 rounded-xl hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <span className="text-xs font-semibold text-foreground truncate">

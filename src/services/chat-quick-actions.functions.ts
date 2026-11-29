@@ -65,46 +65,53 @@ export async function autoBindLeadToMatchingWhatsAppThreads(
   const variants = buildBrazilPhoneVariants(phone);
   const candidateRows = new Map<string, any>();
 
+  const { isThreadMergedDuplicate } = await import("@/lib/whatsapp-thread-dedupe");
   if (threadId) {
     const { data: byThread } = await db
       .from("chat_threads")
-      .select("id, lead_id, customer_id, metadata")
+      .select("id, lead_id, customer_id, status, metadata")
       .eq("id", threadId)
       .eq("store_id", storeId)
+      .neq("status", "archived")
       .maybeSingle();
-    if (byThread?.id) candidateRows.set(byThread.id, byThread);
+    if (byThread?.id && !isThreadMergedDuplicate(byThread)) candidateRows.set(byThread.id, byThread);
   }
 
   if (variants.length > 0) {
     const orParts = [
+      `lead_id.eq.${leadId}`,
       ...variants.map((v) => `primary_phone_e164.eq.${v}`),
       ...variants.map((v) => `entity_id.eq.${v}`),
     ];
     const { data: byPhone } = await db
       .from("chat_threads")
-      .select("id, lead_id, customer_id, metadata")
+      .select("id, lead_id, customer_id, status, metadata")
       .eq("store_id", storeId)
       .eq("context_type", "whatsapp")
-      .is("lead_id", null)
+      .neq("status", "archived")
       .or(orParts.join(","))
       .limit(10);
     for (const row of byPhone || []) {
-      if (row?.id) candidateRows.set(row.id, row);
+      if (row?.id && !isThreadMergedDuplicate(row) && (!row.lead_id || row.lead_id === leadId)) {
+        candidateRows.set(row.id, row);
+      }
     }
   }
 
   if (customerId && candidateRows.size === 0) {
     const { data: byCust } = await db
       .from("chat_threads")
-      .select("id, lead_id, customer_id, metadata")
+      .select("id, lead_id, customer_id, status, metadata")
       .eq("store_id", storeId)
       .eq("context_type", "whatsapp")
       .eq("customer_id", customerId)
-      .is("lead_id", null)
+      .neq("status", "archived")
       .order("last_message_at", { ascending: false })
       .limit(5);
     for (const row of byCust || []) {
-      if (row?.id) candidateRows.set(row.id, row);
+      if (row?.id && !isThreadMergedDuplicate(row) && (!row.lead_id || row.lead_id === leadId)) {
+        candidateRows.set(row.id, row);
+      }
     }
   }
 
@@ -113,20 +120,35 @@ export async function autoBindLeadToMatchingWhatsAppThreads(
   for (const row of candidateRows.values()) {
     if (row.lead_id && row.lead_id !== leadId) continue;
     const prevMeta = (row.metadata && typeof row.metadata === "object" ? row.metadata : {}) as Record<string, unknown>;
-    await db
+    const patchPayload: Record<string, any> = {
+      lead_id: leadId,
+      ...(customerId && !row.customer_id ? { customer_id: customerId } : {}),
+      ...(customerId ? { crm_customer_id: customerId } : {}),
+      metadata: {
+        ...prevMeta,
+        active_lead_id: leadId,
+        ...(customerId ? { crm_customer_id: customerId } : {}),
+        lead_linked_at: nowIso,
+      },
+      updated_at: nowIso,
+    };
+    const updRes = await db
       .from("chat_threads")
-      .update({
-        lead_id: leadId,
-        ...(customerId && !row.customer_id ? { customer_id: customerId } : {}),
-        metadata: {
-          ...prevMeta,
-          active_lead_id: leadId,
-          lead_linked_at: nowIso,
-        },
-        updated_at: nowIso,
-      })
+      .update(patchPayload)
       .eq("id", row.id)
       .eq("store_id", storeId);
+    if (updRes?.error) {
+      const errMsg = String(updRes.error.message || "");
+      const errCode = String((updRes.error as any).code || "");
+      const fallbackPatch = { ...patchPayload };
+      if (/crm_customer_id|column/i.test(errMsg) || errCode === "42703") {
+        delete fallbackPatch.crm_customer_id;
+      }
+      if (errCode === "23503" || /foreign key|customer_id/i.test(errMsg)) {
+        delete fallbackPatch.customer_id;
+      }
+      await db.from("chat_threads").update(fallbackPatch).eq("id", row.id).eq("store_id", storeId);
+    }
     linkedThreadIds.push(row.id);
   }
 
@@ -192,14 +214,19 @@ export async function _listWhatsAppThreadsForLeadPicker(
   const storeId = resolveTargetStoreId(identity, input.storeId);
   assertStoreAccess(identity, STAFF_ROLES, storeId);
 
+  const { deduplicateInboxThreads, isThreadMergedDuplicate } = await import(
+    "@/lib/whatsapp-thread-dedupe"
+  );
+  const requestedLimit = input.limit || 25;
   const term = sanitizePostgrestSearchTerm(input.query);
   let q = db
     .from("chat_threads")
-    .select("id, guest_name, group_subject, primary_phone_e164, entity_id, lead_id, status, last_message_text, last_message_at, channel_instance_id")
+    .select("id, guest_name, group_subject, primary_phone_e164, entity_id, lead_id, status, last_message_text, last_message_at, channel_instance_id, context_type, thread_type, created_at, metadata")
     .eq("store_id", storeId)
     .eq("context_type", "whatsapp")
+    .neq("status", "archived")
     .order("last_message_at", { ascending: false })
-    .limit(input.limit || 25);
+    .limit(Math.min(100, requestedLimit * 3));
 
   if (term) {
     q = q.or(
@@ -209,7 +236,8 @@ export async function _listWhatsAppThreadsForLeadPicker(
 
   const { data, error } = await q;
   if (error) throw new Error(`Falha ao listar conversas WhatsApp: ${error.message}`);
-  return data || [];
+  const activeRows = (data || []).filter((row: any) => !isThreadMergedDuplicate(row));
+  return deduplicateInboxThreads(activeRows).threads.slice(0, requestedLimit);
 }
 
 export const listWhatsAppThreadsForLeadPicker = createServerFn({ method: "GET" })
@@ -246,73 +274,147 @@ export async function _openOrCreateWhatsAppThreadForLead(
   const nowIso = new Date().toISOString();
   let matchedThread: any = null;
 
-  // 1. Thread explicitamente selecionada (inclusive @lid sem telefone)
+  const { canonicalizeWhatsAppPhoneE164, buildCanonicalPhoneVariants, computeWhatsAppThreadCanonicalKey } = await import(
+    "@/lib/whatsapp-canonical-phone"
+  );
+  const { isThreadMergedDuplicate, pickCanonicalKeeperThread } = await import(
+    "@/lib/whatsapp-thread-dedupe"
+  );
+  const { mergeDuplicateChatThreadsSafe } = await import(
+    "@/services/whatsapp-thread-merge.server"
+  );
+
+  const threadSelectCols =
+    "id, store_id, channel_instance_id, lead_id, customer_id, guest_name, guest_email, primary_phone_e164, entity_id, context_type, status, metadata, created_at, updated_at, last_message_at";
+
+  const selectKeeperAndHeal = async (candidates: any[] | null | undefined): Promise<any | null> => {
+    const active = (candidates || []).filter(
+      (candidate) => candidate && candidate.status !== "archived" && !isThreadMergedDuplicate(candidate),
+    );
+    if (active.length === 0) return null;
+    if (active.length === 1) return active[0];
+    const keeper = pickCanonicalKeeperThread(active);
+    for (const orphan of active) {
+      if (orphan.id && keeper?.id && orphan.id !== keeper.id) {
+        await mergeDuplicateChatThreadsSafe(db, keeper.id, orphan.id).catch(() => null);
+      }
+    }
+    return keeper;
+  };
+
+  // 1. Thread explicitamente selecionada (inclusive @lid sem telefone; segue redirect merged_into)
   if (input.threadId) {
     const { data: byExplicit } = await db
       .from("chat_threads")
-      .select("id, store_id, channel_instance_id, lead_id, customer_id, guest_name, guest_email, primary_phone_e164, entity_id, context_type, status, metadata, last_message_at")
+      .select(threadSelectCols)
       .eq("id", input.threadId)
       .eq("store_id", storeId)
       .maybeSingle();
-    if (byExplicit) matchedThread = byExplicit;
+    if (byExplicit) {
+      const mergedInto =
+        typeof (byExplicit.metadata as Record<string, unknown> | null)?.merged_into === "string"
+          ? String((byExplicit.metadata as Record<string, unknown>).merged_into).trim()
+          : "";
+      if (mergedInto) {
+        const { data: redirectedKeeper } = await db
+          .from("chat_threads")
+          .select(threadSelectCols)
+          .eq("id", mergedInto)
+          .eq("store_id", storeId)
+          .neq("status", "archived")
+          .maybeSingle();
+        if (redirectedKeeper && !isThreadMergedDuplicate(redirectedKeeper)) {
+          matchedThread = redirectedKeeper;
+        }
+      } else if (byExplicit.status !== "archived" && !isThreadMergedDuplicate(byExplicit)) {
+        matchedThread = byExplicit;
+      }
+    }
   }
 
-  // 2. Thread ja vinculada diretamente via lead_id
+  // 2. Thread ja vinculada diretamente via lead_id (excluindo arquivadas/fundidas + auto-merge)
   if (!matchedThread) {
-    const { data: byLeadId } = await db
+    const { data: byLeadCandidates } = await db
       .from("chat_threads")
-      .select("id, store_id, channel_instance_id, lead_id, customer_id, guest_name, guest_email, primary_phone_e164, entity_id, context_type, status, metadata, last_message_at")
+      .select(threadSelectCols)
       .eq("store_id", storeId)
       .eq("context_type", "whatsapp")
       .eq("lead_id", lead.id)
+      .neq("status", "archived")
       .order("last_message_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    if (byLeadId) matchedThread = byLeadId;
+      .limit(10);
+    matchedThread = await selectKeeperAndHeal(byLeadCandidates);
   }
 
-  // 3. Thread compativel pelas variacoes normalizadas de telefone BR
-  const phoneVariants = buildBrazilPhoneVariants(lead.phone);
-  if (!matchedThread && phoneVariants.length > 0) {
+  // 3. Thread compativel pelas variacoes canonicas de telefone BR + canonical_key
+  const canonicalLeadPhone = canonicalizeWhatsAppPhoneE164(lead.phone) || normalizePhoneE164(lead.phone);
+  const phoneVariants = Array.from(
+    new Set([
+      ...buildBrazilPhoneVariants(lead.phone),
+      ...buildCanonicalPhoneVariants(canonicalLeadPhone || lead.phone),
+    ]),
+  );
+  const leadCanonicalKey = canonicalLeadPhone
+    ? computeWhatsAppThreadCanonicalKey({
+        storeId,
+        contextType: "whatsapp",
+        threadType: "store",
+        phone: canonicalLeadPhone,
+      })
+    : null;
+  if (!matchedThread && (phoneVariants.length > 0 || leadCanonicalKey)) {
     const orParts = [
+      ...(leadCanonicalKey ? [`canonical_key.eq.${leadCanonicalKey}`] : []),
       ...phoneVariants.map((v) => `primary_phone_e164.eq.${v}`),
       ...phoneVariants.map((v) => `entity_id.eq.${v}`),
     ];
-    const { data: byPhone } = await db
+    const { data: byPhoneCandidates } = await db
       .from("chat_threads")
-      .select("id, store_id, channel_instance_id, lead_id, customer_id, guest_name, guest_email, primary_phone_e164, entity_id, context_type, status, metadata, last_message_at")
+      .select(threadSelectCols)
       .eq("store_id", storeId)
       .eq("context_type", "whatsapp")
+      .neq("status", "archived")
       .or(orParts.join(","))
       .order("last_message_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    if (byPhone) matchedThread = byPhone;
+      .limit(10);
+    matchedThread = await selectKeeperAndHeal(byPhoneCandidates);
   }
 
   if (matchedThread) {
     const prevMeta = (matchedThread.metadata && typeof matchedThread.metadata === "object"
       ? matchedThread.metadata
       : {}) as Record<string, unknown>;
+    let verifiedLeadProfileId: string | null = null;
+    if (lead.customer_id) {
+      const { data: profRow } = await db.from("profiles").select("id").eq("id", lead.customer_id).maybeSingle();
+      verifiedLeadProfileId = profRow?.id || null;
+    }
     const needsUpdate =
       matchedThread.lead_id !== lead.id ||
       prevMeta.active_lead_id !== lead.id ||
-      (lead.customer_id && !matchedThread.customer_id);
+      (lead.customer_id && prevMeta.crm_customer_id !== lead.customer_id);
     if (needsUpdate) {
-      await db
+      const matchPatch: Record<string, any> = {
+        lead_id: lead.id,
+        ...(verifiedLeadProfileId && !matchedThread.customer_id ? { customer_id: verifiedLeadProfileId } : {}),
+        ...(lead.customer_id ? { crm_customer_id: lead.customer_id } : {}),
+        metadata: {
+          ...prevMeta,
+          active_lead_id: lead.id,
+          ...(lead.customer_id ? { crm_customer_id: lead.customer_id } : {}),
+          lead_linked_at: nowIso,
+        },
+        updated_at: nowIso,
+      };
+      const updRes = await db
         .from("chat_threads")
-        .update({
-          lead_id: lead.id,
-          ...(lead.customer_id && !matchedThread.customer_id ? { customer_id: lead.customer_id } : {}),
-          metadata: {
-            ...prevMeta,
-            active_lead_id: lead.id,
-            lead_linked_at: nowIso,
-          },
-          updated_at: nowIso,
-        })
+        .update(matchPatch)
         .eq("id", matchedThread.id)
         .eq("store_id", storeId);
+      if (updRes.error && /crm_customer_id|column/i.test(String(updRes.error.message || ""))) {
+        const { crm_customer_id: _cc, ...fallbackPatch } = matchPatch;
+        await db.from("chat_threads").update(fallbackPatch).eq("id", matchedThread.id).eq("store_id", storeId);
+      }
     }
     return {
       success: true,
@@ -326,7 +428,10 @@ export async function _openOrCreateWhatsAppThreadForLead(
   }
 
   // 4. Criar conversa WhatsApp nova vinculada diretamente ao Lead quando houver telefone valido
-  const normalizedPhone = normalizePhoneE164(lead.phone) || (sanitizePhoneDigits(lead.phone).length >= 8 ? `+${sanitizePhoneDigits(lead.phone)}` : null);
+  const normalizedPhone =
+    canonicalizeWhatsAppPhoneE164(lead.phone) ||
+    normalizePhoneE164(lead.phone) ||
+    (sanitizePhoneDigits(lead.phone).length >= 8 ? `+${sanitizePhoneDigits(lead.phone)}` : null);
   if (!normalizedPhone) {
     throw new Error(
       "Este lead ainda nao possui telefone WhatsApp valido. Adicione um WhatsApp ao lead ou vincule manualmente uma conversa existente.",
@@ -334,19 +439,21 @@ export async function _openOrCreateWhatsAppThreadForLead(
   }
 
   let resolvedChannelInstanceId: string | null = input.channelInstanceId || null;
-  if (!resolvedChannelInstanceId) {
-    const { data: activeInst } = await db
-      .from("whatsapp_channel_instances")
-      .select("id")
-      .eq("store_id", storeId)
-      .eq("is_active", true)
-      .neq("status", "revoked")
-      .neq("status", "disabled")
-      .order("is_default", { ascending: false })
-      .order("updated_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    resolvedChannelInstanceId = activeInst?.id || null;
+  const { requireStoreConnectedWhatsApp } = await import(
+    "@/lib/whatsapp/whatsapp-connection-ssot.server"
+  );
+  // Só exige módulo quando chamado via Server Function (sem deps mockados de testes legados)
+  if (!deps?.db) {
+    const { requireStoreModuleAccess } = await import("@/lib/auth-guards.server");
+    await requireStoreModuleAccess("module_omnichannel_whatsapp", storeId, { db, identity });
+  }
+  const connectedInstance = await requireStoreConnectedWhatsApp(db, storeId, resolvedChannelInstanceId);
+  resolvedChannelInstanceId = connectedInstance.id;
+
+  let verifiedCreateProfileId: string | null = null;
+  if (lead.customer_id) {
+    const { data: profRow } = await db.from("profiles").select("id").eq("id", lead.customer_id).maybeSingle();
+    verifiedCreateProfileId = profRow?.id || null;
   }
 
   const cleanDigits = sanitizePhoneDigits(normalizedPhone);
@@ -355,7 +462,8 @@ export async function _openOrCreateWhatsAppThreadForLead(
     store_id: storeId,
     channel_instance_id: resolvedChannelInstanceId,
     lead_id: lead.id,
-    customer_id: lead.customer_id || null,
+    customer_id: verifiedCreateProfileId,
+    ...(lead.customer_id ? { crm_customer_id: lead.customer_id } : {}),
     guest_name: displayName,
     guest_email: lead.email || `${cleanDigits}@whatsapp.waesy`,
     primary_phone_e164: normalizedPhone,
@@ -370,16 +478,60 @@ export async function _openOrCreateWhatsAppThreadForLead(
     metadata: {
       whatsapp_jid: `${cleanDigits}@s.whatsapp.net`,
       active_lead_id: lead.id,
+      ...(lead.customer_id ? { crm_customer_id: lead.customer_id } : {}),
       lead_linked_at: nowIso,
       created_from: "crm_lead",
     },
   };
 
-  const { data: createdThread, error: insErr } = await db
+  let { data: createdThread, error: insErr } = await db
     .from("chat_threads")
     .insert(insertPayload)
     .select("id, store_id, channel_instance_id, lead_id, customer_id, guest_name, guest_email, primary_phone_e164, entity_id, context_type, status, metadata, last_message_at")
     .single();
+
+  if (insErr && /crm_customer_id|column/i.test(String(insErr.message || ""))) {
+    const { crm_customer_id: _cc, ...fallbackInsert } = insertPayload as Record<string, any>;
+    const retryRes = await db
+      .from("chat_threads")
+      .insert(fallbackInsert)
+      .select("id, store_id, channel_instance_id, lead_id, customer_id, guest_name, guest_email, primary_phone_e164, entity_id, context_type, status, metadata, last_message_at")
+      .single();
+    createdThread = retryRes.data;
+    insErr = retryRes.error;
+  }
+
+  if (insErr && (insErr as any).code === "23505") {
+    const expectedKey = computeWhatsAppThreadCanonicalKey({
+      storeId,
+      contextType: "whatsapp",
+      threadType: "store",
+      phone: normalizedPhone,
+    });
+    const variants = buildCanonicalPhoneVariants(normalizedPhone);
+    const recoveryOr = [
+      ...(expectedKey ? [`canonical_key.eq.${expectedKey}`] : []),
+      ...variants.map((v) => `primary_phone_e164.eq.${v}`),
+    ];
+    const { data: recoveryCandidates } = await db
+      .from("chat_threads")
+      .select(threadSelectCols)
+      .eq("store_id", storeId)
+      .eq("context_type", "whatsapp")
+      .neq("status", "archived")
+      .or(recoveryOr.join(","))
+      .order("created_at", { ascending: true })
+      .limit(10);
+    const canonical = await selectKeeperAndHeal(recoveryCandidates);
+    if (canonical?.id) {
+      return {
+        success: true,
+        created: false,
+        threadId: canonical.id,
+        thread: canonical,
+      };
+    }
+  }
 
   if (insErr || !createdThread) {
     throw new Error(insErr?.message || "Nao foi possivel criar conversa WhatsApp para o lead.");

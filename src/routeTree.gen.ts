@@ -437,6 +437,7 @@ import { Route as StoreContaPedidosIndexRouteImport } from './routes/_store.cont
 import { Route as StoreContaPedidosIdRouteImport } from './routes/_store.conta.pedidos.$id'
 import { Route as StoreLojaSlugSenhaRouteImport } from './routes/_store.loja.$slug.senha'
 import { Route as StorePedidoPublicTokenConfirmacaoRouteImport } from './routes/_store.pedido.$publicToken.confirmacao'
+import { Route as StorePropostaTokenCardRouteImport } from './routes/_store.proposta.$token.card'
 import { Route as StoreTurismoAluguelCarrosIdRouteImport } from './routes/_store.turismo.aluguel-carros.$id'
 import { Route as StoreTurismoDestinosSlugRouteImport } from './routes/_store.turismo.destinos.$slug'
 import { Route as StoreTurismoHoteisSlugRouteImport } from './routes/_store.turismo.hoteis.$slug'
@@ -472,6 +473,7 @@ import { Route as WorkspaceFinanceiroCaixaIndexRouteImport } from './routes/work
 import { Route as WorkspaceFinanceiroCaixaLancamentosRouteImport } from './routes/workspace.financeiro.caixa.lancamentos'
 import { Route as WorkspaceFinanceiroCaixaTurnosRouteImport } from './routes/workspace.financeiro.caixa.turnos'
 import { Route as WorkspaceMarketingAnunciosNovoRouteImport } from './routes/workspace.marketing.anuncios.novo'
+import { Route as WorkspaceOrcamentosIdEditorRouteImport } from './routes/workspace.orcamentos.$id.editor'
 import { Route as WorkspacePedidosEntregadoresIndexRouteImport } from './routes/workspace.pedidos.entregadores.index'
 import { Route as WorkspacePedidosEntregadoresIdRouteImport } from './routes/workspace.pedidos.entregadores.$id'
 import { Route as WorkspacePedidosEntregadoresNovoRouteImport } from './routes/workspace.pedidos.entregadores.novo'
@@ -2738,6 +2740,11 @@ const StorePedidoPublicTokenConfirmacaoRoute =
     path: '/pedido/$publicToken/confirmacao',
     getParentRoute: () => StoreRoute,
   } as any)
+const StorePropostaTokenCardRoute = StorePropostaTokenCardRouteImport.update({
+  id: '/card',
+  path: '/card',
+  getParentRoute: () => StorePropostaTokenRoute,
+} as any)
 const StoreTurismoAluguelCarrosIdRoute =
   StoreTurismoAluguelCarrosIdRouteImport.update({
     id: '/aluguel-carros/$id',
@@ -2939,6 +2946,12 @@ const WorkspaceMarketingAnunciosNovoRoute =
     id: '/novo',
     path: '/novo',
     getParentRoute: () => WorkspaceMarketingAnunciosRoute,
+  } as any)
+const WorkspaceOrcamentosIdEditorRoute =
+  WorkspaceOrcamentosIdEditorRouteImport.update({
+    id: '/editor',
+    path: '/editor',
+    getParentRoute: () => WorkspaceOrcamentosIdRoute,
   } as any)
 const WorkspacePedidosEntregadoresIndexRoute =
   WorkspacePedidosEntregadoresIndexRouteImport.update({
@@ -3277,7 +3290,7 @@ export interface FileRoutesByFullPath {
   '/places/$placeSlug': typeof StorePlacesPlaceSlugRoute
   '/politicas/$slug': typeof StorePoliticasSlugRoute
   '/produto/$slug': typeof StoreProdutoSlugRoute
-  '/proposta/$token': typeof StorePropostaTokenRoute
+  '/proposta/$token': typeof StorePropostaTokenRouteWithChildren
   '/publicacao/$id': typeof StorePublicacaoIdRoute
   '/receitas/$id': typeof StoreReceitasIdRoute
   '/sistemas/$slug': typeof StoreSistemasSlugRoute
@@ -3402,7 +3415,7 @@ export interface FileRoutesByFullPath {
   '/workspace/mural/novo': typeof WorkspaceMuralNovoRoute
   '/workspace/noticias/novo': typeof WorkspaceNoticiasNovoRoute
   '/workspace/onboarding/revisao': typeof WorkspaceOnboardingRevisaoRoute
-  '/workspace/orcamentos/$id': typeof WorkspaceOrcamentosIdRoute
+  '/workspace/orcamentos/$id': typeof WorkspaceOrcamentosIdRouteWithChildren
   '/workspace/orcamentos/novo': typeof WorkspaceOrcamentosNovoRoute
   '/workspace/pdv/comandas': typeof WorkspacePdvComandasRoute
   '/workspace/pdv/cozinha': typeof WorkspacePdvCozinhaRoute
@@ -3484,6 +3497,7 @@ export interface FileRoutesByFullPath {
   '/conta/pedidos/$id': typeof StoreContaPedidosIdRoute
   '/loja/$slug/senha': typeof StoreLojaSlugSenhaRoute
   '/pedido/$publicToken/confirmacao': typeof StorePedidoPublicTokenConfirmacaoRoute
+  '/proposta/$token/card': typeof StorePropostaTokenCardRoute
   '/turismo/aluguel-carros/$id': typeof StoreTurismoAluguelCarrosIdRoute
   '/turismo/destinos/$slug': typeof StoreTurismoDestinosSlugRoute
   '/turismo/hoteis/$slug': typeof StoreTurismoHoteisSlugRoute
@@ -3513,6 +3527,7 @@ export interface FileRoutesByFullPath {
   '/workspace/financeiro/caixa/lancamentos': typeof WorkspaceFinanceiroCaixaLancamentosRoute
   '/workspace/financeiro/caixa/turnos': typeof WorkspaceFinanceiroCaixaTurnosRoute
   '/workspace/marketing/anuncios/novo': typeof WorkspaceMarketingAnunciosNovoRoute
+  '/workspace/orcamentos/$id/editor': typeof WorkspaceOrcamentosIdEditorRoute
   '/workspace/pedidos/entregadores/$id': typeof WorkspacePedidosEntregadoresIdRoute
   '/workspace/pedidos/entregadores/novo': typeof WorkspacePedidosEntregadoresNovoRoute
   '/workspace/turismo/frota/$id': typeof WorkspaceTurismoFrotaIdRoute
@@ -3753,7 +3768,7 @@ export interface FileRoutesByTo {
   '/places/$placeSlug': typeof StorePlacesPlaceSlugRoute
   '/politicas/$slug': typeof StorePoliticasSlugRoute
   '/produto/$slug': typeof StoreProdutoSlugRoute
-  '/proposta/$token': typeof StorePropostaTokenRoute
+  '/proposta/$token': typeof StorePropostaTokenRouteWithChildren
   '/publicacao/$id': typeof StorePublicacaoIdRoute
   '/receitas/$id': typeof StoreReceitasIdRoute
   '/sistemas/$slug': typeof StoreSistemasSlugRoute
@@ -3877,7 +3892,7 @@ export interface FileRoutesByTo {
   '/workspace/mural/novo': typeof WorkspaceMuralNovoRoute
   '/workspace/noticias/novo': typeof WorkspaceNoticiasNovoRoute
   '/workspace/onboarding/revisao': typeof WorkspaceOnboardingRevisaoRoute
-  '/workspace/orcamentos/$id': typeof WorkspaceOrcamentosIdRoute
+  '/workspace/orcamentos/$id': typeof WorkspaceOrcamentosIdRouteWithChildren
   '/workspace/orcamentos/novo': typeof WorkspaceOrcamentosNovoRoute
   '/workspace/pdv/comandas': typeof WorkspacePdvComandasRoute
   '/workspace/pdv/cozinha': typeof WorkspacePdvCozinhaRoute
@@ -3959,6 +3974,7 @@ export interface FileRoutesByTo {
   '/conta/pedidos/$id': typeof StoreContaPedidosIdRoute
   '/loja/$slug/senha': typeof StoreLojaSlugSenhaRoute
   '/pedido/$publicToken/confirmacao': typeof StorePedidoPublicTokenConfirmacaoRoute
+  '/proposta/$token/card': typeof StorePropostaTokenCardRoute
   '/turismo/aluguel-carros/$id': typeof StoreTurismoAluguelCarrosIdRoute
   '/turismo/destinos/$slug': typeof StoreTurismoDestinosSlugRoute
   '/turismo/hoteis/$slug': typeof StoreTurismoHoteisSlugRoute
@@ -3988,6 +4004,7 @@ export interface FileRoutesByTo {
   '/workspace/financeiro/caixa/lancamentos': typeof WorkspaceFinanceiroCaixaLancamentosRoute
   '/workspace/financeiro/caixa/turnos': typeof WorkspaceFinanceiroCaixaTurnosRoute
   '/workspace/marketing/anuncios/novo': typeof WorkspaceMarketingAnunciosNovoRoute
+  '/workspace/orcamentos/$id/editor': typeof WorkspaceOrcamentosIdEditorRoute
   '/workspace/pedidos/entregadores/$id': typeof WorkspacePedidosEntregadoresIdRoute
   '/workspace/pedidos/entregadores/novo': typeof WorkspacePedidosEntregadoresNovoRoute
   '/workspace/turismo/frota/$id': typeof WorkspaceTurismoFrotaIdRoute
@@ -4238,7 +4255,7 @@ export interface FileRoutesById {
   '/_store/places/$placeSlug': typeof StorePlacesPlaceSlugRoute
   '/_store/politicas/$slug': typeof StorePoliticasSlugRoute
   '/_store/produto/$slug': typeof StoreProdutoSlugRoute
-  '/_store/proposta/$token': typeof StorePropostaTokenRoute
+  '/_store/proposta/$token': typeof StorePropostaTokenRouteWithChildren
   '/_store/publicacao/$id': typeof StorePublicacaoIdRoute
   '/_store/receitas/$id': typeof StoreReceitasIdRoute
   '/_store/sistemas/$slug': typeof StoreSistemasSlugRoute
@@ -4363,7 +4380,7 @@ export interface FileRoutesById {
   '/workspace/mural/novo': typeof WorkspaceMuralNovoRoute
   '/workspace/noticias/novo': typeof WorkspaceNoticiasNovoRoute
   '/workspace/onboarding/revisao': typeof WorkspaceOnboardingRevisaoRoute
-  '/workspace/orcamentos/$id': typeof WorkspaceOrcamentosIdRoute
+  '/workspace/orcamentos/$id': typeof WorkspaceOrcamentosIdRouteWithChildren
   '/workspace/orcamentos/novo': typeof WorkspaceOrcamentosNovoRoute
   '/workspace/pdv/comandas': typeof WorkspacePdvComandasRoute
   '/workspace/pdv/cozinha': typeof WorkspacePdvCozinhaRoute
@@ -4445,6 +4462,7 @@ export interface FileRoutesById {
   '/_store/conta/pedidos/$id': typeof StoreContaPedidosIdRoute
   '/_store/loja/$slug/senha': typeof StoreLojaSlugSenhaRoute
   '/_store/pedido/$publicToken/confirmacao': typeof StorePedidoPublicTokenConfirmacaoRoute
+  '/_store/proposta/$token/card': typeof StorePropostaTokenCardRoute
   '/_store/turismo/aluguel-carros/$id': typeof StoreTurismoAluguelCarrosIdRoute
   '/_store/turismo/destinos/$slug': typeof StoreTurismoDestinosSlugRoute
   '/_store/turismo/hoteis/$slug': typeof StoreTurismoHoteisSlugRoute
@@ -4474,6 +4492,7 @@ export interface FileRoutesById {
   '/workspace/financeiro/caixa/lancamentos': typeof WorkspaceFinanceiroCaixaLancamentosRoute
   '/workspace/financeiro/caixa/turnos': typeof WorkspaceFinanceiroCaixaTurnosRoute
   '/workspace/marketing/anuncios/novo': typeof WorkspaceMarketingAnunciosNovoRoute
+  '/workspace/orcamentos/$id/editor': typeof WorkspaceOrcamentosIdEditorRoute
   '/workspace/pedidos/entregadores/$id': typeof WorkspacePedidosEntregadoresIdRoute
   '/workspace/pedidos/entregadores/novo': typeof WorkspacePedidosEntregadoresNovoRoute
   '/workspace/turismo/frota/$id': typeof WorkspaceTurismoFrotaIdRoute
@@ -4931,6 +4950,7 @@ export interface FileRouteTypes {
     | '/conta/pedidos/$id'
     | '/loja/$slug/senha'
     | '/pedido/$publicToken/confirmacao'
+    | '/proposta/$token/card'
     | '/turismo/aluguel-carros/$id'
     | '/turismo/destinos/$slug'
     | '/turismo/hoteis/$slug'
@@ -4960,6 +4980,7 @@ export interface FileRouteTypes {
     | '/workspace/financeiro/caixa/lancamentos'
     | '/workspace/financeiro/caixa/turnos'
     | '/workspace/marketing/anuncios/novo'
+    | '/workspace/orcamentos/$id/editor'
     | '/workspace/pedidos/entregadores/$id'
     | '/workspace/pedidos/entregadores/novo'
     | '/workspace/turismo/frota/$id'
@@ -5406,6 +5427,7 @@ export interface FileRouteTypes {
     | '/conta/pedidos/$id'
     | '/loja/$slug/senha'
     | '/pedido/$publicToken/confirmacao'
+    | '/proposta/$token/card'
     | '/turismo/aluguel-carros/$id'
     | '/turismo/destinos/$slug'
     | '/turismo/hoteis/$slug'
@@ -5435,6 +5457,7 @@ export interface FileRouteTypes {
     | '/workspace/financeiro/caixa/lancamentos'
     | '/workspace/financeiro/caixa/turnos'
     | '/workspace/marketing/anuncios/novo'
+    | '/workspace/orcamentos/$id/editor'
     | '/workspace/pedidos/entregadores/$id'
     | '/workspace/pedidos/entregadores/novo'
     | '/workspace/turismo/frota/$id'
@@ -5891,6 +5914,7 @@ export interface FileRouteTypes {
     | '/_store/conta/pedidos/$id'
     | '/_store/loja/$slug/senha'
     | '/_store/pedido/$publicToken/confirmacao'
+    | '/_store/proposta/$token/card'
     | '/_store/turismo/aluguel-carros/$id'
     | '/_store/turismo/destinos/$slug'
     | '/_store/turismo/hoteis/$slug'
@@ -5920,6 +5944,7 @@ export interface FileRouteTypes {
     | '/workspace/financeiro/caixa/lancamentos'
     | '/workspace/financeiro/caixa/turnos'
     | '/workspace/marketing/anuncios/novo'
+    | '/workspace/orcamentos/$id/editor'
     | '/workspace/pedidos/entregadores/$id'
     | '/workspace/pedidos/entregadores/novo'
     | '/workspace/turismo/frota/$id'
@@ -9023,6 +9048,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof StorePedidoPublicTokenConfirmacaoRouteImport
       parentRoute: typeof StoreRoute
     }
+    '/_store/proposta/$token/card': {
+      id: '/_store/proposta/$token/card'
+      path: '/card'
+      fullPath: '/proposta/$token/card'
+      preLoaderRoute: typeof StorePropostaTokenCardRouteImport
+      parentRoute: typeof StorePropostaTokenRoute
+    }
     '/_store/turismo/aluguel-carros/$id': {
       id: '/_store/turismo/aluguel-carros/$id'
       path: '/aluguel-carros/$id'
@@ -9267,6 +9299,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/workspace/marketing/anuncios/novo'
       preLoaderRoute: typeof WorkspaceMarketingAnunciosNovoRouteImport
       parentRoute: typeof WorkspaceMarketingAnunciosRoute
+    }
+    '/workspace/orcamentos/$id/editor': {
+      id: '/workspace/orcamentos/$id/editor'
+      path: '/editor'
+      fullPath: '/workspace/orcamentos/$id/editor'
+      preLoaderRoute: typeof WorkspaceOrcamentosIdEditorRouteImport
+      parentRoute: typeof WorkspaceOrcamentosIdRoute
     }
     '/workspace/pedidos/entregadores/': {
       id: '/workspace/pedidos/entregadores/'
@@ -9605,6 +9644,17 @@ const StoreLojaSlugRouteWithChildren = StoreLojaSlugRoute._addFileChildren(
   StoreLojaSlugRouteChildren,
 )
 
+interface StorePropostaTokenRouteChildren {
+  StorePropostaTokenCardRoute: typeof StorePropostaTokenCardRoute
+}
+
+const StorePropostaTokenRouteChildren: StorePropostaTokenRouteChildren = {
+  StorePropostaTokenCardRoute: StorePropostaTokenCardRoute,
+}
+
+const StorePropostaTokenRouteWithChildren =
+  StorePropostaTokenRoute._addFileChildren(StorePropostaTokenRouteChildren)
+
 interface StoreRouteChildren {
   StoreAboutRoute: typeof StoreAboutRoute
   StoreAcougueRoute: typeof StoreAcougueRoute
@@ -9701,7 +9751,7 @@ interface StoreRouteChildren {
   StorePlacesPlaceSlugRoute: typeof StorePlacesPlaceSlugRoute
   StorePoliticasSlugRoute: typeof StorePoliticasSlugRoute
   StoreProdutoSlugRoute: typeof StoreProdutoSlugRoute
-  StorePropostaTokenRoute: typeof StorePropostaTokenRoute
+  StorePropostaTokenRoute: typeof StorePropostaTokenRouteWithChildren
   StorePublicacaoIdRoute: typeof StorePublicacaoIdRoute
   StoreReceitasIdRoute: typeof StoreReceitasIdRoute
   StoreSistemasSlugRoute: typeof StoreSistemasSlugRoute
@@ -9815,7 +9865,7 @@ const StoreRouteChildren: StoreRouteChildren = {
   StorePlacesPlaceSlugRoute: StorePlacesPlaceSlugRoute,
   StorePoliticasSlugRoute: StorePoliticasSlugRoute,
   StoreProdutoSlugRoute: StoreProdutoSlugRoute,
-  StorePropostaTokenRoute: StorePropostaTokenRoute,
+  StorePropostaTokenRoute: StorePropostaTokenRouteWithChildren,
   StorePublicacaoIdRoute: StorePublicacaoIdRoute,
   StoreReceitasIdRoute: StoreReceitasIdRoute,
   StoreSistemasSlugRoute: StoreSistemasSlugRoute,
@@ -10008,6 +10058,19 @@ const WorkspaceMarketingAnunciosRouteWithChildren =
     WorkspaceMarketingAnunciosRouteChildren,
   )
 
+interface WorkspaceOrcamentosIdRouteChildren {
+  WorkspaceOrcamentosIdEditorRoute: typeof WorkspaceOrcamentosIdEditorRoute
+}
+
+const WorkspaceOrcamentosIdRouteChildren: WorkspaceOrcamentosIdRouteChildren = {
+  WorkspaceOrcamentosIdEditorRoute: WorkspaceOrcamentosIdEditorRoute,
+}
+
+const WorkspaceOrcamentosIdRouteWithChildren =
+  WorkspaceOrcamentosIdRoute._addFileChildren(
+    WorkspaceOrcamentosIdRouteChildren,
+  )
+
 interface WorkspaceTurismoGruposIdRouteChildren {
   WorkspaceTurismoGruposIdEmbarqueRoute: typeof WorkspaceTurismoGruposIdEmbarqueRoute
 }
@@ -10130,7 +10193,7 @@ interface WorkspaceRouteChildren {
   WorkspaceMuralNovoRoute: typeof WorkspaceMuralNovoRoute
   WorkspaceNoticiasNovoRoute: typeof WorkspaceNoticiasNovoRoute
   WorkspaceOnboardingRevisaoRoute: typeof WorkspaceOnboardingRevisaoRoute
-  WorkspaceOrcamentosIdRoute: typeof WorkspaceOrcamentosIdRoute
+  WorkspaceOrcamentosIdRoute: typeof WorkspaceOrcamentosIdRouteWithChildren
   WorkspaceOrcamentosNovoRoute: typeof WorkspaceOrcamentosNovoRoute
   WorkspacePdvComandasRoute: typeof WorkspacePdvComandasRoute
   WorkspacePdvCozinhaRoute: typeof WorkspacePdvCozinhaRoute
@@ -10331,7 +10394,7 @@ const WorkspaceRouteChildren: WorkspaceRouteChildren = {
   WorkspaceMuralNovoRoute: WorkspaceMuralNovoRoute,
   WorkspaceNoticiasNovoRoute: WorkspaceNoticiasNovoRoute,
   WorkspaceOnboardingRevisaoRoute: WorkspaceOnboardingRevisaoRoute,
-  WorkspaceOrcamentosIdRoute: WorkspaceOrcamentosIdRoute,
+  WorkspaceOrcamentosIdRoute: WorkspaceOrcamentosIdRouteWithChildren,
   WorkspaceOrcamentosNovoRoute: WorkspaceOrcamentosNovoRoute,
   WorkspacePdvComandasRoute: WorkspacePdvComandasRoute,
   WorkspacePdvCozinhaRoute: WorkspacePdvCozinhaRoute,

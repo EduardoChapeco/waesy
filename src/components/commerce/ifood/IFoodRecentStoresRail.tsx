@@ -1,6 +1,7 @@
 import React from "react";
 import { Link } from "@tanstack/react-router";
 import { Storefront, Tag, ArrowRight } from "@phosphor-icons/react";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 import { cn } from "@/lib/utils";
 
 export interface RecentStoreItem {
@@ -27,6 +28,8 @@ export function IFoodRecentStoresRail({
   stores,
   className,
 }: IFoodRecentStoresRailProps) {
+  const brandScope = useBrandedAppScope();
+  if (brandScope.isBrandedApp) return null;
   if (!stores || stores.length === 0) return null;
 
   return (

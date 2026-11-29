@@ -802,7 +802,6 @@ function WorkspaceHotelsPage() {
             },
           ]}
           onMetricsClick={() => setIsMetricsOpen(true)}
-          metricsBadge={totalHotels > 0 ? `${totalHotels} Hotéis` : undefined}
           secondaryAction={{
             label: "Exportar Quartos (CSV)",
             icon: FileSpreadsheet,

@@ -1,6 +1,7 @@
 import React from "react";
 import { Link } from "@tanstack/react-router";
 import { Star, Heart, Tag, Storefront, Crown } from "@phosphor-icons/react";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 import { cn } from "@/lib/utils";
 
 export interface IFoodStoreCardData {
@@ -36,6 +37,7 @@ export function IFoodStoreFeedCard({
   onFavoriteToggle,
   className,
 }: IFoodStoreFeedCardProps) {
+  const brandScope = useBrandedAppScope();
   const isSpotlight = variant === "spotlight";
   const [logoFailed, setLogoFailed] = React.useState(false);
   const [coverFailed, setCoverFailed] = React.useState(false);
@@ -104,43 +106,55 @@ export function IFoodStoreFeedCard({
         </div>
 
         {/* Informações da Loja */}
-        <Link
-          to={`/loja/${store.slug}` as any}
-          className="p-3 flex flex-col gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <div className="flex items-center gap-2">
-            <div className="size-6 rounded-full overflow-hidden border border-border shrink-0 bg-muted flex items-center justify-center">
-              {displayLogo ? (
-                <img src={displayLogo} alt="" className="w-full h-full object-cover" />
-              ) : (
-                <span className="text-3xs font-black text-primary">{initial}</span>
-              )}
-            </div>
-            <span className="text-sm font-bold text-foreground leading-tight line-clamp-2 text-anti-truncate">
-              {store.name}
-            </span>
-          </div>
-
-          {/* Informações reais de entrega (Omitidas se ausentes no banco) */}
-          {hasDeliveryInfo && (
-            <div className="flex items-center gap-2 text-xs text-muted-foreground font-medium leading-none">
-              {store.deliveryTime && <span>{store.deliveryTime}</span>}
-              {store.deliveryTime && store.deliveryFee && <span>•</span>}
-              {store.deliveryFee && (
-                <span className={cn(store.deliveryFee === "Grátis" && "text-success font-bold")}>
-                  {store.deliveryFee}
+        {(() => {
+          const spotlightInfo = (
+            <>
+              <div className="flex items-center gap-2">
+                <div className="size-6 rounded-full overflow-hidden border border-border shrink-0 bg-muted flex items-center justify-center">
+                  {displayLogo ? (
+                    <img src={displayLogo} alt="" className="w-full h-full object-cover" />
+                  ) : (
+                    <span className="text-3xs font-black text-primary">{initial}</span>
+                  )}
+                </div>
+                <span className="text-sm font-bold text-foreground leading-tight line-clamp-2 text-anti-truncate">
+                  {store.name}
                 </span>
-              )}
-            </div>
-          )}
+              </div>
 
-          {store.couponBadge && (
-            <div className="inline-flex items-center gap-1 text-2xs text-foreground font-bold bg-muted border border-border px-2 py-1 rounded-md leading-none mt-1 self-start">
-              <Tag size={12} weight="bold" />
-              <span>{store.couponBadge}</span>
-            </div>
-          )}
-        </Link>
+              {/* Informações reais de entrega (Omitidas se ausentes no banco) */}
+              {hasDeliveryInfo && (
+                <div className="flex items-center gap-2 text-xs text-muted-foreground font-medium leading-none">
+                  {store.deliveryTime && <span>{store.deliveryTime}</span>}
+                  {store.deliveryTime && store.deliveryFee && <span>•</span>}
+                  {store.deliveryFee && (
+                    <span className={cn(store.deliveryFee === "Grátis" && "text-success font-bold")}>
+                      {store.deliveryFee}
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {store.couponBadge && (
+                <div className="inline-flex items-center gap-1 text-2xs text-foreground font-bold bg-muted border border-border px-2 py-1 rounded-md leading-none mt-1 self-start">
+                  <Tag size={12} weight="bold" />
+                  <span>{store.couponBadge}</span>
+                </div>
+              )}
+            </>
+          );
+          if (brandScope.isBrandedApp) {
+            return <div className="p-3 flex flex-col gap-2">{spotlightInfo}</div>;
+          }
+          return (
+            <Link
+              to={`/loja/${store.slug}` as any}
+              className="p-3 flex flex-col gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {spotlightInfo}
+            </Link>
+          );
+        })()}
       </div>
     );
   }
@@ -154,82 +168,94 @@ export function IFoodStoreFeedCard({
       )}
       data-testid="ifood-store-list-card"
     >
-      <Link
-        to={`/loja/${store.slug}` as any}
-        className="flex items-center gap-3 min-w-0 flex-1 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        {/* Logo Redondo da Loja */}
-        <div className="size-14 sm:size-16 rounded-full overflow-hidden border border-border bg-background flex items-center justify-center shrink-0 relative">
-          {displayLogo ? (
-            <img
-              src={displayLogo}
-              alt={store.name}
-              loading="lazy"
-              className="w-full h-full object-cover group-hover:scale-105 transition-transform"
-              onError={() => setLogoFailed(true)}
-            />
-          ) : (
-            <div className="size-full bg-muted flex items-center justify-center text-foreground font-black text-base">
-              {initial}
-            </div>
-          )}
-        </div>
-
-        {/* Detalhes da Loja */}
-        <div className="flex flex-col min-w-0 gap-1">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-sm font-bold text-foreground leading-tight break-words line-clamp-2 text-anti-truncate">
-              {store.name}
-            </span>
-            {store.isAd && (
-              <span className="px-2 py-1 rounded-xs border border-border text-3xs font-semibold text-muted-foreground uppercase">
-                Ad
-              </span>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2 text-xs text-muted-foreground leading-none flex-wrap">
-            {/* Avaliação Real ou Omissão Total */}
-            {hasRealRating && (
-              <span className="inline-flex items-center gap-1 font-bold text-warning">
-                <Star size={12} weight="fill" />
-                <span>{store.rating!.toFixed(1)}</span>
-                {hasRealReviews && (
-                  <span className="text-muted-foreground font-normal">({store.reviewCount})</span>
-                )}
-              </span>
-            )}
-            {hasRealRating && hasDeliveryInfo && <span>•</span>}
-            {store.deliveryTime && <span>{store.deliveryTime}</span>}
-            {store.deliveryTime && store.deliveryFee && <span>•</span>}
-            {store.deliveryFee && (
-              <span className={cn(store.deliveryFee === "Grátis" && "text-success font-bold")}>
-                {store.deliveryFee}
-              </span>
-            )}
-          </div>
-
-          {/* Badges de Cupons */}
-          {(store.couponBadge || (store.secondaryBadges && store.secondaryBadges.length > 0)) && (
-            <div className="flex items-center gap-2 mt-1 flex-wrap">
-              {store.couponBadge && (
-                <span className="px-2 py-1 rounded-sm bg-muted border border-border text-foreground text-3xs font-extrabold flex items-center gap-1">
-                  <Tag size={10} weight="bold" />
-                  <span>{store.couponBadge}</span>
-                </span>
+      {(() => {
+        const listContent = (
+          <>
+            {/* Logo Redondo da Loja */}
+            <div className="size-14 sm:size-16 rounded-full overflow-hidden border border-border bg-background flex items-center justify-center shrink-0 relative">
+              {displayLogo ? (
+                <img
+                  src={displayLogo}
+                  alt={store.name}
+                  loading="lazy"
+                  className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                  onError={() => setLogoFailed(true)}
+                />
+              ) : (
+                <div className="size-full bg-muted flex items-center justify-center text-foreground font-black text-base">
+                  {initial}
+                </div>
               )}
-              {store.secondaryBadges?.map((b, i) => (
-                <span
-                  key={i}
-                  className="px-2 py-1 rounded-sm bg-muted text-muted-foreground text-3xs font-semibold"
-                >
-                  {b}
-                </span>
-              ))}
             </div>
-          )}
-        </div>
-      </Link>
+
+            {/* Detalhes da Loja */}
+            <div className="flex flex-col min-w-0 gap-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-sm font-bold text-foreground leading-tight break-words line-clamp-2 text-anti-truncate">
+                  {store.name}
+                </span>
+                {store.isAd && (
+                  <span className="px-2 py-1 rounded-xs border border-border text-3xs font-semibold text-muted-foreground uppercase">
+                    Ad
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 text-xs text-muted-foreground leading-none flex-wrap">
+                {/* Avaliação Real ou Omissão Total */}
+                {hasRealRating && (
+                  <span className="inline-flex items-center gap-1 font-bold text-warning">
+                    <Star size={12} weight="fill" />
+                    <span>{store.rating!.toFixed(1)}</span>
+                    {hasRealReviews && (
+                      <span className="text-muted-foreground font-normal">({store.reviewCount})</span>
+                    )}
+                  </span>
+                )}
+                {hasRealRating && hasDeliveryInfo && <span>•</span>}
+                {store.deliveryTime && <span>{store.deliveryTime}</span>}
+                {store.deliveryTime && store.deliveryFee && <span>•</span>}
+                {store.deliveryFee && (
+                  <span className={cn(store.deliveryFee === "Grátis" && "text-success font-bold")}>
+                    {store.deliveryFee}
+                  </span>
+                )}
+              </div>
+
+              {/* Badges de Cupons */}
+              {(store.couponBadge || (store.secondaryBadges && store.secondaryBadges.length > 0)) && (
+                <div className="flex items-center gap-2 mt-1 flex-wrap">
+                  {store.couponBadge && (
+                    <span className="px-2 py-1 rounded-sm bg-muted border border-border text-foreground text-3xs font-extrabold flex items-center gap-1">
+                      <Tag size={10} weight="bold" />
+                      <span>{store.couponBadge}</span>
+                    </span>
+                  )}
+                  {store.secondaryBadges?.map((b, i) => (
+                    <span
+                      key={i}
+                      className="px-2 py-1 rounded-sm bg-muted text-muted-foreground text-3xs font-semibold"
+                    >
+                      {b}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          </>
+        );
+        if (brandScope.isBrandedApp) {
+          return <div className="flex items-center gap-3 min-w-0 flex-1 rounded-xl">{listContent}</div>;
+        }
+        return (
+          <Link
+            to={`/loja/${store.slug}` as any}
+            className="flex items-center gap-3 min-w-0 flex-1 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {listContent}
+          </Link>
+        );
+      })()}
 
       {/* Botão de Favoritar com Alvo de Toque de 44px */}
       <button

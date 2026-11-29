@@ -621,22 +621,51 @@ export const createAppointment = createServerFn({ method: "POST" })
  });
  }
 
-    // Notificação ativa via WhatsApp Cloud API (se configurada e número disponível)
-    if (input.guest_phone && storeId) {
-      const formattedDate = new Date(input.scheduled_at).toLocaleString("pt-BR", {
-        timeZone: "America/Sao_Paulo",
-        day: "2-digit",
-        month: "2-digit",
-        year: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-      });
-      sendWhatsAppNotification({
-        storeId,
-        recipientPhone: input.guest_phone,
-        messageText: ` Olá, ${input.guest_name}! Seu agendamento para "${service.title}" foi registrado com sucesso para ${formattedDate}. Status: ${apptStatus === "confirmed" ? "Confirmado" : "Pendente"}.`,
-      }).catch((wErr) => console.warn("[booking] WhatsApp notification falhou (não bloqueante):", wErr));
-    }
+      // Sincronização bilateral Agenda -> CRM (leads_crm + customers_crm)
+      if (storeId && input.guest_name && input.guest_phone) {
+        import("./omnichannel-lead-ingestion")
+          .then(({ ingestOmnichannelLead }) =>
+            ingestOmnichannelLead(db, {
+              storeId,
+              source: "App Oficial",
+              sourceDetail: `Agendamento · ${service.title}`,
+              fullName: input.guest_name,
+              phone: input.guest_phone,
+              title: service.title,
+              estimatedValueCents: Number(service.price_cents || 0) || null,
+              notes: input.notes || null,
+              nicheId: storeRow?.primary_niche_id || "services",
+              customFields: {
+                appointment_id: data.id,
+                service_id: input.service_id,
+                service_title: service.title,
+                resource_id: input.resource_id || null,
+                scheduled_at: input.scheduled_at,
+                origin_channel: "App Oficial",
+              },
+            }),
+          )
+          .catch((crmErr) =>
+            console.warn("[booking] Sincronização CRM falhou (não bloqueante):", crmErr),
+          );
+      }
+
+      // Notificação ativa via WhatsApp Cloud API (se configurada e número disponível)
+      if (input.guest_phone && storeId) {
+        const formattedDate = new Date(input.scheduled_at).toLocaleString("pt-BR", {
+          timeZone: "America/Sao_Paulo",
+          day: "2-digit",
+          month: "2-digit",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+        });
+        sendWhatsAppNotification({
+          storeId,
+          recipientPhone: input.guest_phone,
+          messageText: `Olá, ${input.guest_name}! Seu agendamento para "${service.title}" foi registrado com sucesso para ${formattedDate}. Status: ${apptStatus === "confirmed" ? "Confirmado" : "Pendente"}.`,
+        }).catch((wErr) => console.warn("[booking] WhatsApp notification falhou (não bloqueante):", wErr));
+      }
 
  return { status: "success" as const, data };
  } catch (error: unknown) {

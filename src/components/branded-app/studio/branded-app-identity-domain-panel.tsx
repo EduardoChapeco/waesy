@@ -85,14 +85,11 @@ export function BrandedAppIdentityDomainPanel({
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="rounded-2xl border border-border bg-card p-5 space-y-4">
-          <h2 className="text-sm font-extrabold text-foreground">
-            Logo Oficial &amp; Recorte Proporcional (192px, 512px e Maskable)
+      <div className="grid grid-cols-1 gap-4">
+        <div className="rounded-2xl border border-border bg-card p-4 space-y-4">
+          <h2 className="text-sm font-semibold text-foreground">
+            Logotipo &amp; Capa do App
           </h2>
-          <p className="text-xs text-muted-foreground">
-            Envie ou recorte sua marca com margem de segurança para nunca cortar o ícone na tela inicial do celular.
-          </p>
           <ImageUpload
             value={logoSquareUrl || ""}
             onChange={(url) => onLogoSquareUrlChange(url)}
@@ -102,11 +99,11 @@ export function BrandedAppIdentityDomainPanel({
             initialLogoBgColor={safeBgHex}
             onAppIconBundleUploaded={onIconBundleUploaded}
             label="Recortar Logo do App"
-            helperText="Gera automaticamente ícone quadrado, 192x192, 512x512 e Maskable"
+            helperText="Gera ícone 1:1, 192px, 512px e Maskable"
           />
 
           <div className="space-y-2 pt-2">
-            <Label className="text-xs font-bold">Capa Principal do App (21:9)</Label>
+            <Label className="text-xs font-semibold">Capa Principal (21:9)</Label>
             <ImageUpload
               value={coverUrl || ""}
               onChange={(url) => onCoverUrlChange(url)}
@@ -117,14 +114,14 @@ export function BrandedAppIdentityDomainPanel({
           </div>
         </div>
 
-        <div className="rounded-2xl border border-border bg-card p-5 space-y-4">
-          <h2 className="text-sm font-extrabold text-foreground">
-            Identidade, Cores &amp; Comportamento do Aplicativo
+        <div className="rounded-2xl border border-border bg-card p-4 space-y-4">
+          <h2 className="text-sm font-semibold text-foreground">
+            Identidade &amp; Comportamento
           </h2>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3">
             <div className="space-y-1">
-              <Label className="text-xs font-bold">Nome do App</Label>
+              <Label className="text-xs font-semibold">Nome do App</Label>
               <Input
                 value={appName}
                 onChange={(e) => onAppNameChange(e.target.value)}
@@ -132,7 +129,7 @@ export function BrandedAppIdentityDomainPanel({
               />
             </div>
             <div className="space-y-1">
-              <Label className="text-xs font-bold">Nome Curto (Tela Inicial)</Label>
+              <Label className="text-xs font-semibold">Nome Curto (Tela Inicial)</Label>
               <Input
                 value={shortName}
                 onChange={(e) => onShortNameChange(e.target.value)}
@@ -143,7 +140,7 @@ export function BrandedAppIdentityDomainPanel({
           </div>
 
           <div className="space-y-1">
-            <Label className="text-xs font-bold">Descrição Curta do Aplicativo</Label>
+            <Label className="text-xs font-semibold">Descrição Curta</Label>
             <Input
               value={description}
               onChange={(e) => onDescriptionChange(e.target.value)}
@@ -154,13 +151,14 @@ export function BrandedAppIdentityDomainPanel({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
-              <Label className="text-xs font-bold">Cor da Marca</Label>
+              <Label className="text-xs font-semibold">Cor da Marca</Label>
               <div className="flex items-center gap-2">
                 <input
                   type="color"
                   value={safeThemeHex}
                   onChange={(e) => onThemeColorChange(e.target.value)}
-                  className="size-11 rounded-xl border border-border cursor-pointer shrink-0"
+                  aria-label="Cor da Marca"
+                  className="size-11 rounded-xl border border-border cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 />
                 <Input
                   value={themeColor}
@@ -171,13 +169,14 @@ export function BrandedAppIdentityDomainPanel({
             </div>
 
             <div className="space-y-1">
-              <Label className="text-xs font-bold">Cor de Fundo da Abertura</Label>
+              <Label className="text-xs font-semibold">Fundo da Abertura</Label>
               <div className="flex items-center gap-2">
                 <input
                   type="color"
                   value={safeBgHex}
                   onChange={(e) => onBackgroundColorChange(e.target.value)}
-                  className="size-11 rounded-xl border border-border cursor-pointer shrink-0"
+                  aria-label="Cor de Fundo da Abertura"
+                  className="size-11 rounded-xl border border-border cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 />
                 <Input
                   value={backgroundColor}
@@ -190,7 +189,7 @@ export function BrandedAppIdentityDomainPanel({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
-              <Label className="text-xs font-bold">Animação de Entrada (Splash)</Label>
+              <Label className="text-xs font-semibold">Animação de Entrada</Label>
               <Select
                 value={entryAnimation}
                 onValueChange={(v) => onEntryAnimationChange(v as AppEntryAnimation)}
@@ -209,7 +208,7 @@ export function BrandedAppIdentityDomainPanel({
             </div>
 
             <div className="space-y-1">
-              <Label className="text-xs font-bold">Modo de Exibição</Label>
+              <Label className="text-xs font-semibold">Modo de Exibição</Label>
               <Select
                 value={displayMode}
                 onValueChange={(v) => onDisplayModeChange(v as any)}
@@ -228,7 +227,7 @@ export function BrandedAppIdentityDomainPanel({
           </div>
 
           <div className="space-y-1">
-            <Label className="text-xs font-bold">Página Inicial Avançada (Omni Builder Opcional)</Label>
+            <Label className="text-xs font-semibold">Página Inicial (Omni Builder)</Label>
             <Select
               value={omniPageId || "__none__"}
               onValueChange={(val) => onOmniPageIdChange(val === "__none__" ? null : val)}
@@ -247,33 +246,24 @@ export function BrandedAppIdentityDomainPanel({
             </Select>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-muted/20 p-3">
-              <div className="min-w-0">
-                <p className="text-xs font-bold text-foreground flex items-center gap-2">
-                  <Users className="size-4 text-primary" weight="bold" />
-                  <span>Cadastro no App</span>
-                </p>
-                <p className="text-xs text-muted-foreground truncate">
-                  Permitir autocadastro de clientes
-                </p>
-              </div>
+          {/* Toggles planos com divisores (Zero Card dentro de Card — DL-31) */}
+          <div className="divide-y divide-border/60 border-t border-border/60 pt-2">
+            <div className="flex items-center justify-between gap-2 py-3">
+              <span className="text-xs font-semibold text-foreground flex items-center gap-2">
+                <Users className="size-4 text-primary" weight="bold" />
+                <span>Autocadastro de Clientes</span>
+              </span>
               <Switch
                 checked={allowCustomerSelfSignup}
                 onCheckedChange={onAllowCustomerSelfSignupChange}
               />
             </div>
 
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-muted/20 p-3">
-              <div className="min-w-0">
-                <p className="text-xs font-bold text-foreground flex items-center gap-2">
-                  <MapPin className="size-4 text-primary" weight="bold" />
-                  <span>Filtro por Cidade</span>
-                </p>
-                <p className="text-xs text-muted-foreground truncate">
-                  Ativar segmentação georreferenciada
-                </p>
-              </div>
+            <div className="flex items-center justify-between gap-2 py-3">
+              <span className="text-xs font-semibold text-foreground flex items-center gap-2">
+                <MapPin className="size-4 text-primary" weight="bold" />
+                <span>Segmentação por Cidade</span>
+              </span>
               <Switch
                 checked={cityTargetingEnabled}
                 onCheckedChange={onCityTargetingEnabledChange}
@@ -283,65 +273,41 @@ export function BrandedAppIdentityDomainPanel({
         </div>
       </div>
 
-      {/* Domínio Próprio & Assistente DNS Integrado */}
-      <div className="rounded-2xl border border-border bg-card p-5 space-y-4">
+      {/* Domínio Próprio (Sem Card envolvendo HostingDomainConnectContent — DL-31) */}
+      <section className="space-y-4 pt-2 border-t border-border/60">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="space-y-1">
-            <h3 className="text-sm font-extrabold text-foreground flex items-center gap-2">
-              <Globe className="size-4 text-primary" weight="bold" />
-              <span>Domínio Próprio (White-Label na Raiz /)</span>
-            </h3>
-            <p className="text-xs text-muted-foreground">
-              Quando apontado e verificado, seu App carrega diretamente em <code>https://seudominio.com.br/</code> sem mencionar a Waesy.
-            </p>
-          </div>
-          <Badge variant={customDomainStatus === "active" ? "secondary" : "outline"} className="gap-2">
-            <ShieldCheck className="size-3.5" weight="bold" />
-            <span>Status: {customDomainStatus || "pending_dns"}</span>
-          </Badge>
+          <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
+            <Globe className="size-4 text-primary" weight="bold" />
+            <span>Domínio Próprio</span>
+          </h3>
+          {customDomain && (
+            <Badge variant={customDomainStatus === "active" ? "secondary" : "outline"} className="gap-2 text-xs">
+              <ShieldCheck className="size-3.5" weight="bold" />
+              <span>
+                {customDomainStatus === "active"
+                  ? "Ativo com HTTPS"
+                  : customDomainStatus === "verifying"
+                  ? "Emitindo SSL"
+                  : customDomainStatus === "error"
+                  ? "Erro de Validação"
+                  : "Aguardando DNS"}
+              </span>
+            </Badge>
+          )}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="sm:col-span-2 space-y-1">
-            <Label className="text-xs font-bold">Domínio / Subdomínio Próprio</Label>
-            <Input
-              value={customDomain}
-              onChange={(e) => onCustomDomainChange(e.target.value)}
-              placeholder="app.suaempresa.com.br"
-              className="h-11 min-h-11 rounded-xl text-xs font-mono"
-            />
-          </div>
-          <div className="space-y-1">
-            <Label className="text-xs font-bold">Estado de Propagação DNS</Label>
-            <Select
-              value={customDomainStatus || "pending_dns"}
-              onValueChange={onCustomDomainStatusChange}
-            >
-              <SelectTrigger className="h-11 min-h-11 rounded-xl text-xs">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="pending_dns">Aguardando DNS (pending_dns)</SelectItem>
-                <SelectItem value="verifying">Em verificação</SelectItem>
-                <SelectItem value="active">Ativo / Publicado na Raiz</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
-
-        <div className="pt-2 border-t border-border/60">
-          <HostingDomainConnectContent
-            storeSlug={storeSlug}
-            storeName={storeName}
-            storeId={storeId}
-            currentCustomDomain={customDomain}
-            onConnectCustomDomain={async (domain) => {
-              onCustomDomainChange(domain);
-              onCustomDomainStatusChange("pending_dns");
-            }}
-          />
-        </div>
-      </div>
+        <HostingDomainConnectContent
+          storeSlug={storeSlug}
+          storeName={storeName}
+          storeId={storeId}
+          currentCustomDomain={customDomain}
+          currentCustomDomainStatus={customDomainStatus}
+          onDomainStateChange={(domain, status) => {
+            onCustomDomainChange(domain || "");
+            onCustomDomainStatusChange(status || "");
+          }}
+        />
+      </section>
     </div>
   );
 }

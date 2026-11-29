@@ -20,6 +20,18 @@ interface CachedDomainEntry {
 const DOMAIN_CACHE_TTL_MS = 30_000;
 const domainCache = new Map<string, CachedDomainEntry>();
 
+export function invalidateCustomDomainCache(hostname?: string | null): void {
+  if (!hostname) {
+    domainCache.clear();
+    return;
+  }
+  const normalized = normalizeIncomingHost(hostname);
+  for (const variant of buildCustomDomainLookupVariants(normalized)) {
+    domainCache.delete(variant);
+  }
+  domainCache.delete(normalized);
+}
+
 export async function lookupStoreByCustomDomainHost(
   rawHost?: string | null,
 ): Promise<CustomDomainTarget | null> {
@@ -111,6 +123,9 @@ export async function resolveCustomDomainAppRequest(
 
   const target = await lookupStoreByCustomDomainHost(rawHost);
   if (!target || !target.isAppEnabled) {
+    return null;
+  }
+  if (target.customDomainStatus && target.customDomainStatus !== "active") {
     return null;
   }
 

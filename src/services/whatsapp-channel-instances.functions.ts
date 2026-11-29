@@ -325,7 +325,7 @@ async function ensureEvolutionWebhookRegistered(
   return result.ok;
 }
 
-async function resolveEvolutionGatewayConfig(
+export async function resolveEvolutionGatewayConfig(
   db: ReturnType<typeof getServerClient>,
   storeId: string,
   instance?: { id?: string; public_config?: Record<string, unknown> | null; secret_payload_encrypted?: string | null } | null,
@@ -354,10 +354,11 @@ async function resolveEvolutionGatewayConfig(
     }
   }
 
-  if (!baseUrl || !apiKey) {
+  if (storeId && (!baseUrl || !apiKey)) {
     const { data: rows } = await db
       .from("whatsapp_channel_instances")
       .select("id, store_id, public_config, secret_payload_encrypted")
+      .eq("store_id", storeId)
       .eq("provider", "evolution_api")
       .not("secret_payload_encrypted", "is", null)
       .order("is_active", { ascending: false })
@@ -365,6 +366,7 @@ async function resolveEvolutionGatewayConfig(
       .limit(5);
 
     for (const row of rows || []) {
+      if (String(row.store_id || "") !== String(storeId)) continue;
       const rCfg = (row.public_config && typeof row.public_config === "object" ? row.public_config : {}) as Record<string, unknown>;
       if (!baseUrl && typeof rCfg.base_url === "string" && rCfg.base_url.trim() && !rCfg.base_url.includes("147.15.61.45")) {
         baseUrl = rCfg.base_url.trim().replace(/\/$/, "");
@@ -1668,12 +1670,18 @@ export const ChatDepartmentRecordSchema = z.object({
   name: z.string().trim().min(2).max(80),
   description: z.string().trim().max(240).optional().nullable(),
   color: z.string().trim().max(32).default("emerald"),
-  routingMode: z.enum(["ai_sdr_first", "round_robin", "least_busy", "manual_queue"]).default("ai_sdr_first"),
+  routingMode: z.enum(["ai_sdr_first", "round_robin", "least_busy", "least_load", "manual_queue"]).default("ai_sdr_first"),
   slaMinutes: z.number().int().min(1).max(1440).default(15),
   whatsappInstanceId: z.string().uuid().optional().nullable(),
   scheduleStart: z.string().default("08:00"),
   scheduleEnd: z.string().default("18:00"),
   scheduleDays: z.string().default("Seg a Sex"),
+  inheritCompanySchedule: z.boolean().optional().default(true),
+  scheduleShifts: z.array(z.object({ startTime: z.string(), endTime: z.string() })).optional().default([]),
+  idleOverflowMinutes: z.number().int().min(1).max(120).optional().default(5),
+  aiOffHoursEnabled: z.boolean().optional().default(true),
+  fallbackSectorSlug: z.string().trim().max(80).optional().nullable(),
+  scheduleTimezone: z.string().trim().max(64).optional().default("America/Sao_Paulo"),
   awayMessage: z.string().optional().nullable(),
   autoGreetingMessage: z.string().optional().nullable(),
   aiSdrEnabled: z.boolean().default(true),
@@ -1700,12 +1708,19 @@ export type ChatDepartmentDTO = {
   name: string;
   description: string | null;
   color: string;
-  routing_mode: "ai_sdr_first" | "round_robin" | "least_busy" | "manual_queue";
+  routing_mode: "ai_sdr_first" | "round_robin" | "least_busy" | "least_load" | "manual_queue";
   sla_minutes: number;
   whatsapp_instance_id: string | null;
   schedule_start: string;
   schedule_end: string;
   schedule_days: string;
+  inherit_company_schedule?: boolean;
+  schedule_shifts?: Array<{ startTime: string; endTime: string }>;
+  idle_overflow_minutes?: number;
+  ai_off_hours_enabled?: boolean;
+  fallback_sector_slug?: string | null;
+  last_assigned_agent_id?: string | null;
+  schedule_timezone?: string;
   away_message: string | null;
   auto_greeting_message: string | null;
   ai_sdr_enabled: boolean;
@@ -1856,11 +1871,17 @@ export async function _upsertChatDepartment(input: z.infer<typeof ChatDepartment
     schedule_start: input.scheduleStart,
     schedule_end: input.scheduleEnd,
     schedule_days: input.scheduleDays,
+    inherit_company_schedule: input.inheritCompanySchedule ?? true,
+    schedule_shifts: input.scheduleShifts || [],
+    idle_overflow_minutes: input.idleOverflowMinutes ?? 5,
+    ai_off_hours_enabled: input.aiOffHoursEnabled ?? true,
+    fallback_sector_slug: input.fallbackSectorSlug || null,
+    schedule_timezone: input.scheduleTimezone || "America/Sao_Paulo",
     away_message: input.awayMessage || null,
     auto_greeting_message: input.autoGreetingMessage || null,
     ai_sdr_enabled: input.aiSdrEnabled,
     ai_sdr_skill_prompt: input.aiSdrSkillPrompt || null,
-    round_robin_enabled: input.roundRobinEnabled,
+    round_robin_enabled: input.routingMode === "round_robin" ? true : input.roundRobinEnabled,
     assigned_agent_ids: input.assignedAgentIds || [],
     ai_triage_stages: input.aiTriageStages || [],
     is_active: input.isActive,
@@ -1886,6 +1907,20 @@ export async function _upsertChatDepartment(input: z.infer<typeof ChatDepartment
       .single();
     if (error || !data) throw new Error(`Falha ao salvar setor: ${error?.message || "Erro desconhecido."}`);
     saved = data as ChatDepartmentDTO;
+  }
+
+  // Sincronização bidirecional: garante que membros incluídos em assigned_agent_ids reflitam o setor em workspace_members
+  try {
+    if (saved?.id && Array.isArray(input.assignedAgentIds) && input.assignedAgentIds.length > 0) {
+      await db
+        .from("workspace_members")
+        .update({ department_id: saved.id, default_department_slug: saved.slug })
+        .eq("store_id", storeId)
+        .in("profile_id", input.assignedAgentIds)
+        .is("department_id", null);
+    }
+  } catch (syncErr) {
+    console.warn("[chat_departments] Aviso na sincronização bidirecional de workspace_members:", syncErr);
   }
 
   const { data: allRows } = await db
@@ -2217,36 +2252,70 @@ export const syncWhatsAppChatsFromEvolution = createServerFn({ method: "POST" })
       syncJobRow = null;
     }
 
-    const result = await runEvolutionDeltaSyncForInstance({
-      db,
-      instance: instance as any,
-      storeId,
-      requestedBy: identity.id,
-      mode: shouldImportHistory ? "manual_full" : "delta",
-      maxChats: shouldImportHistory ? 35 : 15,
-      messagesPerChat: shouldImportHistory ? 20 : 12,
-      force: true,
-    });
+    try {
+      const result = await runEvolutionDeltaSyncForInstance({
+        db,
+        instance: instance as any,
+        storeId,
+        requestedBy: identity.id,
+        existingJobId: syncJobRow?.id || null,
+        mode: shouldImportHistory ? "manual_full" : "delta",
+        maxChats: shouldImportHistory ? 35 : 15,
+        messagesPerChat: shouldImportHistory ? 20 : 12,
+        force: true,
+      });
 
-    if (!result.success) {
-      throw new Error(result.error || "Falha ao sincronizar conversas na Evolution API.");
+      if (!result.success) {
+        throw new Error(result.error || "Falha ao sincronizar conversas na Evolution API.");
+      }
+
+      const finishedIso = new Date().toISOString();
+      if (syncJobRow?.id) {
+        await db
+          .from("whatsapp_history_sync_jobs")
+          .update({
+            status: "completed",
+            imported_chats: result.importedChats || 0,
+            total_found: result.totalFound || 0,
+            completed_at: finishedIso,
+          })
+          .eq("id", syncJobRow.id)
+          .eq("store_id", storeId)
+          .then(() => null, () => null);
+      }
+
+      if (data?.forceImport) {
+        await db
+          .from("whatsapp_channel_instances")
+          .update({ sync_mode: "manual_full", updated_at: finishedIso })
+          .eq("id", instance.id);
+      }
+
+      return {
+        importedCount: result.importedChats,
+        importedMessages: result.importedMessages,
+        totalFound: result.totalFound,
+        connectedPhone: instance.display_phone_number,
+        jobId: syncJobRow?.id || result.jobId || null,
+        syncedAt: result.syncedAt,
+      };
+    } catch (syncErr: any) {
+      if (syncJobRow?.id) {
+        const failIso = new Date().toISOString();
+        const errNotes = (syncErr instanceof Error ? syncErr.message : String(syncErr || "Falha na sincronização")).slice(0, 300);
+        await db
+          .from("whatsapp_history_sync_jobs")
+          .update({
+            status: "failed",
+            notes: errNotes,
+            completed_at: failIso,
+          })
+          .eq("id", syncJobRow.id)
+          .eq("store_id", storeId)
+          .then(() => null, () => null);
+      }
+      throw syncErr;
     }
-
-    if (data?.forceImport) {
-      await db
-        .from("whatsapp_channel_instances")
-        .update({ sync_mode: "manual_full", updated_at: new Date().toISOString() })
-        .eq("id", instance.id);
-    }
-
-    return {
-      importedCount: result.importedChats,
-      importedMessages: result.importedMessages,
-      totalFound: result.totalFound,
-      connectedPhone: instance.display_phone_number,
-      jobId: result.jobId || null,
-      syncedAt: result.syncedAt,
-    };
   });
 
 export const syncWhatsAppDeltaNowSchema = z.object({

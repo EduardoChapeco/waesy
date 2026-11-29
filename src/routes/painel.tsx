@@ -599,7 +599,7 @@ function PainelAuthPage() {
                 <Button
                   type="submit"
                   disabled={isLoginLoading || isOAuthLoading}
-                  className="w-full h-11 min-h-11 rounded-xl text-sm font-semibold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                  className="w-full h-11 min-h-11 rounded-lg text-sm font-semibold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {isLoginLoading ? (
                     <>
@@ -628,7 +628,7 @@ function PainelAuthPage() {
                 variant="outline"
                 onClick={handleGoogleAuth}
                 disabled={isOAuthLoading || isLoginLoading}
-                className="w-full h-11 min-h-11 rounded-xl text-sm font-medium gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                className="w-full h-11 min-h-11 rounded-lg text-sm font-medium gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {isOAuthLoading ? (
                   <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
@@ -721,7 +721,7 @@ function PainelAuthPage() {
                         }
                         setRegisterStep(2);
                       }}
-                      className="w-full h-11 min-h-11 rounded-xl text-sm font-semibold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                      className="w-full h-11 min-h-11 rounded-lg text-sm font-semibold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <span>Prosseguir</span>
                       <ArrowRight className="size-4" />
@@ -783,14 +783,14 @@ function PainelAuthPage() {
                         type="button"
                         variant="outline"
                         onClick={() => setRegisterStep(1)}
-                        className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold shrink-0"
+                        className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold shrink-0"
                       >
                         Voltar
                       </Button>
                       <Button
                         type="submit"
                         disabled={isRegisterLoading || !acceptTerms}
-                        className="flex-1 h-11 min-h-11 rounded-xl text-sm font-semibold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                        className="flex-1 h-11 min-h-11 rounded-lg text-sm font-semibold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         {isRegisterLoading ? (
                           <>

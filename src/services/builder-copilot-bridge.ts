@@ -778,21 +778,24 @@ export const createBuilderDocumentFn = createServerFn({ method: "POST" })
       title: z.string().min(2),
       contentSchema: z.record(z.any()),
       storeId: z.string().uuid().optional(),
+      metadata: z.record(z.any()).optional(),
       isPublic: z.boolean().optional(),
     }),
   )
   .handler(async ({ data }) => {
     const identity = await getServerIdentity().catch(() => null);
     if (!identity?.id) throw new Error("Usuário não autenticado");
-    if (data.storeId) {
-      assertStoreAccess(identity, STAFF_ROLES, data.storeId);
+    const resolvedStoreId = data.storeId || (identity as any).store_id || (identity as any).activeStoreId || undefined;
+    if (resolvedStoreId) {
+      assertStoreAccess(identity, STAFF_ROLES, resolvedStoreId);
     }
     return createOrUpdateBuilderDocument({
-      storeId: data.storeId,
+      storeId: resolvedStoreId,
       authorProfileId: identity.id,
       docType: data.docType,
       title: data.title,
       contentSchema: data.contentSchema,
+      metadata: data.metadata,
       isPublic: data.isPublic,
     });
   });
@@ -812,7 +815,40 @@ export const getBuilderDocumentFn = createServerFn({ method: "GET" })
       .eq("id", data.documentId)
       .single();
 
-    if (error || !doc) throw new Error("Documento não encontrado");
+    if (error || !doc) {
+      // Fallback seguro: verifica se o ID pertence a uma página Omni em `experience_documents`
+      const { data: expDoc } = await db
+        .from("experience_documents")
+        .select("id, store_id, document_type, title, slug, is_active, created_at, updated_at")
+        .eq("id", data.documentId)
+        .maybeSingle();
+
+      if (expDoc) {
+        if (!identity?.id) throw new Error("Acesso negado a página privada.");
+        if (expDoc.store_id) {
+          assertStoreAccess(identity, STAFF_ROLES, expDoc.store_id);
+        }
+        return {
+          id: expDoc.id,
+          storeId: expDoc.store_id,
+          authorProfileId: identity.id,
+          source: "experience_page" as const,
+          docType: expDoc.document_type || "storefront",
+          title: expDoc.title || "Página",
+          slug: expDoc.slug || "",
+          currentVersion: 1,
+          contentSchema: {},
+          compiledHtml: null,
+          thumbnailUrl: null,
+          isPublic: Boolean(expDoc.is_active),
+          publicToken: null,
+          metadata: {},
+          createdAt: expDoc.created_at,
+          updatedAt: expDoc.updated_at,
+        };
+      }
+      throw new Error("Documento não encontrado");
+    }
     if (!doc.is_public) {
       if (!identity?.id) throw new Error("Acesso negado a documento privado.");
       const isAuthor = doc.author_profile_id === identity.id;
@@ -826,6 +862,7 @@ export const getBuilderDocumentFn = createServerFn({ method: "GET" })
       id: doc.id,
       storeId: doc.store_id,
       authorProfileId: doc.author_profile_id,
+      source: "workspace_builder" as const,
       docType: doc.doc_type,
       title: doc.title,
       slug: doc.slug,
@@ -902,9 +939,26 @@ export const updateBuilderDocumentFn = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const identity = await getServerIdentity().catch(() => null);
     if (!identity?.id) throw new Error("Usuário não autenticado");
+    const db = getServerClient();
+    const { data: existing, error: fetchErr } = await db
+      .from("workspace_builder_documents")
+      .select("id, author_profile_id, store_id")
+      .eq("id", data.documentId)
+      .single();
+
+    if (fetchErr || !existing) throw new Error("Documento não encontrado");
+    const isAuthor = existing.author_profile_id === identity.id;
+    if (!isAuthor) {
+      if (existing.store_id) {
+        assertStoreAccess(identity, STAFF_ROLES, existing.store_id);
+      } else {
+        throw new Error("Acesso negado para editar este documento.");
+      }
+    }
+
     const updated = await updateBuilderDocument({
       documentId: data.documentId,
-      authorProfileId: identity.id,
+      authorProfileId: isAuthor ? identity.id : undefined,
       title: data.title,
       contentSchema: data.contentSchema,
     });
@@ -1103,8 +1157,10 @@ export interface UnifiedBuilderDocSummaryDTO {
   id: string;
   source: "workspace_builder" | "experience_page";
   docType: string;
+  subType?: string | null;
   title: string;
   slug: string | null;
+  thumbnailUrl?: string | null;
   updatedAt: string;
   editorHref: string;
 }
@@ -1116,21 +1172,29 @@ export const listUnifiedBuilderDocumentsFn = createServerFn({ method: "GET" }).h
 
     const db = getServerClient();
     const storeId = (identity as any).store_id || (identity as any).activeStoreId || null;
+    const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const hasSafeStoreUuid = typeof storeId === "string" && uuidPattern.test(storeId);
+    const hasSafeAuthorUuid = typeof identity.id === "string" && uuidPattern.test(identity.id);
 
-    const builderQuery = db
+    let builderQuery = db
       .from("workspace_builder_documents")
-      .select("id, doc_type, title, slug, updated_at")
-      .eq("author_profile_id", identity.id)
+      .select("id, doc_type, title, slug, thumbnail_url, metadata, updated_at")
       .order("updated_at", { ascending: false })
-      .limit(30);
+      .limit(50);
 
-    const expQuery = storeId
+    if (hasSafeStoreUuid && hasSafeAuthorUuid) {
+      builderQuery = builderQuery.or(`author_profile_id.eq.${identity.id},store_id.eq.${storeId}`);
+    } else {
+      builderQuery = builderQuery.eq("author_profile_id", identity.id);
+    }
+
+    const expQuery = hasSafeStoreUuid
       ? db
           .from("experience_documents")
           .select("id, document_type, title, slug, updated_at")
           .eq("store_id", storeId)
           .order("updated_at", { ascending: false })
-          .limit(30)
+          .limit(50)
       : Promise.resolve({ data: [] });
 
     const [builderRes, expRes] = await Promise.all([builderQuery, expQuery]);
@@ -1139,12 +1203,15 @@ export const listUnifiedBuilderDocumentsFn = createServerFn({ method: "GET" }).h
 
     if (Array.isArray(builderRes?.data)) {
       for (const row of builderRes.data) {
+        const meta = (row.metadata && typeof row.metadata === "object" ? row.metadata : {}) as Record<string, any>;
         merged.push({
           id: row.id,
           source: "workspace_builder",
           docType: row.doc_type || "document",
+          subType: typeof meta.subType === "string" ? meta.subType : null,
           title: row.title || "Documento",
           slug: row.slug || null,
+          thumbnailUrl: row.thumbnail_url || null,
           updatedAt: row.updated_at || new Date().toISOString(),
           editorHref: `/workspace/builder?doc=${encodeURIComponent(row.id)}`,
         });
@@ -1157,8 +1224,10 @@ export const listUnifiedBuilderDocumentsFn = createServerFn({ method: "GET" }).h
           id: row.id,
           source: "experience_page",
           docType: row.document_type || "website",
+          subType: null,
           title: row.title || "Página Omni",
           slug: row.slug || null,
+          thumbnailUrl: null,
           updatedAt: row.updated_at || new Date().toISOString(),
           editorHref: `/workspace/builder/${encodeURIComponent(row.id)}/editor`,
         });

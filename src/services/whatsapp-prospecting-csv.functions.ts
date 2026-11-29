@@ -164,14 +164,23 @@ export const previewCsvProspectingListFn = createServerFn({ method: "POST" })
       .maybeSingle();
 
     const parsed = parseRawProspectCsvText(data.csvText);
-    const [optLeads, optCustomers] = await Promise.all([
+    const [optLeads, optCustomers, optIdentities] = await Promise.all([
       db.from("leads_crm").select("phone").eq("store_id", identity.store_id).eq("whatsapp_opt_out", true),
       db.from("customers_crm").select("phone").eq("store_id", identity.store_id).eq("whatsapp_opt_out", true),
+      db
+        .from("whatsapp_contact_identities")
+        .select("phone_e164, external_id")
+        .eq("store_id", identity.store_id)
+        .eq("consent_status", "opted_out"),
     ]);
 
     const optOutSuffixes = new Set<string>();
     for (const r of [...(optLeads.data || []), ...(optCustomers.data || [])]) {
       const d = String((r as any).phone || "").replace(/\D/g, "");
+      if (d.length >= 8) optOutSuffixes.add(d.slice(-8));
+    }
+    for (const r of optIdentities.data || []) {
+      const d = String((r as any).phone_e164 || (r as any).external_id || "").replace(/\D/g, "");
       if (d.length >= 8) optOutSuffixes.add(d.slice(-8));
     }
 
@@ -243,13 +252,22 @@ export const launchCsvProspectingCampaignFn = createServerFn({ method: "POST" })
       throw new Error("Nenhum contato válido encontrado na lista CSV.");
     }
 
-    const [optLeads, optCustomers] = await Promise.all([
+    const [optLeads, optCustomers, optIdentities] = await Promise.all([
       db.from("leads_crm").select("phone").eq("store_id", identity.store_id).eq("whatsapp_opt_out", true),
       db.from("customers_crm").select("phone").eq("store_id", identity.store_id).eq("whatsapp_opt_out", true),
+      db
+        .from("whatsapp_contact_identities")
+        .select("phone_e164, external_id")
+        .eq("store_id", identity.store_id)
+        .eq("consent_status", "opted_out"),
     ]);
     const optOutSuffixes = new Set<string>();
     for (const r of [...(optLeads.data || []), ...(optCustomers.data || [])]) {
       const d = String((r as any).phone || "").replace(/\D/g, "");
+      if (d.length >= 8) optOutSuffixes.add(d.slice(-8));
+    }
+    for (const r of optIdentities.data || []) {
+      const d = String((r as any).phone_e164 || (r as any).external_id || "").replace(/\D/g, "");
       if (d.length >= 8) optOutSuffixes.add(d.slice(-8));
     }
 
@@ -258,7 +276,7 @@ export const launchCsvProspectingCampaignFn = createServerFn({ method: "POST" })
       throw new Error("Todos os contatos da lista estão marcados com Opt-Out.");
     }
 
-    const storeName = (store as any)?.name || "Nossa Agência";
+    const storeName = (store as any)?.name || "Nossa Equipe";
     const slug = (store as any)?.slug || identity.store_id;
     const brandedAppUrl = `https://waesy.com.br/app/${slug}`;
     const scheduleTimestamps = computePacedScheduleTimestamps(

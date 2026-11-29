@@ -13,17 +13,6 @@ import { Button } from "@/components/ui/button";
 import { useState, useRef } from "react";
 import { ArrowLeft, Download, Plane, Hotel, Bus, User, Phone, Umbrella, ChevronDown, ChevronRight, Instagram, Upload, Save, Eye, SlidersHorizontal } from "lucide-react";
 import { toast } from "sonner";
-// ⚡ html2canvas is loaded on-demand to prevent build heap exhaustion.
-// Do NOT revert to a static import — this library is ~150 KB and triggers
-// Vite SSR out-of-memory errors when statically bundled.
-let _html2canvas: typeof import("html2canvas").default | null = null;
-async function getHtml2Canvas() {
-  if (!_html2canvas) {
-    const mod = await import("html2canvas");
-    _html2canvas = mod.default;
-  }
-  return _html2canvas;
-}
 import { exportElementAsPdf, exportElementAsImage } from "@/lib/pdf-export";
 import { type Voucher, type VoucherFlight, type VoucherAccommodation, type VoucherTransfer } from "@/services/vouchers";
 import { StudioFrame, type CanvasFormat } from "@/components/tourism/studio/studio-frame";

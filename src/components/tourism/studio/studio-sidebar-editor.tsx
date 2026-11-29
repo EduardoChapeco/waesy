@@ -1281,7 +1281,7 @@ export function StudioSidebarEditor({
                value={item.id}
                aria-label={item.label}
                className={cn(
-                 "h-11 min-h-11 px-3 sm:px-0 sm:size-11 sm:min-w-11 sm:min-h-11 rounded-xl flex items-center justify-center gap-2 shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=active]:bg-rail-active data-[state=active]:text-foreground data-[state=active]:shadow-none",
+                 "h-11 min-h-11 px-3 sm:px-0 sm:size-11 sm:min-w-11 sm:min-h-11 rounded-lg flex items-center justify-center gap-2 shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=active]:bg-rail-active data-[state=active]:text-foreground data-[state=active]:shadow-none",
                  isActive
                    ? "bg-rail-active text-foreground"
                    : "text-muted-foreground hover:text-foreground hover:bg-rail-hover",

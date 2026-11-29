@@ -138,33 +138,34 @@ function rowToContractDTO(contract: any, version: any, storeRow?: any): TravelCo
    is_mandatory: cl.is_mandatory ?? true,
  }));
 
- return {
+  const vars = (version?.variables as Record<string, any>) || {};
+  return {
  id: contract.id,
- store_id: meta.store_id || null,
- agency_name: storeRow?.name || meta.agency_name || "",
- agency_cnpj: storeRow?.cnpj || meta.agency_cnpj || null,
+ store_id: contract.store_id || meta.store_id || null,
+ agency_name: storeRow?.name || meta.agency_name || vars.empresa_nome || "",
+ agency_cnpj: storeRow?.cnpj || meta.agency_cnpj || vars.empresa_cnpj || null,
  agency_address: storeRow?.address || meta.agency_address || null,
  agency_whatsapp: storeSettings.whatsapp_phone || storeSettings.phone || meta.agency_whatsapp || null,
  public_token: contract.verification_code || contract.id,
- proposal_id: meta.proposal_id || null,
+ proposal_id: meta.proposal_id || (contract.entity_type === "travel_proposal" ? contract.entity_id : null) || null,
  contract_title: version?.title || contract.title || "Contrato de Viagem",
- client_name: meta.client_name || "",
- client_document: meta.client_document || "",
- client_email: meta.client_email || null,
- client_phone: meta.client_phone || "",
- client_address: meta.client_address || null,
+ client_name: meta.client_name || vars.cliente_nome || vars.contratante_nome || "",
+ client_document: meta.client_document || vars.cpf || vars.cliente_documento || "",
+ client_email: meta.client_email || vars.email || null,
+ client_phone: meta.client_phone || vars.telefone || "",
+ client_address: meta.client_address || vars.endereco || null,
  passengers: meta.passengers || [],
- destination: meta.destination || "",
+ destination: meta.destination || vars.destino_hotel || vars.destino || "",
  travel_start_date: meta.travel_start_date || null,
  travel_end_date: meta.travel_end_date || null,
  package_summary: meta.package_summary || "",
- total_value_cents: meta.total_value_cents || 0,
+ total_value_cents: Number(meta.total_value_cents || 0),
  payment_conditions: meta.payment_conditions || "",
  clauses,
  signatures: meta.signatures || [],
  status: toContractStatus(contract.status),
  signed_at: meta.signed_at || null,
- content_hash: meta.content_hash || null,
+ content_hash: meta.content_hash || version?.hash_sha256 || null,
  certificate_serial: meta.certificate_serial || null,
  pdf_url: meta.pdf_url || null,
  created_at: contract.created_at,
@@ -509,7 +510,7 @@ export const listAgencyTravelContracts = createServerFn({ method: "GET" })
  let query = supabase
  .from("contracts")
  .select("*")
- .eq("category", "tourism")
+ .in("category", ["tourism", "tourism_package"])
  .order("created_at", { ascending: false });
 
  query = query.or(`store_id.eq.${identity.store_id},metadata->>store_id.eq.${identity.store_id}`);

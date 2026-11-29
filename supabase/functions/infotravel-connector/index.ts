@@ -92,7 +92,7 @@ async function loadCredential(
   if (!data) {
     const { data: opData } = await db
       .from("travel_operator_integrations")
-      .select("base_url, username, vault_secret_id, config_payload, provider_code")
+      .select("base_url, username, client_code, agency_code, vault_secret_id, config_payload, provider_code")
       .eq("store_id", agencyId)
       .eq("is_active", true)
       .limit(1)
@@ -118,6 +118,8 @@ async function loadCredential(
       ...secretObj,
       ...(opData.base_url ? { base_url: opData.base_url } : {}),
       ...(opData.username ? { username: opData.username } : {}),
+      ...(opData.client_code ? { client: opData.client_code } : {}),
+      ...(opData.agency_code ? { agency: opData.agency_code } : {}),
     });
   }
 
@@ -219,8 +221,15 @@ Deno.serve(async (request) => {
     return json({ ...raw, contract_version: normalized.contract_version, normalized });
   } catch (error) {
     if (error instanceof ConnectorError) {
-      if (auditContext) await recordEvent(auditContext.db, auditContext, "error", startedAt, error.code).catch(() => undefined);
-      return json({ error_code: error.code, error: error.message }, error.status);
+      if (auditContext) await recordEvent(auditContext.db, auditContext, "error", startedAt, error.exceptionCode || error.code).catch(() => undefined);
+      return json(
+        {
+          error_code: error.code,
+          exception_code: error.exceptionCode ?? null,
+          error: error.message,
+        },
+        error.status,
+      );
     }
     console.error("[infotravel-connector] unexpected failure", error instanceof Error ? error.message : "unknown");
     return json({ error_code: "CONNECTOR_UNAVAILABLE", error: "Falha inesperada no conector InfoTravel." }, 502);

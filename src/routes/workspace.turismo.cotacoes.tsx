@@ -491,7 +491,6 @@ export default function AgencyQuotesPage() {
             },
           ]}
           onMetricsClick={() => setIsDashboardOpen(true)}
-          metricsBadge={metrics.totalVolumeCents > 0 ? formatMoney(metrics.totalVolumeCents) : undefined}
           secondaryActions={[
             {
               label: "Ver Lâminas / Studio",
@@ -717,21 +716,40 @@ export default function AgencyQuotesPage() {
                                 <span className="truncate">{q.origin_city} → {q.destination_city}</span>
                               </div>
 
-                              <div className="text-xs text-muted-foreground/75 text-muted-foreground flex items-center gap-2 font-mono">
-                                <Users size={11} className="shrink-0" />
-                                <span>
-                                  {q.adults_count} ad
-                                  {q.children_count > 0
-                                    ? `, ${q.children_count} ch${
-                                        Array.isArray(q.children_ages) && q.children_ages.length > 0
-                                          ? ` (${q.children_ages.join(", ")}a)`
-                                          : ""
-                                      }`
-                                    : ""}
-                                </span>
-                                <span>•</span>
-                                <span className="capitalize">{q.budget_tier}</span>
-                              </div>
+                              {(() => {
+                                const roomsArr = Array.isArray((q as any).room_occupancies)
+                                  ? (q as any).room_occupancies
+                                  : Array.isArray((q as any).rooms_distribution)
+                                    ? (q as any).rooms_distribution
+                                    : [];
+                                const roomsCount = roomsArr.length;
+                                const totalPax = Number(q.adults_count || 0) + Number(q.children_count || 0);
+                                return (
+                                  <div className="text-xs text-muted-foreground flex flex-wrap items-center gap-2 font-mono">
+                                    <Users size={11} className="shrink-0" />
+                                    {roomsCount > 0 && (
+                                      <span>{roomsCount} qto{roomsCount > 1 ? "s" : ""}</span>
+                                    )}
+                                    <span>
+                                      {q.adults_count} ad
+                                      {q.children_count > 0
+                                        ? `, ${q.children_count} ch${
+                                            Array.isArray(q.children_ages) && q.children_ages.length > 0
+                                              ? ` (${q.children_ages.join(", ")}a)`
+                                              : ""
+                                          }`
+                                        : ""}
+                                    </span>
+                                    {totalPax >= 10 && (
+                                      <Badge variant="secondary" className="text-3xs py-0 px-2">
+                                        Grupo / Excursão
+                                      </Badge>
+                                    )}
+                                    <span>•</span>
+                                    <span className="capitalize">{q.budget_tier}</span>
+                                  </div>
+                                );
+                              })()}
 
                               {(q.linked_proposals_count || 0) > 0 && Array.isArray(q.linked_proposals) && (
                                 <div className="mt-2 pt-2 border-t border-border/40 flex items-center justify-between gap-2">
@@ -747,8 +765,10 @@ export default function AgencyQuotesPage() {
                                         : `${q.linked_proposals_count} lâminas vinculadas`}
                                     </span>
                                   </Link>
-                                  <button
+                                  <Button
                                     type="button"
+                                    variant="ghost"
+                                    size="iconSm"
                                     title="Copiar link da última proposta"
                                     aria-label="Copiar link da última proposta"
                                     onClick={() => {
@@ -758,10 +778,10 @@ export default function AgencyQuotesPage() {
                                       navigator.clipboard.writeText(url);
                                       toast.success("Link da proposta vinculada copiado!");
                                     }}
-                                    className="size-11 min-h-11 min-w-11 -my-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/60 inline-flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                    className="-my-2 text-muted-foreground hover:text-foreground"
                                   >
                                     <Copy className="size-3.5" />
-                                  </button>
+                                  </Button>
                                 </div>
                               )}
                             </div>
@@ -771,9 +791,12 @@ export default function AgencyQuotesPage() {
                               {/* Mover para trás */}
                               <div className="flex items-center gap-1">
                                 {col.id !== "new" && (
-                                  <button
+                                  <Button
                                     type="button"
+                                    variant="outline"
+                                    size="iconSm"
                                     title="Voltar etapa"
+                                    aria-label="Voltar etapa"
                                     onClick={() => {
                                       const prev: Record<string, TravelQuoteRequestDTO["status"]> = {
                                         analyzing: "new",
@@ -783,15 +806,18 @@ export default function AgencyQuotesPage() {
                                       };
                                       quickMoveStageMutation.mutate({ id: q.id, nextStatus: prev[col.id] || "new" });
                                     }}
-                                    className="rounded-lg border border-border/60 text-muted-foreground hover:text-foreground hover:bg-muted/60 cursor-pointer size-11 min-h-11 min-w-11 sm:size-8 sm:min-h-8 sm:min-w-8 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                    className="text-muted-foreground hover:text-foreground"
                                   >
                                     <CaretLeft size={13} weight="bold" />
-                                  </button>
+                                  </Button>
                                 )}
                                 {col.id !== "won" && col.id !== "lost" && (
-                                  <button
+                                  <Button
                                     type="button"
+                                    variant="outline"
+                                    size="iconSm"
                                     title="Avançar etapa"
+                                    aria-label="Avançar etapa"
                                     onClick={() => {
                                       const next: Record<string, TravelQuoteRequestDTO["status"]> = {
                                         new: "analyzing",
@@ -800,10 +826,10 @@ export default function AgencyQuotesPage() {
                                       };
                                       quickMoveStageMutation.mutate({ id: q.id, nextStatus: next[col.id] || "won" });
                                     }}
-                                    className="rounded-lg border border-border/60 text-muted-foreground hover:text-foreground hover:bg-muted/60 cursor-pointer size-11 min-h-11 min-w-11 sm:size-8 sm:min-h-8 sm:min-w-8 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                    className="text-muted-foreground hover:text-foreground"
                                   >
                                     <CaretRight size={13} weight="bold" />
-                                  </button>
+                                  </Button>
                                 )}
                               </div>
 
@@ -959,10 +985,24 @@ export default function AgencyQuotesPage() {
  )}
  </div>
 
- {/* Detalhes de Passageiros */}
+ {/* Detalhes de Passageiros & Distribuição de Quartos */}
+ {(() => {
+ const roomsArr = Array.isArray((q as any).room_occupancies)
+   ? (q as any).room_occupancies
+   : Array.isArray((q as any).rooms_distribution)
+     ? (q as any).rooms_distribution
+     : [];
+ const totalPax = Number(q.adults_count || 0) + Number(q.children_count || 0);
+ return (
  <div className="space-y-2 text-xs text-muted-foreground">
- <div className="flex items-center gap-2">
+ <div className="flex flex-wrap items-center gap-2">
  <Users size={14} className="text-foreground shrink-0" />
+ {roomsArr.length > 0 && (
+ <span className="font-bold text-foreground">
+ {roomsArr.length} {roomsArr.length === 1 ? "Quarto" : "Quartos"}
+ </span>
+ )}
+ {roomsArr.length > 0 && <span>•</span>}
  <span className="font-bold text-foreground">
  {q.adults_count} {q.adults_count === 1 ? "Adulto" : "Adultos"}
  </span>
@@ -976,9 +1016,27 @@ export default function AgencyQuotesPage() {
  }`
  : "Sem crianças"}
  </span>
+ {totalPax >= 10 && (
+ <Badge variant="secondary" className="text-3xs py-0 px-2">
+ Grupo / Excursão
+ </Badge>
+ )}
  <span>•</span>
  <span className="capitalize">{q.budget_tier}</span>
  </div>
+ {roomsArr.length > 1 && (
+ <div className="flex flex-wrap gap-2 text-xs font-mono text-muted-foreground">
+ {roomsArr.map((room: any, idx: number) => {
+ const ages = Array.isArray(room?.childrenAges) ? room.childrenAges : [];
+ const adults = Math.max(1, Number(room?.adults ?? room?.adultsCount ?? 1));
+ return (
+ <span key={idx} className="px-2 py-1 rounded-md bg-muted/50">
+ Qto {idx + 1}: {adults} adt{ages.length > 0 ? ` + ${ages.length} cri (${ages.join(", ")}a)` : ""}
+ </span>
+ );
+ })}
+ </div>
+ )}
 
  {q.special_notes && (
  <p className="text-xs text-muted-foreground/75 italic bg-muted/20 p-3 rounded-lg border border-border/40 text-muted-foreground line-clamp-2">
@@ -1008,8 +1066,10 @@ export default function AgencyQuotesPage() {
      </span>
    </Link>
    <div className="flex items-center gap-1 shrink-0">
-     <button
+     <Button
        type="button"
+       variant="ghost"
+       size="iconSm"
        title="Copiar link da proposta"
        aria-label="Copiar link da proposta"
        onClick={() => {
@@ -1018,10 +1078,10 @@ export default function AgencyQuotesPage() {
          navigator.clipboard.writeText(`${window.location.origin}/proposta/${token}`);
          toast.success("Link da proposta copiado!");
        }}
-       className="size-11 min-h-11 min-w-11 -my-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-background inline-flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+       className="-my-2 text-muted-foreground hover:text-foreground hover:bg-background"
      >
        <Copy className="size-3.5" />
-     </button>
+     </Button>
      <a
        href={`/proposta/${q.linked_proposals[0].public_token}`}
        target="_blank"
@@ -1033,10 +1093,12 @@ export default function AgencyQuotesPage() {
        <ExternalLink className="size-3.5" />
      </a>
    </div>
- </div>
- )}
- </div>
- </div>
+  </div>
+  )}
+  </div>
+  );
+  })()}
+  </div>
 
  {/* Rodapé & Ações do Lead */}
  <div className="pt-3 border-t border-border/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1442,17 +1504,20 @@ export default function AgencyQuotesPage() {
            <div className="flex items-center gap-2 mt-1">
              <strong className="text-foreground text-sm font-mono font-medium">{managingQuote?.contact_whatsapp || "Não informado"}</strong>
              {managingQuote?.contact_whatsapp && (
-               <button
+               <Button
                  type="button"
+                 variant="ghost"
+                 size="iconSm"
                  onClick={() => {
                    const cleanPhone = (managingQuote.contact_whatsapp || "").replace(/\D/g, "");
                    window.open(`https://wa.me/55${cleanPhone}?text=${encodeURIComponent(`Olá ${managingQuote.contact_name}! Sou da agência de turismo no Waesy. Recebi sua solicitação para ${managingQuote.destination_city} e preparei opções personalizadas!`)}`, "_blank");
                  }}
-                 className="h-11 min-h-11 min-w-11 inline-flex items-center justify-center p-2 rounded-md text-success hover:bg-success/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                 className="text-success hover:bg-success/10"
                  title="Abrir WhatsApp do Cliente"
+                 aria-label="Abrir WhatsApp do Cliente"
                >
                  <WhatsappLogo size={16} weight="fill" />
-               </button>
+               </Button>
              )}
            </div>
          </div>

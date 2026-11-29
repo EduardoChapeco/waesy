@@ -193,16 +193,54 @@ export const verifyTravelerDocumentMatch = createServerFn({ method: "POST" })
       correctedName: string;
     };
   }> => {
-    // 1. Processamento OCR Multimodal Canônico
-    const ocrExtraction = await parseUniversalDocumentOCR({
-      data: {
-        files: [{ base64: data.documentImageUrl }],
-        nicheHint: "tourism",
-      },
+    // 1. Carrega imagem real do documento (converte URL https para base64 quando necessário) e extrai via OCR real
+    let base64Image = data.documentImageUrl;
+    let mimeType = "image/jpeg";
+    if (/^https?:\/\//i.test(data.documentImageUrl)) {
+      const imgResp = await fetch(data.documentImageUrl);
+      if (!imgResp.ok) {
+        throw new Error("Não foi possível baixar a imagem do documento oficial para conferência OCR.");
+      }
+      mimeType = imgResp.headers.get("content-type") || "image/jpeg";
+      const arrayBuf = await imgResp.arrayBuffer();
+      base64Image = Buffer.from(arrayBuf).toString("base64");
+    } else if (base64Image.startsWith("data:")) {
+      const mimeMatch = base64Image.match(/^data:([^;]+);base64,(.+)$/i);
+      if (mimeMatch) {
+        mimeType = mimeMatch[1];
+        base64Image = mimeMatch[2];
+      }
+    }
+
+    const { executeUnifiedAiCall } = await import("./api-orchestrator.functions");
+    const aiRes = await executeUnifiedAiCall({
+      feature: "traveler_kyc_document_match",
+      taskType: "ocr_extraction",
+      preferredProvider: "gemini",
+      responseFormat: "json_object",
+      expectJson: true,
+      temperature: 0.0,
+      images: [{ mimeType, base64: base64Image }],
+      systemPrompt: `Extraia ESTRITAMENTE os dados impressos no documento oficial com foto (RG, CNH ou Passaporte).
+NUNCA invente ou presuma dados não visíveis na imagem. Se ilegível, retorne null.
+JSON: {"full_name": string|null, "cpf": string|null, "birth_date": "YYYY-MM-DD"|null}`,
+      userPrompt: "Leia o nome completo, CPF e data de nascimento diretamente do documento oficial anexado.",
     });
 
-    const docName = (ocrExtraction as any)?.hotelName || (ocrExtraction as any)?.airlineName || data.typedName;
-    const similarity = calculateNameSimilarity(data.typedName, docName);
+    const parsedDoc = (
+      aiRes?.parsedJson && typeof aiRes.parsedJson === "object"
+        ? aiRes.parsedJson
+        : JSON.parse(String(aiRes?.content || aiRes?.text || "{}").replace(/```json|```/gi, "").trim())
+    ) as { full_name?: string | null; cpf?: string | null; birth_date?: string | null };
+
+    const extractedDocName = typeof parsedDoc?.full_name === "string" ? parsedDoc.full_name.trim() : "";
+    if (!extractedDocName) {
+      throw new Error(
+        "Não foi possível ler o nome do titular no documento enviado. Envie uma foto nítida e bem iluminada do RG, CNH ou Passaporte.",
+      );
+    }
+
+    const similarity = calculateNameSimilarity(data.typedName, extractedDocName);
 
     // Se similaridade < 0.85 em Aéreo ou Rodoviário, há risco severo de veto no embarque
     const hasCriticalDiscrepancy = similarity < 0.85;
@@ -212,19 +250,22 @@ export const verifyTravelerDocumentMatch = createServerFn({ method: "POST" })
       anacWarning =
         "[ALERTA] ALERTA CRÍTICO ANAC / VIAÇÃO: O nome informado na reserva possui divergência em relação ao documento oficial com foto. " +
         "Companhias aéreas e viações recusam o embarque em caso de divergência de grafia, o que acarreta a perda do bilhete e multas graves. " +
-        `Recomendamos corrigir a reserva para: "${normalizeNameForAirline(docName)}".`;
+        `Recomendamos corrigir a reserva para: "${normalizeNameForAirline(extractedDocName)}".`;
     }
 
     return {
       isValid: !hasCriticalDiscrepancy,
       similarityScore: similarity,
-      extractedName: normalizeNameForAirline(docName),
-      extractedCpf: data.typedCpf,
-      extractedBirthDate: data.typedBirthDate,
+      extractedName: normalizeNameForAirline(extractedDocName),
+      extractedCpf: typeof parsedDoc?.cpf === "string" && parsedDoc.cpf.trim() ? parsedDoc.cpf.trim() : undefined,
+      extractedBirthDate:
+        typeof parsedDoc?.birth_date === "string" && parsedDoc.birth_date.trim()
+          ? parsedDoc.birth_date.trim()
+          : undefined,
       hasCriticalDiscrepancy,
       anacWarningMessage: anacWarning,
       correctionsApplied: hasCriticalDiscrepancy
-        ? { correctedName: normalizeNameForAirline(docName) }
+        ? { correctedName: normalizeNameForAirline(extractedDocName) }
         : undefined,
     };
   });

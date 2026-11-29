@@ -85,14 +85,12 @@ function WorkspaceConfiguracoesPlanosPage() {
   return (
     <div className="space-y-8 w-full px-0 sm:px-4 md:px-0 pb-20">
       <PageHeader
-        eyebrow="Assinatura Corporativa"
         title="Plano e Módulos"
-        description="Gerencie limites de equipe, instâncias WhatsApp, add-ons e faturas da plataforma."
         actions={
-          <Button asChild variant="outline" className="h-11 min-h-11 px-4 text-xs font-semibold gap-2 focus-visible:ring-2 focus-visible:ring-ring">
+          <Button asChild variant="outline" className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <Link to="/workspace/financeiro/faturas">
               <Receipt className="size-4" />
-              <span>Ver Todas Faturas</span>
+              <span>Faturas</span>
             </Link>
           </Button>
         }

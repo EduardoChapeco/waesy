@@ -148,7 +148,7 @@ describe("Phase 2 — Wave 5: RFV 8-State Machine, Referral Wallet, Post-Sale Tr
     expect(sql).toContain("CREATE TABLE IF NOT EXISTS public.review_booster_submissions");
 
     expect(crmSrc).toContain('from("tourism_trips")');
-    expect(crmSrc).toContain('from("travel_sales")');
+    expect(crmSrc).toContain('from("travel_proposals")');
     expect(reviewSrc).toContain('data.npsScore >= 8 ? "public_gmb" : "private_retention"');
   });
 });

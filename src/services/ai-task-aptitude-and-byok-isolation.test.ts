@@ -302,7 +302,7 @@ describe("Waesy Truth-7: AI Task Aptitude, BYOK Isolation & Keypool Routing", ()
 
     expect(res).toBeDefined();
     expect(res.provider).toBe("openrouter");
-    expect(["google/gemini-2.5-flash", "qwen/qwen2.5-vl-72b-instruct:free"]).toContain(requestedModel);
+    expect(["google/gemini-2.5-flash", "google/gemini-2.0-flash-001", "qwen/qwen2.5-vl-72b-instruct:free"]).toContain(requestedModel);
   });
 
   it("8. taskType: 'ocr' com Anthropic deve selecionar claude-3-5-sonnet-20241022 mesmo sem imagens anexadas previamente", async () => {

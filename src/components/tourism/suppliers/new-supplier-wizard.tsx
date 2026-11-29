@@ -32,6 +32,10 @@ export function NewSupplierWizard({ isOpen, onClose, onCreated, storeId, initial
  const [state, setState] = useState('');
  const [country, setCountry] = useState('Brasil');
  const [commissionRate, setCommissionRate] = useState('10');
+ const [appMarkupPercent, setAppMarkupPercent] = useState('12');
+ const [agencyMarkupPercent, setAgencyMarkupPercent] = useState('10');
+ const [corporateMarkupPercent, setCorporateMarkupPercent] = useState('8');
+ const [farePricingMode, setFarePricingMode] = useState<'net' | 'gross'>('net');
  const [maxCardInstallments, setMaxCardInstallments] = useState('12');
  const [maxBoletoInstallments, setMaxBoletoInstallments] = useState('12');
  const [cardInterestFree, setCardInterestFree] = useState(true);
@@ -56,6 +60,22 @@ export function NewSupplierWizard({ isOpen, onClose, onCreated, storeId, initial
      setState(initialSupplier.state || '');
      setCountry(initialSupplier.country || 'Brasil');
      setCommissionRate(String(initialSupplier.commission_rate ?? 10));
+     setAppMarkupPercent(
+       initialSupplier.app_markup_percent !== null && initialSupplier.app_markup_percent !== undefined
+         ? String(initialSupplier.app_markup_percent)
+         : '12',
+     );
+     setAgencyMarkupPercent(
+       initialSupplier.agency_markup_percent !== null && initialSupplier.agency_markup_percent !== undefined
+         ? String(initialSupplier.agency_markup_percent)
+         : String(initialSupplier.commission_rate ?? 10),
+     );
+     setCorporateMarkupPercent(
+       initialSupplier.corporate_markup_percent !== null && initialSupplier.corporate_markup_percent !== undefined
+         ? String(initialSupplier.corporate_markup_percent)
+         : '8',
+     );
+     setFarePricingMode(initialSupplier.fare_pricing_mode === 'gross' ? 'gross' : 'net');
      setMaxCardInstallments(String(initialSupplier.max_card_installments ?? 12));
      setMaxBoletoInstallments(String(initialSupplier.max_boleto_installments ?? 12));
      setCardInterestFree(initialSupplier.card_interest_free ?? true);
@@ -80,6 +100,10 @@ export function NewSupplierWizard({ isOpen, onClose, onCreated, storeId, initial
      setState('');
      setCountry('Brasil');
      setCommissionRate('10');
+     setAppMarkupPercent('12');
+     setAgencyMarkupPercent('10');
+     setCorporateMarkupPercent('8');
+     setFarePricingMode('net');
      setMaxCardInstallments('12');
      setMaxBoletoInstallments('12');
      setCardInterestFree(true);
@@ -119,6 +143,10 @@ export function NewSupplierWizard({ isOpen, onClose, onCreated, storeId, initial
    kind,
    document: document.trim() || null,
    commission_rate: parseFloat(commissionRate) || 0,
+   app_markup_percent: appMarkupPercent.trim() === '' ? null : Math.min(100, Math.max(0, parseFloat(appMarkupPercent) || 0)),
+   agency_markup_percent: agencyMarkupPercent.trim() === '' ? null : Math.min(100, Math.max(0, parseFloat(agencyMarkupPercent) || 0)),
+   corporate_markup_percent: corporateMarkupPercent.trim() === '' ? null : Math.min(100, Math.max(0, parseFloat(corporateMarkupPercent) || 0)),
+   fare_pricing_mode: farePricingMode,
    max_card_installments: clampInst(maxCardInstallments),
    max_boleto_installments: clampInst(maxBoletoInstallments),
    card_interest_free: cardInterestFree,
@@ -297,6 +325,63 @@ export function NewSupplierWizard({ isOpen, onClose, onCreated, storeId, initial
  min="0"
  max="100"
  />
+ </div>
+ </div>
+
+ <div className="p-3 rounded-lg border border-border bg-muted/20 space-y-3">
+ <div className="text-xs font-bold text-foreground">Markups Comerciais por Canal e Regime Tarifário</div>
+ <div className="space-y-1">
+ <label className="text-xs font-semibold text-muted-foreground">Regime Tarifário do Fornecedor</label>
+ <select
+ value={farePricingMode}
+ onChange={(e) => setFarePricingMode(e.target.value as 'net' | 'gross')}
+ aria-label="Regime tarifário do fornecedor"
+ className="w-full h-11 min-h-11 rounded-lg border border-input bg-background px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+ >
+ <option value="net">Tarifa Net (soma markup da agência sobre o custo)</option>
+ <option value="gross">Tarifa Gross / Comissionada (margem já inclusa na tarifa)</option>
+ </select>
+ </div>
+ <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+ <div className="space-y-1">
+ <label className="text-xs font-semibold text-muted-foreground">App Oficial (%)</label>
+ <Input
+ type="number"
+ value={appMarkupPercent}
+ onChange={(e) => setAppMarkupPercent(e.target.value)}
+ disabled={farePricingMode === 'gross'}
+ placeholder="12"
+ className="h-11 text-xs rounded-lg font-mono"
+ min="0"
+ max="100"
+ />
+ </div>
+ <div className="space-y-1">
+ <label className="text-xs font-semibold text-muted-foreground">Agência / WhatsApp (%)</label>
+ <Input
+ type="number"
+ value={agencyMarkupPercent}
+ onChange={(e) => setAgencyMarkupPercent(e.target.value)}
+ disabled={farePricingMode === 'gross'}
+ placeholder="10"
+ className="h-11 text-xs rounded-lg font-mono"
+ min="0"
+ max="100"
+ />
+ </div>
+ <div className="space-y-1">
+ <label className="text-xs font-semibold text-muted-foreground">Corporativo (%)</label>
+ <Input
+ type="number"
+ value={corporateMarkupPercent}
+ onChange={(e) => setCorporateMarkupPercent(e.target.value)}
+ disabled={farePricingMode === 'gross'}
+ placeholder="8"
+ className="h-11 text-xs rounded-lg font-mono"
+ min="0"
+ max="100"
+ />
+ </div>
  </div>
  </div>
 

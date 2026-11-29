@@ -11,8 +11,12 @@ import { TOKEN_HEX } from "@/lib/design-tokens";
 import {
   buildBrandedAppBaseUrl,
   buildBrandedClientPortalUrl,
+  isSafeHttpUrl,
   normalizeClientAccessCode,
+  sanitizeBrandedAppHref,
 } from "@/lib/branded-app-links";
+import { resolveBrandedAppNicheTaxonomy } from "@/lib/branded-app-niche-taxonomy";
+import { isSyntheticPlaceholderEmail } from "@/lib/contact-sanitize";
 import { buildBrazilPhoneVariants, sanitizePhoneDigits } from "@/lib/phone-match";
 import type {
   AppEntryAnimation,
@@ -52,9 +56,19 @@ function createCryptoMagicToken(): string {
   return `wca_${hex}`;
 }
 
+const SAFE_EMAIL_REGEX = /^[^\s,()*\\"'`;<>@]+@[^\s,()*\\"'`;<>@]+\.[^\s,()*\\"'`;<>@]{2,}$/;
+
 function sanitizeRealCustomerEmail(raw?: string | null): string | null {
   const clean = String(raw || "").trim().toLowerCase();
-  if (!clean || !clean.includes("@") || /@(grupo\.)?whatsap/i.test(clean)) {
+  if (!clean || clean.length > 254 || !SAFE_EMAIL_REGEX.test(clean) || isSyntheticPlaceholderEmail(clean)) {
+    return null;
+  }
+  return clean;
+}
+
+function safePostgrestScalar(raw?: string | null): string | null {
+  const clean = String(raw || "").trim();
+  if (!clean || /[,()*\\\s\u0000-\u001F\u007F]/.test(clean)) {
     return null;
   }
   return clean;
@@ -245,7 +259,15 @@ function buildBrandKitSummary(
 }
 
 export function resolveBrandedAppTemplateForNiche(nicheOrCategory?: string | null): BrandedAppTemplateId {
-  const norm = String(nicheOrCategory || "").trim().toLowerCase();
+  const tax = resolveBrandedAppNicheTaxonomy("standard_catalog", nicheOrCategory);
+  if (tax.templateId !== "standard_catalog") {
+    return tax.templateId;
+  }
+  const norm = String(nicheOrCategory || "")
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
   if (
     norm.includes("turis") ||
     norm.includes("travel") ||
@@ -260,6 +282,7 @@ export function resolveBrandedAppTemplateForNiche(nicheOrCategory?: string | nul
     norm.includes("gastro") ||
     norm.includes("food") ||
     norm.includes("restaur") ||
+    norm.includes("alimenta") ||
     norm.includes("delivery") ||
     norm.includes("lanch") ||
     norm.includes("pizz") ||
@@ -275,6 +298,8 @@ export function resolveBrandedAppTemplateForNiche(nicheOrCategory?: string | nul
   }
   if (
     norm.includes("servic") ||
+    norm.includes("saude") ||
+    norm.includes("belez") ||
     norm.includes("salao") ||
     norm.includes("beauty") ||
     norm.includes("barbear") ||
@@ -312,12 +337,14 @@ export function buildDefaultTabsForTemplate(
   ];
 
   if (templateId === "tourism_cvc") {
+    const otaEnabled =
+      nicheFeatures.enableOtaSearch !== false && nicheFeatures.enableApiQuoter !== false;
     tabs.push({
       id: "cotar",
-      label: "Cotar API",
+      label: "Cotar OTA",
       icon: "Search",
       kind: "quoter",
-      enabled: nicheFeatures.enableApiQuoter !== false,
+      enabled: otaEnabled,
       order: 2,
       show_in_bottom_nav: true,
     });
@@ -337,7 +364,7 @@ export function buildDefaultTabsForTemplate(
   if (nicheFeatures.enableClientPortal !== false) {
     tabs.push({
       id: "conta",
-      label: "Minha Área",
+      label: "Minha Conta",
       icon: "User",
       kind: "client_portal",
       enabled: true,
@@ -383,6 +410,8 @@ export function buildDefaultSectionsForTemplate(
   ];
 
   if (templateId === "tourism_cvc") {
+    const otaEnabled =
+      nicheFeatures.enableOtaSearch !== false && nicheFeatures.enableApiQuoter !== false;
     baseSections.push(
       {
         id: `default-tourism-dock-${storeId.slice(0, 8)}`,
@@ -404,8 +433,8 @@ export function buildDefaultSectionsForTemplate(
         store_id: storeId,
         section_type: "travel_api_quoter",
         section_order: 2,
-        title: "Cotação Online",
-        is_active: nicheFeatures.enableApiQuoter !== false,
+        title: "Buscador de Viagens OTA",
+        is_active: otaEnabled,
         layout_mode: "list",
         source_type: "api_quoter",
         source_id: null,
@@ -415,10 +444,25 @@ export function buildDefaultSectionsForTemplate(
         config: {},
       },
       {
+        id: `default-tourism-offers-${storeId.slice(0, 8)}`,
+        store_id: storeId,
+        section_type: "product_rail",
+        section_order: 3,
+        title: "Ofertas e Excursões",
+        is_active: true,
+        layout_mode: "carousel",
+        source_type: "tourism",
+        source_id: null,
+        tab_id: "home",
+        city_filter: null,
+        items_limit: 10,
+        config: {},
+      },
+      {
         id: `default-tourism-corp-${storeId.slice(0, 8)}`,
         store_id: storeId,
         section_type: "corporate_travel_cta",
-        section_order: 3,
+        section_order: 4,
         title: nicheFeatures.corporateAppLabel || "Viagens Corporativas",
         is_active: nicheFeatures.enableCorporateTravel !== false,
         layout_mode: "list",
@@ -676,7 +720,7 @@ export const getPublicBrandedAppBySlugFn = createServerFn({ method: "GET" })
     let storeQuery = db
       .from("stores")
       .select(
-        "id, name, slug, description, phone, email, address, city, state, cnpj, logo_url, banner_url, primary_niche_id, waesy_marketplace_enabled, publish_to_marketplace, custom_domain, ai_knowledge_base, ai_sales_agent_enabled, payment_instructions, pix_key, settings",
+        "id, name, slug, description, phone, email, address, city, state, cnpj, verified_badge_url, logo_url, banner_url, primary_niche_id, waesy_marketplace_enabled, publish_to_marketplace, custom_domain, ai_sales_agent_enabled, payment_instructions, pix_key, settings",
       );
 
     if (isUuid) {
@@ -1029,7 +1073,8 @@ export const getPublicBrandedAppBySlugFn = createServerFn({ method: "GET" })
         banner_url: resolvedBanner,
         category: settings.category || inferredNiche,
         primary_niche_id: storeRow.primary_niche_id || inferredNiche,
-        is_verified: Boolean(settings.is_verified ?? true),
+        is_verified: Boolean(storeRow.verified_badge_url || settings.is_verified === true),
+        verified_badge_url: storeRow.verified_badge_url || null,
         waesy_marketplace_enabled: storeRow.waesy_marketplace_enabled !== false,
         publish_to_marketplace: storeRow.publish_to_marketplace !== false,
         custom_domain: storeRow.custom_domain || null,
@@ -1041,9 +1086,9 @@ export const getPublicBrandedAppBySlugFn = createServerFn({ method: "GET" })
         payment_instructions: storeRow.payment_instructions || null,
         has_pix_key: Boolean(storeRow.pix_key),
         settings: {
-          require_login_for_prices: Boolean(settings.require_login_for_prices),
-          b2b_wholesale_only: Boolean(settings.b2b_wholesale_only),
-          b2b_partner_syndication_enabled: Boolean(settings.b2b_partner_syndication_enabled),
+          ...(settings.require_login_for_prices ? { require_login_for_prices: true } : {}),
+          ...(settings.b2b_wholesale_only ? { b2b_wholesale_only: true } : {}),
+          ...(settings.b2b_partner_syndication_enabled ? { b2b_partner_syndication_enabled: true } : {}),
         },
       },
       brandKit,
@@ -1079,6 +1124,14 @@ export const getPublicBrandedAppBySlugFn = createServerFn({ method: "GET" })
     };
   });
 
+function sanitizePostgrestSearchTerm(raw?: string | null): string {
+  return String(raw || "")
+    .replace(/[,()*\\]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120);
+}
+
 export const getBrandedAppInfiniteCatalogFn = createServerFn({ method: "GET" })
   .validator(
     z.object({
@@ -1096,6 +1149,7 @@ export const getBrandedAppInfiniteCatalogFn = createServerFn({ method: "GET" })
   .handler(async ({ data }) => {
     const db = getAnonServerClient();
     const { storeId, offset, limit, categoryId, collectionId, search, itemKind } = data;
+    const cleanSearch = sanitizePostgrestSearchTerm(search);
 
     if (itemKind === "services") {
       let query = db
@@ -1109,8 +1163,8 @@ export const getBrandedAppInfiniteCatalogFn = createServerFn({ method: "GET" })
       if (categoryId && categoryId !== "todas" && categoryId !== "todos") {
         query = query.eq("category", categoryId);
       }
-      if (search && search.trim()) {
-        const q = `%${search.trim()}%`;
+      if (cleanSearch) {
+        const q = `%${cleanSearch}%`;
         query = query.or(`title.ilike.${q},description.ilike.${q}`);
       }
       const { data: rows, count } = await query;
@@ -1135,8 +1189,8 @@ export const getBrandedAppInfiniteCatalogFn = createServerFn({ method: "GET" })
         .order("created_at", { ascending: false })
         .range(offset, offset + limit - 1);
 
-      if (search && search.trim()) {
-        const q = `%${search.trim()}%`;
+      if (cleanSearch) {
+        const q = `%${cleanSearch}%`;
         query = query.or(`title.ilike.${q},content.ilike.${q}`);
       }
       const { data: rows, count } = await query;
@@ -1162,8 +1216,8 @@ export const getBrandedAppInfiniteCatalogFn = createServerFn({ method: "GET" })
       if (categoryId && categoryId !== "todas" && categoryId !== "todos") {
         query = query.eq("category", categoryId);
       }
-      if (search && search.trim()) {
-        const q = `%${search.trim()}%`;
+      if (cleanSearch) {
+        const q = `%${cleanSearch}%`;
         query = query.or(`title.ilike.${q},destination.ilike.${q},location.ilike.${q}`);
       }
       const { data: rows, count } = await query;
@@ -1192,8 +1246,8 @@ export const getBrandedAppInfiniteCatalogFn = createServerFn({ method: "GET" })
       if (categoryId && categoryId !== "todas" && categoryId !== "todos") {
         query = query.eq("category", categoryId);
       }
-      if (search && search.trim()) {
-        const q = `%${search.trim()}%`;
+      if (cleanSearch) {
+        const q = `%${cleanSearch}%`;
         query = query.or(`title.ilike.${q},description.ilike.${q},location.ilike.${q}`);
       }
       const { data: rows, count } = await query;
@@ -1260,8 +1314,8 @@ export const getBrandedAppInfiniteCatalogFn = createServerFn({ method: "GET" })
     if (collectionProductIds) {
       query = query.in("id", collectionProductIds);
     }
-    if (search && search.trim()) {
-      const q = `%${search.trim()}%`;
+    if (cleanSearch) {
+      const q = `%${cleanSearch}%`;
       query = query.or(`title.ilike.${q},description.ilike.${q}`);
     }
 
@@ -1316,6 +1370,7 @@ export const getClientStorePortalSummaryFn = createServerFn({ method: "GET" })
       ): ClientStorePortalSummaryDTO => ({
         authenticated,
         storeId: data.storeId,
+        support_tickets_count: 0,
         orders: [],
         appointments: [],
         trips: [],
@@ -1342,36 +1397,37 @@ export const getClientStorePortalSummaryFn = createServerFn({ method: "GET" })
 
       if (rawAccessToken) {
         const tokenRow = await resolveScopedClientPortalToken(db, storeId, rawAccessToken);
-        if (tokenRow) {
-          authMode = "magic_link";
-          resolvedUserId = tokenRow.customer_id || null;
-          resolvedCrmCustomerId = tokenRow.crm_customer_id || null;
-          resolvedLeadId = tokenRow.lead_id || null;
-          resolvedUserEmail = sanitizeRealCustomerEmail(tokenRow.customer_email);
-          resolvedUserName = tokenRow.customer_name || null;
-          resolvedPhoneDigits = sanitizeRealPhoneDigits(
-            tokenRow.customer_phone_digits || tokenRow.customer_phone,
-          );
-          resolvedClientCode = tokenRow.client_code || null;
+        if (!tokenRow) {
+          return emptyResponse(false, { tokenInvalid: true });
+        }
+        authMode = "magic_link";
+        resolvedUserId = tokenRow.customer_id || null;
+        resolvedCrmCustomerId = tokenRow.crm_customer_id || null;
+        resolvedLeadId = tokenRow.lead_id || null;
+        resolvedUserEmail = sanitizeRealCustomerEmail(tokenRow.customer_email);
+        resolvedUserName = tokenRow.customer_name || null;
+        resolvedPhoneDigits = sanitizeRealPhoneDigits(
+          tokenRow.customer_phone_digits || tokenRow.customer_phone,
+        );
+        resolvedClientCode = tokenRow.client_code || null;
 
-          // Se token não tiver profile_id vinculado, tenta associar perfil civil pelo telefone/email verificado
-          if (!resolvedUserId && (resolvedPhoneDigits || resolvedUserEmail)) {
-            const profileOr: string[] = [];
-            for (const v of buildBrazilPhoneVariants(resolvedPhoneDigits)) {
-              profileOr.push(`phone.eq.${v}`);
-            }
-            if (profileOr.length > 0) {
-              const { data: profRows } = await db
-                .from("profiles")
-                .select("id, full_name")
-                .or(profileOr.join(","))
-                .limit(1);
-              const profByPhone = Array.isArray(profRows) ? profRows[0] : profRows;
-              if (profByPhone?.id) {
-                resolvedUserId = profByPhone.id;
-                if (!resolvedUserName && profByPhone.full_name) {
-                  resolvedUserName = profByPhone.full_name;
-                }
+        // Se token não tiver profile_id vinculado, tenta associar perfil civil pelo telefone/email verificado
+        if (!resolvedUserId && (resolvedPhoneDigits || resolvedUserEmail)) {
+          const profileOr: string[] = [];
+          for (const v of buildBrazilPhoneVariants(resolvedPhoneDigits)) {
+            profileOr.push(`phone.eq.${v}`);
+          }
+          if (profileOr.length > 0) {
+            const { data: profRows } = await db
+              .from("profiles")
+              .select("id, full_name")
+              .or(profileOr.join(","))
+              .limit(1);
+            const profByPhone = Array.isArray(profRows) ? profRows[0] : profRows;
+            if (profByPhone?.id) {
+              resolvedUserId = profByPhone.id;
+              if (!resolvedUserName && profByPhone.full_name) {
+                resolvedUserName = profByPhone.full_name;
               }
             }
           }
@@ -1385,27 +1441,35 @@ export const getClientStorePortalSummaryFn = createServerFn({ method: "GET" })
         } = await ssr.auth.getUser();
 
         if (!user) {
-          return emptyResponse(false, rawAccessToken ? { tokenInvalid: true } : undefined);
+          return emptyResponse(false);
         }
 
         resolvedUserId = user.id;
-        resolvedUserEmail = user.email ? String(user.email).trim() : null;
+        resolvedUserEmail = sanitizeRealCustomerEmail(user.email);
       }
 
       const candidateCustomerIds = Array.from(
-        new Set([resolvedUserId, resolvedCrmCustomerId].filter(Boolean) as string[]),
+        new Set(
+          [resolvedUserId, resolvedCrmCustomerId]
+            .map(safePostgrestScalar)
+            .filter((v): v is string => Boolean(v)),
+        ),
       );
-      const phoneSuffix8 =
-        resolvedPhoneDigits && resolvedPhoneDigits.length >= 8
-          ? resolvedPhoneDigits.slice(-8)
-          : null;
+      const safeUserId = safePostgrestScalar(resolvedUserId);
+      const safeLeadId = safePostgrestScalar(resolvedLeadId);
+      const safeUserEmail = safePostgrestScalar(resolvedUserEmail);
+      const resolvedPhoneVariants = new Set(
+        buildBrazilPhoneVariants(resolvedPhoneDigits)
+          .map((v) => sanitizePhoneDigits(v))
+          .filter(Boolean),
+      );
 
       const tripOrParts: string[] = [];
       for (const cid of candidateCustomerIds) {
         tripOrParts.push(`customer_id.eq.${cid}`);
       }
-      if (resolvedUserEmail) {
-        tripOrParts.push(`client_email.eq.${resolvedUserEmail}`);
+      if (safeUserEmail) {
+        tripOrParts.push(`client_email.eq.${safeUserEmail}`);
       }
       for (const v of buildBrazilPhoneVariants(resolvedPhoneDigits)) {
         tripOrParts.push(`client_whatsapp.eq.${v}`);
@@ -1424,8 +1488,8 @@ export const getClientStorePortalSummaryFn = createServerFn({ method: "GET" })
           : null;
 
       const ticketOrParts: string[] = [];
-      if (resolvedUserId) ticketOrParts.push(`owner_profile_id.eq.${resolvedUserId}`);
-      if (resolvedUserEmail) ticketOrParts.push(`recipient_email.eq.${resolvedUserEmail}`);
+      if (safeUserId) ticketOrParts.push(`owner_profile_id.eq.${safeUserId}`);
+      if (safeUserEmail) ticketOrParts.push(`recipient_email.eq.${safeUserEmail}`);
       const scopedTicketsQuery =
         ticketOrParts.length > 0
           ? db
@@ -1443,8 +1507,8 @@ export const getClientStorePortalSummaryFn = createServerFn({ method: "GET" })
       for (const cid of candidateCustomerIds) {
         contractOrParts.push(`customer_id.eq.${cid}`);
       }
-      if (resolvedLeadId) {
-        contractOrParts.push(`lead_id.eq.${resolvedLeadId}`);
+      if (safeLeadId) {
+        contractOrParts.push(`lead_id.eq.${safeLeadId}`);
       }
 
       const appointmentOrParts: string[] = [];
@@ -1456,8 +1520,8 @@ export const getClientStorePortalSummaryFn = createServerFn({ method: "GET" })
       }
 
       const envelopeOrParts: string[] = [];
-      if (resolvedUserId) envelopeOrParts.push(`signer_profile_id.eq.${resolvedUserId}`);
-      if (resolvedUserEmail) envelopeOrParts.push(`signer_email.eq.${resolvedUserEmail}`);
+      if (safeUserId) envelopeOrParts.push(`signer_profile_id.eq.${safeUserId}`);
+      if (safeUserEmail) envelopeOrParts.push(`signer_email.eq.${safeUserEmail}`);
       for (const v of buildBrazilPhoneVariants(resolvedPhoneDigits)) {
         envelopeOrParts.push(`signer_phone.eq.${v}`);
       }
@@ -1466,8 +1530,8 @@ export const getClientStorePortalSummaryFn = createServerFn({ method: "GET" })
       for (const cid of candidateCustomerIds) {
         proposalOrParts.push(`customer_id.eq.${cid}`);
       }
-      if (resolvedLeadId) proposalOrParts.push(`lead_id.eq.${resolvedLeadId}`);
-      if (resolvedUserEmail) proposalOrParts.push(`client_email.eq.${resolvedUserEmail}`);
+      if (safeLeadId) proposalOrParts.push(`lead_id.eq.${safeLeadId}`);
+      if (safeUserEmail) proposalOrParts.push(`client_email.eq.${safeUserEmail}`);
       for (const v of buildBrazilPhoneVariants(resolvedPhoneDigits)) {
         proposalOrParts.push(`client_whatsapp.eq.${v}`);
       }
@@ -1484,6 +1548,8 @@ export const getClientStorePortalSummaryFn = createServerFn({ method: "GET" })
         storeContractsRes,
         receivablesRes,
         proposalsRes,
+        byCustomerSupportTicketsRes,
+        scopedMetaSupportTicketsRes,
       ] = await Promise.all([
         resolvedUserId
           ? db.from("profiles").select("full_name").eq("id", resolvedUserId).maybeSingle()
@@ -1499,7 +1565,7 @@ export const getClientStorePortalSummaryFn = createServerFn({ method: "GET" })
               .order("created_at", { ascending: false })
               .limit(30)
           : Promise.resolve({ data: [] }),
-        authMode === "magic_link" && (phoneSuffix8 || resolvedUserEmail)
+        authMode === "magic_link" && (resolvedPhoneVariants.size > 0 || resolvedUserEmail)
           ? db
               .from("orders")
               .select(
@@ -1537,8 +1603,9 @@ export const getClientStorePortalSummaryFn = createServerFn({ method: "GET" })
           ? db
               .from("signature_envelopes")
               .select(
-                "id, status, signing_token, signed_at, created_at, contract_version:contract_version_id(contract:contract_id!inner(id, store_id, title, verification_code))",
+                "id, status, signing_token, signed_at, created_at, contract_version:contract_version_id!inner(contract:contract_id!inner(id, store_id, title, verification_code))",
               )
+              .eq("contract_version.contract.store_id", storeId)
               .or(envelopeOrParts.join(","))
               .order("created_at", { ascending: false })
               .limit(30)
@@ -1573,7 +1640,57 @@ export const getClientStorePortalSummaryFn = createServerFn({ method: "GET" })
               .order("updated_at", { ascending: false })
               .limit(20)
           : Promise.resolve({ data: [] }),
+        resolvedUserId
+          ? db
+              .from("store_support_tickets")
+              .select("id, customer_id, customer_phone, resolution_notes")
+              .eq("store_id", storeId)
+              .eq("customer_id", resolvedUserId)
+              .order("created_at", { ascending: false })
+              .limit(50)
+          : Promise.resolve({ data: [] }),
+        resolvedClientCode || resolvedPhoneVariants.size > 0
+          ? db
+              .from("store_support_tickets")
+              .select("id, customer_id, customer_phone, resolution_notes")
+              .eq("store_id", storeId)
+              .order("created_at", { ascending: false })
+              .limit(100)
+          : Promise.resolve({ data: [] }),
       ]);
+
+      const supportTicketMap = new Map<string, any>();
+      for (const tRow of [
+        ...(byCustomerSupportTicketsRes?.data || []),
+        ...(scopedMetaSupportTicketsRes?.data || []),
+      ]) {
+        if (tRow?.id && !supportTicketMap.has(String(tRow.id))) {
+          supportTicketMap.set(String(tRow.id), tRow);
+        }
+      }
+      let supportTicketsCount = 0;
+      for (const tRow of supportTicketMap.values()) {
+        if (resolvedUserId && tRow.customer_id === resolvedUserId) {
+          supportTicketsCount += 1;
+          continue;
+        }
+        const meta =
+          typeof tRow.resolution_notes === "string" && tRow.resolution_notes.startsWith("{")
+            ? parseSafeJson<Record<string, any>>(tRow.resolution_notes, {})
+            : {};
+        if (
+          resolvedClientCode &&
+          typeof meta.client_code === "string" &&
+          meta.client_code.trim().toUpperCase() === resolvedClientCode.trim().toUpperCase()
+        ) {
+          supportTicketsCount += 1;
+          continue;
+        }
+        const metaPhoneDigits = sanitizePhoneDigits(meta.customer_phone || tRow.customer_phone);
+        if (metaPhoneDigits && resolvedPhoneVariants.has(metaPhoneDigits)) {
+          supportTicketsCount += 1;
+        }
+      }
 
       const orderMap = new Map<string, any>();
       for (const o of ordersRes.data || []) {
@@ -1584,7 +1701,7 @@ export const getClientStorePortalSummaryFn = createServerFn({ method: "GET" })
         const snap = (o.customer_snapshot && typeof o.customer_snapshot === "object" ? o.customer_snapshot : {}) as Record<string, any>;
         const snapDigits = sanitizePhoneDigits(snap.phone || snap.whatsapp || snap.telefone);
         const snapEmail = sanitizeRealCustomerEmail(snap.email);
-        const phoneMatches = Boolean(phoneSuffix8 && snapDigits && snapDigits.endsWith(phoneSuffix8));
+        const phoneMatches = Boolean(snapDigits && resolvedPhoneVariants.has(snapDigits));
         const emailMatches = Boolean(resolvedUserEmail && snapEmail && snapEmail === resolvedUserEmail);
         if (phoneMatches || emailMatches) {
           orderMap.set(String(o.id), o);
@@ -1736,26 +1853,52 @@ export const getClientStorePortalSummaryFn = createServerFn({ method: "GET" })
 
       let staffRole: string | null = null;
       let assignedPriceTable: { id: string; name: string; base_discount_percentage: number } | null = null;
+      let corporateAgencyApproved = false;
+      let corporateAccount: ClientStorePortalSummaryDTO["corporateAccount"] = null;
+      let clientProfile: ClientStorePortalSummaryDTO["profile"] = null;
+
+      try {
+        const { data: capRow } = await db
+          .from("agency_corporate_travel_capability")
+          .select("status")
+          .eq("store_id", storeId)
+          .maybeSingle();
+        corporateAgencyApproved = capRow?.status === "approved";
+      } catch {
+        corporateAgencyApproved = false;
+      }
 
       if (resolvedUserId) {
-        const { data: memberRow } = await db
-          .from("store_members")
-          .select("role")
-          .eq("store_id", storeId)
-          .eq("user_id", resolvedUserId)
-          .eq("status", "active")
-          .maybeSingle();
-        if (memberRow?.role) {
-          staffRole = memberRow.role;
+        const [memberRes, assignmentRes, fullProfRes, crmRowRes] = await Promise.all([
+          authMode === "account"
+            ? db
+                .from("workspace_members")
+                .select("role")
+                .eq("store_id", storeId)
+                .eq("profile_id", resolvedUserId)
+                .maybeSingle()
+            : Promise.resolve({ data: null }),
+          db
+            .from("customer_price_table_assignments")
+            .select("price_table_id, price_tables(id, name, base_discount_percentage, active, valid_until)")
+            .eq("customer_id", resolvedUserId)
+            .eq("store_id", storeId)
+            .maybeSingle(),
+          db
+            .from("profiles")
+            .select("id, full_name, phone, cpf, birth_date, city, state, avatar_url")
+            .eq("id", resolvedUserId)
+            .maybeSingle(),
+          resolvedCrmCustomerId
+            ? db.from("customers_crm").select("id, custom_fields").eq("id", resolvedCrmCustomerId).eq("store_id", storeId).maybeSingle()
+            : db.from("customers_crm").select("id, custom_fields").eq("store_id", storeId).eq("profile_id", resolvedUserId).maybeSingle(),
+        ]);
+
+        if (authMode === "account" && memberRes.data?.role) {
+          staffRole = memberRes.data.role;
         }
 
-        const { data: assignment } = await db
-          .from("customer_price_table_assignments")
-          .select("price_table_id, price_tables(id, name, base_discount_percentage, active, valid_until)")
-          .eq("customer_id", resolvedUserId)
-          .eq("store_id", storeId)
-          .maybeSingle();
-        const table = assignment?.price_tables as any;
+        const table = assignmentRes.data?.price_tables as any;
         if (table && table.active && (!table.valid_until || new Date(table.valid_until) >= new Date())) {
           assignedPriceTable = {
             id: table.id,
@@ -1763,6 +1906,96 @@ export const getClientStorePortalSummaryFn = createServerFn({ method: "GET" })
             base_discount_percentage: Number(table.base_discount_percentage || 0),
           };
         }
+
+        const fp = fullProfRes.data as any;
+        const crmMeta = ((crmRowRes.data as any)?.custom_fields && typeof (crmRowRes.data as any).custom_fields === "object"
+          ? (crmRowRes.data as any).custom_fields
+          : {}) as Record<string, any>;
+        const rawDocs = Array.isArray(crmMeta.app_documents) ? crmMeta.app_documents : [];
+
+        clientProfile = {
+          id: fp?.id || resolvedUserId,
+          full_name: fp?.full_name || resolvedUserName || null,
+          email: resolvedUserEmail || null,
+          phone: fp?.phone || resolvedPhoneDigits || null,
+          cpf: fp?.cpf || null,
+          birth_date: fp?.birth_date || null,
+          city: fp?.city || null,
+          state: fp?.state || null,
+          avatar_url: fp?.avatar_url || null,
+          documents: rawDocs.map((d: any) => ({
+            id: String(d.id || ""),
+            title: String(d.title || "Documento"),
+            doc_type: String(d.doc_type || "other"),
+            file_url: String(d.file_url || ""),
+            status: String(d.status || "submitted"),
+            created_at: String(d.created_at || new Date().toISOString()),
+          })),
+        };
+
+        if (corporateAgencyApproved && authMode === "account") {
+          try {
+            const { data: corpMembership } = await db
+              .from("corporate_travel_members")
+              .select(
+                "role, account:corporate_travel_accounts(id, company_id, status, agency_id, company:stores!corporate_travel_accounts_company_id_fkey(id, name, cnpj))",
+              )
+              .eq("profile_id", resolvedUserId)
+              .limit(10);
+            const matched = (corpMembership || []).find((m: any) => {
+              const acct = Array.isArray(m?.account) ? m.account[0] : m?.account;
+              return acct?.agency_id === storeId && acct?.status === "active";
+            });
+            const matchedAcct = Array.isArray(matched?.account) ? matched.account[0] : matched?.account;
+            if (matchedAcct) {
+              const companyStore = Array.isArray(matchedAcct.company)
+                ? matchedAcct.company[0]
+                : matchedAcct.company;
+              corporateAccount = {
+                id: String(matchedAcct.id),
+                company_id: matchedAcct.company_id || companyStore?.id || null,
+                company_name: String(
+                  companyStore?.name || (matchedAcct as any).company_name || "Empresa Corporativa",
+                ),
+                cnpj: companyStore?.cnpj || (matchedAcct as any).cnpj || null,
+                status: String(matchedAcct.status || "active"),
+                role: matched?.role || "TRAVELER",
+              };
+            }
+          } catch {
+            // Sem vínculo corporativo
+          }
+        }
+      } else if (resolvedCrmCustomerId) {
+        const { data: crmRow } = await db
+          .from("customers_crm")
+          .select("id, full_name, email, phone, custom_fields")
+          .eq("id", resolvedCrmCustomerId)
+          .eq("store_id", storeId)
+          .maybeSingle();
+        const crmMeta = ((crmRow as any)?.custom_fields && typeof (crmRow as any).custom_fields === "object"
+          ? (crmRow as any).custom_fields
+          : {}) as Record<string, any>;
+        const rawDocs = Array.isArray(crmMeta.app_documents) ? crmMeta.app_documents : [];
+        clientProfile = {
+          id: null,
+          full_name: crmRow?.full_name || resolvedUserName || null,
+          email: crmRow?.email || resolvedUserEmail || null,
+          phone: crmRow?.phone || resolvedPhoneDigits || null,
+          cpf: null,
+          birth_date: null,
+          city: null,
+          state: null,
+          avatar_url: null,
+          documents: rawDocs.map((d: any) => ({
+            id: String(d.id || ""),
+            title: String(d.title || "Documento"),
+            doc_type: String(d.doc_type || "other"),
+            file_url: String(d.file_url || ""),
+            status: String(d.status || "submitted"),
+            created_at: String(d.created_at || new Date().toISOString()),
+          })),
+        };
       }
 
       return {
@@ -1773,6 +2006,7 @@ export const getClientStorePortalSummaryFn = createServerFn({ method: "GET" })
         userEmail: resolvedUserEmail,
         userName: resolvedUserName || profileRes.data?.full_name || null,
         staffRole,
+        support_tickets_count: supportTicketsCount,
         assignedPriceTable,
         storeId,
         orders,
@@ -1782,6 +2016,9 @@ export const getClientStorePortalSummaryFn = createServerFn({ method: "GET" })
         tickets,
         contracts,
         receivables,
+        profile: clientProfile,
+        corporateAgencyApproved,
+        corporateAccount,
       };
     } catch (err) {
       console.error("[branded-app.functions] getClientStorePortalSummaryFn error:", err);
@@ -1847,15 +2084,19 @@ export async function issueOrReuseCustomerAppTokenInternal(
     created_by: input.createdBy || null,
   };
 
+  const safeCustomerId = safePostgrestScalar(customerId);
+  const safeCrmCustomerId = safePostgrestScalar(crmCustomerId);
+  const safeLeadId = safePostgrestScalar(leadId);
+  const safeThreadId = safePostgrestScalar(threadId);
   const matchOrParts: string[] = [];
-  if (customerId) matchOrParts.push(`customer_id.eq.${customerId}`);
-  if (crmCustomerId) matchOrParts.push(`crm_customer_id.eq.${crmCustomerId}`);
-  if (leadId) matchOrParts.push(`lead_id.eq.${leadId}`);
+  if (safeCustomerId) matchOrParts.push(`customer_id.eq.${safeCustomerId}`);
+  if (safeCrmCustomerId) matchOrParts.push(`crm_customer_id.eq.${safeCrmCustomerId}`);
+  if (safeLeadId) matchOrParts.push(`lead_id.eq.${safeLeadId}`);
   if (cleanPhoneDigits) {
     matchOrParts.push(`customer_phone_digits.eq.${cleanPhoneDigits}`);
   }
-  if (threadId && matchOrParts.length === 0) {
-    matchOrParts.push(`thread_id.eq.${threadId}`);
+  if (safeThreadId && matchOrParts.length === 0) {
+    matchOrParts.push(`thread_id.eq.${safeThreadId}`);
   }
 
   const nowIso = new Date().toISOString();
@@ -2071,12 +2312,16 @@ export const revokeCustomerAppMagicAccessFn = createServerFn({ method: "POST" })
     }
 
     const cleanPhoneDigits = sanitizeRealPhoneDigits(data.customerPhone);
+    const safeCid = safePostgrestScalar(data.customerId);
+    const safeCrmId = safePostgrestScalar(data.crmCustomerId);
+    const safeLid = safePostgrestScalar(data.leadId);
+    const safeTid = safePostgrestScalar(data.threadId);
     const matchOrParts: string[] = [];
-    if (data.customerId) matchOrParts.push(`customer_id.eq.${data.customerId}`);
-    if (data.crmCustomerId) matchOrParts.push(`crm_customer_id.eq.${data.crmCustomerId}`);
-    if (data.leadId) matchOrParts.push(`lead_id.eq.${data.leadId}`);
+    if (safeCid) matchOrParts.push(`customer_id.eq.${safeCid}`);
+    if (safeCrmId) matchOrParts.push(`crm_customer_id.eq.${safeCrmId}`);
+    if (safeLid) matchOrParts.push(`lead_id.eq.${safeLid}`);
     if (cleanPhoneDigits) matchOrParts.push(`customer_phone_digits.eq.${cleanPhoneDigits}`);
-    if (data.threadId && matchOrParts.length === 0) matchOrParts.push(`thread_id.eq.${data.threadId}`);
+    if (safeTid && matchOrParts.length === 0) matchOrParts.push(`thread_id.eq.${safeTid}`);
 
     if (matchOrParts.length === 0) {
       throw new Error("Identificador do cliente obrigatório para revogar acesso.");
@@ -2474,6 +2719,7 @@ export const getWorkspaceBrandedAppSetupFn = createServerFn({ method: "GET" })
 
 const SaveAppSectionSchema = z.object({
   id: z.string().optional(),
+  section_order: z.number().int().min(0).optional(),
   section_type: z.enum([
     "banner_carousel",
     "highlight_cards",
@@ -2500,6 +2746,7 @@ const SaveAppSectionSchema = z.object({
     "custom_domain_cta",
     "jobs_board",
     "reviews_showcase",
+    "news_feed",
   ]),
   title: z.string().nullable().optional(),
   is_active: z.boolean().default(true),
@@ -2522,6 +2769,7 @@ const SaveAppSectionSchema = z.object({
       "omni",
       "jobs",
       "reviews",
+      "news",
     ])
     .default("all"),
   source_id: z.string().nullable().optional(),
@@ -2530,6 +2778,62 @@ const SaveAppSectionSchema = z.object({
   items_limit: z.number().int().min(1).max(60).default(12),
   config: z.record(z.any()).default({}),
 });
+
+const BRANDED_APP_CONFIG_MEDIA_KEYS = new Set([
+  "imageUrl",
+  "videoUrl",
+  "coverUrl",
+]);
+
+const BRANDED_APP_CONFIG_LINK_KEYS = new Set([
+  "ctaUrl",
+  "linkUrl",
+  "url",
+  "href",
+  "target_url",
+  "buttonLink",
+  "primaryBtnLink",
+  "secondaryBtnLink",
+  "linkHref",
+  "backHref",
+  "actionHref",
+  "redirectUrl",
+]);
+
+function assertValidBrandedAppSectionConfigUrls(
+  node: unknown,
+  storeSlug: string | null,
+  seen = new Set<object>(),
+): void {
+  if (!node || typeof node !== "object") return;
+  if (seen.has(node)) return;
+  seen.add(node);
+
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      assertValidBrandedAppSectionConfigUrls(item, storeSlug, seen);
+    }
+    return;
+  }
+
+  for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
+    if (typeof value === "string") {
+      const trimmed = value.trim();
+      if (!trimmed) continue;
+      if (BRANDED_APP_CONFIG_MEDIA_KEYS.has(key)) {
+        if (!isSafeHttpUrl(trimmed)) {
+          throw new Error(`URL de mídia inválida ou bloqueada no campo "${key}".`);
+        }
+      } else if (BRANDED_APP_CONFIG_LINK_KEYS.has(key)) {
+        if (!sanitizeBrandedAppHref(trimmed, { storeSlug, allowHttp: true })) {
+          throw new Error(`URL inválida ou bloqueada no campo "${key}".`);
+        }
+      }
+    } else if (value && typeof value === "object") {
+      assertValidBrandedAppSectionConfigUrls(value, storeSlug, seen);
+    }
+  }
+}
 
 export const saveBrandedAppConfigAndSectionsFn = createServerFn({ method: "POST" })
   .validator(
@@ -2575,6 +2879,9 @@ export const saveBrandedAppConfigAndSectionsFn = createServerFn({ method: "POST"
   .handler(async ({ data }) => {
     const identity = await getServerIdentity();
     const storeId = data.storeId || identity.store_id;
+    if (!storeId) {
+      throw new Error("Loja não identificada para salvar configurações do App.");
+    }
     assertStoreAccess(identity, MANAGER_ROLES, storeId);
 
     const db = getServerClient();
@@ -2583,6 +2890,46 @@ export const saveBrandedAppConfigAndSectionsFn = createServerFn({ method: "POST"
       db.from("stores").select("id, slug, settings").eq("id", storeId).single(),
       db.from("store_pwa_configs").select("cache_version").eq("store_id", storeId).maybeSingle(),
     ]);
+
+    const resolvedStoreSlug = storeRow?.slug ? String(storeRow.slug) : null;
+    const assetUrlsToValidate = [
+      { key: "logoSquareUrl", val: data.logoSquareUrl },
+      { key: "icon192Url", val: data.icon192Url },
+      { key: "icon512Url", val: data.icon512Url },
+      { key: "maskableIcon512Url", val: data.maskableIcon512Url },
+      { key: "coverUrl", val: data.coverUrl },
+      { key: "splashImageUrl", val: data.splashImageUrl },
+    ];
+    for (const asset of assetUrlsToValidate) {
+      const trimmed = typeof asset.val === "string" ? asset.val.trim() : "";
+      if (trimmed && !isSafeHttpUrl(trimmed)) {
+        throw new Error(`URL de mídia inválida ou bloqueada no campo "${asset.key}".`);
+      }
+    }
+
+    for (const tab of data.navigationTabs || []) {
+      const targetUrl =
+        tab && typeof tab === "object" && typeof (tab as any).target_url === "string"
+          ? (tab as any).target_url.trim()
+          : "";
+      if (targetUrl && !sanitizeBrandedAppHref(targetUrl, { storeSlug: resolvedStoreSlug, allowHttp: true })) {
+        throw new Error('URL inválida ou bloqueada na aba de navegação ("target_url").');
+      }
+    }
+
+    const corpUrl =
+      typeof (data.nicheFeatures as any)?.corporateAppUrl === "string"
+        ? (data.nicheFeatures as any).corporateAppUrl.trim()
+        : "";
+    if (corpUrl && !sanitizeBrandedAppHref(corpUrl, { storeSlug: resolvedStoreSlug, allowHttp: true })) {
+      throw new Error('URL inválida ou bloqueada no campo "corporateAppUrl".');
+    }
+
+    if (Array.isArray(data.sections)) {
+      for (const sec of data.sections) {
+        assertValidBrandedAppSectionConfigUrls(sec.config, resolvedStoreSlug);
+      }
+    }
 
     const nextCacheVersion = Number(existingPwa?.cache_version || 0) + 1;
     const startUrl = `/app/${storeRow?.slug || storeId}?source=pwa`;
@@ -2716,13 +3063,22 @@ export const saveBrandedAppConfigAndSectionsFn = createServerFn({ method: "POST"
         .filter((id): id is string => Boolean(id && uuidRegex.test(id)));
 
       if (keepIds.length > 0) {
-        await db
+        const { error: delErr } = await db
           .from("store_page_sections")
           .delete()
           .eq("store_id", storeId)
           .not("id", "in", `(${keepIds.join(",")})`);
+        if (delErr) {
+          throw new Error("Erro ao remover seções antigas do App: " + delErr.message);
+        }
       } else {
-        await db.from("store_page_sections").delete().eq("store_id", storeId);
+        const { error: delAllErr } = await db
+          .from("store_page_sections")
+          .delete()
+          .eq("store_id", storeId);
+        if (delAllErr) {
+          throw new Error("Erro ao limpar seções do App: " + delAllErr.message);
+        }
       }
 
       for (let i = 0; i < data.sections.length; i++) {
@@ -2730,7 +3086,7 @@ export const saveBrandedAppConfigAndSectionsFn = createServerFn({ method: "POST"
         const rowPayload = {
           store_id: storeId,
           section_type: sec.section_type,
-          section_order: i,
+          section_order: sec.section_order ?? i,
           title: sec.title ?? null,
           is_active: sec.is_active,
           layout_mode: sec.layout_mode,
@@ -2744,20 +3100,30 @@ export const saveBrandedAppConfigAndSectionsFn = createServerFn({ method: "POST"
         };
 
         if (sec.id && uuidRegex.test(sec.id)) {
-          const { data: up } = await db
+          const { data: up, error: upErr } = await db
             .from("store_page_sections")
             .update(rowPayload)
             .eq("id", sec.id)
             .eq("store_id", storeId)
             .select()
             .single();
+          if (upErr) {
+            throw new Error(
+              `Erro ao atualizar seção "${sec.title || sec.section_type}": ${upErr.message}`,
+            );
+          }
           if (up) savedSections.push(normalizeSectionRow(up));
         } else {
-          const { data: ins } = await db
+          const { data: ins, error: insErr } = await db
             .from("store_page_sections")
             .insert(rowPayload)
             .select()
             .single();
+          if (insErr) {
+            throw new Error(
+              `Erro ao salvar seção "${sec.title || sec.section_type}": ${insErr.message}`,
+            );
+          }
           if (ins) savedSections.push(normalizeSectionRow(ins));
         }
       }

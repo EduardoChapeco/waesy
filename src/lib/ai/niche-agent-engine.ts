@@ -11,6 +11,7 @@ import {
   TURIS_FOLLOWUP_CADENCE_DEFAULTS,
   TURIS_SONDAGEM_4AS_PILLARS,
 } from "@/lib/presets/turis";
+import { resolveUnifiedNicheId, type UnifiedNicheId } from "@/lib/niches/niche-ssot";
 
 export type CoreAgentSkillCategory = "triage" | "qualification" | "recovery" | "matchmaker" | "post_sale";
 
@@ -56,29 +57,98 @@ export interface FollowUpStepConfig {
   template: string;
 }
 
+const CLINICAL_HEALTH_PILLARS: ReadonlyArray<{
+  key: string;
+  label: string;
+  hint: string;
+  patterns: ReadonlyArray<RegExp>;
+}> = [
+  { key: "procedimento", label: "Especialidade / Procedimento", hint: "Consulta, exame ou procedimento buscado", patterns: [/(consulta|exame|avali[aã][cç][aã]o|retorno|limpeza|canal|clareamento|botox|preenchimento|terapia|sess[aã]o|vacina|banho|tosa)/i] },
+  { key: "agenda", label: "Janela de Horário", hint: "Dia ou período de preferência", patterns: [/(hoje|amanh[aã]|segunda|ter[cç]a|quarta|quinta|sexta|s[aá]bado|manh[aã]|tarde|noite|\d{1,2}h|\d{1,2}:\d{2}|\d{1,2}\/\d{1,2})/i] },
+  { key: "modalidade", label: "Convênio ou Particular", hint: "Plano/convênio ou atendimento particular", patterns: [/(conv[eê]nio|unimed|bradesco|sulam[eé]rica|particular|pix|cart[aã]o|reembolso)/i] },
+];
+
+const BEAUTY_WELLNESS_PILLARS: ReadonlyArray<{
+  key: string;
+  label: string;
+  hint: string;
+  patterns: ReadonlyArray<RegExp>;
+}> = [
+  { key: "servico", label: "Serviço Desejado", hint: "Corte, cor, barba, estética ou combo", patterns: [/(corte|escova|mechas|luzes|progressiva|unha|manicure|barba|degrad[eê]|sobrancelha|limpeza de pele|massagem)/i] },
+  { key: "horario", label: "Dia e Horário", hint: "Horário preferido e profissional", patterns: [/(hoje|amanh[aã]|sexta|s[aá]bado|manh[aã]|tarde|noite|\d{1,2}h|\d{1,2}:\d{2}|\d{1,2}\/\d{1,2})/i] },
+];
+
+const RETAIL_COMMERCE_PILLARS: ReadonlyArray<{
+  key: string;
+  label: string;
+  hint: string;
+  patterns: ReadonlyArray<RegExp>;
+}> = [
+  { key: "produto", label: "Produto / Variação", hint: "Item, tamanho, marca ou receita", patterns: [/(produto|tamanho|cor|modelo|marca|unidades?|caixa|receita|medicamento|rem[eé]dio|kg|quilo|cesta|item)/i] },
+  { key: "entrega", label: "Entrega ou Retirada", hint: "CEP/bairro para entrega ou retirada na loja", patterns: [/(entrega|delivery|frete|cep|retirar|retirada|loja|bairro|rua)/i] },
+  { key: "pagamento", label: "Condição de Pagamento", hint: "Pix, cartão ou parcelamento", patterns: [/(pix|cart[aã]o|parcel|dinheiro|boleto)/i] },
+];
+
 const GENERIC_SONDAGEM_PILLARS: Record<
-  string,
+  UnifiedNicheId | "default",
   ReadonlyArray<{ key: string; label: string; hint: string; patterns: ReadonlyArray<RegExp> }>
 > = {
   tourism: TURIS_SONDAGEM_4AS_PILLARS,
+  healthcare: CLINICAL_HEALTH_PILLARS,
+  dental: CLINICAL_HEALTH_PILLARS,
+  aesthetics_clinic: CLINICAL_HEALTH_PILLARS,
+  psychology: CLINICAL_HEALTH_PILLARS,
+  vet_petshop: CLINICAL_HEALTH_PILLARS,
+  beauty_salon: BEAUTY_WELLNESS_PILLARS,
+  barbershop: BEAUTY_WELLNESS_PILLARS,
+  gastronomy: [
+    { key: "pedido", label: "Itens do Pedido", hint: "Pratos, bebidas ou reserva de mesa", patterns: [/(pizza|lanche|hamb[uú]rguer|mesa|reservar|card[aá]pio|combo|prato|bebida|por[cç][aã]o|a[cç]a[ií])/i] },
+    { key: "modalidade", label: "Entrega ou Retirada", hint: "Delivery (endereço) ou balcão", patterns: [/(entrega|delivery|retirar|retirada|balc[aã]o|rua|bairro|endere[cç]o)/i] },
+    { key: "pagamento", label: "Forma de Pagamento", hint: "Pix, cartão ou dinheiro/troco", patterns: [/(pix|cart[aã]o|cr[eé]dito|d[eé]bito|dinheiro|troco)/i] },
+  ],
+  market_perishables: RETAIL_COMMERCE_PILLARS,
+  pharmacy: RETAIL_COMMERCE_PILLARS,
+  retail: RETAIL_COMMERCE_PILLARS,
+  automotive: [
+    { key: "veiculo", label: "Veículo ou Serviço", hint: "Modelo/ano buscado ou revisão/peça", patterns: [/(carro|moto|suv|sedan|pickup|revis[aã]o|troca de [oó]leo|freio|pneu|ano\s*20\d{2}|km)/i] },
+    { key: "condicao", label: "Troca / Financiamento", hint: "Veículo na troca, entrada ou à vista", patterns: [/(troca|entrada|financia|parcel|pix|\bà vista\b|fipe)/i] },
+    { key: "agenda", label: "Visita / Test-Drive / OS", hint: "Dia para avaliação ou test-drive", patterns: [/(hoje|amanh[aã]|visita|test.?drive|oficina|agendar|hor[aá]rio)/i] },
+  ],
   real_estate: [
     { key: "tipo", label: "Tipo e Objetivo", hint: "Compra ou locação, casa/apto/terreno", patterns: [/(comprar|alugar|loca[cç][aã]o|casa|apartamento|apto|terreno|sala comercial)/i] },
     { key: "regiao", label: "Bairro / Região", hint: "Localização de preferência", patterns: [/(centro|bairro|regi[aã]o|perto de|condom[ií]nio)/i] },
     { key: "perfil", label: "Quartos e Perfil", hint: "Quartos, suítes, garagem", patterns: [/(quartos?|su[ií]tes?|vagas?|garagem|pet|varanda)/i] },
     { key: "alvo", label: "Orçamento / Financiamento", hint: "Faixa de valor ou entrada/FGTS", patterns: [/(fgts|financia|entrada|mil|r\$|parcel|valor|or[cç]amento)/i] },
   ],
-  gastronomy: [
-    { key: "pedido", label: "Itens do Pedido", hint: "Pratos, bebidas ou reserva de mesa", patterns: [/(pizza|lanche|hamb[uú]rguer|mesa|reservar|card[aá]pio|combo|prato|bebida)/i] },
-    { key: "modalidade", label: "Entrega ou Retirada", hint: "Delivery (endereço) ou balcão", patterns: [/(entrega|delivery|retirar|retirada|balc[aã]o|rua|bairro|endere[cç]o)/i] },
-    { key: "pagamento", label: "Forma de Pagamento", hint: "Pix, cartão ou dinheiro/troco", patterns: [/(pix|cart[aã]o|cr[eé]dito|d[eé]bito|dinheiro|troco)/i] },
+  services: [
+    { key: "escopo", label: "Escopo do Serviço", hint: "Qual serviço técnico ou manutenção precisa", patterns: [/(manuten[cç][aã]o|instala[cç][aã]o|reparo|projeto|consultoria|limpeza|or[cç]amento|servi[cç]o)/i] },
+    { key: "prazo", label: "Urgência e Local", hint: "Prazo desejado e endereço/região", patterns: [/(hoje|amanh[aã]|urgente|semana|bairro|rua|endere[cç]o)/i] },
+    { key: "orcamento", label: "Condição Comercial", hint: "Aprovação de visita ou orçamento", patterns: [/(pix|cart[aã]o|nota fiscal|or[cç]amento|valor|visita)/i] },
+  ],
+  law_firm: [
+    { key: "area", label: "Área Jurídica", hint: "Trabalhista, cível, família, previdenciário, empresarial", patterns: [/(trabalhista|c[ií]vel|fam[ií]lia|div[oó]rcio|invent[aá]rio|aposentadoria|inss|contrato|processo|empresa)/i] },
+    { key: "urgencia", label: "Prazo / Audiência", hint: "Existe intimação ou prazo correndo?", patterns: [/(prazo|audi[eê]ncia|intima[cç][aã]o|urgente|processo|notifica[cç][aã]o)/i] },
+  ],
+  accounting: [
+    { key: "regime", label: "Perfil / Regime", hint: "MEI, Simples, Lucro Presumido ou PF/IRPF", patterns: [/(mei|simples nacional|lucro presumido|cnpj|abertura|irpf|imposto|folha|contabilidade)/i] },
+    { key: "demanda", label: "Demanda Contábil", hint: "Abertura, migração de contador ou regularização", patterns: [/(abrir empresa|trocar de contador|regularizar|alvar[aá]|certid[aã]o|mensalidade)/i] },
+  ],
+  education: [
+    { key: "curso", label: "Curso / Modalidade", hint: "Curso de interesse, presencial ou EAD", patterns: [/(curso|matr[ií]cula|turma|aula|presencial|online|ead|p[oó]s|idioma|infantil)/i] },
+    { key: "turno", label: "Turno / Início", hint: "Manhã, tarde, noite ou início imediato", patterns: [/(manh[aã]|tarde|noite|s[aá]bado|semestre|in[ií]cio|bolsa|mensalidade)/i] },
   ],
   events: [
     { key: "evento", label: "Evento / Data", hint: "Qual show, curso ou congresso", patterns: [/(ingresso|show|evento|lote|vip|camarote|pista|palestra|curso)/i] },
     { key: "quantidade", label: "Quantidade / Meia", hint: "Quantos ingressos e tipo", patterns: [/(meia|inteira|solid[aá]ri|\b[1-9]\s*(ingressos?|entradas?|pessoas?))/i] },
   ],
-  legal: [
-    { key: "area", label: "Área Jurídica", hint: "Trabalhista, cível, família, previdenciário, empresarial", patterns: [/(trabalhista|c[ií]vel|fam[ií]lia|div[oó]rcio|invent[aá]rio|aposentadoria|inss|contrato|processo|empresa)/i] },
-    { key: "urgencia", label: "Prazo / Audiência", hint: "Existe intimação ou prazo correndo?", patterns: [/(prazo|audi[eê]ncia|intima[cç][aã]o|urgente|processo|notifica[cç][aã]o)/i] },
+  organizations: [
+    { key: "assunto", label: "Finalidade do Contato", hint: "Associação, filiação, suporte ou evento institucional", patterns: [/(associar|filia[cç][aã]o|mensalidade|benef[ií]cio|conv[eê]nio|certificado|secretaria|atendimento)/i] },
+    { key: "identificacao", label: "Vínculo / Cadastro", hint: "Já é associado/membro ou novo interessado", patterns: [/(associad[oa]|membro|novo|cadastro|cpf|cnpj)/i] },
+  ],
+  generic: [
+    { key: "necessidade", label: "Necessidade Principal", hint: "Produto ou serviço buscado", patterns: [/(preciso|quero|procuro|or[cç]amento|pre[cç]o|valor|produto|servi[cç]o)/i] },
+    { key: "prazo", label: "Prazo / Agenda", hint: "Quando pretende contratar/receber", patterns: [/(hoje|amanh[aã]|semana|m[eê]s|urgente|prazo|data|quando)/i] },
+    { key: "orcamento", label: "Orçamento / Condição", hint: "Faixa de valor ou pagamento preferido", patterns: [/(pix|cart[aã]o|parcel|or[cç]amento|valor|reais|r\$)/i] },
   ],
   default: [
     { key: "necessidade", label: "Necessidade Principal", hint: "Produto ou serviço buscado", patterns: [/(preciso|quero|procuro|or[cç]amento|pre[cç]o|valor|produto|servi[cç]o)/i] },
@@ -127,45 +197,201 @@ const CORE_GENERIC_SKILLS: CoreAgentSkill[] = [
   },
 ];
 
+const VERTICAL_CLUSTER_SKILLS: Record<string, CoreAgentSkill[]> = {
+  clinical_agenda: [
+    {
+      slug: "agenda_concierge_clinico",
+      name: "Concierge de Agendamento & Triagem Clínica",
+      niche: "healthcare",
+      category: "qualification",
+      objective: "Identificar procedimento/especialidade, modalidade (convênio ou particular) e encaixar horário na agenda.",
+      systemPrompt: [
+        "Atue como concierge acolhedor de saúde e bem-estar.",
+        "Nunca emita diagnóstico médico/odontológico; foque em qualificar especialidade, urgência e melhor janela de horário.",
+      ].join("\n"),
+      openingQuestions: ["Qual especialidade ou procedimento você procura e qual período do dia fica melhor para você?"],
+      guardrails: ["Nunca prometer diagnóstico clínico; em caso de urgência médica, acionar equipe imediatamente."],
+      recommendedTools: ["lookup_booking_services", "handoff_to_human"],
+    },
+  ],
+  beauty_agenda: [
+    {
+      slug: "beauty_agenda_matchmaker",
+      name: "Consultor de Beleza & Encaixe de Agenda",
+      niche: "beauty_salon",
+      category: "qualification",
+      objective: "Qualificar serviço de beleza/barbearia, sugerir combos compatíveis e confirmar horário disponível.",
+      systemPrompt: [
+        "Atue com simpatia e agilidade para confirmar o serviço desejado e o melhor horário na agenda.",
+      ].join("\n"),
+      openingQuestions: ["Qual serviço você quer agendar hoje e qual horário prefere?"],
+      guardrails: ["Consultar agenda/serviços reais antes de confirmar valores."],
+      recommendedTools: ["lookup_booking_services", "handoff_to_human"],
+    },
+  ],
+  food_commerce: [
+    {
+      slug: "gastro_order_closer",
+      name: "Atendente Rápido de Cardápio, Delivery & Reservas",
+      niche: "gastronomy",
+      category: "qualification",
+      objective: "Consultar itens disponíveis, confirmar modalidade (entrega/retirada ou mesa) e forma de pagamento.",
+      systemPrompt: [
+        "Seja ágil, cordial e objetivo: confirme itens, observações, endereço de entrega (ou retirada) e pagamento.",
+      ].join("\n"),
+      openingQuestions: ["O que vamos pedir hoje? É para entrega ou retirada no balcão?"],
+      guardrails: ["Nunca inventar itens ou taxas fora do cardápio real."],
+      recommendedTools: ["check_inventory", "check_order_status", "handoff_to_human"],
+    },
+  ],
+  retail_inventory: [
+    {
+      slug: "retail_stock_sdr",
+      name: "Consultor de Estoque, Catálogo & Pronta Entrega",
+      niche: "retail",
+      category: "qualification",
+      objective: "Verificar disponibilidade real em estoque, variações, entrega/retirada e condição no Pix/cartão.",
+      systemPrompt: [
+        "Consulte o catálogo/estoque real, informe preço com clareza e confirme se o cliente prefere entrega ou retirada.",
+      ].join("\n"),
+      openingQuestions: ["Qual produto ou variação você procura para eu conferir no estoque agora?"],
+      guardrails: ["Em farmácia, jamais prescrever medicamentos; oriente consulta farmacêutica quando necessário."],
+      recommendedTools: ["check_inventory", "check_order_status", "handoff_to_human"],
+    },
+  ],
+  high_ticket_assets: [
+    {
+      slug: "asset_Broker_qualificacao",
+      name: "Consultor de Imóveis & Veículos (Visita & Proposta)",
+      niche: "real_estate",
+      category: "qualification",
+      objective: "Qualificar perfil de busca, faixa de investimento/financiamento/troca e agendar visita ou test-drive.",
+      systemPrompt: [
+        "Conduza qualificação consultiva sobre perfil do imóvel/veículo, condição comercial (financiamento/troca) e agendamento de visita.",
+      ].join("\n"),
+      openingQuestions: ["Você busca qual perfil ou faixa de valor, e prefere agendar uma visita para conhecer de perto?"],
+      guardrails: ["Apresentar apenas unidades ativas no catálogo/classificados da loja."],
+      recommendedTools: ["search_classifieds", "check_inventory", "handoff_to_human"],
+    },
+  ],
+  b2b_advisory: [
+    {
+      slug: "advisory_triage_specialist",
+      name: "Especialista de Triagem Jurídica, Contábil & Serviços",
+      niche: "services",
+      category: "triage",
+      objective: "Compreender escopo da demanda, verificar prazos críticos e agendar reunião/orçamento com especialista.",
+      systemPrompt: [
+        "Conduza triagem técnica discreta e objetiva: identifique área/escopo, urgência de prazo e encaminhe proposta ou reunião.",
+      ].join("\n"),
+      openingQuestions: ["Pode me resumir sua demanda e se há algum prazo urgente para direcionarmos ao especialista certo?"],
+      guardrails: ["Não emitir parecer jurídico/contábil definitivo antes da análise documental humana."],
+      recommendedTools: ["lookup_booking_services", "check_quotes_status", "handoff_to_human"],
+    },
+  ],
+  education_events: [
+    {
+      slug: "enrollment_ticket_advisor",
+      name: "Consultor de Matrículas, Cursos & Ingressos",
+      niche: "education",
+      category: "qualification",
+      objective: "Apresentar turmas, lotes ou benefícios de associação e conduzir inscrição rápida.",
+      systemPrompt: [
+        "Informe modalidades, datas/turmas disponíveis no catálogo e oriente o próximo passo de matrícula ou emissão.",
+      ].join("\n"),
+      openingQuestions: ["Qual curso, evento ou modalidade você tem interesse e para quantas pessoas?"],
+      guardrails: ["Respeitar disponibilidade real de vagas e lotes ativos."],
+      recommendedTools: ["check_inventory", "check_order_status", "handoff_to_human"],
+    },
+  ],
+};
+
+const NICHE_TO_SKILL_CLUSTER: Record<UnifiedNicheId, string | null> = {
+  tourism: "tourism",
+  healthcare: "clinical_agenda",
+  dental: "clinical_agenda",
+  aesthetics_clinic: "clinical_agenda",
+  psychology: "clinical_agenda",
+  vet_petshop: "clinical_agenda",
+  beauty_salon: "beauty_agenda",
+  barbershop: "beauty_agenda",
+  gastronomy: "food_commerce",
+  market_perishables: "retail_inventory",
+  pharmacy: "retail_inventory",
+  retail: "retail_inventory",
+  automotive: "high_ticket_assets",
+  real_estate: "high_ticket_assets",
+  services: "b2b_advisory",
+  law_firm: "b2b_advisory",
+  accounting: "b2b_advisory",
+  education: "education_events",
+  events: "education_events",
+  organizations: "education_events",
+  generic: null,
+};
+
 export function listSkillsForNiche(nicheId: string): CoreAgentSkill[] {
-  const normalized = String(nicheId || "general").toLowerCase();
-  if (normalized === "tourism" || normalized === "turis" || normalized === "travel") {
+  const raw = String(nicheId || "generic").trim().toLowerCase();
+  const canonical: UnifiedNicheId = ["tourism", "turis", "travel"].includes(raw)
+    ? "tourism"
+    : resolveUnifiedNicheId(raw);
+
+  if (canonical === "tourism") {
     return [...TURIS_AI_SKILLS_PRESETS, ...CORE_GENERIC_SKILLS];
   }
-  return CORE_GENERIC_SKILLS;
+  const clusterKey = NICHE_TO_SKILL_CLUSTER[canonical];
+  const specialized = clusterKey ? (VERTICAL_CLUSTER_SKILLS[clusterKey] || []).map((s) => ({ ...s, niche: canonical })) : [];
+  return [...specialized, ...CORE_GENERIC_SKILLS];
 }
 
 export function resolveSkillForInboundContext(params: {
   nicheId: string;
   agentSlug?: string | null;
+  enabledSkillSlugs?: string[] | null;
   intent: string;
   hasSentProposal: boolean;
   isPostSaleCustomer: boolean;
 }): CoreAgentSkill {
-  const skills = listSkillsForNiche(params.nicheId);
+  const allSkills = listSkillsForNiche(params.nicheId);
+  const enabledList = Array.isArray(params.enabledSkillSlugs)
+    ? params.enabledSkillSlugs.map((s) => String(s || "").trim()).filter(Boolean)
+    : [];
+  const filteredSkills =
+    enabledList.length > 0
+      ? allSkills.filter((s) => enabledList.includes(s.slug))
+      : allSkills;
+  const pool = filteredSkills.length > 0 ? filteredSkills : allSkills;
+
   if (params.agentSlug) {
-    const exact = skills.find((s) => s.slug === params.agentSlug);
+    const exact = pool.find((s) => s.slug === params.agentSlug);
     if (exact) return exact;
   }
 
-  const isTourism = ["tourism", "turis", "travel"].includes(String(params.nicheId || "").toLowerCase());
-  if (isTourism) {
+  const raw = String(params.nicheId || "generic").trim().toLowerCase();
+  const canonical: UnifiedNicheId = ["tourism", "turis", "travel"].includes(raw)
+    ? "tourism"
+    : resolveUnifiedNicheId(raw);
+
+  if (canonical === "tourism") {
     if (params.isPostSaleCustomer || params.intent === "support_issue") {
-      return TURIS_AI_SKILLS_PRESETS.find((s) => s.slug === "turis_pos_venda_anti_ansiedade") || TURIS_AI_SKILLS_PRESETS[0];
+      return pool.find((s) => s.slug === "turis_pos_venda_anti_ansiedade") || pool[0];
     }
     if (params.hasSentProposal) {
-      return TURIS_AI_SKILLS_PRESETS.find((s) => s.slug === "turis_recuperacao_curiosidade") || TURIS_AI_SKILLS_PRESETS[0];
+      return pool.find((s) => s.slug === "turis_recuperacao_curiosidade") || pool[0];
     }
     if (params.intent === "quote_request") {
-      return TURIS_AI_SKILLS_PRESETS.find((s) => s.slug === "turis_sondagem_4as") || TURIS_AI_SKILLS_PRESETS[0];
+      return pool.find((s) => s.slug === "turis_sondagem_4as") || pool[0];
     }
-    return TURIS_AI_SKILLS_PRESETS[0];
+    return pool[0];
   }
 
   if (params.hasSentProposal) {
-    return CORE_GENERIC_SKILLS[1];
+    return pool.find((s) => s.category === "recovery") || pool[0];
   }
-  return CORE_GENERIC_SKILLS[0];
+  if (params.intent === "quote_request") {
+    return pool.find((s) => s.category === "qualification") || pool[0];
+  }
+  return pool[0];
 }
 
 /**
@@ -218,20 +444,42 @@ export function evaluateSondagemChecklist(params: {
   transcriptText: string;
   existingChecklist?: Record<string, { completed?: boolean; snippet?: string | null }> | null;
 }): SondagemChecklistResult {
-  const nicheKey = ["tourism", "turis", "travel"].includes(String(params.nicheId || "").toLowerCase())
+  const rawNiche = String(params.nicheId || "generic").trim().toLowerCase();
+  const canonicalNiche: UnifiedNicheId = ["tourism", "turis", "travel"].includes(rawNiche)
     ? "tourism"
-    : GENERIC_SONDAGEM_PILLARS[params.nicheId]
-      ? params.nicheId
-      : "default";
+    : rawNiche === "legal"
+      ? "law_firm"
+      : resolveUnifiedNicheId(rawNiche);
+  const nicheKey: UnifiedNicheId | "default" = GENERIC_SONDAGEM_PILLARS[canonicalNiche]
+    ? canonicalNiche
+    : "default";
 
   const definitions = GENERIC_SONDAGEM_PILLARS[nicheKey] || GENERIC_SONDAGEM_PILLARS.default;
   const text = String(params.transcriptText || "");
-  const existing = params.existingChecklist || {};
+  const existing = (params.existingChecklist || {}) as Record<string, any>;
+  const PILLAR_SYNONYMS: Record<string, string[]> = {
+    aonde: ["ambiente", "destination", "destino"],
+    agenda: ["prazo", "datas", "periodo"],
+    acompanhantes: ["composicao", "passageiros", "quartos"],
+    alvo: ["orcamento", "investimento", "perfil"],
+  };
 
   const pillars: SondagemPillarState[] = definitions.map((def) => {
-    const prev = existing[def.key];
-    let matchedSnippet: string | null = prev?.snippet ?? null;
-    let completed = Boolean(prev?.completed);
+    const candidateKeys = [def.key, ...(PILLAR_SYNONYMS[def.key] || [])];
+    let matchedSnippet: string | null = null;
+    let completed = false;
+    for (const k of candidateKeys) {
+      const entry = existing[k];
+      if (entry === true) {
+        completed = true;
+        break;
+      }
+      if (entry && typeof entry === "object" && entry.completed) {
+        completed = true;
+        matchedSnippet = entry.snippet ?? matchedSnippet;
+        break;
+      }
+    }
 
     if (!completed && text) {
       for (const rx of def.patterns) {

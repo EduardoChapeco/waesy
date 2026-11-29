@@ -789,43 +789,43 @@ export default function WorkspaceTurismoCockpitPage() {
     }
   }, [routeSearch.leadId, routeSearch.createProposal, leads]);
 
-  // Salvar Alterações do Perfil do Cliente no Lead
+  // Salvar Alterações do Perfil do Cliente no Lead (preserva campos não enviados em saves parciais)
   const handleSaveLeadFromDossier = async (updatedData: any) => {
     if (!selectedLead) return;
     try {
-      await updateLeadDetails({
-        data: {
-          leadId: selectedLead.id,
-          fullName: updatedData.name?.trim() || undefined,
-          phone: updatedData.phone?.trim() || undefined,
-          email: updatedData.email?.trim() || undefined,
-          destination: updatedData.destination || null,
-          destinationTags: updatedData.destination_tags,
-          interestType: updatedData.interest_type || null,
-          interestPeriod: updatedData.interest_period || undefined,
-          periodTags: updatedData.period_tags,
-          targetMonths: updatedData.target_months,
-          flexibilityDays: updatedData.flexibility_days,
-          dateFlexibilityMode: updatedData.date_flexibility_mode,
-          travelStart: updatedData.travel_start || null,
-          travelEnd: updatedData.travel_end || null,
-          roomOccupancies: updatedData.room_occupancies,
-          paxAdults: Number(updatedData.pax_adults) || 1,
-          paxChildren: Number(updatedData.pax_children) || 0,
-          paxInfants: Number(updatedData.pax_infants) || 0,
-          paxAges: updatedData.pax_ages,
-          rawIntentMarkdown: updatedData.raw_intent_markdown,
-          source: updatedData.source || null,
-          lead_source_detail: updatedData.lead_source_detail || null,
-          estimated_value_cents: updatedData.estimated_value_cents,
-          notes: updatedData.notes,
-          status: updatedData.status as any,
-          assigned_to: updatedData.assigned_to || null,
-          tags: updatedData.tags,
-          checklist: updatedData.checklist,
-          custom_fields: updatedData.custom_fields,
-        },
-      });
+      const payload: Record<string, any> = { leadId: selectedLead.id };
+      if (updatedData.name !== undefined) payload.fullName = updatedData.name?.trim() || undefined;
+      if (updatedData.phone !== undefined) payload.phone = updatedData.phone?.trim() || undefined;
+      if (updatedData.email !== undefined) payload.email = updatedData.email?.trim() || undefined;
+      if (updatedData.destination !== undefined) payload.destination = updatedData.destination || null;
+      if (updatedData.destination_tags !== undefined) payload.destinationTags = updatedData.destination_tags;
+      if (updatedData.interest_type !== undefined) payload.interestType = updatedData.interest_type || null;
+      if (updatedData.interest_period !== undefined) payload.interestPeriod = updatedData.interest_period || undefined;
+      if (updatedData.period_tags !== undefined) payload.periodTags = updatedData.period_tags;
+      if (updatedData.target_months !== undefined) payload.targetMonths = updatedData.target_months;
+      if (updatedData.flexibility_days !== undefined) payload.flexibilityDays = updatedData.flexibility_days;
+      if (updatedData.date_flexibility_mode !== undefined) payload.dateFlexibilityMode = updatedData.date_flexibility_mode;
+      if (updatedData.travel_start !== undefined) payload.travelStart = updatedData.travel_start || null;
+      if (updatedData.travel_end !== undefined) payload.travelEnd = updatedData.travel_end || null;
+      if (updatedData.room_occupancies !== undefined) payload.roomOccupancies = updatedData.room_occupancies;
+      if (updatedData.pax_adults !== undefined) payload.paxAdults = Number(updatedData.pax_adults) || 1;
+      if (updatedData.pax_children !== undefined) payload.paxChildren = Number(updatedData.pax_children) || 0;
+      if (updatedData.pax_infants !== undefined) payload.paxInfants = Number(updatedData.pax_infants) || 0;
+      if (updatedData.pax_ages !== undefined) payload.paxAges = updatedData.pax_ages;
+      if (updatedData.raw_intent_markdown !== undefined) payload.rawIntentMarkdown = updatedData.raw_intent_markdown;
+      if (updatedData.source !== undefined) payload.source = updatedData.source || null;
+      if (updatedData.lead_source_detail !== undefined) payload.lead_source_detail = updatedData.lead_source_detail || null;
+      if (updatedData.estimated_value_cents !== undefined) payload.estimated_value_cents = updatedData.estimated_value_cents;
+      if (updatedData.notes !== undefined) payload.notes = updatedData.notes;
+      if (updatedData.status !== undefined) payload.status = updatedData.status as any;
+      if (updatedData.assigned_to !== undefined) payload.assigned_to = updatedData.assigned_to || null;
+      if (updatedData.follow_up_at !== undefined) payload.follow_up_at = updatedData.follow_up_at || null;
+      if (updatedData.tags !== undefined) payload.tags = updatedData.tags;
+      if (updatedData.checklist !== undefined) payload.checklist = updatedData.checklist;
+      if (updatedData.attachments !== undefined) payload.attachments = updatedData.attachments;
+      if (updatedData.custom_fields !== undefined) payload.custom_fields = updatedData.custom_fields;
+
+      await updateLeadDetails({ data: payload as any });
       await refetchLeads();
       queryClient.invalidateQueries({ queryKey: ["tourism-cockpit-leads"] });
       setSelectedLead((prev: any) => (prev ? { ...prev, ...updatedData } : null));
@@ -1233,7 +1233,6 @@ export default function WorkspaceTurismoCockpitPage() {
           },
         ]}
         onMetricsClick={() => setIsDashboardOpen(true)}
-        metricsBadge={pipelineMetrics.totalPipelineCents > 0 ? formatMoney(pipelineMetrics.totalPipelineCents) : undefined}
         onColumnsClick={() => setIsCustomizerOpen(true)}
         secondaryActions={[
           {

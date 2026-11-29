@@ -14,6 +14,8 @@ import { Check, Loader2, ArrowRight, MessageSquare, AlertCircle, ShieldCheck, Bo
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { collectClientAttribution } from "@/lib/attribution-collector";
+import { sanitizeBrandedAppHref } from "@/lib/branded-app-links";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 
 interface LeadFormRendererProps {
   form: LeadFormDTO;
@@ -42,6 +44,7 @@ export function LeadFormRenderer({
   initialPhone,
   initialEmail,
 }: LeadFormRendererProps) {
+  const brandScope = useBrandedAppScope();
   // Estados de identificação básica com preenchimento opcional de perfil
   const [name, setName] = useState(initialName || initialProfile?.full_name || "");
   const [phone, setPhone] = useState(initialPhone || (initialProfile?.phone ? formatPhone(initialProfile.phone) : ""));
@@ -265,9 +268,15 @@ export function LeadFormRenderer({
           window.open(res.whatsappUrl!, "_blank", "noopener,noreferrer");
         }, 800);
       } else if (res.afterSubmitAction === "external_redirect" && (res as any).redirectUrl) {
-        setTimeout(() => {
-          window.location.href = (res as any).redirectUrl!;
-        }, 1200);
+        const rawRedirectUrl = String((res as any).redirectUrl);
+        const safeRedirectUrl = brandScope.isBrandedApp
+          ? sanitizeBrandedAppHref(rawRedirectUrl, { storeSlug: brandScope.storeSlug })
+          : rawRedirectUrl;
+        if (safeRedirectUrl) {
+          setTimeout(() => {
+            window.location.href = safeRedirectUrl;
+          }, 1200);
+        }
       }
     } catch (err: any) {
       console.error("[LeadFormRenderer] Erro ao submeter formulário:", err);

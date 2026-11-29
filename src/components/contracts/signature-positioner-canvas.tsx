@@ -34,6 +34,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Label } from "@/components/ui/label";
 import { type SignatureFieldDTO } from "@/services/contracts.functions";
 import { ContractMarkdownRenderer } from "@/components/contracts/contract-markdown-renderer";
+import { WaesyDocumentEditor } from "@/components/studio/WaesyDocumentEditor";
 import { paginateContractMarkdown } from "@/lib/contracts/document-file-parser";
 
 export interface SignerVisualInfo {
@@ -294,8 +295,14 @@ export function SignaturePositionerCanvas({
             <PenTool className="size-4" />
           </div>
           <div>
-            <h2 className="text-sm font-bold text-foreground">Posicionar Assinaturas e Rubricas</h2>
-            <p className="text-2xs text-muted-foreground">
+            <h2 className="text-sm font-bold text-foreground">
+              {readOnly
+                ? "Visualização do Instrumento A4"
+                : isEditingInPage && onContentMarkdownChange && !isPdfSource && !isImageSource
+                  ? "Edição do Instrumento A4"
+                  : "Posicionar Assinaturas e Rubricas"}
+            </h2>
+            <p className="text-xs text-muted-foreground">
               {documentTitle || "Arraste ou clique nas marcações para posicionar no documento"}
             </p>
           </div>
@@ -416,7 +423,20 @@ export function SignaturePositionerCanvas({
         </aside>
         )}
 
-        {/* Canvas de Visualização do Documento A4 Real */}
+        {/* Canvas de Visualização do Documento A4 Real ou Editor Word Header */}
+        {isEditingInPage && onContentMarkdownChange && !readOnly && !isPdfSource && !isImageSource ? (
+          <main className="flex-1 min-h-0 flex flex-col overflow-hidden">
+            <WaesyDocumentEditor
+              layoutMode="word_header"
+              value={contentMarkdown || ""}
+              onChange={onContentMarkdownChange}
+              minHeightClass="min-h-140"
+              documentTitleHeader={sourceFileName || documentTitle || "Instrumento Contratual"}
+              pageBadgeLabel={`Página ${currentPage} de ${effectivePageCount}`}
+              placeholder="Redija o contrato diretamente nesta folha A4..."
+            />
+          </main>
+        ) : (
         <main className="flex-1 bg-muted/40 p-4 md:p-8 flex items-start justify-center overflow-auto">
           <div
             ref={containerRef}
@@ -445,46 +465,7 @@ export function SignaturePositionerCanvas({
               </div>
             </div>
 
-            {/* Floating toolbar when in-page editing is enabled */}
-            {isEditingInPage && !readOnly && onContentMarkdownChange && !isPdfSource && !isImageSource && (
-              <div className="px-4 py-2 border-b border-border/60 bg-muted/40 flex flex-wrap items-center justify-between gap-2 text-xs relative z-10">
-                <span className="text-2xs font-semibold text-primary uppercase tracking-wider">
-                  Redação Direta na Folha
-                </span>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => onContentMarkdownChange((contentMarkdown || "") + "\n## Nova Cláusula\n")}
-                    className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-2 rounded-md border border-border bg-card text-2xs font-semibold hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    + Cláusula
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onContentMarkdownChange((contentMarkdown || "") + "\n**Texto em destaque** ")}
-                    className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-2 rounded-md border border-border bg-card text-2xs font-bold hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    B
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onContentMarkdownChange((contentMarkdown || "") + "\n*Texto em itálico* ")}
-                    className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-2 rounded-md border border-border bg-card text-2xs italic hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    I
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onContentMarkdownChange((contentMarkdown || "") + "\n| Item | Valor |\n| :--- | ---: |\n| Item 01 | R$ 0,00 |\n")}
-                    className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-2 rounded-md border border-border bg-card text-2xs font-semibold hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    Tabela
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Conteúdo Real da Folha: PDF Nativo, Imagem Digitalizada ou Minuta Renderizada / Editável */}
+            {/* Conteúdo Real da Folha: PDF Nativo, Imagem Digitalizada ou Minuta Renderizada (HTML/Markdown) */}
             <div className="relative flex-1 overflow-y-auto">
               {isPdfSource && sourceFileSignedUrl ? (
                 <iframe
@@ -499,15 +480,6 @@ export function SignaturePositionerCanvas({
                     src={sourceFileSignedUrl}
                     alt={sourceFileName || documentTitle || "Documento anexado"}
                     className="max-w-full max-h-full object-contain pointer-events-none"
-                  />
-                </div>
-              ) : isEditingInPage && onContentMarkdownChange && !readOnly ? (
-                <div className="h-full px-8 py-6 flex flex-col">
-                  <textarea
-                    value={contentMarkdown || ""}
-                    onChange={(e) => onContentMarkdownChange(e.target.value)}
-                    placeholder="Comece a redigir o contrato diretamente nesta folha A4..."
-                    className="w-full h-full resize-none bg-transparent border-0 focus:outline-none font-serif text-sm text-foreground/90 leading-relaxed"
                   />
                 </div>
               ) : (paginatedPages[currentPage - 1] || "").trim().length > 0 ? (
@@ -665,6 +637,7 @@ export function SignaturePositionerCanvas({
             </div>
           </div>
         </main>
+        )}
       </div>
 
       {/* Barra de Ações Inferior (Trocar Arquivo / Mesclar / Avançar) */}

@@ -136,7 +136,7 @@ function AdminMasterLandingsPage() {
       </div>
 
       <Tabs defaultValue="hero" className="space-y-6">
-        <TabsList className="inline-flex h-11 min-h-11 bg-muted/60 p-1 rounded-xl border border-border/60">
+        <TabsList className="inline-flex h-11 min-h-11 bg-muted/60 p-1 rounded-lg border border-border/60">
           <TabsTrigger value="hero" className="h-9 px-4 text-xs font-semibold rounded-lg gap-2">
             <Layers className="size-3.5" />
             <span>Hero &amp; Mídia</span>

@@ -555,7 +555,7 @@ export async function extractMediaAndChatToLeadAndKnowledge(params: {
     };
   }
 
-  const canonicalNiche = resolveUnifiedNicheId(storeNiche || "turismo");
+  const canonicalNiche = resolveUnifiedNicheId(storeNiche || "generic");
   const catalogContext =
     availableCatalogTitles.length > 0
       ? `Itens/Pacotes reais do catálogo da loja:\n${availableCatalogTitles.slice(0, 25).map((t) => `- ${t}`).join("\n")}`
@@ -700,7 +700,7 @@ Nunca invente dados que não estejam visíveis ou escritos.`,
   if (targetLeadId && summary) {
     const { data: leadRow } = await db
       .from("leads_crm")
-      .select("id, custom_fields")
+      .select("id, customer_id, custom_fields, structured_dossier")
       .eq("id", targetLeadId)
       .eq("store_id", storeId)
       .maybeSingle();
@@ -720,9 +720,19 @@ Nunca invente dados que não estejam visíveis ou escritos.`,
         ...prevExt.filter((it: any) => !targetMsg?.id || it?.message_id !== targetMsg.id),
       ].slice(0, 12);
 
-      await db
+      // Atualiza Ficha Estruturada Viva do Lead + Cliente + RAG seletivo com os dados extraídos da mídia/OCR
+      const { extractDossierDeterministically, upsertSelectiveStoreRagChunk } = await import(
+        "@/services/whatsapp-memory-layers.server"
+      );
+      const dossierRes = extractDossierDeterministically(
+        `${summary}\n${knowledgeFacts.join("\n")}\n${JSON.stringify(extractedFields)}`,
+        (leadRow as any).structured_dossier || null,
+      );
+
+      const { error: leadUpdateErr } = await db
         .from("leads_crm")
         .update({
+          structured_dossier: dossierRes.dossier,
           custom_fields: {
             ...curCustom,
             media_extractions: nextExt,
@@ -730,6 +740,27 @@ Nunca invente dados que não estejam visíveis ou escritos.`,
         })
         .eq("id", targetLeadId)
         .eq("store_id", storeId);
+
+      if (leadUpdateErr) {
+        console.warn("[whatsapp-media-intelligence] Falha ao atualizar lead com extração:", leadUpdateErr.message);
+      }
+
+      if ((leadRow as any).customer_id) {
+        await db
+          .from("customers_crm")
+          .update({ structured_dossier: dossierRes.dossier })
+          .eq("id", (leadRow as any).customer_id)
+          .eq("store_id", storeId);
+      }
+
+      await upsertSelectiveStoreRagChunk(db, {
+        storeId,
+        leadId: targetLeadId,
+        threadId: thread?.id || null,
+        memoryDomain: "ocr_quote",
+        content: `[Extração Mídia/OCR] ${summary}`,
+        metadata: { extractedFields, matchedCatalogTitle },
+      });
     }
   }
 

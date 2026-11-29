@@ -182,7 +182,7 @@ function ChannelDREPage() {
               size="sm"
               onClick={handleExport}
               disabled={exporting}
-              className="rounded-lg text-xs font-bold h-9 gap-2 cursor-pointer"
+              className="rounded-lg text-xs font-bold h-11 min-h-11 sm:h-9 gap-2 cursor-pointer"
             >
               <FileSpreadsheet className="size-3.5 text-emerald-600" />
               <span>{exporting ? "Exportando..." : "Exportar CSV"}</span>

@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/commerce/page-header";
 import { Button } from "@/components/ui/button";
+import { SegmentedControl } from "@/design-system/components";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
@@ -235,34 +236,15 @@ export function TableReservationsPage({ embedded = false, storeProp }: { embedde
  </Button>
 
  {/* Toggle vista */}
- <div className="flex items-center bg-muted/60 p-1 rounded-lg border border-border/60">
- <button
- type="button"
- onClick={() => setActiveView("map")}
- className={cn(
- "flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-bold transition-colors duration-200 cursor-pointer",
- activeView === "map"
- ? "bg-background text-foreground shadow-2xs"
- : "text-muted-foreground hover:text-foreground",
- )}
- >
- <LayoutGrid className="size-3.5" />
- Mapa
- </button>
- <button
- type="button"
- onClick={() => setActiveView("list")}
- className={cn(
- "flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-bold transition-colors duration-200 cursor-pointer",
- activeView === "list"
- ? "bg-background text-foreground shadow-2xs"
- : "text-muted-foreground hover:text-foreground",
- )}
- >
- <List className="size-3.5" />
- Lista
- </button>
- </div>
+ <SegmentedControl
+   size="sm"
+   value={activeView}
+   onChange={(val) => setActiveView(val as "map" | "list")}
+   options={[
+     { id: "map", label: "Mapa", icon: <LayoutGrid className="size-3.5" /> },
+     { id: "list", label: "Lista", icon: <List className="size-3.5" /> },
+   ]}
+ />
 
  <Sheet open={dialogOpen} onOpenChange={setDialogOpen}>
  <SheetTrigger asChild>

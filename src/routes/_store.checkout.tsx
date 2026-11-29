@@ -3023,7 +3023,7 @@ function CheckoutPageContent({ loaderData }: { loaderData: any }) {
    <Button
    onClick={handleSubmitOrder}
    disabled={isSubmitting}
-   className="flex-1 h-11 rounded-xl bg-primary text-primary-foreground font-semibold text-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary active:scale-98 flex items-center justify-center gap-2"
+   className="flex-1 h-11 rounded-lg bg-primary text-primary-foreground font-semibold text-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary active:scale-98 flex items-center justify-center gap-2"
    >
    {isSubmitting ? (
    <>

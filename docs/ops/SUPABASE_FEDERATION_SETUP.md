@@ -61,6 +61,14 @@ Todos os segredos abaixo estão encriptados no ambiente `production` do projeto 
    npm run build
    npx wrangler pages deploy dist --project-name usewaesy --branch main --no-bundle --commit-dirty=true
    ```
+4. **Encapsulamento Portátil & Manifesto Multi-Supabase (GitHub Zero-Trust):**
+   - Manifesto público versionado com todas as variáveis, refs e chaves `anon` verificadas dos 3 projetos: [docs/ops/multi-supabase-env-manifest.json](./multi-supabase-env-manifest.json) (atualizado por `npm run env:manifest`).
+   - Para transportar `.env.secrets`, `.env*` e `wrangler.toml` criptografados (AES-256-GCM + scrypt) entre máquinas via armazenamento pessoal/cofre (arquivo `.env.vault.enc` mantido no `.gitignore`):
+     ```powershell
+     $env:WAESY_VAULT_PASSPHRASE="<FRASE_FORTE_12+_CHARS>"
+     node scripts/ops/env-vault.mjs seal    # gerar .env.vault.enc na máquina origem
+     node scripts/ops/env-vault.mjs unseal  # restaurar todos os .env* na máquina destino
+     ```
 
 Para atualizar segredos no Cloudflare Pages a partir do `.env.secrets`, utilize [scripts/ops/push-cloudflare-secrets.mjs](../../scripts/ops/push-cloudflare-secrets.mjs) e [scripts/ops/set-cloudflare-offload-secrets.mjs](../../scripts/ops/set-cloudflare-offload-secrets.mjs).
 
@@ -68,6 +76,10 @@ Para atualizar segredos no Cloudflare Pages a partir do `.env.secrets`, utilize 
 
 ## 4. Validação, Typecheck e Deploy End-to-End
 
-- **Diagnóstico de `npm run typecheck`:** O projeto possui `6.780` arquivos TypeScript resolvidos e `src/routeTree.gen.ts` com `10.465` linhas (480+ rotas TanStack Router), tornando o `tsc --noEmit` global lento em máquinas locais. Caso `tsc` trave por cache incremental, limpe `tsconfig.tsbuildinfo` / `.tsbuildinfo-check` ou valide via `npm run build` + `npx vitest run` + gates estáticos (`check:schema`, `check:bff`, `check:types-ssot`, `check:cycles`, `lint:design`).
-- **Supabase Primary (`wlxapubsesiwtxzbuygt`):** Todas as `667` migrações SQL (até `20270623000000`) e a Edge Function `infotravel-connector` devem estar sincronizadas via Management API / `npx supabase functions deploy --project-ref wlxapubsesiwtxzbuygt --use-api --yes`.
-- **Cloudflare Pages (`usewaesy`):** Executar `node scripts/ops/push-cloudflare-secrets.mjs` para garantir os `17` segredos de federação em produção e publicar `dist/` com `npx wrangler pages deploy dist --project-name usewaesy --branch main --no-bundle --commit-dirty=true`.
+- **Diagnóstico de `npm run typecheck`:** O projeto possui `6.780+` arquivos TypeScript resolvidos e `src/routeTree.gen.ts` com `10.465+` linhas (480+ rotas TanStack Router), exigindo `--max-old-space-size=8192`.
+- **Deploy Multi-Supabase Completo (3 Projetos — `PRIMARY`, `OFFLOAD` e `ARCHIVE`):**
+  ```bash
+  npm run deploy:supabases:all
+  ```
+  Executa [scripts/ops/deploy-all-supabases.mjs](../../scripts/ops/deploy-all-supabases.mjs): valida disco `/data` (`>= 16 MB`), aplica todas as `684` migrações SQL pendentes via Management API em todos os nós, recarrega PostgREST (`NOTIFY pgrst, 'reload schema'`), reaplica hardening federado (`pg_cron` = 0, FKs cross-node e `REVOKE anon/authenticated`) nos nós `OFFLOAD` e `ARCHIVE` e publica a Edge Function `infotravel-connector` via `--use-api`.
+- **Cloudflare Pages (`usewaesy`):** Executar `node scripts/ops/push-cloudflare-secrets.mjs` para sincronizar os segredos de federação em produção, gerar `dist/` (`npm run build`, encapsulando `fallbackEnv` em `dist/_worker.js/index.js` via `scripts/wrap-worker.js`) e publicar via `npx wrangler pages deploy dist --project-name usewaesy --branch main --no-bundle`.

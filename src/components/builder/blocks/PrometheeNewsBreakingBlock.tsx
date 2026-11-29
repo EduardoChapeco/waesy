@@ -3,6 +3,7 @@ import { Clock, Flame } from "lucide-react";
 import type { BaseSiteBlockProps, PrometheeNewsBreakingBlockData } from "@/types/omni-builder";
 import { normalizePrometheeArticle, type NormalizedPrometheeArticle } from "@/lib/news/news-studio-templates";
 import { usePrometheePortalController } from "@/components/news/promethee-portal-store";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 
 export interface PrometheeNewsBreakingBlockProps extends BaseSiteBlockProps {
   data: PrometheeNewsBreakingBlockData;
@@ -20,7 +21,10 @@ export function PrometheeNewsBreakingBlock({
   products = [],
   newsArticles = [],
 }: PrometheeNewsBreakingBlockProps) {
+  const brandScope = useBrandedAppScope();
   const portal = usePrometheePortalController();
+  const resolvedArticlePageHref =
+    isEditing || brandScope.isBrandedApp ? undefined : data?.articlePageHref || undefined;
 
   const breakingItems = useMemo<NormalizedPrometheeArticle[]>(() => {
     const rawPool =
@@ -78,7 +82,7 @@ export function PrometheeNewsBreakingBlock({
               key={art.id}
               type="button"
               onClick={() =>
-                portal.openArticle(art, isEditing ? undefined : data?.articlePageHref || undefined)
+                portal.openArticle(art, resolvedArticlePageHref)
               }
               className="w-72 sm:w-80 shrink-0 snap-start rounded-3xl border border-border bg-card hover:bg-muted/30 p-3 text-left flex flex-col justify-between gap-3 transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >

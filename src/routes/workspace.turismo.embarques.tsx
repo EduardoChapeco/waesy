@@ -14,6 +14,7 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { WorkspaceCanonicalToolbar } from '@/components/workspace/workspace-canonical-toolbar';
+import { SegmentedControl } from '@/design-system/components';
 import { EmptyState } from '@/components/state/states';
 import { cn } from '@/lib/utils';
 import { FileAttachmentUpload } from '@/components/ui/file-attachment-upload';
@@ -522,26 +523,19 @@ function WorkspaceBoardingPage() {
           onClick: () => setOcrModalOpen(true),
         }}
         filterSlot={
-          <div className="waesy-tab-strip flex items-center gap-2 py-1 max-w-full">
-            {[
-              { id: 'all', label: 'Todos' },
-              { id: 'urgent', label: `Urgentes (${urgentCount})` },
-              { id: 'booked', label: 'Confirmados' },
-              { id: 'voucher_issued', label: 'Vouchers' },
-              { id: 'in_travel', label: 'Em Viagem' },
-            ].map(tab => (
-              <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                className={`h-11 px-4 rounded-lg text-xs text-muted-foreground/75 font-semibold whitespace-nowrap transition-colors cursor-pointer shrink-0 flex items-center justify-center ${
-                  activeTab === tab.id
-                    ? 'bg-primary text-primary-foreground font-bold '
-                    : 'bg-muted text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
+          <div className="waesy-tab-strip flex items-center max-w-full">
+            <SegmentedControl
+              size="sm"
+              value={activeTab}
+              onChange={(val) => setActiveTab(val)}
+              options={[
+                { id: 'all', label: 'Todos' },
+                { id: 'urgent', label: `Urgentes (${urgentCount})` },
+                { id: 'booked', label: 'Confirmados' },
+                { id: 'voucher_issued', label: 'Vouchers' },
+                { id: 'in_travel', label: 'Em Viagem' },
+              ]}
+            />
           </div>
         }
       />

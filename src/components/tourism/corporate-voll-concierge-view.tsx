@@ -39,6 +39,7 @@ interface CorporateVollConciergeViewProps {
   agencyId?: string;
   corporatePortalUrl?: string;
   corporatePortalLabel?: string;
+  isBrandedApp?: boolean;
   className?: string;
   /** WhatsApp da agencia (somente digitos). Sem valor, o concierge fica oculto. */
   whatsappNumber?: string;
@@ -52,6 +53,7 @@ export function CorporateVollConciergeView({
   agencyId,
   corporatePortalUrl,
   corporatePortalLabel = "Abrir App de Viagens Corporativas",
+  isBrandedApp = false,
   className,
   whatsappNumber,
 }: CorporateVollConciergeViewProps) {
@@ -167,16 +169,18 @@ export function CorporateVollConciergeView({
             </Button>
           )}
           {isLinked ? (
-            <Button
-              asChild
-              className="h-11 min-h-11 px-4 rounded-lg bg-orange-600 hover:bg-orange-700 text-primary-foreground font-bold text-xs gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <Link to="/workspace/empresa/viagens">
-                <Buildings size={16} weight="bold" />
-                <span>Painel Corporativo Completo</span>
-                <ArrowRight size={14} />
-              </Link>
-            </Button>
+            !isBrandedApp && (
+              <Button
+                asChild
+                className="h-11 min-h-11 px-4 rounded-lg bg-orange-600 hover:bg-orange-700 text-primary-foreground font-bold text-xs gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <Link to="/workspace/empresa/viagens">
+                  <Buildings size={16} weight="bold" />
+                  <span>Painel Corporativo Completo</span>
+                  <ArrowRight size={14} />
+                </Link>
+              </Button>
+            )
           ) : (
             <Button
               type="button"
@@ -239,15 +243,17 @@ export function CorporateVollConciergeView({
             >
               Solicitar Associação da Empresa
             </Button>
-            <Button
-              asChild
-              variant="outline"
-              className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-ring w-full sm:w-auto"
-            >
-              <Link to="/workspace/empresa/viagens">
-                Conhecer Recursos Corporativos
-              </Link>
-            </Button>
+            {!isBrandedApp && (
+              <Button
+                asChild
+                variant="outline"
+                className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-ring w-full sm:w-auto"
+              >
+                <Link to="/workspace/empresa/viagens">
+                  Conhecer Recursos Corporativos
+                </Link>
+              </Button>
+            )}
           </div>
         </div>
       )}
@@ -365,6 +371,7 @@ export function CorporateVollConciergeView({
             mode="b2b"
             title="Precisa de um carro?"
             initialDays={3}
+            isBrandedApp={isBrandedApp}
           />
         </div>
       )}

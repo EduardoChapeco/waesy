@@ -1689,19 +1689,15 @@ export const dispatchRadarOpportunityViaWhatsAppFn = createServerFn({ method: "P
       throw new Error("Lead não possui telefone WhatsApp válido.");
     }
 
-    const { data: waInstance } = await db
-      .from("whatsapp_channel_instances")
-      .select("id, provider")
-      .eq("store_id", staff.store_id)
-      .eq("is_active", true)
-      .order("is_default", { ascending: false })
-      .order("updated_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    if (!waInstance?.id) {
-      throw new Error("Nenhuma instância WhatsApp ativa configurada na loja.");
-    }
+    const { requireStoreModuleAccess } = await import("@/lib/auth-guards.server");
+    const { requireStoreConnectedWhatsApp } = await import(
+      "@/lib/whatsapp/whatsapp-connection-ssot.server"
+    );
+    await requireStoreModuleAccess("module_omnichannel_whatsapp", staff.store_id, {
+      db,
+      identity: staff,
+    });
+    const waInstance = await requireStoreConnectedWhatsApp(db, staff.store_id);
 
     const firstName = String(lead.full_name || "Viajante").trim().split(/\s+/)[0] || "Viajante";
     const lines = [
@@ -1714,27 +1710,47 @@ export const dispatchRadarOpportunityViaWhatsAppFn = createServerFn({ method: "P
     const messageText = lines.join("\n\n");
     const idempotencyKey = `radar_match:${staff.store_id}:${lead.id}:${data.destinationCity.toLowerCase()}:${new Date().toISOString().slice(0, 10)}`;
 
-    const { error: obErr } = await db.from("whatsapp_outbox").upsert(
-      {
-        store_id: staff.store_id,
-        channel_instance_id: waInstance.id,
-        provider: waInstance.provider || "evolution_api",
-        idempotency_key: idempotencyKey,
-        recipient_phone: phoneDigits,
-        message_type: "text",
-        payload: {
-          text: messageText,
-          origin: "ai_autonomous",
-          agent_slug: "turis_matchmaker_consultivo",
-          simulate_presence: true,
-          lead_id: lead.id,
+    const { data: obRow, error: obErr } = await db
+      .from("whatsapp_outbox")
+      .upsert(
+        {
+          store_id: staff.store_id,
+          channel_instance_id: waInstance.id,
+          provider: waInstance.provider || "evolution_api",
+          idempotency_key: idempotencyKey,
+          recipient_phone: phoneDigits,
+          message_type: "text",
+          payload: {
+            text: messageText,
+            origin: "ai_autonomous",
+            agent_slug: "turis_matchmaker_consultivo",
+            simulate_presence: true,
+            lead_id: lead.id,
+          },
+          status: "pending",
         },
-        status: "pending",
-      },
-      { onConflict: "store_id,idempotency_key" },
-    );
+        { onConflict: "store_id,idempotency_key" },
+      )
+      .select("id")
+      .maybeSingle();
 
     if (obErr) throw new Error(`Falha ao enfileirar oportunidade no WhatsApp: ${obErr.message}`);
+
+    const { runWhatsAppOutboxWorker } = await import("./whatsapp-outbox.worker");
+    await runWhatsAppOutboxWorker({ batchSize: 3 }).catch(() => null);
+
+    if (obRow?.id) {
+      const { data: obStatus } = await db
+        .from("whatsapp_outbox")
+        .select("status, last_error_message")
+        .eq("id", obRow.id)
+        .maybeSingle();
+      if (obStatus?.status === "failed" || obStatus?.status === "dead_letter") {
+        throw new Error(
+          obStatus.last_error_message || "O provedor WhatsApp rejeitou o disparo da oportunidade.",
+        );
+      }
+    }
 
     return {
       success: true,

@@ -73,6 +73,7 @@ vi.mock("@/lib/server-access", () => ({
     }
     return state.identity;
   },
+  requireStoreVerticalAccess: vi.fn(async () => undefined),
 }));
 
 vi.mock("@/services/travel-quote-session.service", () => ({

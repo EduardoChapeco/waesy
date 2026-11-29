@@ -149,7 +149,7 @@ export function WorkspaceCanonicalToolbar({
           <div
             role="group"
             aria-label="Modo de visualização"
-            className="waesy-tab-strip items-center gap-1 p-1 rounded-lg bg-muted/50 border border-border/60 shrink-0"
+            className="inline-flex items-center h-11 min-h-11 sm:h-9 sm:min-h-9 gap-1 p-1 rounded-lg bg-muted/50 border border-border/70 shrink-0"
           >
             {viewModes!.map((vm) => {
               const VmIcon = vm.icon;
@@ -161,9 +161,9 @@ export function WorkspaceCanonicalToolbar({
                   onClick={() => onViewModeChange(vm.id)}
                   aria-pressed={isVmActive}
                   className={cn(
-                    "flex items-center gap-2 px-3 rounded-md text-xs font-medium whitespace-nowrap shrink-0 h-11 min-h-11 sm:h-8 sm:min-h-8 transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+                    "inline-flex items-center gap-2 px-3 rounded-md text-xs font-medium whitespace-nowrap shrink-0 h-full transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     isVmActive
-                      ? "bg-background text-foreground font-semibold border border-border/60"
+                      ? "bg-background text-foreground font-semibold border border-border/70"
                       : "text-muted-foreground hover:text-foreground hover:bg-muted/40"
                   )}
                 >
@@ -204,54 +204,59 @@ export function WorkspaceCanonicalToolbar({
 
   return (
     <div className={cn("waesy-toolbar-container flex flex-col gap-3 py-1 select-none w-full min-w-0", className)}>
-      {/* ── TIER 1: Abas de Visualização (Linear / Apple HIG minimalista, com scroll interno proporcional) + Utilitários de Visão ── */}
+      {/* ── TIER 1: Abas Segmentadas (Altura Canônica Unificada 36px/44px) + Utilitários de Visão ── */}
       {hasTier1 && (
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 w-full min-w-0 border-b border-border/50 pb-2">
-          {/* LADO ESQUERDO: Abas Segmentadas Limpas */}
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 w-full min-w-0 border-b border-border pb-3">
+          {/* LADO ESQUERDO: Abas Segmentadas dentro de Trilho Coeso */}
           {hasTabs ? (
-            <div role="tablist" className="waesy-tab-strip items-center flex-1 min-w-0 gap-1 snap-x snap-mandatory">
-              {effectiveTabs.map((item) => {
-                const Icon = item.icon;
-                const isActive = currentActive === item.id;
-                const iconColor = getSemanticIconColor(item.id, item.iconColor);
+            <div
+              role="tablist"
+              className="waesy-tab-strip items-center flex-1 min-w-0 snap-x snap-mandatory"
+            >
+              <div className="inline-flex items-center h-11 min-h-11 sm:h-9 sm:min-h-9 p-1 rounded-lg bg-muted/50 border border-border/70 gap-1 shrink-0">
+                {effectiveTabs.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = currentActive === item.id;
+                  const iconColor = getSemanticIconColor(item.id, item.iconColor);
 
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={isActive}
-                    onClick={() => handleTabSelect?.(item.id)}
-                    className={cn(
-                      "flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium transition-colors motion-reduce:transition-none cursor-pointer whitespace-nowrap shrink-0 snap-start h-11 min-h-11 sm:h-9 sm:min-h-9 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
-                      isActive
-                        ? "bg-muted/80 text-foreground font-semibold"
-                        : "text-muted-foreground hover:text-foreground hover:bg-muted/40"
-                    )}
-                  >
-                    {Icon && (
-                      <Icon
-                        className={cn(
-                          "size-3.5 shrink-0 transition-colors",
-                          isActive ? iconColor : "text-muted-foreground"
-                        )}
-                      />
-                    )}
-                    <span>{item.label}</span>
-                    {item.count !== undefined && item.count > 0 && (
-                      <Badge
-                        variant="secondary"
-                        className={cn(
-                          "ml-1 text-xs px-2 py-0 h-5 rounded-md font-mono leading-none border-0 shrink-0",
-                          isActive ? "bg-background text-foreground" : "bg-muted/60 text-muted-foreground"
-                        )}
-                      >
-                        {item.count}
-                      </Badge>
-                    )}
-                  </button>
-                );
-              })}
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      onClick={() => handleTabSelect?.(item.id)}
+                      className={cn(
+                        "inline-flex items-center gap-2 px-3 rounded-md text-xs font-medium transition-colors motion-reduce:transition-none cursor-pointer whitespace-nowrap shrink-0 snap-start h-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        isActive
+                          ? "bg-background text-foreground font-semibold border border-border/70"
+                          : "text-muted-foreground hover:text-foreground hover:bg-muted/40"
+                      )}
+                    >
+                      {Icon && (
+                        <Icon
+                          className={cn(
+                            "size-3.5 shrink-0 transition-colors",
+                            isActive ? iconColor : "text-muted-foreground"
+                          )}
+                        />
+                      )}
+                      <span>{item.label}</span>
+                      {item.count !== undefined && item.count > 0 && (
+                        <Badge
+                          variant="secondary"
+                          className={cn(
+                            "ml-1 text-2xs px-2 py-0 h-5 rounded font-mono tabular-nums leading-none border-0 shrink-0",
+                            isActive ? "bg-muted text-foreground" : "bg-muted/60 text-muted-foreground"
+                          )}
+                        >
+                          {item.count}
+                        </Badge>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           ) : normalizedTitle ? (
             <span className="text-sm font-semibold text-foreground truncate min-w-0">
@@ -261,7 +266,7 @@ export function WorkspaceCanonicalToolbar({
             <div />
           )}
 
-          {/* LADO DIREITO DO TIER 1: View Switcher, Métricas & Customização de Colunas */}
+          {/* LADO DIREITO DO TIER 1: View Switcher, Colunas & Métricas (Exatamente mesma altura 36px/44px) */}
           {(effectiveViewSwitcher || handleDashboard || handleColumns) && (
             <div
               className={cn(
@@ -269,14 +274,14 @@ export function WorkspaceCanonicalToolbar({
                 effectiveViewSwitcher ? "flex" : "hidden waesy-expanded-flex"
               )}
             >
-              {effectiveViewSwitcher && <div className="shrink-0">{effectiveViewSwitcher}</div>}
+              {effectiveViewSwitcher && <div className="shrink-0 flex items-center">{effectiveViewSwitcher}</div>}
               {handleColumns && (
                 <Button
                   type="button"
-                  variant="ghost"
+                  variant="outline"
                   size="sm"
                   onClick={handleColumns}
-                  className="hidden waesy-expanded-flex h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg border border-transparent hover:border-border/70 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/60 gap-2 shrink-0 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  className="hidden waesy-expanded-flex h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg border-border/70 text-xs font-medium text-foreground hover:bg-muted/60 gap-2 shrink-0 whitespace-nowrap cursor-pointer shadow-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   title="Personalizar Colunas do Kanban"
                 >
                   <Settings2 className="size-3.5 text-muted-foreground shrink-0" />
@@ -290,17 +295,10 @@ export function WorkspaceCanonicalToolbar({
                   variant="outline"
                   size="sm"
                   onClick={handleDashboard}
-                  className="hidden waesy-expanded-flex h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium border-border/70 text-foreground hover:bg-muted/60 gap-2 shrink-0 whitespace-nowrap cursor-pointer shadow-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  className="hidden waesy-expanded-flex h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium border-border/70 text-foreground hover:bg-muted/60 gap-2 shrink-0 whitespace-nowrap cursor-pointer shadow-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <BarChart3 className="size-3.5 text-primary shrink-0" />
                   <span>{effectiveDashboardLabel}</span>
-                  {metricsBadge ? (
-                    <span className="text-xs font-mono font-semibold bg-muted/70 px-2 py-0 h-5 inline-flex items-center rounded-md text-foreground shrink-0">
-                      {metricsBadge}
-                    </span>
-                  ) : hasActiveMetrics ? (
-                    <span className="size-2 rounded-full bg-emerald-500 animate-pulse motion-reduce:animate-none shrink-0" />
-                  ) : null}
                 </Button>
               )}
             </div>
@@ -348,11 +346,11 @@ export function WorkspaceCanonicalToolbar({
             </div>
           )}
 
-          {/* ZONA 2: Trilho Rolável de Filtros Desktop + Slot Contextual (Anti-sobreposição) */}
+          {/* ZONA 2: Trilho Rolável de Filtros Desktop + Slot Contextual (Alinhamento Vertical 0px) */}
           {((filters && filters.length > 0) || filterSlot) && (
             <div
               className={cn(
-                "waesy-toolbar-filters waesy-tab-strip items-center gap-2 py-1",
+                "waesy-toolbar-filters waesy-tab-strip items-center gap-2",
                 !filterSlot && "hidden waesy-expanded-flex"
               )}
             >
@@ -382,7 +380,7 @@ export function WorkspaceCanonicalToolbar({
           )}
 
           {/* ZONA 3: Trilho de Ações Secundárias, Métricas (sem abas) e CTA Primário */}
-          <div className="waesy-toolbar-actions waesy-tab-strip items-center gap-2 py-1">
+          <div className="waesy-toolbar-actions waesy-tab-strip items-center gap-2">
             {/* Quando NÃO houver abas no Tier 1, exibimos Métricas e Colunas aqui no Desktop */}
             {hasTabs === false && handleColumns && (
               <Button
@@ -408,13 +406,6 @@ export function WorkspaceCanonicalToolbar({
               >
                 <BarChart3 className="size-3.5 text-primary shrink-0" />
                 <span>{effectiveDashboardLabel}</span>
-                {metricsBadge ? (
-                  <span className="text-xs font-mono font-semibold bg-muted/70 px-2 py-0 h-5 inline-flex items-center rounded-md text-foreground shrink-0">
-                    {metricsBadge}
-                  </span>
-                ) : hasActiveMetrics ? (
-                  <span className="size-2 rounded-full bg-emerald-500 animate-pulse motion-reduce:animate-none shrink-0" />
-                ) : null}
               </Button>
             )}
 

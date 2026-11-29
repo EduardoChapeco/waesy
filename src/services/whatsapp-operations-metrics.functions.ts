@@ -3,6 +3,61 @@ import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
 import { STAFF_MEMBER_ROLES } from "@/lib/architecture/module-plan-governance";
+import {
+  extractGovernanceAgentPermission,
+  resolveEffectiveConcurrencyLimit,
+} from "@/lib/atendimento/concurrency-limits";
+
+export type OperationalWorkerHealthStatus = "healthy" | "degraded" | "inactive";
+
+export function resolveOperationalWorkerStatus(params: {
+  rawStatus?: string | null;
+  connectedChannels?: number;
+  outboxPending?: number;
+  outboxFailed?: number;
+  outboxDeadLetter?: number;
+  workerCount?: number;
+}): OperationalWorkerHealthStatus {
+  const raw = String(params.rawStatus || "").trim().toLowerCase();
+  const connectedChannels = Number(params.connectedChannels || 0);
+  const outboxPending = Number(params.outboxPending || 0);
+  const outboxFailed = Number(params.outboxFailed || 0);
+  const outboxDeadLetter = Number(params.outboxDeadLetter || 0);
+  const workerCount = Number(params.workerCount || 0);
+
+  if (
+    raw === "degraded" ||
+    raw === "failed" ||
+    raw === "stale" ||
+    outboxDeadLetter > 0 ||
+    outboxFailed > 0 ||
+    (outboxPending > 0 && workerCount === 0)
+  ) {
+    return "degraded";
+  }
+
+  if (
+    raw === "healthy" ||
+    raw === "running" ||
+    raw === "idle" ||
+    raw === "starting" ||
+    connectedChannels > 0 ||
+    workerCount > 0
+  ) {
+    return "healthy";
+  }
+
+  return "inactive";
+}
+
+export function formatOperationalWorkerStatusLabel(
+  status: string | null | undefined,
+): "Ativo" | "Requer Atenção" | "Aguardando Primeiro Canal" {
+  const normalized = resolveOperationalWorkerStatus({ rawStatus: status });
+  if (normalized === "healthy") return "Ativo";
+  if (normalized === "degraded") return "Requer Atenção";
+  return "Aguardando Primeiro Canal";
+}
 
 export const WhatsAppOperationsMetricsSchema = z.object({ storeId: z.string().uuid().optional() });
 export type WhatsAppOperationsMetricsDTO = {
@@ -11,7 +66,7 @@ export type WhatsAppOperationsMetricsDTO = {
   conversations: { open: number; unassigned: number; first_response_avg_seconds: number; first_response_p95_seconds: number };
   agents: Array<{ profile_id: string; open_threads: number; total_threads: number; avg_first_response_seconds: number | null; responded_threads: number }>;
   providers: Array<{ provider: string; attempts: number; accepted: number; failures: number; avg_duration_ms: number | null; p95_duration_ms: number | null }>;
-  health: { worker_status: "starting" | "running" | "degraded" | "idle" | "failed" | "stale" | "unknown"; worker_last_seen_at: string | null; worker_last_run_at: string | null; worker_count: number; generated_at: string };
+  health: { worker_status: OperationalWorkerHealthStatus | "starting" | "running" | "idle" | "failed" | "stale"; worker_last_seen_at: string | null; worker_last_run_at: string | null; worker_count: number; generated_at: string };
   generated_at: string;
 };
 
@@ -39,7 +94,7 @@ export type AttendanceBusinessIntelligenceDTO = {
     firstContactResolutionRate: number | null;
     csatAvg: number | null;
     csatCount: number;
-    workerStatus: WhatsAppOperationsMetricsDTO["health"]["worker_status"];
+    workerStatus: OperationalWorkerHealthStatus;
     outboxPending: number;
     outboxFailed: number;
     outboxDeadLetter: number;
@@ -72,7 +127,7 @@ export type AttendanceBusinessIntelligenceDTO = {
     avatarUrl: string | null;
     departmentName: string | null;
     presence: string;
-    maxConcurrentChats: number;
+    maxConcurrentChats: number | null;
     openThreads: number;
     resolvedThreads: number;
     avgFirstResponseSeconds: number | null;
@@ -110,7 +165,7 @@ export async function _getAttendanceBusinessIntelligence(
   const rangeMs = parsed.rangeDays * 24 * 60 * 60 * 1000;
   const sinceMs = nowMs - rangeMs;
 
-  const [threadsRes, instancesRes, departmentsRes, membersRes, transfersRes, rpcRes] = await Promise.all([
+  const [threadsRes, instancesRes, departmentsRes, membersRes, transfersRes, rpcRes, storeRes] = await Promise.all([
     db
       .from("chat_threads")
       .select(
@@ -146,6 +201,14 @@ export async function _getAttendanceBusinessIntelligence(
         ? db.rpc("get_whatsapp_operations_metrics", { p_store_id: targetStoreId })
         : { data: null, error: null },
     ).catch(() => ({ data: null, error: null })),
+    (async () => {
+      const storeQuery = db.from("stores").select("id, settings").eq("id", targetStoreId);
+      if (typeof storeQuery?.maybeSingle === "function") {
+        return await storeQuery.maybeSingle();
+      }
+      const res = await storeQuery;
+      return { data: Array.isArray(res?.data) ? res.data[0] || null : res?.data || null, error: res?.error || null };
+    })().catch(() => ({ data: null, error: null })),
   ]);
 
   if (threadsRes?.error) {
@@ -162,6 +225,40 @@ export async function _getAttendanceBusinessIntelligence(
   const rpcMetrics = (rpcRes?.data && typeof rpcRes.data === "object"
     ? rpcRes.data
     : null) as WhatsAppOperationsMetricsDTO | null;
+
+  let outboxPending = Number(rpcMetrics?.queue?.pending || 0);
+  let outboxFailed = Number(rpcMetrics?.queue?.failed || 0);
+  let outboxDeadLetter = Number(rpcMetrics?.queue?.dead_letter || 0);
+
+  if (!rpcMetrics) {
+    try {
+      const outboxRes = await db
+        .from("whatsapp_outbox")
+        .select("status")
+        .eq("store_id", targetStoreId)
+        .in("status", ["pending", "failed", "dead_letter"])
+        .limit(1000);
+      const outboxRows: Array<{ status?: string }> = outboxRes?.data || [];
+      outboxPending = outboxRows.filter((r) => r.status === "pending").length;
+      outboxFailed = outboxRows.filter((r) => r.status === "failed").length;
+      outboxDeadLetter = outboxRows.filter((r) => r.status === "dead_letter").length;
+    } catch {
+      // Mantém zeros reais caso a consulta fallback falhe em ambiente sem outbox
+    }
+  }
+
+  const connectedChannelsCount = allInstances.filter(
+    (inst) => inst.is_active !== false && String(inst.status || "").toLowerCase() === "connected",
+  ).length;
+
+  const resolvedWorkerStatus = resolveOperationalWorkerStatus({
+    rawStatus: rpcMetrics?.health?.worker_status,
+    connectedChannels: connectedChannelsCount,
+    outboxPending,
+    outboxFailed,
+    outboxDeadLetter,
+    workerCount: Number(rpcMetrics?.health?.worker_count || 0),
+  });
 
   const filteredThreads = allThreads.filter((t) => {
     if (parsed.channelInstanceId && t.channel_instance_id !== parsed.channelInstanceId) return false;
@@ -358,13 +455,17 @@ export async function _getAttendanceBusinessIntelligence(
           ? Math.round(agentRespSec.reduce((a, b) => a + b, 0) / agentRespSec.length)
           : null;
 
+      const govPerm = extractGovernanceAgentPermission(storeRes?.data?.settings, profileId);
       return {
         profileId,
         fullName,
         avatarUrl,
         departmentName: deptObj?.name || null,
         presence: m.attendance_presence || "online",
-        maxConcurrentChats: Number(m.max_concurrent_chats || 10),
+        maxConcurrentChats: resolveEffectiveConcurrencyLimit(
+          m.max_concurrent_chats,
+          govPerm?.maxConcurrentChats,
+        ),
         openThreads,
         resolvedThreads,
         avgFirstResponseSeconds: avgResp,
@@ -388,10 +489,10 @@ export async function _getAttendanceBusinessIntelligence(
       firstContactResolutionRate,
       csatAvg,
       csatCount: csatValues.length,
-      workerStatus: rpcMetrics?.health?.worker_status || "unknown",
-      outboxPending: Number(rpcMetrics?.queue?.pending || 0),
-      outboxFailed: Number(rpcMetrics?.queue?.failed || 0),
-      outboxDeadLetter: Number(rpcMetrics?.queue?.dead_letter || 0),
+      workerStatus: resolvedWorkerStatus,
+      outboxPending,
+      outboxFailed,
+      outboxDeadLetter,
     },
     dailySeries,
     channels,
@@ -416,19 +517,61 @@ export async function _getAttendanceBusinessIntelligence(
   };
 }
 
+export async function _getWhatsAppOperationsMetrics(
+  input?: z.input<typeof WhatsAppOperationsMetricsSchema>,
+  deps?: { db?: any; identity?: any },
+): Promise<WhatsAppOperationsMetricsDTO | null> {
+  const parsed = WhatsAppOperationsMetricsSchema.optional().parse(input);
+  const identity = deps?.identity ?? (await getServerIdentity());
+  const storeId = parsed?.storeId || identity?.store_id || identity?.memberships?.[0]?.store_id;
+  if (!storeId) throw new Error("Loja obrigatória para consultar métricas WhatsApp.");
+  const isGlobalPlatformAdmin =
+    identity?.isPlatformAdmin === true ||
+    ["platform_admin", "master", "admin_master", "superadmin"].includes(
+      String(identity?.role || "").trim().toLowerCase(),
+    );
+  const hasStoreMembership = Array.isArray(identity?.memberships) && identity.memberships.length > 0
+    ? identity.memberships.some((m: any) => m?.store_id === storeId)
+    : identity?.store_id === storeId;
+  if (!isGlobalPlatformAdmin && !hasStoreMembership) {
+    throw new Error("Acesso negado: isolamento multi-tenant violado.");
+  }
+  assertStoreAccess(identity, [...STAFF_MEMBER_ROLES], storeId);
+  const db = deps?.db ?? getServerClient();
+  const [{ data: metrics, error }, instancesRes] = await Promise.all([
+    db.rpc("get_whatsapp_operations_metrics", { p_store_id: storeId }),
+    db
+      .from("whatsapp_channel_instances")
+      .select("id, status, is_active")
+      .eq("store_id", storeId),
+  ]);
+  if (error) throw new Error(`Falha ao consultar métricas WhatsApp: ${error.message}`);
+  if (!metrics || typeof metrics !== "object") throw new Error("RPC de métricas retornou payload inválido.");
+  const dto = metrics as WhatsAppOperationsMetricsDTO;
+  const connectedChannels = (instancesRes?.data || []).filter(
+    (i: any) => i.is_active !== false && String(i.status || "").toLowerCase() === "connected",
+  ).length;
+  const normalizedStatus = resolveOperationalWorkerStatus({
+    rawStatus: dto.health?.worker_status,
+    connectedChannels,
+    outboxPending: Number(dto.queue?.pending || 0),
+    outboxFailed: Number(dto.queue?.failed || 0),
+    outboxDeadLetter: Number(dto.queue?.dead_letter || 0),
+    workerCount: Number(dto.health?.worker_count || 0),
+  });
+  return {
+    ...dto,
+    health: {
+      ...dto.health,
+      worker_status: normalizedStatus,
+    },
+  };
+}
+
 export const getWhatsAppOperationsMetrics = createServerFn({ method: "GET" })
   .validator(WhatsAppOperationsMetricsSchema.optional())
   .handler(async ({ data }): Promise<WhatsAppOperationsMetricsDTO | null> => {
-    const identity = await getServerIdentity();
-    assertStoreAccess(identity);
-    const storeId = data?.storeId || identity.store_id;
-    if (storeId !== identity.store_id && !["owner", "admin", "manager", "master", "platform_admin"].includes(identity.role)) {
-      throw new Error("Acesso negado ao tenant solicitado.");
-    }
-    const { data: metrics, error } = await getServerClient().rpc("get_whatsapp_operations_metrics", { p_store_id: storeId });
-    if (error) throw new Error(`Falha ao consultar métricas WhatsApp: ${error.message}`);
-    if (!metrics || typeof metrics !== "object") throw new Error("RPC de métricas retornou payload inválido.");
-    return metrics as WhatsAppOperationsMetricsDTO;
+    return await _getWhatsAppOperationsMetrics(data);
   });
 
 export const getAttendanceBusinessIntelligence = createServerFn({ method: "GET" })

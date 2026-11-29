@@ -46,12 +46,25 @@ export function TravelIntentAiImporter({
           defaultOriginCity: defaultOriginCity || null,
         },
       });
+      if (
+        res.destinations.length === 0 &&
+        res.period.mode === "unspecified" &&
+        !res.contact.fullName &&
+        !res.contact.whatsapp &&
+        !res.contact.email &&
+        !res.budget.maxTotalBudgetCents
+      ) {
+        setPreview(null);
+        setErrorMsg("Nenhum dado estruturado (destino, datas, contato ou orçamento) foi identificado neste texto.");
+        return;
+      }
       setPreview(res);
-    } catch {
-      const fallback = parseTravelIntentDeterministically(trimmed, {
-        defaultOriginCity: defaultOriginCity || null,
-      });
-      setPreview(fallback);
+    } catch (err: any) {
+      setPreview(null);
+      setErrorMsg(
+        err?.message ||
+          "Não foi possível analisar o texto no servidor no momento. Tente novamente em instantes.",
+      );
     } finally {
       setLoading(false);
     }
@@ -117,7 +130,7 @@ export function TravelIntentAiImporter({
                   Campos estruturados prontos para aplicar
                 </span>
                 <Badge variant={preview.usedAiProvider ? "success" : "secondary"} className="text-xs">
-                  Confiança {Math.round(preview.confidenceScore)}%
+                  {preview.usedAiProvider ? "IA" : "Leitura local"} · {Math.round(preview.confidenceScore)}%
                 </Badge>
               </div>
 

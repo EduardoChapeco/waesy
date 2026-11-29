@@ -589,7 +589,7 @@ export function TravelProposalCheckoutModal({
                 <p className="text-xs text-muted-foreground">
                   Assine eletronicamente seu contrato agora para acelerar a emissão e liberação dos vouchers:
                 </p>
-                <Button asChild className="w-full h-11 min-h-11 rounded-xl font-bold gap-2 bg-primary text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring">
+                <Button asChild className="w-full h-11 min-h-11 rounded-lg font-bold gap-2 bg-primary text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring">
                   <a href={signingUrl} target="_blank" rel="noopener noreferrer">
                     <span>Assinar Contrato Agora</span>
                     <ExternalLink className="size-4" />
@@ -606,7 +606,7 @@ export function TravelProposalCheckoutModal({
                 <p className="text-xs text-muted-foreground">
                   A agência disponibilizou o gateway direto para finalização do pagamento com segurança:
                 </p>
-                <Button asChild className="w-full h-11 min-h-11 rounded-xl font-bold gap-2 bg-primary text-primary-foreground">
+                <Button asChild className="w-full h-11 min-h-11 rounded-lg font-bold gap-2 bg-primary text-primary-foreground">
                   <a href={gatewayUrl} target="_blank" rel="noopener noreferrer">
                     <span>Efetuar Pagamento Online</span>
                     <ExternalLink className="size-4" />
@@ -617,7 +617,7 @@ export function TravelProposalCheckoutModal({
 
             <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
               {formattedAgencyPhone && (
-                <Button asChild variant="outline" className="h-11 min-h-11 rounded-xl gap-2 border-emerald-500/40 text-emerald-700">
+                <Button asChild variant="outline" className="h-11 min-h-11 rounded-lg gap-2 border-emerald-500/40 text-emerald-700">
                   <a
                     href={`https://wa.me/${formattedAgencyPhone}?text=${encodeURIComponent(`Olá! Acabei de registrar o aceite da proposta ${proposal.title} (Protocolo #${acceptanceProtocol || (proposal.public_token || "").slice(0, 8).toUpperCase()}).`)}`}
                     target="_blank"
@@ -628,7 +628,7 @@ export function TravelProposalCheckoutModal({
                   </a>
                 </Button>
               )}
-              <Button type="button" onClick={onClose} className="h-11 min-h-11 px-6 rounded-xl font-semibold focus-visible:ring-2 focus-visible:ring-ring">
+              <Button type="button" onClick={onClose} className="h-11 min-h-11 px-6 rounded-lg font-semibold focus-visible:ring-2 focus-visible:ring-ring">
                 Fechar
               </Button>
             </div>

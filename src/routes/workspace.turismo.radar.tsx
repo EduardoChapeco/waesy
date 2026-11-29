@@ -138,7 +138,7 @@ export default function TurismoRadarPage() {
   // Mutations
   const createDestMutation = useMutation({
     mutationFn: async () => {
-      if (!storeId) throw new Error('Loja não identificada');
+      if (!storeId) throw new Error('Agência não identificada');
       return upsertDestinationIntelligence({
         data: {
           destination: {
@@ -171,7 +171,7 @@ export default function TurismoRadarPage() {
 
   const createAlertMutation = useMutation({
     mutationFn: async () => {
-      if (!storeId) throw new Error('Loja não identificada');
+      if (!storeId) throw new Error('Agência não identificada');
       return createTravelAlert({
         data: {
           alert: {
@@ -291,7 +291,6 @@ export default function TurismoRadarPage() {
         onSearchChange={setSearch}
         searchPlaceholder="Pesquisar destino, clima, praia, família, compras..."
         onMetricsClick={() => setIsMetricsOpen(true)}
-        metricsBadge={destinations.length > 0 ? `${destinations.length} Monitorados` : undefined}
         secondaryAction={{
           label: '+ Registrar Alerta',
           icon: AlertTriangle,
@@ -325,7 +324,7 @@ export default function TurismoRadarPage() {
               variant="ghost"
               size="sm"
               onClick={() => setIsAddAlertOpen(true)}
-              className="text-xs text-primary h-11 min-h-11 px-3 gap-1 rounded-xl cursor-pointer"
+              className="text-xs text-primary h-11 min-h-11 px-3 gap-1 rounded-lg cursor-pointer"
             >
               <Plus className="size-3.5" /> Adicionar Alerta
             </Button>

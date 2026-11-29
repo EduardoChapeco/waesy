@@ -114,7 +114,7 @@ export function TravelPackageHero({
  <Button
  onClick={handleBooking}
  size="lg"
- className="rounded-full px-8 h-12 text-sm font-bold bg-primary text-primary-foreground hover:bg-primary/90  cursor-pointer flex items-center gap-2 shrink-0"
+ className="rounded-lg px-8 h-12 text-sm font-bold bg-primary text-primary-foreground hover:bg-primary/90  cursor-pointer flex items-center gap-2 shrink-0"
  >
  <MessageCircle className="size-4" />
  <span>Reservar Agora</span>

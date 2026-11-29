@@ -1,5 +1,14 @@
 import { getUnifiedNicheSpec, resolveUnifiedNicheId } from "@/lib/niches/niche-ssot";
 import { parseTravelIntentDeterministically } from "@/lib/travel/travel-intent-parser";
+import { resolveContactDisplayName, resolveContactFirstName } from "@/lib/atendimento/contact-display-name";
+import { reconcileFlightDates, sanitizeTripRange, normalizeExtractedFlights } from "@/lib/travel/trip-dates";
+import {
+  buildFallbackSdrReply,
+  buildSdrKnownFacts,
+  formatSdrKnownFactsBlock,
+  hasRepeatedKnownQuestion,
+  listMissingSdrFields,
+} from "@/lib/atendimento/sdr-known-facts";
 import { buildBrazilPhoneVariants, sanitizePhoneDigits } from "@/lib/phone-match";
 import { executeUnifiedAiCall } from "@/services/api-orchestrator.functions";
 import { toolGetTourismAviationPolicies, toolLookupTourismPackages } from "@/services/whatsapp-ai-agent-tools.server";
@@ -15,7 +24,21 @@ export interface MultiNicheCopilotInsight {
   nicheId: string;
   catalogMatchTitle: string | null;
   aiProviderUsed: string;
+  usedAi: boolean;
+  fallbackReason?: string | null;
   generatedAt: string;
+}
+
+export interface ExtractedFlightLeg {
+  leg: "ida" | "volta" | string;
+  airline: string | null;
+  flight_number: string | null;
+  origin_iata: string | null;
+  destination_iata: string | null;
+  departure_date: string | null;
+  arrival_date: string | null;
+  departure_time: string | null;
+  arrival_time: string | null;
 }
 
 export interface LeadDossierAiExtractionPreview {
@@ -27,6 +50,8 @@ export interface LeadDossierAiExtractionPreview {
   originCity: string | null;
   travelStart: string | null;
   travelEnd: string | null;
+  /** Trechos aereos extraidos (datas e horarios de ida/volta). */
+  flights?: ExtractedFlightLeg[];
   interestType: string | null;
   paxAdults: number | null;
   paxChildren: number | null;
@@ -35,10 +60,15 @@ export interface LeadDossierAiExtractionPreview {
   nicheId: string;
   nicheFields: Record<string, string | number | boolean | null>;
   source: "llm" | "deterministic";
+  usedAi: boolean;
+  aiError?: string | null;
+  messagesAnalyzed: number;
+  hadAudioOrMedia: boolean;
+  extractedFieldKeys: string[];
   confidenceNotes: string[];
 }
 
-function buildNichePersonaDirectives(nicheId: string): {
+export function buildNichePersonaDirectives(nicheId: string): {
   roleLabel: string;
   keyFocus: string;
   closingQuestion: string;
@@ -50,23 +80,77 @@ function buildNichePersonaDirectives(nicheId: string): {
         keyFocus: "destino, período/datas, origem, quantidade de adultos/crianças e padrão de hospedagem/aéreo",
         closingQuestion: "Qual período e quantas pessoas viajariam com você para eu já montar a melhor opção?",
       };
-    case "real_estate":
+    case "healthcare":
       return {
-        roleLabel: "Corretor e Especialista Imobiliário Consultivo",
-        keyFocus: "tipo de imóvel, bairro/região, objetivo (compra ou locação), faixa de valor e disponibilidade para visita",
-        closingQuestion: "Você prefere agendar uma visita presencial/por vídeo ou receber a ficha técnica completa e simulação de financiamento?",
+        roleLabel: "Concierge de Atendimento & Agendamento Médico",
+        keyFocus: "especialidade/consulta ou exame buscado, convênio ou particular e melhor janela de horário",
+        closingQuestion: "Prefere consultar os horários disponíveis ainda esta semana para garantirmos sua consulta?",
       };
-    case "automotive":
+    case "dental":
       return {
-        roleLabel: "Consultor Automotivo SDR",
-        keyFocus: "modelo/versão de interesse, ano/faixa de preço, se possui veículo na troca e forma de pagamento/financiamento",
-        closingQuestion: "Você avalia colocar algum veículo na troca ou prefere simular financiamento/PIX com test-drive agendado?",
+        roleLabel: "Concierge Odontológico & Avaliação Clínica",
+        keyFocus: "procedimento odontológico ou avaliação desejada, urgência clínica, convênio/particular e horário",
+        closingQuestion: "Qual período do dia fica melhor para agendarmos sua avaliação com o dentista?",
+      };
+    case "aesthetics_clinic":
+      return {
+        roleLabel: "Consultor de Estética Avançada & Bem-Estar",
+        keyFocus: "procedimento facial/corporal desejado, objetivo estético e disponibilidade para avaliação",
+        closingQuestion: "Prefere agendar sua avaliação personalizada esta semana de manhã ou à tarde?",
+      };
+    case "psychology":
+      return {
+        roleLabel: "Secretaria Acolhedora de Psicologia & Terapia",
+        keyFocus: "modalidade (online ou presencial), público (adulto, infantil ou casal) e disponibilidade de agenda",
+        closingQuestion: "Você prefere atendimento online ou presencial, e qual dia/período se encaixa melhor na sua rotina?",
+      };
+    case "beauty_salon":
+      return {
+        roleLabel: "Concierge de Salão de Beleza & Agendamento",
+        keyFocus: "serviço desejado (corte, mechas, manicure, escova), profissional de preferência e dia/horário",
+        closingQuestion: "Qual dia e horário você prefere para reservarmos seu atendimento na agenda?",
+      };
+    case "barbershop":
+      return {
+        roleLabel: "Recepcionista de Barbearia & Encaixe Rápido",
+        keyFocus: "corte, barba ou combo desejado, barbeiro de preferência e horário",
+        closingQuestion: "Quer garantir corte + barba em qual horário hoje ou esta semana?",
+      };
+    case "vet_petshop":
+      return {
+        roleLabel: "Atendente Veterinário & Pet Shop",
+        keyFocus: "espécie/porte do pet, serviço (consulta, vacina, banho e tosa ou ração/medicamento) e horário/entrega",
+        closingQuestion: "Qual é o porte do seu pet e prefere agendar horário na clínica ou entrega em casa?",
       };
     case "gastronomy":
       return {
         roleLabel: "Atendente de Pedidos & Reservas",
-        keyFocus: "itens do cardápio, restrições, retirada ou entrega (bairro) e confirmação rápida do pedido",
-        closingQuestion: "Quer que eu feche seu pedido agora para entrega ou retirada, ou prefere consultar mais algum item do cardápio?",
+        keyFocus: "itens do cardápio, restrições/observações, retirada ou entrega (endereço/bairro) e pagamento",
+        closingQuestion: "Quer que eu feche seu pedido agora para entrega ou retirada, e qual a forma de pagamento?",
+      };
+    case "market_perishables":
+      return {
+        roleLabel: "Atendente de Mercado, Hortifruti & Açougue",
+        keyFocus: "lista de itens/quantidades (un ou kg), ponto/corte preferido, endereço de entrega ou retirada e pagamento",
+        closingQuestion: "Posso separar esses itens agora para entrega no seu endereço ou você prefere retirar na loja?",
+      };
+    case "pharmacy":
+      return {
+        roleLabel: "Atendente de Farmácia & Conveniência",
+        keyFocus: "produto/medicamento buscado, necessidade de receita quando aplicável, entrega rápida e forma de pagamento",
+        closingQuestion: "Deseja que eu confira a disponibilidade imediata para entrega no seu endereço?",
+      };
+    case "automotive":
+      return {
+        roleLabel: "Consultor Automotivo & Oficina SDR",
+        keyFocus: "modelo/versão ou serviço automotivo de interesse, ano/faixa de preço, troca/financiamento ou agendamento",
+        closingQuestion: "Você avalia veículo na troca/financiamento ou prefere agendar visita/avaliação na loja?",
+      };
+    case "real_estate":
+      return {
+        roleLabel: "Corretor e Especialista Imobiliário Consultivo",
+        keyFocus: "tipo de imóvel, bairro/região, objetivo (compra ou locação), faixa de valor e disponibilidade para visita",
+        closingQuestion: "Você prefere agendar uma visita presencial/por vídeo ou receber a ficha técnica completa e simulação?",
       };
     case "retail":
       return {
@@ -80,12 +164,37 @@ function buildNichePersonaDirectives(nicheId: string): {
         keyFocus: "escopo do serviço/atendimento, urgência, localidade e melhor horário na agenda",
         closingQuestion: "Qual o melhor dia e horário para encaixarmos na agenda ou avançarmos com seu orçamento detalhado?",
       };
-    case "health":
+    case "law_firm":
       return {
-        roleLabel: "Concierge de Atendimento & Agendamento Clínico",
-        keyFocus: "especialidade/procedimento buscado, convênio ou particular e melhor janela de horário",
-        closingQuestion: "Prefere consultar os horários disponíveis ainda esta semana para garantirmos seu atendimento?",
+        roleLabel: "Assistente de Triagem Jurídica & Agendamento",
+        keyFocus: "área do direito envolvida, existência de prazo/intimação urgente e agendamento com advogado especialista",
+        closingQuestion: "Há algum prazo ou audiência próxima? Posso verificar um horário com nosso advogado especialista?",
       };
+    case "accounting":
+      return {
+        roleLabel: "Consultor de Atendimento Contábil & Fiscal",
+        keyFocus: "porte/regime tributário (MEI, Simples, Lucro Presumido ou PF), demanda principal e urgência fiscal",
+        closingQuestion: "Sua demanda é para abertura, migração contábil ou regularização? Posso encaminhar nossa proposta?",
+      };
+    case "education":
+      return {
+        roleLabel: "Consultor de Matrículas & Secretaria Acadêmica",
+        keyFocus: "curso ou turma de interesse, modalidade (presencial ou online), turno e condições de matrícula",
+        closingQuestion: "Qual turno ou modalidade fica melhor para você conhecer a grade e garantir sua vaga?",
+      };
+    case "events":
+      return {
+        roleLabel: "Concierge de Eventos, Ingressos & Credenciamento",
+        keyFocus: "evento/data de interesse, setor/lote desejado, quantidade de ingressos e forma de pagamento",
+        closingQuestion: "Quantos ingressos e qual setor você prefere para eu confirmar o lote disponível?",
+      };
+    case "organizations":
+      return {
+        roleLabel: "Atendente Institucional & Relacionamento com Associados",
+        keyFocus: "assunto institucional (filiação, benefícios, convênios ou secretaria) e identificação do solicitante",
+        closingQuestion: "Você já é associado/membro ou gostaria de conhecer os benefícios para adesão?",
+      };
+    case "generic":
     default:
       return {
         roleLabel: "Consultor Comercial Omnichannel SDR",
@@ -95,7 +204,7 @@ function buildNichePersonaDirectives(nicheId: string): {
   }
 }
 
-function formatTranscriptBlockFromMessages(messages: Array<Record<string, any>>): string {
+function formatTranscriptBlockFromMessages(messages: Array<Record<string, any>>, maxLineLen = 600): string {
   return messages
     .map((m) => {
       const role = m.is_staff_reply ? "Atendente" : "Cliente";
@@ -109,7 +218,7 @@ function formatTranscriptBlockFromMessages(messages: Array<Record<string, any>>)
           ? `[Print/Mídia analisada: ${m.payload.vision_summary.trim()}]`
           : "";
       const line = [baseText, transcript, visionSummary].filter(Boolean).join(" ");
-      return `${role}: ${line}`.slice(0, 600);
+      return `${role}: ${line}`.slice(0, maxLineLen);
     })
     .join("\n");
 }
@@ -158,6 +267,7 @@ export async function buildMultiNicheCopilotContextAndReply(params: {
   ownerId?: string;
   customInstruction?: string;
   latestMessageText?: string;
+  orchestratorContext?: string;
   persistToThread?: boolean;
 }): Promise<MultiNicheCopilotInsight> {
   const {
@@ -167,6 +277,7 @@ export async function buildMultiNicheCopilotContextAndReply(params: {
     ownerId,
     customInstruction,
     latestMessageText,
+    orchestratorContext,
     persistToThread = true,
   } = params;
 
@@ -187,22 +298,37 @@ export async function buildMultiNicheCopilotContextAndReply(params: {
       .select("id, message, message_type, is_staff_reply, created_at, payload")
       .eq("thread_id", threadId)
       .order("created_at", { ascending: false })
-      .limit(18),
+      .limit(40),
   ]);
 
   const messages = [...(rawMessages || [])].reverse();
+  if (!thread?.id) {
+    throw new Error("Conversa não encontrada para análise do Copiloto.");
+  }
+  if (messages.length === 0 && !String(latestMessageText || "").trim() && !String(customInstruction || "").trim()) {
+    throw new Error("A conversa ainda não possui mensagens para gerar sugestão do Copiloto.");
+  }
   const threadMeta = (thread?.metadata && typeof thread.metadata === "object" ? thread.metadata : {}) as Record<string, any>;
   const settings = (store?.settings && typeof store.settings === "object" ? store.settings : {}) as Record<string, any>;
   const storeName = String(store?.name || "Nossa Equipe").trim();
-  const customerName = String(thread?.guest_name || threadMeta.push_name || "Cliente").trim();
-  const rawNiche = String(store?.niche || settings.niche || settings.segment || "turismo");
+  const operatorProfile = ownerId
+    ? await Promise.resolve(db.from("profiles").select("full_name").eq("id", ownerId).maybeSingle())
+        .then((r: any) => r?.data || null)
+        .catch(() => null)
+    : null;
+  const operatorFirstName = resolveContactFirstName(operatorProfile?.full_name);
+
+  const rawNiche = String(
+    store?.primary_niche_id || (store as any)?.niche || settings.niche || settings.segment || "generic",
+  );
   const nicheId = resolveUnifiedNicheId(rawNiche);
   const directives = buildNichePersonaDirectives(nicheId);
   const nicheSpec = getUnifiedNicheSpec(nicheId);
 
   const lastCustomerMsg = [...messages].reverse().find((m) => !m.is_staff_reply);
   const latestTranscript = typeof lastCustomerMsg?.payload?.transcript === "string" ? lastCustomerMsg.payload.transcript : "";
-  const queryText = latestMessageText || latestTranscript || lastCustomerMsg?.message || customInstruction || "informações";
+  const cleanLatestCustomerText = String(latestMessageText || "").trim();
+  const queryText = cleanLatestCustomerText || latestTranscript || lastCustomerMsg?.message || customInstruction || "informações";
 
   // Carrega catálogo real do tenant (sempre dados reais do banco)
   const [listingsRes, tourismPkgs, linkedLeadRes] = await Promise.all([
@@ -217,13 +343,39 @@ export async function buildMultiNicheCopilotContextAndReply(params: {
     nicheId === "tourism"
       ? toolLookupTourismPackages({ storeId, query: queryText, limit: 2 }).catch(() => [])
       : Promise.resolve([]),
-    thread?.lead_id
-      ? db
+    (() => {
+      const leadSelect =
+        "id, title, status, destination, estimated_value_cents, custom_fields, full_name, travel_start, travel_end, pax_adults, pax_children, children_ages, room_occupancies, sondagem_checklist, origin_city";
+      if (thread?.lead_id) {
+        return db
           .from("leads_crm")
-          .select("id, title, status, destination, estimated_value_cents, custom_fields")
+          .select(leadSelect)
           .eq("id", thread.lead_id)
-          .maybeSingle()
-      : Promise.resolve({ data: null }),
+          .maybeSingle();
+      }
+      if (thread?.customer_id) {
+        return db
+          .from("leads_crm")
+          .select(leadSelect)
+          .eq("store_id", storeId)
+          .eq("customer_id", thread.customer_id)
+          .order("updated_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+      }
+      const phoneDigits = String(thread?.primary_phone_e164 || "").replace(/\D/g, "");
+      if (phoneDigits.length >= 8) {
+        return db
+          .from("leads_crm")
+          .select(leadSelect)
+          .eq("store_id", storeId)
+          .ilike("phone", `%${phoneDigits.slice(-8)}%`)
+          .order("updated_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+      }
+      return Promise.resolve({ data: null });
+    })(),
   ]);
 
   const catalogLines: string[] = [];
@@ -256,6 +408,33 @@ export async function buildMultiNicheCopilotContextAndReply(params: {
   const attr = (thread?.attribution && typeof thread.attribution === "object" ? thread.attribution : {}) as Record<string, any>;
   const campaignContext = [attr.campaign, attr.adset_name, attr.ad_name, attr.utm_campaign].filter(Boolean).join(" · ");
   const transcriptStr = formatTranscriptBlockFromMessages(messages);
+  const leadRow = (linkedLeadRes?.data || null) as Record<string, any> | null;
+  const customerFirstName = resolveContactFirstName(
+    leadRow?.full_name,
+    threadMeta.push_name,
+    thread?.guest_name,
+  );
+  const customerOnlyText = [
+    messages
+      .filter((m) => !m.is_staff_reply)
+      .map((m) =>
+        [m.message, m.payload?.transcript, m.payload?.vision_summary]
+          .filter((x) => typeof x === "string" && x.trim())
+          .join(" "),
+      )
+      .join("\n"),
+    cleanLatestCustomerText,
+  ]
+    .filter(Boolean)
+    .join("\n");
+  const knownFacts = buildSdrKnownFacts(customerOnlyText, leadRow, nicheId);
+  const missingFields = listMissingSdrFields(knownFacts);
+  const sentProposals = messages
+    .filter((m) => m.is_staff_reply && String(m.message || "").trim().length >= 120)
+    .slice(-3)
+    .map((m) => `- ${String(m.message).trim().replace(/\s+/g, " ").slice(0, 500)}`)
+    .join("\n");
+  const staffAlreadySpoke = messages.some((m) => m.is_staff_reply && String(m.message || "").trim());
   const heuristic = inferIntentAndScoreHeuristic(messages, Boolean(linkedLeadRes?.data?.id));
   const continuousEntries = Array.isArray(settings.continuous_knowledge_entries)
     ? (settings.continuous_knowledge_entries as Array<Record<string, any>>)
@@ -268,6 +447,11 @@ export async function buildMultiNicheCopilotContextAndReply(params: {
     .filter(Boolean)
     .join("\n\n");
 
+  const historyWithLatest =
+    transcriptStr && cleanLatestCustomerText && !transcriptStr.includes(cleanLatestCustomerText.slice(0, 80))
+      ? `${transcriptStr}\nCliente: ${cleanLatestCustomerText}`
+      : transcriptStr || `Cliente: ${queryText}`;
+
   const aiRes = await executeUnifiedAiCall({
     storeId,
     ownerId,
@@ -276,9 +460,14 @@ export async function buildMultiNicheCopilotContextAndReply(params: {
     responseFormat: "json_object",
     temperature: 0.4,
     maxTokens: 700,
-    systemPrompt: `Você é ${directives.roleLabel} (${nicheSpec.copilotProfile.systemPersona}) da empresa ${storeName} (Nicho: ${nicheSpec.label}, Tom: ${nicheSpec.copilotProfile.tone}, Foco de qualificação: ${directives.keyFocus}).
+    systemPrompt: `Você é ${operatorFirstName ? `${operatorFirstName}, ` : ""}${directives.roleLabel} (${nicheSpec.copilotProfile.systemPersona}) da empresa ${storeName} (Nicho: ${nicheSpec.label}, Tom: ${nicheSpec.copilotProfile.tone}, Foco de qualificação: ${directives.keyFocus}).
 Regras:
 - ${(nicheSpec.copilotProfile.sdrRules || []).slice(0, 3).join("\n- ")}
+- Apresente-se pelo nome do atendente${operatorFirstName ? ` (${operatorFirstName})` : ""}, e só quando ainda não houve fala do atendente no histórico. Nunca assine apenas como empresa.
+- Trate o cliente ${customerFirstName ? `por "${customerFirstName}"` : "sem nome (apenas \"Olá!\")"}. NUNCA use número de telefone como nome.
+- NUNCA pergunte algo que conste em FATOS JÁ INFORMADOS. Pergunte no máximo 1 ou 2 itens de CAMPOS FALTANTES; se não falta nada, avance (proposta, objeção, fechamento).
+- Considere as PROPOSTAS JÁ ENVIADAS: não reapresente o mesmo; responda a partir delas.
+- Siga rigorosamente o bloco [CONTEXTO DO ORQUESTRADOR, SKILLS, MEMÓRIA & FERRAMENTAS] quando presente, sem expor rótulos técnicos internos ao cliente.
 - Responda no WhatsApp de forma humana, direta, objetiva (máximo 3 a 4 frases curtas) sem clichês robóticos.
 - Nunca invente preços, links ou estoque que não constem no catálogo real abaixo.
 - Se houver transcrições de áudio ou prints analisados no histórico, considere-os integralmente.
@@ -291,7 +480,12 @@ Regras:
   "recommendedNextStep": "próxima ação tática curta para o atendente",
   "catalogMatchTitle": "título exato do item do catálogo relacionado ou null"
 }`,
-    userPrompt: `Cliente: ${customerName}
+    userPrompt: `Cliente: ${customerFirstName || "(nome não informado)"}
+FATOS JÁ INFORMADOS:
+${formatSdrKnownFactsBlock(knownFacts)}
+CAMPOS FALTANTES: ${missingFields.length > 0 ? missingFields.join(", ") : "nenhum"}
+PROPOSTAS JÁ ENVIADAS PELO ATENDENTE:
+${sentProposals || "- nenhuma"}
 Campanha/Origem: ${campaignContext || "Orgânico / Direto"}
 Lead CRM ativo: ${linkedLeadRes?.data ? `${linkedLeadRes.data.title || linkedLeadRes.data.destination || "Sim"} (${linkedLeadRes.data.status})` : "Ainda sem ficha vinculada"}
 ${customInstruction ? `Instrução do atendente: ${customInstruction}` : ""}
@@ -299,8 +493,9 @@ Catálogo real da loja:
 ${catalogLines.length > 0 ? catalogLines.join("\n") : "Nenhum item listado; qualifique a necessidade do cliente."}
 ${knowledgeBase ? `Base de conhecimento da loja:\n${knowledgeBase}` : ""}
 ${aviationContext ? `Normas ANAC:\n${aviationContext}` : ""}
-Histórico recente (incluindo áudios transcritos e prints):
-${transcriptStr || `Cliente: ${queryText}`}`,
+${orchestratorContext ? `[CONTEXTO DO ORQUESTRADOR, SKILLS, MEMÓRIA & FERRAMENTAS]\n${orchestratorContext}` : ""}
+HISTÓRICO DA CONVERSA (incluindo áudios transcritos e prints):
+${historyWithLatest}`,
   }).catch(() => ({ content: null, text: "", provider: null, model: "", error: "ai_unavailable" }));
 
   const nowIso = new Date().toISOString();
@@ -341,6 +536,8 @@ ${transcriptStr || `Cliente: ${queryText}`}`,
               ? parsed.catalogMatchTitle.trim()
               : catalogMatchTitle,
           aiProviderUsed: String((aiRes as any).provider || "llm"),
+          usedAi: true,
+          fallbackReason: null,
           generatedAt: nowIso,
         };
       }
@@ -350,9 +547,16 @@ ${transcriptStr || `Cliente: ${queryText}`}`,
   }
 
   if (!insight) {
-    const catalogSnippet = catalogLines.length > 0 ? `\n\nTemos disponível: ${catalogLines[0]}.` : "";
     insight = {
-      suggestedReply: `Olá, ${customerName}! Aqui é da ${storeName}.${catalogSnippet}\n\n${directives.closingQuestion}`,
+      suggestedReply: buildFallbackSdrReply({
+        customerFirstName,
+        operatorFirstName,
+        storeName,
+        facts: knownFacts,
+        alreadyIntroduced: staffAlreadySpoke,
+        catalogSnippet: catalogLines.length > 0 ? `Temos disponível: ${catalogLines[0]}.` : undefined,
+        nicheClosingQuestion: nicheId === "tourism" ? undefined : directives.closingQuestion,
+      }),
       buyerIntent: heuristic.buyerIntent,
       sdrScore: heuristic.sdrScore,
       detectedObjections: heuristic.objections,
@@ -363,11 +567,36 @@ ${transcriptStr || `Cliente: ${queryText}`}`,
       nicheId,
       catalogMatchTitle,
       aiProviderUsed: "fallback_deterministic",
+      usedAi: false,
+      fallbackReason:
+        typeof (aiRes as any)?.error === "string" && (aiRes as any).error
+          ? `Provedor de IA indisponível (${(aiRes as any).error}); resposta montada por regras determinísticas.`
+          : "Provedor de IA indisponível no momento; resposta montada por regras determinísticas.",
       generatedAt: nowIso,
     };
   }
 
-  if (persistToThread && thread?.id) {
+  // Guarda final: resposta nunca chama o cliente por telefone nem repete perguntas ja respondidas.
+  const hasPhoneInGreeting = /\+?\d[\d\s().-]{9,}\d/.test(insight.suggestedReply.slice(0, 80));
+  const repeatsKnown = hasRepeatedKnownQuestion(insight.suggestedReply, knownFacts);
+  if (hasPhoneInGreeting || repeatsKnown) {
+    insight.suggestedReply = buildFallbackSdrReply({
+      customerFirstName,
+      operatorFirstName,
+      storeName,
+      facts: knownFacts,
+      alreadyIntroduced: staffAlreadySpoke,
+      catalogSnippet: catalogLines.length > 0 ? `Temos disponível: ${catalogLines[0]}.` : undefined,
+      nicheClosingQuestion: nicheId === "tourism" ? undefined : directives.closingQuestion,
+    });
+    insight.aiProviderUsed = "fallback_deterministic";
+    insight.usedAi = false;
+    insight.fallbackReason =
+      insight.fallbackReason ||
+      "Resposta ajustada por regras determinísticas para evitar repetição de dados já coletados.";
+  }
+
+  if (persistToThread && thread?.id && insight.usedAi) {
     await db
       .from("chat_threads")
       .update({
@@ -399,10 +628,12 @@ export async function extractLeadDossierFromThreadServer(params: {
   ownerId?: string;
   apply?: boolean;
   overwriteExisting?: boolean;
+  requireConnectedWhatsApp?: boolean;
 }): Promise<{
   preview: LeadDossierAiExtractionPreview;
   applied: boolean;
   leadId: string | null;
+  threadId: string;
 }> {
   const {
     db,
@@ -412,7 +643,15 @@ export async function extractLeadDossierFromThreadServer(params: {
     ownerId,
     apply = false,
     overwriteExisting = false,
+    requireConnectedWhatsApp = false,
   } = params;
+
+  if (requireConnectedWhatsApp) {
+    const { requireStoreConnectedWhatsApp } = await import(
+      "@/lib/whatsapp/whatsapp-connection-ssot.server"
+    );
+    await requireStoreConnectedWhatsApp(db, storeId);
+  }
 
   let resolvedLead: Record<string, any> | null = null;
   if (leadId) {
@@ -461,6 +700,12 @@ export async function extractLeadDossierFromThreadServer(params: {
     }
   }
 
+  if (!resolvedThread?.id) {
+    throw new Error(
+      "Nenhuma conversa de WhatsApp vinculada a este lead foi encontrada. Inicie ou receba mensagens no WhatsApp antes de extrair a ficha.",
+    );
+  }
+
   if (!resolvedLead && resolvedThread?.lead_id) {
     const { data } = await db
       .from("leads_crm")
@@ -473,55 +718,100 @@ export async function extractLeadDossierFromThreadServer(params: {
 
   const [{ data: store }, messagesRes] = await Promise.all([
     db.from("stores").select("id, name, primary_niche_id, settings").eq("id", storeId).maybeSingle(),
-    resolvedThread?.id
-      ? db
-          .from("chat_messages")
-          .select("id, message, message_type, is_staff_reply, created_at, payload")
-          .eq("thread_id", resolvedThread.id)
-          .order("created_at", { ascending: false })
-          .limit(35)
-      : Promise.resolve({ data: [] }),
+    db
+      .from("chat_messages")
+      .select("id, message, message_type, is_staff_reply, created_at, payload")
+      .eq("thread_id", resolvedThread.id)
+      .order("created_at", { ascending: false })
+      .limit(35),
   ]);
 
-  const rawNiche = String(store?.primary_niche_id || (store as any)?.niche || store?.settings?.niche || "turismo");
+  const rawNiche = String(
+    store?.primary_niche_id || (store as any)?.niche || store?.settings?.niche || store?.settings?.segment || "generic",
+  );
   const nicheId = resolveUnifiedNicheId(rawNiche);
+  const isTourism = nicheId === "tourism";
   const nicheSpec = getUnifiedNicheSpec(nicheId);
   const messages = [...(messagesRes.data || [])].reverse();
-  const transcriptText = formatTranscriptBlockFromMessages(messages);
 
-  const detParsed = parseTravelIntentDeterministically(
-    [resolvedLead?.raw_intent_markdown, resolvedLead?.notes, transcriptText].filter(Boolean).join("\n"),
-    { defaultOriginCity: resolvedLead?.origin_city || null },
+  if (messages.length === 0) {
+    throw new Error(
+      "A conversa do WhatsApp vinculada não possui mensagens registradas para extração.",
+    );
+  }
+
+  const transcriptText = formatTranscriptBlockFromMessages(messages);
+  if (transcriptText.trim().length < 4) {
+    throw new Error(
+      "O histórico do WhatsApp não contém texto, transcrição de áudio ou resumo de mídia suficiente para extrair campos.",
+    );
+  }
+
+  const hadAudioOrMedia = messages.some(
+    (m) =>
+      typeof m.payload?.transcript === "string" && m.payload.transcript.trim().length > 0 ||
+      typeof m.payload?.vision_summary === "string" && m.payload.vision_summary.trim().length > 0 ||
+      ["audio", "image", "document"].includes(String(m.message_type || "").toLowerCase()),
+  );
+
+  // Extracao precisa de linhas longas (propostas com voos/horarios); o resumo do SDR continua em 600.
+  const extractionTranscript = formatTranscriptBlockFromMessages(messages, 1800);
+  const customerOnlyText = messages
+    .filter((m) => !m.is_staff_reply)
+    .map((m) =>
+      [m.message, m.payload?.transcript, m.payload?.vision_summary]
+        .filter((x) => typeof x === "string" && x.trim())
+        .join(" "),
+    )
+    .join("\n");
+
+  // Extrai ESTRITAMENTE das mensagens reais da conversa (nunca ecoa campos pré-existentes do lead como se fossem do chat).
+  const detParsed = parseTravelIntentDeterministically(customerOnlyText, {
+    defaultOriginCity: isTourism ? resolvedLead?.origin_city || null : null,
+  });
+  const safeChatFullName = resolveContactDisplayName(
+    detParsed.contact.fullName,
+    (resolvedThread?.metadata as Record<string, any> | null)?.push_name,
+    resolvedThread?.guest_name,
   );
 
   const schemaFieldNames = (nicheSpec.dynamicFields?.clientFields || [])
     .map((f) => `${f.key} (${f.label})`)
     .join(", ");
 
+  let aiError: string | null = null;
   let preview: LeadDossierAiExtractionPreview = {
-    fullName: detParsed.contact.fullName || resolvedThread?.guest_name || resolvedLead?.full_name || null,
-    email: detParsed.contact.email || resolvedThread?.guest_email || resolvedLead?.email || null,
-    phone: detParsed.contact.whatsapp || resolvedThread?.primary_phone_e164 || resolvedLead?.phone || null,
+    fullName: safeChatFullName,
+    email: detParsed.contact.email || resolvedThread?.guest_email || null,
+    phone: detParsed.contact.whatsapp || resolvedThread?.primary_phone_e164 || null,
     title:
-      detParsed.destinations.length > 0
+      isTourism && detParsed.destinations.length > 0
         ? `Atendimento · ${detParsed.destinations.map((d) => d.label).join(", ")}`
-        : resolvedLead?.title || null,
+        : null,
     destination:
-      detParsed.destinations.length > 0
+      isTourism && detParsed.destinations.length > 0
         ? detParsed.destinations.map((d) => d.label).join(", ")
-        : resolvedLead?.destination || null,
-    originCity: detParsed.contact.originCity || resolvedLead?.origin_city || null,
-    travelStart: detParsed.period.startDate || resolvedLead?.travel_start || null,
-    travelEnd: detParsed.period.endDate || resolvedLead?.travel_end || null,
-    interestType: resolvedLead?.interest_type || null,
-    paxAdults: detParsed.adultsCount || resolvedLead?.pax_adults || null,
-    paxChildren: detParsed.childrenAges.length || resolvedLead?.pax_children || null,
-    estimatedValueCents: detParsed.budget.maxTotalBudgetCents || resolvedLead?.estimated_value_cents || null,
-    notesSummary: messages.length > 0 ? `Resumo do chat (${messages.length} msgs)` : null,
+        : null,
+    originCity: isTourism ? detParsed.contact.originCity || null : null,
+    travelStart: isTourism ? detParsed.period.startDate || null : null,
+    travelEnd: isTourism ? detParsed.period.endDate || null : null,
+    interestType: null,
+    paxAdults: isTourism && detParsed.adultsExplicit ? detParsed.adultsCount : null,
+    paxChildren:
+      isTourism && ((detParsed.childrenCount ?? 0) > 0 || detParsed.childrenAges.length > 0)
+        ? (detParsed.childrenCount ?? 0) || detParsed.childrenAges.length
+        : null,
+    estimatedValueCents: detParsed.budget.maxTotalBudgetCents || null,
+    notesSummary: `Resumo extraído do chat (${messages.length} msg${messages.length > 1 ? "s" : ""})`,
     nicheId,
     nicheFields: {},
     source: "deterministic",
-    confidenceNotes: ["Extração determinística baseada em histórico e transcrições disponíveis."],
+    usedAi: false,
+    aiError: null,
+    messagesAnalyzed: messages.length,
+    hadAudioOrMedia,
+    extractedFieldKeys: [],
+    confidenceNotes: [`Leitura determinística sobre ${messages.length} mensagem(ns) reais da conversa.`],
   };
 
   if (transcriptText.trim().length >= 8) {
@@ -532,10 +822,15 @@ export async function extractLeadDossierFromThreadServer(params: {
       taskType: "fast_json",
       responseFormat: "json_object",
       temperature: 0.1,
-      maxTokens: 900,
+      maxTokens: 1400,
       systemPrompt: `Extraia dados reais do cliente a partir do atendimento para preencher o card do CRM no nicho "${nicheSpec.label}".
 Campos esperados para niche_fields: ${schemaFieldNames || "informações comerciais gerais"}.
 REGRAS:
+- Hoje é ${new Date().toISOString().slice(0, 10)}. Datas sem ano são sempre futuras; a volta nunca é anterior à ida.
+- Datas, passageiros e destino vêm SOMENTE de falas do "Cliente". Falas do "Atendente" (propostas, preços, parcelas, datas de ofertas) NÃO são pedidos do cliente.
+- EXCEÇÃO para "flights": trechos aéreos (companhia, nº do voo, aeroportos, datas e horários) podem vir de falas do Cliente, de propostas do Atendente ou de prints/PDF analisados. Cada trecho tem sua própria data de saída e de chegada (voo noturno chega no dia seguinte). Ida antes da volta. Não invente horários nem voos.
+- Crianças: pax_children é a contagem total mencionada pelo cliente (ex.: "1 criança 13 anos" = 1).
+- Nunca use telefone ou número como full_name; se o nome não aparecer, retorne null.
 - Nunca invente nomes, datas, valores ou e-mails não mencionados no histórico. Se não souber, retorne null.
 - Considere áudios transcritos e resumos de prints como fonte legítima.
 Retorne JSON estrito:
@@ -548,6 +843,7 @@ Retorne JSON estrito:
   "origin_city": string | null,
   "travel_start": "YYYY-MM-DD" | null,
   "travel_end": "YYYY-MM-DD" | null,
+  "flights": [{ "leg": "ida" | "volta", "airline": string | null, "flight_number": string | null, "origin_iata": string | null, "destination_iata": string | null, "departure_date": "YYYY-MM-DD" | null, "arrival_date": "YYYY-MM-DD" | null, "departure_time": "HH:MM" | null, "arrival_time": "HH:MM" | null }],
   "interest_type": string | null,
   "pax_adults": number | null,
   "pax_children": number | null,
@@ -555,8 +851,14 @@ Retorne JSON estrito:
   "notes_summary": string | null,
   "niche_fields": { ... }
 }`,
-      userPrompt: `Conversa completa (com transcrições e prints):\n${transcriptText.slice(-6000)}`,
-    }).catch(() => ({ content: null, text: "", provider: null, model: "", error: "ai_unavailable" }));
+      userPrompt: `Conversa completa (com transcrições e prints):\n${extractionTranscript.slice(-9000)}`,
+    }).catch((err: any) => ({
+      content: null,
+      text: "",
+      provider: null,
+      model: "",
+      error: err?.message || "ai_unavailable",
+    }));
 
     if (aiRes && aiRes.content) {
       try {
@@ -587,12 +889,80 @@ Retorne JSON estrito:
               ? (parsed.niche_fields as Record<string, string | number | boolean | null>)
               : {},
           source: "llm",
-          confidenceNotes: ["Extração consolidada via IA multimodal lendo chat, áudios e prints."],
+          usedAi: true,
+          aiError: null,
+          messagesAnalyzed: messages.length,
+          hadAudioOrMedia,
+          extractedFieldKeys: [],
+          flights: normalizeExtractedFlights(parsed.flights),
+          confidenceNotes: [
+            hadAudioOrMedia
+              ? `Extração consolidada via IA sobre ${messages.length} mensagem(ns), incluindo mídias/áudios transcritos.`
+              : `Extração consolidada via IA sobre ${messages.length} mensagem(ns) de texto.`,
+          ],
         };
       } catch {
-        // Preserve deterministic extraction
+        aiError = "IA devolveu JSON inválido; usada leitura determinística.";
+        preview.aiError = aiError;
+        preview.confidenceNotes = [...(preview.confidenceNotes || []), aiError];
+      }
+    } else {
+      aiError = typeof (aiRes as any)?.error === "string" ? (aiRes as any).error : "Provedor de IA indisponível";
+      preview.aiError = aiError;
+      preview.confidenceNotes = [
+        ...(preview.confidenceNotes || []),
+        `IA indisponível (${aiError}); usada leitura determinística sobre as mensagens reais.`,
+      ];
+    }
+  }
+
+  // Validacao final: nome nunca e telefone; datas coerentes; voos reconciliados com o periodo.
+  preview.fullName = resolveContactDisplayName(preview.fullName, safeChatFullName);
+  {
+    const detRange = sanitizeTripRange(detParsed.period.startDate, detParsed.period.endDate);
+    let range = sanitizeTripRange(preview.travelStart, preview.travelEnd);
+    if (range.adjusted && detRange.start && detRange.end && !detRange.adjusted) {
+      range = { ...detRange, adjusted: true, warning: "Datas da IA inconsistentes; usada a leitura determinística." };
+    }
+    preview.travelStart = range.start;
+    preview.travelEnd = range.end;
+    if (range.warning) preview.confidenceNotes = [...(preview.confidenceNotes || []), range.warning];
+
+    const rawFlights = Array.isArray(preview.flights) ? preview.flights : [];
+    if (rawFlights.length > 0) {
+      const rec = reconcileFlightDates(rawFlights, range);
+      preview.flights = rec.flights;
+      if (rec.warnings.length > 0) {
+        preview.confidenceNotes = [...(preview.confidenceNotes || []), ...rec.warnings];
       }
     }
+  }
+
+  // Calcula exatamente quais campos reais foram extraídos da conversa (nunca ecoando vazio como sucesso)
+  const extractedKeys: string[] = [];
+  if (preview.fullName) extractedKeys.push("fullName");
+  if (preview.email) extractedKeys.push("email");
+  if (preview.phone) extractedKeys.push("phone");
+  if (preview.destination) extractedKeys.push("destination");
+  if (preview.originCity) extractedKeys.push("originCity");
+  if (preview.travelStart) extractedKeys.push("travelStart");
+  if (preview.travelEnd) extractedKeys.push("travelEnd");
+  if (preview.interestType) extractedKeys.push("interestType");
+  if (typeof preview.paxAdults === "number" && preview.paxAdults > 0) extractedKeys.push("paxAdults");
+  if (typeof preview.paxChildren === "number" && preview.paxChildren > 0) extractedKeys.push("paxChildren");
+  if (typeof preview.estimatedValueCents === "number" && preview.estimatedValueCents > 0) extractedKeys.push("estimatedValueCents");
+  if (Array.isArray(preview.flights) && preview.flights.length > 0) extractedKeys.push("flights");
+  if (Object.values(preview.nicheFields || {}).some((v) => v !== null && v !== undefined && v !== "")) {
+    extractedKeys.push("nicheFields");
+  }
+  preview.extractedFieldKeys = extractedKeys;
+
+  if (!preview.usedAi && extractedKeys.length === 0) {
+    throw new Error(
+      aiError
+        ? `Não foi possível extrair campos da conversa: provedor de IA indisponível (${aiError}) e nenhum dado estruturado foi identificado no histórico.`
+        : "Nenhum dado estruturado novo foi encontrado no histórico da conversa para preencher a ficha.",
+    );
   }
 
   let applied = false;
@@ -625,10 +995,18 @@ Retorne JSON estrito:
         ...curCustom,
         niche_id: nicheId,
         niche_fields: mergedNicheFields,
+        ...(Array.isArray(preview.flights) &&
+        preview.flights.length > 0 &&
+        (overwriteExisting || !Array.isArray(curCustom.quote_flights) || curCustom.quote_flights.length === 0)
+          ? { quote_flights: preview.flights }
+          : {}),
         ai_autofill_meta: {
           source: preview.source,
+          used_ai: preview.usedAi,
+          messages_analyzed: preview.messagesAnalyzed,
+          extracted_fields: preview.extractedFieldKeys,
           updated_at: new Date().toISOString(),
-          thread_id: resolvedThread?.id || null,
+          thread_id: resolvedThread.id,
         },
       },
     };
@@ -667,14 +1045,16 @@ Retorne JSON estrito:
       .eq("id", resolvedLead.id)
       .eq("store_id", storeId);
 
-    if (!updateErr) {
-      applied = true;
+    if (updateErr) {
+      throw new Error(`Falha ao gravar dados extraídos na ficha do lead: ${updateErr.message}`);
     }
+    applied = true;
   }
 
   return {
     preview,
     applied,
     leadId: resolvedLead?.id || null,
+    threadId: resolvedThread.id,
   };
 }

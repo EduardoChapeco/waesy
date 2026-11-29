@@ -1,4 +1,4 @@
-import { createFileRoute, Outlet } from "@tanstack/react-router";
+import { createFileRoute, Link, Outlet } from "@tanstack/react-router";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { 
@@ -10,16 +10,67 @@ import { toast } from "sonner";
 import { 
   listSquads, executeSquad, AISquadDefinitionDTO, SquadRunResultDTO 
 } from "@/services/ai-agent-squad-orchestrator.functions";
+import { getUserSession } from "@/services/auth.functions";
+import {
+  checkSessionVerticalAccess,
+  type VerticalAccessCheckResult,
+} from "@/lib/architecture/vertical-entitlement";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 
 export const Route = createFileRoute("/workspace/squads")({
   head: () => ({ meta: [{ title: "Squads de Agentes Autônomos | Workspace Waesy" }] }),
+  loader: async () => {
+    try {
+      const session = await getUserSession().catch(() => null);
+      const effectiveUserId = session?.id || session?.user?.id || null;
+      const activeStoreId = session?.store_id || session?.memberships?.[0]?.store_id || null;
+      const verticalAccess = checkSessionVerticalAccess(session, {
+        pathname: "/workspace/squads",
+      });
+      if (effectiveUserId && activeStoreId && !verticalAccess.allowed) {
+        return { verticalAccessDenied: verticalAccess };
+      }
+      return { verticalAccessDenied: null };
+    } catch {
+      return { verticalAccessDenied: null };
+    }
+  },
   component: SquadsPage,
 });
 
 function SquadsPage() {
+  const loaderData = (Route.useLoaderData?.() as { verticalAccessDenied?: VerticalAccessCheckResult | null }) || {};
+  const verticalAccessDenied = loaderData.verticalAccessDenied;
+
+  if (verticalAccessDenied) {
+    return (
+      <div className="min-h-96 flex items-center justify-center p-6">
+        <div className="max-w-md w-full rounded-2xl border border-border bg-card p-6 sm:p-8 text-center space-y-4">
+          <h2 className="text-lg font-bold text-foreground">
+            Plano não ativo em {verticalAccessDenied.targetLabel}
+          </h2>
+          <p className="text-xs text-muted-foreground leading-relaxed">
+            {verticalAccessDenied.reason}
+          </p>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-2 pt-2">
+            <Button asChild className="w-full sm:w-auto h-11 min-h-11 px-5 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <Link to="/workspace/configuracoes/planos">Ativar Waesy Pro</Link>
+            </Button>
+            <Button asChild variant="outline" className="w-full sm:w-auto h-11 min-h-11 px-4 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <Link to="/workspace">Ir para meu Painel</Link>
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return <SquadsAuthorizedView />;
+}
+
+function SquadsAuthorizedView() {
   const [activeView, setActiveView] = useState<"workspace" | "catalog">("workspace");
   const [selectedSquadSlug, setSelectedSquadSlug] = useState<string>("sales_squad");
   const [promptInput, setPromptInput] = useState("");
@@ -51,7 +102,7 @@ function SquadsPage() {
           type="button"
           variant={activeView === "workspace" ? "default" : "outline"}
           onClick={() => setActiveView("workspace")}
-          className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Users className="size-4 mr-2" />
           Meus Squads e Execuções
@@ -60,7 +111,7 @@ function SquadsPage() {
           type="button"
           variant={activeView === "catalog" ? "default" : "outline"}
           onClick={() => setActiveView("catalog")}
-          className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Bot className="size-4 mr-2" />
           Catálogo de Handoff Multi-Agentes

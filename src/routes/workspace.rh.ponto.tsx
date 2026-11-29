@@ -154,7 +154,6 @@ function WorkspaceRHPontoPage() {
         onSearchChange={setSearchEmployee}
         searchPlaceholder="Buscar por colaborador ou matrícula..."
         onMetricsClick={() => setIsDashboardOpen(true)}
-        metricsBadge={`${stats.total} registros`}
         primaryAction={{ label: "Auditoria de Compliance", onClick: () => navigate({ to: "/workspace/rh/compliance" }) }}
       />
 

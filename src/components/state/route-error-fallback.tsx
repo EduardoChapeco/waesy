@@ -89,7 +89,7 @@ export function RouteErrorFallback({
             variant="outline"
             className="h-11 min-h-11 px-5 rounded-lg font-bold text-sm focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <Link to={secondaryHref as never}>{secondaryLabel}</Link>
+            <Link to={secondaryHref as any}>{secondaryLabel}</Link>
           </Button>
         ) : null}
       </div>

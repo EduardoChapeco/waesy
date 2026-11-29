@@ -6,6 +6,7 @@ import { listChatQuickReplies, listChatThreads } from "@/services/chat.functions
 import { listIntranetChannels } from "@/services/intranet.functions";
 import { getStoreSettings } from "@/services/store.functions";
 import {
+  listChatDepartments,
   listWorkspaceWhatsAppInstances,
   type WhatsAppChannelInstanceDTO,
 } from "@/services/whatsapp-channel-instances.functions";
@@ -21,7 +22,7 @@ export type AtendimentoChatSearch = {
 };
 
 export const Route = createFileRoute("/workspace/atendimento/chat")({
-  head: () => ({ meta: [{ title: "Chat Ao Vivo — Atendimento Omnichannel" }] }),
+  head: () => ({ meta: [{ title: "Chat — Atendimento" }] }),
   validateSearch: (search: Record<string, unknown>): AtendimentoChatSearch => ({
     threadId: typeof search.threadId === "string" ? search.threadId : undefined,
     search: typeof search.search === "string" ? search.search : undefined,
@@ -33,23 +34,27 @@ export const Route = createFileRoute("/workspace/atendimento/chat")({
   }),
   loaderDeps: ({ search }) => ({
     storeId: search.storeId,
-    channelInstanceId: search.channelInstanceId,
   }),
-  loader: async ({ deps }) => {
+  loader: async ({ deps, location }) => {
     try {
+      const initialChannelInstanceId =
+        typeof (location?.search as Record<string, unknown> | undefined)?.channelInstanceId === "string"
+          ? ((location.search as Record<string, unknown>).channelInstanceId as string)
+          : undefined;
       const store = await getStoreSettings({ data: { store_id: deps?.storeId } });
       const storeId = store?.id || deps?.storeId || undefined;
-      const [res, sdrData, instances, quickReplies, intranetChannels] = await Promise.all([
+      const [res, sdrData, instances, quickReplies, intranetChannels, chatDepartments] = await Promise.all([
         listChatThreads({
           data: {
             store_id: storeId,
-            channel_instance_id: deps?.channelInstanceId,
+            channel_instance_id: initialChannelInstanceId,
           },
         }),
         listSdrChatSessions(),
         listWorkspaceWhatsAppInstances({ data: { store_id: storeId } }),
         listChatQuickReplies(),
         listIntranetChannels({ data: { store_id: storeId } }),
+        listChatDepartments({ data: { storeId } }),
       ]);
       return {
         ...(res || {
@@ -65,6 +70,7 @@ export const Route = createFileRoute("/workspace/atendimento/chat")({
         whatsappInstances: (instances || []) as WhatsAppChannelInstanceDTO[],
         quickReplies: (quickReplies || []) as QuickReplyItem[],
         intranetChannels: (intranetChannels || []) as any[],
+        chatDepartments: (chatDepartments || []) as Array<{ id?: string; slug: string; name: string; sla_minutes?: number | null }>,
         loadError: null as string | null,
       };
     } catch (e: any) {
@@ -79,6 +85,7 @@ export const Route = createFileRoute("/workspace/atendimento/chat")({
         whatsappInstances: [] as WhatsAppChannelInstanceDTO[],
         quickReplies: [] as QuickReplyItem[],
         intranetChannels: [],
+        chatDepartments: [] as Array<{ id?: string; slug: string; name: string; sla_minutes?: number | null }>,
         loadError: e?.message || "Não foi possível carregar o chat de atendimento.",
       };
     }
@@ -96,7 +103,7 @@ function WorkspaceAtendimentoChatPage() {
     return (
       <div className="p-6 max-w-4xl mx-auto">
         <ErrorState
-          title="Erro ao carregar chat ao vivo"
+          title="Erro ao carregar chat"
           description={loaderData.loadError}
           onRetry={() => router.invalidate()}
         />
@@ -116,6 +123,7 @@ function WorkspaceAtendimentoChatPage() {
       whatsappInstances={loaderData.whatsappInstances || []}
       quickReplies={loaderData.quickReplies || []}
       intranetChannels={loaderData.intranetChannels || []}
+      initialDepartments={loaderData.chatDepartments || []}
       searchParams={searchParams}
       onSelectChannelInstance={(nextChannelId) => {
         navigate({

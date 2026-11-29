@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createHash } from "node:crypto";
 import { getServerClient } from "@/lib/supabase";
 import { enforceRateLimit } from "@/lib/rate-limiter";
+import { assertStoreAccess, STAFF_ROLES } from "@/lib/identity-core";
 import { BuilderAssetRefSchema, STUDIO_UPLOAD_RIGHTS_ATTESTATION_VERSION, type BuilderAssetRef } from "@/lib/builder/asset-contract";
 import { classifyChatFile, extensionForMime, resolveNormalizedMimeType } from "@/lib/chat-media-attachment";
 
@@ -89,6 +90,9 @@ const ALLOWED_BFF_BUCKETS = new Set([
   "recipes",
   "social",
   "copilot-uploads",
+  "viability-reports",
+  "task-attachments",
+  "support-attachments",
 ]);
 
 const MAX_INLINE_UPLOAD_BYTES = 20 * 1024 * 1024;
@@ -180,6 +184,8 @@ export const getSignedUploadUrl = createServerFn({ method: "POST" })
         "recipes",
         "social",
         "copilot-uploads",
+        "task-attachments",
+        "support-attachments",
       ]),
       contentType: z.string(),
     }),
@@ -307,9 +313,10 @@ export const uploadStoreMedia = createServerFn({ method: "POST" })
       fileType: z.string().min(1),
       base64Data: z.string().min(1),
       bucket: z.string().default("cms-media"),
+      storeId: z.string().uuid().optional(),
     }),
   )
-  .handler(async ({ data: { fileName, fileType, base64Data, bucket } }) => {
+  .handler(async ({ data: { fileName, fileType, base64Data, bucket, storeId } }) => {
     try {
       validateMimeType(fileType);
       assertAllowedBffBucket(bucket);
@@ -319,11 +326,14 @@ export const uploadStoreMedia = createServerFn({ method: "POST" })
       if (!identity?.id) {
         throw new Error("Sessão não autenticada. Faça login para enviar arquivos.");
       }
+      if (storeId) {
+        assertStoreAccess(identity, STAFF_ROLES, storeId);
+      }
       enforceRateLimit(identity.id, "media_upload");
 
       const supabase = getServerClient();
       const ext = fileName.split(".").pop() || "png";
-      const folder = identity.store_id || identity.id;
+      const folder = storeId || identity.store_id || identity.id;
       const uniqueName = `stores/${folder}/${Date.now()}-${Math.random().toString(36).substring(2, 9)}.${ext}`;
 
       // Extrai os bytes a partir da string base64

@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Globe, Plus, Search, CheckCircle2, Clock, AlertCircle, FileCheck, Calendar, User, Trash2, FileSpreadsheet, ShieldCheck, Percent, Compass } from "lucide-react";
 import { PageHeader } from "@/components/commerce/page-header";
 import { Button } from "@/components/ui/button";
+import { SegmentedControl } from "@/design-system/components";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
@@ -501,23 +502,18 @@ function WorkspaceVisasPage() {
             />
           </div>
 
-          <div className="tab-list flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0">
-            {[
-              { id: "all", label: "Todos", count: kpis.total },
-              { id: "in_progress", label: "Em Andamento", count: kpis.inProgress },
-              { id: "interview", label: "Entrevistas", count: kpis.interviews },
-              { id: "approved", label: "Aprovados", count: kpis.approved },
-            ].map((tab) => (
-              <Button
-                key={tab.id}
-                variant={selectedStatus === tab.id ? "default" : "outline"}
-                size="sm"
-                onClick={() => setSelectedStatus(tab.id)}
-                className="h-9 rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap"
-              >
-                {tab.label} ({tab.count})
-              </Button>
-            ))}
+          <div className="tab-list flex items-center overflow-x-auto pb-1 sm:pb-0">
+            <SegmentedControl
+              size="sm"
+              value={selectedStatus}
+              onChange={(val) => setSelectedStatus(val)}
+              options={[
+                { id: "all", label: "Todos", badge: String(kpis.total) },
+                { id: "in_progress", label: "Em Andamento", badge: String(kpis.inProgress) },
+                { id: "interview", label: "Entrevistas", badge: String(kpis.interviews) },
+                { id: "approved", label: "Aprovados", badge: String(kpis.approved) },
+              ]}
+            />
           </div>
         </div>
 

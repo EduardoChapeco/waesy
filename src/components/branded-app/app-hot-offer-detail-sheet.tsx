@@ -10,7 +10,6 @@ import {
   MessageCircle,
   Plane,
   ShieldCheck,
-  Sparkles,
   TrendingDown,
   Users,
   X,
@@ -420,7 +419,7 @@ export function AppHotOfferDetailSheet({
                 onClick={() => handleOpenWhatsAppConsultant("customized")}
                 className="w-full h-11 min-h-11 text-xs font-bold gap-2"
               >
-                <Sparkles className="size-4" />
+                <MessageCircle className="size-4" />
                 Solicitar Proposta Personalizada Agora
               </Button>
             </div>

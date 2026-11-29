@@ -120,7 +120,7 @@ function CommunityAndPortalWhitelabelPage() {
       <div className="mx-auto max-w-lg px-4 py-16 text-center space-y-4">
         <h1 className="text-xl font-bold text-foreground">Comunidade Não Encontrada</h1>
         <p className="text-xs text-muted-foreground">Esta empresa ou comunidade não foi encontrada ou está inativa.</p>
-        <Button asChild variant="outline" className="h-11 min-h-11 px-6 rounded-xl">
+        <Button asChild variant="outline" className="h-11 min-h-11 px-6 rounded-lg">
           <Link to="/">Voltar ao Início</Link>
         </Button>
       </div>
@@ -247,7 +247,7 @@ function CommunityAndPortalWhitelabelPage() {
                     setIsJoinSheetOpen(true);
                   }
                 }}
-                className="h-11 min-h-11 px-5 rounded-xl font-bold text-xs transition-colors duration-200 cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                className="h-11 min-h-11 px-5 rounded-lg font-bold text-xs transition-colors duration-200 cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
               >
                 {isMember ? (
                   <>
@@ -311,7 +311,7 @@ function CommunityAndPortalWhitelabelPage() {
             <TabsList className="waesy-tab-strip items-center justify-start w-full h-auto gap-2 bg-transparent p-0 pb-1">
               <TabsTrigger
                 value="feed"
-                className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground min-h-11 h-11 px-4 rounded-xl text-xs font-bold border border-border/60 bg-card gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                className="data-[state=active]:bg-background data-[state=active]:text-foreground min-h-11 h-11 px-4 rounded-md text-xs font-semibold border border-border/60 bg-card gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 <MessageSquare className="size-3.5" />
                 Feed & Conversas
@@ -319,7 +319,7 @@ function CommunityAndPortalWhitelabelPage() {
 
               <TabsTrigger
                 value="eventos"
-                className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground min-h-11 h-11 px-4 rounded-xl text-xs font-bold border border-border/60 bg-card gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                className="data-[state=active]:bg-background data-[state=active]:text-foreground min-h-11 h-11 px-4 rounded-md text-xs font-semibold border border-border/60 bg-card gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 <Ticket className="size-3.5" />
                 Eventos do Grupo
@@ -327,7 +327,7 @@ function CommunityAndPortalWhitelabelPage() {
 
               <TabsTrigger
                 value="regras"
-                className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground min-h-11 h-11 px-4 rounded-xl text-xs font-bold border border-border/60 bg-card gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                className="data-[state=active]:bg-background data-[state=active]:text-foreground min-h-11 h-11 px-4 rounded-md text-xs font-semibold border border-border/60 bg-card gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 <Info className="size-3.5" />
                 Regras & Diretrizes
@@ -335,7 +335,7 @@ function CommunityAndPortalWhitelabelPage() {
 
               <TabsTrigger
                 value="portal"
-                className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground min-h-11 h-11 px-4 rounded-xl text-xs font-bold border border-border/60 bg-card gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                className="data-[state=active]:bg-background data-[state=active]:text-foreground min-h-11 h-11 px-4 rounded-md text-xs font-semibold border border-border/60 bg-card gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 <QrCode className="size-3.5" />
                 Área do Cliente (Carnês & PIX)
@@ -414,7 +414,7 @@ function CommunityAndPortalWhitelabelPage() {
                       <p className="text-xs text-muted-foreground line-clamp-2">
                         {ev.description || "Participe e garanta sua presença com ingressos oficiais."}
                       </p>
-                      <Button asChild size="sm" className="w-full h-10 min-h-10 rounded-xl text-xs font-bold mt-2 min-h-11 sm:min-h-0">
+                      <Button asChild size="sm" className="w-full h-11 min-h-11 sm:h-9 rounded-lg text-xs font-bold mt-2">
                         <Link to={`/evento/${ev.id}` as any}>
                           Ver Detalhes do Evento
                         </Link>

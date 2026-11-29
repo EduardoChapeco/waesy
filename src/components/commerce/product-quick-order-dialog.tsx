@@ -184,7 +184,7 @@ export function ProductQuickOrderDialog({
                 placeholder="Ex: Ana Silva"
                 value={customerName}
                 onChange={(e) => setCustomerName(e.target.value)}
-                className="h-10 text-xs rounded-lg bg-background border-border/60"
+                className="h-11 min-h-11 text-xs rounded-lg bg-background border-border/60"
                 required
               />
             </div>
@@ -194,7 +194,7 @@ export function ProductQuickOrderDialog({
                 placeholder="(00) 00000-0000"
                 value={customerPhone}
                 onChange={(e) => setCustomerPhone(e.target.value)}
-                className="h-10 text-xs rounded-lg bg-background border-border/60"
+                className="h-11 min-h-11 text-xs rounded-lg bg-background border-border/60"
                 required
               />
             </div>
@@ -248,7 +248,7 @@ export function ProductQuickOrderDialog({
                 placeholder="Rua, Número, Bairro e Ponto de Referência"
                 value={deliveryAddress}
                 onChange={(e) => setDeliveryAddress(e.target.value)}
-                className="h-10 text-xs rounded-lg bg-background border-border/60"
+                className="h-11 min-h-11 text-xs rounded-lg bg-background border-border/60"
                 required
               />
             </div>
@@ -262,7 +262,7 @@ export function ProductQuickOrderDialog({
                 type="button"
                 onClick={() => setPaymentMethod("pix")}
                 className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
-                  "p-2 rounded-lg border text-center flex flex-col items-center gap-1 transition-colors duration-200 cursor-pointer",
+                  "min-h-11 p-2 rounded-lg border text-center flex flex-col items-center justify-center gap-1 transition-colors duration-200 cursor-pointer",
                   paymentMethod === "pix"
                     ? "border-emerald-500 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 font-bold"
                     : "border-border/60 bg-muted/20 text-muted-foreground hover:bg-muted/40"
@@ -276,7 +276,7 @@ export function ProductQuickOrderDialog({
                 type="button"
                 onClick={() => setPaymentMethod("card")}
                 className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
-                  "p-2 rounded-lg border text-center flex flex-col items-center gap-1 transition-colors duration-200 cursor-pointer",
+                  "min-h-11 p-2 rounded-lg border text-center flex flex-col items-center justify-center gap-1 transition-colors duration-200 cursor-pointer",
                   paymentMethod === "card"
                     ? "border-primary bg-primary/10 text-foreground font-bold"
                     : "border-border/60 bg-muted/20 text-muted-foreground hover:bg-muted/40"
@@ -290,7 +290,7 @@ export function ProductQuickOrderDialog({
                 type="button"
                 onClick={() => setPaymentMethod("cash")}
                 className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
-                  "p-2 rounded-lg border text-center flex flex-col items-center gap-1 transition-colors duration-200 cursor-pointer",
+                  "min-h-11 p-2 rounded-lg border text-center flex flex-col items-center justify-center gap-1 transition-colors duration-200 cursor-pointer",
                   paymentMethod === "cash"
                     ? "border-primary bg-primary/10 text-foreground font-bold"
                     : "border-border/60 bg-muted/20 text-muted-foreground hover:bg-muted/40"
@@ -310,7 +310,7 @@ export function ProductQuickOrderDialog({
                 placeholder="Ex: 50,00 ou Não preciso"
                 value={cashChangeFor}
                 onChange={(e) => setCashChangeFor(e.target.value)}
-                className="h-10 text-xs rounded-lg bg-background border-border/60"
+                className="h-11 min-h-11 text-xs rounded-lg bg-background border-border/60"
               />
             </div>
           )}

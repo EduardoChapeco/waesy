@@ -37,6 +37,7 @@ vi.mock("@/lib/server-access", () => ({
   getServerIdentity: mocks.getServerIdentity,
   requireStaff: mocks.requireStaff,
   assertStoreAccess: mocks.assertStoreAccess,
+  requireStoreVerticalAccess: vi.fn(async () => undefined),
 }));
 
 vi.mock("@/lib/crypto-vault.server", () => ({

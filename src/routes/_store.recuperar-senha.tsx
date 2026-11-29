@@ -73,7 +73,7 @@ function Page() {
  <p className="text-xs text-muted-foreground leading-relaxed">
  Verifique sua caixa de entrada e spam para redefinir sua senha com segurança.
  </p>
- <Button asChild variant="outline" className="w-full h-11 min-h-11 rounded-xl">
+ <Button asChild variant="outline" className="w-full h-11 min-h-11 rounded-lg">
  <Link to="/entrar">Voltar ao Login</Link>
  </Button>
  </div>
@@ -94,7 +94,7 @@ function Page() {
  />
  </div>
 
- <Button type="submit" className="w-full h-11 min-h-11 rounded-xl font-semibold text-xs" disabled={isSubmitting}>
+ <Button type="submit" className="w-full h-11 min-h-11 rounded-lg font-semibold text-xs" disabled={isSubmitting}>
  {isSubmitting ? "Enviando..." : "Enviar link de recuperação"}
  </Button>
 

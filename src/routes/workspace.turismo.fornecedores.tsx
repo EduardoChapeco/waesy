@@ -1,19 +1,27 @@
-import { createFileRoute, Link } from '@tanstack/react-router';
+import { createFileRoute } from '@tanstack/react-router';
 import { useState, useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { Building2, Plus, Search, Phone, Mail, Percent, Trash2, ExternalLink, MapPin, CheckCircle2, Filter, Layers, Globe } from 'lucide-react';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { Building2, Plus, Phone, Mail, Percent, MapPin, Layers, Globe, SlidersHorizontal, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { WorkspaceCanonicalToolbar } from '@/components/workspace/workspace-canonical-toolbar';
 import { WorkspaceDashboardSheet, type MetricCardItem } from '@/components/workspace/workspace-dashboard-sheet';
 import { toast } from 'sonner';
 import { CrudActionsMenu } from '@/components/ui/crud-actions-menu';
 import { getStoreSettings } from '@/services/store.functions';
-import { listTravelSuppliers, createTravelSupplier, deleteTravelSupplier } from '@/services/travel-suppliers.functions';
-import { SUPPLIER_KIND_LABELS, type SupplierKind, type TravelSupplierDTO } from '@/types/travel-suppliers';
+import {
+  listTravelSuppliers,
+  createTravelSupplier,
+  deleteTravelSupplier,
+  getAgencyDefaultChannelMarkupsFn,
+  saveAgencyDefaultChannelMarkupsFn,
+  type AgencyDefaultChannelMarkupsDTO,
+} from '@/services/travel-suppliers.functions';
+import { SUPPLIER_KIND_LABELS, type TravelSupplierDTO } from '@/types/travel-suppliers';
 import { NewSupplierWizard } from '@/components/tourism/suppliers/new-supplier-wizard';
-import { SupplierAutocomplete } from '@/components/tourism/suppliers/supplier-autocomplete';
 import { InfotravelIntegrationPanel } from '@/components/admin/infotravel-integration-panel';
 
 export const Route = createFileRoute('/workspace/turismo/fornecedores')({
@@ -33,16 +41,60 @@ export const Route = createFileRoute('/workspace/turismo/fornecedores')({
 function WorkspaceSuppliersPage() {
  const { store } = ((Route.useLoaderData?.() as any) || {});
  const storeId = store?.id || '';
+ const queryClient = useQueryClient();
 
  const [search, setSearch] = useState('');
  const [selectedKind, setSelectedKind] = useState('all');
  const [wizardOpen, setWizardOpen] = useState(false);
  const [editingSupplier, setEditingSupplier] = useState<TravelSupplierDTO | null>(null);
+ const [defaultPolicyOpen, setDefaultPolicyOpen] = useState(false);
+ const [policyForm, setPolicyForm] = useState<AgencyDefaultChannelMarkupsDTO>({
+   app_markup_percent: 12,
+   agency_markup_percent: 14,
+   corporate_markup_percent: 8,
+   fare_pricing_mode: 'net',
+ });
 
  const { data: suppliers = [], refetch, isLoading } = useQuery({
  queryKey: ['travel-suppliers', storeId, selectedKind],
  queryFn: () => listTravelSuppliers({ data: { store_id: storeId, kind: selectedKind } }),
  });
+
+ const { data: agencyDefaultPolicy } = useQuery({
+   queryKey: ['travel-agency-default-channel-markups', storeId],
+   queryFn: () => getAgencyDefaultChannelMarkupsFn({ data: storeId ? { store_id: storeId } : undefined }),
+   enabled: Boolean(storeId),
+ });
+
+ const savePolicyMutation = useMutation({
+   mutationFn: (payload: AgencyDefaultChannelMarkupsDTO) =>
+     saveAgencyDefaultChannelMarkupsFn({
+       data: {
+         store_id: storeId || undefined,
+         ...payload,
+       },
+     }),
+   onSuccess: () => {
+     toast.success('Política padrão de markup por canal atualizada.');
+     queryClient.invalidateQueries({ queryKey: ['travel-agency-default-channel-markups', storeId] });
+     setDefaultPolicyOpen(false);
+   },
+   onError: (err: any) => {
+     toast.error(err?.message || 'Erro ao salvar política padrão.');
+   },
+ });
+
+ const openDefaultPolicyModal = () => {
+   setPolicyForm(
+     agencyDefaultPolicy || {
+       app_markup_percent: 12,
+       agency_markup_percent: 14,
+       corporate_markup_percent: 8,
+       fare_pricing_mode: 'net',
+     },
+   );
+   setDefaultPolicyOpen(true);
+ };
 
  const filtered = suppliers.filter(
  (s) =>
@@ -61,6 +113,10 @@ function WorkspaceSuppliersPage() {
      kind: s.kind,
      document: s.document || null,
      commission_rate: s.commission_rate ?? 0,
+     app_markup_percent: s.app_markup_percent ?? null,
+     agency_markup_percent: s.agency_markup_percent ?? null,
+     corporate_markup_percent: s.corporate_markup_percent ?? null,
+     fare_pricing_mode: s.fare_pricing_mode || 'net',
      max_card_installments: s.max_card_installments ?? 12,
      max_boleto_installments: s.max_boleto_installments ?? 12,
      card_interest_free: s.card_interest_free ?? true,
@@ -146,7 +202,6 @@ function WorkspaceSuppliersPage() {
         onSearchChange={setSearch}
         searchPlaceholder="Buscar fornecedor por nome, razão social ou cidade..."
         onMetricsClick={() => setIsMetricsOpen(true)}
-        metricsBadge={suppliers.length > 0 ? `${suppliers.length} Fornecedores` : undefined}
         primaryAction={{
           label: "Novo Fornecedor",
           icon: Plus,
@@ -166,93 +221,276 @@ function WorkspaceSuppliersPage() {
 
       {selectedKind === 'infotravel_sync' ? (
         <InfotravelIntegrationPanel />
-      ) : isLoading ? (
- <div className="py-12 text-center text-xs text-muted-foreground">Carregando catálogo de fornecedores...</div>
- ) : filtered.length === 0 ? (
- <div className="p-12 text-center rounded-lg border border-dashed border-border bg-card space-y-3">
- <Building2 className="size-8 text-muted-foreground mx-auto" />
- <p className="text-xs font-bold text-foreground">Nenhum fornecedor encontrado</p>
- <p className="text-xs text-muted-foreground">Cadastre operadoras e DMCs para vincular às propostas e cotações da agência.</p>
- <Button type="button" onClick={() => { setEditingSupplier(null); setWizardOpen(true); }} className="rounded-lg h-11 min-h-11 px-4">
- Cadastrar Primeiro Fornecedor
- </Button>
- </div>
- ) : (
- <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
- {filtered.map((s) => (
- <div
- key={s.id}
- className="p-5 rounded-2xl bg-card border border-border hover:border-primary/40 transition-colors duration-200 flex flex-col justify-between space-y-4"
- >
- <div className="space-y-2">
- <div className="flex items-start justify-between gap-2">
- <div className="space-y-1">
- <h3 className="text-sm font-bold text-foreground leading-tight">{s.name}</h3>
- {s.legal_name && (
- <p className="text-xs text-muted-foreground truncate max-w-56">{s.legal_name}</p>
- )}
- </div>
- <Badge variant="outline" className="text-xs uppercase font-mono shrink-0">
- {SUPPLIER_KIND_LABELS[s.kind]?.split('/')[0] || s.kind}
- </Badge>
- </div>
+      ) : (
+        <div className="space-y-6">
+          {/* Política Padrão da Agência: Markup por Canal (Faixa limpa sem Containeritis DL-31) */}
+          <div className="border-y border-border/60 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-4 text-xs">
+              <span className="font-semibold text-foreground">Markup Padrão</span>
+              <span className="text-muted-foreground tabular-nums">
+                App Oficial{' '}
+                <strong className="text-foreground">
+                  {agencyDefaultPolicy?.app_markup_percent ?? 12}%
+                </strong>
+              </span>
+              <span className="text-muted-foreground tabular-nums">
+                Agência{' '}
+                <strong className="text-foreground">
+                  {agencyDefaultPolicy?.agency_markup_percent ?? 14}%
+                </strong>
+              </span>
+              <span className="text-muted-foreground tabular-nums">
+                Corporativo{' '}
+                <strong className="text-foreground">
+                  {agencyDefaultPolicy?.corporate_markup_percent ?? 8}%
+                </strong>
+              </span>
+              <Badge variant="outline" className="text-2xs">
+                {agencyDefaultPolicy?.fare_pricing_mode === 'gross'
+                  ? 'Comissão Inclusa (Gross)'
+                  : 'Sobre Tarifa Net'}
+              </Badge>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={openDefaultPolicyModal}
+              className="h-11 min-h-11 px-3 text-xs font-semibold gap-2 self-start sm:self-auto"
+            >
+              <SlidersHorizontal className="size-4" />
+              <span>Editar Markups Padrão</span>
+            </Button>
+          </div>
 
- <div className="flex items-center gap-2 text-xs pt-1">
- <span className="px-3 py-1 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-bold text-xs flex items-center gap-1">
- <Percent className="size-3" /> {s.commission_rate}% Comissão
- </span>
- {s.city && (
- <span className="text-xs text-muted-foreground flex items-center gap-1">
- <MapPin className="size-3" /> {s.city}{s.state ? '/' + s.state : ''}
- </span>
- )}
- </div>
+          {isLoading ? (
+            <div className="py-12 text-center text-xs text-muted-foreground">Carregando fornecedores...</div>
+          ) : filtered.length === 0 ? (
+            <div className="p-12 text-center rounded-lg border border-dashed border-border space-y-3">
+              <Building2 className="size-8 text-muted-foreground mx-auto" />
+              <p className="text-xs font-bold text-foreground">Nenhum fornecedor encontrado</p>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setEditingSupplier(null);
+                  setWizardOpen(true);
+                }}
+                className="rounded-lg h-11 min-h-11 px-4"
+              >
+                Cadastrar Fornecedor
+              </Button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {filtered.map((s) => {
+                const effApp = s.app_markup_percent ?? agencyDefaultPolicy?.app_markup_percent ?? 12;
+                const effAgency = s.agency_markup_percent ?? agencyDefaultPolicy?.agency_markup_percent ?? 14;
+                const effCorp = s.corporate_markup_percent ?? agencyDefaultPolicy?.corporate_markup_percent ?? 8;
+                const isGross = (s.fare_pricing_mode || agencyDefaultPolicy?.fare_pricing_mode) === 'gross';
+                return (
+                  <div
+                    key={s.id}
+                    className="p-5 rounded-xl bg-card border border-border hover:border-primary/40 transition-colors duration-200 flex flex-col justify-between space-y-4"
+                  >
+                    <div className="space-y-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="space-y-1 min-w-0">
+                          <h3 className="text-sm font-bold text-foreground leading-tight">{s.name}</h3>
+                          {s.legal_name && (
+                            <p className="text-xs text-muted-foreground truncate max-w-56">{s.legal_name}</p>
+                          )}
+                        </div>
+                        <Badge variant="outline" className="text-xs uppercase font-mono shrink-0">
+                          {SUPPLIER_KIND_LABELS[s.kind]?.split('/')[0] || s.kind}
+                        </Badge>
+                      </div>
 
- {s.notes && (
- <p className="text-xs text-muted-foreground leading-relaxed line-clamp-2 bg-muted/20 p-3 rounded-lg">
- {s.notes}
- </p>
- )}
- </div>
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className="px-2 py-1 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-semibold text-2xs flex items-center gap-1 tabular-nums">
+                          <Percent className="size-3" /> {s.commission_rate}% Com.
+                        </span>
+                        <Badge variant="secondary" className="text-2xs tabular-nums">
+                          {isGross ? 'Gross' : 'Net'}
+                        </Badge>
+                        {s.city && (
+                          <span className="text-xs text-muted-foreground flex items-center gap-1">
+                            <MapPin className="size-3" /> {s.city}
+                            {s.state ? '/' + s.state : ''}
+                          </span>
+                        )}
+                      </div>
 
- <div className="border-t border-border/60 pt-3 flex items-center justify-between text-xs">
- <div className="flex items-center gap-2 text-muted-foreground">
- {s.phone && (
- <a
- href={`tel:${s.phone}`}
- className="p-2 rounded-lg hover:bg-muted text-foreground transition-colors"
- title={s.phone}
- >
- <Phone className="size-3.5" />
- </a>
- )}
- {s.email && (
- <a
- href={`mailto:${s.email}`}
- className="p-2 rounded-lg hover:bg-muted text-foreground transition-colors"
- title={s.email}
- >
- <Mail className="size-3.5" />
- </a>
- )}
- </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-border/50 text-xs tabular-nums">
+                        <div>
+                          <span className="text-2xs text-muted-foreground block">App Oficial</span>
+                          <span className="font-semibold text-foreground">{isGross ? 'Incluso' : `${effApp}%`}</span>
+                        </div>
+                        <div>
+                          <span className="text-2xs text-muted-foreground block">Agência</span>
+                          <span className="font-semibold text-foreground">{isGross ? 'Incluso' : `${effAgency}%`}</span>
+                        </div>
+                        <div>
+                          <span className="text-2xs text-muted-foreground block">Corporativo</span>
+                          <span className="font-semibold text-foreground">{isGross ? 'Incluso' : `${effCorp}%`}</span>
+                        </div>
+                      </div>
 
- <CrudActionsMenu
- entityName="Fornecedor"
- onEdit={() => {
- setEditingSupplier(s);
- setWizardOpen(true);
- }}
- onDuplicate={() => handleDuplicate(s)}
- onDelete={() => handleDelete(s.id, s.name)}
- deleteConfirmTitle={`Excluir fornecedor "${s.name}"?`}
- deleteConfirmDescription="Esta ação removerá permanentemente o fornecedor cadastrado e seus dados de comissionamento."
- />
- </div>
- </div>
- ))}
- </div>
- )}
+                      {s.notes && (
+                        <p className="text-xs text-muted-foreground leading-relaxed line-clamp-2">
+                          {s.notes}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="border-t border-border/60 pt-3 flex items-center justify-between text-xs">
+                      <div className="flex items-center gap-2 text-muted-foreground">
+                        {s.phone && (
+                          <a
+                            href={`tel:${s.phone}`}
+                            className="inline-flex items-center justify-center size-11 rounded-lg hover:bg-muted text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            title={s.phone}
+                            aria-label={`Ligar para ${s.name}`}
+                          >
+                            <Phone className="size-4" />
+                          </a>
+                        )}
+                        {s.email && (
+                          <a
+                            href={`mailto:${s.email}`}
+                            className="inline-flex items-center justify-center size-11 rounded-lg hover:bg-muted text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            title={s.email}
+                            aria-label={`Enviar e-mail para ${s.name}`}
+                          >
+                            <Mail className="size-4" />
+                          </a>
+                        )}
+                      </div>
+
+                      <CrudActionsMenu
+                        entityName="Fornecedor"
+                        onEdit={() => {
+                          setEditingSupplier(s);
+                          setWizardOpen(true);
+                        }}
+                        onDuplicate={() => handleDuplicate(s)}
+                        onDelete={() => handleDelete(s.id, s.name)}
+                        deleteConfirmTitle={`Excluir fornecedor "${s.name}"?`}
+                        deleteConfirmDescription="Esta ação removerá permanentemente o fornecedor cadastrado e seus dados de comissionamento."
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Modal: Política Padrão de Markup por Canal da Agência */}
+      <Dialog open={defaultPolicyOpen} onOpenChange={setDefaultPolicyOpen}>
+        <DialogContent className="sm:max-w-md p-6 space-y-5">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-foreground">
+              Markups Padrão por Canal
+            </DialogTitle>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            <div className="space-y-1">
+              <Label className="text-xs text-muted-foreground">Regime Tarifário Padrão</Label>
+              <select
+                value={policyForm.fare_pricing_mode}
+                onChange={(e) =>
+                  setPolicyForm((prev) => ({
+                    ...prev,
+                    fare_pricing_mode: e.target.value as 'net' | 'gross',
+                  }))
+                }
+                className="w-full h-11 rounded-md border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <option value="net">Sobre Tarifa Net (aplica markup por canal)</option>
+                <option value="gross">Comissão Inclusa / Gross (não soma markup)</option>
+              </select>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs text-muted-foreground">App Oficial (%)</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="0.5"
+                  value={policyForm.app_markup_percent}
+                  onChange={(e) =>
+                    setPolicyForm((prev) => ({
+                      ...prev,
+                      app_markup_percent: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                    }))
+                  }
+                  className="h-11 tabular-nums"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs text-muted-foreground">Agência (%)</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="0.5"
+                  value={policyForm.agency_markup_percent}
+                  onChange={(e) =>
+                    setPolicyForm((prev) => ({
+                      ...prev,
+                      agency_markup_percent: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                    }))
+                  }
+                  className="h-11 tabular-nums"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs text-muted-foreground">Corporativo (%)</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="0.5"
+                  value={policyForm.corporate_markup_percent}
+                  onChange={(e) =>
+                    setPolicyForm((prev) => ({
+                      ...prev,
+                      corporate_markup_percent: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                    }))
+                  }
+                  className="h-11 tabular-nums"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setDefaultPolicyOpen(false)}
+                className="h-11 min-h-11"
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="button"
+                onClick={() => savePolicyMutation.mutate(policyForm)}
+                disabled={savePolicyMutation.isPending}
+                className="h-11 min-h-11 font-semibold gap-2"
+              >
+                {savePolicyMutation.isPending && (
+                  <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
+                )}
+                <span>Salvar Padrão</span>
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
 
  {wizardOpen && (
  <NewSupplierWizard

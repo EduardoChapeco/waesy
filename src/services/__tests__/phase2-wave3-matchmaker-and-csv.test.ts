@@ -50,8 +50,10 @@ describe("Phase 2 — Wave 3: Active Opportunity Matchmaker, OmniMatch Unificati
   });
 
   it("computes anti-ban paced timestamps strictly inside BRT business hours (08:30–19:30 BRT)", () => {
-    // 2026-11-19T03:00:00Z is 00:00 BRT (midnight -> must shift to 11:30 UTC / 08:30 BRT)
-    const midnightBrt = new Date("2026-11-19T03:00:00.000Z");
+    // Next day 03:00:00Z is 00:00 BRT (midnight -> must shift to 11:30 UTC / 08:30 BRT)
+    const midnightBrt = new Date();
+    midnightBrt.setUTCDate(midnightBrt.getUTCDate() + 1);
+    midnightBrt.setUTCHours(3, 0, 0, 0);
     const slots = computePacedScheduleTimestamps(3, midnightBrt, 50, 90);
     expect(slots.length).toBe(3);
 

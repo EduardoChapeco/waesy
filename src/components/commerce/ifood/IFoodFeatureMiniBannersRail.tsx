@@ -1,6 +1,8 @@
 import React from "react";
 import { Link } from "@tanstack/react-router";
 import { CaretRight, Sparkle, CookingPot, Car, Hamburger, Tag, Ticket, Storefront } from "@phosphor-icons/react";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
+import { sanitizeBrandedAppHref } from "@/lib/branded-app-links";
 import { cn } from "@/lib/utils";
 
 export interface FeatureMiniBannerItem {
@@ -96,6 +98,7 @@ export function IFoodFeatureMiniBannersRail({
   allowDemoFallback = false,
   className,
 }: IFoodFeatureMiniBannersRailProps) {
+  const brandScope = useBrandedAppScope();
   const resolvedItems =
     items && items.length > 0 ? items : allowDemoFallback ? DEFAULT_MINI_BANNERS : [];
   if (resolvedItems.length === 0) return null;
@@ -126,17 +129,16 @@ export function IFoodFeatureMiniBannersRail({
           const hasCustomBg = Boolean(item.bgColor && item.bgColor.trim());
           const IconComponent = resolveMiniBannerIcon(item.iconName, item.id);
           const cleanAction = (item.actionText || item.title || "Conferir").replace(/\s*>\s*$/, "");
-
-          return (
-            <Link
-              key={item.id}
-              to={item.targetUrl as any}
-              className={cn(
-                "w-36 sm:w-40 h-48 sm:h-52 rounded-2xl p-3 flex flex-col justify-between shrink-0 snap-start overflow-hidden relative group transition-transform duration-200 active:scale-95 cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                !hasCustomBg && fallbackColor,
-              )}
-              style={hasCustomBg ? { backgroundColor: item.bgColor! } : undefined}
-            >
+          const safeBrandedHref = brandScope.isBrandedApp
+            ? sanitizeBrandedAppHref(item.targetUrl, { storeSlug: brandScope.storeSlug })
+            : null;
+          const cardClass = cn(
+            "w-36 sm:w-40 h-48 sm:h-52 rounded-2xl p-3 flex flex-col justify-between shrink-0 snap-start overflow-hidden relative group transition-transform duration-200 active:scale-95 cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring text-left",
+            !hasCustomBg && fallbackColor,
+          );
+          const cardStyle = hasCustomBg ? { backgroundColor: item.bgColor! } : undefined;
+          const innerCard = (
+            <>
               {/* Topo do Card: Badge + Título */}
               <div className="z-10 space-y-1">
                 {item.badgeText && (
@@ -190,6 +192,38 @@ export function IFoodFeatureMiniBannersRail({
                   <CaretRight size={12} weight="bold" className="shrink-0 text-neutral-300" />
                 </span>
               </div>
+            </>
+          );
+
+          if (brandScope.isBrandedApp) {
+            if (safeBrandedHref) {
+              return (
+                <a key={item.id} href={safeBrandedHref} className={cardClass} style={cardStyle}>
+                  {innerCard}
+                </a>
+              );
+            }
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => brandScope.onOpenCatalog?.()}
+                className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", cardClass)}
+                style={cardStyle}
+              >
+                {innerCard}
+              </button>
+            );
+          }
+
+          return (
+            <Link
+              key={item.id}
+              to={item.targetUrl as any}
+              className={cardClass}
+              style={cardStyle}
+            >
+              {innerCard}
             </Link>
           );
         })}

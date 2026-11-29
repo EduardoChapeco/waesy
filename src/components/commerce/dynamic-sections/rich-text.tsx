@@ -3,6 +3,8 @@ import { Link } from "@tanstack/react-router";
 import { Star, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { sanitizeBrandedAppHref } from "@/lib/branded-app-links";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 
 interface RichTextProps {
   content?: {
@@ -20,6 +22,7 @@ interface RichTextProps {
 }
 
 export function RichText({ content, design_tokens }: RichTextProps) {
+  const brandScope = useBrandedAppScope();
   const rawText = String(content?.content || content?.text || "");
   const badge = content?.badge || "";
   const title = content?.title || "";
@@ -114,13 +117,24 @@ export function RichText({ content, design_tokens }: RichTextProps) {
       }
       const linkMatch = part.match(/^\[(.*?)\]\((.*?)\)$/);
       if (linkMatch) {
+        const rawHref = linkMatch[2];
+        const safeHref = brandScope.isBrandedApp
+          ? sanitizeBrandedAppHref(rawHref, { storeSlug: brandScope.storeSlug })
+          : rawHref;
+        if (!safeHref) {
+          return (
+            <span key={pIdx} className="text-foreground font-medium">
+              {linkMatch[1]}
+            </span>
+          );
+        }
         return (
           <a
             key={pIdx}
-            href={linkMatch[2]}
+            href={safeHref}
             className="text-primary underline font-medium hover:opacity-80 transition-opacity"
-            target={linkMatch[2].startsWith("http") ? "_blank" : undefined}
-            rel="noopener noreferrer"
+            target={safeHref.startsWith("http") ? "_blank" : undefined}
+            rel={safeHref.startsWith("http") ? "noopener noreferrer" : undefined}
           >
             {linkMatch[1]}
           </a>
@@ -168,12 +182,36 @@ export function RichText({ content, design_tokens }: RichTextProps) {
 
         {buttonText && (
           <div className="pt-4">
-            <Button asChild size="lg" className="rounded-lg h-11 px-6 font-bold text-xs gap-2">
-              <Link to={buttonLink || "/explorar"}>
-                <span>{buttonText}</span>
-                <ArrowRight className="size-4" />
-              </Link>
-            </Button>
+            {brandScope.isBrandedApp ? (
+              (() => {
+                const safeBtn = sanitizeBrandedAppHref(buttonLink, { storeSlug: brandScope.storeSlug });
+                return safeBtn ? (
+                  <Button asChild size="lg" className="rounded-lg h-11 px-6 font-bold text-xs gap-2">
+                    <a href={safeBtn}>
+                      <span>{buttonText}</span>
+                      <ArrowRight className="size-4" />
+                    </a>
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    size="lg"
+                    onClick={() => brandScope.onOpenCatalog?.()}
+                    className="rounded-lg h-11 px-6 font-bold text-xs gap-2 cursor-pointer"
+                  >
+                    <span>{buttonText}</span>
+                    <ArrowRight className="size-4" />
+                  </Button>
+                );
+              })()
+            ) : (
+              <Button asChild size="lg" className="rounded-lg h-11 px-6 font-bold text-xs gap-2">
+                <Link to={buttonLink || "/explorar"}>
+                  <span>{buttonText}</span>
+                  <ArrowRight className="size-4" />
+                </Link>
+              </Button>
+            )}
           </div>
         )}
       </div>

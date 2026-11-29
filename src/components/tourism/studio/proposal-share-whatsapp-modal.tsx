@@ -54,7 +54,7 @@ export function ProposalShareWhatsappModal({
  const hotelHighlight = proposal.hotels?.[0]?.hotel_name || 'Hospedagem Selecionada';
  const f = proposal.flights?.[0] as any;
  const flightHighlight = f
- ? `Voo ${f.airline_name || f.airline || 'Aéreo'} (${f.origin_iata || f.origin || ''} &rarr; ${f.destination_iata || f.destination || ''})`
+ ? `Voo ${f.airline_name || f.airline || 'Aéreo'} (${f.origin_iata || f.origin || ''} → ${f.destination_iata || f.destination || ''})`
  : 'Aéreo conforme roteiro';
 
  const defaultMessage = `Olá ${proposal.client_name}!
@@ -187,17 +187,17 @@ Ficamos à disposição para tirar dúvidas e confirmar disponibilidade e próxi
  <span className="text-2xs font-bold text-muted-foreground uppercase tracking-wider block">
  Anexos & Lâminas de Alta Resolução:
  </span>
- <div className="grid grid-cols-2 gap-2">
+ <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
  <Button
  type="button"
  variant="outline"
  size="sm"
  disabled={isExportingPng}
  onClick={handleExportPng}
- className="h-9 rounded-lg text-xs font-bold gap-2 border-border bg-card hover:bg-muted min-h-11 sm:min-h-0"
+ className="h-11 min-h-11 rounded-lg text-xs font-bold gap-2 border-border bg-card hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
  >
  <ImageIcon className="size-3.5 text-primary" />
- {isExportingPng ? 'Gerando PNG...' : 'Baixar Lâmina (PNG)'}
+ {isExportingPng ? 'Gerando PNG...' : 'Baixar PNG'}
  </Button>
 
  <Button
@@ -206,11 +206,21 @@ Ficamos à disposição para tirar dúvidas e confirmar disponibilidade e próxi
  size="sm"
  disabled={isExportingPdf}
  onClick={handleExportPdf}
- className="h-9 rounded-lg text-xs font-bold gap-2 border-border bg-card hover:bg-muted min-h-11 sm:min-h-0"
+ className="h-11 min-h-11 rounded-lg text-xs font-bold gap-2 border-border bg-card hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
  >
  <Download className="size-3.5 text-destructive" />
  {isExportingPdf ? 'Gerando PDF...' : 'Baixar PDF'}
  </Button>
+
+ <a
+ href={`/proposta/${encodeURIComponent(proposal.public_token)}/card`}
+ target="_blank"
+ rel="noopener noreferrer"
+ className="h-11 min-h-11 px-3 rounded-lg text-xs font-bold gap-2 border border-border bg-card hover:bg-muted inline-flex items-center justify-center text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+ >
+ <ImageIcon className="size-3.5 text-primary" />
+ <span>Card Headless</span>
+ </a>
  </div>
  </div>
 

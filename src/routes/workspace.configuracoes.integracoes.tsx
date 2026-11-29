@@ -774,21 +774,22 @@ function CorporateEmailHostingPanel() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
+          <Button
             type="button"
+            variant="outline"
+            size="sm"
             onClick={() => setShowServerConfig((v) => !v)}
-            className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg border border-border/70 bg-muted/40 hover:bg-muted text-xs font-medium text-foreground inline-flex items-center gap-1 cursor-pointer transition-colors focus-visible:ring-2 focus-visible:ring-primary"
+            className="gap-1"
           >
             <Globe2 className="size-3.5 text-primary" />
             <span>{showServerConfig ? "Ocultar Servidor cPanel" : "Configurar Cloudwebly / cPanel"}</span>
-          </button>
-          <Link
-            to="/workspace/atendimento/chat"
-            className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-semibold inline-flex items-center gap-1 transition-colors focus-visible:ring-2 focus-visible:ring-primary"
-          >
-            <MessageCircle className="size-3.5" />
-            <span>Abrir Atendimento</span>
-          </Link>
+          </Button>
+          <Button asChild size="sm" className="gap-1">
+            <Link to="/workspace/atendimento/chat" target="_blank" rel="noopener noreferrer">
+              <MessageCircle className="size-3.5" />
+              <span>Abrir Chat</span>
+            </Link>
+          </Button>
         </div>
       </CardHeader>
 
@@ -898,13 +899,13 @@ function CorporateEmailHostingPanel() {
                 </label>
               </div>
 
-              <button
+              <Button
                 type="submit"
+                size="sm"
                 disabled={isSavingConfig}
-                className="px-3 py-1 rounded-lg bg-primary text-primary-foreground text-xs font-bold cursor-pointer focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
               >
                 {isSavingConfig ? "Salvando..." : "Salvar Conexão Cloudwebly / cPanel"}
-              </button>
+              </Button>
             </div>
           </form>
         )}
@@ -1000,15 +1001,16 @@ function CorporateEmailHostingPanel() {
                       </select>
                     </div>
 
-                    <button
+                    <Button
                       type="button"
+                      variant="destructive"
+                      size="sm"
                       onClick={() => handleDeleteMailbox(mb.id, mb.email)}
-                      className="px-2 py-1 rounded-md border border-destructive/30 bg-destructive/10 text-destructive hover:bg-destructive/20 text-2xs font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
                       title="Apagar caixa de e-mail"
                     >
                       <Trash2 className="size-3" />
                       <span>Apagar</span>
-                    </button>
+                    </Button>
                   </div>
                 </div>
               ))}
@@ -1108,14 +1110,15 @@ function CorporateEmailHostingPanel() {
             <span className="text-2xs text-muted-foreground">
               Ao criar, a caixa fica disponível no Perfil do Cliente do Chat para envio e acompanhamento de e-mails vinculados ao cliente, PNR ou Ticket.
             </span>
-            <button
+            <Button
               type="submit"
+              size="sm"
               disabled={isCreatingMailbox}
-              className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg bg-primary text-primary-foreground text-xs font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
+              className="shrink-0 gap-1"
             >
               <Plus className="size-3.5" />
               <span>{isCreatingMailbox ? "Criando..." : "Criar Caixa de E-mail"}</span>
-            </button>
+            </Button>
           </div>
         </form>
       </CardContent>
@@ -1432,7 +1435,7 @@ function UnifiedIntegrationsHubPage() {
           <PageHeader title="Integrações" />
         </div>
 
-        <Button asChild variant="outline" size="sm" className="h-9 px-4 gap-2 rounded-lg text-xs font-semibold">
+        <Button asChild variant="outline" size="sm" className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-4 gap-2 rounded-lg text-xs font-semibold">
           <Link to="/workspace/integracoes/marketplaces">
             <Store className="size-4 text-primary" />
             Marketplaces
@@ -1501,39 +1504,41 @@ function UnifiedIntegrationsHubPage() {
             initialItems={travelGdsItems as TravelGdsIntegrationStatusItem[]}
             onRefresh={() => router.invalidate()}
           />
-          <div className="rounded-lg border border-sky-500/20 bg-sky-500/5 p-4 text-xs text-muted-foreground">
-            <p className="font-semibold text-foreground">Modo Avançado de Rotas Edge InfoTravel</p>
-            <p className="mt-1">Opcional: personalize paths HTTP customizados do conector Edge InfoTravel quando sua operadora utilizar endpoints não-padrão.</p>
-          </div>
-          <div className="grid lg:grid-cols-2 gap-6">
-            <IntegrationCard
-              provider="infotravel"
-              title="InfoTravel GDS"
-              description="Busca de hotéis, voos, transfers, atividades, importação e sincronização de reservas."
-              icon={Plane}
-              existingSetting={settings.find((s: any) => s.provider === "infotravel")}
-              onSave={handleSaveIntegration}
-              onDelete={handleDeleteIntegration}
-              onTestConnection={handleTestInfotravel}
-              fields={[
-                { key: "base_url", label: "Base URL do endpoint InfoTravel", placeholder: "https://api.provider.com", required: true },
-                { key: "auth", label: "Autenticação (api_key | bearer | basic | body)", placeholder: "bearer", required: true },
-                { key: "api_key", label: "API Key", type: "password", placeholder: "Chave privada do provider", required: false },
-                { key: "token", label: "Bearer Token", type: "password", placeholder: "Token privado do provider", required: false },
-                { key: "username", label: "Usuário", placeholder: "Usuário da integração", required: false },
-                { key: "password", label: "Senha", type: "password", placeholder: "Senha da integração", required: false },
-                { key: "api_key_header", label: "Header da API Key", placeholder: "x-api-key", required: false },
-                { key: "search_hotels_path", label: "Path — hotéis", placeholder: "/hotels/search", required: false },
-                { key: "search_flights_path", label: "Path — voos", placeholder: "/flights/search", required: false },
-                { key: "search_transfers_path", label: "Path — transfers", placeholder: "/transfers/search", required: false },
-                { key: "search_activities_path", label: "Path — atividades", placeholder: "/activities/search", required: false },
-                { key: "import_booking_path", label: "Path — importar reserva", placeholder: "/bookings/import", required: false },
-                { key: "create_booking_path", label: "Path — criar reserva", placeholder: "/bookings/create", required: false },
-                { key: "run_periodic_sync_path", label: "Path — sincronizar", placeholder: "/bookings/sync", required: false },
-                { key: "test_connection_path", label: "Path — testar conexão", placeholder: "/health", required: false },
-              ]}
-            />
-          </div>
+          <details className="border-t border-border/60 pt-4 group">
+            <summary className="list-none cursor-pointer flex items-center justify-between py-2 text-xs font-semibold text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md">
+              <span>Rotas Customizadas Edge InfoTravel (Avançado)</span>
+              <span className="text-2xs uppercase tracking-wide">Opcional</span>
+            </summary>
+            <div className="pt-4 grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <IntegrationCard
+                provider="infotravel"
+                title="Rotas Edge InfoTravel"
+                description="Sobrescrita opcional de endpoints HTTP para operadoras com rotas não-padrão."
+                icon={Plane}
+                existingSetting={settings.find((s: any) => s.provider === "infotravel")}
+                onSave={handleSaveIntegration}
+                onDelete={handleDeleteIntegration}
+                onTestConnection={handleTestInfotravel}
+                fields={[
+                  { key: "base_url", label: "Base URL do endpoint InfoTravel", placeholder: "https://api.provider.com", required: true },
+                  { key: "auth", label: "Autenticação (infotravel_v1 | bearer | api_key)", placeholder: "infotravel_v1", required: true },
+                  { key: "api_key", label: "API Key", type: "password", placeholder: "Chave privada do provider", required: false },
+                  { key: "token", label: "Bearer Token", type: "password", placeholder: "Token privado do provider", required: false },
+                  { key: "username", label: "Usuário", placeholder: "Usuário da integração", required: false },
+                  { key: "password", label: "Senha", type: "password", placeholder: "Senha da integração", required: false },
+                  { key: "api_key_header", label: "Header da API Key", placeholder: "x-api-key", required: false },
+                  { key: "search_hotels_path", label: "Path — hotéis", placeholder: "/api/v1/avail/hotel", required: false },
+                  { key: "search_flights_path", label: "Path — voos", placeholder: "/api/v1/avail/flight", required: false },
+                  { key: "search_transfers_path", label: "Path — transfers", placeholder: "/api/v1/avail/transfer", required: false },
+                  { key: "search_activities_path", label: "Path — atividades", placeholder: "/api/v1/avail/activity", required: false },
+                  { key: "import_booking_path", label: "Path — importar reserva", placeholder: "/api/v1/booking/{id}", required: false },
+                  { key: "create_booking_path", label: "Path — criar reserva", placeholder: "/api/v1/booking", required: false },
+                  { key: "run_periodic_sync_path", label: "Path — sincronizar", placeholder: "/api/v1/booking/search", required: false },
+                  { key: "test_connection_path", label: "Path — testar conexão", placeholder: "/api/v1/company", required: false },
+                ]}
+              />
+            </div>
+          </details>
         </TabsContent>
 
         {/* 0. ABA GATEWAYS & MEIOS DE PAGAMENTO */}

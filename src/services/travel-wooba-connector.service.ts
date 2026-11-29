@@ -162,6 +162,7 @@ export async function searchWoobaFlights(
   try {
     response = await fetch(endpoint, {
       method: "POST",
+      redirect: "manual",
       headers: {
         "Content-Type": "application/json",
         Accept: "application/json",
@@ -285,6 +286,7 @@ export async function createWoobaFlightHold(
 
   const response = await fetch(endpoint, {
     method: "POST",
+    redirect: "manual",
     headers: {
       "Content-Type": "application/json",
       Accept: "application/json",
@@ -388,6 +390,7 @@ export async function searchWoobaBusRoutes(
 
   const response = await fetch(endpoint, {
     method: "POST",
+    redirect: "manual",
     headers: {
       "Content-Type": "application/json",
       Accept: "application/json",
@@ -468,6 +471,7 @@ export async function getWoobaBusSeatMap(params: {
 
   const response = await fetch(endpoint, {
     method: "GET",
+    redirect: "manual",
     headers: {
       Authorization: `Basic ${Buffer.from(`${credentials.username}:${credentials.password}`).toString("base64")}`,
       Accept: "application/json",
@@ -514,6 +518,7 @@ export async function holdWoobaBusSeat(params: {
 
   const response = await fetch(endpoint, {
     method: "POST",
+    redirect: "manual",
     headers: {
       "Content-Type": "application/json",
       Accept: "application/json",
@@ -536,10 +541,13 @@ export async function holdWoobaBusSeat(params: {
   }
 
   const json = await response.json();
+  if (!json?.HoldId) {
+    throw new WoobaConnectorError("BUS_SEAT_HOLD_MISSING_ID", "Operadora não retornou identificador de bloqueio (HoldId) válido.");
+  }
   return {
-    holdId: json.HoldId || `hold_bus_${Date.now()}`,
-    expiresAt: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
-    message: `Poltrona ${params.seatNumber} bloqueada com sucesso por 15 minutos para emissão.`,
+    holdId: String(json.HoldId),
+    expiresAt: json.ExpiresAt ? String(json.ExpiresAt) : new Date(Date.now() + 15 * 60 * 1000).toISOString(),
+    message: `Poltrona ${params.seatNumber} bloqueada com sucesso para emissão.`,
   };
 }
 
@@ -621,6 +629,7 @@ export async function searchWoobaCars(
   try {
     response = await fetch(endpoint, {
       method: "POST",
+      redirect: "manual",
       headers: {
         "Content-Type": "application/json",
         Accept: "application/json",
@@ -733,6 +742,7 @@ export async function createWoobaCarHold(
 
   const response = await fetch(endpoint, {
     method: "POST",
+    redirect: "manual",
     headers: {
       "Content-Type": "application/json",
       Accept: "application/json",

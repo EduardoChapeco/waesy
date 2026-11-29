@@ -354,7 +354,7 @@ function VehicleLayoutEditorPage() {
  size="icon"
  onClick={handleUndo}
  disabled={historyIndex <= 0}
- className="size-11 min-h-11 min-w-11 rounded-xl cursor-pointer"
+ className="size-11 min-h-11 min-w-11 rounded-lg cursor-pointer"
  title="Desfazer"
  >
  <Undo className="size-3.5" />
@@ -365,7 +365,7 @@ function VehicleLayoutEditorPage() {
  size="icon"
  onClick={handleRedo}
  disabled={historyIndex >= history.length - 1}
- className="size-11 min-h-11 min-w-11 rounded-xl cursor-pointer"
+ className="size-11 min-h-11 min-w-11 rounded-lg cursor-pointer"
  title="Refazer"
  >
  <Redo className="size-3.5" />
@@ -377,7 +377,7 @@ function VehicleLayoutEditorPage() {
  variant="outline"
  size="sm"
  onClick={() => setPresetModalOpen(true)}
- className="h-11 min-h-11 px-3 rounded-xl text-xs gap-2 cursor-pointer"
+ className="h-11 min-h-11 px-3 rounded-lg text-xs gap-2 cursor-pointer"
  >
  <BookmarkPlus className="size-3.5 text-primary" /> Modelos Prontos
  </Button>
@@ -388,7 +388,7 @@ function VehicleLayoutEditorPage() {
  variant="outline"
  size="sm"
  onClick={handleAutoRenumber}
- className="h-11 min-h-11 px-3 rounded-xl text-xs gap-2 cursor-pointer"
+ className="h-11 min-h-11 px-3 rounded-lg text-xs gap-2 cursor-pointer"
  >
  <ListOrdered className="size-3.5 text-primary" /> Renumerar
  </Button>
@@ -398,7 +398,7 @@ function VehicleLayoutEditorPage() {
  type="button"
  onClick={handleSave}
  disabled={saving}
- className="h-11 min-h-11 px-4 rounded-xl text-xs font-bold gap-2 cursor-pointer bg-primary text-primary-foreground hover:bg-primary/90"
+ className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold gap-2 cursor-pointer bg-primary text-primary-foreground hover:bg-primary/90"
  >
  <Save className="size-4" /> {saving ? "Salvando..." : "Salvar Mapa"}
  </Button>

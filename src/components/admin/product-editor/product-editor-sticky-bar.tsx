@@ -46,7 +46,7 @@ export function ProductEditorStickyBar({
               size="sm"
               className="h-11 px-3 text-xs font-semibold rounded-lg focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <Link to={previewUrl as never} target="_blank">
+              <Link to={previewUrl as any} target="_blank">
                 <Eye className="mr-2 size-4" />
                 <span className="hidden sm:inline">Ver na Vitrine</span>
                 <span className="sm:hidden">Vitrine</span>

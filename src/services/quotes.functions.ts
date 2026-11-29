@@ -312,6 +312,121 @@ export const createQuote = createServerFn({ method: "POST" })
  return { quote_id: quoteId as string };
  });
 
+export const updateQuoteInputSchema = z.object({
+ quote_id: z.string().uuid(),
+ guest_name: z.string().optional().nullable(),
+ guest_email: z.string().email().optional().or(z.literal("")).nullable(),
+ guest_phone: z.string().optional().nullable(),
+ valid_until: z.string().optional().nullable(),
+ conditions: z.string().optional().nullable(),
+ internal_notes: z.string().optional().nullable(),
+ discount_cents: z.number().int().min(0).optional(),
+ custom_fields: z.record(z.unknown()).optional(),
+ items: z.array(quoteItemInputSchema).min(1, "Orçamento precisa de ao menos 1 item"),
+});
+
+/**
+ * Atualiza um orçamento existente (itens, descontos, validade e texto WYSIWYG)
+ * com cálculo estritamente server-side e isolamento multi-tenant.
+ */
+export const updateQuote = createServerFn({ method: "POST" })
+ .validator(withDataPayload(updateQuoteInputSchema))
+ .handler(async ({ data }) => {
+ const identity = await getServerIdentity();
+ assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
+
+ const db = getServerClient();
+
+ const { data: existing, error: fetchError } = await db
+  .from("quotes")
+  .select("id, store_id, status, version")
+  .eq("id", data.quote_id)
+  .eq("store_id", identity.store_id)
+  .single();
+
+ if (fetchError || !existing) {
+  throw new Error("Orçamento não encontrado ou sem permissão.");
+ }
+
+ const computedRows = data.items.map((item, idx) => {
+  const lineGross = Math.max(0, item.unit_price_cents * item.quantity);
+  const lineDiscount = Math.min(lineGross, Math.max(0, item.discount_cents ?? 0));
+  return {
+   quote_id: data.quote_id,
+   item_type: item.item_type,
+   product_variant_id: item.product_variant_id ?? null,
+   service_id: item.service_id ?? null,
+   resource_id: item.resource_id ?? null,
+   name: item.name,
+   description: item.description ?? null,
+   sku: item.sku ?? null,
+   unit_price_cents: item.unit_price_cents,
+   quantity: item.quantity,
+   discount_cents: lineDiscount,
+   total_cents: Math.max(0, lineGross - lineDiscount),
+   duration_minutes: item.duration_minutes ?? null,
+   scheduled_start: item.scheduled_start ?? null,
+   scheduled_end: item.scheduled_end ?? null,
+   metadata: item.metadata ?? null,
+   position: item.position ?? idx,
+  };
+ });
+
+ const subtotalCents = computedRows.reduce((acc, row) => acc + row.unit_price_cents * row.quantity, 0);
+ const itemDiscountsCents = computedRows.reduce((acc, row) => acc + row.discount_cents, 0);
+ const extraDiscountCents = Math.max(0, data.discount_cents ?? 0);
+ const totalDiscountCents = Math.min(subtotalCents, itemDiscountsCents + extraDiscountCents);
+ const totalCents = Math.max(0, subtotalCents - totalDiscountCents);
+
+ const updatePayload: Record<string, unknown> = {
+  guest_name: data.guest_name ?? null,
+  guest_email: data.guest_email || null,
+  guest_phone: data.guest_phone ?? null,
+  valid_until: data.valid_until || null,
+  conditions: data.conditions ?? null,
+  internal_notes: data.internal_notes ?? null,
+  subtotal_cents: subtotalCents,
+  discount_cents: totalDiscountCents,
+  total_cents: totalCents,
+  version: (existing.version ?? 1) + 1,
+  updated_at: new Date().toISOString(),
+ };
+ if (data.custom_fields !== undefined) {
+  updatePayload.custom_fields = data.custom_fields as any;
+ }
+
+ const { error: updateErr } = await db
+  .from("quotes")
+  .update(updatePayload)
+  .eq("id", data.quote_id)
+  .eq("store_id", identity.store_id);
+
+ if (updateErr) {
+  throw new Error(`Erro ao atualizar orçamento: ${updateErr.message}`);
+ }
+
+ const { error: deleteItemsErr } = await db
+  .from("quote_items")
+  .delete()
+  .eq("quote_id", data.quote_id);
+ if (deleteItemsErr) {
+  throw new Error(`Erro ao sincronizar itens: ${deleteItemsErr.message}`);
+ }
+
+ const { error: insertItemsErr } = await db.from("quote_items").insert(computedRows);
+ if (insertItemsErr) {
+  throw new Error(`Erro ao salvar itens do orçamento: ${insertItemsErr.message}`);
+ }
+
+ return {
+  ok: true,
+  quote_id: data.quote_id,
+  subtotal_cents: subtotalCents,
+  discount_cents: totalDiscountCents,
+  total_cents: totalCents,
+ };
+ });
+
 /**
  * Atualiza status do orçamento (enviar, recusar, cancelar).
  */

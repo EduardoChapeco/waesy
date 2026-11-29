@@ -314,10 +314,7 @@ function FretesCotacoesPage() {
 
   return (
     <div className="space-y-8">
-      <PageHeader
-        title="Cotações & Despacho"
-        description="Hub de gestão logística: despacho sob demanda para entregadores autônomos (MotoLink), tabela própria por bairros e gateways integrados."
-      />
+      <PageHeader title="Cotações de Frete" />
 
       {/* Hub de Despacho & Modalidades Ativas */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

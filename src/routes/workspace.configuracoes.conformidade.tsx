@@ -131,45 +131,34 @@ export function WorkspaceConformidadePage() {
 
   return (
     <div className="w-full px-0 sm:px-4 space-y-6 pb-20 animate-in fade-in duration-200">
-      {/* Cabeçalho */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-border/60 pb-5">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="p-2 rounded-lg bg-muted text-foreground">
-              <ShieldCheck className="size-5" />
-            </span>
-            <h1 className="text-xl sm:text-2xl font-bold text-foreground tracking-tight">
-              Conformidade Fiscal & Operacional
-            </h1>
-          </div>
-          <p className="text-xs text-muted-foreground mt-1">
-            Homologação fiscal, razão social e selo de garantia de procedência para a operação da sua empresa.
-          </p>
-        </div>
+      <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-border/60 pb-4">
+        <h1 className="text-xl sm:text-2xl font-semibold text-foreground tracking-tight">
+          Conformidade Fiscal
+        </h1>
 
         {compliance && (
           <div>
             {isApproved && (
-              <Badge variant="outline" className="text-emerald-600 border-emerald-500/30 gap-2 text-xs font-mono py-1 px-3">
+              <Badge variant="outline" className="text-emerald-700 dark:text-emerald-400 border-emerald-500/30 gap-2 text-xs py-1 px-3">
                 <CheckCircle2 className="size-3.5" />
-                Empresa Verificada & Em Conformidade
+                Verificada
               </Badge>
             )}
             {isPending && (
-              <Badge variant="secondary" className="gap-2 text-xs font-mono py-1 px-3">
+              <Badge variant="secondary" className="gap-2 text-xs py-1 px-3">
                 <Clock className="size-3.5" />
-                Homologação em Análise
+                Em Análise
               </Badge>
             )}
             {isSuspended && (
-              <Badge variant="destructive" className="gap-2 text-xs font-mono py-1 px-3">
+              <Badge variant="destructive" className="gap-2 text-xs py-1 px-3">
                 <AlertTriangle className="size-3.5" />
-                Conformidade Suspensa
+                Suspensa
               </Badge>
             )}
           </div>
         )}
-      </div>
+      </header>
 
       {isLoading ? (
         <div className="p-12 text-center text-xs text-muted-foreground animate-pulse motion-reduce:animate-none rounded-lg border border-border/60 bg-card">

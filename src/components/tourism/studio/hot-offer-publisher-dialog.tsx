@@ -7,7 +7,6 @@ import {
   Loader2,
   MessageSquare,
   ShieldCheck,
-  Sparkles,
   TrendingDown,
   Users,
 } from "lucide-react";
@@ -561,7 +560,7 @@ export function HotOfferPublisherDialog({
               {isPublishing ? (
                 <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
               ) : (
-                <Sparkles className="size-4" />
+                <Flame className="size-4" />
               )}
               Publicar Oferta, Story Hot & Disparar Selecionados
             </Button>

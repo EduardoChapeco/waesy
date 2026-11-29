@@ -2,8 +2,9 @@ import { cn } from "@/lib/utils";
 import { readFileAsDataUrl } from "@/lib/media-utils";
 import { Link as RouterLink } from "@tanstack/react-router";
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { WhatsAppMarkdownText } from "@/components/atendimento/WhatsAppMarkdownText";
+import { CopilotDossierPanel } from "@/components/atendimento/copilot-dossier-panel";
 import {
   createCoalescedController,
   patchThreadListOnMessageInsert,
@@ -11,6 +12,10 @@ import {
 } from "@/lib/chat-thread-realtime";
 import { TransferChatThreadModal } from "@/components/chat/TransferChatThreadModal";
 import { QuickAnswersManagerModal } from "@/components/chat/QuickAnswersManagerModal";
+import {
+  ChatEmbeddedEmailPanel,
+  ChatEmbeddedSettingsPanel,
+} from "@/components/atendimento/chat-embedded-panels";
 import { ScheduleWhatsAppMessageModal } from "@/components/chat/ScheduleWhatsAppMessageModal";
 import { WhatsAppVoiceStudioModal } from "@/components/chat/WhatsAppVoiceStudioModal";
 import {
@@ -58,6 +63,7 @@ import {
 } from "@/services/intranet.functions";
 import { getNicheSemantics } from "@/lib/niches/niche-semantics";
 import { getRealtimeChannel } from "@/services/realtime-channel";
+import { createSupportTicketFromChatThread } from "@/services/support-tickets.functions";
 import { getClientActiveTenant } from "@/lib/context-auth";
 import { getBrowserClient } from "@/lib/supabase";
 import { Button } from "@/components/ui/button";
@@ -143,13 +149,13 @@ import { StructuredMessageView } from "@/components/chat/structured-message-view
 import { playMessageChime } from "@/lib/audio-chimes";
 import { listSdrChatSessions, type SdrChatSessionDTO } from "@/services/ai-sdr.functions";
 import {
+  listChatDepartments,
   listWorkspaceWhatsAppInstances,
   syncWhatsAppChatsFromEvolution,
   syncWhatsAppDeltaNow,
   type WhatsAppChannelInstanceDTO,
 } from "@/services/whatsapp-channel-instances.functions";
 import { Link } from "@tanstack/react-router";
-import { TransferTicketDialog } from "@/components/chat/TransferTicketDialog";
 import { QuickRepliesMenu, type QuickReplyItem } from "@/components/chat/QuickRepliesMenu";
 import { ThreadTagsPicker, resolveTagPillClass } from "@/components/chat/ThreadTagsPicker";
 import {
@@ -177,6 +183,7 @@ import {
   setCachedThreadList,
   setCachedThreadMessages,
 } from "@/lib/chat-client-cache";
+import { deduplicateInboxThreads } from "@/lib/whatsapp-thread-dedupe";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { StatefulNavIcon } from "@/components/ui/stateful-nav-icon";
 import {
@@ -196,8 +203,8 @@ import {
   Paperclip,
   UploadCloud,
   X,
-  BarChart3,
-  Home,
+  Mail,
+  Settings,
 } from "lucide-react";
 
 type ChatAttachmentDraft = {
@@ -292,6 +299,7 @@ export type AtendimentoChatWorkspaceProps = {
   whatsappInstances: WhatsAppChannelInstanceDTO[];
   quickReplies: QuickReplyItem[];
   intranetChannels: any[];
+  initialDepartments?: Array<{ id?: string; slug: string; name: string; sla_minutes?: number | null }>;
   searchParams?: { threadId?: string; search?: string; channelInstanceId?: string; storeId?: string; leadId?: string; phone?: string };
   initialPresence?: 'online' | 'busy' | 'away' | 'offline';
   onSelectChannelInstance?: (channelInstanceId?: string) => void;
@@ -317,13 +325,26 @@ export function AtendimentoChatWorkspace({
     whatsappInstances: initialInstances,
     quickReplies: initialQuickReplies,
     intranetChannels: initialIntranetChannels,
+    initialDepartments = [],
   searchParams = {},
   initialPresence = 'online',
   onSelectChannelInstance,
 }: AtendimentoChatWorkspaceProps) {
 
+  const queryClient = useQueryClient();
+  const [chatDepartments, setChatDepartments] = useState<
+    Array<{ id?: string; slug: string; name: string; sla_minutes?: number | null }>
+  >(initialDepartments || []);
   const semantics = useMemo(() => getNicheSemantics(store), [store]);
-  const departmentLabels = semantics.departmentLabels || DEPARTMENT_LABELS;
+  const departmentLabels = useMemo<Record<string, string>>(() => {
+    const base: Record<string, string> = { ...(semantics.departmentLabels || DEPARTMENT_LABELS) };
+    for (const dept of chatDepartments) {
+      if (dept?.slug && dept?.name) {
+        base[dept.slug] = dept.name;
+      }
+    }
+    return base;
+  }, [semantics.departmentLabels, chatDepartments]);
 
   // Modais de Operações Avançadas (Whaticket Toolkit)
   const [transferModalOpen, setTransferModalOpen] = useState(false);
@@ -340,8 +361,9 @@ export function AtendimentoChatWorkspace({
     queryFn: () => listTeamMembers().catch(() => []),
   });
 
-  // Tabs do Hub Enxuto de Chat Ao Vivo
-  const [activeHubTab, setActiveHubTab] = useState<"live" | "intranet" | "sdr">("live");
+  // Tabs do Hub Enxuto de Chat
+  const [activeHubTab, setActiveHubTab] = useState<"live" | "intranet" | "sdr" | "email" | "settings">("live");
+  const [settingsFocus, setSettingsFocus] = useState<"all" | "channels" | "queues">("all");
   const [showLiveTimeline, setShowLiveTimeline] = useState(false);
   const [liveComposerTrayOpen, setLiveComposerTrayOpen] = useState(false);
   const [liveModalOverride, setLiveModalOverride] = useState<QuickComposerModalKind | null>(null);
@@ -393,6 +415,15 @@ export function AtendimentoChatWorkspace({
 
   // Status de presença do atendente (persistido em workspace_members)
   const [agentPresence, setAgentPresence] = useState<"online" | "busy" | "away" | "offline">(initialPresence);
+
+  // Modal inline de abertura de Ticket de Suporte a partir do Chat (sem sair da aba)
+  const [inlineTicketOpen, setInlineTicketOpen] = useState(false);
+  const [inlineTicketSubject, setInlineTicketSubject] = useState("");
+  const [inlineTicketCategory, setInlineTicketCategory] = useState<"flight_change" | "baggage" | "refund" | "reschedule" | "defect_exchange" | "finance" | "system_bug" | "integration" | "tourism" | "account" | "other">("other");
+  const [inlineTicketPriority, setInlineTicketPriority] = useState<"low" | "normal" | "high" | "urgent">("normal");
+  const [inlineTicketDepartment, setInlineTicketDepartment] = useState<string>("auto");
+  const [inlineTicketDescription, setInlineTicketDescription] = useState("");
+  const [isCreatingInlineTicket, setIsCreatingInlineTicket] = useState(false);
 
   // Filtro de canal WhatsApp + status + setor + tags/pastas
   const [channelFilter, setChannelFilter] = useState<string>(
@@ -451,11 +482,12 @@ export function AtendimentoChatWorkspace({
       const threadsRes = await listChatThreads({
         data: {
           store_id: store?.id,
+          status: statusFilter as any,
           channel_instance_id: resolvedChannel,
         },
       });
       if (threadsRes?.threads) {
-        setThreads(threadsRes.threads);
+        setThreads(deduplicateInboxThreads(threadsRes.threads).threads);
       }
     } catch {
       // fallback silencioso mantém filtro local
@@ -487,7 +519,7 @@ export function AtendimentoChatWorkspace({
           : Promise.resolve(null),
       ]);
       if (threadsRes?.threads) {
-        setThreads(threadsRes.threads);
+        setThreads(deduplicateInboxThreads(threadsRes.threads).threads);
       }
       if (Array.isArray(instList)) {
         setWhatsappInstances(instList);
@@ -574,7 +606,13 @@ export function AtendimentoChatWorkspace({
       clearCachedThreadMessages(store.id, activeThread.id);
       setMessages([]);
       setClearMessagesModalOpen(false);
-      const threadsRes = await listChatThreads({ data: { store_id: store.id } }).catch(() => null);
+      const threadsRes = await listChatThreads({
+        data: {
+          store_id: store.id,
+          status: statusFilter as any,
+          ...(channelFilter !== "all" ? { channel_instance_id: channelFilter } : {}),
+        },
+      }).catch(() => null);
       if (threadsRes?.threads) setThreads(threadsRes.threads);
       toast.success("Mensagens apagadas estritamente no sistema local.");
     } catch (err: any) {
@@ -713,7 +751,14 @@ export function AtendimentoChatWorkspace({
       });
       if (res?.suggestedReply) {
         setText(res.suggestedReply);
-        toast.success("Sugestão IA carregada com pacotes reais e regras da ANAC!");
+        const parts: string[] = [];
+        if (res.packagesCount > 0) parts.push(`${res.packagesCount} pacote(s) real(is)`);
+        if (res.hasAviationRules) parts.push("regras ANAC");
+        toast.success(
+          parts.length > 0
+            ? `Sugestão gerada pela IA com ${parts.join(" e ")}.`
+            : "Sugestão consultiva gerada pela IA com base na conversa.",
+        );
       }
     } catch (err: any) {
       toast.error(err?.message || "Erro ao consultar IA de turismo.");
@@ -745,11 +790,21 @@ export function AtendimentoChatWorkspace({
 
       if (res?.suggestedReply) {
         setText(res.suggestedReply);
-        if (res.audioPreviewUrl) {
-          setAiAudioPreviewUrl(res.audioPreviewUrl);
-          toast.success("Áudio sintetizado com sucesso! Ouça antes de enviar ao cliente.");
-        } else {
+        const usedRealAi = res.copilotInsight?.aiProviderUsed !== "fallback_deterministic";
+        if (isAudio) {
+          if (res.audioPreviewUrl) {
+            setAiAudioPreviewUrl(res.audioPreviewUrl);
+            toast.success("Áudio sintetizado com sucesso! Ouça antes de enviar ao cliente.");
+          } else {
+            toast.error(res.audioError || "A resposta em texto foi preparada, mas não foi possível sintetizar o áudio.");
+          }
+        } else if (usedRealAi) {
           toast.success("Resposta gerada pela IA com base no histórico do cliente!");
+        } else {
+          toast.warning(
+            res.copilotInsight?.fallbackReason ||
+              "IA indisponível no momento; sugestão montada por regras determinísticas. Revise antes de enviar.",
+          );
         }
       }
     } catch (err: any) {
@@ -764,7 +819,7 @@ export function AtendimentoChatWorkspace({
     if (!aiAudioPreviewUrl || !activeThread?.id || isSending) return;
     setIsSending(true);
     try {
-      await sendChatMessage({
+      const sentMsg = await sendChatMessage({
         data: {
           threadId: activeThread.id,
           message: "[Áudio]",
@@ -778,6 +833,13 @@ export function AtendimentoChatWorkspace({
           },
         },
       });
+      if ((sentMsg as any)?.delivery_status === "failed") {
+        toast.error(
+          (sentMsg as any)?.error_message ||
+            "O áudio não pôde ser enviado: verifique se o WhatsApp está conectado.",
+        );
+        return;
+      }
       setAiAudioPreviewUrl(null);
       setText("");
       toast.success("Nota de voz enviada no WhatsApp!");
@@ -851,35 +913,67 @@ export function AtendimentoChatWorkspace({
   };
 
   // Estados SDR
-  const [sdrSessions] = useState<SdrChatSessionDTO[]>(initialSdrSessions || []);
-  const [sdrMetrics] = useState(initialSdrMetrics || { total: 0, readyToBuy: 0, warm: 0, curious: 0 });
+  const [sdrSessions, setSdrSessions] = useState<SdrChatSessionDTO[]>(initialSdrSessions || []);
+  const [sdrMetrics, setSdrMetrics] = useState(
+    initialSdrMetrics || { total: 0, readyToBuy: 0, warm: 0, curious: 0 },
+  );
   const [sdrIntentFilter, setSdrIntentFilter] = useState<string>("all");
   const [sdrSearchTerm, setSdrSearchTerm] = useState("");
   const [selectedSdrSession, setSelectedSdrSession] = useState<SdrChatSessionDTO | null>(null);
   const [sdrDrawerOpen, setSdrDrawerOpen] = useState(false);
 
+  useEffect(() => {
+    if (activeHubTab !== "sdr") return;
+    let cancelled = false;
+    listSdrChatSessions()
+      .then((res) => {
+        if (cancelled || !res) return;
+        if (Array.isArray(res.sessions)) setSdrSessions(res.sessions);
+        if (res.metrics) setSdrMetrics(res.metrics);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activeHubTab]);
+
   // Estados de Conversas (hidrata do cache de sessão se SSR vier vazio, sem zerar histórico entre navegações)
   const [threads, setThreads] = useState<any[]>(() => {
-    if (initialThreads && initialThreads.length > 0) return initialThreads;
+    if (initialThreads && initialThreads.length > 0) {
+      return deduplicateInboxThreads(initialThreads).threads;
+    }
     const effectiveStoreId = store?.id || (typeof window !== "undefined" ? getClientActiveTenant() : null);
-    return getCachedThreadList(effectiveStoreId) || initialThreads || [];
+    return deduplicateInboxThreads(getCachedThreadList(effectiveStoreId) || initialThreads || []).threads;
   });
   const [activeThreadId, setActiveThreadId] = useState<string | null>(() => {
     if ((searchParams as any)?.threadId) return (searchParams as any).threadId;
     if (typeof window !== "undefined" && window.innerWidth < 768) return null;
-    if (initialThreads && initialThreads.length > 0) return initialThreads[0]?.id || null;
+    if (initialThreads && initialThreads.length > 0) {
+      return deduplicateInboxThreads(initialThreads).threads[0]?.id || null;
+    }
     const effectiveStoreId = store?.id || (typeof window !== "undefined" ? getClientActiveTenant() : null);
     const cachedList = getCachedThreadList(effectiveStoreId);
     return (cachedList && cachedList[0]?.id) || null;
   });
 
+  const hydratedStoreIdRef = useRef<string | null>(
+    store?.id && initialThreads && initialThreads.length > 0 ? store.id : null,
+  );
   useEffect(() => {
-    if (initialThreads && initialThreads.length > 0) {
-      setThreads(initialThreads);
-      const effectiveStoreId = store?.id || (typeof window !== "undefined" ? getClientActiveTenant() : null);
-      setCachedThreadList(effectiveStoreId, initialThreads);
+    const currentStoreId = store?.id || null;
+    if (!currentStoreId) return;
+    if (hydratedStoreIdRef.current === currentStoreId) return;
+    const isStoreSwitch =
+      hydratedStoreIdRef.current !== null && hydratedStoreIdRef.current !== currentStoreId;
+    if (isStoreSwitch || (initialThreads && initialThreads.length > 0)) {
+      hydratedStoreIdRef.current = currentStoreId;
+      const nextThreads = deduplicateInboxThreads(initialThreads || []).threads;
+      setThreads(nextThreads);
+      if (nextThreads.length > 0) {
+        setCachedThreadList(currentStoreId, nextThreads);
+      }
     }
-  }, [initialThreads, store?.id]);
+  }, [store?.id, initialThreads]);
 
   useEffect(() => {
     if (threads.length > 0 && statusFilter === "all" && channelFilter === "all") {
@@ -953,7 +1047,7 @@ export function AtendimentoChatWorkspace({
           console.warn("[atendimento] listChatThreads retornou 0 threads inesperadamente; mantendo lista ativa em cache.");
           return;
         }
-        setThreads(res.threads);
+        setThreads(deduplicateInboxThreads(res.threads).threads);
         if (typeof res?.slaAlerts?.forgottenLeadsCount === "number") {
           setForgottenLeadsCount(res.slaAlerts.forgottenLeadsCount);
         }
@@ -1089,7 +1183,7 @@ export function AtendimentoChatWorkspace({
   const [isWhisperMode, setIsWhisperMode] = useState(false);
   const [aiAutoReplyPerThread, setAiAutoReplyPerThread] = useState<Record<string, boolean>>({});
   const [assignedAgentPerThread, setAssignedAgentPerThread] = useState<Record<string, string>>({});
-  const [baseQuickReplies] = useState<QuickReplyItem[]>(initialQuickReplies || []);
+  const [baseQuickReplies, setBaseQuickReplies] = useState<QuickReplyItem[]>(initialQuickReplies || []);
 
   const quickReplies = useMemo<QuickReplyItem[]>(() => { const byShortcut = new Map<string, QuickReplyItem>(); for (const item of baseQuickReplies) byShortcut.set(String(item.shortcut || "").toLowerCase(), item); for (const m of storeMacros as any[]) { const sc = String(m.shortcut || "").toLowerCase(); if (sc) byShortcut.set(sc, { id: m.id, shortcut: sc, title: m.title || sc, content: m.message || m.content || "", category: m.category || "geral" }); } return Array.from(byShortcut.values()); }, [baseQuickReplies, storeMacros]);
   // Ticket Resolver Modal state
@@ -1233,6 +1327,45 @@ export function AtendimentoChatWorkspace({
     applied: boolean;
   } | null>(null);
   const [showForgottenTray, setShowForgottenTray] = useState(false);
+  const [copilotOpen, setCopilotOpen] = useState<boolean>(false);
+  const [toolsBarOpen, setToolsBarOpen] = useState<boolean>(false);
+
+  // Hidrata preferencias do usuario apos mount (evita mismatch SSR).
+  useEffect(() => {
+    try {
+      if (window.localStorage.getItem("waesy.chat.copilotOpen") === "1") {
+        setCopilotOpen(true);
+      }
+      if (window.localStorage.getItem("waesy.chat.toolsBarOpen") === "1") {
+        setToolsBarOpen(true);
+      }
+    } catch {
+      // noop
+    }
+  }, []);
+
+  const toggleCopilotOpen = () => {
+    setCopilotOpen((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem("waesy.chat.copilotOpen", next ? "1" : "0");
+      } catch {
+        // noop
+      }
+      return next;
+    });
+  };
+  const toggleToolsBarOpen = () => {
+    setToolsBarOpen((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem("waesy.chat.toolsBarOpen", next ? "1" : "0");
+      } catch {
+        // noop
+      }
+      return next;
+    });
+  };
   const [slaTickMs, setSlaTickMs] = useState(() => Date.now());
 
   useEffect(() => {
@@ -1286,7 +1419,17 @@ export function AtendimentoChatWorkspace({
           leadId: res.leadId || activeThread.lead_id || null,
           applied: Boolean(res.applied),
         });
-        toast.success("Ficha consolidada via IA! Revise os dados abaixo e confirme para salvar.");
+        if (res.preview.source === "llm") {
+          toast.success(
+            `Ficha extraída pela IA (${res.preview.messagesAnalyzed} msg(s)). Revise os dados abaixo e confirme para salvar.`,
+          );
+        } else {
+          toast.warning(
+            res.preview.aiError
+              ? `IA indisponível (${res.preview.aiError}); dados extraídos por leitura determinística das mensagens reais. Revise antes de salvar.`
+              : `Campos extraídos por leitura determinística de ${res.preview.messagesAnalyzed} mensagem(ns). Revise antes de salvar.`,
+          );
+        }
       }
     } catch (err: any) {
       toast.error(err?.message || "Não foi possível auto-preencher a ficha via IA.");
@@ -1310,8 +1453,14 @@ export function AtendimentoChatWorkspace({
           },
         });
         if (appliedRes?.applied) {
-          toast.success("Ficha do Lead atualizada automaticamente com histórico, áudios e prints!");
+          toast.success(
+            appliedRes.preview?.hadAudioOrMedia
+              ? "Ficha do Lead atualizada com histórico e mídias transcritas da conversa!"
+              : "Ficha do Lead atualizada com os dados extraídos da conversa!",
+          );
           setAutoFillPreview(null);
+        } else {
+          toast.error("Não foi possível confirmar a gravação dos dados na ficha do Lead.");
         }
       } else {
         const createdLead = await convertChatThreadToCrmLead({
@@ -1373,14 +1522,21 @@ export function AtendimentoChatWorkspace({
     return computeSlaAlertsSummary(recalculated, forgottenLeadsCount);
   }, [threads, forgottenLeadsCount, slaTickMs]);
 
-  // Recarregar threads ao alternar statusFilter (ignora mount inicial pois o loader ja hidratou "all")
+  // Recarregar threads ao alternar statusFilter preservando channelFilter ativo (ignora mount inicial pois o loader ja hidratou "all")
   const isFirstStatusFilterMountRef = useRef(true);
   useEffect(() => {
     if (isFirstStatusFilterMountRef.current) {
       isFirstStatusFilterMountRef.current = false;
       return;
     }
-    listChatThreads({ data: { store_id: store?.id, status: statusFilter as any } })
+    const cf = channelFilterRef.current;
+    listChatThreads({
+      data: {
+        store_id: store?.id,
+        status: statusFilter as any,
+        ...(cf && cf !== "all" ? { channel_instance_id: cf } : {}),
+      },
+    })
       .then((res: any) => {
         if (res?.threads) {
           setThreads(res.threads);
@@ -1451,20 +1607,46 @@ export function AtendimentoChatWorkspace({
     };
   }, [activeThreadId, store?.id, syncThreadMessagesIncremental]);
 
-  // Auto-scroll
+  // Auto-scroll inteligente: rola ao trocar de thread, ao enviar mensagem da equipe ou quando o operador já está perto do fim (nunca puxa o scroll durante leitura de histórico em ticks de entrega)
   const chatContainerRef = useRef<HTMLDivElement>(null);
+  const prevScrolledThreadIdRef = useRef<string | null>(null);
+  const prevMessageCountRef = useRef<number>(0);
   useEffect(() => {
-    if (chatContainerRef.current) {
-      chatContainerRef.current.scrollTop = chatContainerRef.current.scrollHeight;
-    }
-  }, [messages, loadingMessages]);
+    const el = chatContainerRef.current;
+    if (!el) return;
+    const switchedThread = prevScrolledThreadIdRef.current !== activeThreadId;
+    const prevCount = prevMessageCountRef.current;
+    const nextCount = messages.length;
+    const appendedMessage = nextCount > prevCount;
+    const lastMsg = nextCount > 0 ? messages[nextCount - 1] : null;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const isNearBottom = distanceFromBottom < 180;
 
-  // Auto-delta sync silencioso com trava contra concorrencia e cooldown no servidor
+    if (switchedThread || (appendedMessage && (isNearBottom || Boolean(lastMsg?.is_staff_reply)))) {
+      el.scrollTop = el.scrollHeight;
+    }
+    prevScrolledThreadIdRef.current = activeThreadId;
+    prevMessageCountRef.current = nextCount;
+  }, [messages, loadingMessages, activeThreadId]);
+
+  // Auto-delta sync silencioso com trava contra concorrencia, lease entre abas e cooldown no servidor
   const runBackgroundDeltaSync = useCallback(
     async (forceSync = false) => {
       const activeTenant = typeof window !== "undefined" ? getClientActiveTenant() : null;
       const effectiveStoreId = store?.id || activeTenant;
       if (!effectiveStoreId || deltaInFlightRef.current) return;
+      if (!forceSync && typeof window !== "undefined") {
+        try {
+          const leaseKey = `waesy.chat.deltaSyncLease.${effectiveStoreId}`;
+          const lastLease = Number(window.localStorage.getItem(leaseKey) || "0");
+          if (Number.isFinite(lastLease) && Date.now() - lastLease < 55_000) {
+            return;
+          }
+          window.localStorage.setItem(leaseKey, String(Date.now()));
+        } catch {
+          // noop
+        }
+      }
       deltaInFlightRef.current = true;
       setIsDeltaSyncing(true);
       try {
@@ -1505,9 +1687,9 @@ export function AtendimentoChatWorkspace({
     const rt = getRealtimeChannel(`store-chat-${effectiveStoreId}`);
     if (!rt.channel) return;
 
-    void rt.ensureAuth?.();
-
+    let cancelledSubscription = false;
     let hadDisconnection = false;
+    let lastSignedInUserId: string | null = null;
     const coalescedReload = createCoalescedController(() => reloadThreads(), 1500);
     const runCatchUp = (withDelta = false) => {
       coalescedReload.schedule(600);
@@ -1525,10 +1707,11 @@ export function AtendimentoChatWorkspace({
     rt.channel
       .on(
         "postgres_changes",
-        { event: "INSERT", schema: "public", table: "chat_messages" },
+        { event: "INSERT", schema: "public", table: "chat_messages", filter: `store_id=eq.${effectiveStoreId}` },
         (payload: any) => {
           const newMsg = payload.new as any;
           if (!newMsg) return;
+          if (newMsg.store_id && newMsg.store_id !== effectiveStoreId) return;
 
           const currentActive = activeThreadIdRef.current;
           const isCurrentActive = newMsg.thread_id === currentActive;
@@ -1576,10 +1759,11 @@ export function AtendimentoChatWorkspace({
       )
       .on(
         "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "chat_messages" },
+        { event: "UPDATE", schema: "public", table: "chat_messages", filter: `store_id=eq.${effectiveStoreId}` },
         (payload: any) => {
           const updatedMsg = payload.new as any;
           if (!updatedMsg) return;
+          if (updatedMsg.store_id && updatedMsg.store_id !== effectiveStoreId) return;
 
           if (updatedMsg.thread_id === activeThreadIdRef.current) {
             if (updatedMsg.is_encrypted || (typeof updatedMsg.message === "string" && updatedMsg.message.startsWith("waesy-msg:"))) {
@@ -1651,9 +1835,25 @@ export function AtendimentoChatWorkspace({
           }
           if (payload.eventType === "UPDATE" && payload.new?.id) {
             const updatedRow = payload.new as any;
+            const mergedIntoId =
+              updatedRow?.metadata && typeof updatedRow.metadata === "object"
+                ? (updatedRow.metadata as any).merged_into
+                : null;
+            if (mergedIntoId) {
+              clearCachedThreadMessages(effectiveStoreId, updatedRow.id);
+              setThreads((prev) => prev.filter((t) => t.id !== updatedRow.id));
+              if (activeThreadIdRef.current === updatedRow.id) {
+                setActiveThreadId(String(mergedIntoId));
+                reloadActiveMessages(String(mergedIntoId));
+              }
+              coalescedReload.schedule(800);
+              return;
+            }
             const known = threadsRef.current.some((t) => t.id === updatedRow.id);
             if (!known) {
-              coalescedReload.schedule(1500);
+              if (updatedRow.status !== "archived") {
+                coalescedReload.schedule(1500);
+              }
               return;
             }
             setThreads((prev) => patchThreadListOnThreadUpdate(prev, updatedRow));
@@ -1704,9 +1904,13 @@ export function AtendimentoChatWorkspace({
         (payload: any) => {
           const job = payload.new as any;
           if (job?.status === "completed") {
-            coalescedReload.schedule(1500);
-            if (activeThreadIdRef.current) {
-              reloadActiveMessages(activeThreadIdRef.current);
+            const importedChats = Number(job.imported_chats ?? 0);
+            const importedMsgs = Number(job.imported_messages ?? 0);
+            if (importedChats > 0 || importedMsgs > 0) {
+              coalescedReload.schedule(1500);
+              if (activeThreadIdRef.current) {
+                reloadActiveMessages(activeThreadIdRef.current);
+              }
             }
             listWorkspaceWhatsAppInstances({ data: { store_id: effectiveStoreId } })
               .then((list) => setWhatsappInstances(list))
@@ -1716,7 +1920,42 @@ export function AtendimentoChatWorkspace({
       )
       .on(
         "postgres_changes",
-        { event: "INSERT", schema: "public", table: "intranet_messages" },
+        { event: "*", schema: "public", table: "chat_departments", filter: `store_id=eq.${effectiveStoreId}` },
+        () => {
+          listChatDepartments({ data: { storeId: effectiveStoreId } })
+            .then((list) => setChatDepartments(Array.isArray(list) ? list : []))
+            .catch(() => {});
+        },
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "store_quick_answers", filter: `store_id=eq.${effectiveStoreId}` },
+        () => {
+          queryClient.invalidateQueries({ queryKey: ["workspace-quick-answers"] });
+          listChatQuickReplies()
+            .then((list) => setBaseQuickReplies((list || []) as QuickReplyItem[]))
+            .catch(() => {});
+        },
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "chat_quick_replies", filter: `store_id=eq.${effectiveStoreId}` },
+        () => {
+          listChatQuickReplies()
+            .then((list) => setBaseQuickReplies((list || []) as QuickReplyItem[]))
+            .catch(() => {});
+        },
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "store_workflows", filter: `store_id=eq.${effectiveStoreId}` },
+        () => {
+          queryClient.invalidateQueries({ queryKey: ["workspace-workflows"] });
+        },
+      )
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "intranet_messages", filter: `store_id=eq.${effectiveStoreId}` },
         (payload: any) => {
           const newMsg = payload.new as any;
           if (newMsg && newMsg.store_id === effectiveStoreId) {
@@ -1725,18 +1964,25 @@ export function AtendimentoChatWorkspace({
                 if (c.id === newMsg.channel_id) {
                   const exists = c.messages.some((m: any) => m.id === newMsg.id);
                   if (exists) return c;
+                  const formatted = {
+                    id: newMsg.id,
+                    author: newMsg.author_name || "Colega",
+                    role: newMsg.author_role || "Equipe",
+                    time: new Date(newMsg.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+                    text: newMsg.content,
+                  };
+                  // Substitui mensagem otimista temporaria (`im-*`) de mesmo conteudo sem duplicar
+                  const optimisticIdx = c.messages.findIndex(
+                    (m: any) => String(m?.id || "").startsWith("im-") && String(m?.text || "").trim() === String(newMsg.content || "").trim(),
+                  );
+                  if (optimisticIdx >= 0) {
+                    const replaced = [...c.messages];
+                    replaced[optimisticIdx] = formatted;
+                    return { ...c, messages: replaced };
+                  }
                   return {
                     ...c,
-                    messages: [
-                      ...c.messages,
-                      {
-                        id: newMsg.id,
-                        author: newMsg.author_name || "Colega",
-                        role: newMsg.author_role || "Equipe",
-                        time: new Date(newMsg.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-                        text: newMsg.content,
-                      },
-                    ],
+                    messages: [...c.messages, formatted],
                   };
                 }
                 return c;
@@ -1747,7 +1993,7 @@ export function AtendimentoChatWorkspace({
       )
       .on(
         "postgres_changes",
-        { event: "*", schema: "public", table: "intranet_milestones" },
+        { event: "*", schema: "public", table: "intranet_milestones", filter: `store_id=eq.${effectiveStoreId}` },
         (payload: any) => {
           const updated = payload.new as any;
           if (updated && updated.store_id === effectiveStoreId) {
@@ -1766,8 +2012,16 @@ export function AtendimentoChatWorkspace({
             );
           }
         },
-      )
-      .subscribe((status: string) => {
+      );
+
+    void (async () => {
+      try {
+        await rt.ensureAuth?.();
+      } catch {
+        // noop
+      }
+      if (cancelledSubscription || !rt.channel) return;
+      rt.channel.subscribe((status: string) => {
         if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
           hadDisconnection = true;
           setRealtimeStatus("reconnecting");
@@ -1779,6 +2033,7 @@ export function AtendimentoChatWorkspace({
           }
         }
       });
+    })();
 
     let authSubscription: { unsubscribe: () => void } | null = null;
     try {
@@ -1790,7 +2045,13 @@ export function AtendimentoChatWorkspace({
           } catch {
             // noop
           }
-          runCatchUp(true);
+          const nextUserId = session?.user?.id || null;
+          if (event === "SIGNED_IN" && nextUserId && lastSignedInUserId && lastSignedInUserId !== nextUserId) {
+            runCatchUp(true);
+          }
+          if (nextUserId) {
+            lastSignedInUserId = nextUserId;
+          }
         }
       });
       authSubscription = data?.subscription || null;
@@ -1799,10 +2060,13 @@ export function AtendimentoChatWorkspace({
     }
 
     const initialDeltaTimer = setTimeout(() => {
-      void runBackgroundDeltaSync(false);
-    }, 800);
+      if (threadsRef.current.length === 0) {
+        void runBackgroundDeltaSync(false);
+      }
+    }, 3000);
 
     return () => {
+      cancelledSubscription = true;
       coalescedReload.cancel();
       clearTimeout(initialDeltaTimer);
       authSubscription?.unsubscribe();
@@ -1810,33 +2074,31 @@ export function AtendimentoChatWorkspace({
     };
   }, [store?.id, reloadThreads, reloadActiveMessages, runBackgroundDeltaSync]);
 
-  // Listener de Visibilidade, Retomada de Foco e Reconexão com debounce (evita rajada ao trocar de janela)
+  // Listener de Visibilidade e Reconexão (sem disparo no focus para evitar rajadas ao alternar janela)
   const lastRevalidationMsRef = useRef(0);
   useEffect(() => {
     const handleRevalidation = () => {
       if (document.visibilityState !== "visible") return;
       const now = Date.now();
-      if (now - lastRevalidationMsRef.current < 15_000) return;
+      if (now - lastRevalidationMsRef.current < 60_000) return;
       lastRevalidationMsRef.current = now;
       if (realtimeStatusRef.current !== "live") {
         reloadThreads();
         if (activeThreadIdRef.current) {
           reloadActiveMessages(activeThreadIdRef.current);
         }
+        void runBackgroundDeltaSync(false);
       }
-      void runBackgroundDeltaSync(false);
     };
     window.addEventListener("visibilitychange", handleRevalidation);
-    window.addEventListener("focus", handleRevalidation);
     window.addEventListener("online", handleRevalidation);
     return () => {
       window.removeEventListener("visibilitychange", handleRevalidation);
-      window.removeEventListener("focus", handleRevalidation);
       window.removeEventListener("online", handleRevalidation);
     };
   }, [reloadThreads, reloadActiveMessages, runBackgroundDeltaSync]);
 
-  // Rede de Seguranca Ao Vivo: polling gentil (45s apenas se Realtime offline; delta sync a cada 60s)
+  // Rede de Seguranca Ao Vivo: polling apenas quando Realtime cai; delta sync leve a cada 120s
   useEffect(() => {
     if (!store?.id) return;
     let tick = 0;
@@ -1849,7 +2111,7 @@ export function AtendimentoChatWorkspace({
             reloadActiveMessages(activeThreadIdRef.current);
           }
         }
-        if (tick % 4 === 0) {
+        if ((realtimeStatusRef.current !== "live" && tick % 4 === 0) || tick % 8 === 0) {
           void runBackgroundDeltaSync(false);
         }
       }
@@ -1870,6 +2132,37 @@ export function AtendimentoChatWorkspace({
   useEffect(() => {
     pendingAttachmentsRef.current = pendingAttachments;
   }, [pendingAttachments]);
+
+  // Isolamento de rascunhos, anexos pendentes e modo whisper por conversa ativa (evita vazamento entre chats)
+  const composerTextRef = useRef(text);
+  const composerWhisperRef = useRef(isWhisperMode);
+  useEffect(() => {
+    composerTextRef.current = text;
+  }, [text]);
+  useEffect(() => {
+    composerWhisperRef.current = isWhisperMode;
+  }, [isWhisperMode]);
+  const draftsByThreadRef = useRef<
+    Record<string, { text: string; attachments: ChatAttachmentDraft[]; isWhisper: boolean }>
+  >({});
+  const prevDraftThreadIdRef = useRef<string | null>(activeThreadId);
+  useEffect(() => {
+    const prevId = prevDraftThreadIdRef.current;
+    if (prevId && prevId !== activeThreadId) {
+      draftsByThreadRef.current[prevId] = {
+        text: composerTextRef.current,
+        attachments: pendingAttachmentsRef.current,
+        isWhisper: composerWhisperRef.current,
+      };
+    }
+    if (prevId !== activeThreadId) {
+      const saved = activeThreadId ? draftsByThreadRef.current[activeThreadId] : undefined;
+      setText(saved?.text ?? "");
+      setPendingAttachments(saved?.attachments ?? []);
+      setIsWhisperMode(saved?.isWhisper ?? false);
+      prevDraftThreadIdRef.current = activeThreadId;
+    }
+  }, [activeThreadId]);
 
   const clearThreadDragHover = useCallback(() => {
     if (dragHoverTimerRef.current) {
@@ -2127,8 +2420,26 @@ export function AtendimentoChatWorkspace({
     const trimmedText = text.trim();
     if (!trimmedText && readyDrafts.length === 0) return;
 
+    const optimisticTempId = `opt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const optimisticBubble = {
+      id: optimisticTempId,
+      thread_id: activeThreadId,
+      message: trimmedText || (readyDrafts[0]?.file?.name ? `[${readyDrafts[0].classification.label}] ${readyDrafts[0].file.name}` : "[Arquivo]"),
+      message_type: readyDrafts.length > 0 ? readyDrafts[0].classification.outboundMessageType : isWhisperMode ? "system_event" : "text",
+      is_staff_reply: true,
+      created_at: new Date().toISOString(),
+      delivery_status: "queued",
+      attachments: readyDrafts.length > 0 ? [readyDrafts[0].uploadedUrl!] : [],
+      payload: {
+        ...(isWhisperMode ? { is_whisper: true, is_internal: true } : {}),
+        optimistic: true,
+      },
+    };
+
     try {
       setIsSending(true);
+      setText("");
+      setMessages((prev) => [...prev, optimisticBubble]);
       const dispatchedMessages: any[] = [];
 
       if (readyDrafts.length > 0) {
@@ -2193,12 +2504,12 @@ export function AtendimentoChatWorkspace({
       const activeTenant = typeof window !== "undefined" ? getClientActiveTenant() : null;
       const effectiveStoreId = store?.id || activeTenant;
       setMessages((prev) => {
-        const next = mergeMessagesIncremental(prev, dispatchedMessages);
+        const withoutOptimistic = prev.filter((m) => m.id !== optimisticTempId);
+        const next = mergeMessagesIncremental(withoutOptimistic, dispatchedMessages);
         setCachedThreadMessages(effectiveStoreId, activeThreadId, next);
         return next;
       });
       setMessagesError(null);
-      setText("");
       setIsWhisperMode(false);
 
       const failedItem = dispatchedMessages.find((m: any) => m?.delivery_status === "failed");
@@ -2238,6 +2549,8 @@ export function AtendimentoChatWorkspace({
         }, 2500);
       }
     } catch (err: any) {
+      setMessages((prev) => prev.filter((m) => m.id !== optimisticTempId));
+      setText(trimmedText);
       toast.error(err.message || "Erro ao despachar mensagem.");
     } finally {
       setIsSending(false);
@@ -2339,8 +2652,7 @@ export function AtendimentoChatWorkspace({
       toast.success(`Ticket #${selectedTicket.ticket_id.slice(0, 8)} atualizado!`);
       setTicketModalOpen(false);
       if (activeThreadId) {
-        const refreshed: any = await getChatMessages({ data: { threadId: activeThreadId } });
-        setMessages(refreshed?.messages || []);
+        void syncThreadMessagesIncremental(activeThreadId, { silent: true });
       }
     } catch (err: any) {
       toast.error(err.message || "Falha ao resolver ticket.");
@@ -2424,31 +2736,71 @@ export function AtendimentoChatWorkspace({
       {/* ── RAIL LATERAL MATTE CANÔNICO (56px — Ícones Sólidos quando Ativos + Tooltip) ── */}
       <TooltipProvider delayDuration={120}>
         <nav
-          aria-label="Módulos de Atendimento e WhatsApp"
+          aria-label="Navegação interna do Chat"
           className="hidden md:flex w-14 bg-rail border-r border-sidebar-border flex-col items-center justify-between py-3 px-1 shrink-0 h-full overflow-y-auto no-scrollbar select-none"
         >
           <div className="flex flex-col items-center gap-1 w-full">
             {[
               {
                 id: "live",
-                label: "Conversas ao Vivo",
+                label: "Conversas",
                 icon: MessageSquare,
-                active: activeHubTab === "live",
-                onPress: () => setActiveHubTab("live"),
+                active: activeHubTab === "live" && statusFilter !== "groups",
+                onPress: () => {
+                  setActiveHubTab("live");
+                  if (statusFilter === "groups") setStatusFilter("all");
+                },
+              },
+              {
+                id: "groups",
+                label: "Grupos",
+                icon: Users,
+                active: activeHubTab === "live" && statusFilter === "groups",
+                onPress: () => {
+                  setActiveHubTab("live");
+                  setStatusFilter("groups");
+                },
+              },
+              {
+                id: "channels",
+                label: "Canais",
+                icon: Smartphone,
+                active: activeHubTab === "settings" && settingsFocus === "channels",
+                onPress: () => {
+                  setSettingsFocus("channels");
+                  setActiveHubTab("settings");
+                },
+              },
+              {
+                id: "queues",
+                label: "Filas",
+                icon: Sliders,
+                active: activeHubTab === "settings" && settingsFocus === "queues",
+                onPress: () => {
+                  setSettingsFocus("queues");
+                  setActiveHubTab("settings");
+                },
               },
               {
                 id: "intranet",
-                label: "Intranet",
+                label: "Contatos e Equipe",
                 icon: Hash,
                 active: activeHubTab === "intranet",
                 onPress: () => setActiveHubTab("intranet"),
               },
               {
                 id: "sdr",
-                label: "Oportunidades SDR",
+                label: "Agentes IA",
                 icon: Bot,
                 active: activeHubTab === "sdr",
                 onPress: () => setActiveHubTab("sdr"),
+              },
+              {
+                id: "email",
+                label: "E-mail",
+                icon: Mail,
+                active: activeHubTab === "email",
+                onPress: () => setActiveHubTab("email"),
               },
             ].map((item) => (
               <Tooltip key={item.id}>
@@ -2459,7 +2811,7 @@ export function AtendimentoChatWorkspace({
                     aria-label={item.label}
                     aria-current={item.active ? "page" : undefined}
                     className={cn(
-                      "size-11 min-w-11 min-h-11 rounded-xl flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      "size-11 min-w-11 min-h-11 rounded-lg flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                       item.active
                         ? "bg-rail-active text-foreground"
                         : "text-muted-foreground hover:text-foreground hover:bg-rail-hover",
@@ -2474,63 +2826,37 @@ export function AtendimentoChatWorkspace({
                 </TooltipContent>
               </Tooltip>
             ))}
-
-            <div className="w-6 h-px bg-sidebar-border my-1 shrink-0" />
-
-            {[
-              { to: "/workspace/atendimento/whatsapp", label: "Canais WhatsApp", icon: Smartphone },
-              { to: "/workspace/atendimento/filas", label: "Filas & Setores", icon: Sliders },
-              { to: "/workspace/atendimento/atendentes", label: "Atendentes", icon: Users },
-              { to: "/workspace/configuracoes/integracoes", label: "E-mail & Hub", icon: Layers },
-            ].map((navLink) => (
-              <Tooltip key={navLink.to}>
-                <TooltipTrigger asChild>
-                  <RouterLink
-                    to={navLink.to as any}
-                    aria-label={navLink.label}
-                    className="size-11 min-w-11 min-h-11 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-rail-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <StatefulNavIcon icon={navLink.icon} active={false} size={20} className="size-5 shrink-0" />
-                    <span className="sr-only">{navLink.label}</span>
-                  </RouterLink>
-                </TooltipTrigger>
-                <TooltipContent side="right" sideOffset={8}>
-                  {navLink.label}
-                </TooltipContent>
-              </Tooltip>
-            ))}
           </div>
 
           <div className="w-full pt-2 border-t border-sidebar-border flex flex-col items-center gap-1 shrink-0">
             <Tooltip>
               <TooltipTrigger asChild>
-                <RouterLink
-                  to="/workspace/atendimento"
-                  aria-label="Visão Geral de Atendimento"
-                  className="size-11 min-w-11 min-h-11 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-rail-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSettingsFocus("all");
+                    setActiveHubTab("settings");
+                  }}
+                  aria-label="Configurações do Chat"
+                  aria-current={activeHubTab === "settings" && settingsFocus === "all" ? "page" : undefined}
+                  className={cn(
+                    "size-11 min-w-11 min-h-11 rounded-lg flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    activeHubTab === "settings" && settingsFocus === "all"
+                      ? "bg-rail-active text-foreground"
+                      : "text-muted-foreground hover:text-foreground hover:bg-rail-hover",
+                  )}
                 >
-                  <StatefulNavIcon icon={BarChart3} active={false} size={20} className="size-5 shrink-0" />
-                  <span className="sr-only">Visão Geral de Atendimento</span>
-                </RouterLink>
+                  <StatefulNavIcon
+                    icon={Settings}
+                    active={activeHubTab === "settings" && settingsFocus === "all"}
+                    size={20}
+                    className="size-5 shrink-0"
+                  />
+                  <span className="sr-only">Configurações do Chat</span>
+                </button>
               </TooltipTrigger>
               <TooltipContent side="right" sideOffset={8}>
-                Visão Geral de Atendimento
-              </TooltipContent>
-            </Tooltip>
-
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <RouterLink
-                  to="/workspace"
-                  aria-label="Painel Workspace"
-                  className="size-11 min-w-11 min-h-11 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-rail-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <StatefulNavIcon icon={Home} active={false} size={20} className="size-5 shrink-0" />
-                  <span className="sr-only">Painel Workspace</span>
-                </RouterLink>
-              </TooltipTrigger>
-              <TooltipContent side="right" sideOffset={8}>
-                Painel Workspace
+                Configurações
               </TooltipContent>
             </Tooltip>
           </div>
@@ -2538,7 +2864,7 @@ export function AtendimentoChatWorkspace({
       </TooltipProvider>
 
       <div className="flex flex-col flex-1 min-w-0 h-full overflow-hidden">
-      {/* CABEÇALHO ENXUTO DO CHAT AO VIVO (FULL-PAGE — SQUIRCLES COMPACTOS) */}
+      {/* CABEÇALHO ENXUTO DO CHAT (FULL-PAGE STANDALONE) */}
       <header
         className={cn(
           "shrink-0 border-b border-border/60 bg-card px-3 py-2 flex-col md:flex-row md:items-center justify-between gap-2",
@@ -2547,14 +2873,7 @@ export function AtendimentoChatWorkspace({
       >
         <div className="flex items-center justify-between gap-2 min-w-0">
           <div className="flex items-center gap-2 min-w-0">
-            <RouterLink
-              to="/workspace/atendimento"
-              className="px-2 py-1 rounded-lg border border-border/60 bg-muted/40 hover:bg-muted text-2xs font-semibold text-muted-foreground hover:text-foreground inline-flex items-center gap-1 transition-colors focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
-            >
-              <ArrowLeft className="size-3.5" />
-              <span>Workspace</span>
-            </RouterLink>
-            <h1 className="text-sm font-bold text-foreground truncate">Atendimento</h1>
+            <h1 className="text-sm font-bold text-foreground truncate">Chat</h1>
 
             {whatsappInstances.length > 1 && (
               <Select value={channelFilter} onValueChange={handleChangeChannelFilter}>
@@ -2583,9 +2902,10 @@ export function AtendimentoChatWorkspace({
             <div className="hidden sm:inline-flex items-center gap-1 rounded-lg border border-border/60 bg-muted/30 p-1">
               {(
                 [
-                  { id: "online", label: "Online", dot: "bg-emerald-500" },
+                  { id: "online", label: "Online", dot: "bg-success" },
                   { id: "busy", label: "Ocupado", dot: "bg-warning" },
                   { id: "away", label: "Pausa", dot: "bg-muted-foreground" },
+                  { id: "offline", label: "Offline", dot: "bg-destructive/70" },
                 ] as const
               ).map((pres) => (
                 <button
@@ -2595,7 +2915,7 @@ export function AtendimentoChatWorkspace({
                   className={cn(
                     "px-2 py-1 rounded-md text-2xs font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none",
                     agentPresence === pres.id
-                      ? "bg-card text-foreground shadow-2xs border border-border/60"
+                      ? "bg-card text-foreground border border-border/60"
                       : "text-muted-foreground hover:text-foreground",
                   )}
                 >
@@ -2606,8 +2926,10 @@ export function AtendimentoChatWorkspace({
             </div>
 
             {activeHubTab === "live" && activeThread && (
-              <button
+              <Button
                 type="button"
+                variant={showCustomer360 ? "secondary" : "outline"}
+                size="sm"
                 onClick={() => {
                   if (typeof window !== "undefined" && window.innerWidth < 1024) {
                     setMobileCustomer360Open((prev) => !prev);
@@ -2615,15 +2937,12 @@ export function AtendimentoChatWorkspace({
                     setShowCustomer360((prev) => !prev);
                   }
                 }}
-                className={cn(
-                  "px-2 py-1 rounded-lg text-2xs font-semibold inline-flex items-center gap-1 border border-border/60 cursor-pointer transition-colors focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none",
-                  showCustomer360 ? "bg-foreground text-background" : "bg-muted/40 text-muted-foreground hover:text-foreground",
-                )}
+                className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-2 rounded-lg text-2xs font-semibold gap-1"
                 title="Alternar Perfil do Cliente"
               >
                 <UserCheck className="size-3.5" />
                 <span className="hidden lg:inline">Perfil do Cliente</span>
-              </button>
+              </Button>
             )}
           </div>
         </div>
@@ -2632,15 +2951,18 @@ export function AtendimentoChatWorkspace({
         <div className="flex md:hidden items-center gap-1 waesy-tab-strip tab-list pb-1">
           <button
             type="button"
-            onClick={() => setActiveHubTab("live")}
+            onClick={() => {
+              setActiveHubTab("live");
+              if (statusFilter === "groups") setStatusFilter("all");
+            }}
             className={cn(
               "h-11 min-h-11 px-3 rounded-xl text-xs font-semibold flex items-center gap-2 transition-colors duration-150 cursor-pointer shrink-0 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none",
-              activeHubTab === "live"
+              activeHubTab === "live" && statusFilter !== "groups"
                 ? "bg-rail-active text-foreground"
                 : "text-muted-foreground hover:text-foreground hover:bg-rail-hover",
             )}
           >
-            <StatefulNavIcon icon={MessageSquare} active={activeHubTab === "live"} size={16} className="size-4 shrink-0" />
+            <StatefulNavIcon icon={MessageSquare} active={activeHubTab === "live" && statusFilter !== "groups"} size={16} className="size-4 shrink-0" />
             <span>Conversas</span>
             {(metrics?.open || 0) > 0 && (
               <span className="px-1 rounded text-2xs font-mono bg-muted">
@@ -2685,29 +3007,87 @@ export function AtendimentoChatWorkspace({
             )}
           </button>
 
-          <RouterLink
-            to="/workspace/atendimento/whatsapp"
-            className="h-11 min-h-11 px-3 rounded-xl text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-rail-hover inline-flex items-center gap-2 shrink-0 transition-colors focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
+          <button
+            type="button"
+            onClick={() => setActiveHubTab("email")}
+            className={cn(
+              "h-11 min-h-11 px-3 rounded-xl text-xs font-semibold flex items-center gap-2 transition-colors duration-150 cursor-pointer shrink-0 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none",
+              activeHubTab === "email"
+                ? "bg-rail-active text-foreground"
+                : "text-muted-foreground hover:text-foreground hover:bg-rail-hover",
+            )}
           >
-            <StatefulNavIcon icon={Smartphone} active={false} size={16} className="size-4 shrink-0" />
-            <span>WhatsApp</span>
-          </RouterLink>
+            <StatefulNavIcon icon={Mail} active={activeHubTab === "email"} size={16} className="size-4 shrink-0" />
+            <span>E-mail</span>
+          </button>
 
-          <RouterLink
-            to="/workspace/atendimento/filas"
-            className="h-11 min-h-11 px-3 rounded-xl text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-rail-hover inline-flex items-center gap-2 shrink-0 transition-colors focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
+          <button
+            type="button"
+            onClick={() => {
+              setActiveHubTab("live");
+              setStatusFilter("groups");
+            }}
+            className={cn(
+              "h-11 min-h-11 px-3 rounded-lg text-xs font-semibold flex items-center gap-2 transition-colors duration-150 cursor-pointer shrink-0 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none",
+              activeHubTab === "live" && statusFilter === "groups"
+                ? "bg-rail-active text-foreground"
+                : "text-muted-foreground hover:text-foreground hover:bg-rail-hover",
+            )}
           >
-            <StatefulNavIcon icon={Sliders} active={false} size={16} className="size-4 shrink-0" />
-            <span>Setores</span>
-          </RouterLink>
+            <StatefulNavIcon icon={Users} active={activeHubTab === "live" && statusFilter === "groups"} size={16} className="size-4 shrink-0" />
+            <span>Grupos</span>
+          </button>
 
-          <RouterLink
-            to="/workspace/configuracoes/integracoes"
-            className="h-11 min-h-11 px-3 rounded-xl text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-rail-hover inline-flex items-center gap-2 shrink-0 transition-colors focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
+          <button
+            type="button"
+            onClick={() => {
+              setSettingsFocus("channels");
+              setActiveHubTab("settings");
+            }}
+            className={cn(
+              "h-11 min-h-11 px-3 rounded-lg text-xs font-semibold flex items-center gap-2 transition-colors duration-150 cursor-pointer shrink-0 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none",
+              activeHubTab === "settings" && settingsFocus === "channels"
+                ? "bg-rail-active text-foreground"
+                : "text-muted-foreground hover:text-foreground hover:bg-rail-hover",
+            )}
           >
-            <StatefulNavIcon icon={Layers} active={false} size={16} className="size-4 shrink-0" />
-            <span>E-mail & Hub</span>
-          </RouterLink>
+            <StatefulNavIcon icon={Smartphone} active={activeHubTab === "settings" && settingsFocus === "channels"} size={16} className="size-4 shrink-0" />
+            <span>Canais</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSettingsFocus("queues");
+              setActiveHubTab("settings");
+            }}
+            className={cn(
+              "h-11 min-h-11 px-3 rounded-lg text-xs font-semibold flex items-center gap-2 transition-colors duration-150 cursor-pointer shrink-0 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none",
+              activeHubTab === "settings" && settingsFocus === "queues"
+                ? "bg-rail-active text-foreground"
+                : "text-muted-foreground hover:text-foreground hover:bg-rail-hover",
+            )}
+          >
+            <StatefulNavIcon icon={Sliders} active={activeHubTab === "settings" && settingsFocus === "queues"} size={16} className="size-4 shrink-0" />
+            <span>Filas</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSettingsFocus("all");
+              setActiveHubTab("settings");
+            }}
+            className={cn(
+              "h-11 min-h-11 px-3 rounded-lg text-xs font-semibold flex items-center gap-2 transition-colors duration-150 cursor-pointer shrink-0 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none",
+              activeHubTab === "settings" && settingsFocus === "all"
+                ? "bg-rail-active text-foreground"
+                : "text-muted-foreground hover:text-foreground hover:bg-rail-hover",
+            )}
+          >
+            <StatefulNavIcon icon={Settings} active={activeHubTab === "settings" && settingsFocus === "all"} size={16} className="size-4 shrink-0" />
+            <span>Config</span>
+          </button>
         </div>
       </header>
 
@@ -3355,17 +3735,44 @@ export function AtendimentoChatWorkspace({
 
                       {activeThread.customer?.id && (
                         <DropdownMenuItem asChild className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer flex items-center gap-2">
-                          <Link to="/workspace/clientes/$id" params={{ id: activeThread.customer.id }}>
+                          <Link
+                            to="/workspace/clientes/$id"
+                            params={{ id: activeThread.customer.id }}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
                             <Building2 className="size-4 text-primary shrink-0" />
                             <span>Abrir Dossiê no CRM</span>
                           </Link>
                         </DropdownMenuItem>
                       )}
 
+                      <DropdownMenuItem
+                        onClick={() => {
+                          if (!store?.id || !activeThread?.id) return;
+                          setInlineTicketSubject(
+                            `WhatsApp · ${activeThread.customer?.name || activeThread.guest_name || "Cliente"}`,
+                          );
+                          setInlineTicketCategory("other");
+                          setInlineTicketPriority("normal");
+                          setInlineTicketDepartment(activeThread.department || "auto");
+                          setInlineTicketDescription("");
+                          setInlineTicketOpen(true);
+                        }}
+                        className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer flex items-center gap-2"
+                      >
+                        <HelpCircle className="size-4 text-primary shrink-0" />
+                        <span>Abrir Ticket no Helpdesk</span>
+                      </DropdownMenuItem>
+
                       <DropdownMenuItem asChild className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer flex items-center gap-2">
-                        <Link to="/workspace/suporte">
-                          <HelpCircle className="size-4 text-sky-500 shrink-0" />
-                          <span>Central de Chamados SAC</span>
+                        <Link
+                          to="/workspace/suporte"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          <HelpCircle className="size-4 text-primary shrink-0" />
+                          <span>Central de Chamados</span>
                         </Link>
                       </DropdownMenuItem>
 
@@ -3486,12 +3893,12 @@ export function AtendimentoChatWorkspace({
 
                   <div className="relative pl-6 space-y-3 before:absolute before:left-2.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-primary/30">
                     <div className="relative flex items-start justify-between gap-2 text-xs">
-                      <span className=" -left-6 top-0.5 size-5 rounded-full bg-primary text-primary-foreground flex items-center justify-center shrink-0">
+                      <span className="-left-6 top-0.5 size-5 rounded-full bg-primary text-primary-foreground flex items-center justify-center shrink-0">
                         <Check className="size-3" />
                       </span>
                       <div className="flex-1 min-w-0">
                         <p className="font-semibold text-foreground">
-                          Início do atendimento omnichannel ({activeThread.channel === "whatsapp" ? "WhatsApp Oficial" : "Chat Web"})
+                          Início do atendimento ({activeThread.channel === "whatsapp" ? "WhatsApp" : "Chat Web"})
                         </p>
                         <p className="text-muted-foreground">
                           Setor: {departmentLabels[activeThread.department] || activeThread.department}
@@ -3502,16 +3909,44 @@ export function AtendimentoChatWorkspace({
                       </span>
                     </div>
 
+                    {messages
+                      .filter(
+                        (m) =>
+                          m.message_type === "system_event" ||
+                          Boolean(m.payload?.transfer) ||
+                          Boolean(m.payload?.ticket_id) ||
+                          (Array.isArray(m.attachments) && m.attachments.length > 0),
+                      )
+                      .slice(-4)
+                      .map((ev) => (
+                        <div key={ev.id} className="relative flex items-start justify-between gap-2 text-xs">
+                          <span className="-left-6 top-0.5 size-5 rounded-full bg-muted border border-border text-foreground flex items-center justify-center shrink-0">
+                            <Check className="size-3" />
+                          </span>
+                          <div className="flex-1 min-w-0">
+                            <p className="font-semibold text-foreground break-words">
+                              {String(ev.message || (Array.isArray(ev.attachments) && ev.attachments.length > 0 ? "Mídia ou documento compartilhado" : "Evento operacional")).slice(0, 140)}
+                            </p>
+                            <p className="text-muted-foreground">
+                              {ev.is_staff_reply ? "Registro da equipe" : "Interação do cliente"}
+                            </p>
+                          </div>
+                          <span className="font-mono text-muted-foreground shrink-0">
+                            {formatRelativeTime(ev.created_at)}
+                          </span>
+                        </div>
+                      ))}
+
                     <div className="relative flex items-start justify-between gap-2 text-xs">
-                      <span className=" -left-6 top-0.5 size-5 rounded-full bg-primary text-primary-foreground flex items-center justify-center shrink-0">
+                      <span className="-left-6 top-0.5 size-5 rounded-full bg-primary text-primary-foreground flex items-center justify-center shrink-0">
                         <Check className="size-3" />
                       </span>
                       <div className="flex-1 min-w-0">
                         <p className="font-semibold text-foreground">
-                          {messages.length} mensagens sincronizadas e auditadas na conversa
+                          {messages.length} mensagens sincronizadas na conversa
                         </p>
                         <p className="text-muted-foreground">
-                          {isWhatsAppWindowOpen ? "Canal ativo para envio direto de mensagens" : "Janela Meta Cloud expirada (exige template aprovado)"}
+                          {isWhatsAppWindowOpen ? "Canal ativo para envio direto" : "Janela Meta Cloud 24h expirada (use template aprovado)"}
                         </p>
                       </div>
                       <span className="font-mono text-muted-foreground shrink-0">
@@ -4022,7 +4457,7 @@ export function AtendimentoChatWorkspace({
               </div>
 
               {/* Input de Envio do Atendente & Macros Rápidas */}
-              <div className="bg-card border-t border-border/80 p-3 space-y-2">
+              <div className="relative bg-card border-t border-border/80 p-3 space-y-2">
                 
                 {/* Autocomplete de Respostas Rápidas / Macros com gatilho "/" */}
                 {text.startsWith("/") && (
@@ -4035,7 +4470,7 @@ export function AtendimentoChatWorkspace({
                     onSelectReply={(expanded) => {
                       setText(expanded);
                     }}
-                    onClose={() => {}}
+                    onClose={() => setText((prev) => (prev.startsWith("/") ? prev.slice(1) : prev))}
                   />
                 )}
 
@@ -4110,6 +4545,14 @@ export function AtendimentoChatWorkspace({
                     <div className="flex items-center gap-2 shrink-0">
                       <button
                         type="button"
+                        onClick={toggleCopilotOpen}
+                        aria-expanded={copilotOpen}
+                        className="h-11 sm:h-8 min-h-11 sm:min-h-8 px-3 rounded-md border border-border/70 bg-background hover:bg-muted text-2xs font-semibold inline-flex items-center gap-1 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
+                      >
+                        {copilotOpen ? "Recolher" : "Expandir"}
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => handleRefreshCopilotInsight()}
                         disabled={isLoadingCopilotInsight}
                         className="h-11 sm:h-8 min-h-11 sm:min-h-8 px-3 rounded-md border border-border/70 bg-background hover:bg-muted text-2xs font-semibold inline-flex items-center gap-1 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
@@ -4128,6 +4571,7 @@ export function AtendimentoChatWorkspace({
                       </button>
                     </div>
                   </div>
+                  {copilotOpen && (
                   <div className="flex flex-wrap items-center gap-2">
                     {[
                       { label: "Quebrar objeção", hint: "Contornar objeções de preço/prazo com empatia e valor real" },
@@ -4160,6 +4604,7 @@ export function AtendimentoChatWorkspace({
                         </Badge>
                       ))}
                   </div>
+                  )}
                   {copilotInsight?.suggestedReply && (
                     <div className="flex items-center justify-between gap-2 pt-1 border-t border-border/50">
                       <p className="text-xs text-muted-foreground line-clamp-2 flex-1 min-w-0">
@@ -4176,6 +4621,17 @@ export function AtendimentoChatWorkspace({
                         Aplicar
                       </button>
                     </div>
+                  )}
+                  {copilotOpen && (
+                  <CopilotDossierPanel
+                    dossier={(activeThread?.metadata as any)?.structured_dossier || null}
+                    sondagemChecklist={(activeThread?.metadata as any)?.sondagem_checklist || null}
+                    handoffSummary={
+                      (activeThread as any)?.handoff_executive_summary ||
+                      (activeThread?.metadata as any)?.handoff_executive_summary ||
+                      null
+                    }
+                  />
                   )}
                   {autoFillPreview?.preview && (
                     <div className="pt-2 border-t border-border/60 space-y-2">
@@ -4212,6 +4668,49 @@ export function AtendimentoChatWorkspace({
                             Interesse: <strong>{autoFillPreview.preview.destination}</strong>
                           </span>
                         )}
+                        {autoFillPreview.preview.travelStart && (
+                          <span className="px-2 py-1 rounded bg-background border border-border/60">
+                            Período:{" "}
+                            <strong>
+                              {autoFillPreview.preview.travelStart.split("-").reverse().join("/")}
+                              {autoFillPreview.preview.travelEnd
+                                ? ` a ${autoFillPreview.preview.travelEnd.split("-").reverse().join("/")}`
+                                : ""}
+                            </strong>
+                          </span>
+                        )}
+                        {Array.isArray(autoFillPreview.preview.flights) &&
+                          autoFillPreview.preview.flights.map((fl: any, i: number) => (
+                            <span
+                              key={`pf-${i}`}
+                              className="px-2 py-1 rounded bg-background border border-border/60"
+                            >
+                              {fl.leg === "volta" ? "Volta" : "Ida"}:{" "}
+                              <strong>
+                                {[fl.origin_iata, fl.destination_iata].filter(Boolean).join(" → ")}
+                                {fl.departure_date ? ` · ${String(fl.departure_date).split("-").reverse().join("/")}` : ""}
+                                {fl.departure_time ? ` ${fl.departure_time}` : ""}
+                                {fl.arrival_time
+                                  ? ` → ${
+                                      fl.arrival_date && fl.arrival_date !== fl.departure_date
+                                        ? `${String(fl.arrival_date).split("-").reverse().join("/")} `
+                                        : ""
+                                    }${fl.arrival_time}`
+                                  : ""}
+                              </strong>
+                            </span>
+                          ))}
+                        {(autoFillPreview.preview.paxAdults || autoFillPreview.preview.paxChildren) && (
+                          <span className="px-2 py-1 rounded bg-background border border-border/60">
+                            Viajantes:{" "}
+                            <strong>
+                              {autoFillPreview.preview.paxAdults ?? 0} adulto(s)
+                              {autoFillPreview.preview.paxChildren
+                                ? `, ${autoFillPreview.preview.paxChildren} criança(s)`
+                                : ""}
+                            </strong>
+                          </span>
+                        )}
                         {typeof autoFillPreview.preview.estimatedValueCents === "number" &&
                           autoFillPreview.preview.estimatedValueCents > 0 && (
                             <span className="px-2 py-1 rounded bg-background border border-border/60">
@@ -4219,33 +4718,52 @@ export function AtendimentoChatWorkspace({
                             </span>
                           )}
                       </div>
+                      {Array.isArray(autoFillPreview.preview.confidenceNotes) &&
+                        autoFillPreview.preview.confidenceNotes.length > 0 && (
+                          <p className="text-2xs text-muted-foreground">
+                            {autoFillPreview.preview.confidenceNotes.join(" ")}
+                          </p>
+                        )}
                     </div>
                   )}
                 </div>
 
-                {/* Trilho de Respostas Rápidas / Macros Compacto (Squircles Finos Estilo Tags) */}
+                {/* Caixa de Ferramentas Colapsável (Ações Rápidas + toggle de Atalhos/IA/Macros) */}
                 <div
                   role="tablist"
                   aria-label="Atalhos Rápidos"
-                  className="flex items-center gap-1 overflow-x-auto tab-list no-scrollbar py-1"
+                  className="flex items-center gap-2 overflow-x-auto tab-list no-scrollbar py-1"
                 >
                   <button
                     type="button"
                     onClick={() => setLiveComposerTrayOpen(true)}
-                    className="h-11 sm:h-8 min-h-11 sm:min-h-8 px-3 py-1 rounded-md text-2xs font-bold inline-flex items-center gap-1 shrink-0 border border-primary/50 bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer transition-colors focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
-                    title="Abrir Central de Acoes Rapidas (Lead CRM, Proposta, Cobranca PIX, Contrato, Formulario, Produto, Tarefa)"
+                    className="h-11 sm:h-8 min-h-11 sm:min-h-8 px-3 py-1 rounded-md text-xs font-semibold inline-flex items-center gap-1 shrink-0 border border-primary/50 bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer transition-colors focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
+                    title="Abrir Central de Ações Rápidas (Lead CRM, Proposta, Cobrança PIX, Contrato, Formulário, Produto, Tarefa)"
                   >
                     <Layers className="size-3.5" />
-                    <span>Acoes Rapidas</span>
+                    <span>Ações Rápidas</span>
                   </button>
 
                   <button
                     type="button"
+                    onClick={toggleToolsBarOpen}
+                    aria-expanded={toolsBarOpen}
+                    className="h-11 sm:h-8 min-h-11 sm:min-h-8 px-3 py-1 rounded-md text-xs font-semibold inline-flex items-center gap-1 shrink-0 border border-border bg-card text-foreground hover:bg-muted cursor-pointer transition-colors focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
+                    title={toolsBarOpen ? "Recolher caixa de ferramentas" : "Expandir atalhos, IA e macros"}
+                  >
+                    <Zap className="size-3.5 text-primary" />
+                    <span>{toolsBarOpen ? "Recolher ferramentas" : "Ferramentas & Atalhos"}</span>
+                  </button>
+
+                  {toolsBarOpen && (
+                  <>
+                  <button
+                    type="button"
                     onClick={() => setQuickAnswersModalOpen(true)}
-                    className="px-2 py-1 rounded-md text-2xs font-semibold inline-flex items-center gap-1 shrink-0 border border-border/70 bg-card text-foreground hover:bg-muted cursor-pointer transition-colors focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
+                    className="h-11 sm:h-8 min-h-11 sm:min-h-8 px-2 py-1 rounded-md text-xs font-semibold inline-flex items-center gap-1 shrink-0 border border-border/70 bg-card text-foreground hover:bg-muted cursor-pointer transition-colors focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
                     title="Gerenciar respostas rápidas e atalhos comerciais"
                   >
-                    <Zap className="size-3 text-warning-strong" />
+                    <Zap className="size-3.5 text-warning-strong" />
                     <span>Atalhos</span>
                   </button>
 
@@ -4253,10 +4771,10 @@ export function AtendimentoChatWorkspace({
                     type="button"
                     onClick={() => handleGenerateSmartReply(false)}
                     disabled={isGeneratingSmartReply}
-                    className="px-2 py-1 rounded-md text-2xs font-semibold inline-flex items-center gap-1 shrink-0 border border-primary/40 bg-primary/5 text-primary hover:bg-primary/10 cursor-pointer transition-colors focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
+                    className="h-11 sm:h-8 min-h-11 sm:min-h-8 px-2 py-1 rounded-md text-xs font-semibold inline-flex items-center gap-1 shrink-0 border border-primary/40 bg-primary/5 text-primary hover:bg-primary/10 cursor-pointer transition-colors focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
                     title="Escrever resposta sugerida com base no histórico do cliente"
                   >
-                    <Zap className="size-3 text-primary" />
+                    <Zap className="size-3.5 text-primary" />
                     <span>{isGeneratingSmartReply ? "Escrevendo..." : "Escrever com IA"}</span>
                   </button>
 
@@ -4264,20 +4782,20 @@ export function AtendimentoChatWorkspace({
                     type="button"
                     onClick={() => handleGenerateSmartReply(true)}
                     disabled={isGeneratingSmartAudio}
-                    className="px-2 py-1 rounded-md text-2xs font-semibold inline-flex items-center gap-1 shrink-0 border border-border bg-muted/60 text-foreground hover:bg-accent cursor-pointer transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    className="h-11 sm:h-8 min-h-11 sm:min-h-8 px-2 py-1 rounded-md text-xs font-semibold inline-flex items-center gap-1 shrink-0 border border-border bg-muted/60 text-foreground hover:bg-accent cursor-pointer transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     title="Gerar áudio e ouvir antes de enviar"
                   >
-                    <Volume2 className="size-3 text-foreground" />
+                    <Volume2 className="size-3.5 text-foreground" />
                     <span>{isGeneratingSmartAudio ? "Sintetizando..." : "Gerar Áudio IA"}</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setLiveModalOverride("image_card")}
-                    className="px-2 py-1 rounded-md text-2xs font-semibold inline-flex items-center gap-1 shrink-0 border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 cursor-pointer transition-colors focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
+                    className="h-11 sm:h-8 min-h-11 sm:min-h-8 px-2 py-1 rounded-md text-xs font-semibold inline-flex items-center gap-1 shrink-0 border border-success/30 bg-success/10 text-success-strong hover:bg-success/20 cursor-pointer transition-colors focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
                     title="Gerar card visual em imagem para o cliente (Oferta, Voucher PNR, Fatura PIX)"
                   >
-                    <ImageIcon className="size-3 text-emerald-600" />
+                    <ImageIcon className="size-3.5 text-success-strong" />
                     <span>Gerar Imagem</span>
                   </button>
 
@@ -4325,6 +4843,8 @@ export function AtendimentoChatWorkspace({
                       /{macro.cmd} <span className="text-2xs opacity-75">({macro.label})</span>
                     </button>
                   ))}
+                  </>
+                  )}
                 </div>
 
                 {/* Mini Player de Preview de Áudio IA (Ouvir antes de enviar) */}
@@ -4625,14 +5145,21 @@ export function AtendimentoChatWorkspace({
                 onToggleAiAutoReply={handleToggleThreadAiAutoReply}
                 onDepartmentChange={handleDepartmentChange}
                 onAssignedAgentChange={(val) => {
+                  const targetThreadId = activeThread?.id;
+                  if (!targetThreadId) return;
+                  const prevVal = assignedAgentPerThread[targetThreadId] ?? activeThread?.assigned_to_profile_id ?? "";
                   setAssignedAgentPerThread((prev) => ({
                     ...prev,
-                    ...(activeThread?.id ? { [activeThread.id]: val } : {}),
+                    [targetThreadId]: val || "",
                   }));
-                  if (activeThread?.id) {
-                    assignChatThread({ data: { threadId: activeThread.id, assigned_to_profile_id: val || null } }).catch(() => {});
-                  }
-                  toast.success("Atendente atribuído à conversa!");
+                  assignChatThread({ data: { threadId: targetThreadId, assigned_to_profile_id: val || null } })
+                    .then(() => {
+                      toast.success("Atendente atribuído à conversa!");
+                    })
+                    .catch((err: any) => {
+                      setAssignedAgentPerThread((prev) => ({ ...prev, [targetThreadId]: prevVal }));
+                      toast.error(err?.message || "Falha ao atribuir atendente.");
+                    });
                 }}
                 onQuickSendMessage={(msgText) => setText(msgText)}
                 onOpenTransfer={() => setTransferModalOpen(true)}
@@ -4744,14 +5271,21 @@ export function AtendimentoChatWorkspace({
                     onToggleAiAutoReply={handleToggleThreadAiAutoReply}
                     onDepartmentChange={handleDepartmentChange}
                     onAssignedAgentChange={(val) => {
+                      const targetThreadId = activeThread?.id;
+                      if (!targetThreadId) return;
+                      const prevVal = assignedAgentPerThread[targetThreadId] ?? activeThread?.assigned_to_profile_id ?? "";
                       setAssignedAgentPerThread((prev) => ({
                         ...prev,
-                        ...(activeThread?.id ? { [activeThread.id]: val } : {}),
+                        [targetThreadId]: val || "",
                       }));
-                      if (activeThread?.id) {
-                        assignChatThread({ data: { threadId: activeThread.id, assigned_to_profile_id: val || null } }).catch(() => {});
-                      }
-                      toast.success("Atendente atribuído à conversa!");
+                      assignChatThread({ data: { threadId: targetThreadId, assigned_to_profile_id: val || null } })
+                        .then(() => {
+                          toast.success("Atendente atribuído à conversa!");
+                        })
+                        .catch((err: any) => {
+                          setAssignedAgentPerThread((prev) => ({ ...prev, [targetThreadId]: prevVal }));
+                          toast.error(err?.message || "Falha ao atribuir atendente.");
+                        });
                     }}
                     onQuickSendMessage={(msgText) => {
                       setText(msgText);
@@ -5513,6 +6047,18 @@ export function AtendimentoChatWorkspace({
         </div>
       )}
 
+      {activeHubTab === "email" && <ChatEmbeddedEmailPanel storeId={store?.id} />}
+
+      {activeHubTab === "settings" && (
+        <ChatEmbeddedSettingsPanel
+          whatsappInstances={whatsappInstances}
+          quickReplies={quickReplies}
+          chatDepartments={chatDepartments}
+          focusSection={settingsFocus}
+          onOpenQuickAnswersModal={() => setQuickAnswersModalOpen(true)}
+        />
+      )}
+
       {/* DRAWER / MODAL DA SESSÃO SDR SELECIONADA */}
       {selectedSdrSession && (
         <Sheet open={sdrDrawerOpen} onOpenChange={setSdrDrawerOpen}>
@@ -5558,7 +6104,12 @@ export function AtendimentoChatWorkspace({
                   </div>
 
                   <Button asChild size="sm" variant="ghost" className="h-11 min-h-11 px-3 text-xs gap-1 rounded-lg focus-visible:ring-2 focus-visible:ring-primary">
-                    <Link to="/classificados/$id" params={{ id: selectedSdrSession.classified_id }}>
+                    <Link
+                      to="/classificados/$id"
+                      params={{ id: selectedSdrSession.classified_id }}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
                       Ver Anúncio
                       <ExternalLink className="size-3" />
                     </Link>
@@ -5711,15 +6262,148 @@ export function AtendimentoChatWorkspace({
           onClose={() => setTransferModalOpen(false)}
           threadId={activeThread.id}
           currentDepartment={activeThread.department || "geral"}
-          departmentLabels={{ geral: "Geral", vendas: "Vendas", suporte: "Suporte", financeiro: "Financeiro" }}
+          currentAgentId={activeThread.assigned_to_profile_id || null}
+          departmentLabels={departmentLabels}
           teamMembers={teamMembers}
           onSuccess={() => {
-            listChatThreads({ data: { store_id: store?.id } }).then((res) => {
-              if (res?.threads) setThreads(res.threads);
-            }).catch(() => {});
+            void reloadThreads();
           }}
         />
       )}
+
+      {/* Modal Inline: Abrir Ticket de Suporte sem sair da aba do Chat */}
+      <Dialog open={inlineTicketOpen} onOpenChange={setInlineTicketOpen}>
+        <DialogContent className="sm:max-w-md p-6 space-y-4 rounded-xl border border-border">
+          <DialogHeader>
+            <DialogTitle className="text-base font-semibold text-foreground">
+              Abrir Ticket de Suporte
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="space-y-1">
+              <Label className="text-xs font-medium text-foreground">Assunto</Label>
+              <Input
+                value={inlineTicketSubject}
+                onChange={(e) => setInlineTicketSubject(e.target.value)}
+                placeholder="Resumo do problema"
+                className="h-11 min-h-11 text-xs rounded-lg"
+              />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs font-medium text-foreground">Categoria</Label>
+                <Select
+                  value={inlineTicketCategory}
+                  onValueChange={(v: any) => setInlineTicketCategory(v)}
+                >
+                  <SelectTrigger className="h-11 min-h-11 text-xs rounded-lg">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="other">Suporte Geral</SelectItem>
+                    <SelectItem value="tourism">Viagem / Reserva</SelectItem>
+                    <SelectItem value="flight_change">Alteração de Voo</SelectItem>
+                    <SelectItem value="reschedule">Remarcação</SelectItem>
+                    <SelectItem value="refund">Reembolso</SelectItem>
+                    <SelectItem value="finance">Financeiro</SelectItem>
+                    <SelectItem value="defect_exchange">Troca / Defeito</SelectItem>
+                    <SelectItem value="account">Conta / Acesso</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs font-medium text-foreground">Prioridade</Label>
+                <Select
+                  value={inlineTicketPriority}
+                  onValueChange={(v: any) => setInlineTicketPriority(v)}
+                >
+                  <SelectTrigger className="h-11 min-h-11 text-xs rounded-lg">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="low">Baixa</SelectItem>
+                    <SelectItem value="normal">Normal</SelectItem>
+                    <SelectItem value="high">Alta</SelectItem>
+                    <SelectItem value="urgent">Urgente</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs font-medium text-foreground">Setor (distribuição automática)</Label>
+              <Select
+                value={inlineTicketDepartment}
+                onValueChange={setInlineTicketDepartment}
+              >
+                <SelectTrigger className="h-11 min-h-11 text-xs rounded-lg">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="auto">Automático pela categoria</SelectItem>
+                  {Object.entries(departmentLabels).map(([slug, label]) => (
+                    <SelectItem key={slug} value={slug}>
+                      {label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs font-medium text-foreground">Detalhes adicionais</Label>
+              <Textarea
+                value={inlineTicketDescription}
+                onChange={(e) => setInlineTicketDescription(e.target.value)}
+                placeholder="Contexto extra (histórico recente e anexos são vinculados automaticamente)"
+                rows={3}
+                className="text-xs rounded-lg"
+              />
+            </div>
+          </div>
+          <div className="flex items-center justify-end gap-2 pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setInlineTicketOpen(false)}
+              className="h-11 min-h-11 px-4 rounded-lg text-xs"
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              disabled={isCreatingInlineTicket || inlineTicketSubject.trim().length < 3}
+              onClick={async () => {
+                if (!store?.id || !activeThread?.id) return;
+                setIsCreatingInlineTicket(true);
+                try {
+                  const res = await createSupportTicketFromChatThread({
+                    data: {
+                      store_id: store.id,
+                      thread_id: activeThread.id,
+                      subject: inlineTicketSubject.trim(),
+                      description: inlineTicketDescription.trim() || null,
+                      category: inlineTicketCategory,
+                      priority: inlineTicketPriority,
+                      department_slug: inlineTicketDepartment === "auto" ? null : inlineTicketDepartment,
+                    },
+                  });
+                  toast.success(
+                    `Ticket ${res.ticket_code} aberto${res.assigned_agent_name ? ` · ${res.assigned_agent_name}` : ""}`,
+                  );
+                  setInlineTicketOpen(false);
+                } catch (err: any) {
+                  toast.error(err?.message || "Erro ao abrir ticket de suporte.");
+                } finally {
+                  setIsCreatingInlineTicket(false);
+                }
+              }}
+              className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2"
+            >
+              {isCreatingInlineTicket && <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />}
+              <span>Criar Ticket</span>
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
       <QuickAnswersManagerModal
         isOpen={quickAnswersModalOpen}
         onClose={() => setQuickAnswersModalOpen(false)}
@@ -6214,9 +6898,7 @@ export function AtendimentoChatWorkspace({
         onVoiceSent={() => {
           setText("");
           if (activeThreadId) {
-            getChatMessages({ data: { threadId: activeThreadId } })
-              .then((res: any) => setMessages(res?.messages || []))
-              .catch(() => {});
+            void syncThreadMessagesIncremental(activeThreadId, { silent: true });
           }
         }}
       />

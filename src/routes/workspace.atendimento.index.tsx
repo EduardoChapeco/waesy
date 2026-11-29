@@ -45,7 +45,7 @@ const EMPTY_BI: AttendanceBusinessIntelligenceDTO = {
     firstContactResolutionRate: null,
     csatAvg: null,
     csatCount: 0,
-    workerStatus: "unknown",
+    workerStatus: "inactive",
     outboxPending: 0,
     outboxFailed: 0,
     outboxDeadLetter: 0,
@@ -62,7 +62,7 @@ const EMPTY_BI: AttendanceBusinessIntelligenceDTO = {
 };
 
 export const Route = createFileRoute("/workspace/atendimento/")({
-  head: () => ({ meta: [{ title: "Atendimento — Visão Geral & BI" }] }),
+  head: () => ({ meta: [{ title: "Atendimento — Visão Geral" }] }),
   validateSearch: (search: Record<string, unknown>): AtendimentoSearch => ({
     threadId: typeof search.threadId === "string" ? search.threadId : undefined,
     search: typeof search.search === "string" ? search.search : undefined,
@@ -140,7 +140,7 @@ function WorkspaceAtendimentoOverviewPage() {
       debounceTimer = window.setTimeout(() => {
         debounceTimer = null;
         void router.invalidate();
-      }, 1200);
+      }, 800);
     };
     const filter = `store_id=eq.${storeId}`;
     const { channel, unsubscribe } = getRealtimeChannel(`atendimento-overview:${storeId}`);
@@ -260,10 +260,7 @@ function WorkspaceAtendimentoOverviewPage() {
       <section className="px-4 sm:px-6">
         <div className="rounded-lg border border-border/70 bg-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
-            <h2 className="text-sm font-bold text-foreground">Marketplaces & Conciliação iFood</h2>
-            <p className="text-xs text-muted-foreground">
-              Vincule pedidos recentes do iFood ao histórico de conversa ou responda perguntas pré-venda do Mercado Livre.
-            </p>
+            <h2 className="text-sm font-semibold text-foreground">Conciliação iFood</h2>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Button

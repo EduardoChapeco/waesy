@@ -139,10 +139,14 @@ function CarteiraClientesPage() {
  const openWhatsApp = (phone?: string | null, name?: string) => {
  if (!phone) {
  if (whatsAppStatus?.isConfigured && name) {
-   router.navigate({
-     to: "/workspace/atendimento/chat" as any,
-     search: { search: name } as any,
-   });
+   if (typeof window !== "undefined") {
+     window.open(`/workspace/atendimento/chat?search=${encodeURIComponent(name)}`, "_blank", "noopener,noreferrer");
+   } else {
+     router.navigate({
+       to: "/workspace/atendimento/chat",
+       search: { search: name },
+     });
+   }
    return;
  }
  toast.error("Contato não possui telefone/WhatsApp cadastrado.");
@@ -150,10 +154,19 @@ function CarteiraClientesPage() {
  }
  const cleanPhone = phone.replace(/\D/g, "");
  if (whatsAppStatus?.isConfigured) {
-   router.navigate({
-     to: "/workspace/atendimento/chat" as any,
-     search: { search: cleanPhone || name || "" } as any,
-   });
+   const term = cleanPhone || name || "";
+   if (typeof window !== "undefined") {
+     window.open(
+       `/workspace/atendimento/chat${term ? `?search=${encodeURIComponent(term)}` : ""}`,
+       "_blank",
+       "noopener,noreferrer",
+     );
+   } else {
+     router.navigate({
+       to: "/workspace/atendimento/chat",
+       search: { search: term },
+     });
+   }
    return;
  }
  const formatted = cleanPhone.startsWith("55") ? cleanPhone : `55${cleanPhone}`;
@@ -271,7 +284,6 @@ function CarteiraClientesPage() {
           },
         ]}
         onMetricsClick={() => setIsMetricsOpen(true)}
-        metricsBadge={totalCount > 0 ? `${totalCount} ${isTourism ? "Passageiros" : "Clientes"}` : undefined}
         secondaryAction={{
           label: "Importar Planilha / Crédito Operadora",
           icon: FileText,

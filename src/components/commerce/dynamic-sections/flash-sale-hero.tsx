@@ -4,6 +4,8 @@ import { Flame, Clock, Copy, Check, ArrowRight, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { sanitizeBrandedAppHref } from "@/lib/branded-app-links";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 
 export interface FlashSaleHeroProps {
  title?: string;
@@ -30,6 +32,7 @@ export interface FlashSaleHeroProps {
 }
 
 export const FlashSaleHero: React.FC<FlashSaleHeroProps> = (props) => {
+ const brandScope = useBrandedAppScope();
  const content = props.content || {};
 
  const title = props.title || content.title || "Queima de Estoque Relâmpago";
@@ -61,12 +64,15 @@ export const FlashSaleHero: React.FC<FlashSaleHeroProps> = (props) => {
  content.endDate ||
  content.targetDate ||
  new Date(Date.now() + 1000 * 60 * 60 * 24 * 3).toISOString();
- const targetLink =
+ const rawTargetLink =
  props.targetLink ||
  props.buttonLink ||
  content.targetLink ||
  content.buttonLink ||
  "#produtos";
+ const targetLink = brandScope.isBrandedApp
+ ? sanitizeBrandedAppHref(rawTargetLink, { storeSlug: brandScope.storeSlug }) || "#produtos"
+ : rawTargetLink;
  const buttonText =
  props.buttonText ||
  content.buttonText ||

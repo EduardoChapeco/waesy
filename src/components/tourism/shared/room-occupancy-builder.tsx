@@ -57,6 +57,7 @@ export function RoomOccupancyBuilder({
 
   const totalAdults = rooms.reduce((sum, r) => sum + (r.adultsCount || 1), 0);
   const allChildAges = rooms.flatMap((r) => r.childrenAges || []);
+  const isGroupExcursion = totalAdults + allChildAges.length >= 10;
 
   const updateRoom = (index: number, patch: Partial<StructuredRoomOccupancy>) => {
     const next = rooms.map((r, i) => (i === index ? { ...r, ...patch } : r));
@@ -64,7 +65,7 @@ export function RoomOccupancyBuilder({
   };
 
   const handleAddRoom = () => {
-    if (rooms.length >= 6) return;
+    if (rooms.length >= 8) return;
     const nextIndex = rooms.length + 1;
     onChange([
       ...rooms,
@@ -79,7 +80,7 @@ export function RoomOccupancyBuilder({
   };
 
   const handleRemoveRoom = (index: number) => {
-    if (rooms.length <= 1) return;
+    if (rooms.length <= 1 || index <= 0) return;
     const filtered = rooms
       .filter((_, i) => i !== index)
       .map((r, i) => ({
@@ -120,22 +121,27 @@ export function RoomOccupancyBuilder({
           <BedDouble className="size-3.5 text-primary" />
           <span>{label}</span>
         </span>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Badge variant="outline" className="text-xs font-medium tabular-nums">
             <Users className="size-3 mr-1" />
-            {rooms.length} {rooms.length === 1 ? "qto" : "qtos"} · {totalAdults} adt
-            {allChildAges.length > 0 ? ` · ${allChildAges.length} cri. (${allChildAges.join(", ")}a)` : ""}
+            {rooms.length} {rooms.length === 1 ? "Quarto" : "Quartos"} · {totalAdults} {totalAdults === 1 ? "Adulto" : "Adultos"}
+            {allChildAges.length > 0 ? ` · ${allChildAges.length} ${allChildAges.length === 1 ? "Criança" : "Crianças"} (${allChildAges.join(", ")} anos)` : ""}
           </Badge>
+          {isGroupExcursion && (
+            <Badge variant="secondary" className="text-xs font-semibold">
+              Grupo / Excursão
+            </Badge>
+          )}
           <Button
             type="button"
             variant="outline"
             size="sm"
-            disabled={disabled || rooms.length >= 6}
+            disabled={disabled || rooms.length >= 8}
             onClick={handleAddRoom}
-            className="h-11 min-h-11 gap-2 px-3 text-xs font-medium"
+            className="h-11 min-h-11 gap-2 px-3 rounded-lg text-xs font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Plus className="size-3.5" />
-            Quarto
+            <span>1 Quarto</span>
           </Button>
         </div>
       </div>
@@ -147,7 +153,7 @@ export function RoomOccupancyBuilder({
               <span className="text-xs font-semibold text-foreground">
                 {room.roomLabel || `Quarto ${roomIdx + 1}`}
               </span>
-              {rooms.length > 1 && (
+              {roomIdx >= 1 && (
                 <Button
                   type="button"
                   variant="ghost"
@@ -155,15 +161,15 @@ export function RoomOccupancyBuilder({
                   disabled={disabled}
                   onClick={() => handleRemoveRoom(roomIdx)}
                   aria-label={`Remover Quarto ${roomIdx + 1}`}
-                  className="h-11 min-h-11 min-w-11 px-2 text-destructive hover:text-destructive"
+                  className="h-11 min-h-11 min-w-11 px-2 rounded-lg text-destructive hover:text-destructive cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <Trash2 className="size-4" />
                 </Button>
               )}
             </div>
 
-            <div className="grid grid-cols-1 gap-2">
-              <div className="flex items-center justify-between rounded-xl border border-border/80 bg-background px-4 py-3 shadow-2xs">
+            <div className="divide-y divide-border/60 border-t border-border/60">
+              <div className="flex items-center justify-between py-3">
                 <div className="space-y-1 min-w-0">
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-bold text-foreground">Adultos</span>
@@ -202,7 +208,7 @@ export function RoomOccupancyBuilder({
                 </div>
               </div>
 
-              <div className="flex items-center justify-between rounded-xl border border-border/80 bg-background px-4 py-3 shadow-2xs">
+              <div className="flex items-center justify-between py-3">
                 <div className="space-y-1 min-w-0">
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-bold text-foreground">Crianças</span>
@@ -258,7 +264,7 @@ export function RoomOccupancyBuilder({
                     <div key={childIdx} className="space-y-1">
                       <div className="flex items-center justify-between gap-2">
                         <Label htmlFor={selectId} className="text-xs font-medium text-muted-foreground">
-                          Criança {childIdx + 1} (Quarto {roomIdx + 1})
+                          Quarto {roomIdx + 1} · Criança {childIdx + 1}
                         </Label>
                         <Badge variant={badgeVariant} className="text-xs">
                           {band.band === "infant_0_1"

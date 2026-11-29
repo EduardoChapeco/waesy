@@ -5,7 +5,6 @@ import {
   MessageCircle,
   MessageSquare,
   Send,
-  Sparkles,
   User,
   X,
   Loader2,
@@ -150,7 +149,6 @@ export function TourismProposalAiDrawer({
             <div className="min-w-0">
               <SheetTitle className="text-sm font-bold text-foreground flex items-center gap-2 leading-snug">
                 <span>Consultor IA</span>
-                <Sparkles className="size-3.5 text-warning" />
               </SheetTitle>
               <p className="text-2xs text-muted-foreground truncate">
                 {agencyName} · {destinationCity || "Especialista"}
@@ -160,9 +158,9 @@ export function TourismProposalAiDrawer({
           <Button
             type="button"
             variant="ghost"
-            size="sm"
+            size="icon"
             onClick={onClose}
-            className="size-11 min-h-11 min-w-11 p-0 rounded-full text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            className="rounded-lg text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
             aria-label="Fechar chat"
           >
             <X className="size-5" />
@@ -222,7 +220,7 @@ export function TourismProposalAiDrawer({
 
           {isPending && (
             <div className="flex items-center gap-2 text-xs text-muted-foreground p-3 rounded-xl bg-muted/40 max-w-xs">
-              <Loader2 className="size-3.5 animate-spin text-primary shrink-0" />
+              <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none text-primary shrink-0" />
               <span>Consultor IA digitando...</span>
             </div>
           )}
@@ -235,15 +233,17 @@ export function TourismProposalAiDrawer({
           </p>
           <div className="flex flex-wrap items-center gap-2 pb-1">
             {QUICK_QUESTIONS.map((q, i) => (
-              <button
+              <Button
                 key={i}
                 type="button"
+                variant="outline"
+                size="sm"
                 disabled={isPending}
                 onClick={() => handleSend(q)}
-                className="shrink-0 text-2xs px-3 py-1 rounded-full bg-card border border-border text-foreground hover:bg-primary/10 hover:border-primary/40 font-medium transition-colors motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="shrink-0 text-2xs px-3 rounded-lg bg-card hover:bg-primary/10 hover:border-primary/40 font-medium"
               >
                 {q}
-              </button>
+              </Button>
             ))}
           </div>
         </div>
@@ -267,7 +267,7 @@ export function TourismProposalAiDrawer({
             <Button
               type="submit"
               disabled={!inputVal.trim() || isPending}
-              className="h-11 min-h-11 px-4 rounded-xl gap-2 font-bold cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-11 min-h-11 px-4 rounded-lg gap-2 font-bold cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Send className="size-4" />
               <span className="sr-only">Enviar</span>

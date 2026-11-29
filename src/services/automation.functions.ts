@@ -74,50 +74,67 @@ export const triggerWorkflowExecution = createServerFn({ method: "POST" })
       .replace(/\{(nome_cliente|nome|numero_pedido|link_pagamento|destino|data_viagem|hora|link_dossie)\}/gi, (_, key) => vars[key.toLowerCase()] || "");
 
     let outboxQueued = false;
-    const { data: activeInstance } = await supabase
-      .from("whatsapp_channel_instances")
-      .select("id, provider")
-      .eq("store_id", identity.store_id)
-      .order("is_active", { ascending: false })
-      .order("updated_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
+    let dispatchErrorReason: string | null = null;
+    const { requireStoreModuleAccess } = await import("@/lib/auth-guards.server");
+    const { getStoreConnectedWhatsAppInstance } = await import(
+      "@/lib/whatsapp/whatsapp-connection-ssot.server"
+    );
 
-    if (activeInstance?.id) {
-      const rawRecipient = String(triggerData.recipient_phone || "").replace(/@.*$/, "").trim();
-      const digitsOnly = rawRecipient.replace(/\D/g, "");
-      if (digitsOnly.length >= 10) {
-        const dateKey = new Date().toISOString().slice(0, 13);
-        const idempotencyKey = `workflow:${id}:${rawRecipient}:${dateKey}`;
-        const { error: outboxErr } = await supabase
-          .from("whatsapp_outbox")
-          .upsert(
-            {
-              store_id: identity.store_id,
-              channel_instance_id: activeInstance.id,
-              provider: activeInstance.provider || "evolution_api",
-              idempotency_key: idempotencyKey,
-              recipient_phone: rawRecipient,
-              message_type: "text",
-              payload: {
-                text: renderedMessage,
-                send_time: sendTime,
-                delay_minutes: delayMinutes,
-                trigger_type: wf.trigger_type,
+    try {
+      await requireStoreModuleAccess("module_omnichannel_whatsapp", identity.store_id, {
+        db: supabase,
+        identity,
+      });
+    } catch (modErr: any) {
+      dispatchErrorReason = modErr?.message || "Módulo Atendimento & WhatsApp não está ativo.";
+    }
+
+    if (!dispatchErrorReason) {
+      const waResolution = await getStoreConnectedWhatsAppInstance(supabase, identity.store_id);
+      if (!waResolution.connected || !waResolution.instance?.id) {
+        dispatchErrorReason =
+          waResolution.reason || "WhatsApp não está conectado nesta empresa.";
+      } else {
+        const rawRecipient = String(triggerData.recipient_phone || "").replace(/@.*$/, "").trim();
+        const digitsOnly = rawRecipient.replace(/\D/g, "");
+        if (digitsOnly.length < 10) {
+          dispatchErrorReason = "Telefone destinatário (recipient_phone) ausente ou inválido para disparo.";
+        } else {
+          const dateKey = new Date().toISOString().slice(0, 13);
+          const idempotencyKey = `workflow:${id}:${rawRecipient}:${dateKey}`;
+          const { error: outboxErr } = await supabase
+            .from("whatsapp_outbox")
+            .upsert(
+              {
+                store_id: identity.store_id,
+                channel_instance_id: waResolution.instance.id,
+                provider: waResolution.instance.provider || "evolution_api",
+                idempotency_key: idempotencyKey,
+                recipient_phone: rawRecipient,
+                message_type: "text",
+                payload: {
+                  text: renderedMessage,
+                  send_time: sendTime,
+                  delay_minutes: delayMinutes,
+                  trigger_type: wf.trigger_type,
+                },
+                status: "pending",
               },
-              status: "pending",
-            },
-            { onConflict: "store_id,idempotency_key" }
-          );
-        if (!outboxErr) {
-          outboxQueued = true;
+              { onConflict: "store_id,idempotency_key" }
+            );
+          if (outboxErr) {
+            dispatchErrorReason = outboxErr.message;
+          } else {
+            outboxQueued = true;
+          }
         }
       }
     }
 
     const resultData = {
-      actions_dispatched: Math.max(actionNodes.length, 1),
+      actions_dispatched: outboxQueued ? Math.max(actionNodes.length, 1) : 0,
       outbox_queued: outboxQueued,
+      error_reason: dispatchErrorReason,
       rendered_message: renderedMessage,
       send_time: sendTime,
       delay_minutes: delayMinutes,
@@ -129,7 +146,7 @@ export const triggerWorkflowExecution = createServerFn({ method: "POST" })
     const { error: execError } = await supabase.from("store_workflow_executions").insert({
       workflow_id: id,
       store_id: identity.store_id,
-      status: "success",
+      status: outboxQueued ? "success" : "failed",
       trigger_data: triggerData,
       result_data: resultData,
     });
@@ -148,6 +165,12 @@ export const triggerWorkflowExecution = createServerFn({ method: "POST" })
         last_run_at: nowStr,
       })
       .eq("id", id);
+
+    if (!outboxQueued) {
+      throw new Error(
+        dispatchErrorReason || "Workflow não pôde disparar mensagem: WhatsApp desconectado ou destinatário ausente.",
+      );
+    }
 
     return {
       success: true,

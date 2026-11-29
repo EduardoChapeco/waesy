@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { Coins, Copy, Loader2, TrendingDown, Sliders, CreditCard, CheckCircle2, Shield, Layers, ArrowDownLeft, ArrowUpRight, Star } from 'lucide-react';
 import { toast } from "sonner";
@@ -11,34 +11,41 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ErrorState } from "@/components/state/states";
+import { getUserSession } from "@/services/auth.functions";
+import {
+  checkSessionVerticalAccess,
+  type VerticalAccessCheckResult,
+} from "@/lib/architecture/vertical-entitlement";
 import { getStoreTokenWallet, getStoreGrowthAndBounties, purchaseTokenPackage, getStoreEconomyComparison, updateStoreTokenBillingConfig, type TokenPackage } from "@/services/tokens.functions";
 
 export const Route = createFileRoute("/workspace/tokens")({
  head: () => ({ meta: [{ title: "Tokens | Workspace Waesy" }] }),
  loader: async () => {
  try {
+ const session = await getUserSession().catch(() => null);
+ const effectiveUserId = session?.id || session?.user?.id || null;
+ const activeStoreId = session?.store_id || session?.memberships?.[0]?.store_id || null;
+ const verticalAccess = checkSessionVerticalAccess(session, {
+   pathname: "/workspace/tokens",
+ });
+ if (effectiveUserId && activeStoreId && !verticalAccess.allowed) {
+   return { wallet: null, growth: null, economy: null, loadError: null, verticalAccessDenied: verticalAccess };
+ }
  const [wallet, growth, economy] = await Promise.all([
  getStoreTokenWallet(),
  getStoreGrowthAndBounties().catch(() => null),
  getStoreEconomyComparison({ data: { monthly_sales_brl: 10000 } }).catch(() => null),
  ]);
- return { wallet, growth, economy };
+ return { wallet, growth, economy, loadError: null, verticalAccessDenied: null };
  } catch (e) {
  console.error("[workspace.tokens] loader error:", e);
  return {
- wallet: {
- store_id: "",
- store_name: "Minha Loja",
- balance: 50_000,
- lifetime_purchased: 50_000,
- lifetime_consumed: 0,
- estimated_time_saved_hours: 24,
- packages: [],
- burn_rates: {} as any,
- transactions: [],
- },
+ wallet: null,
  growth: null,
  economy: null,
+ loadError: e instanceof Error ? e.message : "Não foi possível carregar a carteira de créditos IA.",
+ verticalAccessDenied: null,
  };
  }
  },
@@ -62,7 +69,58 @@ const ACTION_LABELS: Record<string, string> = {
 };
 
 export default function WorkspaceTokensPage() {
- const loaderData = Route.useLoaderData();
+ const loaderData = Route.useLoaderData() as {
+   wallet: any;
+   growth: any;
+   economy: any;
+   loadError?: string | null;
+   verticalAccessDenied?: VerticalAccessCheckResult | null;
+ };
+ const router = useRouter();
+
+ if (loaderData.verticalAccessDenied) {
+   return (
+     <div className="min-h-96 flex items-center justify-center p-6">
+       <div className="max-w-md w-full rounded-2xl border border-border bg-card p-6 sm:p-8 text-center space-y-4">
+         <h2 className="text-lg font-bold text-foreground">
+           Plano não ativo em {loaderData.verticalAccessDenied.targetLabel}
+         </h2>
+         <p className="text-xs text-muted-foreground leading-relaxed">
+           {loaderData.verticalAccessDenied.reason}
+         </p>
+         <div className="flex flex-col sm:flex-row items-center justify-center gap-2 pt-2">
+           <Button asChild className="w-full sm:w-auto h-11 min-h-11 px-5 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+             <Link to="/workspace/configuracoes/planos">Ativar Waesy Pro</Link>
+           </Button>
+           <Button asChild variant="outline" className="w-full sm:w-auto h-11 min-h-11 px-4 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+             <Link to="/workspace">Ir para meu Painel</Link>
+           </Button>
+         </div>
+       </div>
+     </div>
+   );
+ }
+
+ if (!loaderData.wallet || loaderData.loadError) {
+   return (
+     <div className="mx-auto max-w-2xl py-16 px-4">
+       <ErrorState
+         title="Créditos IA indisponíveis"
+         description={loaderData.loadError || "Não foi possível carregar o saldo real de créditos IA desta empresa."}
+         onRetry={() => router.invalidate()}
+       />
+     </div>
+   );
+ }
+
+ return <WorkspaceTokensAuthorizedView loaderData={loaderData} />;
+}
+
+function WorkspaceTokensAuthorizedView({
+  loaderData,
+}: {
+  loaderData: { wallet: any; growth: any; economy: any };
+}) {
  const [wallet, setWallet] = useState(loaderData.wallet);
  const [growth, setGrowth] = useState(loaderData.growth);
  const [activeTab, setActiveTab] = useState("visao_geral");

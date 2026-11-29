@@ -60,34 +60,9 @@ interface CarouselSlide {
 }
 
 const DEFAULT_CAROUSEL_SLIDES: CarouselSlide[] = [
-  {
-    tag: "Novidade",
-    headline: "Coleção Autoral",
-    subheadline: "Design exclusivo com acabamento de alta qualidade.",
-    highlightText: "Disponível na Loja",
-  },
-  {
-    tag: "Diferencial",
-    headline: "Feito para Durar",
-    subheadline: "Materiais nobres selecionados para máxima durabilidade e conforto.",
-  },
-  {
-    tag: "Especificações",
-    headline: "Pronta Entrega",
-    subheadline: "Despacho imediato com garantia oficial e nota fiscal.",
-  },
-  {
-    tag: "Condições",
-    headline: "Parcelamento Facilitado",
-    subheadline: "Em até 12x no cartão com condições especiais para pagamento via Pix.",
-    highlightText: "Consulte Parcelas",
-  },
-  {
-    tag: "Peça Agora",
-    headline: "Garanta o Seu",
-    subheadline: "Acesse nossa vitrine ou entre em contato pelo WhatsApp para atendimento personalizado.",
-    highlightText: "Link na Bio",
-  },
+  { tag: "Slide 1", headline: "", subheadline: "", highlightText: "" },
+  { tag: "Slide 2", headline: "", subheadline: "" },
+  { tag: "Slide 3", headline: "", subheadline: "" },
 ];
 
 export default function WorkspaceSocialStudioPage() {
@@ -112,12 +87,12 @@ export default function WorkspaceSocialStudioPage() {
     queryFn: () => listPublicArticles({ data: { limit: 24, regionHint: "vale_do_paraiba" } }),
   });
 
-  // Campos do formulário
-  const [title, setTitle] = useState("Coleção Autoral");
-  const [subtitle, setSubtitle] = useState("Peças exclusivas com pronta entrega");
-  const [price, setPrice] = useState("R$ 189,90");
-  const [installments, setInstallments] = useState("3x sem juros de R$ 63,30");
-  const [badgeText, setBadgeText] = useState("Destaque • Pronta Entrega");
+  // Campos do formulário (iniciam vazios; preenchidos pelo usuário ou item real do catálogo)
+  const [title, setTitle] = useState("");
+  const [subtitle, setSubtitle] = useState("");
+  const [price, setPrice] = useState("");
+  const [installments, setInstallments] = useState("");
+  const [badgeText, setBadgeText] = useState("");
   const [imageUrl, setImageUrl] = useState("");
   const [isExporting, setIsExporting] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
@@ -127,8 +102,8 @@ export default function WorkspaceSocialStudioPage() {
   const [activeSlideIndex, setActiveSlideIndex] = useState(0);
   const [carouselSlides, setCarouselSlides] = useState<CarouselSlide[]>(DEFAULT_CAROUSEL_SLIDES);
 
-  const authorName = store?.name || "Minha Loja";
-  const authorHandle = `@${store?.slug || "loja"}`;
+  const authorName = store?.name || "Sua Marca";
+  const authorHandle = store?.slug ? `@${store.slug}` : "";
 
   const qrDataUri = useMemo(() => {
     const targetUrl =

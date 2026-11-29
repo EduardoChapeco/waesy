@@ -137,19 +137,18 @@ export default function WorkspaceContractsIndexPage() {
           tabs={TABS}
           activeTab={selectedStatus}
           onTabChange={(id) => setSelectedStatus(id)}
-          searchPlaceholder="Buscar contrato por título, cliente ou destino..."
+          searchPlaceholder="Buscar por título, cliente ou destino..."
           searchValue={search}
           onSearchChange={setSearch}
           onOpenDashboard={() => setIsDashboardOpen(true)}
-          dashboardLabel="Métricas Jurídicas"
-          metricsBadge={`${signedCount} assinados`}
+          dashboardLabel="Métricas"
           primaryAction={{
-            label: "Emitir Contrato",
+            label: "Novo Contrato",
             icon: Plus,
             onClick: () => setIsNewModalOpen(true),
           }}
           secondaryAction={{
-            label: "Minuta e Cláusulas Padrão",
+            label: "Cláusulas Padrão",
             icon: Scale,
             onClick: () => setIsClausesModalOpen(true),
           }}
@@ -168,19 +167,16 @@ export default function WorkspaceContractsIndexPage() {
             ))}
           </div>
         ) : contractsList.length === 0 ? (
-          <div className="py-20 text-center space-y-3 bg-card rounded-lg border border-dashed border-border/70 p-6 sm:p-8">
-            <FileText className="size-12 mx-auto text-muted-foreground/40" />
+          <div className="py-16 text-center space-y-3 rounded-lg border border-dashed border-border/70 p-6 sm:p-8">
+            <FileText className="size-10 mx-auto text-muted-foreground/40" />
             <h3 className="text-sm font-bold text-foreground">Nenhum contrato encontrado</h3>
-            <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-              Emita minutas com cláusulas padrão, pacotes detalhados e link público com validade jurídica para assinatura na tela.
-            </p>
             <Button
               size="sm"
               onClick={() => setIsNewModalOpen(true)}
-              className="rounded-lg text-xs font-bold gap-2 h-11 mt-2 cursor-pointer"
+              className="rounded-lg text-xs font-semibold gap-2 h-11 min-h-11 px-4 cursor-pointer"
             >
               <Plus className="size-4" />
-              <span>Emitir Primeiro Contrato</span>
+              <span>Novo Contrato</span>
             </Button>
           </div>
         ) : (
@@ -253,16 +249,15 @@ export default function WorkspaceContractsIndexPage() {
                       asChild
                       variant="secondary"
                       size="sm"
-                      className="rounded-lg text-xs font-bold gap-2 h-11 px-3 flex-1 cursor-pointer"
+                      className="rounded-lg text-xs font-semibold gap-2 h-11 min-h-11 px-3 flex-1 cursor-pointer"
                     >
-                      <a
-                        href={`/contrato/${c.public_token}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                      <Link
+                        to="/workspace/contratos/$id/editor"
+                        params={{ id: c.id }}
                       >
-                        <ExternalLink className="size-3.5 sm:size-3" />
-                        <span>Abrir Contrato</span>
-                      </a>
+                        <FileText className="size-4" />
+                        <span>Editar no Studio</span>
+                      </Link>
                     </Button>
 
                     <CrudActionsMenu
@@ -272,6 +267,11 @@ export default function WorkspaceContractsIndexPage() {
                       deleteTitle="Excluir este contrato?"
                       deleteDescription="O documento de viagem será cancelado e removido do sistema."
                       customActions={[
+                        {
+                          label: "Abrir Link Público",
+                          icon: ExternalLink,
+                          onClick: () => window.open(`/contrato/${c.public_token}`, "_blank", "noopener,noreferrer"),
+                        },
                         {
                           label: "Copiar Link Público",
                           icon: Copy,

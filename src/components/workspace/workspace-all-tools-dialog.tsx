@@ -394,7 +394,7 @@ const SECTOR_TOOL_GROUPS: SectorGroup[] = [
     title: "Inteligência",
     description: "Copiloto, automações, importação e tarefas",
     tools: [
-      { title: "Copiloto", path: "/workspace/copilot", icon: Zap },
+      { title: "Copilot", path: "/workspace/copilot", icon: Zap },
       { title: "Agentes", path: "/workspace/squads", icon: Zap },
       { title: "Habilidades", path: "/workspace/skills", icon: Zap },
       { title: "Viabilidade", path: "/workspace/viabilidade", icon: Target },
@@ -808,6 +808,27 @@ export function WorkspaceAllToolsDialog({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {sector.tools.map((tool) => {
                       const Icon = tool.icon;
+                      const openInNewTab =
+                        tool.path === "/workspace/atendimento/chat" ||
+                        tool.path === "/workspace/copilot";
+                      if (openInNewTab) {
+                        return (
+                          <a
+                            key={tool.path}
+                            href={tool.path}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={() => onOpenChange(false)}
+                            className="flex items-center justify-between p-2 min-h-11 rounded-xl text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-card transition-colors group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <Icon className="size-4 text-muted-foreground group-hover:text-foreground shrink-0 transition-colors" />
+                              <span className="truncate">{tool.title}</span>
+                            </div>
+                            <ExternalLink className="size-3.5 text-muted-foreground shrink-0 ml-1" />
+                          </a>
+                        );
+                      }
                       return (
                         <Link
                           key={tool.path}

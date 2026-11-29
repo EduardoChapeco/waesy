@@ -165,26 +165,10 @@ function WorkspaceRHHubPage() {
         openIssuesCount={(metrics?.alerts?.expiringAsoCount || 0) + (metrics?.alerts?.pendingCertificatesCount || 0)}
       />
 
-      {/* ── HEADER DA SUÍTE DE RH & DP ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-card p-4 sm:p-6 rounded-2xl border border-border/70 shadow-xs">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="size-12 rounded-xl bg-primary/10 flex items-center justify-center text-primary shrink-0 border border-primary/20">
-            <Building2 className="size-6" />
-          </div>
-          <div className="min-w-0 space-y-1">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-lg font-bold text-foreground tracking-tight">
-                Gente & Gestão (RH / DP)
-              </h1>
-              <Badge variant="secondary" className="text-3xs font-semibold px-2 py-1">
-                Módulo Corporativo
-              </Badge>
-            </div>
-            <p className="text-xs text-muted-foreground truncate">
-              Gestão integrada de colaboradores, setores da empresa, ponto eletrônico, folha e conformidade.
-            </p>
-          </div>
-        </div>
+      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/60 pb-4">
+        <h1 className="text-xl sm:text-2xl font-semibold text-foreground tracking-tight">
+          Equipe e RH
+        </h1>
 
         <div className="flex items-center gap-2 flex-wrap">
           <Button
@@ -201,13 +185,13 @@ function WorkspaceRHHubPage() {
           <Button
             type="button"
             onClick={handleOpenAdmit}
-            className="h-11 min-h-11 px-4 text-xs font-bold gap-2 bg-primary text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+            className="h-11 min-h-11 px-4 text-xs font-semibold gap-2 bg-primary text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
           >
             <UserPlus className="size-4" />
             <span>Admitir Colaborador</span>
           </Button>
         </div>
-      </div>
+      </header>
 
       {/* ── CARDS DE MÉTRICAS EXECUTIVAS 360° ── */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

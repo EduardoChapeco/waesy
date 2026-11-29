@@ -1,8 +1,15 @@
 import { createServerFn } from "@tanstack/react-start";
 import { setCookie } from "@tanstack/start-server-core";
+import { z } from "zod";
 import { getServerClient, SupabaseUnconfiguredError } from "@/lib/supabase";
 import { getServerIdentity, assertStoreAccess, clearIdentityCache } from "@/lib/server-access";
-import { getUnifiedNicheSpec, resolveCommercialOperatingModel } from "@/lib/niches/niche-ssot";
+import {
+  getUnifiedNicheSpec,
+  getNicheOnboardingStepBlueprints,
+  resolveCommercialOperatingModel,
+  type OnboardingStepCategory,
+  type OnboardingCompletionCheckKey,
+} from "@/lib/niches/niche-ssot";
 import { VERTICAL_PLAN_CATALOG } from "@/lib/architecture/module-plan-governance";
 
 export type OnboardingStepStatus =
@@ -10,12 +17,13 @@ export type OnboardingStepStatus =
 
 export interface OnboardingStep {
  id: string;
- category: "fundamentos" | "catalogo" | "vendas" | "divulgacao";
+ category: OnboardingStepCategory;
  label: string;
  description: string;
  status: OnboardingStepStatus;
  targetRoute: string;
  details?: string;
+ iconKey?: string;
 }
 
 export interface OnboardingOverview {
@@ -27,6 +35,9 @@ export interface OnboardingOverview {
  isStoreReadyToSell: boolean;
  storeCategory?: string;
  storeName?: string;
+ storeId?: string;
+ onboardingCompleted?: boolean;
+ onboardingDismissed?: boolean;
 }
 
 export async function _getOnboardingStatus(): Promise<OnboardingOverview> {
@@ -155,454 +166,461 @@ export async function _getOnboardingStatus(): Promise<OnboardingOverview> {
  }
  };
 
- const [storeRes, shippingRes, categoriesRes, productsRes, stockRes, ordersRes, couponsRes, brandedAppRes] =
- await Promise.all([
- fetchStore(),
- fetchShippingRatesCount(),
- fetchCount("categories"),
- fetchCount("products"),
- fetchStockVariants(),
- fetchCount("orders"),
- fetchCount("coupons"),
- fetchBrandedAppConfig(),
+ const storeRes = await fetchStore();
+ const storeData = storeRes.status === "ok" ? storeRes.data : null;
+ const storeSettings = ((storeData?.settings as Record<string, any>) || {});
+ const rawCategory =
+   storeSettings.primary_niche_id ||
+   storeSettings.segment ||
+   storeSettings.niche ||
+   storeSettings.category ||
+   storeSettings.type ||
+   (storeData?.name && /tour|turis|viag/i.test(storeData.name) ? "tourism" : "retail");
+ const nicheSpec = getUnifiedNicheSpec(storeData || rawCategory);
+ const blueprints = getNicheOnboardingStepBlueprints(nicheSpec.id);
+ const requiredChecks = new Set<OnboardingCompletionCheckKey>(
+   blueprints.map((b) => b.checkKey),
+ );
+
+ const okCountZero = { status: "ok" as const, count: 0 };
+
+ const [
+   shippingRes,
+   categoriesRes,
+   productsRes,
+   stockRes,
+   ordersRes,
+   couponsRes,
+   brandedAppRes,
+   tourismSuppliersRes,
+   tourismExperiencesRes,
+   travelProposalsRes,
+   servicesRes,
+   appointmentsRes,
+   eventsRes,
+   quotesRes,
+   serviceOrdersRes,
+   classifiedsRes,
+   contractsRes,
+ ] = await Promise.all([
+   requiredChecks.has("shipping_rates") ? fetchShippingRatesCount() : Promise.resolve(okCountZero),
+   requiredChecks.has("categories_count") ? fetchCount("categories") : Promise.resolve(okCountZero),
+   requiredChecks.has("products_count") ||
+   requiredChecks.has("tourism_offerings") ||
+   requiredChecks.has("services_catalog") ||
+   requiredChecks.has("classifieds_or_products") ||
+   requiredChecks.has("stock_variants")
+     ? fetchCount("products")
+     : Promise.resolve(okCountZero),
+   requiredChecks.has("stock_variants") ? fetchStockVariants() : Promise.resolve(okCountZero),
+   requiredChecks.has("orders_count") ||
+   requiredChecks.has("tourism_proposals") ||
+   requiredChecks.has("appointments_or_orders") ||
+   requiredChecks.has("service_orders_or_orders") ||
+   requiredChecks.has("contracts_or_proposals")
+     ? fetchCount("orders")
+     : Promise.resolve(okCountZero),
+   requiredChecks.has("coupons_count") ? fetchCount("coupons") : Promise.resolve(okCountZero),
+   requiredChecks.has("branded_app")
+     ? fetchBrandedAppConfig()
+     : Promise.resolve({ status: "ok" as const, data: null }),
+   requiredChecks.has("tourism_suppliers")
+     ? fetchCount("travel_suppliers").then((r) => (r.status === "ok" ? r : okCountZero))
+     : Promise.resolve(okCountZero),
+   requiredChecks.has("tourism_offerings")
+     ? fetchCount("tourism_experiences").then((r) => (r.status === "ok" ? r : okCountZero))
+     : Promise.resolve(okCountZero),
+   requiredChecks.has("tourism_proposals") || requiredChecks.has("contracts_or_proposals")
+     ? fetchCount("travel_proposals").then((r) => (r.status === "ok" ? r : okCountZero))
+     : Promise.resolve(okCountZero),
+   requiredChecks.has("services_catalog")
+     ? fetchCount("booking_services").then((r) => (r.status === "ok" ? r : okCountZero))
+     : Promise.resolve(okCountZero),
+   requiredChecks.has("appointments_or_orders")
+     ? fetchCount("booking_appointments").then((r) => (r.status === "ok" ? r : okCountZero))
+     : Promise.resolve(okCountZero),
+   requiredChecks.has("events_count")
+     ? fetchCount("events").then((r) => (r.status === "ok" ? r : okCountZero))
+     : Promise.resolve(okCountZero),
+   requiredChecks.has("service_orders_or_orders") || requiredChecks.has("contracts_or_proposals")
+     ? fetchCount("quotes").then((r) => (r.status === "ok" ? r : okCountZero))
+     : Promise.resolve(okCountZero),
+   requiredChecks.has("service_orders_or_orders")
+     ? fetchCount("service_orders").then((r) => (r.status === "ok" ? r : okCountZero))
+     : Promise.resolve(okCountZero),
+   requiredChecks.has("classifieds_or_products")
+     ? fetchCount("classifieds").then((r) => (r.status === "ok" ? r : okCountZero))
+     : Promise.resolve(okCountZero),
+   requiredChecks.has("contracts_or_proposals")
+     ? fetchCount("contracts").then((r) => (r.status === "ok" ? r : okCountZero))
+     : Promise.resolve(okCountZero),
  ]);
 
- const steps: OnboardingStep[] = [];
+ const evaluateStepCheck = (
+   checkKey: OnboardingCompletionCheckKey,
+   completedLabel: string,
+   pendingLabel: string,
+ ): { status: OnboardingStepStatus; details: string } => {
+   switch (checkKey) {
+     case "store_profile": {
+       if (storeRes.status === "error") return { status: "technical_error", details: storeRes.error };
+       const s = storeRes.data;
+       const hasName = Boolean(s?.name && s.name !== "Nova Loja");
+       const hasContact = Boolean(s?.phone || s?.email || s?.address || s?.cnpj);
+       if (hasName && hasContact) return { status: "completed", details: completedLabel };
+       if (hasName || hasContact) return { status: "partially_configured", details: pendingLabel };
+       return { status: "unconfigured", details: pendingLabel };
+     }
+     case "store_logo": {
+       if (storeRes.status === "error") return { status: "technical_error", details: storeRes.error };
+       const s = storeRes.data;
+       const hasLogo = Boolean(
+         s?.logo_url ||
+           s?.settings?.logoUrl ||
+           s?.settings?.logo_url ||
+           s?.settings?.faviconUrl ||
+           s?.theme_settings?.logo_url ||
+           s?.theme_settings?.favicon_url,
+       );
+       return {
+         status: hasLogo ? "completed" : "unconfigured",
+         details: hasLogo ? completedLabel : pendingLabel,
+       };
+     }
+     case "store_address": {
+       if (storeRes.status === "error") return { status: "technical_error", details: storeRes.error };
+       const s = storeRes.data;
+       const hasStreet = Boolean(s?.address);
+       const hasCityState = Boolean(s?.city && s?.state);
+       if (hasStreet && hasCityState) return { status: "completed", details: completedLabel };
+       if (hasStreet || hasCityState) return { status: "partially_configured", details: pendingLabel };
+       return { status: "unconfigured", details: pendingLabel };
+     }
+     case "store_payment": {
+       if (storeRes.status === "error") return { status: "technical_error", details: storeRes.error };
+       const hasPay = Boolean(
+         String(storeRes.data?.pix_key || storeSettings.pix_key || "").trim(),
+       );
+       return {
+         status: hasPay ? "completed" : "unconfigured",
+         details: hasPay ? completedLabel : pendingLabel,
+       };
+     }
+     case "store_hours": {
+       if (storeRes.status === "error") return { status: "technical_error", details: storeRes.error };
+       const hasHours = Boolean(
+         storeSettings.working_hours && Object.keys(storeSettings.working_hours).length > 0,
+       );
+       return {
+         status: hasHours ? "completed" : "unconfigured",
+         details: hasHours ? completedLabel : pendingLabel,
+       };
+     }
+     case "store_policies": {
+       if (storeRes.status === "error") return { status: "technical_error", details: storeRes.error };
+       const p = (storeSettings.policies || {}) as Record<string, any>;
+       const hasPolicies = Boolean(
+         p?.returns ||
+           p?.return_policy ||
+           p?.privacy_policy ||
+           p?.terms ||
+           p?.cancellation_policy ||
+           p?.quotation_policy,
+       );
+       return {
+         status: hasPolicies ? "completed" : "unconfigured",
+         details: hasPolicies ? completedLabel : pendingLabel,
+       };
+     }
+     case "store_seo": {
+       if (storeRes.status === "error") return { status: "technical_error", details: storeRes.error };
+       const s = storeRes.data;
+       const hasTitle = Boolean(s?.seo_title);
+       const hasDesc = Boolean(s?.seo_description);
+       if (hasTitle && hasDesc) return { status: "completed", details: completedLabel };
+       if (hasTitle || hasDesc) return { status: "partially_configured", details: pendingLabel };
+       return { status: "unconfigured", details: pendingLabel };
+     }
+     case "shipping_rates": {
+       if (shippingRes.status === "error") {
+         return { status: "technical_error", details: shippingRes.error };
+       }
+       return {
+         status: shippingRes.count > 0 ? "completed" : "unconfigured",
+         details: shippingRes.count > 0 ? `${shippingRes.count} tabela(s) ativa(s)` : pendingLabel,
+       };
+     }
+     case "delivery_config": {
+       if (storeRes.status === "error") return { status: "technical_error", details: storeRes.error };
+       const hasZones =
+         (Array.isArray(storeSettings.delivery_zones) && storeSettings.delivery_zones.length > 0) ||
+         Boolean(storeSettings.delivery_matrix);
+       return {
+         status: hasZones ? "completed" : "unconfigured",
+         details: hasZones ? completedLabel : pendingLabel,
+       };
+     }
+     case "categories_count": {
+       if (categoriesRes.status === "error") {
+         return { status: "technical_error", details: categoriesRes.error };
+       }
+       return {
+         status: categoriesRes.count > 0 ? "completed" : "unconfigured",
+         details:
+           categoriesRes.count > 0
+             ? `${categoriesRes.count} categoria(s) cadastrada(s)`
+             : pendingLabel,
+       };
+     }
+     case "products_count": {
+       if (productsRes.status === "error") {
+         return { status: "technical_error", details: productsRes.error };
+       }
+       return {
+         status: productsRes.count > 0 ? "completed" : "unconfigured",
+         details: productsRes.count > 0 ? `${productsRes.count} item(ns) no catálogo` : pendingLabel,
+       };
+     }
+     case "stock_variants": {
+       if (stockRes.status === "error") {
+         return { status: "technical_error", details: stockRes.error };
+       }
+       const hasProducts = productsRes.status === "ok" && productsRes.count > 0;
+       if (stockRes.count > 0) {
+         return { status: "completed", details: `${stockRes.count} variação(ões) com saldo` };
+       }
+       if (!hasProducts) {
+         return { status: "locked", details: "Cadastre um produto antes" };
+       }
+       return { status: "unconfigured", details: pendingLabel };
+     }
+     case "orders_count": {
+       if (ordersRes.status === "error") {
+         return { status: "technical_error", details: ordersRes.error };
+       }
+       if (ordersRes.count > 0) {
+         return { status: "completed", details: `${ordersRes.count} registro(s) confirmado(s)` };
+       }
+       return { status: "unconfigured", details: pendingLabel };
+     }
+     case "coupons_count": {
+       if (couponsRes.status === "error") {
+         return { status: "technical_error", details: couponsRes.error };
+       }
+       return {
+         status: couponsRes.count > 0 ? "completed" : "unconfigured",
+         details: couponsRes.count > 0 ? `${couponsRes.count} cupom(ns) ativo(s)` : pendingLabel,
+       };
+     }
+     case "branded_app": {
+       if (brandedAppRes.status === "error") {
+         return { status: "technical_error", details: brandedAppRes.error };
+       }
+       const appEnabled = Boolean(brandedAppRes.data?.is_app_enabled);
+       return {
+         status: appEnabled ? "completed" : "unconfigured",
+         details: appEnabled ? completedLabel : pendingLabel,
+       };
+     }
+     case "tourism_suppliers": {
+       if (storeRes.status === "error") return { status: "technical_error", details: storeRes.error };
+       const count = tourismSuppliersRes.status === "ok" ? tourismSuppliersRes.count : 0;
+       const hasGdsFlag = Boolean(
+         storeSettings.infotravel_enabled ||
+           storeSettings.wooba_enabled ||
+           storeSettings.suppliers_configured,
+       );
+       const done = count > 0 || hasGdsFlag;
+       return {
+         status: done ? "completed" : "unconfigured",
+         details: done ? completedLabel : pendingLabel,
+       };
+     }
+     case "tourism_offerings": {
+       if (productsRes.status === "error") {
+         return { status: "technical_error", details: productsRes.error };
+       }
+       const total =
+         productsRes.count +
+         (tourismExperiencesRes.status === "ok" ? tourismExperiencesRes.count : 0);
+       return {
+         status: total > 0 ? "completed" : "unconfigured",
+         details: total > 0 ? `${total} pacote(s) ou roteiro(s) ativo(s)` : pendingLabel,
+       };
+     }
+     case "tourism_proposals": {
+       if (ordersRes.status === "error") {
+         return { status: "technical_error", details: ordersRes.error };
+       }
+       const total =
+         (travelProposalsRes.status === "ok" ? travelProposalsRes.count : 0) + ordersRes.count;
+       return {
+         status: total > 0 ? "completed" : "unconfigured",
+         details: total > 0 ? `${total} proposta(s) ou reserva(s)` : pendingLabel,
+       };
+     }
+     case "services_catalog": {
+       if (productsRes.status === "error") {
+         return { status: "technical_error", details: productsRes.error };
+       }
+       const total =
+         (servicesRes.status === "ok" ? servicesRes.count : 0) + productsRes.count;
+       return {
+         status: total > 0 ? "completed" : "unconfigured",
+         details: total > 0 ? `${total} serviço(s) cadastrado(s)` : pendingLabel,
+       };
+     }
+     case "appointments_or_orders": {
+       if (ordersRes.status === "error") {
+         return { status: "technical_error", details: ordersRes.error };
+       }
+       const total =
+         (appointmentsRes.status === "ok" ? appointmentsRes.count : 0) + ordersRes.count;
+       return {
+         status: total > 0 ? "completed" : "unconfigured",
+         details: total > 0 ? `${total} agendamento(s) registrado(s)` : pendingLabel,
+       };
+     }
+     case "events_count": {
+       return {
+         status: eventsRes.count > 0 ? "completed" : "unconfigured",
+         details: eventsRes.count > 0 ? `${eventsRes.count} evento(s) publicado(s)` : pendingLabel,
+       };
+     }
+     case "service_orders_or_orders": {
+       if (ordersRes.status === "error") {
+         return { status: "technical_error", details: ordersRes.error };
+       }
+       const total =
+         (serviceOrdersRes.status === "ok" ? serviceOrdersRes.count : 0) +
+         (quotesRes.status === "ok" ? quotesRes.count : 0) +
+         ordersRes.count;
+       return {
+         status: total > 0 ? "completed" : "unconfigured",
+         details: total > 0 ? `${total} orçamento(s) ou OS` : pendingLabel,
+       };
+     }
+     case "classifieds_or_products": {
+       if (productsRes.status === "error") {
+         return { status: "technical_error", details: productsRes.error };
+       }
+       const total =
+         (classifiedsRes.status === "ok" ? classifiedsRes.count : 0) + productsRes.count;
+       return {
+         status: total > 0 ? "completed" : "unconfigured",
+         details: total > 0 ? `${total} imóvel(is) cadastrado(s)` : pendingLabel,
+       };
+     }
+     case "contracts_or_proposals": {
+       if (ordersRes.status === "error") {
+         return { status: "technical_error", details: ordersRes.error };
+       }
+       const total =
+         (contractsRes.status === "ok" ? contractsRes.count : 0) +
+         (quotesRes.status === "ok" ? quotesRes.count : 0) +
+         (travelProposalsRes.status === "ok" ? travelProposalsRes.count : 0) +
+         ordersRes.count;
+       return {
+         status: total > 0 ? "completed" : "unconfigured",
+         details: total > 0 ? `${total} contrato(s) ou proposta(s)` : pendingLabel,
+       };
+     }
+   }
+ };
 
- // 1. Perfil da Loja
- if (storeRes.status === "error") {
- steps.push({
- id: "profile",
- category: "fundamentos",
- label: "Perfil e Dados da Loja",
- description: "Nome, telefone e e-mail de contato comercial da empresa.",
- status: "technical_error",
- targetRoute: "/workspace/configuracoes",
- details: storeRes.error,
+ const steps: OnboardingStep[] = blueprints.map((bp) => {
+   const evaluated = evaluateStepCheck(bp.checkKey, bp.completedLabel, bp.pendingLabel);
+   return {
+     id: bp.id,
+     category: bp.category,
+     label: bp.label,
+     description: bp.description,
+     status: evaluated.status,
+     targetRoute: bp.targetRoute,
+     details: evaluated.details,
+     iconKey: bp.iconKey,
+   };
  });
- } else {
- const s = storeRes.data;
- const hasName = Boolean(s?.name && s.name !== "Nova Loja");
- const hasContact = Boolean(s?.phone || s?.email || s?.address || s?.cnpj);
 
- let status: OnboardingStepStatus = "unconfigured";
- if (hasName && hasContact) status = "completed";
- else if (hasName || hasContact) status = "partially_configured";
-
- steps.push({
- id: "profile",
- category: "fundamentos",
- label: "Perfil e Dados da Loja",
- description: "Nome, telefone e e-mail de contato comercial da empresa.",
- status,
- targetRoute: "/workspace/configuracoes",
- details: status === "completed" ? "Perfil completo" : "Pendente complemento de dados",
- });
- }
-
- // 2. Logo da Loja
- if (storeRes.status === "error") {
- steps.push({
- id: "logo",
- category: "fundamentos",
- label: "Logotipo da Loja",
- description: "Identidade visual da marca para o cabeçalho e recibos.",
- status: "technical_error",
- targetRoute: "/workspace/configuracoes",
- });
- } else {
- const s = storeRes.data;
- const hasLogo = Boolean(
- s?.logo_url ||
- s?.settings?.logoUrl ||
- s?.settings?.logo_url ||
- s?.settings?.faviconUrl ||
- s?.theme_settings?.logo_url ||
- s?.theme_settings?.favicon_url,
- );
- steps.push({
- id: "logo",
- category: "fundamentos",
- label: "Logotipo da Loja",
- description: "Identidade visual da marca para o cabeçalho e recibos.",
- status: hasLogo ? "completed" : "unconfigured",
- targetRoute: "/workspace/configuracoes",
- details: hasLogo ? "Logotipo ou ícone cadastrados" : "Envie a imagem da sua marca",
- });
- }
-
- // 3. Endereço
- if (storeRes.status === "error") {
- steps.push({
- id: "address",
- category: "fundamentos",
- label: "Endereço Físico ou Sede",
- description: "Endereço de saída dos fretes e atendimento.",
- status: "technical_error",
- targetRoute: "/workspace/configuracoes",
- });
- } else {
- const s = storeRes.data;
- const hasStreet = Boolean(s?.address);
- const hasCityState = Boolean(s?.city && s?.state);
-
- let status: OnboardingStepStatus = "unconfigured";
- if (hasStreet && hasCityState) status = "completed";
- else if (hasStreet || hasCityState) status = "partially_configured";
-
- steps.push({
- id: "address",
- category: "fundamentos",
- label: "Endereço Físico ou Sede",
- description: "Endereço de saída dos fretes e atendimento.",
- status,
- targetRoute: "/workspace/configuracoes",
- details: status === "completed" ? "Endereço completo" : "Informe o endereço da loja",
- });
- }
-
- // 4. Pagamentos
- if (storeRes.status === "error") {
- steps.push({
- id: "payment",
- category: "fundamentos",
- label: "Formas de Pagamento",
- description: "Configuração de chave Pix manual e métodos de cobrança.",
- status: "technical_error",
- targetRoute: "/workspace/configuracoes",
- });
- } else {
- const isPixEnabled = Boolean(storeRes.data?.pix_key);
- steps.push({
- id: "payment",
- category: "fundamentos",
- label: "Formas de Pagamento",
- description: "Configuração de chave Pix manual e métodos de cobrança.",
- status: isPixEnabled ? "completed" : "unconfigured",
- targetRoute: "/workspace/configuracoes",
- details: isPixEnabled ? "Pix ativado" : "Ative o Pix para receber pagamentos",
- });
- }
-
- // 5. Frete e Envio
- if (shippingRes.status === "error") {
- steps.push({
- id: "shipping",
- category: "fundamentos",
- label: "Tabelas de Frete e Entrega",
- description: "Opções de envio por região ou retirada presencial.",
- status: "technical_error",
- targetRoute: "/workspace/logistica/tabelas",
- });
- } else {
- const count = shippingRes.count;
- steps.push({
- id: "shipping",
- category: "fundamentos",
- label: "Tabelas de Frete e Entrega",
- description: "Opções de envio por região ou retirada presencial.",
- status: count > 0 ? "completed" : "unconfigured",
- targetRoute: "/workspace/logistica/tabelas",
- details: count > 0 ? `${count} tabela(s) ativa(s)` : "Cadastre uma taxa de entrega",
- });
- }
-
- // 6. Categorias
- if (categoriesRes.status === "error") {
- steps.push({
- id: "categories",
- category: "catalogo",
- label: "Categorias de Produtos",
- description: "Organização do catálogo por seções e departamentos.",
- status: "technical_error",
- targetRoute: "/workspace/catalogo/categorias",
- });
- } else {
- const count = categoriesRes.count;
- steps.push({
- id: "categories",
- category: "catalogo",
- label: "Categorias de Produtos",
- description: "Organização do catálogo por seções e departamentos.",
- status: count > 0 ? "completed" : "unconfigured",
- targetRoute: "/workspace/catalogo/categorias",
- details: count > 0 ? `${count} categoria(s) cadastrada(s)` : "Crie a primeira categoria",
- });
- }
-
- // 7. Primeiro Produto
- if (productsRes.status === "error") {
- steps.push({
- id: "first_product",
- category: "catalogo",
- label: "Cadastro do Primeiro Produto",
- description: "Inclusão de produto com título, preço e fotos na vitrine.",
- status: "technical_error",
- targetRoute: "/workspace/catalogo/produtos/novo",
- });
- } else {
- const count = productsRes.count;
- steps.push({
- id: "first_product",
- category: "catalogo",
- label: "Cadastro do Primeiro Produto",
- description: "Inclusão de produto com título, preço e fotos na vitrine.",
- status: count > 0 ? "completed" : "unconfigured",
- targetRoute: "/workspace/catalogo/produtos/novo",
- details: count > 0 ? `${count} produto(s) no catálogo` : "Adicione seu primeiro produto",
- });
- }
-
- // 8. Estoque
- if (stockRes.status === "error") {
- steps.push({
- id: "stock",
- category: "catalogo",
- label: "Estoque Inicial por Variação",
- description: "Disponibilização de saldo para venda por tamanho/cor.",
- status: "technical_error",
- targetRoute: "/workspace/estoque",
- });
- } else {
- const count = stockRes.count;
- const hasProducts = productsRes.status === "ok" && productsRes.count > 0;
- let status: OnboardingStepStatus = "unconfigured";
- if (count > 0) status = "completed";
- else if (!hasProducts) status = "locked";
-
- steps.push({
- id: "stock",
- category: "catalogo",
- label: "Estoque Inicial por Variação",
- description: "Disponibilização de saldo para venda por tamanho/cor.",
- status,
- targetRoute: "/workspace/estoque",
- details:
- status === "locked"
- ? "Cadastre um produto antes"
- : status === "completed"
- ? `${count} variação(ões) com saldo`
- : "Adicione estoque",
- });
- }
-
- // 9. Políticas
- if (storeRes.status === "error") {
- steps.push({
- id: "policies",
- category: "fundamentos",
- label: "Políticas da Loja",
- description: "Termos de trocas, devoluções e privacidade.",
- status: "technical_error",
- targetRoute: "/workspace/configuracoes/privacidade-loja",
- });
- } else {
- const storeSettings = (storeRes.data?.settings || {}) as Record<string, any>;
- const p = (storeSettings.policies || {}) as Record<string, any>;
- const hasReturns = Boolean(p?.returns || p?.return_policy || p?.privacy_policy || p?.terms);
-
- steps.push({
- id: "policies",
- category: "fundamentos",
- label: "Políticas da Loja",
- description: "Termos de trocas, devoluções e privacidade.",
- status: hasReturns ? "completed" : "unconfigured",
- targetRoute: "/workspace/configuracoes/privacidade-loja",
- details: hasReturns ? "Políticas configuradas" : "Defina as regras de troca",
- });
- }
-
- // 10. SEO
- if (storeRes.status === "error") {
- steps.push({
- id: "seo",
- category: "divulgacao",
- label: "SEO e Indexação no Google",
- description: "Título e descrição para compartilhamento social e buscadores.",
- status: "technical_error",
- targetRoute: "/workspace/configuracoes",
- });
- } else {
- const s = storeRes.data;
- const hasTitle = Boolean(s?.seo_title);
- const hasDesc = Boolean(s?.seo_description);
-
- let status: OnboardingStepStatus = "unconfigured";
- if (hasTitle && hasDesc) status = "completed";
- else if (hasTitle || hasDesc) status = "partially_configured";
-
- steps.push({
- id: "seo",
- category: "divulgacao",
- label: "SEO e Indexação no Google",
- description: "Título e descrição para compartilhamento social e buscadores.",
- status,
- targetRoute: "/workspace/configuracoes",
- details: status === "completed" ? "Metadados configurados" : "Configure as tags SEO",
- });
- }
-
- // 11. Primeiro Pedido
- if (ordersRes.status === "error") {
- steps.push({
- id: "first_order",
- category: "vendas",
- label: "Primeiro Pedido Realizado",
- description: "Primeira venda efetuada no e-commerce ou no PDV.",
- status: "technical_error",
- targetRoute: "/workspace/pedidos",
- });
- } else {
- const count = ordersRes.count;
- const isReadyToSell =
- productsRes.status === "ok" &&
- productsRes.count > 0 &&
- storeRes.status === "ok" &&
- Boolean(storeRes.data?.pix_key);
-
- let status: OnboardingStepStatus = "unconfigured";
- if (count > 0) status = "completed";
- else if (!isReadyToSell) status = "locked";
-
- steps.push({
- id: "first_order",
- category: "vendas",
- label: "Primeiro Pedido Realizado",
- description: "Primeira venda efetuada no e-commerce ou no PDV.",
- status,
- targetRoute: "/workspace/pedidos",
- details:
- status === "locked"
- ? "Configure produto e pagamento antes"
- : status === "completed"
- ? `${count} pedido(s) recebido(s)`
- : "Aguardando primeira venda",
- });
- }
-
- // 12. Primeira Campanha / Cupom
- if (couponsRes.status === "error") {
- steps.push({
- id: "first_campaign",
- category: "divulgacao",
- label: "Cupom de Desconto Inicial",
- description: "Criação de cupom para atrair as primeiras clientes.",
- status: "technical_error",
- targetRoute: "/workspace/marketing/promocoes",
- });
- } else {
- const count = couponsRes.count;
- steps.push({
- id: "first_campaign",
- category: "divulgacao",
- label: "Cupom de Desconto Inicial",
- description: "Criação de cupom para atrair as primeiras clientes.",
- status: count > 0 ? "completed" : "unconfigured",
- targetRoute: "/workspace/marketing/promocoes",
- details: count > 0 ? `${count} cupom(ns) ativo(s)` : "Crie um cupom de boas-vindas",
- });
- }
-
- // 13. App Oficial Padronizado & PWA
- if (brandedAppRes.status === "error") {
- steps.push({
- id: "branded_app",
- category: "divulgacao",
- label: "App Oficial & PWA",
- description: "Ativação do App próprio (/app/slug) com seções do nicho e logo proporcional.",
- status: "technical_error",
- targetRoute: "/workspace/configuracoes/pwa",
- });
- } else {
- const appEnabled = Boolean(brandedAppRes.data?.is_app_enabled);
- steps.push({
- id: "branded_app",
- category: "divulgacao",
- label: "App Oficial & PWA",
- description: "Ativação do App próprio (/app/slug) com seções do nicho e logo proporcional.",
- status: appEnabled ? "completed" : "unconfigured",
- targetRoute: "/workspace/configuracoes/pwa",
- details: appEnabled ? "App Oficial ativo e sincronizado" : "Ative e personalize seu App Oficial",
- });
- }
-
- // 14. Etapas Operacionais Específicas por Modelo Comercial
- const storeData = storeRes.status === "ok" ? storeRes.data : null;
+ // Etapas adicionais de Distribuidora B2B com rota externa quando aplicável
  const commercialModel = resolveCommercialOperatingModel(storeData?.settings as any);
-
  if (commercialModel === "distribuidora_b2b_rota") {
- steps.push({
- id: "b2b_price_tables",
- category: "vendas",
- label: "Tabelas de Preço & Regras B2B",
- description: "Tabelas de preços restritas por CNPJ/cliente e regras atacadistas.",
- status: "unconfigured",
- targetRoute: "/workspace/catalogo/tabelas",
- details: "Configure tabelas de atacado e descontos por cliente",
- });
- steps.push({
- id: "b2b_routes",
- category: "vendas",
- label: "Carteira & Rotas por Vendedor",
- description: "Distribuição semanal de clientes e roteirização com check-in GPS.",
- status: "unconfigured",
- targetRoute: "/workspace/crm",
- details: "Defina a frequência de visitas e atribuições de representantes",
- });
- } else if (commercialModel === "turismo_lazer") {
- steps.push({
- id: "tourism_proposals",
- category: "vendas",
- label: "Propostas & Pacotes de Viagem",
- description: "Modelos de proposta multi-opções e tarifário de operadoras.",
- status: "unconfigured",
- targetRoute: "/workspace/turismo/propostas",
- details: "Cadastre roteiros e crie sua primeira proposta interativa",
- });
- steps.push({
- id: "tourism_installments",
- category: "vendas",
- label: "Boletos & Pós-Viagem",
- description: "Controle de quitação de parcelas e automações condicionadas ao retorno.",
- status: "unconfigured",
- targetRoute: "/workspace/financeiro",
- details: "Configure emissão de boletos e pós-embarque",
- });
- } else if (commercialModel === "turismo_corporativo") {
- steps.push({
- id: "corporate_accounts",
- category: "vendas",
- label: "Contas PJ & Centros de Custo",
- description: "Políticas de viagem corporativa, fluxo de aprovação e faturamento.",
- status: "unconfigured",
- targetRoute: "/workspace/clientes",
- details: "Cadastre empresas clientes e executivos responsáveis",
- });
+   steps.push(
+     {
+       id: "b2b_price_tables",
+       category: "vendas",
+       label: "Tabelas de Preço & Regras B2B",
+       description: "Tabelas de preços restritas por CNPJ/cliente e regras atacadistas.",
+       status: "unconfigured",
+       targetRoute: "/workspace/catalogo/tabelas",
+       details: "Configure tabelas de atacado e descontos por cliente",
+       iconKey: "Layers",
+     },
+     {
+       id: "b2b_routes",
+       category: "vendas",
+       label: "Carteira & Rotas por Vendedor",
+       description: "Distribuição semanal de clientes e roteirização com check-in GPS.",
+       status: "unconfigured",
+       targetRoute: "/workspace/crm",
+       details: "Defina a frequência de visitas e atribuições de representantes",
+       iconKey: "MapPin",
+     },
+   );
  }
 
  const totalSteps = steps.length;
  const completedSteps = steps.filter((s) => s.status === "completed").length;
  const partiallyConfiguredSteps = steps.filter((s) => s.status === "partially_configured").length;
- const progressPercentage = Math.round(
- ((completedSteps + partiallyConfiguredSteps * 0.5) / totalSteps) * 100,
+ const progressPercentage =
+   totalSteps > 0
+     ? Math.round(((completedSteps + partiallyConfiguredSteps * 0.5) / totalSteps) * 100)
+     : 0;
+
+ const hasOffering = steps.some(
+   (s) => (s.id === "first_product" || s.id === "first_offering") && s.status === "completed",
  );
+ const hasPayment = steps.some((s) => s.id === "payment" && s.status === "completed");
+ const isStoreReadyToSell = Boolean(hasOffering && hasPayment);
 
- const hasProduct = steps.find((s) => s.id === "first_product")?.status === "completed";
- const hasPayment = steps.find((s) => s.id === "payment")?.status === "completed";
- const isStoreReadyToSell = Boolean(hasProduct && hasPayment);
+ const storeCategory = nicheSpec.id || rawCategory || "retail";
+ const storeName = storeData?.name || "Sua Empresa";
 
- const storeCategory = (storeData?.settings as any)?.category || (storeData?.settings as any)?.niche || "retail";
- const storeName = storeData?.name || "Sua Loja";
+ // Sincroniza onboarding_progress em stores.settings e marca onboarding_completed ao atingir 100%
+ if (
+   storeData?.id &&
+   (Number(storeSettings.onboarding_progress ?? -1) !== progressPercentage ||
+     (progressPercentage >= 100 && storeSettings.onboarding_completed !== true))
+ ) {
+   try {
+     await db
+       .from("stores")
+       .update({
+         settings: {
+           ...storeSettings,
+           onboarding_progress: progressPercentage,
+           ...(progressPercentage >= 100 ? { onboarding_completed: true } : {}),
+         },
+       })
+       .eq("id", storeId);
+     await clearIdentityCache().catch(() => {});
+   } catch {
+     // Não bloqueia resposta de leitura caso store update não esteja disponível em mock/read-only
+   }
+ }
 
  return {
- steps,
- totalSteps,
- completedSteps,
- partiallyConfiguredSteps,
- progressPercentage,
- isStoreReadyToSell,
- storeCategory,
- storeName,
+   steps,
+   totalSteps,
+   completedSteps,
+   partiallyConfiguredSteps,
+   progressPercentage,
+   isStoreReadyToSell,
+   storeCategory,
+   storeName,
+   storeId,
+   onboardingCompleted: Boolean(storeSettings.onboarding_completed === true || progressPercentage >= 100),
+   onboardingDismissed: Boolean(storeSettings.onboarding_dismissed === true),
  };
 }
 
@@ -611,7 +629,48 @@ export const getOnboardingStatus = createServerFn({ method: "GET" }).handler(asy
  return data;
 });
 
-import { z } from "zod";
+export const setOnboardingDismissed = createServerFn({ method: "POST" })
+ .validator(z.object({ dismissed: z.boolean() }))
+ .handler(async ({ data }) => {
+   const identity = await getServerIdentity();
+   assertStoreAccess(identity, ["owner", "admin", "manager"]);
+   const db = getServerClient();
+   const storeId = identity.store_id;
+   if (!storeId) {
+     throw new Error("Empresa ativa não encontrada.");
+   }
+   const { data: storeRow } = await db
+     .from("stores")
+     .select("id, settings")
+     .eq("id", storeId)
+     .maybeSingle();
+   if (!storeRow?.id) {
+     throw new Error("Empresa não encontrada.");
+   }
+   const prevSettings =
+     storeRow.settings && typeof storeRow.settings === "object"
+       ? (storeRow.settings as Record<string, any>)
+       : {};
+   const nextSettings = {
+     ...prevSettings,
+     onboarding_dismissed: data.dismissed,
+     ...(data.dismissed ? { onboarding_dismissed_at: new Date().toISOString() } : {}),
+   };
+   const { error } = await db
+     .from("stores")
+     .update({ settings: nextSettings })
+     .eq("id", storeId);
+   if (error) {
+     throw new Error(`Falha ao atualizar status de ativação: ${error.message}`);
+   }
+   await clearIdentityCache().catch(() => {});
+   return {
+     success: true,
+     storeId,
+     onboardingDismissed: data.dismissed,
+   };
+ });
+
 import { getSSRClient } from "@/lib/server-access";
 import { resolveUniqueStoreSlug } from "@/lib/slug-utils";
 
@@ -895,10 +954,10 @@ export const provisionBusiness = createServerFn({ method: "POST" })
 
  const categoriesPayload = defaultCategories.map((catName, idx) => ({
  store_id: store.id,
- name: catName,
- slug: `${generateSlug(catName)}-${idx + 1}`,
- position: idx,
- is_active: true,
+ name: catName.slice(0, 100),
+ slug: `${generateSlug(catName) || "categoria"}-${idx + 1}`,
+ sort_order: idx,
+ status: "active",
  }));
 
  await db.from("categories").insert(categoriesPayload);
@@ -907,7 +966,7 @@ export const provisionBusiness = createServerFn({ method: "POST" })
  if (defaultDepartments.length > 0) {
    const deptPayload = defaultDepartments.map((dept) => ({
      store_id: store.id,
-     slug: dept.slug || generateSlug(dept.name),
+     slug: dept.slug || generateSlug(dept.name) || "geral",
      name: dept.name,
      description: `Fila automática provisionada para ${nicheSpec.label}`,
      sla_minutes: 15,
@@ -934,17 +993,41 @@ export const provisionBusiness = createServerFn({ method: "POST" })
  // Ignora se cabeçalhos já enviados
  }
 
- // 5. Vincular theme_settings se logo ou banner presentes
- if (data.logoUrl || data.bannerUrl) {
+ // 5. Vincular theme_settings se logo presente (colunas reais: store_id, logo_url, favicon_url, etc.)
+ if (data.logoUrl) {
  try {
- await db.from("theme_settings").upsert({
- store_id: store.id,
- logo_url: data.logoUrl || null,
- banner_url: data.bannerUrl || null,
- });
+ const { data: existingTheme } = await db
+   .from("theme_settings")
+   .select("id")
+   .eq("store_id", store.id)
+   .maybeSingle();
+ if (existingTheme?.id) {
+   await db.from("theme_settings").update({ logo_url: data.logoUrl }).eq("id", existingTheme.id);
+ } else {
+   await db.from("theme_settings").insert({
+     store_id: store.id,
+     logo_url: data.logoUrl,
+   });
+ }
  } catch {
  // Ignora caso theme_settings não exista estruturalmente
  }
+ }
+
+ // 5.1 Provisionar App Oficial Padronizado (/app/:slug)
+ try {
+   const { provisionDefaultBrandedAppForStore } = await import("./branded-app.functions");
+   await provisionDefaultBrandedAppForStore({
+     storeId: store.id,
+     storeName: data.name,
+     storeSlug: orgSlug,
+     nicheOrCategory: nicheSpec.id,
+     logoUrl: data.logoUrl || null,
+     bannerUrl: data.bannerUrl || null,
+     isAppEnabled: true,
+   });
+ } catch (appErr: any) {
+   console.warn("[onboarding] Aviso ao provisionar App Oficial:", appErr?.message);
  }
 
  // 6. Convidar e Vincular Membros Iniciais da Equipe (se informados)
@@ -989,11 +1072,16 @@ export const provisionBusiness = createServerFn({ method: "POST" })
 
  // C. Vincula à loja em workspace_members
  if (targetUserId) {
- await db.from("workspace_members").upsert({
- profile_id: targetUserId,
- store_id: store.id,
- role: member.role || "seller",
- });
+ await db.from("workspace_members").upsert(
+   {
+     profile_id: targetUserId,
+     user_id: targetUserId,
+     store_id: store.id,
+     role: member.role || "seller",
+     is_active: true,
+   },
+   { onConflict: "profile_id,store_id" }
+ );
  }
  } catch (memberErr) {
  console.warn("[onboarding] Falha ao vincular membro:", cleanEmail, memberErr);

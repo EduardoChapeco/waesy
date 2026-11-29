@@ -48,16 +48,17 @@ export async function resolveContactCaptureSuppression(
     try {
       const { data: grpRow } = await db
         .from("whatsapp_groups_directory")
-        .select("group_role, silence_lead_capture, group_name")
+        .select("group_role, silence_lead_capture, subject")
         .eq("store_id", input.storeId)
         .eq("group_jid", effectiveGroupJid)
         .maybeSingle();
       if (grpRow && (grpRow.group_role === "internal_team" || grpRow.silence_lead_capture === true)) {
+        const groupSubject = (grpRow as any).subject as string | undefined;
         return {
           suppressed: true,
           reason: "explicit_flag",
           contactScope: "internal_team",
-          internalRoleLabel: grpRow.group_name ? `Grupo Interno (${grpRow.group_name})` : "Grupo Interno",
+          internalRoleLabel: groupSubject ? `Grupo Interno (${groupSubject})` : "Grupo Interno",
         };
       }
     } catch {

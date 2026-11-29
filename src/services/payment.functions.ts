@@ -31,6 +31,7 @@ const InitiatePaymentSchema = z.object({
  amountCents: z.number().int().positive(),
  publicToken: z.string().optional(),
  idempotencyKey: z.string().optional(),
+ channel: z.enum(["store", "branded_app"]).optional(),
 });
 
 /**
@@ -39,7 +40,7 @@ const InitiatePaymentSchema = z.object({
  */
 export const initiatePaymentTransaction = createServerFn({ method: "POST" })
  .validator(withDataPayload(InitiatePaymentSchema))
- .handler(async ({ data: { orderId, method, amountCents, publicToken, idempotencyKey } }) => {
+ .handler(async ({ data: { orderId, method, amountCents, publicToken, idempotencyKey, channel } }) => {
   // Rate limiting anti-flood de transações financeiras
   const callerId = publicToken || orderId;
   enforceRateLimit(callerId, method === "pix" ? "pix_generation" : "payment_mutation");
@@ -66,6 +67,11 @@ export const initiatePaymentTransaction = createServerFn({ method: "POST" })
   if (method !== "manual") {
    const isVerified = await assertUserKycVerified(user.id);
    if (!isVerified) {
+    if (channel === "branded_app") {
+     throw new Error(
+      "Pagamentos online exigem verificação de identidade (KYC). Escolha uma forma de pagamento manual/na entrega ou conclua sua verificação antes de pagar online.",
+     );
+    }
     throw new Error(
      "Transações financeiras na plataforma exigem verificação de identidade (KYC). Complete seu perfil em /conta/verificacao.",
     );
@@ -128,7 +134,7 @@ export const initiatePaymentTransaction = createServerFn({ method: "POST" })
   const gateway = await createGatewayPayment({
    orderId: order.id,
    amountCents: order.total_cents,
-   method: method === "pix" ? "pix" : "credit_card",
+   method: method === "pix" ? "pix" : method === "boleto" ? "boleto" : "credit_card",
    idempotencyKey: idempotencyKey || `payment_${existingPayment.id}`,
    payer: { name: payerName, email: payerEmail },
   });

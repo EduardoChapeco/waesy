@@ -154,7 +154,143 @@ import type {
   PrometheeNewsFooterBlockData,
 } from "./types";
 
-export const SITE_BUILDER_BLOCKS: SiteBuilderBlockDefinition[] = [
+/**
+ * Matriz explícita de Data Binding (100% dos blocos registrados).
+ * `true`: blocos conectados a coleções dinâmicas (catálogo, ofertas, pacotes, feeds, avaliações, eventos, vagas, CMS, portais).
+ * `false`: blocos estruturais/identitários ou puramente manuais (ocultam a aba "Dados" no inspetor).
+ */
+export const BLOCK_DATA_BINDING_MATRIX: Record<string, boolean> = {
+  // Portal de Notícias Prométhée
+  news_promethee_portal: true,
+  news_promethee_header: false,
+  news_promethee_nav: false,
+  news_promethee_breaking: true,
+  news_promethee_feed: true,
+  news_promethee_ad_slot: true,
+  news_promethee_article_reader: true,
+  news_promethee_footer: false,
+
+  // Hero & Apresentação
+  hero_minimal_split: false,
+  hero_interactive_carousel: false,
+  split_banner: false,
+  announcement_bar: false,
+  countdown_timer: false,
+  store_profile_hero: false,
+  rich_text: false,
+  infinite_marquee_ribbon: false,
+
+  // Gastronomia
+  food_menu_streamlined: true,
+  food_menu_tabs: true,
+  chef_special_banner: false,
+  table_order_comanda: false,
+  table_booking_card: false,
+  restaurant_hours_delivery: false,
+  ingredient_spotlight: false,
+
+  // Comércio & Catálogo
+  product_grid: true,
+  curated_hits_rail: true,
+  product_rail: true,
+  flash_sale_hero: true,
+  size_guide_table: false,
+  shop_the_look_hotspots: true,
+  image_hotspots: true,
+  product_carousel: true,
+
+  // Mídia & Galeria
+  media_gallery_mosaic: false,
+  gallery_grid: false,
+  before_after_slider: false,
+  interactive_comparison_slider: false,
+  video_section: false,
+  stories_ring: true,
+  mosaic_banners: true,
+
+  // Serviços, Vagas, Eventos & Portais
+  booking_calendar: true,
+  service_pricing_table: true,
+  specialist_team_grid: true,
+  routine_steps: false,
+  pricing_three_tiers: false,
+  interactive_quote_calculator: false,
+  careers_hero_banner: false,
+  careers_job_grid: true,
+  careers_job_filters: true,
+  property_features_grid: false,
+  event_rail: true,
+  portal_contracts: true,
+  portal_appointments: true,
+  portal_orders_rentals: true,
+  portal_carnes_bills: true,
+  office_contract_viewer: false,
+  software_feature_tabs: false,
+
+  // Turismo
+  dynamic_booking_hero: true,
+  category_icon_grid: true,
+  dynamic_product_carousel: true,
+  travel_product_detail: true,
+  customer_travel_portal: true,
+  tourism_quote_hero: false,
+  tourism_destinations_carousel: true,
+  tourism_services_grid: false,
+  tourism_car_rental_rail: true,
+  travel_package_hero: true,
+  travel_itinerary_timeline: false,
+  travel_hotel_slider: true,
+
+  // BioLink, Prova Social & Reputação
+  biolink_profile_header: false,
+  biolink_action_buttons: false,
+  biolink_pix_card: false,
+  bento_asymmetric_4: false,
+  trust_badges: false,
+  info_cards: false,
+  reputation_badges_strip: false,
+  timeline_history: false,
+  testimonials_social_proof: true,
+  testimonial_carousel: true,
+  community_feed: true,
+  social_grid: true,
+  reputation_score_header: true,
+  reputation_timeline_feed: true,
+
+  // FAQ & Contato
+  faq_clean_accordion: false,
+  contact_form_direct: false,
+  interactive_lead_quiz_flow: false,
+  location_map_card: false,
+  store_hours: false,
+  store_contact: false,
+  newsletter_capture: false,
+
+  // Vitrine & App Waesy
+  vitrine_metamorphic_banner: true,
+  vitrine_buttons_dock: true,
+  vitrine_coupon_strip: false,
+  vitrine_bento_tetris: true,
+  vitrine_vertical_carousel: true,
+  vitrine_product_shelf: true,
+  vitrine_classifieds_rail: true,
+  vitrine_social_stream: true,
+  vitrine_ecosystem_rail: true,
+  vitrine_lateral_drawer: false,
+  vitrine_visual_spotlight_rail: true,
+  vitrine_ifood_header: false,
+  vitrine_subcategory_pills: true,
+  vitrine_recent_stores_rail: true,
+  vitrine_feature_mini_banners: true,
+  vitrine_stores_feed_list: true,
+
+  // Navegação & CMS
+  site_header: false,
+  site_footer: false,
+  cms_collection_grid: true,
+};
+
+const RAW_SITE_BUILDER_BLOCKS: SiteBuilderBlockDefinition[] = [
   // ── 0. PORTAL DE NOTÍCIAS PROMÉTHÉE (EDITORIAL / JORNAL REGIONAL) ──
   {
     id: "news_promethee_portal",
@@ -854,14 +990,25 @@ export const SITE_BUILDER_BLOCKS: SiteBuilderBlockDefinition[] = [
     id: "biolink_profile_header",
     name: "Perfil BioLink com Verificação",
     category: "biolink",
-    description: "Avatar circular centralizado, @handle, selo de verificação e mini bio.",
+    description: "Avatar configurável (redondo, squircle ou quadrado), capa, @handle, verificação, bio e ícones sociais.",
     component: BiolinkProfileSection,
+    supportsDataBinding: false,
     defaultProps: {
       name: "Sua Marca & Co.",
       handle: "@suamarca",
       bio: "Presença oficial, novidades e canais de contato direto.",
       isVerified: true,
       avatarUrl: "",
+      avatarShape: "circle",
+      avatarObjectFit: "cover",
+      coverUrl: "",
+      socialLinks: {
+        instagram: "",
+        whatsapp: "",
+        tiktok: "",
+        youtube: "",
+        website: "",
+      },
     },
   }),
 
@@ -869,13 +1016,42 @@ export const SITE_BUILDER_BLOCKS: SiteBuilderBlockDefinition[] = [
     id: "biolink_action_buttons",
     name: "Botões de Links em Pílula",
     category: "biolink",
-    description: "Lista de botões táteis proeminentes para links externos e catálogos.",
+    description: "Lista de botões táteis personalizáveis com ícone, subtítulo, mídia de fundo e bordas.",
     component: BiolinkActionButtonsSection,
+    supportsDataBinding: false,
     defaultProps: {
       links: [
-        { id: "l1", title: "Falar no WhatsApp", url: "#contato", isHighlight: true },
-        { id: "l2", title: "Acessar Loja Online", url: "#produtos" },
-        { id: "l3", title: "Localização & Endereço", url: "#mapa" },
+        {
+          id: "l1",
+          title: "Falar no WhatsApp",
+          subtitle: "Atendimento rápido",
+          url: "#contato",
+          actionType: "whatsapp",
+          icon: "whatsapp",
+          buttonStyle: "solid",
+          borderRadius: "pill",
+          isHighlight: true,
+        },
+        {
+          id: "l2",
+          title: "Acessar Loja Online",
+          subtitle: "Produtos e novidades",
+          url: "/catalogo",
+          actionType: "catalog",
+          icon: "catalog",
+          buttonStyle: "outline",
+          borderRadius: "squircle",
+        },
+        {
+          id: "l3",
+          title: "Localização & Endereço",
+          subtitle: "Como chegar",
+          url: "#mapa",
+          actionType: "url",
+          icon: "location",
+          buttonStyle: "outline",
+          borderRadius: "squircle",
+        },
       ],
     },
   }),
@@ -886,6 +1062,7 @@ export const SITE_BUILDER_BLOCKS: SiteBuilderBlockDefinition[] = [
     category: "biolink",
     description: "Card seguro com chave Pix para pagamentos instantâneos sem atrito.",
     component: BiolinkPixCardSection,
+    supportsDataBinding: false,
     defaultProps: {
       pixKey: "contato@suamarca.com.br",
       pixKeyType: "Chave E-mail",
@@ -941,15 +1118,46 @@ export const SITE_BUILDER_BLOCKS: SiteBuilderBlockDefinition[] = [
 
   createClassicOmniBlock({
     id: "trust_badges",
-    name: "Selos de Confiança & Garantias",
+    name: "Faixa de Selos, Logos & Parceiros",
     category: "social_proof",
-    description: "Faixa com ícones de entrega rápida, segurança no pagamento e suporte.",
+    description: "Upload de logos, selos, parceiros e certificados com link, recorte, borda, monocromático e selos auditados opcionais.",
     component: TrustBadges,
+    supportsDataBinding: false,
     defaultProps: {
+      title: "Selos, Certificações & Parceiros",
+      subtitle: "Credenciais oficiais, marcas atendidas e garantias reais da operação.",
+      layout: "grid",
+      desktopColumns: 4,
+      showVerifiedCnpj: false,
+      showVerifiedWaesy: false,
       badges: [
-        { icon: "Truck", title: "Entrega Expressa", description: "Rastreio em tempo real" },
-        { icon: "ShieldCheck", title: "Pagamento Protegido", description: "Criptografia de ponta a ponta" },
-        { icon: "RotateCcw", title: "Troca Facilitada", description: "Sem burocracia" },
+        {
+          id: "tb-1",
+          icon: "truck",
+          imageUrl: "",
+          alt: "Entrega Expressa",
+          href: "",
+          title: "Entrega Expressa",
+          description: "Rastreio em tempo real",
+        },
+        {
+          id: "tb-2",
+          icon: "shield",
+          imageUrl: "",
+          alt: "Pagamento Protegido",
+          href: "",
+          title: "Pagamento Protegido",
+          description: "Criptografia de ponta a ponta",
+        },
+        {
+          id: "tb-3",
+          icon: "return",
+          imageUrl: "",
+          alt: "Troca Facilitada",
+          href: "",
+          title: "Troca Facilitada",
+          description: "Sem burocracia",
+        },
       ],
     },
   }),
@@ -1057,13 +1265,15 @@ export const SITE_BUILDER_BLOCKS: SiteBuilderBlockDefinition[] = [
   // ── 10. DEPOIMENTOS & AVALIAÇÕES ──
   {
     id: "testimonials_social_proof",
-    name: "Depoimentos de Clientes",
+    name: "Depoimentos & Avaliações",
     category: "social_proof",
-    description: "Avaliações com fotos, notas e comentários de clientes reais.",
+    description: "Avaliações com fotos, notas e comentários em Grade, Carrossel, Mosaico ou Lista (manual ou conectado a avaliações reais).",
+    supportsDataBinding: true,
     component: TestimonialsSocialProof as any,
     defaultProps: {
       title: "O Que Nossos Clientes Dizem",
       subtitle: "Histórias reais de quem confia em nossa excelência de atendimento.",
+      layout: "grid",
       testimonials: [
         {
           id: "t-1",
@@ -1209,7 +1419,12 @@ export const SITE_BUILDER_BLOCKS: SiteBuilderBlockDefinition[] = [
     category: "services",
     description: "Mural com listagem de oportunidades, modelo de trabalho e formulário de inscrição.",
     component: CareersJobGrid,
-    defaultProps: {},
+    defaultProps: {
+      title: "Vagas Abertas",
+      subtitle: "Confira as oportunidades ativas e candidate-se diretamente.",
+      emptyTitle: "Nenhuma vaga aberta no momento",
+      jobs: [],
+    },
   }),
 
   createClassicOmniBlock({
@@ -1517,9 +1732,18 @@ export const SITE_BUILDER_BLOCKS: SiteBuilderBlockDefinition[] = [
     id: "reputation_badges_strip",
     name: "Faixa de Selos e Certificações",
     category: "biolink",
-    description: "Certificações de CNPJ auditado, atendimento humanizado e segurança.",
+    description: "Certificações auditadas, logos de parceiros e credenciais verificáveis.",
     component: ReputationBadgesStrip,
-    defaultProps: {},
+    supportsDataBinding: false,
+    defaultProps: {
+      title: "Selos & Certificações",
+      subtitle: "Credenciais oficiais, parceiros e certificações da empresa.",
+      layout: "grid",
+      desktopColumns: 4,
+      showVerifiedCnpj: false,
+      showVerifiedWaesy: false,
+      badges: [],
+    },
   }),
 
   createClassicOmniBlock({
@@ -1528,7 +1752,12 @@ export const SITE_BUILDER_BLOCKS: SiteBuilderBlockDefinition[] = [
     category: "biolink",
     description: "Linha do tempo pública com atendimentos concluídos e respostas da empresa.",
     component: ReputationTimelineFeed,
-    defaultProps: {},
+    defaultProps: {
+      title: "Manifestações públicas",
+      subtitle: "Registros conectados ao perfil; ausência de itens não significa ausência de manifestações.",
+      emptyMessage: "Nenhum registro de reclamação foi conectado a este bloco.",
+      complaints: [],
+    },
   }),
 
   createClassicOmniBlock({
@@ -1549,7 +1778,17 @@ export const SITE_BUILDER_BLOCKS: SiteBuilderBlockDefinition[] = [
     category: "services",
     description: "Busca de oportunidades por setor e palavras-chave.",
     component: CareersJobFilters,
-    defaultProps: {},
+    defaultProps: {
+      searchPlaceholder: "Buscar vaga por cargo ou palavra-chave...",
+      departments: [
+        "Todos os Setores",
+        "Comercial & Vendas",
+        "Engenharia & Produto",
+        "Operações & Logística",
+        "Atendimento & Suporte",
+        "Financeiro & RH",
+      ],
+    },
   }),
 
   // ── 12. DÚVIDAS & FAQ ──
@@ -2159,6 +2398,16 @@ export const SITE_BUILDER_BLOCKS: SiteBuilderBlockDefinition[] = [
   },
 ];
 
+export const SITE_BUILDER_BLOCKS: SiteBuilderBlockDefinition[] = RAW_SITE_BUILDER_BLOCKS.map(
+  (block) => ({
+    ...block,
+    supportsDataBinding:
+      typeof block.supportsDataBinding === "boolean"
+        ? block.supportsDataBinding
+        : BLOCK_DATA_BINDING_MATRIX[block.id] ?? false,
+  }),
+);
+
 export function getSiteBlocksByCategory(category: string): SiteBuilderBlockDefinition[] {
   return SITE_BUILDER_BLOCKS.filter((b) => b.category === category);
 }
@@ -2413,3 +2662,134 @@ export const BLOCK_TO_WIX_CATEGORY: Record<string, WixBlockCategory> = {
   site_footer: "navigation",
   cms_collection_grid: "cms",
 };
+
+/**
+ * Mapeamento de blocos legados/duplicados para seu bloco canônico mais completo.
+ * Documentos antigos continuam renderizando normalmente, enquanto o Picker exibe apenas a versão canônica.
+ */
+export const CANONICAL_BLOCK_ALIAS_MAP: Record<string, string> = {
+  bento_asymmetric_grid: "bento_asymmetric_4",
+  pricing_tables_clean: "pricing_three_tiers",
+  product_carousel: "dynamic_product_carousel",
+  food_menu_tabs: "food_menu_streamlined",
+  testimonial_carousel: "testimonials_social_proof",
+  info_cards: "trust_badges",
+  reputation_badges_strip: "trust_badges",
+  before_after_slider: "interactive_comparison_slider",
+  gallery_grid: "media_gallery_mosaic",
+  split_banner: "hero_minimal_split",
+};
+
+const DATA_BINDING_ALLOWED_PATTERNS = [
+  /product/i,
+  /rail/i,
+  /shelf/i,
+  /catalog/i,
+  /classified/i,
+  /social/i,
+  /news_promethee_(portal|feed|breaking|ad_slot)/i,
+  /event/i,
+  /job/i,
+  /stores_feed|recent_stores|showcase_store/i,
+  /cms_collection/i,
+  /food_menu/i,
+  /booking_calendar/i,
+  /specialist_team/i,
+  /tourism_destinations|car_rental|travel_hotel/i,
+  /vitrine_(metamorphic_banner|buttons_dock|vertical_carousel|product_shelf|classifieds_rail|social_stream|ecosystem_rail|visual_spotlight_rail|recent_stores_rail|stores_feed_list)/i,
+  /community_feed|stories_ring/i,
+  /testimonial|reputation_score|reputation_timeline/i,
+];
+
+const STATIC_NON_BINDABLE_IDS = new Set<string>([
+  "hero_minimal_split",
+  "hero_interactive_carousel",
+  "split_banner",
+  "bento_asymmetric_4",
+  "bento_asymmetric_grid",
+  "pricing_three_tiers",
+  "pricing_tables_clean",
+  "media_gallery_mosaic",
+  "gallery_grid",
+  "contact_form_direct",
+  "faq_clean_accordion",
+  "interactive_quote_calculator",
+  "infinite_marquee_ribbon",
+  "interactive_comparison_slider",
+  "interactive_lead_quiz_flow",
+  "software_feature_tabs",
+  "site_header",
+  "site_footer",
+  "trust_badges",
+  "reputation_badges_strip",
+  "timeline_history",
+  "countdown_timer",
+  "announcement_bar",
+  "newsletter_capture",
+  "rich_text",
+  "info_cards",
+  "biolink_profile_header",
+  "biolink_action_buttons",
+  "biolink_pix_card",
+  "location_map_card",
+  "store_hours",
+  "store_contact",
+  "video_section",
+  "before_after_slider",
+  "size_guide_table",
+  "routine_steps",
+]);
+
+/**
+ * Determina se um bloco realmente aceita Data Binding dinâmico (CMS/Catálogo/Feeds).
+ * Evita exibir aba "Dados" vazia/confusa em blocos estáticos (selos, FAQ, texto, botões, logos).
+ */
+export function blockSupportsDataBinding(def?: SiteBuilderBlockDefinition | null): boolean {
+  if (!def) return false;
+  if (typeof def.supportsDataBinding === "boolean") return def.supportsDataBinding;
+  if (def.id in BLOCK_DATA_BINDING_MATRIX) return BLOCK_DATA_BINDING_MATRIX[def.id];
+  if (STATIC_NON_BINDABLE_IDS.has(def.id)) return false;
+  if (def.dataRequirements && Object.keys(def.dataRequirements).length > 0) return true;
+  if (def.capabilities && typeof def.capabilities === "object" && !Array.isArray(def.capabilities)) {
+    if (typeof def.capabilities.dataBinding === "boolean") return def.capabilities.dataBinding;
+  }
+  return DATA_BINDING_ALLOWED_PATTERNS.some((rx) => rx.test(def.id));
+}
+
+export interface RegistryBlockAuditRow {
+  id: string;
+  name: string;
+  category: string;
+  supportsDataBinding: boolean;
+  canonicalAliasTarget: string | null;
+  defaultPropsKeys: string[];
+}
+
+/**
+ * Retorna a matriz completa de auditoria de 100% dos blocos registrados.
+ */
+export function getRegistryAuditMatrix(): RegistryBlockAuditRow[] {
+  return SITE_BUILDER_BLOCKS.map((block) => ({
+    id: block.id,
+    name: block.name,
+    category: block.category,
+    supportsDataBinding: Boolean(block.supportsDataBinding),
+    canonicalAliasTarget: CANONICAL_BLOCK_ALIAS_MAP[block.id] ?? null,
+    defaultPropsKeys: Object.keys((block.defaultProps || {}) as Record<string, unknown>),
+  }));
+}
+
+/**
+ * Retorna a lista unificada de blocos visíveis no Picker (ocultando duplicados/aliases rasos).
+ */
+export function getVisibleBuilderBlocks(): SiteBuilderBlockDefinition[] {
+  const hiddenAliasIds = new Set(Object.keys(CANONICAL_BLOCK_ALIAS_MAP));
+  const seenIds = new Set<string>();
+  return SITE_BUILDER_BLOCKS.filter((block) => {
+    if (hiddenAliasIds.has(block.id)) return false;
+    if (block.editorConfig?.hiddenInPicker) return false;
+    if (seenIds.has(block.id)) return false;
+    seenIds.add(block.id);
+    return true;
+  });
+}

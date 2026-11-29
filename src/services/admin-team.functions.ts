@@ -10,6 +10,15 @@ import {
   assertStoreStaffSeatAvailable,
   checkStoreStaffSeatLimit,
 } from "@/lib/architecture/module-plan-governance";
+import {
+  DEFAULT_CONCURRENCY_LIMIT,
+  MAX_FINITE_CONCURRENCY_LIMIT,
+  extractGovernanceAgentPermission,
+  normalizeConcurrencyLimit,
+  resolveEffectiveConcurrencyLimit,
+  toLegacySafeSqlConcurrencyValue,
+  type ConcurrencyLimitValue,
+} from "@/lib/atendimento/concurrency-limits";
 
 const contractorDocumentSchema = z
  .string()
@@ -34,7 +43,19 @@ export const teamMemberOperationalFieldsSchema = z.object({
   whatsappInstanceId: z.string().uuid().nullable().optional(),
   isAttendanceAgent: z.boolean().optional(),
   attendancePresence: z.enum(["online", "busy", "away", "offline"]).optional(),
-  maxConcurrentChats: z.number().int().min(1).max(200).optional(),
+  maxConcurrentChats: z.number().int().min(1).max(MAX_FINITE_CONCURRENCY_LIMIT).nullable().optional(),
+  maxConcurrentTickets: z.number().int().min(1).max(MAX_FINITE_CONCURRENCY_LIMIT).nullable().optional(),
+  attendanceSchedule: z
+    .array(
+      z.object({
+        days: z.array(z.number().int().min(0).max(6)).default([1, 2, 3, 4, 5]),
+        startTime: z.string().default("08:00"),
+        endTime: z.string().default("18:00"),
+        shifts: z.array(z.object({ startTime: z.string(), endTime: z.string() })).optional(),
+        active: z.boolean().default(true),
+      }),
+    )
+    .optional(),
   canTransferChats: z.boolean().optional(),
   canCloseChats: z.boolean().optional(),
   canManageWhatsappQr: z.boolean().optional(),
@@ -127,12 +148,59 @@ async function resolveAndValidateOperationalLinks(
   };
 }
 
+function isLegacyConcurrencyConstraintOrColumnError(err: any): boolean {
+  const code = String(err?.code || "");
+  const msg = `${String(err?.message || "")} ${String(err?.details || "")}`.toLowerCase();
+  const mentionsConcurrency =
+    msg.includes("max_concurrent_chats") || msg.includes("max_concurrent_tickets");
+  if (!mentionsConcurrency) return false;
+  return (
+    code === "23502" ||
+    code === "23514" ||
+    code === "42703" ||
+    code === "PGRST204" ||
+    msg.includes("not-null") ||
+    msg.includes("check constraint") ||
+    msg.includes("schema cache") ||
+    msg.includes("does not exist")
+  );
+}
+
+function buildLegacySafeMemberConcurrencyPayload(
+  payload: Record<string, any>,
+  err: any,
+): Record<string, any> {
+  const msg = `${String(err?.message || "")} ${String(err?.details || "")}`.toLowerCase();
+  const next = { ...payload };
+  if (
+    "max_concurrent_tickets" in next &&
+    msg.includes("max_concurrent_tickets") &&
+    (msg.includes("schema cache") || msg.includes("does not exist") || String(err?.code || "") === "42703" || String(err?.code || "") === "PGRST204")
+  ) {
+    delete next.max_concurrent_tickets;
+  } else if ("max_concurrent_tickets" in next) {
+    next.max_concurrent_tickets = toLegacySafeSqlConcurrencyValue(
+      normalizeConcurrencyLimit(next.max_concurrent_tickets),
+    );
+  }
+  if ("max_concurrent_chats" in next) {
+    next.max_concurrent_chats = toLegacySafeSqlConcurrencyValue(
+      normalizeConcurrencyLimit(next.max_concurrent_chats),
+    );
+  }
+  return next;
+}
+
 async function syncMemberAttendanceGovernanceAndDepartments(
   db: any,
   storeId: string,
   profileId: string,
   memberRow: Record<string, any>,
   departmentExplicitlyUpdated: boolean,
+  canonicalLimits?: {
+    maxConcurrentChats?: ConcurrencyLimitValue;
+    maxConcurrentTickets?: ConcurrencyLimitValue;
+  },
 ) {
   if (departmentExplicitlyUpdated) {
     try {
@@ -186,25 +254,52 @@ async function syncMemberAttendanceGovernanceAndDepartments(
     if (storeRow) {
       const currentSettings = ((storeRow.settings || {}) as Record<string, any>);
       const currentGov = ((currentSettings.whatsapp_governance || {}) as Record<string, any>);
-      const currentAgentPerms = ((currentGov.agentPermissions || {}) as Record<string, any>);
+      const rawAgentPerms = currentGov.agentPermissions;
+      const existingGovPerm = extractGovernanceAgentPermission(currentSettings, profileId);
+      const effectiveMaxChats =
+        canonicalLimits?.maxConcurrentChats !== undefined
+          ? canonicalLimits.maxConcurrentChats
+          : resolveEffectiveConcurrencyLimit(
+              memberRow.max_concurrent_chats,
+              existingGovPerm?.maxConcurrentChats,
+            );
+      const effectiveMaxTickets =
+        canonicalLimits?.maxConcurrentTickets !== undefined
+          ? canonicalLimits.maxConcurrentTickets
+          : resolveEffectiveConcurrencyLimit(
+              memberRow.max_concurrent_tickets,
+              existingGovPerm?.maxConcurrentTickets,
+            );
+      const permPatch = {
+        profileId,
+        canTransfer: memberRow.can_transfer_chats !== false,
+        canClose: memberRow.can_close_chats !== false,
+        canManageQr: Boolean(memberRow.can_manage_whatsapp_qr),
+        onlyOwnOrSector: Boolean(memberRow.only_assigned_or_sector),
+        defaultDepartmentSlug: memberRow.default_department_slug || "triagem",
+        departmentId: memberRow.department_id || null,
+        whatsappInstanceId: memberRow.whatsapp_instance_id || null,
+        maxConcurrentChats: effectiveMaxChats,
+        maxConcurrentTickets: effectiveMaxTickets,
+        isAttendanceAgent: memberRow.is_attendance_agent !== false,
+      };
+
+      const nextAgentPerms = Array.isArray(rawAgentPerms)
+        ? [
+            ...rawAgentPerms.filter((entry: any) => entry?.profileId !== profileId),
+            permPatch,
+          ]
+        : {
+            ...(rawAgentPerms && typeof rawAgentPerms === "object" ? rawAgentPerms : {}),
+            [profileId]: {
+              ...((rawAgentPerms && typeof rawAgentPerms === "object" ? rawAgentPerms[profileId] : null) || {}),
+              ...permPatch,
+            },
+          };
 
       const nextGov = {
         ...currentGov,
-        agentPermissions: {
-          ...currentAgentPerms,
-          [profileId]: {
-            ...(currentAgentPerms[profileId] || {}),
-            canTransfer: memberRow.can_transfer_chats !== false,
-            canClose: memberRow.can_close_chats !== false,
-            canManageQr: Boolean(memberRow.can_manage_whatsapp_qr),
-            onlyOwnOrSector: Boolean(memberRow.only_assigned_or_sector),
-            defaultDepartmentSlug: memberRow.default_department_slug || "triagem",
-            departmentId: memberRow.department_id || null,
-            whatsappInstanceId: memberRow.whatsapp_instance_id || null,
-            maxConcurrentChats: Number(memberRow.max_concurrent_chats || 10),
-            isAttendanceAgent: memberRow.is_attendance_agent !== false,
-          },
-        },
+        agentPermissions: nextAgentPerms,
       };
 
       await db
@@ -286,7 +381,7 @@ export async function _listTeamMembers(deps?: { db?: any; identity?: any }) {
       db
         .from("workspace_members")
         .select(
-          "profile_id, role, created_at, department_id, default_department_slug, whatsapp_instance_id, is_attendance_agent, attendance_presence, max_concurrent_chats, can_transfer_chats, can_close_chats, can_manage_whatsapp_qr, only_assigned_or_sector, contract_type, commission_percent, fee_bearer, can_view_unmasked_contacts, auto_deduct_supplies, profiles(id, full_name, avatar_url, phone)",
+          "profile_id, role, created_at, department_id, default_department_slug, whatsapp_instance_id, is_attendance_agent, attendance_presence, max_concurrent_chats, max_concurrent_tickets, attendance_schedule, can_transfer_chats, can_close_chats, can_manage_whatsapp_qr, only_assigned_or_sector, contract_type, commission_percent, fee_bearer, can_view_unmasked_contacts, auto_deduct_supplies, profiles(id, full_name, avatar_url, phone)",
         )
         .eq("store_id", identity.store_id)
         .in("role", [...STAFF_MEMBER_ROLES])
@@ -327,6 +422,15 @@ export async function _listTeamMembers(deps?: { db?: any; identity?: any }) {
           ? "clt"
           : m.contract_type || defaultContractType
         : null;
+      const govPerm = extractGovernanceAgentPermission(storeRow?.settings, m.profile_id);
+      const effectiveMaxChats = resolveEffectiveConcurrencyLimit(
+        m.max_concurrent_chats,
+        govPerm?.maxConcurrentChats,
+      );
+      const effectiveMaxTickets = resolveEffectiveConcurrencyLimit(
+        m.max_concurrent_tickets,
+        govPerm?.maxConcurrentTickets,
+      );
       return {
         id: m.profile_id,
         role: m.role,
@@ -350,7 +454,9 @@ export async function _listTeamMembers(deps?: { db?: any; identity?: any }) {
           : null,
         is_attendance_agent: m.is_attendance_agent ?? true,
         attendance_presence: m.attendance_presence || "online",
-        max_concurrent_chats: m.max_concurrent_chats ?? 10,
+        max_concurrent_chats: effectiveMaxChats,
+        max_concurrent_tickets: effectiveMaxTickets,
+        attendance_schedule: Array.isArray(m.attendance_schedule) ? m.attendance_schedule : [],
         can_transfer_chats: m.can_transfer_chats ?? true,
         can_close_chats: m.can_close_chats ?? true,
         can_manage_whatsapp_qr: m.can_manage_whatsapp_qr ?? false,
@@ -646,6 +752,15 @@ export async function _inviteTeamMember(
       ? "clt"
       : input.contractType ?? (partnerLawEligible ? "partner_law" : "clt");
 
+  const canonicalMaxChats: ConcurrencyLimitValue =
+    input.maxConcurrentChats === undefined
+      ? DEFAULT_CONCURRENCY_LIMIT
+      : normalizeConcurrencyLimit(input.maxConcurrentChats);
+  const canonicalMaxTickets: ConcurrencyLimitValue =
+    input.maxConcurrentTickets === undefined
+      ? DEFAULT_CONCURRENCY_LIMIT
+      : normalizeConcurrencyLimit(input.maxConcurrentTickets);
+
   // 3. Insere ou atualiza vínculo completo no store_id da loja ativa
   const memberPayload: Record<string, any> = {
     profile_id: targetUserId,
@@ -656,7 +771,8 @@ export async function _inviteTeamMember(
     whatsapp_instance_id: resolvedLinks.whatsappInstanceId ?? null,
     is_attendance_agent: input.isAttendanceAgent ?? true,
     attendance_presence: input.attendancePresence ?? "online",
-    max_concurrent_chats: input.maxConcurrentChats ?? 10,
+    max_concurrent_chats: canonicalMaxChats,
+    max_concurrent_tickets: canonicalMaxTickets,
     can_transfer_chats: input.canTransferChats ?? true,
     can_close_chats: input.canCloseChats ?? true,
     can_manage_whatsapp_qr: input.canManageWhatsappQr ?? false,
@@ -668,28 +784,49 @@ export async function _inviteTeamMember(
     auto_deduct_supplies: input.autoDeductSupplies ?? true,
   };
 
-  const { data: savedMember, error: memberError } = await db
+  let { data: savedMember, error: memberError } = await db
     .from("workspace_members")
     .upsert(memberPayload, { onConflict: "profile_id,store_id" })
     .select("*")
     .single();
 
+  if (memberError && isLegacyConcurrencyConstraintOrColumnError(memberError)) {
+    const legacyPayload = buildLegacySafeMemberConcurrencyPayload(memberPayload, memberError);
+    const retryRes = await db
+      .from("workspace_members")
+      .upsert(legacyPayload, { onConflict: "profile_id,store_id" })
+      .select("*")
+      .single();
+    savedMember = retryRes.data;
+    memberError = retryRes.error;
+  }
+
   if (memberError) {
     throw new Error(`Erro ao vincular membro à loja: ${memberError.message}`);
   }
+
+  const normalizedSavedMember = {
+    ...(savedMember || memberPayload),
+    max_concurrent_chats: canonicalMaxChats,
+    max_concurrent_tickets: canonicalMaxTickets,
+  };
 
   await syncMemberAttendanceGovernanceAndDepartments(
     db,
     identity.store_id,
     targetUserId,
-    savedMember || memberPayload,
+    normalizedSavedMember,
     resolvedLinks.departmentId !== undefined || resolvedLinks.defaultDepartmentSlug !== undefined,
+    {
+      maxConcurrentChats: canonicalMaxChats,
+      maxConcurrentTickets: canonicalMaxTickets,
+    },
   );
 
   return {
     status: "success" as const,
     profileId: targetUserId,
-    member: savedMember || memberPayload,
+    member: normalizedSavedMember,
     email: normalizedEmail,
     initialPassword: wasCreatedNewAuthUser || Boolean(requestedPassword) ? effectiveInitialPassword : null,
     directAccessPath: `/painel?email=${encodeURIComponent(normalizedEmail)}&returnUrl=/workspace`,
@@ -813,7 +950,18 @@ export async function _updateTeamMemberProfile(
   if (resolvedLinks.whatsappInstanceId !== undefined) memberPatch.whatsapp_instance_id = resolvedLinks.whatsappInstanceId;
   if (input.isAttendanceAgent !== undefined) memberPatch.is_attendance_agent = input.isAttendanceAgent;
   if (input.attendancePresence !== undefined) memberPatch.attendance_presence = input.attendancePresence;
-  if (input.maxConcurrentChats !== undefined) memberPatch.max_concurrent_chats = input.maxConcurrentChats;
+  const canonicalMaxChatsUpdate =
+    input.maxConcurrentChats !== undefined
+      ? normalizeConcurrencyLimit(input.maxConcurrentChats)
+      : undefined;
+  const canonicalMaxTicketsUpdate =
+    input.maxConcurrentTickets !== undefined
+      ? normalizeConcurrencyLimit(input.maxConcurrentTickets)
+      : undefined;
+
+  if (canonicalMaxChatsUpdate !== undefined) memberPatch.max_concurrent_chats = canonicalMaxChatsUpdate;
+  if (canonicalMaxTicketsUpdate !== undefined) memberPatch.max_concurrent_tickets = canonicalMaxTicketsUpdate;
+  if (input.attendanceSchedule !== undefined) memberPatch.attendance_schedule = input.attendanceSchedule;
   if (input.canTransferChats !== undefined) memberPatch.can_transfer_chats = input.canTransferChats;
   if (input.canCloseChats !== undefined) memberPatch.can_close_chats = input.canCloseChats;
   if (input.canManageWhatsappQr !== undefined) memberPatch.can_manage_whatsapp_qr = input.canManageWhatsappQr;
@@ -826,7 +974,7 @@ export async function _updateTeamMemberProfile(
 
   let updatedMember = targetMember;
   if (Object.keys(memberPatch).length > 0) {
-    const { data, error: memberUpdateError } = await db
+    let { data, error: memberUpdateError } = await db
       .from("workspace_members")
       .update(memberPatch)
       .eq("profile_id", input.profileId)
@@ -834,10 +982,32 @@ export async function _updateTeamMemberProfile(
       .select("*")
       .single();
 
+    if (memberUpdateError && isLegacyConcurrencyConstraintOrColumnError(memberUpdateError)) {
+      const legacyPatch = buildLegacySafeMemberConcurrencyPayload(memberPatch, memberUpdateError);
+      if (Object.keys(legacyPatch).length > 0) {
+        const retryRes = await db
+          .from("workspace_members")
+          .update(legacyPatch)
+          .eq("profile_id", input.profileId)
+          .eq("store_id", identity.store_id)
+          .select("*")
+          .single();
+        data = retryRes.data;
+        memberUpdateError = retryRes.error;
+      } else {
+        data = targetMember;
+        memberUpdateError = null;
+      }
+    }
+
     if (memberUpdateError) {
       throw new Error(`Erro ao atualizar vínculos do colaborador: ${memberUpdateError.message}`);
     }
-    updatedMember = data || { ...targetMember, ...memberPatch };
+    updatedMember = {
+      ...(data || { ...targetMember, ...memberPatch }),
+      ...(canonicalMaxChatsUpdate !== undefined ? { max_concurrent_chats: canonicalMaxChatsUpdate } : {}),
+      ...(canonicalMaxTicketsUpdate !== undefined ? { max_concurrent_tickets: canonicalMaxTicketsUpdate } : {}),
+    };
   }
 
   await syncMemberAttendanceGovernanceAndDepartments(
@@ -846,6 +1016,10 @@ export async function _updateTeamMemberProfile(
     input.profileId,
     updatedMember,
     resolvedLinks.departmentId !== undefined || resolvedLinks.defaultDepartmentSlug !== undefined,
+    {
+      ...(canonicalMaxChatsUpdate !== undefined ? { maxConcurrentChats: canonicalMaxChatsUpdate } : {}),
+      ...(canonicalMaxTicketsUpdate !== undefined ? { maxConcurrentTickets: canonicalMaxTicketsUpdate } : {}),
+    },
   );
 
   return { status: "success" as const, member: updatedMember, passwordUpdated };
@@ -878,7 +1052,10 @@ export async function _toggleAgentPresence(
 
   const { data, error } = await db
     .from("workspace_members")
-    .update({ attendance_presence: input.presence })
+    .update({
+      attendance_presence: input.presence,
+      attendance_presence_updated_at: new Date().toISOString(),
+    })
     .eq("store_id", targetStoreId)
     .eq("profile_id", targetProfileId)
     .select("profile_id, store_id, attendance_presence")
@@ -889,6 +1066,18 @@ export async function _toggleAgentPresence(
   }
   if (!data) {
     throw new Error("Colaborador não encontrado nesta loja.");
+  }
+
+  // Transbordo imediato quando o atendente entra em pausa/offline/ocupado
+  if (input.presence === "away" || input.presence === "offline" || input.presence === "busy") {
+    try {
+      const { sweepIdleAttendanceOverflow } = await import(
+        "@/services/attendance-routing-engine.server"
+      );
+      await sweepIdleAttendanceOverflow({ db, storeId: targetStoreId });
+    } catch (overflowErr) {
+      console.warn("[admin-team] Aviso no transbordo automático pós-presença:", overflowErr);
+    }
   }
 
   return {

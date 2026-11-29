@@ -1476,8 +1476,7 @@ export const addCustomerClinicalRecord = createServerFn({ method: "POST" })
  }
 
  if (error) {
- console.warn("[clinical_records] Registro salvo com fallback:", error.message);
- return { success: true, message: "Prontuário/Anamnese registrado com sucesso!" };
+ throw new Error(`Falha ao salvar prontuário/anamnese: ${error.message}`);
  }
 
  return { success: true, record: data };
@@ -1561,8 +1560,7 @@ export const saveTravelerPreferences = createServerFn({ method: "POST" })
       .single();
 
     if (error) {
-      console.warn("[crm] fallback on saving traveler preferences:", error.message);
-      return { success: true, message: "Preferências do passageiro salvas com sucesso!" };
+      throw new Error(`Falha ao salvar preferências do passageiro: ${error.message}`);
     }
     return { success: true, record: data };
   });
@@ -1593,8 +1591,7 @@ export const grantCustomerStoreCredit = createServerFn({ method: "POST" })
  .single();
 
  if (error) {
- console.warn("[customer_credits] Crédito concedido com fallback:", error.message);
- return { success: true, message: "Crédito em loja concedido com sucesso!" };
+ throw new Error(`Falha ao conceder crédito em loja: ${error.message}`);
  }
 
  return { success: true, credit: data };
@@ -1813,37 +1810,16 @@ export const createLead = createServerFn({ method: "POST" })
  };
 
  let activePayload: Record<string, any> = { ...payload };
- let insertRes = await supabase
- .from("leads_crm")
- .insert(activePayload)
- .select()
- .single();
-
- if (insertRes.error && /42703|column .* does not exist|PGRST204/i.test(`${insertRes.error.code || ""} ${insertRes.error.message || ""}`)) {
-   const fallbackPayload: Record<string, any> = { ...activePayload };
-   for (const col of [
-     "destination_tags",
-     "origin_city",
-     "origin_iata",
-     "period_tags",
-     "target_months",
-     "flexibility_days",
-     "date_flexibility_mode",
-     "rooms_count",
-     "room_occupancies",
-     "children_ages",
-     "raw_intent_markdown",
-     "follow_up_at",
-   ]) {
-     delete fallbackPayload[col];
-   }
-   activePayload = fallbackPayload;
-   insertRes = await supabase
-     .from("leads_crm")
-     .insert(activePayload)
-     .select()
-     .single();
- }
+ const { writeWithMissingColumnFallback } = await import("@/lib/supabase-schema-compat");
+ const leadInsertAttempt = await writeWithMissingColumnFallback(
+   activePayload,
+   (p) => supabase.from("leads_crm").insert(p).select().single(),
+   {
+     onStrip: (col) => console.warn(`[leads_crm] coluna ausente no schema, ignorada: ${col}`),
+   },
+ );
+ activePayload = leadInsertAttempt.payload;
+ let insertRes = leadInsertAttempt.result;
 
  if (insertRes.error && /23514|leads_crm_status_check|pipeline_stage/i.test(`${insertRes.error.code || ""} ${insertRes.error.message || ""}`)) {
    const retryPayload: Record<string, any> = { ...activePayload, status: resolvedStage.canonicalBucket };
@@ -2304,6 +2280,7 @@ export const updateLeadDetails = createServerFn({ method: "POST" })
  done: z.boolean(),
  })).optional(),
  pax_list: z.array(z.record(z.unknown())).optional(),
+ attachments: z.array(z.any()).optional(),
  custom_fields: z.record(z.unknown()).optional(),
  lost_reason: z.string().optional().nullable(),
  }),
@@ -2397,53 +2374,67 @@ export const updateLeadDetails = createServerFn({ method: "POST" })
  if (updates.tags !== undefined) dbUpdates.tags = updates.tags;
  if (updates.checklist !== undefined) dbUpdates.checklist = updates.checklist;
  if (updates.pax_list !== undefined) dbUpdates.pax_list = updates.pax_list;
- if (updates.custom_fields !== undefined) {
+ if (updates.attachments !== undefined) {
+   dbUpdates.attachments = updates.attachments;
+ }
+ if (updates.custom_fields !== undefined || updates.attachments !== undefined) {
+   const incomingCf =
+     updates.custom_fields && typeof updates.custom_fields === "object"
+       ? updates.custom_fields
+       : {};
+   const existingDbCf =
+     dbUpdates.custom_fields && typeof dbUpdates.custom_fields === "object"
+       ? (dbUpdates.custom_fields as Record<string, any>)
+       : {};
    dbUpdates.custom_fields = {
-     ...updates.custom_fields,
-     ...((dbUpdates.custom_fields as Record<string, any>) || {}),
+     ...incomingCf,
+     ...existingDbCf,
+     ...(updates.attachments !== undefined ? { attachments: updates.attachments } : {}),
    };
  }
  if (updates.lost_reason !== undefined) dbUpdates.lost_reason = updates.lost_reason;
 
- let { error } = await supabase
- .from("leads_crm")
- .update(dbUpdates)
- .eq("id", leadId)
- .eq("store_id", identity.store_id);
-
- if (error && updates.status !== undefined && /23514|leads_crm_status_check/i.test(`${error.code || ""} ${error.message || ""}`)) {
-   const fallbackStage = await resolveStoreStageContract(supabase, identity.store_id, updates.status);
-   dbUpdates.status = fallbackStage.canonicalBucket;
-   ({ error } = await supabase
-     .from("leads_crm")
-     .update(dbUpdates)
-     .eq("id", leadId)
-     .eq("store_id", identity.store_id));
- }
-
- if (error && /42703|column .* does not exist|PGRST204/i.test(`${error.code || ""} ${error.message || ""}`)) {
-   for (const col of [
-     "destination_tags",
-     "origin_city",
-     "origin_iata",
-     "period_tags",
-     "target_months",
-     "flexibility_days",
-     "date_flexibility_mode",
-     "rooms_count",
-     "room_occupancies",
-     "children_ages",
-     "raw_intent_markdown",
-     "follow_up_at",
-   ]) {
-     delete dbUpdates[col];
-   }
-   ({ error } = await supabase
-     .from("leads_crm")
-     .update(dbUpdates)
-     .eq("id", leadId)
-     .eq("store_id", identity.store_id));
- }
+ const { writeWithMissingColumnFallback } = await import("@/lib/supabase-schema-compat");
+ const updateAttempt = await writeWithMissingColumnFallback(
+   dbUpdates,
+   async (payload) => {
+     let res = await supabase
+       .from("leads_crm")
+       .update(payload)
+       .eq("id", leadId)
+       .eq("store_id", identity.store_id);
+     if (
+       res.error &&
+       updates.status !== undefined &&
+       /23514|leads_crm_status_check/i.test(`${res.error.code || ""} ${res.error.message || ""}`)
+     ) {
+       const fallbackStage = await resolveStoreStageContract(supabase, identity.store_id, updates.status);
+       payload.status = fallbackStage.canonicalBucket;
+       res = await supabase
+         .from("leads_crm")
+         .update(payload)
+         .eq("id", leadId)
+         .eq("store_id", identity.store_id);
+     }
+     return res;
+   },
+   {
+     maxRetries: 20,
+     preserve: {
+       attachments: (p, v, stripped) => {
+         if (!stripped.has("custom_fields")) {
+           p.custom_fields = { ...((p.custom_fields as Record<string, any>) || {}), attachments: v };
+         }
+       },
+       follow_up_at: (p, v, stripped) => {
+         if (!stripped.has("custom_fields")) {
+           p.custom_fields = { ...((p.custom_fields as Record<string, any>) || {}), next_followup_at: v };
+         }
+       },
+     },
+   },
+ );
+ const error = updateAttempt.result.error;
 
  if (error) throw error;
 

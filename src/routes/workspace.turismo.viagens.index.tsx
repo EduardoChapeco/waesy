@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Plane, FileText, Plus, Calendar, Users, Compass, ArrowUpRight, CheckCircle2, Clock, Luggage, Building2, Banknote, Check, AlertTriangle, FileSpreadsheet, Table2, LayoutGrid } from "lucide-react";
+import { Plane, FileText, Plus, Calendar, Users, Compass, ArrowUpRight, CheckCircle2, Clock, Luggage, Building2, Check, AlertTriangle, Table2, LayoutGrid } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ErrorState } from "@/components/state/states";
@@ -14,32 +14,6 @@ import { listCustomerSuccessOnboardingSheet } from "@/services/support-tickets.f
 import { CustomerSuccessOnboardingSheet } from "@/components/support/CustomerSuccessOnboardingSheet";
 import { getStoreSettings } from "@/services/store.functions";
 import { formatMoney } from "@/lib/money";
-import { cn } from "@/lib/utils";
-import { ModuleTourModal, ModuleTourTrigger, type TourSlide } from "@/components/ui/module-tour-modal";
-
-const TURISMO_TOUR_SLIDES: TourSlide[] = [
-  {
-    title: "Gestão Completa de Viagens e Roteiros",
-    description: "Controle roteiros terrestres e aéreos, datas de embarque, lista de passageiros e status de confirmação com integração direta a vouchers.",
-    icon: Compass,
-    highlightBadge: "Roteiros & PNR",
-    tip: "Clique em 'Nova Reserva' para cadastrar um pacote ou 'Importar Operadora' para OCR automático de vouchers da CVC, Azul e ViagensPromo.",
-  },
-  {
-    title: "Mapa Interativo de Assentos do Ônibus",
-    description: "Aloque passageiros poltrona por poltrona no mapa visual do veículo (convencional, executivo ou double decker) e veja a ocupação em tempo real.",
-    icon: Users,
-    highlightBadge: "Frota & Assentos",
-    tip: "A poltrona selecionada é sincronizada no ingresso do passageiro com QR Code de embarque.",
-  },
-  {
-    title: "Emissão de Manifesto ANTT e Rooming List",
-    description: "Exporte em 1 clique o manifesto formal de passageiros exigido pela ANTT em PDF e a lista de quartos (Rooming List) para a recepção dos hotéis.",
-    icon: FileSpreadsheet,
-    highlightBadge: "Compliance & PDF",
-    tip: "O manifesto já sai com número de documento, órgão expedidor e telefone de emergência.",
-  },
-];
 
 export const Route = createFileRoute("/workspace/turismo/viagens/")({
   head: () => ({
@@ -78,7 +52,6 @@ export default function WorkspaceTripsListPage() {
   const [isDashboardOpen, setIsDashboardOpen] = useState(false);
   const [isNewTripOpen, setIsNewTripOpen] = useState(false);
   const [isImportVoucherOpen, setIsImportVoucherOpen] = useState(false);
-  const [isTourOpen, setIsTourOpen] = useState(false);
 
   const safeInitialTrips = Array.isArray(initialTrips) ? initialTrips : [];
 
@@ -168,79 +141,45 @@ export default function WorkspaceTripsListPage() {
 
   return (
     <div className="w-full px-0 sm:px-4 space-y-6 pb-20 animate-in fade-in duration-200">
-      <div className="flex items-center justify-between px-1 flex-wrap gap-2">
-        <div className="flex items-center gap-2 flex-wrap">
-          <Link
-            to="/workspace/turismo/cotacoes"
-            className="inline-flex items-center gap-2 text-xs font-semibold px-3 py-2 rounded-lg bg-primary/10 text-primary hover:bg-primary/15 transition-colors border border-primary/20"
-          >
-            <Clock className="size-3.5" />
-            <span>Cotações</span>
-          </Link>
-          <Link
-            to="/workspace/turismo/aereos"
-            className="inline-flex items-center gap-2 text-xs font-semibold px-3 py-2 rounded-lg bg-muted/60 text-muted-foreground hover:text-foreground hover:bg-muted transition-colors border border-border/50"
-          >
-            <Plane className="size-3.5" />
-            <span>Malha Aérea e PNR</span>
-          </Link>
-          <div className="inline-flex items-center gap-1 p-1 rounded-lg border border-border/70 bg-card" role="tablist" aria-label="Modo de Visualização de Viagens">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={viewLayout === "cards"}
-              onClick={() => setViewLayout("cards")}
-              className={cn(
-                "px-3 py-1 rounded-md text-xs font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                viewLayout === "cards"
-                  ? "bg-primary text-primary-foreground"
-                  : "text-muted-foreground hover:text-foreground"
-              )}
-            >
-              <LayoutGrid className="size-3.5" />
-              <span>Cards</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={viewLayout === "cs_sheet"}
-              onClick={() => setViewLayout("cs_sheet")}
-              className={cn(
-                "px-3 py-1 rounded-md text-xs font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                viewLayout === "cs_sheet"
-                  ? "bg-primary text-primary-foreground"
-                  : "text-muted-foreground hover:text-foreground"
-              )}
-            >
-              <Table2 className="size-3.5" />
-              <span>Planilha Viva CS (Onboarding)</span>
-            </button>
-          </div>
-        </div>
-        <ModuleTourTrigger onClick={() => setIsTourOpen(true)} label="Guia do Módulo" className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" />
-      </div>
-
       {/* ── 1. TOOLBAR CANÔNICA PADRÃO Waesy ── */}
       <WorkspaceCanonicalToolbar
         tabs={TABS}
         activeTab={activeStatus}
         onTabChange={(id) => setActiveStatus(id as TripStatus)}
+        viewModes={[
+          { id: "cards", label: "Cards", icon: LayoutGrid },
+          { id: "cs_sheet", label: "Planilha Viva CS", icon: Table2 },
+        ]}
+        activeViewMode={viewLayout}
+        onViewModeChange={(mode) => setViewLayout(mode === "cs_sheet" ? "cs_sheet" : "cards")}
         searchPlaceholder="Buscar por número da viagem, destino ou passageiro..."
         searchValue={searchQuery}
         onSearchChange={setSearchQuery}
         onOpenDashboard={() => setIsDashboardOpen(true)}
         dashboardLabel="Métricas"
-        metricsBadge={formatMoney(metrics.totalRevenueCents)}
         primaryAction={{
-          label: "Importar Operadora (OCR)",
-          icon: FileText,
-          onClick: () => setIsImportVoucherOpen(true),
-        }}
-        secondaryAction={{
           label: "Nova Reserva",
           icon: Plus,
           onClick: () => setIsNewTripOpen(true),
         }}
+        secondaryAction={{
+          label: "Importar Operadora (OCR)",
+          icon: FileText,
+          variant: "outline",
+          onClick: () => setIsImportVoucherOpen(true),
+        }}
+        secondaryActions={[
+          {
+            label: "Cotações",
+            icon: Clock,
+            onClick: () => navigate({ to: "/workspace/turismo/cotacoes" }),
+          },
+          {
+            label: "Malha Aérea e PNR",
+            icon: Plane,
+            onClick: () => navigate({ to: "/workspace/turismo/aereos" }),
+          },
+        ]}
       />
 
       {/* ── 2. LISTA DE VIAGENS OU PLANILHA VIVA CS (SHEET) ── */}
@@ -274,14 +213,15 @@ export default function WorkspaceTripsListPage() {
           <div className="flex items-center justify-center gap-2 pt-1">
             <Button
               size="sm"
+              variant="outline"
               onClick={() => setIsNewTripOpen(true)}
-              className="rounded-lg text-xs font-bold gap-2 cursor-pointer shadow-xs"
+              className="rounded-lg text-xs font-semibold gap-2 h-11 min-h-11 px-4 cursor-pointer"
             >
               <Plus className="size-3.5" />
-              <span>Registrar Primeira Viagem</span>
+              <span>Registrar Viagem</span>
             </Button>
-            <Button asChild  variant="outline" className="rounded-lg text-xs font-bold h-11 min-h-11 px-3 text-xs">
-              <Link to="/workspace/turismo/cotacoes">Ver Cotações e Leads</Link>
+            <Button asChild variant="outline" className="rounded-lg text-xs font-semibold h-11 min-h-11 px-4">
+              <Link to="/workspace/turismo/cotacoes">Ver Cotações</Link>
             </Button>
           </div>
         </div>
@@ -381,7 +321,7 @@ export default function WorkspaceTripsListPage() {
                     </span>
                   </div>
 
-                  <Button asChild className="rounded-lg text-xs font-bold gap-2 h-11 px-4 cursor-pointer shadow-2xs">
+                  <Button asChild variant="outline" className="rounded-lg text-xs font-semibold gap-2 h-11 min-h-11 px-4 cursor-pointer">
                     <Link to="/workspace/turismo/viagens/$id" params={{ id: trip.id }}>
                       <span>Gerenciar</span>
                       <ArrowUpRight className="size-3.5" />
@@ -416,15 +356,6 @@ export default function WorkspaceTripsListPage() {
         title="Viagens"
         subtitle="Indicadores de Viagem"
         metrics={metricsItems}
-      />
-
-      {/* ── 5. ONBOARDING GUIADO DO MÓDULO DE TURISMO ── */}
-      <ModuleTourModal
-        moduleId="turismo"
-        moduleName="Turismo e Viagens"
-        slides={TURISMO_TOUR_SLIDES}
-        isOpen={isTourOpen}
-        onOpenChange={setIsTourOpen}
       />
     </div>
   );

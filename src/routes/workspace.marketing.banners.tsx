@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { Image as ImageIcon, Plus, Trash2, Loader2, Eye, EyeOff, Pencil, Search, MapPin } from "lucide-react";
 import { PageHeader } from "@/components/commerce/page-header";
@@ -9,7 +9,8 @@ import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { SheetPage } from "@/components/ui/sheet-page";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { listActiveBanners, createBanner, updateBanner, deleteBanner, type BannerDTO } from "@/services/banner.functions";
+import { ErrorState } from "@/components/state/states";
+import { listStoreBanners, createBanner, updateBanner, deleteBanner, type BannerDTO } from "@/services/banner.functions";
 import { CANONICAL_CITIES } from "@/lib/constants/cities";
 import { toast } from "sonner";
 import { MediaUploader } from "@/components/ui/media-uploader";
@@ -19,22 +20,26 @@ import { CrudActionsMenu } from "@/components/ui/crud-actions-menu";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/workspace/marketing/banners")({
-  head: () => ({ meta: [{ title: "Banners da Loja | Workspace Waesy" }] }),
+  head: () => ({ meta: [{ title: "Banners | Workspace Waesy" }] }),
   loader: async () => {
     try {
-      const banners = await listActiveBanners({ data: { placement: "store" } }).catch(() => []);
-      return { banners };
-    } catch (err) {
+      const banners = await listStoreBanners();
+      return { banners: banners || [], loadError: null as string | null };
+    } catch (err: any) {
       console.error("[loader:workspace.marketing.banners] Unhandled loader error:", err);
-      return { banners: null };
+      return {
+        banners: [] as BannerDTO[],
+        loadError: err?.message || "Não foi possível carregar os banners da empresa.",
+      };
     }
   },
   component: WorkspaceStoreBannersPage,
 });
 
 function WorkspaceStoreBannersPage() {
-  const { banners: initialBanners } = ((Route.useLoaderData?.() as any) || {});
-  const [banners, setBanners] = useState<BannerDTO[]>(initialBanners || []);
+  const router = useRouter();
+  const { banners: initialBanners, loadError } = ((Route.useLoaderData?.() as any) || {});
+  const [banners, setBanners] = useState<BannerDTO[]>(Array.isArray(initialBanners) ? initialBanners : []);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -59,9 +64,21 @@ function WorkspaceStoreBannersPage() {
   const [showCta, setShowCta] = useState(false);
 
   const refreshBanners = async () => {
-    const updated = await listActiveBanners({ data: { placement: "store" } }).catch(() => []);
-    setBanners(updated);
+    const updated = await listStoreBanners();
+    setBanners(updated || []);
   };
+
+  if (loadError) {
+    return (
+      <div className="p-6 max-w-4xl mx-auto">
+        <ErrorState
+          title="Erro ao carregar banners"
+          description={loadError}
+          onRetry={() => router.invalidate()}
+        />
+      </div>
+    );
+  }
 
   const handleOpenCreate = () => {
     setEditingId(null);
@@ -243,7 +260,7 @@ function WorkspaceStoreBannersPage() {
           <div className="space-y-1">
             <h3 className="text-sm font-bold text-foreground">Nenhum banner cadastrado</h3>
             <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-              Crie banners para destacar promoções, lançamentos ou categorias na vitrine da sua loja.
+              Crie banners para destacar ofertas, campanhas ou coleções na vitrine da sua empresa.
             </p>
           </div>
           <Button

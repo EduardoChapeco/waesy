@@ -101,9 +101,9 @@ describe("M8 Contract — Omnichannel Chat, CRM, Tag Folders, Contextual Email &
 
   it("provides structured Tag Groups/Folders and semantic color resolution in ThreadTagsPicker", () => {
     expect(DEFAULT_TAG_GROUPS_FALLBACK.map((g) => g.id)).toEqual([
-      "funil",
+      "default",
       "financeiro",
-      "viagens",
+      "operacao",
       "suporte",
     ]);
     expect(CANONICAL_TAGS.length).toBeGreaterThanOrEqual(10);

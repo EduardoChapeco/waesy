@@ -1,5 +1,5 @@
 import * as React from "react";
-import { AlertCircle, ShieldAlert, Check, Copy, ExternalLink, Info, DollarSign, Sparkles } from "lucide-react";
+import { AlertCircle, ShieldAlert, Check, Copy, ExternalLink, Info, DollarSign } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
@@ -128,7 +128,7 @@ export function DestinationRegulatoryAlertWidget({
 
             {req.actionTip && (
               <div className="mt-1 text-3xs text-muted-foreground italic bg-muted/30 p-2 rounded flex items-center gap-2">
-                <Sparkles className="size-3 text-primary shrink-0" />
+                <Info className="size-3 text-primary shrink-0" />
                 <span>Dica para o Consultor: {req.actionTip}</span>
               </div>
             )}

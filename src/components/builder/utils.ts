@@ -166,12 +166,53 @@ export function getSectionStyle(styling?: OmniBlockStyling, isMobile = false): {
     style.fontFamily = styling.fontFamily;
     cssVars["--font-sans"] = styling.fontFamily;
   }
-  if (styling.backgroundGradient && gradientMap[styling.backgroundGradient]) {
-    style.backgroundImage = gradientMap[styling.backgroundGradient];
+  const effectiveBgMode = styling.backgroundMode;
+  if (effectiveBgMode === "transparent") {
+    style.backgroundColor = "transparent";
+  }
+  if (
+    styling.backgroundImageUrl &&
+    styling.backgroundImageUrl.trim() &&
+    effectiveBgMode !== "solid" &&
+    effectiveBgMode !== "gradient" &&
+    effectiveBgMode !== "transparent"
+  ) {
+    style.backgroundImage = `url("${styling.backgroundImageUrl.trim()}")`;
+    style.backgroundSize = styling.backgroundSize || "cover";
+    style.backgroundPosition = styling.backgroundPosition || "center";
+    style.backgroundRepeat = "no-repeat";
+  } else if (
+    styling.backgroundGradient &&
+    effectiveBgMode !== "solid" &&
+    effectiveBgMode !== "transparent"
+  ) {
+    style.backgroundImage =
+      gradientMap[styling.backgroundGradient] ||
+      (styling.backgroundGradient.includes("gradient(")
+        ? styling.backgroundGradient
+        : undefined);
+  }
+  if (typeof styling.opacity === "number" && styling.opacity >= 0 && styling.opacity <= 100) {
+    style.opacity = styling.opacity / 100;
+  }
+  if (styling.borderWidth && styling.borderWidth !== "0") {
+    style.borderWidth = `${styling.borderWidth}px`;
+    style.borderStyle = "solid";
+  }
+  if (styling.borderColor) {
+    style.borderColor = styling.borderColor;
   }
   if (typeof styling.animationDelayMs === "number" && styling.animationDelayMs > 0) {
     style.animationDelay = `${styling.animationDelayMs}ms`;
   }
+
+  const blurMap: Record<string, string> = {
+    none: "",
+    sm: "backdrop-blur-sm",
+    md: "backdrop-blur-md",
+    lg: "backdrop-blur-lg",
+  };
+  const blurClass = styling.backgroundBlur ? blurMap[styling.backgroundBlur] || "" : "";
 
   return {
     className: [
@@ -183,6 +224,7 @@ export function getSectionStyle(styling?: OmniBlockStyling, isMobile = false): {
       borderClass,
       alignClass,
       shadowClass,
+      blurClass,
     ]
       .filter(Boolean)
       .join(" ")

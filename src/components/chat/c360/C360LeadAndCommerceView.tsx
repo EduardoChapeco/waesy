@@ -19,18 +19,28 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { formatBRL, cn } from "@/lib/utils";
+import { formatBRL, formatCents, cn } from "@/lib/utils";
 import { formatDate } from "@/lib/datetime";
 import { searchStoreCrmLeads } from "@/services/chat-quick-actions.functions";
 import type { QuickComposerModalKind } from "@/components/chat/ChatQuickComposerModals";
 import { toast } from "sonner";
+import { isC360TourismNiche, resolveC360EffectiveNiche } from "@/components/chat/c360/C360ContractsFinanceFormsView";
+
+export function resolveChecklistItemLabel(item: any): string {
+  return (
+    item?.label ||
+    item?.title ||
+    item?.text ||
+    (typeof item === "string" ? item : "")
+  );
+}
 
 const FUNNEL_STAGES = [
   { value: "new", label: "Novo Lead" },
   { value: "contacted", label: "Em Contato" },
   { value: "qualified", label: "Qualificado" },
-  { value: "proposal", label: "Proposta / Orcamento" },
-  { value: "negotiation", label: "Em Negociacao" },
+  { value: "proposal", label: "Proposta / Orçamento" },
+  { value: "negotiation", label: "Em Negociação" },
   { value: "won", label: "Fechado (Ganho)" },
   { value: "lost", label: "Perdido" },
 ] as const;
@@ -110,7 +120,7 @@ export function C360LeadAndCommerceView({
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-foreground inline-flex items-center gap-1">
                 <Link2 className="size-3.5 text-primary" />
-                <span>Vinculo com Lead do CRM</span>
+                <span>Vínculo com Lead do CRM</span>
               </span>
               <Button
                 type="button"
@@ -129,7 +139,7 @@ export function C360LeadAndCommerceView({
                 <Input
                   value={leadQuery}
                   onChange={(e) => setLeadQuery(e.target.value)}
-                  placeholder="Nome, titulo, telefone ou destino..."
+                  placeholder="Nome, título, telefone ou interesse..."
                   className="h-11 sm:h-9 text-xs"
                 />
                 <div className="max-h-44 overflow-y-auto space-y-1">
@@ -258,7 +268,7 @@ export function C360LeadAndCommerceView({
                 [
                   { id: "geral", label: "Geral" },
                   { id: "checklist", label: `Checklist (${checklist.length})` },
-                  { id: "cotacoes", label: `CotaÃ§Ãµes (${quotes.length})` },
+                  { id: "cotacoes", label: `Cotações (${quotes.length})` },
                 ] as const
               ).map((tab) => (
                 <button
@@ -282,7 +292,11 @@ export function C360LeadAndCommerceView({
                 <div className="flex items-center justify-between">
                   <span className="text-muted-foreground">Valor Estimado</span>
                   <span className="font-semibold text-foreground">
-                    {formatBRL(activeLead.estimated_budget || activeLead.estimated_value_cents || 0)}
+                    {activeLead.estimated_value_cents != null
+                      ? formatCents(Number(activeLead.estimated_value_cents) || 0)
+                      : activeLead.estimated_budget != null
+                        ? formatBRL(Number(activeLead.estimated_budget) || 0)
+                        : formatCents(0)}
                   </span>
                 </div>
                 {activeLead.destination_of_interest && (
@@ -293,7 +307,7 @@ export function C360LeadAndCommerceView({
                 )}
                 {activeLead.notes && (
                   <div className="pt-2 border-t border-border/60 space-y-1">
-                    <span className="text-muted-foreground font-medium block">AnotaÃ§Ãµes do Lead</span>
+                    <span className="text-muted-foreground font-medium block">Anotações do Lead</span>
                     <p className="text-foreground whitespace-pre-line break-words leading-relaxed">
                       {activeLead.notes}
                     </p>
@@ -309,18 +323,23 @@ export function C360LeadAndCommerceView({
                     Nenhum item de checklist registrado neste lead.
                   </p>
                 ) : (
-                  checklist.map((item: any, idx: number) => (
-                    <div key={item.id || idx} className="flex items-start gap-2 text-xs">
-                      {item.done || item.completed ? (
-                        <CheckCircle2 className="size-4 text-emerald-600 shrink-0 mt-1" />
-                      ) : (
-                        <Circle className="size-4 text-muted-foreground shrink-0 mt-1" />
-                      )}
-                      <span className={cn(item.done || item.completed ? "line-through text-muted-foreground" : "text-foreground")}>
-                        {item.label || item.title || String(item)}
-                      </span>
-                    </div>
-                  ))
+                  checklist.map((item: any, idx: number) => {
+                    const isDone = Boolean(item?.done || item?.completed);
+                    const labelText = resolveChecklistItemLabel(item);
+                    if (!labelText) return null;
+                    return (
+                      <div key={item?.id || idx} className="flex items-start gap-2 text-xs">
+                        {isDone ? (
+                          <CheckCircle2 className="size-4 text-emerald-600 shrink-0 mt-1" />
+                        ) : (
+                          <Circle className="size-4 text-muted-foreground shrink-0 mt-1" />
+                        )}
+                        <span className={cn(isDone ? "line-through text-muted-foreground" : "text-foreground")}>
+                          {labelText}
+                        </span>
+                      </div>
+                    );
+                  })
                 )}
               </div>
             )}
@@ -350,8 +369,9 @@ export function C360LeadAndCommerceView({
     );
   }
 
-  // mode === "vertical" (Multi-nicho: Turismo, Varejo/Pedidos, SaÃºde/Agenda)
-  const isTourism = /turis|viag|agenc/i.test(niche) || trips.length > 0 || travelDossiers.length > 0;
+  // mode === "vertical" (Multi-nicho: Turismo, Varejo/Pedidos, Saúde/Agenda)
+  const effectiveNiche = resolveC360EffectiveNiche(niche, data?.storeInfo?.niche);
+  const isTourism = isC360TourismNiche(effectiveNiche);
   const selectedTrip = trips.find((t) => t.id === selectedTripId) || trips[0] || null;
 
   return (
@@ -415,15 +435,15 @@ export function C360LeadAndCommerceView({
               {selectedTrip && (
                 <div className="rounded-xl border border-border bg-muted/20 p-3 space-y-2 text-xs">
                   <span className="font-semibold text-foreground block">
-                    Detalhes RÃ¡pidos â€” {selectedTrip.destination_city || selectedTrip.title}
+                    Detalhes Rápidos — {selectedTrip.destination_city || selectedTrip.title}
                   </span>
                   <div className="text-muted-foreground space-y-1">
-                    <div>Localizador / NÂº: {selectedTrip.trip_number || "â€”"}</div>
+                    <div>Localizador / Nº: {selectedTrip.trip_number || "—"}</div>
                     <div>
-                      PerÃ­odo: {selectedTrip.travel_start_date ? formatDate(selectedTrip.travel_start_date) : "â€”"} atÃ©{" "}
-                      {selectedTrip.travel_end_date ? formatDate(selectedTrip.travel_end_date) : "â€”"}
+                      Período: {selectedTrip.travel_start_date ? formatDate(selectedTrip.travel_start_date) : "—"} até{" "}
+                      {selectedTrip.travel_end_date ? formatDate(selectedTrip.travel_end_date) : "—"}
                     </div>
-                    <div>Valor Total: {formatBRL(selectedTrip.total_cents || 0)}</div>
+                    <div>Valor Total: {formatCents(selectedTrip.total_cents || 0)}</div>
                   </div>
                 </div>
               )}
@@ -462,12 +482,12 @@ export function C360LeadAndCommerceView({
                     Pedido #{String(ord.id).slice(-6).toUpperCase()}
                   </span>
                   <span className="text-muted-foreground">
-                    {formatDate(ord.created_at)} {ord.payment_method ? `Â· ${ord.payment_method}` : ""}
+                    {formatDate(ord.created_at)} {ord.payment_method ? `· ${ord.payment_method}` : ""}
                   </span>
                 </div>
                 <div className="text-right shrink-0">
                   <span className="font-semibold text-foreground block">
-                    {formatBRL(ord.total_amount_cents || ord.total_cents || 0)}
+                    {formatCents(ord.total_amount_cents ?? ord.total_cents ?? 0)}
                   </span>
                   <Badge variant="outline" className="text-xs">
                     {ord.status}
@@ -479,7 +499,7 @@ export function C360LeadAndCommerceView({
         )}
       </div>
 
-      {/* Agendamentos (SaÃºde / Beleza / ServiÃ§os) */}
+      {/* Agendamentos (Saúde / Beleza / Serviços) */}
       {appointments.length > 0 && (
         <div className="space-y-2">
           <span className="text-xs font-semibold text-foreground flex items-center gap-2">
@@ -532,14 +552,14 @@ function QuotesList({
           className="min-h-11 sm:min-h-8 h-8 rounded-lg text-xs"
         >
           <Plus className="size-3.5 mr-1" />
-          Nova CotaÃ§Ã£o
+          Nova Cotação
         </Button>
       </div>
 
       {quotes.length === 0 ? (
         <div className="rounded-xl border border-dashed border-border p-4 text-center space-y-1">
           <FileText className="size-5 text-muted-foreground mx-auto" />
-          <p className="text-xs text-muted-foreground">Nenhuma cotaÃ§Ã£o ou proposta encontrada.</p>
+          <p className="text-xs text-muted-foreground">Nenhuma cotação ou proposta encontrada.</p>
         </div>
       ) : (
         <div className="space-y-2">
@@ -555,8 +575,8 @@ function QuotesList({
                       {q.title || q.destination || "Proposta"}
                     </span>
                     <span className="text-muted-foreground">
-                      {q.quote_number ? `#${q.quote_number} Â· ` : ""}
-                      {formatBRL(q.total_cents || 0)}
+                      {q.quote_number ? `#${q.quote_number} · ` : ""}
+                      {formatCents(q.total_cents || 0)}
                     </span>
                   </div>
                   <Badge variant="outline" className="text-xs shrink-0">

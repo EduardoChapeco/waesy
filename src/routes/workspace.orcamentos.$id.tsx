@@ -1,4 +1,4 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, Send, CheckCircle2, XCircle, Clock, MessageSquare, Package, Wrench, Box, Hash, Loader2, AlertCircle, FileSpreadsheet, Plane, Building2, FileCheck2, ExternalLink, Copy, Download, Share2, Calendar, User, SlidersHorizontal } from "lucide-react";
@@ -38,6 +38,14 @@ export const Route = createFileRoute("/workspace/orcamentos/$id")({
 });
 
 function QuoteDetailPage() {
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  if (pathname.endsWith("/editor") || pathname.includes("/editor/")) {
+    return <Outlet />;
+  }
+  return <QuoteDetailContent />;
+}
+
+function QuoteDetailContent() {
  const { quote: initial } = ((Route.useLoaderData?.() as any) || {});
  const params = Route.useParams();
  const navigate = useNavigate();
@@ -215,7 +223,17 @@ function QuoteDetailPage() {
  </div>
  </div>
 
- <div className="flex items-center gap-2">
+ <div className="flex flex-wrap items-center gap-2">
+ <Button
+ asChild
+ variant="outline"
+ className="h-11 min-h-11 rounded-lg text-xs font-semibold gap-2 cursor-pointer"
+ >
+ <Link to="/workspace/orcamentos/$id/editor" params={{ id: quote.id }}>
+ <SlidersHorizontal className="size-3.5" />
+ <span>Editar no Studio</span>
+ </Link>
+ </Button>
  {isTourismProposalView && (
  <>
  <Button

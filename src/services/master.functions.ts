@@ -1072,21 +1072,32 @@ export const getPlatformBrandSettings = createServerFn({ method: "GET" }).handle
  * Atualiza configurações globais de identidade visual da plataforma.
  * Requer role platform_admin. Persiste tanto em platform_brand_settings quanto na loja matriz.
  */
+const brandAssetUrlSchema = z
+  .string()
+  .trim()
+  .refine(
+    (val) => val === "" || val.startsWith("/") || /^https?:\/\//i.test(val),
+    "URL de asset inválida (use https://... ou caminho relativo /...)",
+  )
+  .transform((val) => (val === "" ? null : val))
+  .nullable()
+  .optional();
+
 export const updatePlatformBrandSettings = createServerFn({ method: "POST" })
   .validator(
     z.object({
-      logo_url: z.string().url().nullable().optional(),
-      favicon_url: z.string().url().nullable().optional(),
+      logo_url: brandAssetUrlSchema,
+      favicon_url: brandAssetUrlSchema,
       show_name: z.boolean().optional(),
       show_logo: z.boolean().optional(),
       platform_name: z.string().min(1).max(64).optional(),
-      support_email: z.string().email().nullable().optional(),
+      support_email: z.union([z.string().email(), z.literal("")]).transform((v) => (v === "" ? null : v)).nullable().optional(),
       support_whatsapp: z.string().nullable().optional(),
       support_hours: z.string().nullable().optional(),
-      login_split_image_url: z.string().url().nullable().optional(),
-      login_bg_desktop_url: z.string().url().nullable().optional(),
-      login_bg_tablet_url: z.string().url().nullable().optional(),
-      login_bg_mobile_url: z.string().url().nullable().optional(),
+      login_split_image_url: brandAssetUrlSchema,
+      login_bg_desktop_url: brandAssetUrlSchema,
+      login_bg_tablet_url: brandAssetUrlSchema,
+      login_bg_mobile_url: brandAssetUrlSchema,
       social_instagram: z.string().nullable().optional(),
       social_facebook: z.string().nullable().optional(),
       social_linkedin: z.string().nullable().optional(),
@@ -1131,17 +1142,23 @@ export const updatePlatformBrandSettings = createServerFn({ method: "POST" })
     };
 
     if (existingBrand?.id) {
-      await db
+      const { error: updateBrandErr } = await db
         .from("platform_brand_settings")
         .update(brandPayload)
         .eq("id", existingBrand.id);
+      if (updateBrandErr) {
+        throw new Error(`Falha ao atualizar platform_brand_settings: ${updateBrandErr.message}`);
+      }
     } else {
-      await db
+      const { error: insertBrandErr } = await db
         .from("platform_brand_settings")
         .insert({
           platform_name: input.platform_name || "Waesy",
           ...brandPayload,
         });
+      if (insertBrandErr) {
+        throw new Error(`Falha ao gravar platform_brand_settings: ${insertBrandErr.message}`);
+      }
     }
 
     // 2. Sincronizar com a loja matriz stores para retrocompatibilidade
@@ -1192,6 +1209,7 @@ export const updatePlatformBrandSettings = createServerFn({ method: "POST" })
 
     const updatePayload: Record<string, any> = { settings: updatedSettings, is_platform_root: true };
     if (input.platform_name) updatePayload.name = input.platform_name;
+    if (input.logo_url !== undefined) updatePayload.logo_url = input.logo_url;
 
     await db
       .from("stores")

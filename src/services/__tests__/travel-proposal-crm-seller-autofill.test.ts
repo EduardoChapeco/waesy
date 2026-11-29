@@ -34,6 +34,7 @@ vi.mock("@/lib/supabase", () => ({
 vi.mock("@/lib/server-access", () => ({
   getServerIdentity: mocks.getServerIdentity,
   requireStaff: mocks.requireStaff,
+  requireStoreVerticalAccess: vi.fn(async () => undefined),
 }));
 
 vi.mock("../api-orchestrator.functions", () => ({

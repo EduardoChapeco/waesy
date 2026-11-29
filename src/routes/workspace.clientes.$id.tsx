@@ -399,14 +399,15 @@ function CustomerDetailPage() {
               Central do Passageiro
             </Button>
             <Button
-              type="button"
+              asChild
               variant="outline"
               size="sm"
-              onClick={() => setIsBudgetPadOpen(true)}
               className="gap-2 font-bold text-xs min-h-11 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <Receipt className="size-3.5 text-primary" />
-              Novo Orçamento
+              <Link to="/workspace/orcamentos/novo" search={{ customerId: id, mode: "commercial" }}>
+                <Receipt className="size-3.5 text-primary" />
+                Novo Orçamento
+              </Link>
             </Button>
 
             {/* Menu Suspenso de Ações Secundárias */}
@@ -793,14 +794,15 @@ function CustomerDetailPage() {
                       Faturas e Orçamentos Comerciais ({data.commercialInvoices.length})
                     </h3>
                     <Button
-                      type="button"
+                      asChild
                       variant="outline"
                       size="sm"
-                      onClick={() => setIsBudgetPadOpen(true)}
                       className="h-11 min-h-11 px-3 text-xs font-bold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                      <Receipt className="size-3.5 text-primary" />
-                      <span>Emitir no Bloco</span>
+                      <Link to="/workspace/orcamentos/novo" search={{ customerId: id, mode: "commercial" }}>
+                        <Receipt className="size-3.5 text-primary" />
+                        <span>Novo Orçamento</span>
+                      </Link>
                     </Button>
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">

@@ -9,19 +9,28 @@ import type { JobPostingItem } from "@/types/hr";
 export type { JobPostingItem };
 
 interface CareersJobGridProps {
- content?: {
- jobs?: JobPostingItem[];
- };
- design_tokens?: any;
+  content?: {
+    title?: string;
+    subtitle?: string;
+    emptyTitle?: string;
+    jobs?: JobPostingItem[];
+  };
+  design_tokens?: any;
 }
 
 export function CareersJobGrid({ content, design_tokens }: CareersJobGridProps) {
- const [selectedJob, setSelectedJob] = useState<JobPostingItem | null>(null);
- const [isApplyModalOpen, setIsApplyModalOpen] = useState(false);
+  const [selectedJob, setSelectedJob] = useState<JobPostingItem | null>(null);
+  const [isApplyModalOpen, setIsApplyModalOpen] = useState(false);
 
- const jobs: JobPostingItem[] = Array.isArray(content?.jobs) ? content.jobs : [];
- return (
-  <div className={cn("w-full max-w-5xl mx-auto py-6 px-4", design_tokens?.className)}>
+  const jobs: JobPostingItem[] = Array.isArray(content?.jobs) ? content.jobs : [];
+  return (
+    <div className={cn("w-full max-w-5xl mx-auto py-6 px-4 space-y-6", design_tokens?.className)}>
+      {(content?.title || content?.subtitle) && (
+        <div className="space-y-1">
+          {content?.title && <h3 className="text-xl font-bold text-foreground">{content.title}</h3>}
+          {content?.subtitle && <p className="text-xs text-muted-foreground">{content.subtitle}</p>}
+        </div>
+      )}
    {jobs.length > 0 ? (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
  {jobs.map((job) => (

@@ -58,6 +58,7 @@ vi.mock("@tanstack/react-router", () => ({
   Link: ({ children, to, ...rest }: any) =>
     React.createElement("a", { href: to, ...rest }, children),
   useRouter: () => ({ invalidate: mockRouterInvalidate }),
+  useNavigate: () => vi.fn(),
 }));
 
 vi.mock("lucide-react", () =>

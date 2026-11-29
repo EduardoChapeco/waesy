@@ -55,7 +55,10 @@ export const completeSystemOnboarding = createServerFn({ method: "POST" }).handl
   if (!identity?.id) throw new Error("Não autorizado");
 
   try {
-    const { error } = await db.rpc("complete_user_onboarding");
+    const { error } = await db
+      .from("profiles")
+      .update({ onboarding_completed_at: new Date().toISOString() })
+      .eq("id", identity.id);
     if (error) throw error;
     return true;
   } catch (err: any) {

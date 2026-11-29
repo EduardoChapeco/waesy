@@ -9,7 +9,7 @@
 
 import { getSSRClient } from "@/lib/supabase-ssr.server";
 import { getServerClient } from "@/lib/supabase";
-import { type ServerIdentity, STAFF_ROLES } from "@/lib/identity-core";
+import { type ServerIdentity, STAFF_ROLES, isPlatformAdminRole } from "@/lib/identity-core";
 import { getEvent } from "vinxi/http";
 import { getRequestHeader } from "@tanstack/start-server-core";
 import {
@@ -31,11 +31,17 @@ interface CacheEntry {
 const MAX_IDENTITY_MEMO_ENTRIES = 500;
 const IDENTITY_MEMO_CACHE = new Map<string, CacheEntry>();
 
-/** Invalida todo o cache em memória de identidades (chamado em logout ou troca de tenant). */
-export function clearIdentityCache(): void {
+/** Invalida o cache em memória de identidades (chamado em logout, troca de tenant ou atualização de marca). */
+export function clearIdentityCache(_userId?: string): void {
   IDENTITY_MEMO_CACHE.clear();
   clearNodeFallbackInflightMap("identity");
   getRequestScopedInflightMap<ServerIdentity>("identity")?.clear();
+  try {
+    const evt = getEvent();
+    if (evt?.context && "__server_identity__" in evt.context) {
+      delete (evt.context as Record<string, unknown>).__server_identity__;
+    }
+  } catch {}
 }
 
 function resolveMemoKey(rawCookie: string, host: string, isWorkspace = false): string {
@@ -226,7 +232,7 @@ export async function getServerIdentity(): Promise<ServerIdentity> {
     try {
       const profilePromise = serverClient
         .from("profiles")
-        .select("id, full_name, username, avatar_url, role, phone, cpf, approval_status, user_plan_tier, enabled_modules, disabled_modules")
+        .select("id, full_name, username, avatar_url, role, phone, cpf, birth_date, approval_status, user_plan_tier, enabled_modules, disabled_modules")
         .eq("id", user.id)
         .maybeSingle();
 
@@ -315,7 +321,7 @@ export async function getServerIdentity(): Promise<ServerIdentity> {
           const { data: storesList, error: storesErr } = await serverClient
             .from("stores")
             .select(
-              "id, name, slug, email, phone, cnpj, address, city, state, zip_code, settings, logo_url, is_active, is_platform_root, approval_status, plan_tier, subscription_tier, subscription_status, vertical_sku, enabled_modules",
+              "id, name, slug, email, phone, cnpj, address, city, state, zip_code, settings, logo_url, is_active, is_platform_root, approval_status, plan_tier, subscription_tier, subscription_status, vertical_sku, brand_origin, enabled_modules",
             )
             .in("id", storeIds);
 
@@ -330,6 +336,10 @@ export async function getServerIdentity(): Promise<ServerIdentity> {
             if (storeMap.has(m.store_id) && !uniqueMembershipMap.has(m.store_id)) {
               const s = storeMap.get(m.store_id)!;
               const settings = (s.settings as Record<string, any>) || {};
+              const resolvedPlanTier =
+                s.plan_tier || settings.plan_tier || s.subscription_tier || settings.subscription_tier || "free";
+              const resolvedSubscriptionTier =
+                s.subscription_tier || settings.subscription_tier || s.plan_tier || settings.plan_tier || "free";
               uniqueMembershipMap.set(m.store_id, {
                 store_id: s.id,
                 role: m.role || "owner",
@@ -344,10 +354,11 @@ export async function getServerIdentity(): Promise<ServerIdentity> {
                 is_active: s.is_active !== false,
                 is_platform_root: Boolean(s.is_platform_root),
                 approval_status: s.approval_status || (s.is_active === false ? "suspended" : "approved"),
-                plan_tier: s.plan_tier || settings.plan_tier || "free",
-                subscription_tier: s.subscription_tier || settings.subscription_tier || "starter",
+                plan_tier: resolvedPlanTier,
+                subscription_tier: resolvedSubscriptionTier,
                 subscription_status: s.subscription_status || "active",
                 vertical_sku: s.vertical_sku || null,
+                brand_origin: s.brand_origin || settings.brand_origin || null,
                 enabled_modules: s.enabled_modules || [],
                 settings: settings,
               });
@@ -362,13 +373,10 @@ export async function getServerIdentity(): Promise<ServerIdentity> {
     }
 
     const isPlatformAdmin =
-      userProfileRole === "platform_admin" ||
-      userProfileRole === "master" ||
-      userProfileRole === "admin_master" ||
-      userProfileRole === "superadmin" ||
-      user?.app_metadata?.role === "platform_admin" ||
-      user?.app_metadata?.role === "master" ||
+      isPlatformAdminRole(userProfileRole) ||
+      isPlatformAdminRole(user?.app_metadata?.role) ||
       Boolean(user?.app_metadata?.is_master) ||
+      Boolean(user?.app_metadata?.is_platform_admin) ||
       isBootstrapPlatformAdminEmail(user?.email);
 
     // ── Passo 4: Resolver contexto ativo (Civil vs Creator vs Store) a partir do cookie capturado
@@ -402,11 +410,23 @@ export async function getServerIdentity(): Promise<ServerIdentity> {
         try {
           const { data: adminTargetStore } = await serverClient
             .from("stores")
-            .select("id, name, slug, email, phone, cnpj, address, city, state, zip_code, settings, logo_url")
+            .select("id, name, slug, email, phone, cnpj, address, city, state, zip_code, settings, logo_url, is_active, approval_status, subscription_tier, plan_tier, subscription_status, vertical_sku, is_platform_root, brand_origin, enabled_modules")
             .eq("id", activeStoreId)
             .maybeSingle();
           if (adminTargetStore) {
             const settings = (adminTargetStore.settings as Record<string, any>) || {};
+            const resolvedPlanTier =
+              (adminTargetStore as any).plan_tier ||
+              settings.plan_tier ||
+              (adminTargetStore as any).subscription_tier ||
+              settings.subscription_tier ||
+              null;
+            const resolvedSubscriptionTier =
+              (adminTargetStore as any).subscription_tier ||
+              settings.subscription_tier ||
+              (adminTargetStore as any).plan_tier ||
+              settings.plan_tier ||
+              null;
             memberships.unshift({
               store_id: adminTargetStore.id,
               role: "owner",
@@ -418,6 +438,15 @@ export async function getServerIdentity(): Promise<ServerIdentity> {
               category: settings.category || settings.segment || null,
               city: adminTargetStore.city || null,
               state: adminTargetStore.state || null,
+              is_active: (adminTargetStore as any).is_active !== false,
+              approval_status: (adminTargetStore as any).approval_status || "approved",
+              subscription_tier: resolvedSubscriptionTier,
+              plan_tier: resolvedPlanTier,
+              subscription_status: (adminTargetStore as any).subscription_status || "active",
+              vertical_sku: (adminTargetStore as any).vertical_sku || null,
+              is_platform_root: Boolean((adminTargetStore as any).is_platform_root),
+              brand_origin: (adminTargetStore as any).brand_origin || settings.brand_origin || null,
+              enabled_modules: (adminTargetStore as any).enabled_modules || [],
               settings: settings,
             });
           }
@@ -426,7 +455,7 @@ export async function getServerIdentity(): Promise<ServerIdentity> {
         try {
           const { data: rootStore } = await serverClient
             .from("stores")
-            .select("id, name, slug, email, phone, cnpj, address, city, state, zip_code, settings, logo_url")
+            .select("id, name, slug, email, phone, cnpj, address, city, state, zip_code, settings, logo_url, is_active, approval_status, subscription_tier, plan_tier, subscription_status, vertical_sku, is_platform_root, brand_origin, enabled_modules")
             .eq("is_platform_root", true)
             .maybeSingle();
           if (rootStore) {
@@ -442,6 +471,15 @@ export async function getServerIdentity(): Promise<ServerIdentity> {
               category: settings.category || settings.segment || "marketplace",
               city: rootStore.city || null,
               state: rootStore.state || null,
+              is_active: (rootStore as any).is_active !== false,
+              approval_status: (rootStore as any).approval_status || "approved",
+              plan_tier: (rootStore as any).plan_tier || settings.plan_tier || "enterprise",
+              subscription_tier: (rootStore as any).subscription_tier || settings.subscription_tier || "enterprise",
+              subscription_status: (rootStore as any).subscription_status || "exempt",
+              vertical_sku: (rootStore as any).vertical_sku || "waesy_bundle_pro",
+              is_platform_root: true,
+              brand_origin: (rootStore as any).brand_origin || settings.brand_origin || "waesy",
+              enabled_modules: (rootStore as any).enabled_modules || [],
               settings: settings,
             });
             if (!activeStoreId && explicitContextCookie !== "civil") {
@@ -518,6 +556,7 @@ export async function getServerIdentity(): Promise<ServerIdentity> {
       store_id: activeStoreId,
       storeId: activeStoreId,
       isPlatformAdmin,
+      isMaster: isPlatformAdmin,
       isCivilContext: activeStoreId === null || activeContext === "civil",
       activeContext: activeContext || (activeStoreId ? "store" : "civil"),
       memberships,

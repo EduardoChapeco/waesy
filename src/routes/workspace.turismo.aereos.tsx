@@ -229,7 +229,7 @@ export default function FlightsPage() {
         },
       };
 
-      if (!storeId) throw new Error('Loja não configurada; emissão não criada.');
+      if (!storeId) throw new Error('Agência não configurada; emissão não criada.');
       const segmentPayload = {
         airline_code: airlineCode.toUpperCase(),
         airline_name: airlineName,
@@ -389,7 +389,6 @@ export default function FlightsPage() {
         onSearchChange={setSearchTerm}
         searchPlaceholder="Buscar por bilhete e-ticket, localizador PNR, passageiro, voo ou rota..."
         onMetricsClick={() => setIsMetricsOpen(true)}
-        metricsBadge={itineraries.length > 0 ? `${itineraries.length} Bilhetes` : undefined}
         primaryAction={{
           label: "Nova Emissão / Bilhete",
           icon: Plus,
@@ -773,16 +772,18 @@ export default function FlightsPage() {
 
                   <div className="flex items-center gap-2">
                     {primarySeg?.record_locator && (
-                      <button
+                      <Button
                         type="button"
+                        variant="outline"
+                        size="sm"
                         onClick={() => copyToClipboard(primarySeg.record_locator!, 'Localizador PNR')}
-                        className="inline-flex items-center gap-2 px-3 py-2 min-h-11 sm:min-h-9 sm:min-h-9 sm:min-h-8 rounded-lg text-xs font-mono font-bold bg-warning/10 text-warning-strong  border border-warning/30 hover:bg-warning/20 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="gap-2 font-mono font-bold bg-warning/10 text-warning-strong border-warning/30 hover:bg-warning/20"
                         title="Clique para copiar localizador"
                       >
                         <Hash className="size-3.5" />
-                        PNR: {primarySeg.record_locator}
+                        <span>PNR: {primarySeg.record_locator}</span>
                         <Copy className="size-3.5 ml-1 opacity-70" />
-                      </button>
+                      </Button>
                     )}
 
                     {primarySeg?.ticket_number && (

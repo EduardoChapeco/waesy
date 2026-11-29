@@ -293,7 +293,7 @@ function ContasPagarPage() {
               onClick={handleExportCsv}
               variant="outline"
               size="sm"
-              className="rounded-lg text-xs font-bold h-9 gap-2 cursor-pointer"
+              className="rounded-lg text-xs font-bold h-11 min-h-11 sm:h-9 gap-2 cursor-pointer"
             >
               <FileSpreadsheet className="size-3.5 text-emerald-600" />
               <span>Exportar CSV</span>
@@ -301,7 +301,7 @@ function ContasPagarPage() {
             <Button
               onClick={() => setIsCreateOpen(true)}
               size="sm"
-              className="rounded-lg text-xs font-bold h-9 gap-2 bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer shadow-2xs"
+              className="rounded-lg text-xs font-bold h-11 min-h-11 sm:h-9 gap-2 bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer"
             >
               <Plus className="size-3.5" />
               <span>Nova Conta</span>
@@ -475,7 +475,7 @@ function ContasPagarPage() {
             <Button
               onClick={() => setIsCreateOpen(true)}
               size="sm"
-              className="rounded-lg text-xs font-bold h-9 bg-primary text-primary-foreground"
+              className="rounded-lg text-xs font-bold h-11 min-h-11 sm:h-9 bg-primary text-primary-foreground"
             >
               <Plus className="size-3.5 mr-1" />
               Cadastrar Primeira Conta
@@ -790,14 +790,14 @@ function ContasPagarPage() {
               variant="outline"
               onClick={() => setIsCreateOpen(false)}
               disabled={isSubmitting}
-              className="h-10 px-4 rounded-lg text-xs font-bold"
+              className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold"
             >
               Cancelar
             </Button>
             <Button
               onClick={handleCreateObligation}
               disabled={isSubmitting}
-              className="h-10 px-5 rounded-lg font-bold text-xs bg-primary text-primary-foreground gap-2"
+              className="h-11 min-h-11 px-5 rounded-lg font-bold text-xs bg-primary text-primary-foreground gap-2"
             >
               {isSubmitting ? "Salvando..." : "Salvar Obrigação"}
             </Button>
@@ -921,14 +921,14 @@ function ContasPagarPage() {
               variant="outline"
               onClick={() => setPayModal({ isOpen: false, obligation: null })}
               disabled={isPaying}
-              className="h-10 px-4 rounded-lg text-xs font-bold"
+              className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold"
             >
               Cancelar
             </Button>
             <Button
               onClick={handleConfirmPay}
               disabled={isPaying}
-              className="h-10 px-5 rounded-lg font-bold text-xs bg-primary hover:bg-primary/90 text-primary-foreground gap-2 cursor-pointer"
+              className="h-11 min-h-11 px-5 rounded-lg font-bold text-xs bg-primary hover:bg-primary/90 text-primary-foreground gap-2 cursor-pointer"
             >
               {isPaying ? "Liquidando..." : "Confirmar Pagamento"}
             </Button>

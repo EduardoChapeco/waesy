@@ -165,22 +165,11 @@ Retorne ESTRITAMENTE um JSON minificado compatível com este formato:
       }
     }
 
-    // Fallback seguro: ausência de resposta do provider nunca pode virar uma
-    // oferta comercial fictícia. O resultado permanece explicitamente revisável.
+    // Proibido fabricar placeholder "Destino a Definir" com success: true em erro de IA.
     if (!extracted) {
-      extracted = {
-        title: data.destinationHint ? `Extração pendente — ${data.destinationHint}` : "Extração pendente",
-        destination_city: data.destinationHint || "Destino a Definir",
-        destination_country: "Brasil",
-        inclusions: [],
-        highlights: [],
-        price_cents: null,
-        installment_cents: null,
-        max_installments: 1,
-        pricing_mode: "per_person",
-        confidence_score: 0,
-        raw_notes: "Nenhum resultado estruturado foi retornado pelo provider; revisão humana obrigatória.",
-      };
+      throw new Error(
+        "O provedor de IA não conseguiu extrair dados estruturados desta mídia/texto no momento. Verifique o arquivo ou tente novamente.",
+      );
     }
 
     // ============================================================

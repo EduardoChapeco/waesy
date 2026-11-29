@@ -38,6 +38,7 @@ export const listFlightChangeCases = createServerFn({ method: 'GET' })
     if (!effectiveStoreId) {
       throw new Error("Identificador da loja não fornecido.");
     }
+    assertStoreAccess(identity, undefined, effectiveStoreId);
 
     const db = getServerClient();
     let query = db

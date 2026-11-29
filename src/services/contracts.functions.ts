@@ -146,6 +146,7 @@ export const createContract = createServerFn({ method: "POST" })
       sourceFileMime: z.string().max(160).optional(),
       dispatchSettings: z.record(z.any()).optional(),
       observers: z.array(z.any()).optional().default([]),
+      metadata: z.record(z.any()).optional(),
       isWhatsappNative: z.boolean().optional().default(false),
     }),
   )
@@ -181,6 +182,7 @@ export const createContract = createServerFn({ method: "POST" })
         current_version: 1,
         dispatch_settings: input.dispatchSettings || defaultDispatch,
         observers: input.observers || [],
+        ...(input.metadata ? { metadata: { store_id: identity.store_id, ...input.metadata } as Json } : {}),
         is_whatsapp_native: input.isWhatsappNative || false,
       })
       .select()
@@ -567,23 +569,17 @@ Retorne ESTRITAMENTE um JSON com este formato (sem markdown \`\`\`json):
         temperature: 0.1,
       });
 
-      if (aiRes.parsedJson) {
-        return aiRes.parsedJson as OcrContractExtractionResult;
+      const parsed = (
+        aiRes.parsedJson ? aiRes.parsedJson : JSON.parse(aiRes.content)
+      ) as OcrContractExtractionResult;
+      if (!parsed?.name && !parsed?.document && (!parsed?.suggestedClauses || parsed.suggestedClauses.length === 0)) {
+        throw new Error("A imagem não apresentou dados cadastrais ou contratuais legíveis.");
       }
-      return JSON.parse(aiRes.content) as OcrContractExtractionResult;
+      return parsed;
     } catch (err: any) {
-      return {
-        name: null,
-        document: null,
-        documentType: "other",
-        birthDate: null,
-        nationality: "Brasileira",
-        documentExpiry: null,
-        address: null,
-        suggestedClauses: [],
-        rawText: `Falha na leitura automática: ${err.message}`,
-        confidence: "low",
-      };
+      throw new Error(
+        `Falha na leitura OCR do documento: ${err?.message || "provedor de visão indisponível"}.`,
+      );
     }
   });
 

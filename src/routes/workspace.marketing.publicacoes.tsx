@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Plus, Clock, CheckCircle2, AlertCircle, Globe, Trash2, Image as ImageIcon, CalendarCheck, Send } from "lucide-react";
@@ -8,11 +8,12 @@ import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
+import { ErrorState } from "@/components/state/states";
 import { listSocialPosts, createSocialPost, publishSocialPost, deleteSocialPost, type SocialPostDTO, type SocialNetwork } from "@/services/social-publisher.functions";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { formatDistanceToNow } from "date-fns";
-import { ptBR } from "date-fns/locale";
+import { ptBR } from "date-fns/locale/pt-BR";
 
 export const Route = createFileRoute("/workspace/marketing/publicacoes")({
   head: () => ({
@@ -21,9 +22,12 @@ export const Route = createFileRoute("/workspace/marketing/publicacoes")({
   loader: async () => {
     try {
       const posts = await listSocialPosts();
-      return { initialPosts: posts };
-    } catch {
-      return { initialPosts: [] };
+      return { initialPosts: posts, loadError: null as string | null };
+    } catch (err: any) {
+      return {
+        initialPosts: [] as SocialPostDTO[],
+        loadError: err?.message || "Não foi possível carregar as publicações.",
+      };
     }
   },
   component: SocialPublicacoesPage,
@@ -54,7 +58,8 @@ function NetworkIcon({ network }: { network: SocialNetwork }) {
 }
 
 function SocialPublicacoesPage() {
-  const { initialPosts } = Route.useLoaderData();
+  const router = useRouter();
+  const { initialPosts, loadError } = Route.useLoaderData() as any;
   const qc = useQueryClient();
 
   const [isOpen, setIsOpen] = useState(false);
@@ -67,6 +72,7 @@ function SocialPublicacoesPage() {
     queryFn: () => listSocialPosts(),
     initialData: initialPosts,
     staleTime: 30_000,
+    enabled: !loadError,
   });
 
   const createMut = useMutation({
@@ -103,6 +109,18 @@ function SocialPublicacoesPage() {
     },
     onError: (e: Error) => toast.error(e.message),
   });
+
+  if (loadError) {
+    return (
+      <div className="p-6 max-w-4xl mx-auto">
+        <ErrorState
+          title="Erro ao carregar publicações"
+          description={loadError}
+          onRetry={() => router.invalidate()}
+        />
+      </div>
+    );
+  }
 
   const toggleNetwork = (net: SocialNetwork) => {
     setSelectedNetworks((prev) =>

@@ -27,9 +27,8 @@ import {
   List,
   MessageSquare,
 } from "lucide-react";
-import { ContractEditorSheet } from "@/components/office/contract-editor-sheet";
-import { CommercialBudgetPadSheet } from "@/components/documents/CommercialBudgetPadSheet";
 import { CountertopSigningModal } from "@/components/contracts/CountertopSigningModal";
+import { SegmentedControl } from "@/design-system/components";
 import { SavedSignatureSettingsCard } from "@/components/contracts/saved-signature-settings";
 import { WhatsappLogo } from "@phosphor-icons/react";
 import { toast } from "sonner";
@@ -56,7 +55,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { listContracts, createContract, getContractById } from "@/services/contracts.functions";
+import { listContracts, getContractById } from "@/services/contracts.functions";
 import {
   listContractFolders,
   createContractFolder,
@@ -181,8 +180,6 @@ function ContractsDashboard() {
   const [searchQuery, setSearchQuery] = useState("");
   const [dashboardOpen, setDashboardOpen] = useState(false);
   const [copiedContractId, setCopiedContractId] = useState<string | null>(null);
-  const [quickEditorOpen, setQuickEditorOpen] = useState(false);
-  const [budgetPadOpen, setBudgetPadOpen] = useState(false);
   const [signatureModalOpen, setSignatureModalOpen] = useState(false);
   const [countertopModalOpen, setCountertopModalOpen] = useState(false);
   const [countertopTargetContract] = useState<any>(null);
@@ -512,9 +509,7 @@ function ContractsDashboard() {
       {/* 1. Topo do Cofre de Contratos */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <PageHeader
-          eyebrow="Gestão Jurídica & Compliance"
           title="Contratos e Assinaturas"
-          description="Cofre de documentos, controle de visualização e envelopes eletrônicos com validade jurídica."
         />
         <div className="flex flex-wrap items-center gap-2">
           <Button
@@ -532,22 +527,14 @@ function ContractsDashboard() {
             )}
           </Button>
           <Button
-            type="button"
+            asChild
             variant="outline"
-            onClick={() => setBudgetPadOpen(true)}
             className="h-11 min-h-11 px-3 rounded-lg text-xs font-medium gap-2"
           >
-            <Receipt className="size-4 text-primary" />
-            <span>Orçamento</span>
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => setQuickEditorOpen(true)}
-            className="h-11 min-h-11 px-3 rounded-lg text-xs font-medium gap-2"
-          >
-            <PenTool className="size-4 text-primary" />
-            <span>Minuta Rápida</span>
+            <Link to="/workspace/orcamentos/novo" search={{ mode: "commercial" }}>
+              <Receipt className="size-4 text-primary" />
+              <span>Orçamento</span>
+            </Link>
           </Button>
           <Button
             asChild
@@ -564,30 +551,34 @@ function ContractsDashboard() {
       {/* 2. Barra de Pastas do Cofre (Multi-Tenant Real) & Alternador Cards ⇄ Tabela */}
       <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
         <div className="flex flex-wrap items-center gap-2">
-          <button
+          <Button
             type="button"
+            variant={activeFolderFilter === "all" ? "secondary" : "outline"}
+            size="sm"
             onClick={() => setActiveFolderFilter("all")}
-            className={`inline-flex items-center gap-2 h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg border text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+            className={
               activeFolderFilter === "all"
-                ? "border-primary bg-primary/10 text-primary"
-                : "border-border bg-card text-muted-foreground hover:text-foreground"
-            }`}
+                ? "border border-primary/40 bg-primary/10 text-primary hover:bg-primary/15 gap-2"
+                : "text-muted-foreground hover:text-foreground gap-2"
+            }
           >
             <Folder className="size-4" />
             <span>Todas ({totalContracts})</span>
-          </button>
+          </Button>
 
-          <button
+          <Button
             type="button"
+            variant={activeFolderFilter === "unfiled" ? "secondary" : "outline"}
+            size="sm"
             onClick={() => setActiveFolderFilter("unfiled")}
-            className={`inline-flex items-center gap-2 h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg border text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+            className={
               activeFolderFilter === "unfiled"
-                ? "border-primary bg-primary/10 text-primary"
-                : "border-border bg-card text-muted-foreground hover:text-foreground"
-            }`}
+                ? "border border-primary/40 bg-primary/10 text-primary hover:bg-primary/15 gap-2"
+                : "text-muted-foreground hover:text-foreground gap-2"
+            }
           >
             <span>Cofre Geral ({unfiledCount})</span>
-          </button>
+          </Button>
 
           {foldersList.map((folder: any) => (
             <div key={folder.id} className="inline-flex items-center gap-1">
@@ -610,38 +601,44 @@ function ContractsDashboard() {
                 </div>
               ) : (
                 <div className="inline-flex items-center rounded-lg border border-border bg-card overflow-hidden">
-                  <button
+                  <Button
                     type="button"
+                    variant="ghost"
+                    size="sm"
                     onClick={() => setActiveFolderFilter(folder.id)}
-                    className={`inline-flex items-center gap-2 h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                    className={`rounded-none gap-2 ${
                       activeFolderFilter === folder.id
-                        ? "bg-primary/10 text-primary"
+                        ? "bg-primary/10 text-primary hover:bg-primary/15"
                         : "text-foreground hover:bg-muted/50"
                     }`}
                   >
                     <Folder className="size-4" />
                     <span>{folder.name}</span>
                     <span className="text-muted-foreground">({folder.contractCount})</span>
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
+                    variant="ghost"
+                    size="iconSm"
                     aria-label={`Renomear pasta ${folder.name}`}
                     onClick={() => {
                       setRenamingFolderId(folder.id);
                       setRenameFolderValue(folder.name);
                     }}
-                    className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-2 text-muted-foreground hover:text-foreground border-l border-border/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="rounded-none text-muted-foreground hover:text-foreground border-l border-border/60"
                   >
                     <Pencil className="size-3" />
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
+                    variant="ghost"
+                    size="iconSm"
                     aria-label={`Excluir pasta ${folder.name}`}
                     onClick={() => handleDeleteFolder(folder.id)}
-                    className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-2 text-muted-foreground hover:text-destructive border-l border-border/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="rounded-none text-muted-foreground hover:text-destructive border-l border-border/60"
                   >
                     <Trash2 className="size-3" />
-                  </button>
+                  </Button>
                 </div>
               )}
             </div>
@@ -689,34 +686,15 @@ function ContractsDashboard() {
         </div>
 
         {/* Alternador Cards ⇄ Tabela (Stripe / Linear) */}
-        <div className="inline-flex items-center rounded-lg border border-border bg-card p-1 shrink-0">
-          <button
-            type="button"
-            onClick={() => setViewMode("cards")}
-            aria-label="Visualização em Cards"
-            className={`inline-flex items-center gap-2 h-11 min-h-11 sm:h-8 sm:min-h-0 px-3 rounded-md text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-              viewMode === "cards"
-                ? "bg-primary/10 text-primary border border-primary/20 shadow-2xs"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            <LayoutGrid className="size-4" />
-            <span className="hidden sm:inline">Cards</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode("table")}
-            aria-label="Visualização em Tabela Densa"
-            className={`inline-flex items-center gap-2 h-11 min-h-11 sm:h-8 sm:min-h-0 px-3 rounded-md text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-              viewMode === "table"
-                ? "bg-primary/10 text-primary border border-primary/20 shadow-2xs"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            <List className="size-4" />
-            <span className="hidden sm:inline">Tabela</span>
-          </button>
-        </div>
+        <SegmentedControl
+          size="sm"
+          value={viewMode}
+          onChange={(val) => setViewMode(val === "table" ? "table" : "cards")}
+          options={[
+            { id: "cards", label: "Cards", icon: <LayoutGrid className="size-3.5" /> },
+            { id: "table", label: "Tabela", icon: <List className="size-3.5" /> },
+          ]}
+        />
       </div>
 
       {/* 3. Toolbar Canônica */}
@@ -760,18 +738,11 @@ function ContractsDashboard() {
           ))}
         </div>
       ) : filteredContracts.length === 0 ? (
-        <div className="py-20 text-center space-y-4 bg-card rounded-lg p-8 border border-dashed border-border">
-          <div className="size-12 mx-auto rounded-lg bg-muted/60 flex items-center justify-center text-muted-foreground">
-            <FileSignature className="size-6" />
-          </div>
+        <div className="py-16 text-center space-y-3 rounded-lg p-8 border border-dashed border-border">
+          <FileSignature className="size-8 mx-auto text-muted-foreground/60" />
           <h2 className="text-sm font-bold text-foreground">Nenhum contrato encontrado</h2>
-          <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-            {searchQuery || activeTab !== "all" || activeFolderFilter !== "all"
-              ? "Tente ajustar o filtro de pasta, busca ou status."
-              : "Crie seu primeiro documento digital ou suba um arquivo PDF/Word para coleta de assinaturas."}
-          </p>
-          <Button asChild size="sm" variant="outline" className="rounded-lg h-11 min-h-11 sm:h-10 sm:min-h-0 px-4 text-xs font-semibold mt-2">
-            <Link to="/workspace/contratos/novo">Criar Primeiro Contrato</Link>
+          <Button asChild size="sm" variant="outline" className="rounded-lg h-11 min-h-11 px-4 text-xs font-semibold">
+            <Link to="/workspace/contratos/novo">Novo Contrato</Link>
           </Button>
         </div>
       ) : viewMode === "table" ? (
@@ -910,30 +881,36 @@ function ContractsDashboard() {
                               </Link>
                             </Button>
                           )}
-                          <button
+                          <Button
                             type="button"
+                            variant="ghost"
+                            size="iconSm"
                             aria-label="Copiar Link de Assinatura"
                             onClick={(e) => handleCopyLink(e, contract)}
-                            className="size-11 min-h-11 sm:size-8 sm:min-h-0 rounded-md flex items-center justify-center hover:bg-muted text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            className="text-muted-foreground hover:text-foreground"
                           >
                             {isCopied ? <Check className="size-4 text-emerald-600" /> : <Copy className="size-4" />}
-                          </button>
-                          <button
+                          </Button>
+                          <Button
                             type="button"
+                            variant="ghost"
+                            size="iconSm"
                             aria-label="Compartilhar no WhatsApp"
                             onClick={(e) => handleShareWhatsApp(e, contract)}
-                            className="size-11 min-h-11 sm:size-8 sm:min-h-0 rounded-md flex items-center justify-center hover:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            className="hover:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
                           >
                             <WhatsappLogo className="size-4" />
-                          </button>
-                          <button
+                          </Button>
+                          <Button
                             type="button"
+                            variant="ghost"
+                            size="iconSm"
                             aria-label="Baixar PDF"
                             onClick={() => handleDownloadContractPdf(contract.id)}
-                            className="size-11 min-h-11 sm:size-8 sm:min-h-0 rounded-md flex items-center justify-center hover:bg-muted text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            className="text-muted-foreground hover:text-foreground"
                           >
                             <Download className="size-4" />
-                          </button>
+                          </Button>
                           <CrudActionsMenu
                             triggerVariant="ghost"
                             triggerClassName="size-11 min-h-11 sm:size-8 sm:min-h-0 p-0 rounded-md hover:bg-muted flex items-center justify-center"
@@ -1186,33 +1163,39 @@ function ContractsDashboard() {
 
                   {/* Ações Rápidas de 1 Toque (Sem esconder em Kebab) */}
                   <div className="flex items-center gap-1">
-                    <button
+                    <Button
                       type="button"
+                      variant="outline"
+                      size="iconSm"
                       aria-label="Copiar Link de Assinatura"
                       onClick={(e) => handleCopyLink(e, contract)}
                       title="Copiar Link de Assinatura"
-                      className="inline-flex items-center justify-center size-11 min-h-11 sm:size-9 sm:min-h-0 rounded-lg border border-border/70 hover:bg-muted text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="text-muted-foreground hover:text-foreground"
                     >
                       {isCopied ? <Check className="size-4 text-emerald-600" /> : <Copy className="size-4" />}
-                    </button>
-                    <button
+                    </Button>
+                    <Button
                       type="button"
+                      variant="outline"
+                      size="iconSm"
                       aria-label="Compartilhar no WhatsApp"
                       onClick={(e) => handleShareWhatsApp(e, contract)}
                       title="Compartilhar no WhatsApp"
-                      className="inline-flex items-center justify-center size-11 min-h-11 sm:size-9 sm:min-h-0 rounded-lg border border-border/70 hover:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="hover:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
                     >
                       <WhatsappLogo className="size-4" />
-                    </button>
-                    <button
+                    </Button>
+                    <Button
                       type="button"
+                      variant="outline"
+                      size="iconSm"
                       aria-label="Baixar Documento PDF"
                       onClick={() => handleDownloadContractPdf(contract.id)}
                       title="Baixar PDF"
-                      className="inline-flex items-center justify-center size-11 min-h-11 sm:size-9 sm:min-h-0 rounded-lg border border-border/70 hover:bg-muted text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="text-muted-foreground hover:text-foreground"
                     >
                       <Download className="size-4" />
-                    </button>
+                    </Button>
 
                     <CrudActionsMenu
                       triggerVariant="outline"
@@ -1283,37 +1266,6 @@ function ContractsDashboard() {
           }}
         />
       )}
-      <CommercialBudgetPadSheet open={budgetPadOpen} onOpenChange={setBudgetPadOpen} />
-
-      {quickEditorOpen && (
-        <ContractEditorSheet
-          onClose={() => setQuickEditorOpen(false)}
-          onSaveDocument={async (doc) => {
-            try {
-              const res = await createContract({
-                data: {
-                  title: doc.title || "Minuta Contratual",
-                  category: "service_agreement",
-                  contentMarkdown: doc.content || "Minuta contratual emitida.",
-                  clauses: [],
-                  variables: doc.variables || {},
-                  signatureFields: [],
-                  pageCount: 1,
-                },
-              });
-              toast.success("Minuta salva no Cofre de Contratos!");
-              setQuickEditorOpen(false);
-              await refetch();
-              if (res?.contract?.id) {
-                router.navigate({ to: "/workspace/contratos/$id/editor", params: { id: res.contract.id } });
-              }
-            } catch (err: any) {
-              toast.error(err?.message || "Erro ao salvar minuta no banco.");
-            }
-          }}
-        />
-      )}
-
       {/* Modal Minha Assinatura & Prontidão da Equipe */}
       <Dialog open={signatureModalOpen} onOpenChange={setSignatureModalOpen}>
         <DialogContent className="sm:max-w-2xl pt-safe-modal max-h-dvh overflow-y-auto">

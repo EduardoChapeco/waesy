@@ -194,7 +194,7 @@ function RegisterPage() {
                     type="button"
                     variant="outline"
                     onClick={() => handleOAuth("google")}
-                    className="w-full h-11 min-h-11 rounded-xl font-semibold gap-2 text-sm"
+                    className="w-full h-11 min-h-11 rounded-lg font-semibold gap-2 text-sm"
                   >
                     <GoogleLogo className="size-4" weight="bold" />
                     Continuar com Google
@@ -235,7 +235,7 @@ function RegisterPage() {
                 <Button
                   type="button"
                   onClick={handleNextStep1}
-                  className="w-full h-11 min-h-11 rounded-xl font-semibold gap-2 text-sm"
+                  className="w-full h-11 min-h-11 rounded-lg font-semibold gap-2 text-sm"
                 >
                   <span>Prosseguir</span>
                   <ArrowRight className="size-4" />
@@ -271,7 +271,7 @@ function RegisterPage() {
                     type="button"
                     variant="outline"
                     onClick={() => setStep(1)}
-                    className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold gap-2 shrink-0"
+                    className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 shrink-0"
                   >
                     <ArrowLeft className="size-4" />
                     <span>Voltar</span>
@@ -279,7 +279,7 @@ function RegisterPage() {
                   <Button
                     type="button"
                     onClick={handleNextStep2}
-                    className="flex-1 h-11 min-h-11 rounded-xl font-semibold gap-2 text-sm"
+                    className="flex-1 h-11 min-h-11 rounded-lg font-semibold gap-2 text-sm"
                   >
                     <span>Continuar</span>
                     <ArrowRight className="size-4" />
@@ -339,7 +339,7 @@ function RegisterPage() {
                               setTermsSlug("termos");
                               setIsTermsOpen(true);
                             }}
-                            className="text-foreground font-semibold hover:underline cursor-pointer"
+                            className="text-foreground font-semibold hover:underline cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             Termos de Uso
                           </button>{" "}
@@ -350,7 +350,7 @@ function RegisterPage() {
                               setTermsSlug("privacidade");
                               setIsTermsOpen(true);
                             }}
-                            className="text-foreground font-semibold hover:underline cursor-pointer"
+                            className="text-foreground font-semibold hover:underline cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             Política de Privacidade (LGPD)
                           </button>
@@ -367,14 +367,14 @@ function RegisterPage() {
                     type="button"
                     variant="outline"
                     onClick={() => setStep(2)}
-                    className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold gap-2 shrink-0"
+                    className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 shrink-0"
                   >
                     <ArrowLeft className="size-4" />
                     <span>Voltar</span>
                   </Button>
                   <Button
                     type="submit"
-                    className="flex-1 h-11 min-h-11 rounded-xl font-bold bg-primary text-primary-foreground gap-2 text-sm"
+                    className="flex-1 h-11 min-h-11 rounded-lg font-bold bg-primary text-primary-foreground gap-2 text-sm"
                     disabled={form.formState.isSubmitting}
                   >
                     {form.formState.isSubmitting ? "Criando..." : "Criar Conta"}

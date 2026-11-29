@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { MessageSquare, Clock, MapPin, Calendar, Users, CheckCircle2, ChevronRight, ChevronLeft, UserCheck, MoreVertical, Edit3, FileText, Plane, Trash2, AlertTriangle, Paperclip, ShieldCheck, Bell, Sparkles, Tag } from 'lucide-react';
+import { MessageSquare, Clock, MapPin, Calendar, Users, CheckCircle2, ChevronRight, ChevronLeft, UserCheck, MoreVertical, Edit3, FileText, Plane, Trash2, AlertTriangle, Paperclip, ShieldCheck, Bell, Tag } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
@@ -85,34 +85,49 @@ export function LeadCard({
     };
   }, [lead.last_contacted_at, lead.created_at]);
 
-  // Pax & room formatting (preserving child ages when present)
+  // Pax & room formatting (preserving exact per-room distribution & child ages)
   const paxBreakdown = useMemo(() => {
-    const rooms = Array.isArray(lead.room_occupancies)
-      ? lead.room_occupancies
-      : Array.isArray(lead.custom_fields?.room_occupancies)
-        ? lead.custom_fields.room_occupancies
-        : [];
-    const adults = rooms.length > 0
-      ? rooms.reduce((s: number, r: any) => s + Number(r.adultsCount || 1), 0)
-      : (lead.pax_adults || 1);
-    const childAges: number[] = Array.isArray(lead.children_ages) && lead.children_ages.length > 0
-      ? lead.children_ages
-      : Array.isArray(lead.pax_ages) && lead.pax_ages.length > 0
-        ? lead.pax_ages
-        : rooms.flatMap((r: any) => (Array.isArray(r.childrenAges) ? r.childrenAges : []));
-    const children = Math.max(lead.pax_children || 0, childAges.length);
-    const infants = lead.pax_infants || 0;
-    const total = adults + children + infants;
+    const rooms =
+      Array.isArray(lead.room_occupancies) && lead.room_occupancies.length > 0
+        ? lead.room_occupancies
+        : Array.isArray(lead.custom_fields?.rooms_distribution) &&
+            lead.custom_fields.rooms_distribution.length > 0
+          ? lead.custom_fields.rooms_distribution
+          : Array.isArray(lead.custom_fields?.room_occupancies) &&
+              lead.custom_fields.room_occupancies.length > 0
+            ? lead.custom_fields.room_occupancies
+            : [];
+    const adults =
+      rooms.length > 0
+        ? rooms.reduce((s: number, r: any) => s + Math.max(1, Number(r?.adults ?? r?.adultsCount ?? 1)), 0)
+        : Number(lead.pax_adults || 1);
+    const roomChildAges: number[] = rooms.flatMap((r: any) =>
+      Array.isArray(r?.childrenAges) ? r.childrenAges.map(Number) : [],
+    );
+    const childAges: number[] =
+      roomChildAges.length > 0
+        ? roomChildAges
+        : Array.isArray(lead.children_ages) && lead.children_ages.length > 0
+          ? lead.children_ages.map(Number)
+          : Array.isArray(lead.pax_ages) && lead.pax_ages.length > 0
+            ? lead.pax_ages.map(Number)
+            : [];
+    const children = Math.max(Number(lead.pax_children || 0), childAges.length);
+    const infants = Number(lead.pax_infants || 0);
+    const total = adults + children + (childAges.length === 0 ? infants : 0);
+    const isGroup = total >= 10 || Boolean(lead.custom_fields?.is_group_excursion);
     const parts: string[] = [];
-    if (rooms.length > 1) parts.push(`${rooms.length} qtos`);
+    if (rooms.length > 0) parts.push(`${rooms.length} ${rooms.length === 1 ? "qto" : "qtos"}`);
     if (adults > 0) parts.push(`${adults} adt`);
     if (children > 0) {
       parts.push(childAges.length > 0 ? `${children} cri (${childAges.join(", ")}a)` : `${children} cri`);
     }
     if (infants > 0 && childAges.length === 0) parts.push(`${infants} inf`);
+    if (isGroup) parts.push("Grupo");
     return {
       total: parts.length > 0 ? parts.join(" · ") : `${total} Pax`,
       detail: parts.join(", "),
+      isGroup,
     };
   }, [lead.pax_adults, lead.pax_children, lead.pax_infants, lead.children_ages, lead.pax_ages, lead.room_occupancies, lead.custom_fields]);
 
@@ -437,7 +452,7 @@ export function LeadCard({
         {isBonitoOrNoronha && (
           <div className="pt-1">
             <span className="text-3xs font-bold px-2 py-1 rounded-md bg-warning/10 text-warning-strong border border-warning/30 inline-flex items-center gap-1">
-              <Sparkles className="size-3 shrink-0" />
+              <MapPin className="size-3 shrink-0" />
               <span>{isBonitoOrNoronha}</span>
             </span>
           </div>

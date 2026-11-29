@@ -196,6 +196,13 @@ describe("M3, M4 & M5 — Meta CAPI Real, Studio AI Unificada, Crop Zero-Drift e
           salary_cents: 600000,
           created_at: "2026-11-01T00:00:00Z",
         },
+        {
+          company_rating: 4.5,
+          pros: "Ótima equipe",
+          exit_reason: "Mudança de cidade",
+          salary_cents: 500000,
+          created_at: "2026-11-05T00:00:00Z",
+        },
       ],
       error: null,
     });
@@ -206,9 +213,9 @@ describe("M3, M4 & M5 — Meta CAPI Real, Studio AI Unificada, Crop Zero-Drift e
         storeId: "11111111-1111-4111-8111-111111111111",
       },
     });
-    expect(insights.total_reviews).toBe(2);
+    expect(insights.total_reviews).toBe(3);
     expect(insights.average_rating).toBe(4.5);
     expect(insights.average_salary_cents).toBe(500000);
-    expect(insights.salary_samples_count).toBe(2);
+    expect(insights.salary_samples_count).toBe(3);
   });
 });

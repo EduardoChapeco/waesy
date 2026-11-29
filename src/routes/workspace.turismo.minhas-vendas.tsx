@@ -1,20 +1,14 @@
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
 import {
-  Award,
   CheckCircle2,
-  DollarSign,
   Loader2,
   Receipt,
   RefreshCw,
-  ShieldCheck,
-  TrendingUp,
-  Users,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -148,37 +142,25 @@ function MySalesAndAgencyDashboardPage() {
   const summary = personal?.summary;
   const tier = summary?.tier;
   const grossGrowth = summary?.grossGrowth;
+  const agencyGrowth = agency?.totals?.growth;
+  const hasAgencyComparative = Boolean(agencyGrowth && (agencyGrowth.previousValueCents || 0) > 0);
+  const hasPersonalComparative = Boolean(grossGrowth && (grossGrowth.previousValueCents || 0) > 0);
+  const receipts = personal?.receipts || [];
+  const personalEligibleCents =
+    (summary?.eligibleAwardCents || 0) + (summary?.approvedAwardCents || 0);
 
   return (
-    <div className="p-4 sm:p-6 space-y-6 w-full motion-reduce:transition-none">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-4">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="outline" className="gap-2 text-emerald-700 dark:text-emerald-300">
-              <ShieldCheck className="w-3.5 h-3.5" />
-              Premiação Por Fora da Folha CLT
-            </Badge>
-            {personal?.canInspectAnyAgent ? (
-              <Badge variant="secondary">Visão Gerencial & Por Agente</Badge>
-            ) : (
-              <Badge variant="secondary">Minha Produção Individual</Badge>
-            )}
-          </div>
-          <h1 className="text-xl sm:text-2xl font-bold text-foreground">
-            {personal?.canInspectAnyAgent
-              ? "Vendas da Agência & Desempenho por Agente"
-              : "Minhas Vendas & Recibos de Premiação"}
-          </h1>
-          <p className="text-xs sm:text-sm text-muted-foreground">
-            Acompanhe produção mensal, crescimento comparativo, faixa de premiação e recibos automáticos.
-          </p>
-        </div>
+    <div className="px-0 sm:px-6 py-4 sm:py-6 space-y-6 w-full motion-reduce:transition-none">
+      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/60 pb-4">
+        <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
+          {personal?.canInspectAnyAgent ? "Vendas" : "Minhas Vendas"}
+        </h1>
 
         <div className="flex flex-wrap items-center gap-2">
           <Input
             type="month"
             aria-label="Competência mensal"
-            className="h-11 w-40"
+            className="h-11 min-h-11 w-40 rounded-lg tabular-nums"
             value={competenceMonth}
             onChange={(e) => {
               const nextMonth = e.target.value;
@@ -190,351 +172,372 @@ function MySalesAndAgencyDashboardPage() {
             type="button"
             variant="outline"
             disabled={loading}
-            className="h-11 min-h-11 focus-visible:ring-2"
+            className="h-11 min-h-11 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             onClick={() => reloadData(competenceMonth, selectedAgentId)}
           >
             {loading ? (
-              <Loader2 className="w-4 h-4 mr-2 animate-spin motion-reduce:animate-none" />
+              <Loader2 className="size-4 mr-2 animate-spin motion-reduce:animate-none" />
             ) : (
-              <RefreshCw className="w-4 h-4 mr-2" />
+              <RefreshCw className="size-4 mr-2" />
             )}
             Atualizar
           </Button>
         </div>
-      </div>
+      </header>
 
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-5">
-        <TabsList className="h-auto p-1 gap-1 justify-start overflow-x-auto carousel w-full">
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
+        <TabsList className="h-auto p-1 gap-1 justify-start overflow-x-auto carousel w-full sm:w-auto">
           {personal?.canInspectAnyAgent && (
-            <TabsTrigger value="agencia" className="h-11 px-4 text-xs font-semibold">
-              <Users className="w-4 h-4 mr-2" />
-              Vendas da Agência (Geral & Agente por Agente)
+            <TabsTrigger value="agencia" className="h-11 min-h-11 px-4 text-xs font-semibold">
+              Equipe
             </TabsTrigger>
           )}
-          <TabsTrigger value="consultor" className="h-11 px-4 text-xs font-semibold">
-            <Award className="w-4 h-4 mr-2" />
-            {selectedAgentId ? `Consultor: ${personal.agent.name}` : "Minhas Vendas & Faixa"}
+          <TabsTrigger value="consultor" className="h-11 min-h-11 px-4 text-xs font-semibold">
+            {selectedAgentId ? personal.agent.name : "Minhas Vendas"}
           </TabsTrigger>
-          <TabsTrigger value="recibos" className="h-11 px-4 text-xs font-semibold">
-            <Receipt className="w-4 h-4 mr-2" />
-            Recibos Por Fora ({(personal?.receipts || []).length})
+          <TabsTrigger value="recibos" className="h-11 min-h-11 px-4 text-xs font-semibold">
+            <span>Recibos</span>
+            {receipts.length > 0 && (
+              <span className="ml-2 text-2xs tabular-nums text-muted-foreground">
+                {receipts.length}
+              </span>
+            )}
           </TabsTrigger>
         </TabsList>
 
         {personal?.canInspectAnyAgent && agency && (
-          <TabsContent value="agencia" className="space-y-5">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardDescription>Vendas da Agência ({competenceMonth})</CardDescription>
-                  <CardTitle className="text-xl tabular-nums">
-                    {formatMoney(agency.totals.grossSalesCents)}
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="pt-0 text-xs text-muted-foreground flex items-center justify-between">
-                  <span>{agency.totals.salesCount} reserva(s)</span>
-                  <span
-                    className={
-                      agency.totals.growth.growthPct >= 0
-                        ? "text-emerald-700 dark:text-emerald-300 font-semibold"
-                        : "text-destructive font-semibold"
-                    }
-                  >
-                    {agency.totals.growth.growthPct >= 0 ? "+" : ""}
-                    {agency.totals.growth.growthPct.toFixed(1)}% vs ant.
-                  </span>
-                </CardContent>
-              </Card>
+          <TabsContent value="agencia" className="space-y-6">
+            <div className="grid grid-cols-2 lg:grid-cols-4 border-y border-border/60 divide-y sm:divide-y-0 sm:divide-x divide-border/50">
+              <div className="py-4 px-3 sm:px-4 space-y-1">
+                <p className="text-xs text-muted-foreground">Vendas brutas</p>
+                <p className="text-xl font-semibold tabular-nums text-foreground">
+                  {formatMoney(agency.totals.grossSalesCents)}
+                </p>
+                <div className="text-xs text-muted-foreground flex items-center justify-between gap-2">
+                  <span className="tabular-nums">{agency.totals.salesCount} reserva(s)</span>
+                  {hasAgencyComparative && agencyGrowth && (
+                    <span
+                      className={
+                        agencyGrowth.growthPct > 0
+                          ? "text-emerald-700 dark:text-emerald-400 font-medium tabular-nums"
+                          : agencyGrowth.growthPct < 0
+                            ? "text-destructive font-medium tabular-nums"
+                            : "text-muted-foreground tabular-nums"
+                      }
+                    >
+                      {agencyGrowth.growthPct > 0 ? "+" : ""}
+                      {agencyGrowth.growthPct.toFixed(1)}%
+                    </span>
+                  )}
+                </div>
+              </div>
 
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardDescription>Receita da Agência (Comissão + Over)</CardDescription>
-                  <CardTitle className="text-xl tabular-nums text-primary">
-                    {formatMoney(agency.totals.agencyRevenueCents)}
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="pt-0 text-xs text-muted-foreground">
-                  Lucro Pós-Variável: {formatMoney(agency.totals.agencyProfitCents)}
-                </CardContent>
-              </Card>
+              <div className="py-4 px-3 sm:px-4 space-y-1">
+                <p className="text-xs text-muted-foreground">Receita agência</p>
+                <p className="text-xl font-semibold tabular-nums text-foreground">
+                  {formatMoney(agency.totals.agencyRevenueCents)}
+                </p>
+                <p className="text-xs text-muted-foreground tabular-nums">
+                  Líquido: {formatMoney(agency.totals.agencyProfitCents)}
+                </p>
+              </div>
 
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardDescription>Premiações Liberadas p/ Pagar</CardDescription>
-                  <CardTitle className="text-xl tabular-nums text-blue-700 dark:text-blue-300">
-                    {formatMoney(agency.totals.awardsEligibleCents)}
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="pt-0 text-xs text-muted-foreground">
-                  Aguardando baixa op.: {formatMoney(agency.totals.awardsPendingCents)}
-                </CardContent>
-              </Card>
+              <div className="py-4 px-3 sm:px-4 space-y-1">
+                <p className="text-xs text-muted-foreground">A pagar</p>
+                <p
+                  className={
+                    (agency.totals.awardsEligibleCents || 0) > 0
+                      ? "text-xl font-semibold tabular-nums text-primary"
+                      : "text-xl font-semibold tabular-nums text-foreground"
+                  }
+                >
+                  {formatMoney(agency.totals.awardsEligibleCents)}
+                </p>
+                <p className="text-xs text-muted-foreground tabular-nums">
+                  Pendente: {formatMoney(agency.totals.awardsPendingCents)}
+                </p>
+              </div>
 
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardDescription>Já Pago Por Fora no Mês</CardDescription>
-                  <CardTitle className="text-xl tabular-nums text-emerald-700 dark:text-emerald-300">
-                    {formatMoney(agency.totals.awardsPaidCents)}
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="pt-0 text-xs text-muted-foreground">
-                  {agency.receipts.length} recibo(s) emitido(s)
-                </CardContent>
-              </Card>
+              <div className="py-4 px-3 sm:px-4 space-y-1">
+                <p className="text-xs text-muted-foreground">Pago no mês</p>
+                <p
+                  className={
+                    (agency.totals.awardsPaidCents || 0) > 0
+                      ? "text-xl font-semibold tabular-nums text-emerald-700 dark:text-emerald-400"
+                      : "text-xl font-semibold tabular-nums text-foreground"
+                  }
+                >
+                  {formatMoney(agency.totals.awardsPaidCents)}
+                </p>
+                <p className="text-xs text-muted-foreground tabular-nums">
+                  {agency.receipts.length} recibo(s)
+                </p>
+              </div>
             </div>
 
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle className="text-base font-semibold">
-                  Desempenho Agente por Agente
-                </CardTitle>
-                <CardDescription>
-                  Clique em "Inspecionar" para detalhar vendas ou em "Pagar Por Fora" para emitir recibo automático.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="pt-0 overflow-x-auto table">
-                <table className="w-full text-sm">
-                  <thead className="bg-muted/50 text-xs text-muted-foreground">
+            <section className="space-y-3">
+              <h2 className="text-sm font-semibold text-foreground px-2 sm:px-0">Equipe</h2>
+              <div className="overflow-x-auto table-container">
+                <table className="w-full text-sm border-collapse">
+                  <thead className="border-b border-border/60 text-xs text-muted-foreground">
                     <tr>
-                      <th className="text-left px-3 py-2 font-medium">Agente / Regime</th>
-                      <th className="text-left px-3 py-2 font-medium">Faixa Atual</th>
-                      <th className="text-right px-3 py-2 font-medium">Vendas Brutas</th>
-                      <th className="text-right px-3 py-2 font-medium">Cresc. MoM</th>
-                      <th className="text-right px-3 py-2 font-medium">Receita Agência</th>
-                      <th className="text-right px-3 py-2 font-medium">Liberado Por Fora</th>
-                      <th className="text-right px-3 py-2 font-medium">Pago Por Fora</th>
-                      <th className="text-right px-3 py-2 font-medium">Ações</th>
+                      <th className="text-left px-3 py-3 font-medium">Agente</th>
+                      <th className="text-left px-3 py-3 font-medium">Faixa</th>
+                      <th className="text-right px-3 py-3 font-medium">Vendas</th>
+                      <th className="text-right px-3 py-3 font-medium">Var.</th>
+                      <th className="text-right px-3 py-3 font-medium">Receita</th>
+                      <th className="text-right px-3 py-3 font-medium">Liberado</th>
+                      <th className="text-right px-3 py-3 font-medium">Pago</th>
+                      <th className="text-right px-3 py-3 font-medium">Ações</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-border">
+                  <tbody className="divide-y divide-border/50">
                     {agency.agentsBreakdown.length === 0 ? (
                       <tr>
-                        <td colSpan={8} className="px-3 py-8 text-center text-xs text-muted-foreground">
-                          Nenhum agente ativo ou venda encontrada para esta competência.
+                        <td colSpan={8} className="px-3 py-10 text-center text-xs text-muted-foreground">
+                          Nenhuma venda registrada nesta competência.
                         </td>
                       </tr>
                     ) : (
-                      agency.agentsBreakdown.map((ag: any) => (
-                        <tr key={ag.profileId || ag.agentName}>
-                          <td className="px-3 py-3">
-                            <div className="font-semibold text-foreground">{ag.agentName}</div>
-                            <div className="text-xs text-muted-foreground">
-                              {ag.salesCount} venda(s) • {ag.employmentType.toUpperCase()}
-                            </div>
-                          </td>
-                          <td className="px-3 py-3">
-                            <Badge variant="outline">{ag.activeTierName}</Badge>
-                          </td>
-                          <td className="px-3 py-3 text-right tabular-nums font-medium">
-                            {formatMoney(ag.grossSalesCents)}
-                          </td>
-                          <td className="px-3 py-3 text-right tabular-nums text-xs">
-                            <span
+                      agency.agentsBreakdown.map((ag: any) => {
+                        const hasAgentDelta = Number(ag.prevMonthGrowthPct || 0) !== 0;
+                        return (
+                          <tr
+                            key={ag.profileId || ag.agentName}
+                            className="hover:bg-muted/30 transition-colors"
+                          >
+                            <td className="px-3 py-3">
+                              <div className="font-medium text-foreground">{ag.agentName}</div>
+                              <div className="text-xs text-muted-foreground tabular-nums">
+                                {ag.salesCount} venda(s) · {ag.employmentType.toUpperCase()}
+                              </div>
+                            </td>
+                            <td className="px-3 py-3">
+                              <Badge variant="outline" className="font-normal">
+                                {ag.activeTierName}
+                              </Badge>
+                            </td>
+                            <td className="px-3 py-3 text-right tabular-nums font-medium text-foreground">
+                              {formatMoney(ag.grossSalesCents)}
+                            </td>
+                            <td className="px-3 py-3 text-right tabular-nums text-xs">
+                              {hasAgentDelta ? (
+                                <span
+                                  className={
+                                    ag.prevMonthGrowthPct > 0
+                                      ? "text-emerald-700 dark:text-emerald-400 font-medium"
+                                      : "text-destructive font-medium"
+                                  }
+                                >
+                                  {ag.prevMonthGrowthPct > 0 ? "+" : ""}
+                                  {ag.prevMonthGrowthPct.toFixed(1)}%
+                                </span>
+                              ) : (
+                                <span className="text-muted-foreground">—</span>
+                              )}
+                            </td>
+                            <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">
+                              {formatMoney(ag.agencyRevenueCents)}
+                            </td>
+                            <td
                               className={
-                                ag.prevMonthGrowthPct >= 0
-                                  ? "text-emerald-700 dark:text-emerald-300 font-semibold"
-                                  : "text-destructive font-semibold"
+                                (ag.awardEligibleCents || 0) > 0
+                                  ? "px-3 py-3 text-right tabular-nums font-medium text-primary"
+                                  : "px-3 py-3 text-right tabular-nums text-muted-foreground"
                               }
                             >
-                              {ag.prevMonthGrowthPct >= 0 ? "+" : ""}
-                              {ag.prevMonthGrowthPct.toFixed(1)}%
-                            </span>
-                          </td>
-                          <td className="px-3 py-3 text-right tabular-nums">
-                            {formatMoney(ag.agencyRevenueCents)}
-                          </td>
-                          <td className="px-3 py-3 text-right tabular-nums font-semibold text-blue-700 dark:text-blue-300">
-                            {formatMoney(ag.awardEligibleCents)}
-                          </td>
-                          <td className="px-3 py-3 text-right tabular-nums text-emerald-700 dark:text-emerald-300">
-                            {formatMoney(ag.awardPaidCents)}
-                          </td>
-                          <td className="px-3 py-3 text-right">
-                            <div className="flex items-center justify-end gap-2">
-                              {ag.profileId && (
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  className="h-11 min-h-11 focus-visible:ring-2"
-                                  onClick={() => {
-                                    setSelectedAgentId(ag.profileId);
-                                    setActiveTab("consultor");
-                                    void reloadData(competenceMonth, ag.profileId);
-                                  }}
-                                >
-                                  Inspecionar
-                                </Button>
-                              )}
-                              {ag.unpaidEligibleSheetIds.length > 0 && (
-                                <Button
-                                  type="button"
-                                  variant="default"
-                                  disabled={issuingForAgent === (ag.profileId || ag.agentName)}
-                                  className="h-11 min-h-11 focus-visible:ring-2"
-                                  onClick={() => handlePayAgentOffPayroll(ag)}
-                                >
-                                  <Receipt className="w-4 h-4 mr-2" />
-                                  Pagar Por Fora
-                                </Button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      ))
+                              {formatMoney(ag.awardEligibleCents)}
+                            </td>
+                            <td
+                              className={
+                                (ag.awardPaidCents || 0) > 0
+                                  ? "px-3 py-3 text-right tabular-nums text-emerald-700 dark:text-emerald-400"
+                                  : "px-3 py-3 text-right tabular-nums text-muted-foreground"
+                              }
+                            >
+                              {formatMoney(ag.awardPaidCents)}
+                            </td>
+                            <td className="px-3 py-3 text-right">
+                              <div className="flex items-center justify-end gap-2">
+                                {ag.profileId && (
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    className="h-11 min-h-11 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                    onClick={() => {
+                                      setSelectedAgentId(ag.profileId);
+                                      setActiveTab("consultor");
+                                      void reloadData(competenceMonth, ag.profileId);
+                                    }}
+                                  >
+                                    Ver
+                                  </Button>
+                                )}
+                                {ag.unpaidEligibleSheetIds.length > 0 && (
+                                  <Button
+                                    type="button"
+                                    variant="default"
+                                    disabled={issuingForAgent === (ag.profileId || ag.agentName)}
+                                    className="h-11 min-h-11 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                    onClick={() => handlePayAgentOffPayroll(ag)}
+                                  >
+                                    <Receipt className="size-4 mr-2" />
+                                    Pagar
+                                  </Button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
                     )}
                   </tbody>
                 </table>
-              </CardContent>
-            </Card>
+              </div>
+            </section>
           </TabsContent>
         )}
 
-        <TabsContent value="consultor" className="space-y-5">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <Card>
-              <CardHeader className="pb-2">
-                <CardDescription>Minhas Vendas Brutas</CardDescription>
-                <CardTitle className="text-xl tabular-nums flex items-center gap-2">
-                  <DollarSign className="w-5 h-5 text-primary" />
-                  {formatMoney(summary?.totalGrossCents)}
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="pt-0 text-xs text-muted-foreground flex items-center justify-between">
-                <span>{summary?.salesCount || 0} reserva(s)</span>
-                {grossGrowth && (
+        <TabsContent value="consultor" className="space-y-6">
+          <div className="grid grid-cols-2 lg:grid-cols-4 border-y border-border/60 divide-y sm:divide-y-0 sm:divide-x divide-border/50">
+            <div className="py-4 px-3 sm:px-4 space-y-1">
+              <p className="text-xs text-muted-foreground">Vendas brutas</p>
+              <p className="text-xl font-semibold tabular-nums text-foreground">
+                {formatMoney(summary?.totalGrossCents)}
+              </p>
+              <div className="text-xs text-muted-foreground flex items-center justify-between gap-2">
+                <span className="tabular-nums">{summary?.salesCount || 0} reserva(s)</span>
+                {hasPersonalComparative && grossGrowth && (
                   <span
                     className={
-                      grossGrowth.growthPct >= 0
-                        ? "text-emerald-700 dark:text-emerald-300 font-semibold"
-                        : "text-destructive font-semibold"
+                      grossGrowth.growthPct > 0
+                        ? "text-emerald-700 dark:text-emerald-400 font-medium tabular-nums"
+                        : grossGrowth.growthPct < 0
+                          ? "text-destructive font-medium tabular-nums"
+                          : "text-muted-foreground tabular-nums"
                     }
                   >
-                    <TrendingUp className="w-3.5 h-3.5 inline mr-1" />
-                    {grossGrowth.growthPct >= 0 ? "+" : ""}
-                    {grossGrowth.growthPct.toFixed(1)}% MoM
+                    {grossGrowth.growthPct > 0 ? "+" : ""}
+                    {grossGrowth.growthPct.toFixed(1)}%
                   </span>
                 )}
-              </CardContent>
-            </Card>
+              </div>
+            </div>
 
-            <Card>
-              <CardHeader className="pb-2">
-                <CardDescription>Premiação Total Apurada</CardDescription>
-                <CardTitle className="text-xl tabular-nums">
-                  {formatMoney(summary?.totalAwardCents)}
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="pt-0 text-xs text-muted-foreground">
-                Faixa ativa: <strong className="text-foreground">{tier?.tierName || "Base"}</strong>
-              </CardContent>
-            </Card>
+            <div className="py-4 px-3 sm:px-4 space-y-1">
+              <p className="text-xs text-muted-foreground">Premiação</p>
+              <p className="text-xl font-semibold tabular-nums text-foreground">
+                {formatMoney(summary?.totalAwardCents)}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Faixa {tier?.tierName || "Base"}
+              </p>
+            </div>
 
-            <Card>
-              <CardHeader className="pb-2">
-                <CardDescription>Liberado para Receber</CardDescription>
-                <CardTitle className="text-xl tabular-nums text-blue-700 dark:text-blue-300">
-                  {formatMoney(
-                    (summary?.eligibleAwardCents || 0) + (summary?.approvedAwardCents || 0),
-                  )}
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="pt-0 text-xs text-muted-foreground">
-                Aguardando operadora: {formatMoney(summary?.pendingAwardCents)}
-              </CardContent>
-            </Card>
+            <div className="py-4 px-3 sm:px-4 space-y-1">
+              <p className="text-xs text-muted-foreground">A receber</p>
+              <p
+                className={
+                  personalEligibleCents > 0
+                    ? "text-xl font-semibold tabular-nums text-primary"
+                    : "text-xl font-semibold tabular-nums text-foreground"
+                }
+              >
+                {formatMoney(personalEligibleCents)}
+              </p>
+              <p className="text-xs text-muted-foreground tabular-nums">
+                Pendente: {formatMoney(summary?.pendingAwardCents)}
+              </p>
+            </div>
 
-            <Card>
-              <CardHeader className="pb-2">
-                <CardDescription>Já Recebido Por Fora</CardDescription>
-                <CardTitle className="text-xl tabular-nums text-emerald-700 dark:text-emerald-300">
-                  {formatMoney(summary?.paidAwardCents)}
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="pt-0 text-xs text-muted-foreground">
-                {tier
-                  ? `${tier.basePct}% Base Líq. + ${tier.overPct}% Over Líq.`
-                  : "Regra da agência"}
-              </CardContent>
-            </Card>
+            <div className="py-4 px-3 sm:px-4 space-y-1">
+              <p className="text-xs text-muted-foreground">Recebido</p>
+              <p
+                className={
+                  (summary?.paidAwardCents || 0) > 0
+                    ? "text-xl font-semibold tabular-nums text-emerald-700 dark:text-emerald-400"
+                    : "text-xl font-semibold tabular-nums text-foreground"
+                }
+              >
+                {formatMoney(summary?.paidAwardCents)}
+              </p>
+              <p className="text-xs text-muted-foreground tabular-nums">
+                {tier ? `${tier.basePct}% Base · ${tier.overPct}% Over` : "Regra da agência"}
+              </p>
+            </div>
           </div>
 
           {tier?.nextTier && (
-            <Card>
-              <CardContent className="py-4 flex flex-wrap items-center justify-between gap-3 text-sm">
-                <span>
-                  Meta progressiva: faltam{" "}
-                  <strong className="text-primary">
-                    {formatMoney(tier.remainingToNextTierCents)}
-                  </strong>{" "}
-                  em vendas brutas para desbloquear{" "}
-                  <strong>{tier.nextTier.tierName}</strong>
-                </span>
-                <Badge variant="outline">
-                  {tier.nextTier.baseCommissionPct}% Base + {tier.nextTier.overCommissionPct}% Over
-                </Badge>
-              </CardContent>
-            </Card>
+            <div className="flex flex-wrap items-center justify-between gap-3 py-3 px-4 rounded-lg bg-muted/40 border border-border/50 text-xs">
+              <span className="text-muted-foreground">
+                Próxima faixa ({tier.nextTier.tierName}): faltam{" "}
+                <strong className="text-foreground tabular-nums">
+                  {formatMoney(tier.remainingToNextTierCents)}
+                </strong>
+              </span>
+              <span className="text-muted-foreground tabular-nums">
+                {tier.nextTier.baseCommissionPct}% Base · {tier.nextTier.overCommissionPct}% Over
+              </span>
+            </div>
           )}
 
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base font-semibold">Vendas da Competência</CardTitle>
-            </CardHeader>
-            <CardContent className="pt-0 overflow-x-auto table">
-              <table className="w-full text-sm">
-                <thead className="bg-muted/50 text-xs text-muted-foreground">
+          <section className="space-y-3">
+            <h2 className="text-sm font-semibold text-foreground px-2 sm:px-0">Lançamentos</h2>
+            <div className="overflow-x-auto table-container">
+              <table className="w-full text-sm border-collapse">
+                <thead className="border-b border-border/60 text-xs text-muted-foreground">
                   <tr>
-                    <th className="text-left px-3 py-2 font-medium">Data / Código</th>
-                    <th className="text-left px-3 py-2 font-medium">Cliente / Destino</th>
-                    <th className="text-left px-3 py-2 font-medium">Operadora / Loc</th>
-                    <th className="text-right px-3 py-2 font-medium">Bruto</th>
-                    <th className="text-right px-3 py-2 font-medium">Base Líq.</th>
-                    <th className="text-right px-3 py-2 font-medium">Sua Premiação</th>
-                    <th className="text-left px-3 py-2 font-medium">Status</th>
+                    <th className="text-left px-3 py-3 font-medium">Data</th>
+                    <th className="text-left px-3 py-3 font-medium">Cliente</th>
+                    <th className="text-left px-3 py-3 font-medium">Operadora</th>
+                    <th className="text-right px-3 py-3 font-medium">Bruto</th>
+                    <th className="text-right px-3 py-3 font-medium">Base</th>
+                    <th className="text-right px-3 py-3 font-medium">Premiação</th>
+                    <th className="text-left px-3 py-3 font-medium">Status</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border">
+                <tbody className="divide-y divide-border/50">
                   {(personal?.sales || []).length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="px-3 py-8 text-center text-xs text-muted-foreground">
-                        Nenhuma venda registrada nesta competência para este consultor.
+                      <td colSpan={7} className="px-3 py-10 text-center text-xs text-muted-foreground">
+                        Nenhuma venda nesta competência.
                       </td>
                     </tr>
                   ) : (
                     personal.sales.map((sale: any) => (
-                      <tr key={sale.id}>
-                        <td className="px-3 py-2 text-xs">
-                          <div>{sale.saleDate ? new Date(sale.saleDate).toLocaleDateString("pt-BR") : "-"}</div>
+                      <tr key={sale.id} className="hover:bg-muted/30 transition-colors">
+                        <td className="px-3 py-3 text-xs tabular-nums">
+                          <div>{sale.saleDate ? new Date(sale.saleDate).toLocaleDateString("pt-BR") : "—"}</div>
                           <div className="font-mono text-muted-foreground">{sale.internalCode}</div>
                         </td>
-                        <td className="px-3 py-2">
+                        <td className="px-3 py-3">
                           <div className="font-medium text-foreground">{sale.clientName}</div>
                           <div className="text-xs text-muted-foreground">{sale.destination}</div>
                         </td>
-                        <td className="px-3 py-2 text-xs">
+                        <td className="px-3 py-3 text-xs">
                           <div>{sale.primaryOperator}</div>
                           {sale.locatorCode && (
                             <div className="font-mono text-muted-foreground">{sale.locatorCode}</div>
                           )}
                         </td>
-                        <td className="px-3 py-2 text-right tabular-nums">
+                        <td className="px-3 py-3 text-right tabular-nums text-foreground">
                           {formatMoney(sale.grossSaleCents)}
                         </td>
-                        <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">
+                        <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">
                           {formatMoney(sale.netBaseCents)}
                         </td>
-                        <td className="px-3 py-2 text-right tabular-nums font-semibold">
+                        <td className="px-3 py-3 text-right tabular-nums font-medium text-foreground">
                           <div>{formatMoney(sale.agentCommissionTotalCents)}</div>
                           <div className="text-2xs text-muted-foreground">
                             {sale.agentBaseCommissionPct}% / {sale.agentOverCommissionPct}%
                           </div>
                         </td>
-                        <td className="px-3 py-2">
+                        <td className="px-3 py-3">
                           <Badge
                             variant={sale.agentCommissionStatus === "paid" ? "secondary" : "outline"}
                           >
                             {sale.agentCommissionStatus === "paid"
-                              ? "Pago Por Fora"
+                              ? "Pago"
                               : sale.agentCommissionStatus === "eligible"
                                 ? "Liberado"
                                 : "Aguardando"}
@@ -545,66 +548,61 @@ function MySalesAndAgencyDashboardPage() {
                   )}
                 </tbody>
               </table>
-            </CardContent>
-          </Card>
+            </div>
+          </section>
         </TabsContent>
 
         <TabsContent value="recibos" className="space-y-4">
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base font-semibold">
-                Recibos Automáticos de Premiação Por Fora
-              </CardTitle>
-              <CardDescription>
-                Comprovantes individuais separados do holerite CLT. Consultores podem imprimir ou registrar ciência digital do recebimento.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {(personal?.receipts || []).length === 0 ? (
-                <div className="py-8 text-center text-xs text-muted-foreground">
-                  Nenhum recibo de premiação emitido até o momento.
-                </div>
-              ) : (
-                personal.receipts.map((rec: any) => (
+          <section className="space-y-3">
+            <h2 className="text-sm font-semibold text-foreground px-2 sm:px-0">Recibos</h2>
+            {receipts.length === 0 ? (
+              <div className="border-t border-border/60 py-10 text-center text-xs text-muted-foreground">
+                Nenhum recibo emitido.
+              </div>
+            ) : (
+              <div className="divide-y divide-border/50 border-y border-border/60">
+                {receipts.map((rec: any) => (
                   <div
                     key={rec.id}
-                    className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl border border-border bg-card"
+                    className="flex flex-wrap items-center justify-between gap-3 py-4 px-2 sm:px-3"
                   >
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-semibold text-sm text-foreground">
+                        <span className="font-medium text-sm text-foreground tabular-nums">
                           {rec.receipt_code}
                         </span>
-                        <Badge variant="outline">{rec.competence_month}</Badge>
+                        <Badge variant="outline" className="tabular-nums">
+                          {rec.competence_month}
+                        </Badge>
                         {rec.acknowledged_at && (
                           <Badge
                             variant="secondary"
-                            className="text-emerald-700 dark:text-emerald-300 gap-1"
+                            className="text-emerald-700 dark:text-emerald-400 gap-1"
                           >
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            Ciente Assinado
+                            <CheckCircle2 className="size-3.5" />
+                            Assinado
                           </Badge>
                         )}
                       </div>
-                      <p className="text-xs text-muted-foreground">
-                        {rec.sales_count} reserva(s) • Emitido em{" "}
-                        {new Date(rec.issued_at).toLocaleDateString("pt-BR")} • Líquido{" "}
+                      <p className="text-xs text-muted-foreground tabular-nums">
+                        {rec.sales_count} reserva(s) ·{" "}
+                        {new Date(rec.issued_at).toLocaleDateString("pt-BR")} ·{" "}
                         <strong className="text-foreground">{formatMoney(rec.net_paid_cents)}</strong>
                       </p>
                     </div>
                     <Button
                       type="button"
                       variant="outline"
-                      className="h-11 min-h-11 focus-visible:ring-2"
+                      className="h-11 min-h-11 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       onClick={() => setActiveReceipt(rec)}
                     >
-                      Abrir / Imprimir Recibo
+                      Abrir Recibo
                     </Button>
                   </div>
-                ))
-              )}
-            </CardContent>
-          </Card>
+                ))}
+              </div>
+            )}
+          </section>
         </TabsContent>
       </Tabs>
 

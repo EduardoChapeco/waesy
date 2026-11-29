@@ -1,5 +1,5 @@
 import * as React from "react";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
 import { getExperienceDocument } from "@/services/builder.functions";
@@ -15,6 +15,8 @@ import { saveOmniPageDocument, publishOmniPageDocument } from "@/services/omni-b
 
 export const Route = createFileRoute("/workspace/builder/$documentId/editor")({
   head: () => ({ meta: [{ title: "Waesy Builder | Editor Unificado" }] }),
+  validateSearch: (search: Record<string, unknown>): { from?: string } =>
+    typeof search.from === "string" ? { from: search.from } : {},
   loader: async ({ params }) => {
     try {
       const [docData, categories, collections, productsRes, navigationMenus] = await Promise.all([
@@ -73,7 +75,9 @@ export const Route = createFileRoute("/workspace/builder/$documentId/editor")({
 function BuilderEditorPage() {
   const initialData = (Route.useLoaderData() as any) || {};
   const navigate = useNavigate();
+  const router = useRouter();
   const params = Route.useParams();
+  const search = Route.useSearch();
 
   // Estado Unificado do Waesy Builder (Zero Mocks, Zero Divisão Clássico/Omni)
   const initialOmniDocument: OmniPageDocument = React.useMemo(() => {
@@ -164,6 +168,16 @@ function BuilderEditorPage() {
           initialDocument={initialOmniDocument}
           onSave={handleSaveOmni}
           onPublish={handlePublishOmni}
+          onNavigateToDocument={async (targetDocumentId) => {
+            await router.invalidate();
+            if (targetDocumentId && targetDocumentId !== params.documentId) {
+              await navigate({
+                to: "/workspace/builder/$documentId/editor",
+                params: { documentId: targetDocumentId },
+                search: search?.from ? { from: search.from } : {},
+              });
+            }
+          }}
           onBack={() => {
             if (
               initialData?.document?.settings?.is_platform_surface ||
@@ -171,6 +185,11 @@ function BuilderEditorPage() {
               (typeof window !== "undefined" && (window.location.search.includes("from=admin-master") || document.referrer.includes("admin-master")))
             ) {
               navigate({ to: "/admin-master/home-editor" });
+            } else if (
+              typeof window !== "undefined" &&
+              (window.location.search.includes("from=builder") || document.referrer.includes("/workspace/builder"))
+            ) {
+              navigate({ to: "/workspace/builder", search: { doc: undefined } });
             } else {
               navigate({ to: "/workspace/cms/paginas" });
             }
@@ -186,6 +205,7 @@ function BuilderEditorPage() {
           stores={initialData.stores}
           banners={initialData.banners}
           hotpages={initialData.hotpages}
+          reviews={initialData.reviews}
           storeData={initialData.storeData}
           navigationMenus={initialData.navigationMenus}
           cmsCollections={initialData.cmsCollections}

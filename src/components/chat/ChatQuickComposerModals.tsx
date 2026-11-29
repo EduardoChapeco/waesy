@@ -392,7 +392,9 @@ export function ChatQuickComposerModals({
   // Estado Modal 2: Novo Evento Rápido (WhatsApp iOS 2024 Events)
   const [eventTitle, setEventTitle] = useState("");
   const [eventDesc, setEventDesc] = useState("");
-  const [eventDate, setEventDate] = useState("Hoje, 30 de Out");
+  const [eventDate, setEventDate] = useState(
+    () => `Hoje, ${new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short" }).format(new Date())}`,
+  );
   const [eventStartTime, setEventStartTime] = useState("11:00");
   const [eventEndTime, setEventEndTime] = useState("12:00");
   const [eventRepeat, setEventRepeat] = useState("Nunca");

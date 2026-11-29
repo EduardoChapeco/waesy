@@ -13,6 +13,7 @@ import {
   Store,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 import {
   isVideoAssetUrl,
   resolveSafeLinkHref,
@@ -162,6 +163,7 @@ export function VitrineSocialStream({
   className,
 }: VitrineSocialStreamProps) {
   const { isMobile, isMedium, isEditorCanvas } = useEffectiveViewport();
+  const brandScope = useBrandedAppScope();
 
   const resolvedPosts = React.useMemo(() => {
     if (dataSource === "store_posts") {
@@ -183,7 +185,7 @@ export function VitrineSocialStream({
     maxItems,
   ]);
 
-  const safeViewAllHref = isEditorCanvas ? undefined : resolveSafeLinkHref(viewAllHref);
+  const safeViewAllHref = isEditorCanvas ? undefined : resolveSafeLinkHref(viewAllHref, brandScope);
 
   if (resolvedPosts.length === 0) {
     if (!isEditorCanvas) return null;
@@ -203,7 +205,7 @@ export function VitrineSocialStream({
   }
 
   const renderPostCard = (post: VitrineSocialPostItem, idx: number, compactGrid = false) => {
-    const safeHref = isEditorCanvas ? undefined : resolveSafeLinkHref(post.href);
+    const safeHref = isEditorCanvas ? undefined : resolveSafeLinkHref(post.href, brandScope);
     const hasMedia = Boolean(post.mediaUrl && post.mediaType !== "none");
     const isVideo = hasMedia && isVideoAssetUrl(post.mediaUrl, post.mediaType);
     const initial = (post.authorName || "W").trim().charAt(0).toUpperCase();
@@ -488,7 +490,7 @@ function mapLiveEcosystemItems(
           imageUrl: cover,
           imageAlt: title,
           ctaLabel: "Ver Evento",
-          href: `/eventos/${id}`,
+          href: `/evento/${id}`,
         };
       })
       .filter((item): item is VitrineEcosystemItem => item !== null);
@@ -575,6 +577,7 @@ export function VitrineEcosystemRail({
   className,
 }: VitrineEcosystemRailProps) {
   const { isMobile, isMedium, isEditorCanvas } = useEffectiveViewport();
+  const brandScope = useBrandedAppScope();
 
   const resolvedItems = React.useMemo(() => {
     if (dataSource === "live" || dataSource === "live_ecosystem") {
@@ -589,7 +592,7 @@ export function VitrineEcosystemRail({
     return (Array.isArray(items) ? items : []).slice(0, Math.max(1, maxItems));
   }, [dataSource, items, liveEvents, liveHotpages, liveJobs, liveStores, maxItems, moduleType]);
 
-  const safeViewAllHref = isEditorCanvas ? undefined : resolveSafeLinkHref(viewAllHref);
+  const safeViewAllHref = isEditorCanvas ? undefined : resolveSafeLinkHref(viewAllHref, brandScope);
 
   const ModuleIcon =
     moduleType === "jobs"
@@ -627,7 +630,21 @@ export function VitrineEcosystemRail({
           : "Ver Evento";
 
   const renderEcosystemCard = (item: VitrineEcosystemItem, idx: number) => {
-    const safeHref = isEditorCanvas ? undefined : resolveSafeLinkHref(item.href);
+    const safeHref = isEditorCanvas ? undefined : resolveSafeLinkHref(item.href, brandScope);
+    const inAppHandler =
+      !safeHref && brandScope.isBrandedApp && !isEditorCanvas
+        ? moduleType === "events" && brandScope.onInspectEvent
+          ? () => {
+              const rawEvent = (liveEvents || []).find((e) => String(e.id) === item.id) || item;
+              brandScope.onInspectEvent?.(rawEvent);
+            }
+          : moduleType === "jobs" && brandScope.onInspectJob
+            ? () => {
+                const rawJob = (liveJobs || []).find((j) => String(j.id) === item.id) || item;
+                brandScope.onInspectJob?.(rawJob);
+              }
+            : null
+        : null;
     const hasHonestRating =
       moduleType === "stores" &&
       typeof item.rating === "number" &&
@@ -743,6 +760,15 @@ export function VitrineEcosystemRail({
               <span>{item.ctaLabel || defaultCta}</span>
               <ArrowRight className="size-4 shrink-0" />
             </a>
+          ) : inAppHandler ? (
+            <button
+              type="button"
+              onClick={inAppHandler}
+              className="w-full h-11 min-h-11 px-4 rounded-lg bg-muted/70 group-hover:bg-primary group-hover:text-primary-foreground text-foreground text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <span>{item.ctaLabel || defaultCta}</span>
+              <ArrowRight className="size-4 shrink-0" />
+            </button>
           ) : (
             <span className="w-full h-11 min-h-11 px-4 rounded-lg bg-muted/70 text-foreground text-xs font-bold inline-flex items-center justify-center gap-2">
               <span>{item.ctaLabel || defaultCta}</span>

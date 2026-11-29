@@ -1,8 +1,14 @@
 import { Link } from "@tanstack/react-router";
+import { sanitizeBrandedAppHref } from "@/lib/branded-app-links";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 
 export function AnnouncementBar({ content }: { content: Record<string, unknown> }) {
+ const brandScope = useBrandedAppScope();
  const text = String(content.text || "");
- const link = content.link ? String(content.link) : null;
+ const rawLink = content.link ? String(content.link) : null;
+ const link = brandScope.isBrandedApp
+   ? sanitizeBrandedAppHref(rawLink, { storeSlug: brandScope.storeSlug })
+   : rawLink;
  const bgColor = String(content.bg_color || "var(--primary)");
  const textColor = String(content.text_color || "var(--primary-foreground)");
 
@@ -14,9 +20,15 @@ export function AnnouncementBar({ content }: { content: Record<string, unknown> 
  style={{ "--dyn-bg": bgColor, "--dyn-fg": textColor } as React.CSSProperties}
  >
  {link ? (
- <Link to={link as never} className="underline-offset-2 hover:underline">
+ brandScope.isBrandedApp ? (
+ <a href={link} className="underline-offset-2 hover:underline">
+ {text}
+ </a>
+ ) : (
+ <Link to={link as any} className="underline-offset-2 hover:underline">
  {text}
  </Link>
+ )
  ) : (
  <span>{text}</span>
  )}

@@ -297,7 +297,11 @@ describe("aceite público de proposta", () => {
     expect(result.tours[0]).not.toHaveProperty("operator_cost_cents");
     expect(result.rooms).toEqual([]);
     expect(JSON.stringify(result)).not.toContain("SECRET");
-    expect(db.fromCalls.map((call) => call.table)).toEqual(["travel_proposals", "travel_proposal_acceptances"]);
+    expect(db.fromCalls.map((call) => call.table)).toEqual([
+      "travel_proposals",
+      "brand_dna_profiles",
+      "travel_proposal_acceptances",
+    ]);
   });
 
   it("não cai em quotes nem mascara falha do lookup público canônico", async () => {

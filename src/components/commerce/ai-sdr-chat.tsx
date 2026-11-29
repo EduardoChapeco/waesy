@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { chatWithSDR } from "@/services/ai-sdr.functions";
 import { startCustomerChatThread } from "@/services/chat.functions";
+import { resolveUnifiedNicheId } from "@/lib/niches/niche-ssot";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 
 interface ChatMessage {
@@ -30,9 +31,10 @@ interface AiSdrChatProps {
   sellerProfileId?: string;
   storeName?: string;
   sellerName?: string;
+  niche?: string;
 }
 
-export function AiSdrChat({ classifiedId, storeId, sellerProfileId, storeName, sellerName }: AiSdrChatProps) {
+export function AiSdrChat({ classifiedId, storeId, sellerProfileId, storeName, sellerName, niche }: AiSdrChatProps) {
   const navigate = useNavigate();
   const [isOpen, setIsOpen] = useState(false);
   const [isInfoOpen, setIsInfoOpen] = useState(false);
@@ -41,17 +43,35 @@ export function AiSdrChat({ classifiedId, storeId, sellerProfileId, storeName, s
   const [isLoading, setIsLoading] = useState(false);
   const [isEscalating, setIsEscalating] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const sessionIdRef = useRef<string | null>(null);
 
-  // Sessão anônima persistida no sessionStorage
+  // Sessão anônima persistida por item + sessionStorage sem fragmentação
   const getSessionId = () => {
+    if (sessionIdRef.current) return sessionIdRef.current;
     if (typeof window === "undefined") return undefined;
-    let sid = sessionStorage.getItem("sdr_session_id");
+    const key = `sdr_session_id:classified:${classifiedId}`;
+    let sid = sessionStorage.getItem(key) || sessionStorage.getItem("sdr_session_id");
     if (!sid) {
       sid = crypto.randomUUID();
-      sessionStorage.setItem("sdr_session_id", sid);
     }
+    sessionStorage.setItem(key, sid);
+    sessionIdRef.current = sid;
     return sid;
   };
+
+  const resolvedNiche = resolveUnifiedNicheId(niche || "generic");
+  const quickChips =
+    resolvedNiche === "tourism"
+      ? ["Quais datas disponíveis?", "O que está incluso?", "Formas de pagamento?"]
+      : resolvedNiche === "real_estate"
+        ? ["Aceita financiamento?", "Como agendar visita?", "Está disponível?"]
+        : resolvedNiche === "automotive"
+          ? ["Aceita troca?", "Qual a quilometragem?", "Como agendar visita?"]
+          : ["gastronomy", "market_perishables"].includes(resolvedNiche)
+            ? ["Faz entrega?", "Retirada no local?", "Formas de pagamento?"]
+            : ["healthcare", "dental", "aesthetics_clinic", "psychology", "beauty_salon", "barbershop", "vet_petshop", "services", "law_firm", "accounting"].includes(resolvedNiche)
+              ? ["Quais horários livres?", "Como funciona o serviço?", "Formas de pagamento?"]
+              : ["Ainda está disponível?", "Quais formas de pagamento?", "Como funciona a entrega?"];
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -59,15 +79,16 @@ export function AiSdrChat({ classifiedId, storeId, sellerProfileId, storeName, s
     }
   }, [messages, isLoading]);
 
-  const handleSend = async () => {
-    if (!input.trim() || isLoading) return;
+  const handleSend = async (overrideText?: string) => {
+    const raw = typeof overrideText === "string" ? overrideText : input;
+    if (!raw.trim() || isLoading) return;
 
-    const userContent = input.trim().slice(0, 1000); // Limite anti-injection no cliente
+    const userContent = raw.trim().slice(0, 1000); // Limite anti-injection no cliente
     const newMsg: ChatMessage = { role: "user", content: userContent };
     const updatedMessages = [...messages, newMsg];
 
     setMessages(updatedMessages);
-    setInput("");
+    if (typeof overrideText !== "string") setInput("");
     setIsLoading(true);
 
     try {
@@ -294,6 +315,23 @@ export function AiSdrChat({ classifiedId, storeId, sellerProfileId, storeName, s
               </div>
             )}
           </div>
+
+          {/* Sugestões rápidas por nicho */}
+          {messages.length === 0 && (
+            <div className="px-3 py-2 bg-background border-t border-border flex flex-wrap gap-2 shrink-0">
+              {quickChips.map((chip) => (
+                <button
+                  key={chip}
+                  type="button"
+                  onClick={() => handleSend(chip)}
+                  disabled={isLoading}
+                  className="min-h-11 px-3 py-2 rounded-md text-xs bg-muted hover:bg-muted/80 text-muted-foreground hover:text-foreground border border-border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                >
+                  {chip}
+                </button>
+              ))}
+            </div>
+          )}
 
           {/* Input */}
           <div className="p-3 bg-background border-t border-border shrink-0">

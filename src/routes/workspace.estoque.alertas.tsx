@@ -435,7 +435,7 @@ function StockAlertsPage() {
               onClick={handleExportCsv}
               variant="outline"
               size="sm"
-              className="rounded-lg text-xs font-bold h-9 gap-2 cursor-pointer"
+              className="rounded-lg text-xs font-bold h-11 min-h-11 sm:h-9 gap-2 cursor-pointer"
               disabled={variants.length === 0}
             >
               <FileSpreadsheet className="size-3.5 text-emerald-600" />
@@ -533,7 +533,7 @@ function StockAlertsPage() {
               size="sm"
               variant={filterSeverity === "all" ? "default" : "outline"}
               onClick={() => setFilterSeverity("all")}
-              className="rounded-lg text-xs h-8 cursor-pointer"
+              className="rounded-lg text-xs h-11 min-h-11 sm:h-9 cursor-pointer"
             >
               Todos ({variants.length})
             </Button>
@@ -541,7 +541,7 @@ function StockAlertsPage() {
               size="sm"
               variant={filterSeverity === "out_of_stock" ? "default" : "outline"}
               onClick={() => setFilterSeverity("out_of_stock")}
-              className="rounded-lg text-xs h-8 cursor-pointer"
+              className="rounded-lg text-xs h-11 min-h-11 sm:h-9 cursor-pointer"
             >
               Esgotados ({kpis.outOfStock})
             </Button>
@@ -549,7 +549,7 @@ function StockAlertsPage() {
               size="sm"
               variant={filterSeverity === "low_stock" ? "default" : "outline"}
               onClick={() => setFilterSeverity("low_stock")}
-              className="rounded-lg text-xs h-8 cursor-pointer"
+              className="rounded-lg text-xs h-11 min-h-11 sm:h-9 cursor-pointer"
             >
               Críticos ({kpis.lowStock})
             </Button>
@@ -557,7 +557,7 @@ function StockAlertsPage() {
               size="sm"
               variant={filterSeverity === "with_waitlist" ? "default" : "outline"}
               onClick={() => setFilterSeverity("with_waitlist")}
-              className="rounded-lg text-xs h-8 cursor-pointer"
+              className="rounded-lg text-xs h-11 min-h-11 sm:h-9 cursor-pointer"
             >
               Com Espera ({variants.filter((v: any) => ((waitlistCounts as any)[v.id] || 0) > 0).length})
             </Button>
@@ -656,7 +656,7 @@ function StockAlertsPage() {
               variant="outline"
               size="sm"
               onClick={() => setCustomModalItem(null)}
-              className="rounded-lg text-xs font-bold h-10 cursor-pointer"
+              className="rounded-lg text-xs font-bold h-11 min-h-11 cursor-pointer"
             >
               Cancelar
             </Button>
@@ -665,7 +665,7 @@ function StockAlertsPage() {
               size="sm"
               onClick={handleConfirmCustomRefill}
               disabled={isSubmittingCustom}
-              className="rounded-lg text-xs font-bold h-10 cursor-pointer"
+              className="rounded-lg text-xs font-bold h-11 min-h-11 cursor-pointer"
             >
               {isSubmittingCustom ? "Registrando..." : "Confirmar Entrada"}
             </Button>

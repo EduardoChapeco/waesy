@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Store, ChevronsUpDown, Check, Settings, ExternalLink, Plus } from "lucide-react";
 import { resolveSubsystemFromHost } from "@/lib/vertical-subsystems";
@@ -29,9 +29,21 @@ export function WorkspaceAccountSwitcher({
 }: WorkspaceAccountSwitcherProps) {
   const [open, setOpen] = useState(false);
   const [avatarFailed, setAvatarFailed] = useState(false);
+  const [storeLogoFailed, setStoreLogoFailed] = useState(false);
 
   const userInitial = (userDisplayName || "U").charAt(0).toUpperCase();
   const activeMembership = memberships.find((m) => m.store_id === activeStoreId);
+  const storeLogoUrl =
+    activeStore?.logo_url ||
+    activeStore?.settings?.logoUrl ||
+    activeStore?.settings?.logo_url ||
+    activeStore?.store?.logo_url ||
+    activeStore?.store?.settings?.logoUrl ||
+    null;
+
+  useEffect(() => {
+    setStoreLogoFailed(false);
+  }, [storeLogoUrl]);
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -43,10 +55,11 @@ export function WorkspaceAccountSwitcher({
           title={`Espaço de Trabalho: ${activeStore?.name || "Meu Negócio"}`}
         >
           <div className="flex flex-1 items-center gap-2 min-w-0">
-            {activeStore?.logo_url ? (
+            {storeLogoUrl && !storeLogoFailed ? (
               <img
-                src={activeStore.logo_url}
-                alt={activeStore.name}
+                src={storeLogoUrl}
+                alt={activeStore?.name || "Logotipo da empresa"}
+                onError={() => setStoreLogoFailed(true)}
                 className="size-8 rounded-lg object-cover shrink-0 bg-muted"
               />
             ) : (
@@ -76,10 +89,11 @@ export function WorkspaceAccountSwitcher({
         {/* ── 1. Topo: Empresa Ativa em Destaque ── */}
         <div className="p-3 rounded-xl bg-muted/50 flex items-center justify-between gap-2">
           <div className="flex items-center gap-3 min-w-0">
-            {activeStore?.logo_url ? (
+            {storeLogoUrl && !storeLogoFailed ? (
               <img
-                src={activeStore.logo_url}
+                src={storeLogoUrl}
                 alt=""
+                onError={() => setStoreLogoFailed(true)}
                 className="size-9 rounded-lg object-cover shrink-0 bg-muted"
               />
             ) : (

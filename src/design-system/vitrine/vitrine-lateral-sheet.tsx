@@ -48,6 +48,8 @@ import {
 import { cn } from "@/lib/utils";
 import { openQuickCreateModal } from "@/components/shell/GlobalQuickCreateModal";
 import { setClientContextCookies } from "@/lib/context-auth";
+import { sanitizeBrandedAppHref } from "@/lib/branded-app-links";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 
 export interface VitrineLateralMenuItem {
   id?: string;
@@ -158,6 +160,7 @@ export function VitrineLateralMenuSheet({
   showProfileCard = true,
   showAdminLink = true,
 }: VitrineLateralMenuSheetProps) {
+  const brandScope = useBrandedAppScope();
   const [viewMode, setViewMode] = React.useState<"grid" | "list">(defaultViewMode);
 
   // Fecha com tecla ESC
@@ -185,6 +188,17 @@ export function VitrineLateralMenuSheet({
 
   const handleNavigate = (route?: string | null) => {
     const finalRoute = route || "/";
+    if (brandScope.isBrandedApp) {
+      const safeRoute = sanitizeBrandedAppHref(finalRoute, { storeSlug: brandScope.storeSlug });
+      onClose();
+      if (!safeRoute) return;
+      if (onItemClick) {
+        onItemClick(safeRoute);
+      } else if (typeof window !== "undefined") {
+        window.location.href = safeRoute;
+      }
+      return;
+    }
     onClose();
     if (onItemClick) {
       onItemClick(finalRoute);
@@ -195,6 +209,10 @@ export function VitrineLateralMenuSheet({
 
   const handleSwitchContext = (type: "civil" | "creator" | "courier" | "store") => {
     onClose();
+    if (brandScope.isBrandedApp) {
+      brandScope.onOpenPortalModule?.("profile");
+      return;
+    }
     if (type === "civil") {
       setClientContextCookies({ context: "civil" });
       window.location.href = "/conta";
@@ -284,19 +302,21 @@ export function VitrineLateralMenuSheet({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {/* Botão Criar (Ação Rápida SuperApp) */}
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                openQuickCreateModal();
-              }}
-              aria-label="Criar"
-              className="h-11 min-h-11 px-3 rounded-full bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-bold flex items-center justify-center gap-1 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-            >
-              <PlusCircle className="size-4" />
-              <span>Criar</span>
-            </button>
+            {/* Botão Criar (Ação Rápida SuperApp — oculto no App Isolado) */}
+            {!brandScope.isBrandedApp && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  openQuickCreateModal();
+                }}
+                aria-label="Criar"
+                className="h-11 min-h-11 px-3 rounded-full bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-bold flex items-center justify-center gap-1 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                <PlusCircle className="size-4" />
+                <span>Criar</span>
+              </button>
+            )}
 
             {/* Alternador de Visualização Grade / Lista (iFood Parity) */}
             {showViewModeToggle && (
@@ -417,7 +437,11 @@ export function VitrineLateralMenuSheet({
                   </div>
                   <button
                     type="button"
-                    onClick={() => handleNavigate("/entrar")}
+                    onClick={() =>
+                      brandScope.isBrandedApp
+                        ? (onClose(), brandScope.onOpenPortalModule?.("profile"))
+                        : handleNavigate("/entrar")
+                    }
                     className="h-11 min-h-11 px-4 rounded-xl text-xs font-bold bg-primary text-primary-foreground hover:bg-primary/90 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary shrink-0 cursor-pointer"
                   >
                     Entrar
@@ -635,8 +659,8 @@ export function VitrineLateralMenuSheet({
             </div>
           ))}
 
-          {/* Atalho para o Admin Master (apenas para Admin) */}
-          {isAdmin && showAdminLink && (
+          {/* Atalho para o Admin Master (apenas para Admin fora do App Isolado) */}
+          {isAdmin && showAdminLink && !brandScope.isBrandedApp && (
             <div className="pt-2 border-t border-border/40">
               <button
                 type="button"

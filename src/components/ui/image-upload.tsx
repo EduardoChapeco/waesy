@@ -1,5 +1,5 @@
 import { useState, useRef } from "react";
-import { Upload, X, Loader2, Crop, ImagePlus, ExternalLink } from "lucide-react";
+import { Upload, X, Loader2, Crop, ImagePlus, ExternalLink, FileText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
@@ -46,6 +46,7 @@ export interface ImageUploadProps {
  appLogoMode?: boolean;
  initialLogoBgColor?: string;
  onAppIconBundleUploaded?: (urls: AppIconBundleUrls) => void;
+ accept?: string;
 }
 
 export function ImageUpload({
@@ -64,6 +65,7 @@ export function ImageUpload({
  appLogoMode = false,
  initialLogoBgColor,
  onAppIconBundleUploaded,
+ accept = "image/png, image/jpeg, image/webp, image/gif, image/svg+xml",
 }: ImageUploadProps) {
  const [isUploading, setIsUploading] = useState(false);
  const inputRef = useRef<HTMLInputElement>(null);
@@ -107,9 +109,49 @@ export function ImageUpload({
  }
  };
 
+ const uploadRawDocumentFile = async (file: File) => {
+   setIsUploading(true);
+   try {
+     const fileType = file.type || "application/pdf";
+     const base64Data = await new Promise<string>((resolve, reject) => {
+       const reader = new FileReader();
+       reader.onloadend = () => resolve(reader.result as string);
+       reader.onerror = reject;
+       reader.readAsDataURL(file);
+     });
+     const { uploadMediaUniversal } = await import("@/services/storage.functions");
+     const res = await uploadMediaUniversal({
+       data: {
+         fileName: file.name || `doc-${Date.now()}.pdf`,
+         fileType,
+         base64Data,
+         bucket,
+         folder: "documents",
+       },
+     });
+     if (res?.url) {
+       onChange(res.url);
+       toast.success("Documento enviado com sucesso!");
+     } else {
+       throw new Error("Falha ao enviar documento.");
+     }
+   } catch (err: unknown) {
+     toast.error(err instanceof Error ? err.message : "Erro ao enviar documento.");
+   } finally {
+     setIsUploading(false);
+   }
+ };
+
  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
  const file = e.target.files?.[0];
  if (!file) return;
+
+ const isPdfFile = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+ if (isPdfFile && accept.includes("pdf")) {
+   void uploadRawDocumentFile(file);
+   if (inputRef.current) inputRef.current.value = "";
+   return;
+ }
 
  setCurrentImageFile(file);
  const reader = new FileReader();
@@ -411,7 +453,7 @@ export function ImageUpload({
  type="file"
  ref={inputRef}
  className="hidden"
- accept="image/png, image/jpeg, image/webp, image/gif, image/svg+xml"
+ accept={accept}
  onChange={handleFileChange}
  />
  <ImageCropperDialog
@@ -502,7 +544,7 @@ export function ImageUpload({
  type="file"
  ref={inputRef}
  className="hidden"
- accept="image/png, image/jpeg, image/webp, image/gif, image/svg+xml"
+ accept={accept}
  onChange={handleFileChange}
  />
  <ImageCropperDialog
@@ -522,6 +564,8 @@ export function ImageUpload({
  aspectRatio: effectiveAspect ? `${effectiveAspect}` : "4/3",
  };
 
+ const isPdfValue = Boolean(value && /\.pdf(\?|$)/i.test(value));
+
  return (
  <div
  onPaste={handlePaste}
@@ -530,6 +574,31 @@ export function ImageUpload({
  >
  {renderUrlDrawer()}
  {value ? (
+ isPdfValue ? (
+ <div className="rounded-lg border border-border bg-muted/30 p-4 flex items-center justify-between gap-3">
+ <div className="flex items-center gap-3 min-w-0">
+ <div className="size-10 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+ <FileText className="size-5" />
+ </div>
+ <div className="min-w-0">
+ <p className="text-xs font-bold text-foreground truncate">Documento PDF anexado</p>
+ <p className="text-xs text-muted-foreground truncate">{value}</p>
+ </div>
+ </div>
+ {onRemove && (
+ <Button
+ type="button"
+ variant="destructive"
+ size="sm"
+ onClick={onRemove}
+ className="h-11 min-h-11 px-4 rounded-lg font-bold text-xs gap-2 shrink-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+ >
+ <X className="size-4" />
+ <span>Remover</span>
+ </Button>
+ )}
+ </div>
+ ) : (
  <div
  className="relative rounded-lg overflow-hidden border border-border/80 bg-muted/30 group shadow-xs"
  style={defaultStyle}
@@ -556,6 +625,7 @@ export function ImageUpload({
  )}
  </div>
  </div>
+ )
  ) : (
  <button
  type="button"
@@ -586,7 +656,7 @@ export function ImageUpload({
  type="file"
  ref={inputRef}
  className="hidden"
- accept="image/png, image/jpeg, image/webp, image/gif, image/svg+xml"
+ accept={accept}
  onChange={handleFileChange}
  />
  <ImageCropperDialog

@@ -23,6 +23,7 @@ vi.mock("@tanstack/react-router", () => ({
     </a>
   ),
   useNavigate: () => vi.fn(),
+  useLocation: () => ({ pathname: "/workspace/comercial/crm", search: "" }),
   useRouter: () => ({ navigate: vi.fn(), invalidate: vi.fn() }),
   useRouterState: (opts?: any) => {
     const state = { location: { pathname: "/workspace/comercial/crm", search: "" } };

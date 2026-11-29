@@ -18,6 +18,8 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getSafeBuilderHref } from "@/lib/builder/safe-href";
+import { sanitizeBrandedAppHref } from "@/lib/branded-app-links";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 import { getSectionStyle } from "../utils";
 import { useEffectiveViewport } from "@/design-system/vitrine/viewport-context";
 import type { SoftwareFeatureShowcaseBlockData, OmniBlockStyling } from "@/types/omni-builder";
@@ -52,6 +54,7 @@ export const SoftwareFeatureShowcase: React.FC<SoftwareFeatureShowcaseProps> = (
   className = "",
 }) => {
   const { isMobile, isMedium } = useEffectiveViewport();
+  const brandScope = useBrandedAppScope();
   const [activeTabId, setActiveTabId] = useState<string>(() => data.tabs[0]?.id || "");
   const sectionStyle = getSectionStyle(styling);
 
@@ -60,7 +63,13 @@ export const SoftwareFeatureShowcase: React.FC<SoftwareFeatureShowcaseProps> = (
   if (!activeTab) return null;
 
   const ActiveIcon = (activeTab.tabIconName && ICON_MAP[activeTab.tabIconName]) || Layers;
-  const ctaHref = activeTab.ctaHref ? getSafeBuilderHref(activeTab.ctaHref) ?? "#" : "#";
+  const ctaHref = brandScope.isBrandedApp
+    ? activeTab.ctaHref
+      ? sanitizeBrandedAppHref(activeTab.ctaHref, { storeSlug: brandScope.storeSlug }) ?? undefined
+      : undefined
+    : activeTab.ctaHref
+      ? getSafeBuilderHref(activeTab.ctaHref) ?? "#"
+      : "#";
 
   return (
     <section
@@ -168,16 +177,30 @@ export const SoftwareFeatureShowcase: React.FC<SoftwareFeatureShowcaseProps> = (
             {/* Ação Primária do Módulo */}
             {activeTab.ctaLabel && (
               <div className="w-full sm:w-auto">
-                <Button
-                  asChild
-                  size="lg"
-                  className="h-11 min-h-11 px-6 text-sm font-semibold rounded-lg bg-foreground text-background hover:bg-foreground/90 transition-transform active:scale-95 group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                >
-                  <a href={ctaHref} className="flex items-center gap-2">
-                    <span>{activeTab.ctaLabel}</span>
-                    <ArrowRight className="size-4 transition-transform group-hover:translate-x-1" />
-                  </a>
-                </Button>
+                {brandScope.isBrandedApp && !ctaHref ? (
+                  <Button
+                    type="button"
+                    size="lg"
+                    onClick={() => brandScope.onOpenCatalog?.()}
+                    className="h-11 min-h-11 px-6 text-sm font-semibold rounded-lg bg-foreground text-background hover:bg-foreground/90 transition-transform active:scale-95 group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  >
+                    <span className="flex items-center gap-2">
+                      <span>{activeTab.ctaLabel}</span>
+                      <ArrowRight className="size-4 transition-transform group-hover:translate-x-1" />
+                    </span>
+                  </Button>
+                ) : (
+                  <Button
+                    asChild
+                    size="lg"
+                    className="h-11 min-h-11 px-6 text-sm font-semibold rounded-lg bg-foreground text-background hover:bg-foreground/90 transition-transform active:scale-95 group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  >
+                    <a href={ctaHref} className="flex items-center gap-2">
+                      <span>{activeTab.ctaLabel}</span>
+                      <ArrowRight className="size-4 transition-transform group-hover:translate-x-1" />
+                    </a>
+                  </Button>
+                )}
               </div>
             )}
           </div>
