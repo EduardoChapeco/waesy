@@ -10,7 +10,7 @@ import { WorkspaceDashboardSheet, type MetricCardItem } from "@/components/works
 import { NewTripSheet } from "@/components/tourism/trips/new-trip-sheet";
 import { OperatorVoucherImportSheet } from "@/components/tourism/vouchers/operator-voucher-import-sheet";
 import { listStoreTrips, type TourismTripDTO } from "@/services/travel-lifecycle.functions";
-import { listCustomerSuccessOnboardingSheet } from "@/services/support-tickets.functions";
+import { listCustomerSuccessOnboardingSheet, type CustomerSuccessSheetRowDTO } from "@/services/support-tickets.functions";
 import { CustomerSuccessOnboardingSheet } from "@/components/support/CustomerSuccessOnboardingSheet";
 import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { formatMoney } from "@/lib/money";
@@ -58,6 +58,7 @@ export default function WorkspaceTripsListPage() {
   const {
     data: csSheetRows = [],
     refetch: refetchCsSheet,
+    isLoading: isLoadingCsSheet,
   } = useQuery({
     queryKey: ["workspace-tourism-cs-sheet", storeId],
     queryFn: () => listCustomerSuccessOnboardingSheet({ data: { store_id: storeId, niche_filter: "trip" } }),
@@ -81,6 +82,74 @@ export default function WorkspaceTripsListPage() {
   });
 
   const trips = Array.isArray(rawTrips) ? rawTrips : [];
+
+  const mergedCsSheetRows = useMemo<CustomerSuccessSheetRowDTO[]>(() => {
+    const baseRows = Array.isArray(csSheetRows) ? csSheetRows : [];
+    const existingTripIds = new Set(
+      baseRows
+        .map((r) => r.trip_id || (r.entity_type === "trip" ? r.entity_id : null))
+        .filter((v): v is string => Boolean(v))
+    );
+
+    const missingTripRows: CustomerSuccessSheetRowDTO[] = trips
+      .filter((tr) => tr.status !== "cancelled" && !existingTripIds.has(tr.id))
+      .map((tr) => {
+        const fin = (tr.financial_details || {}) as Record<string, any>;
+        const rawSteps = (fin.cs_onboarding_steps || {}) as Record<string, any>;
+        const steps = {
+          docs_received: Boolean(rawSteps.docs_received ?? false),
+          contract_signed: Boolean(rawSteps.contract_signed ?? false),
+          payment_verified: Boolean(rawSteps.payment_verified ?? false),
+          issuance_completed: Boolean(
+            rawSteps.issuance_completed ??
+              (tr.status === "confirmed" || tr.status === "in_progress" || tr.status === "completed")
+          ),
+          vouchers_sent: Boolean(rawSteps.vouchers_sent ?? false),
+          onboarding_ready: Boolean(rawSteps.onboarding_ready ?? false),
+          cs_completed: Boolean(rawSteps.cs_completed ?? tr.status === "completed"),
+        };
+        const completedCount = Object.values(steps).filter(Boolean).length;
+        const progressPercent = Math.round((completedCount / 7) * 100);
+        const custSeed = String(tr.customer_id || tr.client_whatsapp || tr.client_name || tr.id)
+          .replace(/[^a-zA-Z0-9]/g, "")
+          .toUpperCase();
+        const custTrace = `#CLI-${custSeed.slice(-4) || "0000"}`;
+        const entTrace = tr.trip_number
+          ? `#${String(tr.trip_number).toUpperCase()}`
+          : `#TRP-${tr.id.replace(/[^a-zA-Z0-9]/g, "").toUpperCase().slice(-4) || "0000"}`;
+        const primaryPnr = fin.pnr_locator || null;
+
+        return {
+          id: `trip-${tr.id}`,
+          entity_type: "trip",
+          entity_id: tr.id,
+          entity_code: tr.trip_number || `TRP-${tr.id.slice(0, 4).toUpperCase()}`,
+          entity_trace_hash: entTrace,
+          title: tr.destination_city || tr.title || "Roteiro de Viagem",
+          subtitle: [tr.operator_name, primaryPnr ? `PNR ${primaryPnr}` : null].filter(Boolean).join(" · ") || "Pacote Turístico",
+          service_date: tr.travel_start_date || tr.created_at,
+          total_cents: Number(tr.total_cents || 0),
+          status: tr.status,
+          customer_id: tr.customer_id || null,
+          customer_name: tr.client_name || "Passageiro",
+          customer_phone: tr.client_whatsapp || null,
+          customer_avatar_url: null,
+          customer_trace_hash: custTrace,
+          thread_id: null,
+          trip_id: tr.id,
+          pnr_locator: primaryPnr,
+          operator_package_id: fin.operator_package_id || null,
+          operator_name: tr.operator_name || null,
+          steps,
+          completed_steps_count: completedCount,
+          progress_percent: progressPercent,
+          linked_tasks_count: 0,
+          open_tickets_count: 0,
+        };
+      });
+
+    return [...missingTripRows, ...baseRows];
+  }, [csSheetRows, trips]);
 
   // Métricas calculadas
   const metrics = useMemo(() => {
@@ -148,10 +217,16 @@ export default function WorkspaceTripsListPage() {
         onTabChange={(id) => setActiveStatus(id as TripStatus)}
         viewModes={[
           { id: "cards", label: "Cards", icon: LayoutGrid },
-          { id: "cs_sheet", label: "Planilha Viva CS", icon: Table2 },
+          { id: "cs_sheet", label: "Modo Planilha", icon: Table2 },
         ]}
         activeViewMode={viewLayout}
-        onViewModeChange={(mode) => setViewLayout(mode === "cs_sheet" ? "cs_sheet" : "cards")}
+        onViewModeChange={(mode) => {
+          const next = mode === "cs_sheet" ? "cs_sheet" : "cards";
+          setViewLayout(next);
+          if (next === "cs_sheet" && storeId) {
+            refetchCsSheet();
+          }
+        }}
         searchPlaceholder="Buscar por número da viagem, destino ou passageiro..."
         searchValue={searchQuery}
         onSearchChange={setSearchQuery}
@@ -182,17 +257,23 @@ export default function WorkspaceTripsListPage() {
         ]}
       />
 
-      {/* ── 2. LISTA DE VIAGENS OU PLANILHA VIVA CS (SHEET) ── */}
+      {/* ── 2. LISTA DE VIAGENS OU MODO PLANILHA ── */}
       {viewLayout === "cs_sheet" ? (
-        <CustomerSuccessOnboardingSheet
-          storeId={storeId}
-          rows={csSheetRows}
-          onRefresh={() => {
-            refetch();
-            refetchCsSheet();
-          }}
-          onOpenNewTicketForRow={() => navigate({ to: "/workspace/suporte" })}
-        />
+        isLoadingCsSheet && mergedCsSheetRows.length === 0 ? (
+          <div className="py-12 text-center text-xs text-muted-foreground">
+            Carregando modo planilha...
+          </div>
+        ) : (
+          <CustomerSuccessOnboardingSheet
+            storeId={storeId}
+            rows={mergedCsSheetRows}
+            onRefresh={() => {
+              refetch();
+              refetchCsSheet();
+            }}
+            onOpenNewTicketForRow={() => navigate({ to: "/workspace/suporte" })}
+          />
+        )
       ) : isLoading ? (
         <div className="py-12 text-center text-xs text-muted-foreground">
           Carregando roteiros de viagem...
@@ -339,14 +420,20 @@ export default function WorkspaceTripsListPage() {
         open={isImportVoucherOpen}
         onOpenChange={setIsImportVoucherOpen}
         storeId={storeId}
-        onSuccess={() => refetch()}
+        onSuccess={() => {
+          refetch();
+          refetchCsSheet();
+        }}
       />
 
       <NewTripSheet
         open={isNewTripOpen}
         onOpenChange={setIsNewTripOpen}
         storeId={storeId}
-        onSuccess={refetch}
+        onSuccess={() => {
+          refetch();
+          refetchCsSheet();
+        }}
       />
 
       {/* ── 4. DASHBOARD SHEET DE MÉTRICAS OPERACIONAIS ── */}

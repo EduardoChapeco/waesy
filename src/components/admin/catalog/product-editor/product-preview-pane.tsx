@@ -172,7 +172,7 @@ export function ProductPreviewPane({
       {/* Área da Prévia Adaptativa (R38 / R39) */}
       <div className={cn("transition-colors duration-200 bg-background/50", viewportContainerClasses[viewport])}>
         {isTravelPackageMode ? (
-          <div className="overflow-y-auto no-scrollbar p-4 sm:p-6">
+          <div className="overflow-y-auto no-scrollbar max-h-screen">
             <TravelPackageDetailView
               packageData={travelData}
               productTitle={formValues.title || travelData.destination?.name || "Pacote de Viagem"}

@@ -238,8 +238,8 @@ export function UnifiedNewProductPage() {
         {(() => {
           const tabsContent = (
             <Tabs value={editor.activeTab} onValueChange={editor.setActiveTab} className="w-full space-y-4">
-              <div className="waesy-tab-strip items-center justify-between gap-2 pb-1 min-w-0 max-w-full">
-                <TabsList className="waesy-tab-strip items-center justify-start bg-muted p-1 rounded-lg h-11 min-h-11 sm:h-auto gap-1 max-w-full">
+              <div className="flex items-center justify-between gap-2 pb-1 min-w-0 max-w-full">
+                <TabsList className="flex items-center justify-start bg-muted p-1 rounded-lg h-11 min-h-11 gap-1 overflow-x-auto no-scrollbar max-w-full flex-1 min-w-0">
                   {editor.isTravelPackageMode ? (
                     <>
                       <TabsTrigger value="roteiro" className="rounded-md text-xs font-bold whitespace-nowrap shrink-0 px-3 h-9">
@@ -591,7 +591,9 @@ export function UnifiedNewProductPage() {
       <ProductEditorStickyBar
         entityName={nicheCtx.entityName}
         isSubmitting={editor.isSubmitting}
+        onSaveDraft={editor.onSaveDraft}
         onSave={editor.form.handleSubmit(editor.onSubmit)}
+        primaryLabel={`Publicar ${nicheCtx.entityName}`}
         status="draft"
       />
     </CanonicalPage>

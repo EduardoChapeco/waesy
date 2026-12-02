@@ -86,6 +86,7 @@ import {
 } from "@/services/travel-ai-extractor.functions";
 import {
   TravelPackageCruisesSection,
+  TravelPackageMultiFlightsSection,
   TravelPackageMultiHotelsSection,
   TravelPackageTransfersAndToursSection,
   TravelPackageWebPageSection,
@@ -767,23 +768,73 @@ export function TravelPackageForm({
       });
     }
 
+    const mappedTransport =
+      extracted.transport_type === "bus"
+        ? "terrestre"
+        : extracted.transport_type === "cruise"
+          ? "cruzeiro"
+          : extracted.transport_type === "combo"
+            ? "misto"
+            : extracted.transport_type === "car"
+              ? "car"
+              : "aereo";
+
+    const extractedHotels =
+      Array.isArray(extracted.hotels) && extracted.hotels.length > 0
+        ? extracted.hotels.map((h, idx) => ({
+            id: `ocr-hotel-${Date.now()}-${idx}`,
+            hotel_name: h.hotel_name,
+            destination: h.city || extracted.destination_city || "",
+            checkin_date: h.checkin_date || undefined,
+            checkout_date: h.checkout_date || undefined,
+            nights_count: h.nights_count || undefined,
+            room_type: h.room_type || undefined,
+            board_basis: h.board_basis || extracted.meal_plan || "Café da Manhã",
+            media: [],
+            images: [],
+          }))
+        : value.hotels;
+
+    const extractedTransfers =
+      Array.isArray(extracted.transfers) && extracted.transfers.length > 0
+        ? extracted.transfers.map((t, idx) => ({
+            id: `ocr-transfer-${Date.now()}-${idx}`,
+            name: t.name,
+            kind: t.kind || "Transfer",
+            date: t.date || undefined,
+            vehicle: t.vehicle || undefined,
+          }))
+        : value.transfers;
+
+    const extractedItinerary =
+      Array.isArray(extracted.itinerary_days) && extracted.itinerary_days.length > 0
+        ? extracted.itinerary_days.map((d) => ({
+            id: `ocr-day-${Date.now()}-${d.day_number}`,
+            day: d.day_number,
+            day_number: d.day_number,
+            date: d.date || undefined,
+            city: d.city || undefined,
+            title: d.title,
+            description: d.description || "",
+            hotel_name: d.hotel_name || undefined,
+            included_meals: Array.isArray(d.included_meals) ? d.included_meals : [],
+          }))
+        : value.itinerary_days;
+
     onChange({
       ...value,
-      transport_type:
-        extracted.transport_type === "bus"
-          ? "terrestre"
-          : extracted.transport_type === "cruise"
-            ? "cruzeiro"
-            : "aereo",
+      transport_type: mappedTransport,
       destination: {
         ...destination,
         name: extracted.destination_city || destination.name,
         region: extracted.destination_state || destination.region,
         country: extracted.destination_country || destination.country || "Brasil",
+        iata_gateway: extracted.arrival_iata || destination.iata_gateway,
       },
       resort: {
         ...resort,
-        name: matchedBankHotel?.name || extracted.hotel_name || resort.name,
+        name: matchedBankHotel?.name || extracted.hotel_name || extracted.hotels?.[0]?.hotel_name || resort.name,
+        duration_text: extracted.duration_text || resort.duration_text,
         meal_plan:
           extracted.meal_plan ||
           matchedBankHotel?.regime_options?.[0] ||
@@ -806,10 +857,23 @@ export function TravelPackageForm({
             ? extracted.highlights
             : matchedBankHotel?.bio_bullets || resort.bio_bullets,
       },
+      flight_details: {
+        ...flightDetails,
+        departure_airport: extracted.departure_city || flightDetails.departure_airport,
+        departure_iata: extracted.departure_iata || flightDetails.departure_iata,
+        arrival_iata: extracted.arrival_iata || flightDetails.arrival_iata,
+      },
+      hotels: extractedHotels,
+      transfers: extractedTransfers,
+      itinerary_days: extractedItinerary,
       inclusions:
         extracted.inclusions && extracted.inclusions.length > 0
           ? Array.from(new Set([...(value.inclusions || []), ...extracted.inclusions]))
           : value.inclusions,
+      payment_conditions: {
+        ...value.payment_conditions,
+        ...(extracted.max_installments ? { installments_max: extracted.max_installments } : {}),
+      },
       departure_options: nextDepartureOptions,
     });
   };
@@ -1337,13 +1401,34 @@ export function TravelPackageForm({
                       </div>
                     </div>
 
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="space-y-1">
+                        <Label className="text-2xs font-semibold text-muted-foreground">Cidade / Etapa do Circuito</Label>
+                        <Input
+                          value={dayItem.city || ""}
+                          onChange={(e) => updateItineraryDay(idx, "city", e.target.value)}
+                          placeholder="Ex: Roma / Florença"
+                          className="h-11 rounded-lg text-xs bg-background"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label className="text-2xs font-semibold text-muted-foreground">Hotel do Pernoite</Label>
+                        <Input
+                          value={dayItem.hotel_name || ""}
+                          onChange={(e) => updateItineraryDay(idx, "hotel_name", e.target.value)}
+                          placeholder="Ex: Hotel Grand Plaza (opcional)"
+                          className="h-11 rounded-lg text-xs bg-background"
+                        />
+                      </div>
+                    </div>
+
                     <div className="space-y-2">
                       <Label className="text-2xs font-semibold text-muted-foreground">Título do Dia</Label>
                       <Input
                         value={dayItem.title}
                         onChange={(e) => updateItineraryDay(idx, "title", e.target.value)}
                         placeholder="Ex: Passeio de Escuna e Almoço Típico"
-                        className="h-10 rounded-lg text-xs bg-background"
+                        className="h-11 rounded-lg text-xs bg-background"
                       />
                     </div>
 
@@ -2194,6 +2279,7 @@ export function TravelPackageForm({
             )}
           </div>
 
+          <TravelPackageMultiFlightsSection value={value} onChange={onChange} />
           <TravelPackageCruisesSection value={value} onChange={onChange} />
           <TravelPackageTransfersAndToursSection value={value} onChange={onChange} />
         </div>

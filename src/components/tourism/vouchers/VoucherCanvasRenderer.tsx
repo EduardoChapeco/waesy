@@ -1,0 +1,422 @@
+import React from "react";
+import { Building2, Calendar, Car, Compass, MapPin, Phone, Plane, ShieldCheck, Ticket, Users } from "lucide-react";
+import { generateQrCodeDataUri } from "@/lib/qr-code";
+import { resolveVoucherThemeTokens } from "@/lib/tourism/proposal-theme-palettes";
+import type { VoucherPdfTemplateId } from "@/types/travel-vouchers";
+import { cn } from "@/lib/utils";
+
+export interface VoucherCanvasRendererProps {
+  voucher: any;
+  trip?: any;
+  store?: {
+    name?: string | null;
+    logo_url?: string | null;
+    whatsapp_phone?: string | null;
+    brand_color?: string | null;
+  } | null;
+  canvasId?: string;
+}
+
+function formatDateBr(raw?: string | null): string {
+  if (!raw) return "";
+  const m = String(raw).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return `${m[3]}/${m[2]}/${m[1]}`;
+  return String(raw).trim();
+}
+
+export function VoucherCanvasRenderer({
+  voucher,
+  trip,
+  store,
+  canvasId = "voucher-canvas",
+}: VoucherCanvasRendererProps) {
+  const template: VoucherPdfTemplateId = voucher?.template || "a4-boarding";
+  const studioConfig = voucher?.studio_config || voucher?.insurance?.studio_config || {};
+  const isDark = template === "executive-dark";
+  const theme = resolveVoucherThemeTokens(
+    isDark ? "dark" : studioConfig.theme_preset === "dark" ? "editorial" : studioConfig.theme_preset || "editorial",
+    studioConfig.brand_color || store?.brand_color || undefined,
+    studioConfig.font_preset || undefined,
+    studioConfig.canvas_bg_color || undefined,
+  );
+  const paperBg = isDark ? theme.pageBg : theme.cardBg;
+  const cardSurfaceBg = isDark ? theme.cardBg : theme.cardAltBg;
+  const borderColor = theme.cardBorder;
+  const primaryText = theme.textPrimary;
+  const mutedText = theme.textMuted;
+  const hiddenSections = new Set(Array.isArray(studioConfig.hidden_sections) ? studioConfig.hidden_sections : []);
+  const generalLocator = studioConfig.general_locator || null;
+
+  const destination = voucher?.destination || trip?.destination_city || trip?.title || "Destino da Viagem";
+  const voucherCode = voucher?.voucher_code || voucher?.voucher_number || "VOUCHER";
+  const agencyName = store?.name || "Agência de Viagens";
+  const agencyLogo = store?.logo_url || null;
+  const coverUrl = voucher?.cover_image_url || studioConfig?.media_gallery?.[0]?.url || null;
+
+  const passengers: any[] = Array.isArray(voucher?.passengers) ? voucher.passengers : [];
+  const flights: any[] = Array.isArray(voucher?.flights) ? voucher.flights : [];
+  const hotels: any[] = Array.isArray(voucher?.hotels) ? voucher.hotels : [];
+  const transfers: any[] = Array.isArray(voucher?.transfers) ? voucher.transfers : [];
+  const tours: any[] = Array.isArray(voucher?.tours) ? voucher.tours : [];
+  const itinerary: any[] = Array.isArray(voucher?.itinerary) ? voucher.itinerary : [];
+  const emergencyContacts: any[] = Array.isArray(voucher?.emergency_contacts) ? voucher.emergency_contacts : [];
+
+  const qrValue = voucher?.public_token
+    ? `${typeof window !== "undefined" ? window.location.origin : "https://waesy.com.br"}/voucher/${voucher.public_token}`
+    : voucherCode;
+  const qrDataUri = generateQrCodeDataUri(qrValue, { border: 1 });
+
+  const isStory = template === "story-916";
+
+  return (
+    <div
+      id={canvasId}
+      className={cn(
+        "w-full min-h-full font-sans flex flex-col justify-between",
+        isStory ? "p-12" : "p-10",
+      )}
+      style={{
+        backgroundColor: paperBg,
+        color: primaryText,
+        fontFamily: theme.bodyFont,
+      }}
+    >
+      <div className="space-y-6">
+        {/* ── Cabeçalho Editorial / Corporativo ── */}
+        <div
+          className="flex items-start justify-between gap-6 pb-6 border-b"
+          style={{ borderColor }}
+        >
+          <div className="space-y-2">
+            {agencyLogo ? (
+              <img
+                src={agencyLogo}
+                alt={agencyName}
+                className="h-11 w-auto max-w-44 object-contain"
+                crossOrigin="anonymous"
+              />
+            ) : (
+              <div className="flex items-center gap-2">
+                <Compass className="size-5" style={{ color: theme.accentHex }} />
+                <span className="text-lg font-black tracking-tight">{agencyName}</span>
+              </div>
+            )}
+            <p className="text-xs font-mono uppercase tracking-wider" style={{ color: mutedText }}>
+              Guia de Embarque & Voucher Oficial
+            </p>
+          </div>
+
+          <div className="flex items-center gap-4 text-right">
+            <div className="space-y-1">
+              <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                <div
+                  className="inline-block px-2.5 py-1 rounded-md text-xs font-mono font-bold"
+                  style={{ backgroundColor: theme.softAccentBg, color: theme.accentHex }}
+                >
+                  {voucherCode}
+                </div>
+                {generalLocator && (
+                  <div
+                    className="inline-block px-2.5 py-1 rounded-md text-xs font-mono font-bold border"
+                    style={{ borderColor, color: primaryText }}
+                  >
+                    LOC: {generalLocator}
+                  </div>
+                )}
+              </div>
+              <h1 className="text-2xl font-black tracking-tight">{destination}</h1>
+              {(trip?.travel_start_date || studioConfig?.subtitle) && (
+                <p className="text-xs" style={{ color: mutedText }}>
+                  {studioConfig?.subtitle ||
+                    `${formatDateBr(trip?.travel_start_date)}${trip?.travel_end_date ? ` até ${formatDateBr(trip.travel_end_date)}` : ""}`}
+                </p>
+              )}
+            </div>
+            {studioConfig.show_qr_code !== false && (
+              <img
+                src={qrDataUri}
+                alt={`QR ${voucherCode}`}
+                className="size-16 rounded-lg bg-white p-1 border border-border/50 shrink-0"
+              />
+            )}
+          </div>
+        </div>
+
+        {/* Capa opcional nos templates Editorial / Story */}
+        {coverUrl && (template === "editorial-clean" || template === "story-916") && (
+          <div className={cn("w-full rounded-2xl overflow-hidden", isStory ? "aspect-video" : "max-h-52 aspect-video")}>
+            <img
+              src={coverUrl}
+              alt={destination}
+              className="w-full h-full object-cover"
+              crossOrigin="anonymous"
+            />
+          </div>
+        )}
+
+        {/* Passageiros */}
+        {passengers.length > 0 && (
+          <div className="space-y-2.5">
+            <div className="flex items-center gap-2">
+              <Users className="size-4" style={{ color: theme.accentHex }} />
+              <span className="text-xs font-mono font-bold uppercase tracking-wider">Passageiros</span>
+            </div>
+            <div className={cn("grid gap-2.5", isStory ? "grid-cols-1" : "grid-cols-2")}>
+              {passengers.map((p: any, i: number) => (
+                <div
+                  key={i}
+                  className="p-3 rounded-xl border text-xs flex items-center justify-between gap-2"
+                  style={{
+                    backgroundColor: cardSurfaceBg,
+                    borderColor,
+                  }}
+                >
+                  <div>
+                    <div className="font-bold text-sm">{p.name || p}</div>
+                    {p.document && (
+                      <div style={{ color: mutedText }}>Doc: {p.document}</div>
+                    )}
+                  </div>
+                  {p.seat && <span className="font-mono font-bold">Assento {p.seat}</span>}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Voos */}
+        {flights.length > 0 && (
+          <div className="space-y-2.5">
+            <div className="flex items-center gap-2">
+              <Plane className="size-4" style={{ color: theme.accentHex }} />
+              <span className="text-xs font-mono font-bold uppercase tracking-wider">Voos e Conexões</span>
+            </div>
+            <div className="space-y-2.5">
+              {flights.map((f: any, i: number) => (
+                <div
+                  key={i}
+                  className="p-3.5 rounded-xl border space-y-2 text-xs"
+                  style={{
+                    backgroundColor: cardSurfaceBg,
+                    borderColor,
+                  }}
+                >
+                  <div className="flex items-center justify-between font-bold text-sm">
+                    <span>
+                      {f.origin || "Origem"} → {f.destination || "Destino"}
+                    </span>
+                    {(f.locator || f.pnr) && (
+                      <span className="font-mono text-xs" style={{ color: theme.accentHex }}>
+                        LOC: {f.locator || f.pnr}
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-4 gap-2">
+                    <div>
+                      <span className="block opacity-70">Cia / Voo</span>
+                      <span className="font-semibold">{[f.airline, f.flight_number || f.flightNumber].filter(Boolean).join(" ") || "—"}</span>
+                    </div>
+                    <div>
+                      <span className="block opacity-70">Data</span>
+                      <span className="font-semibold">{formatDateBr(f.date || f.departureDate) || "—"}</span>
+                    </div>
+                    <div>
+                      <span className="block opacity-70">Horário</span>
+                      <span className="font-mono font-semibold">
+                        {f.departure_time || f.departureTime || "—"}
+                        {(f.arrival_time || f.arrivalTime) ? ` - ${f.arrival_time || f.arrivalTime}` : ""}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="block opacity-70">Bagagem / Assento</span>
+                      <span className="font-semibold">
+                        {[
+                          f.baggage || "1x 10kg mão",
+                          f.seat ? `Assento ${f.seat}` : "",
+                          f.terminal ? `T${f.terminal}` : "",
+                          f.gate ? `P${f.gate}` : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Hospedagem */}
+        {hotels.length > 0 && (
+          <div className="space-y-2.5">
+            <div className="flex items-center gap-2">
+              <Building2 className="size-4" style={{ color: theme.accentHex }} />
+              <span className="text-xs font-mono font-bold uppercase tracking-wider">Hospedagens</span>
+            </div>
+            <div className="space-y-2.5">
+              {hotels.map((h: any, i: number) => (
+                <div
+                  key={i}
+                  className="p-3.5 rounded-xl border space-y-2 text-xs"
+                  style={{
+                    backgroundColor: cardSurfaceBg,
+                    borderColor,
+                  }}
+                >
+                  <div className="flex items-center justify-between font-bold text-sm">
+                    <span>{h.name || h.hotelName || "Hotel"}</span>
+                    {(h.confirmation || h.confirmationCode) && (
+                      <span className="font-mono text-xs" style={{ color: theme.accentHex }}>
+                        Reserva: {h.confirmation || h.confirmationCode}
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-4 gap-2">
+                    <div>
+                      <span className="block opacity-70">Check-in</span>
+                      <span className="font-semibold">{formatDateBr(h.checkin || h.checkInDate) || "—"}</span>
+                    </div>
+                    <div>
+                      <span className="block opacity-70">Check-out</span>
+                      <span className="font-semibold">{formatDateBr(h.checkout || h.checkOutDate) || "—"}</span>
+                    </div>
+                    <div>
+                      <span className="block opacity-70">Acomodação</span>
+                      <span className="font-semibold">{h.room_type || h.roomType || "Standard"}</span>
+                    </div>
+                    <div>
+                      <span className="block opacity-70">Regime</span>
+                      <span className="font-semibold">{h.meal_plan || h.boardBasis || "Conforme reserva"}</span>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Transfers & Passeios */}
+        {(transfers.length > 0 || tours.length > 0) && (
+          <div className={cn("grid gap-3", isStory ? "grid-cols-1" : "grid-cols-2")}>
+            {transfers.length > 0 && (
+              <div className="space-y-2">
+                <div className="flex items-center gap-2">
+                  <Car className="size-4" style={{ color: theme.accentHex }} />
+                  <span className="text-xs font-mono font-bold uppercase tracking-wider">Transfers</span>
+                </div>
+                {transfers.map((t: any, i: number) => (
+                  <div
+                    key={i}
+                    className="p-3 rounded-xl border text-xs space-y-1"
+                    style={{
+                      backgroundColor: cardSurfaceBg,
+                      borderColor,
+                    }}
+                  >
+                    <div className="font-bold">{t.type || t.name || "Transfer"}</div>
+                    <div className="opacity-80">
+                      {t.origin || t.pickupLocation || "Origem"} → {t.destination || t.dropoffLocation || "Destino"}
+                    </div>
+                    <div className="font-mono opacity-75">
+                      {[formatDateBr(t.date), t.pickup_time || t.pickupTime].filter(Boolean).join(" · ")}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {tours.length > 0 && (
+              <div className="space-y-2">
+                <div className="flex items-center gap-2">
+                  <Ticket className="size-4" style={{ color: theme.accentHex }} />
+                  <span className="text-xs font-mono font-bold uppercase tracking-wider">Passeios</span>
+                </div>
+                {tours.map((tour: any, i: number) => (
+                  <div
+                    key={i}
+                    className="p-3 rounded-xl border text-xs space-y-1"
+                    style={{
+                      backgroundColor: cardSurfaceBg,
+                      borderColor,
+                    }}
+                  >
+                    <div className="font-bold">{tour.title || "Passeio"}</div>
+                    <div className="opacity-75">
+                      {[formatDateBr(tour.date), tour.duration, tour.location].filter(Boolean).join(" · ")}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Roteiro resumido */}
+        {!hiddenSections.has("itinerary") && itinerary.length > 0 && !isStory && (
+          <div className="space-y-2">
+            <div className="flex items-center gap-2">
+              <Calendar className="size-4" style={{ color: theme.accentHex }} />
+              <span className="text-xs font-mono font-bold uppercase tracking-wider">Roteiro</span>
+            </div>
+            <div className="space-y-1.5">
+              {itinerary.slice(0, 8).map((day: any, i: number) => (
+                <div
+                  key={i}
+                  className="p-2.5 rounded-lg border text-xs"
+                  style={{
+                    backgroundColor: cardSurfaceBg,
+                    borderColor,
+                  }}
+                >
+                  <span className="font-bold">Dia {day.day_number || i + 1}: {day.title}</span>
+                  {day.description && <p className="opacity-80 mt-0.5">{day.description}</p>}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Seguro & Orientações */}
+        {(voucher?.insurance?.provider || studioConfig?.traveler_notes) && (
+          <div
+            className="p-3.5 rounded-xl border text-xs space-y-1.5"
+            style={{
+              backgroundColor: cardSurfaceBg,
+              borderColor,
+            }}
+          >
+            {voucher?.insurance?.provider && (
+              <div className="flex items-center gap-2 font-bold">
+                <ShieldCheck className="size-4" style={{ color: theme.accentHex }} />
+                <span>
+                  Seguro: {voucher.insurance.provider}
+                  {voucher.insurance.policy_number ? ` · Apólice ${voucher.insurance.policy_number}` : ""}
+                </span>
+              </div>
+            )}
+            {studioConfig?.traveler_notes && (
+              <p className="whitespace-pre-line opacity-85">{studioConfig.traveler_notes}</p>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Rodapé Oficial */}
+      <div
+        className="pt-4 mt-6 border-t flex items-center justify-between text-xs"
+        style={{
+          borderColor,
+          color: mutedText,
+        }}
+      >
+        <span>Emitido por {agencyName}</span>
+        <span className="font-mono">
+          {emergencyContacts[0]?.phone || store?.whatsapp_phone
+            ? `Plantão: ${emergencyContacts[0]?.phone || store?.whatsapp_phone}`
+            : `Código: ${voucherCode}`}
+        </span>
+      </div>
+    </div>
+  );
+}

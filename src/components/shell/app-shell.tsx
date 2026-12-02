@@ -74,6 +74,7 @@ export function AppShell({ children, session, brandSettings }: AppShellProps) {
     location.pathname.startsWith("/m/") ||
     location.pathname.startsWith("/assinar/") ||
     location.pathname.startsWith("/proposta/") ||
+    location.pathname.startsWith("/voucher/") ||
     location.pathname.startsWith("/entrega/") ||
     isAppScopedOrderFlow;
 

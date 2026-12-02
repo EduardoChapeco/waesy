@@ -434,7 +434,7 @@ function WorkspaceSupportPage() {
             },
             {
               id: "cs_sheet",
-              label: "Planilha CS",
+              label: "Modo Planilha",
               icon: <Table2 className="size-3.5" />,
               badge: sheetRows.length > 0 ? String(sheetRows.length) : undefined,
             },

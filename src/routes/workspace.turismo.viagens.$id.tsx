@@ -21,7 +21,7 @@ import { ImageUpload } from "@/components/ui/image-upload";
 import { Textarea } from "@/components/ui/textarea";
 import { importInfotravelBookingToTrip, syncInfotravelTrip } from "@/services/infotravel";
 import { processBoletoOcr } from "@/services/travel-operator-ocr.functions";
-import { VoucherBoardingCard } from "@/components/tourism/voucher-boarding-card";
+import { VoucherCanvasRenderer } from "@/components/tourism/vouchers/VoucherCanvasRenderer";
 import { OperatorVoucherImportSheet } from "@/components/tourism/vouchers/operator-voucher-import-sheet";
 import { exportElementAsPdf } from "@/lib/pdf-export";
 import { formatMoney } from "@/lib/money";
@@ -44,9 +44,13 @@ export const Route = createFileRoute("/workspace/turismo/viagens/$id")({
   loader: async ({ params }) => {
     try {
       const aggregate = await getTripAggregate({ data: { tripId: params.id } });
-      return { aggregate };
-    } catch {
-      return { aggregate: null };
+      return { aggregate, loadError: null as string | null };
+    } catch (err: any) {
+      console.error("[loader:workspace.turismo.viagens.$id] Error:", err);
+      return {
+        aggregate: null,
+        loadError: err?.message || "Não foi possível carregar os detalhes da viagem.",
+      };
     }
   },
   component: WorkspaceTripDetailPage,
@@ -91,7 +95,7 @@ function checkDocumentValidity(
 }
 
 function WorkspaceTripDetailPage() {
-  const { aggregate: initialAggregate } = ((Route.useLoaderData?.() as any) || {});
+  const { aggregate: initialAggregate, loadError } = ((Route.useLoaderData?.() as any) || {});
   const [aggregate, setAggregate] = useState<TripAggregateDTO | null>(initialAggregate);
   const [activeTab, setActiveTab] = useState<ActiveTab>("overview");
   const [isCopied, setIsCopied] = useState(false);
@@ -338,9 +342,13 @@ function WorkspaceTripDetailPage() {
           <Compass className="size-6" />
         </div>
         <div className="space-y-1">
-          <h2 className="text-sm font-bold text-foreground">Viagem não encontrada</h2>
+          <h2 className="text-sm font-bold text-foreground">
+            {loadError && !String(loadError).toLowerCase().includes("não encontrada")
+              ? "Erro ao carregar viagem"
+              : "Viagem não encontrada"}
+          </h2>
           <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-            A reserva solicitada não existe ou ainda não foi confirmada.
+            {loadError || "A reserva solicitada não existe ou ainda não foi confirmada."}
           </p>
         </div>
         <Button asChild  variant="outline" className="rounded-lg text-xs font-bold h-11 min-h-11 px-3 text-xs">
@@ -1523,6 +1531,21 @@ function WorkspaceTripDetailPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {mainVoucher?.id && (
+                <Button
+                  asChild
+                  className="rounded-lg text-xs font-bold gap-2 h-11 px-4 sm:px-3 cursor-pointer"
+                >
+                  <Link
+                    to="/workspace/turismo/vouchers/$id"
+                    params={{ id: String(mainVoucher.id) }}
+                  >
+                    <FileText className="size-4 sm:size-3.5" />
+                    <span>Editar no Voucher Studio</span>
+                  </Link>
+                </Button>
+              )}
+
               <Button
                 type="button"
                 variant="outline"
@@ -1557,13 +1580,17 @@ function WorkspaceTripDetailPage() {
 
           {/* Cartão de Embarque A4 Renderizado */}
           <div id="voucher-printable-area" className="flex justify-center">
-            <VoucherBoardingCard
-              trip={trip}
-              voucher={mainVoucher}
-              passengers={aggregate.passengers}
-              confirmationItems={aggregate.confirmationItems}
-              store={store}
-            />
+            <div className="w-full max-w-4xl rounded-2xl overflow-hidden border border-border/80 bg-card">
+              <VoucherCanvasRenderer
+                trip={trip}
+                voucher={mainVoucher}
+                store={{
+                  name: store?.name,
+                  logo_url: store?.settings?.logoUrl || store?.settings?.logo_url || null,
+                  whatsapp_phone: store?.settings?.whatsapp || store?.settings?.phone || null,
+                }}
+              />
+            </div>
           </div>
         </div>
       )}

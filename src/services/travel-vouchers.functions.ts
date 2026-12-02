@@ -4,7 +4,12 @@ import { z } from 'zod';
 import { getServerIdentity, assertStoreAccess } from '@/lib/server-access';
 import { getServerClient } from '@/lib/supabase';
 import { writeWithMissingColumnFallback } from '@/lib/supabase-schema-compat';
-import type { TravelVoucherDTO } from '@/types/travel-vouchers';
+import type {
+  TravelVoucherDTO,
+  VoucherStudioConfig,
+  VoucherStudioDTO,
+  VoucherPdfTemplateId,
+} from '@/types/travel-vouchers';
 
 const voucherTypeEnum = z.enum([
   'flight',
@@ -121,7 +126,7 @@ export const listTravelVouchers = createServerFn({ method: 'GET' })
       });
 
     return [...legacyVouchers, ...normalizedTripVouchers].sort(
-      (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
+      (a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime(),
     );
   });
 
@@ -347,41 +352,97 @@ export const duplicateTravelVoucher = createServerFn({ method: 'POST' })
       .select('*')
       .eq('id', id)
       .eq('store_id', storeId)
-      .single();
+      .maybeSingle();
 
-    if (fetchErr || !src) {
+    if (src) {
+      const randomSuffix = randomUUID().replace(/-/g, '').slice(0, 6).toUpperCase();
+      const voucherNumber = `VCH-${randomSuffix}-${Date.now().toString().slice(-4)}`;
+      const qrHash = createHash('sha256')
+        .update(`${storeId}_${voucherNumber}_${Date.now()}`)
+        .digest('hex');
+
+      const { data: cloned, error: insErr } = await db
+        .from('travel_vouchers')
+        .insert({
+          store_id: storeId,
+          trip_id: src.trip_id || null,
+          voucher_number: voucherNumber,
+          voucher_type: src.voucher_type || 'flight',
+          title: `${src.title} (Cópia)`,
+          passenger_name: src.passenger_name,
+          passenger_document: src.passenger_document || null,
+          qr_code_hash: qrHash,
+          flight_data: src.flight_data || {},
+          hotel_data: src.hotel_data || {},
+          transfer_data: src.transfer_data || {},
+          passengers_data: src.passengers_data || [],
+          flights_data: src.flights_data || [],
+          hotels_data: src.hotels_data || [],
+          transfers_data: src.transfers_data || [],
+          tours_data: src.tours_data || [],
+          itinerary_data: src.itinerary_data || [],
+          observations: src.observations || null,
+          status: 'issued',
+        })
+        .select('*')
+        .single();
+
+      if (insErr || !cloned) {
+        throw new Error('Erro ao duplicar voucher: ' + (insErr?.message || 'desconhecido'));
+      }
+      return cloned as TravelVoucherDTO;
+    }
+
+    // Fallback: duplicar em tourism_vouchers
+    const { data: tvSrc, error: tvFetchErr } = await db
+      .from('tourism_vouchers')
+      .select('*')
+      .eq('id', id)
+      .eq('store_id', storeId)
+      .maybeSingle();
+
+    if (tvFetchErr || !tvSrc) {
       throw new Error("Voucher original não encontrado nesta loja.");
     }
 
     const randomSuffix = randomUUID().replace(/-/g, '').slice(0, 6).toUpperCase();
-    const voucherNumber = `VCH-${randomSuffix}-${Date.now().toString().slice(-4)}`;
-    const qrHash = createHash('sha256')
-      .update(`${storeId}_${voucherNumber}_${Date.now()}`)
-      .digest('hex');
+    const voucherCode = `VCH-${randomSuffix}-${Date.now().toString().slice(-4)}`;
+    const publicToken = `vch_${randomUUID().replace(/-/g, '').slice(0, 16)}`;
 
-    const { data: cloned, error: insErr } = await db
-      .from('travel_vouchers')
+    const { data: tvCloned, error: tvInsErr } = await db
+      .from('tourism_vouchers')
       .insert({
         store_id: storeId,
-        trip_id: src.trip_id || null,
-        voucher_number: voucherNumber,
-        voucher_type: src.voucher_type || 'flight',
-        title: `${src.title} (Cópia)`,
-        passenger_name: src.passenger_name,
-        passenger_document: src.passenger_document || null,
-        qr_code_hash: qrHash,
-        flight_data: src.flight_data || {},
-        hotel_data: src.hotel_data || {},
-        transfer_data: src.transfer_data || {},
-        status: 'issued',
+        trip_id: tvSrc.trip_id,
+        public_token: publicToken,
+        voucher_code: voucherCode,
+        voucher_type: tvSrc.voucher_type || 'general',
+        template: tvSrc.template || 'a4-boarding',
+        destination: tvSrc.destination ? `${tvSrc.destination} (Cópia)` : 'Voucher (Cópia)',
+        cover_image_url: tvSrc.cover_image_url || null,
+        passengers: tvSrc.passengers || [],
+        flights: tvSrc.flights || [],
+        hotels: tvSrc.hotels || [],
+        transfers: tvSrc.transfers || [],
+        tours: tvSrc.tours || [],
+        itinerary: tvSrc.itinerary || [],
+        emergency_contacts: tvSrc.emergency_contacts || [],
+        insurance: tvSrc.insurance || {},
+        observations: tvSrc.observations || null,
       })
       .select('*')
       .single();
 
-    if (insErr || !cloned) {
-      throw new Error('Erro ao duplicar voucher: ' + (insErr?.message || 'desconhecido'));
+    if (tvInsErr || !tvCloned) {
+      throw new Error('Erro ao duplicar voucher: ' + (tvInsErr?.message || 'desconhecido'));
     }
-    return cloned as TravelVoucherDTO;
+
+    return {
+      ...tvCloned,
+      voucher_number: tvCloned.voucher_code,
+      title: tvCloned.destination || 'Voucher',
+      passenger_name: tvCloned.passengers?.[0]?.name || 'Viajante',
+    } as unknown as TravelVoucherDTO;
   });
 
 export const deleteTravelVoucher = createServerFn({ method: 'POST' })
@@ -393,13 +454,23 @@ export const deleteTravelVoucher = createServerFn({ method: 'POST' })
     assertStoreAccess(identity);
 
     const db = getServerClient();
-    const { error } = await db
+    const { data: deletedLv, error: lvErr } = await db
       .from('travel_vouchers')
       .delete()
       .eq('id', id)
-      .eq('store_id', storeId);
+      .eq('store_id', storeId)
+      .select('id');
 
-    if (error) throw new Error('Erro ao remover voucher: ' + error.message);
+    if (lvErr) throw new Error('Erro ao remover voucher: ' + lvErr.message);
+
+    if (!deletedLv || deletedLv.length === 0) {
+      const { error: tvErr } = await db
+        .from('tourism_vouchers')
+        .delete()
+        .eq('id', id)
+        .eq('store_id', storeId);
+      if (tvErr) throw new Error('Erro ao remover voucher: ' + tvErr.message);
+    }
     return { success: true };
   });
 
@@ -525,6 +596,634 @@ export const releaseTripVouchersToTraveler = createServerFn({ method: 'POST' })
       success: true,
       releasedCount: (releasedVouchers || []).length,
       releasedVouchers: releasedVouchers || [],
+    };
+  });
+
+const DEFAULT_STUDIO_CONFIG: VoucherStudioConfig = {
+  theme_preset: 'editorial',
+  hero_layout: 'split',
+  brand_color: null,
+  canvas_format: 'a4-portrait',
+  subtitle: null,
+  traveler_notes: null,
+  media_gallery: [],
+  rules: [],
+  show_qr_code: true,
+  is_web_published: true,
+};
+
+function normalizeStudioTemplate(raw?: string | null): VoucherPdfTemplateId {
+  if (raw === 'editorial-clean' || raw === 'executive-dark' || raw === 'story-916') {
+    return raw;
+  }
+  return 'a4-boarding';
+}
+
+function mapStudioTemplateToDbColumn(tpl?: string | null): 'a4-boarding' | 'story' | 'minimal' {
+  if (tpl === 'story-916' || tpl === 'story') return 'story';
+  if (tpl === 'editorial-clean' || tpl === 'executive-dark' || tpl === 'minimal') return 'minimal';
+  return 'a4-boarding';
+}
+
+function mapVoucherTypeToTourismColumn(raw?: string | null): 'general' | 'flight' | 'hotel' | 'transfer' | 'tour' {
+  if (raw === 'flight' || raw === 'hotel' || raw === 'transfer' || raw === 'tour') return raw;
+  return 'general';
+}
+
+export const getVoucherStudioById = createServerFn({ method: 'GET' })
+  .validator(z.object({ id: z.string().uuid() }))
+  .handler(async ({ data: { id } }): Promise<{
+    voucher: VoucherStudioDTO | null;
+    availableTrips: Array<{
+      id: string;
+      trip_number?: string | null;
+      title: string;
+      destination_city?: string | null;
+      client_name?: string | null;
+      travel_start_date?: string | null;
+      travel_end_date?: string | null;
+    }>;
+  }> => {
+    const identity = await getServerIdentity();
+    const storeId = identity.store_id;
+    if (!storeId) throw new Error('Loja não selecionada.');
+    assertStoreAccess(identity);
+
+    const db = getServerClient();
+
+    const [{ data: storeRow }, { data: tripsRows }] = await Promise.all([
+      db.from('stores').select('id, name, slug, logo_url, settings').eq('id', storeId).maybeSingle(),
+      db
+        .from('tourism_trips')
+        .select('id, trip_number, title, destination_city, client_name, travel_start_date, travel_end_date')
+        .eq('store_id', storeId)
+        .order('created_at', { ascending: false })
+        .limit(60),
+    ]);
+
+    const storeSettings = (storeRow as any)?.settings || {};
+    const storeInfo = {
+      id: storeId,
+      name: (storeRow as any)?.name || 'Agência de Viagens',
+      slug: (storeRow as any)?.slug || null,
+      logo_url: (storeRow as any)?.logo_url || storeSettings.logo_url || storeSettings.logoUrl || null,
+      whatsapp_phone: storeSettings.whatsapp_phone || storeSettings.phone || null,
+      brand_color: storeSettings.primary_color || storeSettings.brand_color || null,
+    };
+
+    const availableTrips = (tripsRows || []).map((t: any) => ({
+      id: t.id,
+      trip_number: t.trip_number || null,
+      title: t.title || t.destination_city || 'Viagem',
+      destination_city: t.destination_city || null,
+      client_name: t.client_name || null,
+      travel_start_date: t.travel_start_date || null,
+      travel_end_date: t.travel_end_date || null,
+    }));
+
+    // 1. Tentar buscar em tourism_vouchers
+    const { data: tv } = await db
+      .from('tourism_vouchers')
+      .select('*, tourism_trips(id, trip_number, title, destination_city, client_name, travel_start_date, travel_end_date, itinerary)')
+      .eq('id', id)
+      .eq('store_id', storeId)
+      .maybeSingle();
+
+    if (tv) {
+      const tripMeta = (tv as any).tourism_trips || null;
+      const insuranceObj = tv.insurance && typeof tv.insurance === 'object' ? tv.insurance : {};
+      const studioConfig: VoucherStudioConfig = {
+        ...DEFAULT_STUDIO_CONFIG,
+        ...(insuranceObj.studio_config || {}),
+      };
+      const itinerary =
+        Array.isArray(tv.itinerary) && tv.itinerary.length > 0
+          ? tv.itinerary
+          : Array.isArray(tripMeta?.itinerary)
+            ? tripMeta.itinerary
+            : [];
+
+      return {
+        voucher: {
+          id: tv.id,
+          store_id: tv.store_id,
+          trip_id: tv.trip_id || null,
+          source_table: 'tourism_vouchers',
+          public_token: tv.public_token || null,
+          voucher_code: tv.voucher_code || `VCH-${String(tv.id).slice(0, 6).toUpperCase()}`,
+          voucher_type: tv.voucher_type || 'package',
+          template: normalizeStudioTemplate(studioConfig.pdf_template || tv.template),
+          destination: tv.destination || tripMeta?.destination_city || tripMeta?.title || 'Viagem',
+          cover_image_url: tv.cover_image_url || null,
+          passengers: Array.isArray(tv.passengers) ? tv.passengers : [],
+          flights: Array.isArray(tv.flights) ? tv.flights : [],
+          hotels: Array.isArray(tv.hotels) ? tv.hotels : [],
+          transfers: Array.isArray(tv.transfers) ? tv.transfers : [],
+          tours: Array.isArray(tv.tours) ? tv.tours : [],
+          itinerary,
+          emergency_contacts: Array.isArray(tv.emergency_contacts) ? tv.emergency_contacts : [],
+          insurance: insuranceObj,
+          observations: tv.observations || null,
+          studio_config: studioConfig,
+          trip: tripMeta
+            ? {
+                id: tripMeta.id,
+                trip_number: tripMeta.trip_number,
+                title: tripMeta.title,
+                destination_city: tripMeta.destination_city,
+                client_name: tripMeta.client_name,
+                travel_start_date: tripMeta.travel_start_date,
+                travel_end_date: tripMeta.travel_end_date,
+              }
+            : null,
+          store: storeInfo,
+          created_at: tv.created_at,
+          updated_at: tv.updated_at,
+        },
+        availableTrips,
+      };
+    }
+
+    // 2. Fallback: buscar em travel_vouchers
+    const { data: lv } = await db
+      .from('travel_vouchers')
+      .select('*')
+      .eq('id', id)
+      .eq('store_id', storeId)
+      .maybeSingle();
+
+    if (!lv) {
+      return { voucher: null, availableTrips };
+    }
+
+    let linkedPublicToken: string | null = null;
+    let linkedTrip: VoucherStudioDTO['trip'] = null;
+    let mirrorStudioConfig: VoucherStudioConfig = { ...DEFAULT_STUDIO_CONFIG };
+    let mirrorCoverUrl: string | null = null;
+    let mirrorTemplate: VoucherPdfTemplateId = 'a4-boarding';
+    let mirrorContacts: any[] = [];
+    let mirrorInsurance: Record<string, any> = {};
+
+    if (lv.trip_id) {
+      const { data: mirrorTv } = await db
+        .from('tourism_vouchers')
+        .select('public_token, cover_image_url, template, emergency_contacts, insurance')
+        .eq('trip_id', lv.trip_id)
+        .eq('store_id', storeId)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (mirrorTv) {
+        linkedPublicToken = mirrorTv.public_token || null;
+        mirrorCoverUrl = mirrorTv.cover_image_url || null;
+        const ins = mirrorTv.insurance && typeof mirrorTv.insurance === 'object' ? mirrorTv.insurance : {};
+        mirrorInsurance = ins;
+        mirrorStudioConfig = { ...DEFAULT_STUDIO_CONFIG, ...(ins.studio_config || {}) };
+        mirrorTemplate = normalizeStudioTemplate(mirrorStudioConfig.pdf_template || mirrorTv.template);
+        mirrorContacts = Array.isArray(mirrorTv.emergency_contacts) ? mirrorTv.emergency_contacts : [];
+      }
+      linkedTrip = availableTrips.find((t) => t.id === lv.trip_id) || null;
+    }
+
+    const paxList =
+      Array.isArray(lv.passengers_data) && lv.passengers_data.length > 0
+        ? lv.passengers_data
+        : lv.passenger_name
+          ? [{ name: lv.passenger_name, document: lv.passenger_document || undefined }]
+          : [];
+
+    const flightsList =
+      Array.isArray(lv.flights_data) && lv.flights_data.length > 0
+        ? lv.flights_data
+        : lv.flight_data && Object.keys(lv.flight_data).length > 0
+          ? [lv.flight_data]
+          : [];
+
+    const hotelsList =
+      Array.isArray(lv.hotels_data) && lv.hotels_data.length > 0
+        ? lv.hotels_data
+        : lv.hotel_data && Object.keys(lv.hotel_data).length > 0
+          ? [lv.hotel_data]
+          : [];
+
+    const transfersList =
+      Array.isArray(lv.transfers_data) && lv.transfers_data.length > 0
+        ? lv.transfers_data
+        : lv.transfer_data && Object.keys(lv.transfer_data).length > 0
+          ? [lv.transfer_data]
+          : [];
+
+    return {
+      voucher: {
+        id: lv.id,
+        store_id: lv.store_id,
+        trip_id: lv.trip_id || null,
+        source_table: 'travel_vouchers',
+        public_token: linkedPublicToken,
+        voucher_code: lv.voucher_number || `VCH-${String(lv.id).slice(0, 6).toUpperCase()}`,
+        voucher_type: lv.voucher_type || 'flight',
+        template: mirrorTemplate,
+        destination: lv.title || 'Voucher de Viagem',
+        cover_image_url: mirrorCoverUrl,
+        passengers: paxList,
+        flights: flightsList,
+        hotels: hotelsList,
+        transfers: transfersList,
+        tours: Array.isArray(lv.tours_data) ? lv.tours_data : [],
+        itinerary: Array.isArray(lv.itinerary_data) ? lv.itinerary_data : [],
+        emergency_contacts: mirrorContacts,
+        insurance: mirrorInsurance,
+        observations: lv.observations || null,
+        studio_config: mirrorStudioConfig,
+        trip: linkedTrip,
+        store: storeInfo,
+        created_at: lv.created_at,
+        updated_at: lv.updated_at,
+      },
+      availableTrips,
+    };
+  });
+
+export const SaveVoucherStudioSchema = z.object({
+  id: z.string().uuid(),
+  source_table: z.enum(['tourism_vouchers', 'travel_vouchers']).optional(),
+  trip_id: z.string().uuid().nullable().optional(),
+  voucher_type: z.string().optional(),
+  template: z.enum(['a4-boarding', 'editorial-clean', 'executive-dark', 'story-916']).optional(),
+  destination: z.string().min(1),
+  cover_image_url: z.string().nullable().optional(),
+  passengers: z.array(z.record(z.any())).default([]),
+  flights: z.array(z.record(z.any())).default([]),
+  hotels: z.array(z.record(z.any())).default([]),
+  transfers: z.array(z.record(z.any())).default([]),
+  tours: z.array(z.record(z.any())).default([]),
+  itinerary: z.array(z.record(z.any())).default([]),
+  emergency_contacts: z.array(z.record(z.any())).default([]),
+  insurance: z.record(z.any()).optional().default({}),
+  observations: z.string().nullable().optional(),
+  studio_config: z.record(z.any()).optional().default({}),
+});
+
+export const saveVoucherStudio = createServerFn({ method: 'POST' })
+  .validator(SaveVoucherStudioSchema)
+  .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    const storeId = identity.store_id;
+    if (!storeId) throw new Error('Loja não selecionada.');
+    assertStoreAccess(identity);
+
+    const db = getServerClient();
+    const nowIso = new Date().toISOString();
+    const effectiveTemplate = data.template || 'a4-boarding';
+    const dbTemplate = mapStudioTemplateToDbColumn(effectiveTemplate);
+    const dbVoucherType = mapVoucherTypeToTourismColumn(data.voucher_type);
+    const mergedInsurance = {
+      ...(data.insurance || {}),
+      studio_config: {
+        ...DEFAULT_STUDIO_CONFIG,
+        ...(data.studio_config || {}),
+        pdf_template: effectiveTemplate,
+      },
+    };
+
+    // 1. Tentar atualizar tourism_vouchers diretamente se for tourism_vouchers
+    if (data.source_table !== 'travel_vouchers') {
+      const { data: updatedTv, error: tvErr } = await db
+        .from('tourism_vouchers')
+        .update({
+          trip_id: data.trip_id ?? undefined,
+          voucher_type: dbVoucherType,
+          template: dbTemplate,
+          destination: data.destination.trim(),
+          cover_image_url: data.cover_image_url ?? null,
+          passengers: data.passengers,
+          flights: data.flights,
+          hotels: data.hotels,
+          transfers: data.transfers,
+          tours: data.tours,
+          itinerary: data.itinerary,
+          emergency_contacts: data.emergency_contacts,
+          insurance: mergedInsurance,
+          observations: data.observations ?? null,
+          updated_at: nowIso,
+        })
+        .eq('id', data.id)
+        .eq('store_id', storeId)
+        .select('id, public_token, voucher_code')
+        .maybeSingle();
+
+      if (updatedTv) {
+        return {
+          success: true,
+          id: updatedTv.id,
+          public_token: updatedTv.public_token || null,
+          voucher_code: updatedTv.voucher_code,
+        };
+      }
+      if (tvErr && data.source_table === 'tourism_vouchers') {
+        throw new Error('Erro ao salvar voucher: ' + tvErr.message);
+      }
+    }
+
+    // 2. Atualizar travel_vouchers e sincronizar com tourism_vouchers se houver trip_id
+    const primaryPax = data.passengers[0] || {};
+    const lvPayload: Record<string, any> = {
+      trip_id: data.trip_id ?? null,
+      voucher_type: data.voucher_type || 'package',
+      title: data.destination.trim(),
+      passenger_name: String(primaryPax.name || 'Viajante').trim(),
+      passenger_document: primaryPax.document || null,
+      flight_data: data.flights[0] || {},
+      hotel_data: data.hotels[0] || {},
+      transfer_data: data.transfers[0] || {},
+      passengers_data: data.passengers,
+      flights_data: data.flights,
+      hotels_data: data.hotels,
+      transfers_data: data.transfers,
+      tours_data: data.tours,
+      itinerary_data: data.itinerary,
+      observations: data.observations ?? null,
+      updated_at: nowIso,
+    };
+
+    const { result: { data: updatedLv, error: lvErr } } = await writeWithMissingColumnFallback(
+      lvPayload,
+      (payload) =>
+        db
+          .from('travel_vouchers')
+          .update(payload)
+          .eq('id', data.id)
+          .eq('store_id', storeId)
+          .select('id, voucher_number, trip_id, qr_code_hash')
+          .maybeSingle(),
+    );
+
+    if (lvErr || !updatedLv) {
+      throw new Error('Erro ao salvar voucher: ' + (lvErr?.message || 'registro não encontrado'));
+    }
+
+    let resolvedPublicToken: string | null = null;
+    if (updatedLv.trip_id) {
+      const { data: existingMirror } = await db
+        .from('tourism_vouchers')
+        .select('id, public_token')
+        .eq('trip_id', updatedLv.trip_id)
+        .eq('store_id', storeId)
+        .eq('voucher_code', updatedLv.voucher_number)
+        .maybeSingle();
+
+      if (existingMirror) {
+        resolvedPublicToken = existingMirror.public_token;
+        await db
+          .from('tourism_vouchers')
+          .update({
+            voucher_type: dbVoucherType,
+            template: dbTemplate,
+            destination: data.destination.trim(),
+            cover_image_url: data.cover_image_url ?? null,
+            passengers: data.passengers,
+            flights: data.flights,
+            hotels: data.hotels,
+            transfers: data.transfers,
+            tours: data.tours,
+            itinerary: data.itinerary,
+            emergency_contacts: data.emergency_contacts,
+            insurance: mergedInsurance,
+            observations: data.observations ?? null,
+            updated_at: nowIso,
+          })
+          .eq('id', existingMirror.id);
+      } else {
+        resolvedPublicToken = `vch_${randomUUID().replace(/-/g, '').slice(0, 16)}`;
+        await db.from('tourism_vouchers').insert({
+          store_id: storeId,
+          trip_id: updatedLv.trip_id,
+          public_token: resolvedPublicToken,
+          voucher_code: updatedLv.voucher_number,
+          voucher_type: dbVoucherType,
+          template: dbTemplate,
+          destination: data.destination.trim(),
+          cover_image_url: data.cover_image_url ?? null,
+          passengers: data.passengers,
+          flights: data.flights,
+          hotels: data.hotels,
+          transfers: data.transfers,
+          tours: data.tours,
+          itinerary: data.itinerary,
+          emergency_contacts: data.emergency_contacts,
+          insurance: mergedInsurance,
+          observations: data.observations ?? null,
+        });
+      }
+    }
+
+    return {
+      success: true,
+      id: updatedLv.id,
+      public_token: resolvedPublicToken,
+      voucher_code: updatedLv.voucher_number,
+    };
+  });
+
+export const createDraftVoucherForStudio = createServerFn({ method: 'POST' })
+  .validator(
+    z
+      .object({
+        store_id: z.string().uuid().optional(),
+        trip_id: z.string().uuid().nullable().optional(),
+        destination: z.string().optional(),
+        passenger_name: z.string().optional(),
+        voucher_type: voucherTypeEnum.optional(),
+      })
+      .optional(),
+  )
+  .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    const storeId = data?.store_id || identity.store_id;
+    if (!storeId) throw new Error('Loja não selecionada.');
+    assertStoreAccess(identity);
+
+    const db = getServerClient();
+    const randomSuffix = randomUUID().replace(/-/g, '').slice(0, 6).toUpperCase();
+    const voucherNumber = `VCH-${randomSuffix}-${Date.now().toString().slice(-4)}`;
+    const qrHash = createHash('sha256')
+      .update(`${storeId}_${voucherNumber}_${Date.now()}`)
+      .digest('hex');
+
+    const title = (data?.destination || 'Novo Voucher de Viagem').trim();
+    const passengerName = (data?.passenger_name || 'Viajante Titular').trim();
+
+    if (data?.trip_id) {
+      const publicToken = `vch_${randomUUID().replace(/-/g, '').slice(0, 16)}`;
+      const { data: tv, error: tvErr } = await db
+        .from('tourism_vouchers')
+        .insert({
+          store_id: storeId,
+          trip_id: data.trip_id,
+          public_token: publicToken,
+          voucher_code: voucherNumber,
+          voucher_type: mapVoucherTypeToTourismColumn(data.voucher_type),
+          template: 'a4-boarding',
+          destination: title,
+          passengers: [{ name: passengerName }],
+          flights: [],
+          hotels: [],
+          transfers: [],
+          tours: [],
+          itinerary: [],
+          emergency_contacts: [],
+          insurance: { studio_config: DEFAULT_STUDIO_CONFIG },
+        })
+        .select('id, voucher_code, public_token')
+        .single();
+
+      if (tvErr || !tv) {
+        throw new Error('Erro ao criar voucher da viagem: ' + (tvErr?.message || 'desconhecido'));
+      }
+      return {
+        id: tv.id,
+        voucher_number: tv.voucher_code,
+        public_token: tv.public_token,
+      };
+    }
+
+    const { data: lv, error: lvErr } = await db
+      .from('travel_vouchers')
+      .insert({
+        store_id: storeId,
+        trip_id: null,
+        voucher_number: voucherNumber,
+        voucher_type: data?.voucher_type || 'package',
+        title,
+        passenger_name: passengerName,
+        qr_code_hash: qrHash,
+        flight_data: {},
+        hotel_data: {},
+        transfer_data: {},
+        passengers_data: [{ name: passengerName }],
+        status: 'issued',
+      })
+      .select('id, voucher_number')
+      .single();
+
+    if (lvErr || !lv) {
+      throw new Error('Erro ao criar rascunho de voucher: ' + (lvErr?.message || 'desconhecido'));
+    }
+
+    return {
+      id: lv.id,
+      voucher_number: lv.voucher_number,
+      public_token: null,
+    };
+  });
+
+export const createAndLinkTripForVoucher = createServerFn({ method: 'POST' })
+  .validator(
+    z.object({
+      voucherId: z.string().uuid(),
+      destination: z.string().min(2),
+      clientName: z.string().min(2),
+      clientEmail: z.string().optional().nullable(),
+      clientPhone: z.string().optional().nullable(),
+      clientDocument: z.string().optional().nullable(),
+      travelStartDate: z.string().optional().nullable(),
+      travelEndDate: z.string().optional().nullable(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    const storeId = identity.store_id;
+    if (!storeId) throw new Error('Loja não selecionada.');
+    assertStoreAccess(identity);
+
+    const db = getServerClient();
+    const randSuffix = randomUUID().replace(/-/g, '').slice(0, 4).toUpperCase();
+    const tripNumber = `TRIP-${new Date().getFullYear()}-${randSuffix}`;
+
+    const { data: createdTrip, error: tripErr } = await db
+      .from('tourism_trips')
+      .insert({
+        store_id: storeId,
+        trip_number: tripNumber,
+        title: data.destination.trim(),
+        destination_city: data.destination.trim(),
+        client_name: data.clientName.trim(),
+        client_email: data.clientEmail?.trim() || null,
+        client_whatsapp: data.clientPhone?.trim() || null,
+        client_document: data.clientDocument?.trim() || null,
+        travel_start_date: data.travelStartDate || null,
+        travel_end_date: data.travelEndDate || null,
+        status: 'confirmed',
+      })
+      .select('id, trip_number, title, destination_city, client_name, travel_start_date, travel_end_date')
+      .single();
+
+    if (tripErr || !createdTrip) {
+      throw new Error('Erro ao criar viagem para o cliente: ' + (tripErr?.message || 'desconhecido'));
+    }
+
+    // Registrar passageiro titular em trip_passengers para visibilidade automática em Minhas Viagens
+    await db
+      .from('trip_passengers')
+      .insert({
+        store_id: storeId,
+        trip_id: createdTrip.id,
+        full_name: data.clientName.trim(),
+        email: data.clientEmail?.trim() || null,
+        phone: data.clientPhone?.trim() || null,
+        document: data.clientDocument?.trim() || null,
+        is_lead: true,
+      })
+      .then(() => {});
+
+    // Vincular travel_vouchers -> tourism_vouchers
+    const { data: lv } = await db
+      .from('travel_vouchers')
+      .select('*')
+      .eq('id', data.voucherId)
+      .eq('store_id', storeId)
+      .maybeSingle();
+
+    let publicToken: string | null = null;
+    if (lv) {
+      await db
+        .from('travel_vouchers')
+        .update({ trip_id: createdTrip.id, updated_at: new Date().toISOString() })
+        .eq('id', lv.id);
+
+      publicToken = `vch_${randomUUID().replace(/-/g, '').slice(0, 16)}`;
+      await db.from('tourism_vouchers').insert({
+        store_id: storeId,
+        trip_id: createdTrip.id,
+        public_token: publicToken,
+        voucher_code: lv.voucher_number,
+        voucher_type: mapVoucherTypeToTourismColumn(lv.voucher_type),
+        template: 'a4-boarding',
+        destination: data.destination.trim(),
+        passengers: Array.isArray(lv.passengers_data) && lv.passengers_data.length > 0
+          ? lv.passengers_data
+          : [{ name: data.clientName.trim(), document: data.clientDocument || undefined }],
+        flights: lv.flights_data || [],
+        hotels: lv.hotels_data || [],
+        transfers: lv.transfers_data || [],
+        tours: lv.tours_data || [],
+        itinerary: lv.itinerary_data || [],
+        insurance: { studio_config: DEFAULT_STUDIO_CONFIG },
+      });
+    } else {
+      const { data: tv } = await db
+        .from('tourism_vouchers')
+        .update({ trip_id: createdTrip.id, updated_at: new Date().toISOString() })
+        .eq('id', data.voucherId)
+        .eq('store_id', storeId)
+        .select('public_token')
+        .maybeSingle();
+      publicToken = tv?.public_token || null;
+    }
+
+    return {
+      trip: createdTrip,
+      public_token: publicToken,
     };
   });
 

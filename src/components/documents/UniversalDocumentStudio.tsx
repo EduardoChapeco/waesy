@@ -41,8 +41,7 @@ import { ContractMarkdownRenderer } from "@/components/contracts/contract-markdo
 import { WaesyDocumentEditor } from "@/components/studio/WaesyDocumentEditor";
 import { BudgetCorporateClean } from "@/components/documents/templates/BudgetCorporateClean";
 import { ProposalEditorialAgency } from "@/components/documents/templates/ProposalEditorialAgency";
-import { TemplateVoucherA4 } from "@/components/tourism/vouchers/templates/template-voucher-a4";
-import { TemplateVoucherStory } from "@/components/tourism/vouchers/templates/template-voucher-story";
+import { VoucherCanvasRenderer } from "@/components/tourism/vouchers/VoucherCanvasRenderer";
 import { DocumentExportMenu } from "@/components/documents/DocumentExportMenu";
 import { exportStudioDocument } from "@/lib/documents/document-export";
 import {
@@ -2152,22 +2151,34 @@ export function UniversalDocumentStudio({
                     <ProposalEditorialAgency data={commercialDocumentData} />
                   )
                 ) : archetype === "voucher_boarding" ? (
-                  cmsConfig.format === "story-916" ||
-                  cmsConfig.voucherLayoutVariant === "story_mobile" ? (
-                    <TemplateVoucherStory
-                      voucher={voucherDraft}
-                      agencyName={tenant.companyName}
-                      agencySlug={tenant.slug}
-                      agencyLogo={tenant.logoUrl}
-                      agencyBrandColor={cmsConfig.brandColor}
-                    />
-                  ) : (
-                    <TemplateVoucherA4
-                      voucher={voucherDraft}
-                      agencyName={tenant.companyName}
-                      agencyLogo={tenant.logoUrl || undefined}
-                    />
-                  )
+                  <VoucherCanvasRenderer
+                    voucher={{
+                      ...voucherDraft,
+                      voucher_code: voucherDraft?.voucher_number || (voucherDraft as any)?.voucher_code || "VOUCHER",
+                      destination: voucherDraft?.title || (voucherDraft as any)?.destination || "Viagem",
+                      template:
+                        cmsConfig.format === "story-916" || cmsConfig.voucherLayoutVariant === "story_mobile"
+                          ? "story-916"
+                          : "a4-boarding",
+                      passengers: voucherDraft?.passenger_name
+                        ? [{ name: voucherDraft.passenger_name, document: voucherDraft.passenger_document }]
+                        : [],
+                      flights: voucherDraft?.flight_data && Object.keys(voucherDraft.flight_data).length > 0
+                        ? [voucherDraft.flight_data]
+                        : [],
+                      hotels: voucherDraft?.hotel_data && Object.keys(voucherDraft.hotel_data).length > 0
+                        ? [voucherDraft.hotel_data]
+                        : [],
+                      transfers: voucherDraft?.transfer_data && Object.keys(voucherDraft.transfer_data).length > 0
+                        ? [voucherDraft.transfer_data]
+                        : [],
+                    }}
+                    store={{
+                      name: tenant.companyName,
+                      logo_url: tenant.logoUrl || null,
+                      brand_color: cmsConfig.brandColor,
+                    }}
+                  />
                 ) : (
                   /* Archetypes: Dossier Form Doc & Contract Legal — Full Real-Time A4 Surface */
                   <article

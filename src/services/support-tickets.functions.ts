@@ -2042,26 +2042,32 @@ export const listCustomerSuccessOnboardingSheet = createServerFn({ method: "GET"
     await requireSupportStoreAccess(data.store_id);
     const db = getServerClient();
 
+    const onlyTrips = data.niche_filter === "trip";
+
     const [tripsRes, ordersRes, contractsRes, threadsRes, tasksRes, ticketsRes] = await Promise.all([
       db
         .from("tourism_trips")
         .select("id, trip_number, title, destination_city, travel_start_date, total_cents, status, customer_id, client_name, client_whatsapp, operator_name, financial_details, created_at")
         .eq("store_id", data.store_id)
-        .neq("status", "cancelled")
+        .or("status.is.null,status.neq.cancelled")
         .order("created_at", { ascending: false })
         .limit(50),
-      db
-        .from("orders")
-        .select("id, total_cents, status, customer_id, created_at")
-        .eq("store_id", data.store_id)
-        .order("created_at", { ascending: false })
-        .limit(30),
-      db
-        .from("contracts")
-        .select("id, verification_code, title, status, customer_id, metadata, created_at")
-        .eq("store_id", data.store_id)
-        .order("created_at", { ascending: false })
-        .limit(20),
+      onlyTrips
+        ? Promise.resolve({ data: [] as any[], error: null })
+        : db
+            .from("orders")
+            .select("id, total_cents, status, customer_id, created_at")
+            .eq("store_id", data.store_id)
+            .order("created_at", { ascending: false })
+            .limit(30),
+      onlyTrips
+        ? Promise.resolve({ data: [] as any[], error: null })
+        : db
+            .from("contracts")
+            .select("id, verification_code, title, status, customer_id, metadata, created_at")
+            .eq("store_id", data.store_id)
+            .order("created_at", { ascending: false })
+            .limit(20),
       db
         .from("chat_threads")
         .select("id, customer_id, guest_name, primary_phone_e164, entity_id, assigned_to_profile_id, metadata, updated_at")
@@ -2083,7 +2089,22 @@ export const listCustomerSuccessOnboardingSheet = createServerFn({ method: "GET"
         .limit(100),
     ]);
 
-    const trips = (tripsRes.data || []) as any[];
+    let trips = (tripsRes.data || []) as any[];
+    if (tripsRes.error) {
+      console.error("[listCustomerSuccessOnboardingSheet] Erro ao buscar tourism_trips:", tripsRes.error.message);
+      const fallbackTripsRes = await db
+        .from("tourism_trips")
+        .select("id, trip_number, title, destination_city, travel_start_date, total_cents, status, customer_id, client_name, client_whatsapp, created_at")
+        .eq("store_id", data.store_id)
+        .or("status.is.null,status.neq.cancelled")
+        .order("created_at", { ascending: false })
+        .limit(50);
+      if (fallbackTripsRes.error) {
+        console.error("[listCustomerSuccessOnboardingSheet] Erro no fallback tourism_trips:", fallbackTripsRes.error.message);
+      } else {
+        trips = (fallbackTripsRes.data || []) as any[];
+      }
+    }
     const orders = (ordersRes.data || []) as any[];
     const contracts = (contractsRes.data || []) as any[];
     const threads = (threadsRes.data || []) as any[];

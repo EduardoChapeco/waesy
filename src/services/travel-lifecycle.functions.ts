@@ -385,17 +385,30 @@ export const getTripAggregate = createServerFn({ method: "GET" })
  const supabase = getServerClient();
  const identity = await requireStaff();
 
- const { data: trip, error: tripErr } = await supabase
+ let { data: trip, error: tripErr } = await supabase
  .from("tourism_trips")
  .select("*, stores(id, name, logo_url, settings)")
  .eq("id", data.tripId)
  .single();
 
+ if (tripErr && !trip) {
+   console.warn("[getTripAggregate] Join stores falhou, tentando select direto:", tripErr.message);
+   const fallbackRes = await supabase
+     .from("tourism_trips")
+     .select("*")
+     .eq("id", data.tripId)
+     .single();
+   if (fallbackRes.data) {
+     trip = fallbackRes.data;
+     tripErr = null;
+   }
+ }
+
  if (tripErr || !trip) {
  throw new Error("Viagem não encontrada: " + (tripErr?.message || ""));
  }
 
- if (trip.store_id !== identity.store_id) {
+ if (identity.role !== "platform_admin" && trip.store_id !== identity.store_id) {
  throw new Error("Acesso negado a viagem de outra loja.");
  }
 
@@ -410,8 +423,17 @@ export const getTripAggregate = createServerFn({ method: "GET" })
  supabase.from("travel_trip_installment_boletos").select("*").eq("store_id", trip.store_id).eq("trip_id", data.tripId).order("installment_number", { ascending: true }),
  ]);
 
- for (const [label, result] of [["passageiros", paxRes], ["confirmações", confRes], ["vouchers", vouchersRes], ["contrato", contractRes]] as const) {
-   if (result.error) throw new Error(`Erro ao carregar ${label}: ${result.error.message}`);
+ for (const [label, result] of [
+   ["passageiros", paxRes],
+   ["confirmações", confRes],
+   ["vouchers", vouchersRes],
+   ["contrato", contractRes],
+   ["documentos", docsRes],
+   ["boletos", boletosRes],
+ ] as const) {
+   if (result.error) {
+     console.warn(`[getTripAggregate] Falha não-bloqueante ao carregar ${label}:`, result.error.message);
+   }
  }
 
  let resolvedContract = contractRes.data || null;
@@ -1105,18 +1127,21 @@ DIRETRIZES FUNDAMENTAIS DE EXTRAÇÃO (ZERO ALUCINAÇÃO, ZERO PERDA DE DADOS):
 4. TRANSFERS & PASSEIOS: Extraia TODOS os transfers (com supplier, endereço, telefone, horários, regras de bagagem, descrição, included, not_included, what_to_bring) E TODOS os passeios/combos em "tours[]" (incluindo combos como "COMBO FLEX" ou "+ 1 Passeio a escolher", listando todas as opções em "options[]", descrição completa, disponibilidade, o que está incluso, o que não está incluso, o que levar e observações).
 4.1. Se o documento contiver roteiro dia a dia ou circuito de vários dias ("Dia 1...", "Dia 2..."), extraia "itinerary_days[]" com { day_number, date, city, title, description, hotel_name, overnight_city, included_meals, transfers, activities }.
 5. SEGURO VIAGEM: Extraia seguradora, apólice, telefone de emergência 24h e cobertura.
-6. PASSAGEIROS & CONTRATANTES/PAGADORES (CRÍTICO — PROIBIDO INVENTAR DADOS):
+6. PASSAGEIROS & CONTRATANTES/PAGADORES (CRÍTICO — CRUZAMENTO MULTI-DOCUMENTO):
    - SEPARE estritamente "contractors[]" (comprador/contratante/pagador financeiro, que pode ou não viajar) de "passengers[]" (quem efetivamente viaja).
+   - CRUZAMENTO DE DOCUMENTOS PESSOAIS NO LOTE: Se o lote contiver fotos/PDFs de RG, CNH, CPF, Passaporte, Ficha Cadastral ou Comprovante com CPF/RG/Data de Nascimento, CRUZE pelo nome (ou sobrenome) com cada passageiro em "passengers[]" e preencha "document_type" ('cpf' | 'rg' | 'cnh' | 'passport'), "document" (número exato do CPF/RG/Passaporte) e "birth_date" ('YYYY-MM-DD'). Se o titular pagador também viajar, preencha o CPF tanto em "client_document" quanto no passageiro correspondente.
    - Para cada passageiro, extraia nome completo, idade ("age"), faixa etária ("age_category": 'Adulto'/'Criança'/'Infantil') e número de bilhete/ETK ("ticket_number", ex: 'MCFBRFQ-').
-   - NUNCA coloque código de bilhete/ETK em "document" como passaporte, e NUNCA invente datas fictícias como '2030-01-01' ou '1970-01-01'. Só preencha document_type, document, document_expiry e birth_date se constarem EXPLICITAMENTE no documento! Caso contrário, retorne null.
+   - NUNCA coloque código de bilhete/ETK em "document" como passaporte, e NUNCA invente datas fictícias como '2030-01-01' ou '1970-01-01'. Só deixe null se não constar em NENHUM dos arquivos enviados.
    - Em voos, se houver Localizador GDS (ex: SWBDQT) ou Localizador da Cia Aérea, extraia em "gds_locator", "airline_locator" e "locator".
 7. FINANCEIRO & RECIBO DE PAGAMENTO ESTRUTURADO:
    - Extraia total_amount_cents, fare_cents (tarifa), taxes_cents (taxas), fees_cents (impostos), moeda, payment_type ('credit_card' | 'boleto' | 'pix' | 'cash' | 'mixed'), payment_method, installments_count, installments[] (com vencimento, valor, código de barras/linha digitável se houver boleto).
    - Se houver Recibo de Pagamento à operadora, preencha "receipt" com: receipt_number, buyer_name, buyer_email, buyer_phone, payment_date, payment_time, card_brand, card_holder, card_masked (ex: 250060******0046), authorization_code, approval_code, tid, installment_cents, installments_count, total_cents.
-8. REGRAS TARIFÁRIAS, POLÍTICAS POR CATEGORIA & TIMERS DE MULTA:
-   - Extraia cancellation_deadline (YYYY-MM-DD ou ISO), cancellation_penalty, change_fee, baggage_rules (fiel ao bilhete!), observations.
-   - Preencha as políticas completas por categoria sem resumir demais: hotel_policies, air_policies (inclua Direito de Arrependimento 24h, regras de alteração/cancelamento por faixa tarifária, reembolso e no-show), transfer_tour_policies, general_operator_policies (condições comerciais, churning, locação se houver) e agency_penalty_pct (padrão 30).
-   - Extraia "penalty_tiers[]" com todas as faixas temporais e multas explícitas no documento (ex: gratuito até X dias antes; a partir de 2027-01-17T21:00:00 multa fixa BRL 1.249,50; após prazo valor integral / 100%; no-show 100%).
+8. REGRAS TARIFÁRIAS, POLÍTICAS ISOLADAS POR FORNECEDOR & TIMERS DE MULTA:
+   - NUNCA promova a política de cancelamento de um único hotel (ex: "30 dias antes do check-in") como política global de toda a viagem em "tariff_rules.cancellation_penalty"!
+   - Isole estritamente cada fornecedor: preencha "hotels[i].cancellation_policy" + "tariff_rules.hotel_policies" para hospedagem; "flights[i].fare_rules" + "tariff_rules.air_policies" para aéreo (incluindo 24h ANAC, taxa de alteração, no-show e bagagem real); "transfers[i].cancellation_policy" + "tariff_rules.transfer_tour_policies" para transfers/passeios; e "tariff_rules.general_operator_policies" para regras gerais da operadora.
+   - Em "tariff_rules.cancellation_penalty", coloque apenas um resumo geral identificando claramente cada fornecedor (ex: "Hotel: ... | Aéreo: ... | Operadora: ...") ou deixe vazio se já detalhado por fornecedor.
+   - NÃO invente "agency_penalty_pct": retorne null para que o sistema aplique a política oficial configurada pela agência.
+   - Extraia "penalty_tiers[]" identificando o fornecedor no label (ex: "[Hotel] A partir de 17/01/2027: BRL 1.249,50").
 9. CONTATOS DA OPERADORA & CENSURA B2B NO VOUCHER DO CLIENTE:
    - Extraia contatos comerciais da operadora em operator_contacts para o painel interno, mas mantenha em emergency_contacts apenas telefone direto do hotel, receptivo local ou assistência médica 24h.
 
@@ -1309,7 +1334,7 @@ Extraia, consolide e estruture TODAS as informações (incluindo políticas por 
       const aiRes = await executeUnifiedAiCall({
         systemPrompt: systemInstruction,
         userPrompt: promptText,
-        images: imageFiles.slice(0, 16),
+        images: imageFiles.slice(0, 24),
         taskType: preferGeminiForLargeBatch ? "ocr" : "fast_json",
         feature: preferGeminiForLargeBatch ? "operator_voucher_ocr" : "operator_voucher_fast_text",
         preferredProvider: preferGeminiForLargeBatch ? "gemini" : "groq",
@@ -1324,10 +1349,46 @@ Extraia, consolide e estruture TODAS as informações (incluindo políticas por 
         aiRes?.parsedJson ??
         extractJsonFromAiText(aiRes?.text || aiRes?.content || "");
       if (parsedPayload && typeof parsedPayload === "object") {
+        const dto = parsedPayload as OperatorParsedVoucherDTO;
+
+        if (identity.store_id) {
+          try {
+            const supabase = getServerClient();
+            const { data: erpRow } = await supabase
+              .from("travel_agency_sales_configs")
+              .select("cancellation_policies")
+              .eq("store_id", identity.store_id)
+              .maybeSingle();
+            const policies = Array.isArray((erpRow as any)?.cancellation_policies)
+              ? (erpRow as any).cancellation_policies
+              : [];
+            const defaultPolicy = policies.find((p: any) => p?.isDefault) || policies[0];
+            if (defaultPolicy) {
+              dto.tariff_rules = {
+                ...dto.tariff_rules,
+                agency_penalty_pct:
+                  typeof defaultPolicy.defaultFinePct === "number"
+                    ? defaultPolicy.defaultFinePct
+                    : dto.tariff_rules?.agency_penalty_pct,
+                observations: [
+                  dto.tariff_rules?.observations,
+                  defaultPolicy.contractClausesTemplate
+                    ? `Política da Agência (${defaultPolicy.policyName}): ${defaultPolicy.contractClausesTemplate}`
+                    : "",
+                ]
+                  .filter(Boolean)
+                  .join("\n\n"),
+              };
+            }
+          } catch {
+            // Segue sem interromper o retorno do OCR
+          }
+        }
+
         return {
           success: true,
           parsed: {
-            ...(parsedPayload as OperatorParsedVoucherDTO),
+            ...dto,
             raw_extracted_text: `Processado com sucesso via IA (${aiRes.provider}).`,
           },
         };
@@ -1423,6 +1484,79 @@ export const applyParsedVoucherToTrip = createServerFn({ method: "POST" })
           cancellation_rules_text: parsed.tariff_rules?.cancellation_penalty || null,
           is_visible_to_client: docItem.isVisibleToClient !== false,
         });
+      }
+    }
+
+    // Sincronização Financeira SSOT:
+    // 1. Planilha de Vendas & Comissões (travel_sale_financial_sheets) recebe faturamento bruto + cálculo de comissão/over
+    // 2. Financeiro (financial_transactions) recebe EXCLUSIVAMENTE a comissão + over líquido da agência
+    const totalAmountCents = Math.max(0, Number(parsed.financial_details?.total_amount_cents || 0));
+    if (totalAmountCents > 0 && resolvedTripId) {
+      try {
+        const payMethodRaw = String(
+          parsed.financial_details?.payment_method || parsed.financial_details?.payment_type || "",
+        ).toLowerCase();
+        const overPayMethod =
+          payMethodRaw.includes("pix") || payMethodRaw.includes("dinheiro") || payMethodRaw.includes("cash")
+            ? "pix_direto_agencia"
+            : "operadora_financiado";
+        const taxesAndFeesCents =
+          Math.max(0, Number(parsed.financial_details?.taxes_cents || 0)) +
+          Math.max(0, Number(parsed.financial_details?.fees_cents || 0));
+
+        const savedSheet = await syncTourismSaleToFinancialSheetServer({
+          supabase,
+          storeId: identity.store_id,
+          actorProfileId: identity.id,
+          tripId: resolvedTripId,
+          sellerProfileId: identity.id,
+          clientName: String(parsed.client_name || parsed.passengers?.[0]?.name || "Cliente").trim(),
+          clientDocument: parsed.client_document || parsed.passengers?.[0]?.document || null,
+          destination: String(parsed.destination_city || parsed.trip_title || "Pacote Turístico").trim(),
+          primaryOperator: String(parsed.operator_name || "Operadora").trim(),
+          locatorCode: String(parsed.general_locator || result.voucher_code || resolvedTripId.slice(0, 8)),
+          internalCode: String(result.trip_number || `TR-${resolvedTripId.slice(0, 6)}`),
+          departureDate: parsed.travel_start_date || null,
+          returnDate: parsed.travel_end_date || null,
+          grossSaleCents: totalAmountCents,
+          taxesAndFeesCents,
+          overPaymentMethod: overPayMethod,
+          bookingStatus: "confirmada",
+        });
+
+        const commissionRevenueCents = Math.max(0, Number((savedSheet as any)?.agency_revenue_cents || 0));
+        if (commissionRevenueCents > 0) {
+          const { data: existingCommissionTx } = await supabase
+            .from("financial_transactions")
+            .select("id")
+            .eq("store_id", identity.store_id)
+            .eq("metadata->>trip_id", resolvedTripId)
+            .eq("category", "tourism_commission")
+            .maybeSingle();
+
+          if (!existingCommissionTx) {
+            await supabase.from("financial_transactions").insert({
+              store_id: identity.store_id,
+              type: "revenue_sale",
+              status: (savedSheet as any)?.is_cash_settled ? "paid" : "pending",
+              amount_cents: commissionRevenueCents,
+              description: `Comissão + Over Agência: ${parsed.destination_city || parsed.trip_title || "Viagem"} (${parsed.operator_name || "Operadora"})`,
+              category: "tourism_commission",
+              payment_method: parsed.financial_details?.payment_method || "operadora",
+              metadata: {
+                trip_id: resolvedTripId,
+                financial_sheet_id: (savedSheet as any)?.id || null,
+                operator_name: parsed.operator_name || null,
+                gross_sale_cents: totalAmountCents,
+                agency_commission_cents: (savedSheet as any)?.commission_final_cents || 0,
+                agency_over_net_cents: (savedSheet as any)?.over_net_final_cents || 0,
+                is_agency_commission_only: true,
+              },
+            });
+          }
+        }
+      } catch (finErr) {
+        console.warn("[applyParsedVoucherToTrip] Aviso ao sincronizar comissão/financeiro:", finErr);
       }
     }
 

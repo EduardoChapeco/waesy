@@ -48,6 +48,23 @@ export interface CompiledContractPassengerRow {
   boardingPoint?: string;
 }
 
+export interface CompiledContractPayerRow {
+  personType: "pf" | "pj";
+  name: string;
+  legalName?: string | null;
+  document?: string | null;
+  rg?: string | null;
+  birthDate?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  address?: string | null;
+  cityState?: string | null;
+  legalRepresentativeName?: string | null;
+  legalRepresentativeCpf?: string | null;
+  legalRepresentativeRole?: string | null;
+  isAlsoTraveler?: boolean;
+}
+
 export interface CompiledContractItineraryRow {
   day: number | string;
   title: string;
@@ -86,6 +103,7 @@ export interface CompiledContractInput {
     address?: string | null;
     cityState?: string | null;
   };
+  payers?: CompiledContractPayerRow[];
   items?: CompiledContractItemRow[];
   specs?: Array<{ label: string; value: string }>;
   itinerary?: CompiledContractItineraryRow[];
@@ -215,7 +233,52 @@ export function compileContractDocument(input: CompiledContractInput): CompiledC
   const dataAtual = new Intl.DateTimeFormat("pt-BR").format(new Date());
   const dataExtenso = new Intl.DateTimeFormat("pt-BR", { dateStyle: "long" }).format(new Date());
 
-  // 1. Tabela de Partes
+  // 1. Tabela de Partes (Suporta múltiplos pagadores PF ou PJ distintos dos viajantes)
+  const payers = Array.isArray(input.payers) ? input.payers.filter((p) => p?.name || p?.legalName) : [];
+  const payerRows =
+    payers.length > 0
+      ? payers.map((p, idx) => {
+          const isPj = p.personType === "pj";
+          const roleLabel =
+            payers.length > 1
+              ? `CONTRATANTE ${idx + 1} (${isPj ? "PJ" : "PF"})`
+              : `CONTRATANTE (${isPj ? "PJ" : "PF"})`;
+          const identityLabel = isPj
+            ? [
+                p.legalName || p.name,
+                p.legalRepresentativeName
+                  ? `Rep. Legal: ${p.legalRepresentativeName}${p.legalRepresentativeRole ? ` (${p.legalRepresentativeRole})` : ""}`
+                  : "",
+              ]
+                .filter(Boolean)
+                .join(" · ")
+            : p.name;
+          const docLabel = isPj
+            ? [
+                p.document ? `CNPJ ${p.document}` : "",
+                p.legalRepresentativeCpf ? `CPF Rep. ${p.legalRepresentativeCpf}` : "",
+              ]
+                .filter(Boolean)
+                .join(" · ") || "Nao informado"
+            : p.document || p.rg || "Identificado na assinatura";
+          return [
+            roleLabel,
+            identityLabel || "Cliente",
+            docLabel,
+            [p.phone, p.email].filter(Boolean).join(" / ") || "Nao informado",
+            [p.address, p.cityState].filter(Boolean).join(" - ") || "Nao informado",
+          ];
+        })
+      : [
+          [
+            "CONTRATANTE",
+            input.customer.name || "Cliente",
+            input.customer.document || input.customer.rg || "Identificado na assinatura",
+            [input.customer.phone, input.customer.email].filter(Boolean).join(" / ") || "Nao informado",
+            [input.customer.address, input.customer.cityState].filter(Boolean).join(" - ") || "Nao informado",
+          ],
+        ];
+
   const partiesTable = buildGfmMarkdownTable(
     ["Parte", "Identificacao", "Documento", "Contato", "Endereco / Cidade"],
     [
@@ -226,13 +289,7 @@ export function compileContractDocument(input: CompiledContractInput): CompiledC
         [input.issuer?.phone, input.issuer?.email].filter(Boolean).join(" / ") || "Nao informado",
         [input.issuer?.address, input.issuer?.cityState].filter(Boolean).join(" - ") || "Nao informado",
       ],
-      [
-        "CONTRATANTE",
-        input.customer.name || "Cliente",
-        input.customer.document || input.customer.rg || "Identificado na assinatura",
-        [input.customer.phone, input.customer.email].filter(Boolean).join(" / ") || "Nao informado",
-        [input.customer.address, input.customer.cityState].filter(Boolean).join(" - ") || "Nao informado",
-      ],
+      ...payerRows,
     ],
   );
 
@@ -328,26 +385,41 @@ export function compileContractDocument(input: CompiledContractInput): CompiledC
           .join("; ")
       : input.summaryText || input.title;
 
+  const primaryPayer = payers[0];
+  const resolvedContractorName =
+    (primaryPayer?.personType === "pj" ? primaryPayer.legalName || primaryPayer.name : primaryPayer?.name) ||
+    input.customer.name ||
+    "Cliente";
+  const resolvedContractorDoc =
+    primaryPayer?.document || primaryPayer?.rg || input.customer.document || input.customer.rg || "";
+  const resolvedContractorAddress =
+    [primaryPayer?.address, primaryPayer?.cityState].filter(Boolean).join(" - ") ||
+    input.customer.address ||
+    "";
+  const issuerFullAddress = [input.issuer?.address, input.issuer?.cityState].filter(Boolean).join(" - ");
+
   const variablesApplied: Record<string, string> = {
-    cliente_nome: input.customer.name || "Cliente",
-    contratante_nome: input.customer.name || "Cliente",
-    cpf: input.customer.document || "",
-    rg: input.customer.rg || "",
-    contratante_documento: input.customer.document || input.customer.rg || "",
-    cliente_documento: input.customer.document || input.customer.rg || "",
-    telefone: input.customer.phone || "",
-    email: input.customer.email || "",
-    endereco: input.customer.address || "",
-    contratante_endereco: input.customer.address || "",
-    cidade_uf: input.customer.cityState || input.issuer?.cityState || "",
+    cliente_nome: resolvedContractorName,
+    contratante_nome: resolvedContractorName,
+    cpf: resolvedContractorDoc,
+    rg: primaryPayer?.rg || input.customer.rg || "",
+    contratante_documento: resolvedContractorDoc,
+    cliente_documento: resolvedContractorDoc,
+    telefone: primaryPayer?.phone || input.customer.phone || "",
+    email: primaryPayer?.email || input.customer.email || "",
+    endereco: resolvedContractorAddress,
+    contratante_endereco: resolvedContractorAddress,
+    cidade_uf: primaryPayer?.cityState || input.customer.cityState || input.issuer?.cityState || "",
     foro_cidade: input.issuer?.cityState || input.customer.cityState || "Comarca da Contratada",
+    foro_cidade_uf: input.issuer?.cityState || input.customer.cityState || "Comarca da Contratada",
     empresa_nome: input.issuer?.name || "Empresa Contratada",
     contratado_nome: input.issuer?.name || "Empresa Contratada",
     agencia_nome: input.issuer?.name || "Agencia",
     empresa_cnpj: input.issuer?.document || "",
     contratado_documento: input.issuer?.document || "",
     agencia_documento: input.issuer?.document || "",
-    contratado_endereco: input.issuer?.address || "",
+    contratado_endereco: issuerFullAddress,
+    empresa_endereco: issuerFullAddress,
     empresa_representante: input.issuer?.representative || input.issuer?.name || "",
     vendedor_nome: input.issuer?.name || "",
     locador_nome: input.issuer?.name || "",

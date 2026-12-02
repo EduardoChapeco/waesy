@@ -15,6 +15,7 @@ import {
   FileSpreadsheet,
   FileText,
   Loader2,
+  ScanLine,
   User,
   UserPlus,
 } from "lucide-react";
@@ -48,7 +49,7 @@ export function NewTravelContractSheet({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
-  const [activeTab, setActiveTab] = useState<"proposal" | "crm" | "blank">("proposal");
+  const [activeTab, setActiveTab] = useState<"proposal" | "crm" | "ocr" | "blank">("proposal");
   const [customerSearch, setCustomerSearch] = useState("");
   const [isQuickCreateOpen, setIsQuickCreateOpen] = useState(false);
   const [quickFullName, setQuickFullName] = useState("");
@@ -97,7 +98,7 @@ export function NewTravelContractSheet({
   }, [agencyProposals]);
 
   const openFullStudio = (params: {
-    source: "proposal" | "crm" | "blank";
+    source: "proposal" | "crm" | "blank" | "ocr";
     proposalId?: string;
     customerId?: string;
     templateId?: string;
@@ -150,16 +151,23 @@ export function NewTravelContractSheet({
           <div className="pt-3">
             <Tabs
               value={activeTab}
-              onValueChange={(v) => setActiveTab(v as "proposal" | "crm" | "blank")}
+              onValueChange={(v) => setActiveTab(v as "proposal" | "crm" | "ocr" | "blank")}
               className="w-full"
             >
-              <TabsList className="grid grid-cols-1 sm:grid-cols-3 h-auto sm:h-10 rounded-lg bg-muted/60 p-1 gap-1 text-xs">
+              <TabsList className="grid grid-cols-2 sm:grid-cols-4 h-auto sm:h-10 rounded-lg bg-muted/60 p-1 gap-1 text-xs">
                 <TabsTrigger
                   value="proposal"
                   className="h-11 sm:h-8 rounded-md text-xs font-semibold gap-2 data-[state=active]:bg-card data-[state=active]:text-foreground"
                 >
                   <FileSpreadsheet className="size-4 text-primary" />
                   <span>De Proposta</span>
+                </TabsTrigger>
+                <TabsTrigger
+                  value="ocr"
+                  className="h-11 sm:h-8 rounded-md text-xs font-semibold gap-2 data-[state=active]:bg-card data-[state=active]:text-foreground"
+                >
+                  <ScanLine className="size-4 text-primary" />
+                  <span>OCR Lote</span>
                 </TabsTrigger>
                 <TabsTrigger
                   value="crm"
@@ -182,6 +190,28 @@ export function NewTravelContractSheet({
 
         {/* Corpo do Seletor de Origem */}
         <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4 text-xs">
+          {activeTab === "ocr" && (
+            <div className="space-y-4 rounded-lg bg-muted/30 p-4">
+              <div className="space-y-1">
+                <p className="text-sm font-semibold text-foreground">
+                  Gerar Contrato por Documentos (OCR)
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Envie RG/CNH dos pagadores e viajantes, Cartão CNPJ e vouchers no Estúdio para preenchimento automático com separação entre pagador e passageiros.
+                </p>
+              </div>
+              <Button
+                type="button"
+                onClick={() => openFullStudio({ source: "ocr" })}
+                className="w-full h-11 min-h-11 sm:h-10 text-xs font-semibold gap-2"
+              >
+                <ScanLine className="size-4" />
+                <span>Abrir Extrator OCR no Estúdio</span>
+                <ArrowRight className="size-4" />
+              </Button>
+            </div>
+          )}
+
           {/* ORIGEM 1: PROPOSTA APROVADA / STUDIO */}
           {activeTab === "proposal" && (
             <div className="space-y-3">

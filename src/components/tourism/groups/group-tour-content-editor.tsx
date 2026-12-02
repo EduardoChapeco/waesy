@@ -3,13 +3,17 @@ import {
   Building2,
   Bus,
   Compass,
+  FileText,
   Globe,
   Loader2,
   MapPin,
   Plus,
+  Printer,
   Save,
   Trash2,
 } from "lucide-react";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { ProposalCanvasRenderer } from "@/components/tourism/studio/proposal-canvas-renderer";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -85,6 +89,7 @@ export function GroupTourContentEditor({
   );
 
   const [subTab, setSubTab] = useState<"editorial" | "webpage">("editorial");
+  const [pdfPreviewOpen, setPdfPreviewOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
   const priceCents = useMemo(() => {
@@ -695,8 +700,41 @@ export function GroupTourContentEditor({
               />
             </div>
           </div>
+
+          <div className="flex justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setPdfPreviewOpen(true)}
+              className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <FileText className="size-4 text-primary" />
+              <span>Gerar / Visualizar PDF da Excursão</span>
+            </Button>
+          </div>
         </div>
       )}
+
+      <Dialog open={pdfPreviewOpen} onOpenChange={setPdfPreviewOpen}>
+        <DialogContent className="max-w-4xl max-h-screen overflow-y-auto pt-safe-modal">
+          <DialogHeader className="flex flex-row items-center justify-between gap-2">
+            <DialogTitle className="text-sm font-bold">
+              Lâmina PDF da Excursão — {title || "Prévia"}
+            </DialogTitle>
+            <Button
+              type="button"
+              onClick={() => window.print()}
+              className="h-11 min-h-11 px-4 text-xs font-semibold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Printer className="size-4" />
+              <span>Imprimir / Salvar PDF</span>
+            </Button>
+          </DialogHeader>
+          <div className="pt-2">
+            <ProposalCanvasRenderer proposal={previewProposal} />
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
