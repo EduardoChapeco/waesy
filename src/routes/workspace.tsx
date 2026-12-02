@@ -535,6 +535,10 @@ function WorkspaceLayout() {
   const isProposalStudio =
     pathname.startsWith("/workspace/turismo/propostas/") &&
     pathname !== "/workspace/turismo/propostas";
+  const isVoucherStudio =
+    pathname.startsWith("/workspace/turismo/vouchers/") &&
+    pathname !== "/workspace/turismo/vouchers" &&
+    pathname !== "/workspace/turismo/vouchers/";
   const viewModeParam = routeSearchParams.get("view");
   const isEmbeddedRequested = viewModeParam === "embedded" || viewModeParam === "sidebar";
   const isStandaloneRequested =
@@ -555,7 +559,7 @@ function WorkspaceLayout() {
       pathname.startsWith("/workspace/configuracoes/pwa/")) &&
     !isEmbeddedRequested;
   const isImmersiveEditor =
-    isBuilder || isStudio || isProposalStudio || isAppStudio || isStandaloneVerticalApp;
+    isBuilder || isStudio || isProposalStudio || isVoucherStudio || isAppStudio || isStandaloneVerticalApp;
 
   const isPlatformAdmin = isPlatformAdminUser(session);
 

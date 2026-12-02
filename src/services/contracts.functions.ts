@@ -607,6 +607,249 @@ Retorne ESTRITAMENTE um JSON com este formato (sem markdown \`\`\`json):
     }
   });
 
+export interface OcrBatchPayerItem {
+  personType: "pf" | "pj";
+  name: string;
+  legalName: string;
+  document: string;
+  rg: string;
+  birthDate: string;
+  phone: string;
+  email: string;
+  address: string;
+  cityState: string;
+  legalRepresentativeName: string;
+  legalRepresentativeCpf: string;
+  isAlsoTraveler: boolean;
+}
+
+export interface OcrBatchPassengerItem {
+  name: string;
+  document: string;
+  birthDate: string;
+  boardingPoint: string;
+}
+
+export interface OcrBatchContractPackageResult {
+  payers: OcrBatchPayerItem[];
+  passengers: OcrBatchPassengerItem[];
+  package: {
+    reservationCode: string;
+    operatorName: string;
+    destination: string;
+    departureDate: string;
+    returnDate: string;
+    items: string[];
+    totalCents: number;
+    paymentMethod: string;
+    paymentConditions: string;
+  };
+  suggestedClauses: string[];
+  storeExcluded: {
+    name: string;
+    cnpj: string;
+  };
+}
+
+export const extractContractPackageFromOcrBatch = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      files: z
+        .array(
+          z.object({
+            base64: z.string().max(15_000_000, "Arquivo excede o limite de 11 MB."),
+            mimeType: z.string().trim().max(120).default("image/jpeg"),
+            fileName: z.string().trim().max(255).optional(),
+          }),
+        )
+        .min(1, "Envie ao menos 1 arquivo para leitura OCR.")
+        .max(10, "Máximo de 10 arquivos por lote."),
+    }),
+  )
+  .handler(async ({ data: input }): Promise<OcrBatchContractPackageResult> => {
+    const identity = await requireStaff();
+    enforceRateLimit(`${identity.store_id}:${identity.id}`, "ai_generation");
+    const supabase = getServerClient();
+
+    const { data: storeRow } = await supabase
+      .from("stores")
+      .select("name, cnpj, email")
+      .eq("id", identity.store_id)
+      .maybeSingle();
+
+    const excludedName = String(storeRow?.name || "").trim();
+    const excludedCnpj = String(storeRow?.cnpj || "").replace(/\D+/g, "");
+
+    const { extractDocumentMechanically } = await import("./mechanical-document-extractor.server");
+    const { sanitizeAiExtractionPayload } = await import("@/lib/contracts/contract-parties-model");
+
+    const mechanicalChunks: string[] = [];
+    const visionImages: Array<{ mimeType: string; base64: string }> = [];
+
+    for (const f of input.files) {
+      const cleanB64 = f.base64.includes(",") ? f.base64.split(",", 2)[1].trim() : f.base64.trim();
+      const mimeType = f.mimeType || "image/jpeg";
+      try {
+        const mech = await extractDocumentMechanically({
+          base64: cleanB64,
+          mimeType,
+          name: f.fileName,
+        });
+        if (mech?.text && !mech.needsVisionModel && mech.text.trim().length >= 20) {
+          mechanicalChunks.push(`--- ARQUIVO: ${f.fileName || "documento"} ---\n${mech.text.trim()}`);
+        } else if (mech?.imagePages && mech.imagePages.length > 0) {
+          for (const page of mech.imagePages.slice(0, 4)) {
+            visionImages.push(page);
+          }
+        } else {
+          visionImages.push({ mimeType, base64: cleanB64 });
+        }
+      } catch {
+        visionImages.push({ mimeType, base64: cleanB64 });
+      }
+    }
+
+    const exclusionNotice = [
+      excludedName ? `Nome da empresa contratada (EXCLUIR de clientes/viajantes): "${excludedName}"` : "",
+      excludedCnpj ? `CNPJ da empresa contratada (EXCLUIR de clientes/viajantes): "${storeRow?.cnpj}"` : "",
+      storeRow?.email ? `E-mail da contratada (EXCLUIR): "${storeRow.email}"` : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    const systemPrompt = `Você é um auditor sênior de contratos e documentos comerciais/turísticos (Motor OCR Supervisionado).
+Analise TODOS os arquivos enviados em conjunto (RG/CNH, Passaportes, Cartão CNPJ, Comprovantes de Pagamento, Cotações/Vouchers).
+${exclusionNotice ? `\nREGRA CRÍTICA ANTI-COLISÃO (CONTRATADA):\n${exclusionNotice}\nNUNCA classifique a empresa contratada acima ou seus sócios/funcionários citados como emissora como pagador, contratante ou passageiro.\n` : ""}
+Retorne ESTRITAMENTE um JSON válido com esta estrutura (sem markdown):
+{
+  "payers": [
+    {
+      "personType": "pf ou pj",
+      "name": "<Nome completo (PF) ou Nome Fantasia (PJ)>",
+      "legalName": "<Razão Social se PJ, ou ''>",
+      "document": "<CPF (11 dígitos) ou CNPJ (14 dígitos) formatado>",
+      "rg": "<RG se houver>",
+      "birthDate": "<DD/MM/AAAA se houver>",
+      "phone": "<Telefone/WhatsApp>",
+      "email": "<E-mail>",
+      "address": "<Endereço completo>",
+      "cityState": "<Cidade - UF>",
+      "legalRepresentativeName": "<Nome do representante legal se PJ>",
+      "legalRepresentativeCpf": "<CPF do representante legal se PJ>",
+      "isAlsoTraveler": false
+    }
+  ],
+  "passengers": [
+    {
+      "name": "<Nome completo do viajante>",
+      "document": "<CPF, RG ou Passaporte>",
+      "birthDate": "<DD/MM/AAAA>",
+      "boardingPoint": "<Ponto de embarque se houver>"
+    }
+  ],
+  "package": {
+    "reservationCode": "<Código/Localizador da reserva>",
+    "operatorName": "<Operadora ex: FRT, Orinter, CVC>",
+    "destination": "<Destino principal>",
+    "departureDate": "<DD/MM/AAAA>",
+    "returnDate": "<DD/MM/AAAA>",
+    "items": ["<Descrição detalhada de voo, hotel, transfer ou serviço incluso>"],
+    "totalCents": 0,
+    "paymentMethod": "<PIX, Cartão de Crédito, Boleto, etc.>",
+    "paymentConditions": "<Descrição completa da forma de pagamento e parcelas>"
+  },
+  "suggestedClauses": ["<Cláusulas ou observações específicas encontradas nos documentos>"]
+}
+Se um campo não existir, retorne string vazia "" (ou 0 para totalCents).`;
+
+    const userPrompt =
+      mechanicalChunks.length > 0
+        ? `Extraia os dados estruturados do lote abaixo:\n\n${mechanicalChunks.join("\n\n").slice(0, 28_000)}`
+        : "Extraia os dados estruturados de todos os documentos anexados.";
+
+    try {
+      const aiRes = await executeUnifiedAiCall({
+        systemPrompt,
+        userPrompt,
+        images: visionImages,
+        taskType: visionImages.length === 0 ? "fast_json" : "ocr",
+        preferredProvider: visionImages.length === 0 ? "groq" : "gemini",
+        storeId: identity.store_id || undefined,
+        ownerId: identity.id,
+        responseFormat: "json_object",
+        expectJson: true,
+        temperature: 0.1,
+      });
+
+      const rawParsed =
+        aiRes.parsedJson ?? extractJsonFromAiText(aiRes.text || aiRes.content || "");
+      const sanitized = sanitizeAiExtractionPayload((rawParsed && typeof rawParsed === "object" ? rawParsed : {}) as any);
+
+      const isExcludedEntity = (name?: string, doc?: string) => {
+        const cleanDoc = String(doc || "").replace(/\D+/g, "");
+        if (excludedCnpj && cleanDoc && cleanDoc === excludedCnpj) return true;
+        const cleanName = String(name || "").trim().toLowerCase();
+        if (excludedName && cleanName && cleanName.includes(excludedName.toLowerCase())) return true;
+        return false;
+      };
+
+      const payers: OcrBatchPayerItem[] = (Array.isArray(sanitized.payers) ? sanitized.payers : [])
+        .filter((p: any) => (p?.name || p?.legalName) && !isExcludedEntity(p.name || p.legalName, p.document))
+        .map((p: any) => ({
+          personType: p.personType === "pj" ? "pj" : "pf",
+          name: String(p.name || p.legalName || ""),
+          legalName: String(p.legalName || ""),
+          document: String(p.document || ""),
+          rg: String(p.rg || ""),
+          birthDate: String(p.birthDate || ""),
+          phone: String(p.phone || ""),
+          email: String(p.email || ""),
+          address: String(p.address || ""),
+          cityState: String(p.cityState || ""),
+          legalRepresentativeName: String(p.legalRepresentativeName || ""),
+          legalRepresentativeCpf: String(p.legalRepresentativeCpf || ""),
+          isAlsoTraveler: Boolean(p.isAlsoTraveler),
+        }));
+
+      const passengers: OcrBatchPassengerItem[] = (Array.isArray(sanitized.passengers) ? sanitized.passengers : [])
+        .filter((p: any) => p?.name && !isExcludedEntity(p.name, p.document))
+        .map((p: any) => ({
+          name: String(p.name || ""),
+          document: String(p.document || ""),
+          birthDate: String(p.birthDate || ""),
+          boardingPoint: String(p.boardingPoint || ""),
+        }));
+
+      const pkg = sanitized.package || {};
+      return {
+        payers,
+        passengers,
+        package: {
+          reservationCode: String(pkg.reservationCode || ""),
+          operatorName: String(pkg.operatorName || ""),
+          destination: String(pkg.destination || ""),
+          departureDate: String(pkg.departureDate || ""),
+          returnDate: String(pkg.returnDate || ""),
+          items: Array.isArray(pkg.items) ? pkg.items.map(String).filter(Boolean) : [],
+          totalCents: Math.max(0, Math.round(Number(pkg.totalCents || 0))),
+          paymentMethod: String(pkg.paymentMethod || ""),
+          paymentConditions: String(pkg.paymentConditions || ""),
+        },
+        suggestedClauses: Array.isArray(sanitized.suggestedClauses)
+          ? sanitized.suggestedClauses.map(String).filter(Boolean)
+          : [],
+        storeExcluded: {
+          name: excludedName,
+          cnpj: String(storeRow?.cnpj || ""),
+        },
+      };
+    } catch (err: any) {
+      throw new Error(
+        `Falha na leitura OCR em lote: ${err?.message || "provedor de visão indisponível"}.`,
+      );
+    }
+  });
+
 export const extractContractDocumentMarkdown = createServerFn({ method: "POST" })
   .validator(
     z.object({

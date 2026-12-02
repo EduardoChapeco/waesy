@@ -3,7 +3,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { listVehicleLayouts } from "@/services/vehicle-layouts.functions";
 import { createGroupTour } from "@/services/group-tours.functions";
 import { uploadMediaUniversal } from "@/services/storage.functions";
-import { X, Check, ChevronRight, ChevronLeft, Map, Plane, Plus, Trash2, Upload, Hotel, Star, Video, BedDouble, DollarSign, Info, Layers } from "lucide-react";
+import { X, Check, ChevronRight, ChevronLeft, Map, Plane, Plus, Trash2, Upload, Hotel, Star, Video, BedDouble, DollarSign, Info, Layers, MapPin } from "lucide-react";
+import { TravelAiImporterBanner } from "@/components/tourism/promotional-flyer/travel-ai-importer-banner";
+import type { ExtractedTravelAdDTO } from "@/services/travel-ai-extractor.functions";
 import { Field } from "@/components/ui/field";
 import { FormInput as Input } from "@/components/ui/input";
 import { NativeSelect as Select } from "@/components/ui/select";
@@ -156,6 +158,9 @@ export function NewGroupTourWizard({
   const [newExtraName, setNewExtraName] = useState("");
   const [newExtraPrice, setNewExtraPrice] = useState<number | "">("");
   const [newExtraDesc, setNewExtraDesc] = useState("");
+
+  const [boardingPoints, setBoardingPoints] = useState<Array<{ city: string; time: string; location: string }>>([]);
+  const [extraHotels, setExtraHotels] = useState<Array<{ id: string; hotel_name: string; destination?: string; board_basis?: string; stars?: number }>>([]);
 
   const {
     register,
@@ -387,19 +392,32 @@ export function NewGroupTourWizard({
           promoMedia: {
             youtube_url: data.youtubeUrl || "",
           },
-          hotels: data.hotelName
-            ? [
-                {
-                  id: "wizard-hotel-1",
-                  hotel_name: data.hotelName,
-                  stars: Number(data.hotelStars || 3),
-                  checkin_date: data.hotelCheckIn || undefined,
-                  checkout_date: data.hotelCheckOut || undefined,
-                  amenities: data.hotelAmenities || [],
-                  images: data.hotelGallery || [],
-                },
-              ]
-            : [],
+          boardingPoints: boardingPoints.filter((bp) => bp.city.trim() || bp.location.trim()),
+          hotels: [
+            ...(data.hotelName
+              ? [
+                  {
+                    id: "wizard-hotel-1",
+                    hotel_name: data.hotelName,
+                    stars: Number(data.hotelStars || 3),
+                    checkin_date: data.hotelCheckIn || undefined,
+                    checkout_date: data.hotelCheckOut || undefined,
+                    amenities: data.hotelAmenities || [],
+                    images: data.hotelGallery || [],
+                  },
+                ]
+              : []),
+            ...extraHotels
+              .filter((h) => h.hotel_name.trim())
+              .map((h) => ({
+                id: h.id,
+                hotel_name: h.hotel_name,
+                destination: h.destination || data.destination || "",
+                board_basis: h.board_basis || "Café da Manhã",
+                stars: Number(h.stars || 4),
+                images: [],
+              })),
+          ],
           media: [
             ...(data.coverUrl
               ? [{ id: "wizard-cover", url: data.coverUrl, type: "image" as const, order: 0 }]
@@ -492,33 +510,36 @@ export function NewGroupTourWizard({
         </span>
       </div>
 
-      {/* Desktop progress indicator */}
-      <div className="hidden md:flex items-center justify-between border-b border-border bg-surface px-8 py-3 shrink-0">
+      {/* Desktop progress indicator (scrollable, never clipped) */}
+      <div className="hidden md:flex items-center gap-2 border-b border-border bg-surface px-6 py-2 shrink-0 overflow-x-auto no-scrollbar">
         {STEPS.map((s, i) => (
-          <div
-            key={i}
-            className={`flex items-center gap-2 ${i === step ? "opacity-100" : "opacity-40"}`}
-          >
-            <div
-              className={`flex h-6 w-6 items-center justify-center rounded-full ds-meta font-bold ${
-                i < step
-                  ? "bg-success text-success-foreground"
-                  : i === step
-                    ? "bg-brand text-brand-foreground"
-                    : "bg-surface-alt text-muted-foreground"
-              }`}
+          <div key={i} className="flex items-center shrink-0">
+            <button
+              type="button"
+              onClick={() => setStep(i)}
+              className={`flex items-center gap-2 min-h-11 px-2 rounded-lg cursor-pointer focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${i === step ? "opacity-100" : "opacity-60 hover:opacity-100"}`}
             >
-              {i < step ? <Check className="h-3.5 w-3.5" /> : i + 1}
-            </div>
-            <span
-              className={`text-xs font-semibold uppercase tracking-widest hidden lg:block ${
-                i < step ? "text-success" : i === step ? "text-brand" : "text-muted-foreground"
-              }`}
-            >
-              {s}
-            </span>
+              <div
+                className={`flex size-6 shrink-0 items-center justify-center rounded-full ds-meta font-bold ${
+                  i < step
+                    ? "bg-success text-success-foreground"
+                    : i === step
+                      ? "bg-brand text-brand-foreground"
+                      : "bg-surface-alt text-muted-foreground"
+                }`}
+              >
+                {i < step ? <Check className="size-3.5" /> : i + 1}
+              </div>
+              <span
+                className={`text-xs font-semibold uppercase tracking-wider whitespace-nowrap ${
+                  i < step ? "text-success" : i === step ? "text-brand" : "text-muted-foreground"
+                }`}
+              >
+                {s}
+              </span>
+            </button>
             {i < STEPS.length - 1 && (
-              <ChevronRight className="h-4 w-4 text-muted-foreground/30 mx-2" />
+              <ChevronRight className="size-4 text-muted-foreground/40 mx-1 shrink-0" />
             )}
           </div>
         ))}
@@ -534,6 +555,72 @@ export function NewGroupTourWizard({
             {/* STEP 0: ESSENTIALS */}
             {step === 0 && (
               <div className="space-y-5 animate-in fade-in slide-in-from-right-4 duration-300">
+                <TravelAiImporterBanner
+                  onExtracted={(extracted: ExtractedTravelAdDTO) => {
+                    if (extracted.title) {
+                      setValue("title", extracted.title, { shouldValidate: true });
+                      setValue("slug", slugify(extracted.title), { shouldValidate: true });
+                    }
+                    if (extracted.destination_city) {
+                      const dest = [extracted.destination_city, extracted.destination_state]
+                        .filter(Boolean)
+                        .join(", ");
+                      setValue("destination", dest, { shouldValidate: true });
+                    }
+                    if (extracted.departure_city) {
+                      setValue("departureCity", extracted.departure_city);
+                    }
+                    if (extracted.departure_date) {
+                      setValue("departure", extracted.departure_date);
+                    }
+                    if (extracted.return_date) {
+                      setValue("ret", extracted.return_date);
+                    }
+                    if (extracted.price_cents && extracted.price_cents > 0) {
+                      setValue("price", Math.round(extracted.price_cents) / 100);
+                    }
+                    if (extracted.max_installments) {
+                      setValue("maxInstallments", extracted.max_installments);
+                    }
+                    const transportMap: Record<string, string> = {
+                      airplane: "air",
+                      bus: "bus",
+                      cruise: "cruise",
+                      combo: "mixed",
+                    };
+                    if (extracted.transport_type && transportMap[extracted.transport_type]) {
+                      setValue("transportType", transportMap[extracted.transport_type]);
+                    }
+                    const primaryHotel = extracted.hotel_name || extracted.hotels?.[0]?.hotel_name;
+                    if (primaryHotel) {
+                      setValue("hotelName", primaryHotel);
+                    }
+                    if (Array.isArray(extracted.hotels) && extracted.hotels.length > 1) {
+                      setExtraHotels(
+                        extracted.hotels.slice(1).map((h, idx) => ({
+                          id: `ocr-ex-hotel-${Date.now()}-${idx}`,
+                          hotel_name: h.hotel_name,
+                          destination: h.city || extracted.destination_city || "",
+                          board_basis: h.board_basis || extracted.meal_plan || "Café da Manhã",
+                          stars: 4,
+                        })),
+                      );
+                    }
+                    if (Array.isArray(extracted.inclusions) && extracted.inclusions.length > 0) {
+                      setValue("includes", extracted.inclusions);
+                    }
+                    if (Array.isArray(extracted.itinerary_days) && extracted.itinerary_days.length > 0) {
+                      setValue(
+                        "itinerary",
+                        extracted.itinerary_days.map((d) => ({
+                          day_number: d.day_number,
+                          title: d.city ? `${d.city} — ${d.title}` : d.title,
+                          description: d.description || "",
+                        })),
+                      );
+                    }
+                  }}
+                />
                 <Field label="Título do Pacote *" error={errors.title?.message}>
                   <Input
                     {...register("title")}
@@ -613,6 +700,69 @@ export function NewGroupTourWizard({
                     </p>
                   </Field>
                 )}
+
+                <div className="border-t border-border pt-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-bold text-foreground">
+                      <MapPin className="size-4 text-brand" />
+                      <span>Pontos de Embarque & Horários ({boardingPoints.length})</span>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() =>
+                        setBoardingPoints((prev) => [...prev, { city: "", time: "06:00", location: "" }])
+                      }
+                      className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-1 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <Plus className="size-4" />
+                      <span>Ponto de Embarque</span>
+                    </Button>
+                  </div>
+                  {boardingPoints.map((bp, idx) => (
+                    <div key={idx} className="grid grid-cols-1 sm:grid-cols-4 gap-2 p-3 rounded-lg border border-border bg-card">
+                      <Input
+                        placeholder="Cidade (Ex: São Miguel do Oeste)"
+                        value={bp.city}
+                        onChange={(e) =>
+                          setBoardingPoints((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, city: e.target.value } : item)),
+                          )
+                        }
+                        className="h-11 text-xs rounded-lg"
+                      />
+                      <Input
+                        type="time"
+                        value={bp.time}
+                        onChange={(e) =>
+                          setBoardingPoints((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, time: e.target.value } : item)),
+                          )
+                        }
+                        className="h-11 text-xs rounded-lg font-mono"
+                      />
+                      <Input
+                        placeholder="Local (Ex: Rodoviária / Posto)"
+                        value={bp.location}
+                        onChange={(e) =>
+                          setBoardingPoints((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, location: e.target.value } : item)),
+                          )
+                        }
+                        className="h-11 text-xs rounded-lg"
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => setBoardingPoints((prev) => prev.filter((_, i) => i !== idx))}
+                        className="h-11 min-h-11 rounded-lg text-destructive cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <Trash2 className="size-4 mr-1" />
+                        <span>Remover</span>
+                      </Button>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
 
@@ -693,6 +843,58 @@ export function NewGroupTourWizard({
                       );
                     })}
                   </div>
+                </div>
+
+                <div className="space-y-3 pt-3 border-t border-border">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-bold text-foreground">
+                      <Hotel className="size-4 text-brand" />
+                      <span>Hotéis Adicionais / Circuito Split Stay ({extraHotels.length})</span>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() =>
+                        setExtraHotels((prev) => [
+                          ...prev,
+                          { id: `ex-hotel-${Date.now()}`, hotel_name: "", destination: watchDestination || "", board_basis: "Café da Manhã", stars: 4 },
+                        ])
+                      }
+                      className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-1 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <Plus className="size-4" />
+                      <span>Hotel Adicional</span>
+                    </Button>
+                  </div>
+                  {extraHotels.map((eh, hIdx) => (
+                    <div key={eh.id} className="grid grid-cols-1 sm:grid-cols-4 gap-2 p-3 rounded-lg border border-border bg-card">
+                      <Input
+                        placeholder="Nome do Hotel"
+                        value={eh.hotel_name}
+                        onChange={(e) =>
+                          setExtraHotels((prev) => prev.map((item, i) => (i === hIdx ? { ...item, hotel_name: e.target.value } : item)))
+                        }
+                        className="h-11 text-xs rounded-lg sm:col-span-2"
+                      />
+                      <Input
+                        placeholder="Cidade / Etapa"
+                        value={eh.destination || ""}
+                        onChange={(e) =>
+                          setExtraHotels((prev) => prev.map((item, i) => (i === hIdx ? { ...item, destination: e.target.value } : item)))
+                        }
+                        className="h-11 text-xs rounded-lg"
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => setExtraHotels((prev) => prev.filter((_, i) => i !== hIdx))}
+                        className="h-11 min-h-11 rounded-lg text-destructive cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <Trash2 className="size-4 mr-1" />
+                        <span>Remover</span>
+                      </Button>
+                    </div>
+                  ))}
                 </div>
 
                 <div className="flex items-center gap-2 pt-3 pb-2 border-b border-border">

@@ -1,6 +1,16 @@
-import { compileContractDocument, type CompiledContractPassengerRow } from "@/lib/contracts/contract-compiler";
+import {
+  compileContractDocument,
+  type CompiledContractPassengerRow,
+  type CompiledContractPayerRow,
+} from "@/lib/contracts/contract-compiler";
 import { sanitizeCustomerEmail } from "@/lib/contact-sanitize";
 import { getNicheContractBlueprint, normalizeCustomFieldMap } from "@/lib/niches/unified-field-bridge";
+import { FULL_TOURISM_49_CLAUSES } from "@/lib/contracts/tourism-audited-clauses";
+import type {
+  ContractPackageDraft,
+  ContractPassengerDraft,
+  ContractPayerDraft,
+} from "@/lib/contracts/contract-parties-model";
 
 export interface TravelContractAutofillClause {
   number: number;
@@ -24,12 +34,17 @@ export interface TravelCancellationPolicyInput {
   }>;
 }
 
+export type TourismClausePreset = "full_49" | "summary_5" | "agency";
+
 export interface StudioPrefillPayload {
   title: string;
   category: string;
   contentMarkdown: string;
   variablesApplied: Record<string, string>;
   clauses: TravelContractAutofillClause[];
+  payers?: ContractPayerDraft[];
+  passengers?: ContractPassengerDraft[];
+  packageDraft?: ContractPackageDraft;
   signer0: {
     name: string;
     email: string;
@@ -423,10 +438,30 @@ export function compileCrmCustomerForStudio(params: {
   };
 }
 
+export function resolveTourismClausesPreset(params: {
+  preset?: TourismClausePreset;
+  agencyClauses?: TravelContractAutofillClause[];
+  cancellationPolicy?: TravelCancellationPolicyInput | null;
+}): TravelContractAutofillClause[] {
+  let base: TravelContractAutofillClause[];
+  if (params.preset === "full_49") {
+    base = FULL_TOURISM_49_CLAUSES.map((c) => ({ ...c }));
+  } else if (params.preset === "summary_5") {
+    base = DEFAULT_TOURISM_CLAUSES.map((c) => ({ ...c }));
+  } else {
+    base =
+      params.agencyClauses && params.agencyClauses.length > 0
+        ? params.agencyClauses.map((c) => ({ ...c }))
+        : FULL_TOURISM_49_CLAUSES.map((c) => ({ ...c }));
+  }
+  return mergeCancellationPolicyIntoClauses(base, params.cancellationPolicy);
+}
+
 export function compileBlankContractForStudio(params: {
   storeInfo?: Record<string, any> | null;
   isTourism: boolean;
   templateId?: string | null;
+  clausePreset?: TourismClausePreset;
   agencyClauses?: TravelContractAutofillClause[];
   cancellationPolicy?: TravelCancellationPolicyInput | null;
 }): StudioPrefillPayload {
@@ -434,7 +469,11 @@ export function compileBlankContractForStudio(params: {
   const blueprint = getNicheContractBlueprint(nicheKey);
   const title = params.isTourism ? "Contrato de Prestação de Serviços Turísticos" : "Contrato de Prestação de Serviços";
   const clauses = params.isTourism
-    ? mergeCancellationPolicyIntoClauses(params.agencyClauses || DEFAULT_TOURISM_CLAUSES, params.cancellationPolicy)
+    ? resolveTourismClausesPreset({
+        preset: params.clausePreset || "full_49",
+        agencyClauses: params.agencyClauses,
+        cancellationPolicy: params.cancellationPolicy,
+      })
     : [];
 
   const compiled = compileContractDocument({
@@ -483,5 +522,187 @@ export function compileBlankContractForStudio(params: {
     },
     linkedContext: {},
     metadata: {},
+  };
+}
+
+export function compileLeadForStudio(params: {
+  lead: Record<string, any>;
+  storeInfo?: Record<string, any> | null;
+  isTourism: boolean;
+  templateId?: string | null;
+  clausePreset?: TourismClausePreset;
+  agencyClauses?: TravelContractAutofillClause[];
+  cancellationPolicy?: TravelCancellationPolicyInput | null;
+}): StudioPrefillPayload {
+  const lead = params.lead || {};
+  const customFields = normalizeCustomFieldMap(lead.custom_fields || {});
+  const clientName = String(lead.full_name || lead.name || customFields.nome || "Cliente").trim();
+  const rawDoc = String(
+    lead.document || lead.cpf || lead.cnpj || customFields.cpf || customFields.cnpj || customFields.documento || "",
+  ).trim();
+  const isPj = rawDoc.replace(/\D+/g, "").length === 14 || Boolean(customFields.razao_social || customFields.empresa);
+  const clientPhone = String(lead.phone || lead.whatsapp || customFields.telefone || "").trim();
+  const clientEmail = sanitizeCustomerEmail(lead.email || customFields.email) || "";
+  const clientAddress = String(lead.address || customFields.endereco || "").trim();
+  const totalValueCents = Math.max(0, Number(lead.estimated_value_cents || 0));
+
+  const rawPax =
+    (Array.isArray(lead.pax_list) && lead.pax_list) ||
+    (Array.isArray(customFields.pax_list) && customFields.pax_list) ||
+    (Array.isArray(customFields.passageiros) && customFields.passageiros) ||
+    [];
+
+  const passengers: ContractPassengerDraft[] = rawPax
+    .map((p: any, idx: number) => ({
+      id: `pax_lead_${idx}`,
+      name: String(p?.name || p?.full_name || "").trim(),
+      document: String(p?.document || p?.cpf || p?.passport || "").trim(),
+      birthDate: String(p?.birthDate || p?.birth_date || "").trim(),
+      boardingPoint: String(p?.boardingPoint || "").trim(),
+      role: String(p?.role || "Passageiro").trim(),
+      signContract: false,
+    }))
+    .filter((p: ContractPassengerDraft) => p.name.length > 0);
+
+  const payers: ContractPayerDraft[] = [
+    {
+      id: "payer_lead_0",
+      personType: isPj ? "pj" : "pf",
+      name: clientName,
+      legalName: isPj ? String(customFields.razao_social || customFields.empresa || clientName) : "",
+      document: rawDoc,
+      rg: String(customFields.rg || ""),
+      birthDate: String(customFields.data_nascimento || ""),
+      phone: clientPhone,
+      email: clientEmail,
+      address: clientAddress,
+      cityState: String(customFields.cidade_uf || ""),
+      legalRepresentativeName: isPj ? String(customFields.representante_legal || clientName) : "",
+      legalRepresentativeCpf: isPj ? String(customFields.representante_cpf || "") : "",
+      legalRepresentativeRole: "Sócio-Administrador",
+      isAlsoTraveler: !isPj && passengers.some((p) => p.name.toLowerCase() === clientName.toLowerCase()),
+    },
+  ];
+
+  const nicheKey = params.isTourism ? "tourism" : "general";
+  const blueprint = getNicheContractBlueprint(nicheKey);
+  const title = `Contrato — ${lead.title || clientName}`;
+  const clauses = params.isTourism
+    ? resolveTourismClausesPreset({
+        preset: params.clausePreset || "full_49",
+        agencyClauses: params.agencyClauses,
+        cancellationPolicy: params.cancellationPolicy,
+      })
+    : [];
+
+  const compiled = compileContractDocument({
+    title,
+    nicheHint: nicheKey,
+    templateId: params.templateId || blueprint.defaultTemplateId,
+    sectionConfig: {
+      showItemsTable: true,
+      showSpecsTable: true,
+      showItineraryTable: false,
+      showPassengersTable: params.isTourism || passengers.length > 0,
+      showFinancialTable: true,
+      showCustomFieldsTable: Object.keys(customFields).length > 0,
+      includeLegalClauses: true,
+    },
+    issuer: buildIssuerFromStore(params.storeInfo, params.isTourism ? "Agência Contratada" : "Empresa Contratada"),
+    customer: {
+      name: clientName,
+      document: rawDoc || undefined,
+      phone: clientPhone || undefined,
+      email: clientEmail || undefined,
+      address: clientAddress || undefined,
+    },
+    payers: payers.map(toCompiledPayer),
+    passengers: passengers.map(toCompiledPassenger),
+    items: [
+      {
+        title: String(lead.title || "Objeto Negociado"),
+        quantity: 1,
+        unit: "un",
+        unitPriceCents: totalValueCents,
+        totalPriceCents: totalValueCents,
+      },
+    ],
+    customFields,
+    destination: typeof customFields.destino === "string" ? customFields.destino : undefined,
+    totalValueCents,
+    paymentConditions: String(customFields.forma_pagamento || "Conforme condições acordadas."),
+    extraClauses: clauses.map((cl) => ({
+      number: cl.number,
+      section: cl.section,
+      clause_text: cl.clause_text,
+      is_mandatory: cl.is_mandatory,
+    })),
+  });
+
+  return {
+    title,
+    category: params.isTourism ? "tourism_package" : blueprint.contractCategory || "service_agreement",
+    contentMarkdown: compiled.contentMarkdown,
+    variablesApplied: compiled.variablesApplied || {},
+    clauses,
+    payers,
+    passengers,
+    packageDraft: {
+      reservationCode: String(customFields.localizador || ""),
+      operatorName: String(customFields.operadora || ""),
+      destination: String(customFields.destino || lead.title || ""),
+      departureDate: String(customFields.data_ida || ""),
+      returnDate: String(customFields.data_volta || ""),
+      items: [String(lead.title || "Objeto Negociado")].filter(Boolean),
+      totalCents: totalValueCents,
+      paymentMethod: String(customFields.forma_pagamento || ""),
+      paymentConditions: String(customFields.forma_pagamento || "Conforme condições acordadas."),
+    },
+    signer0: {
+      name: isPj ? payers[0].legalRepresentativeName || clientName : clientName,
+      email: clientEmail,
+      phone: clientPhone,
+      cpf: isPj ? payers[0].legalRepresentativeCpf || rawDoc : rawDoc,
+      dispatchChannel: clientPhone ? "whatsapp" : "email",
+    },
+    linkedContext: {
+      entityType: "lead",
+      entityId: typeof lead.id === "string" ? lead.id : undefined,
+    },
+    metadata: {
+      lead_id: lead.id || null,
+      payers,
+      passengers,
+      total_value_cents: totalValueCents,
+    },
+  };
+}
+
+export function toCompiledPayer(p: ContractPayerDraft): CompiledContractPayerRow {
+  return {
+    personType: p.personType,
+    name: p.name,
+    legalName: p.legalName || undefined,
+    document: p.document || undefined,
+    rg: p.rg || undefined,
+    birthDate: p.birthDate || undefined,
+    phone: p.phone || undefined,
+    email: p.email || undefined,
+    address: p.address || undefined,
+    cityState: p.cityState || undefined,
+    legalRepresentativeName: p.legalRepresentativeName || undefined,
+    legalRepresentativeCpf: p.legalRepresentativeCpf || undefined,
+    legalRepresentativeRole: p.legalRepresentativeRole || undefined,
+    isAlsoTraveler: p.isAlsoTraveler,
+  };
+}
+
+export function toCompiledPassenger(p: ContractPassengerDraft): CompiledContractPassengerRow {
+  return {
+    name: p.name,
+    document: p.document || undefined,
+    birthDate: p.birthDate || undefined,
+    boardingPoint: p.boardingPoint || undefined,
+    role: p.role || undefined,
   };
 }

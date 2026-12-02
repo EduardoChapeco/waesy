@@ -42,6 +42,7 @@ export interface VoucherHotelData {
  confirmation?: string;
  phone?: string;
  notes?: string;
+ photo_url?: string | null;
 }
 
 export interface VoucherTransferData {
@@ -71,6 +72,7 @@ export interface VoucherTourData {
  location?: string;
  meeting_point?: string;
  notes?: string;
+ photo_url?: string | null;
 }
 
 export interface VoucherPassengerData {
@@ -114,6 +116,8 @@ export interface TravelVoucherDTO {
  itinerary_data?: VoucherItineraryDayData[];
  observations?: string | null;
  status: 'draft' | 'issued' | 'used' | 'cancelled';
+ public_token?: string | null;
+ source_table?: 'tourism_vouchers' | 'travel_vouchers';
  created_at?: string;
  updated_at?: string;
 }
@@ -129,3 +133,99 @@ export const VOUCHER_TYPE_LABELS: Record<VoucherType, string> = {
   car_rental: 'Locação de Veículo',
   other: 'Outro Voucher',
 };
+
+export type VoucherPdfTemplateId = 'a4-boarding' | 'editorial-clean' | 'executive-dark' | 'story-916';
+export type VoucherWebThemePreset = 'editorial' | 'modern' | 'boutique' | 'dark';
+export type VoucherHeroLayout = 'split' | 'immersive' | 'gallery_mosaic_3' | 'minimal';
+export type VoucherCanvasFormat = 'a4-portrait' | 'story-916' | 'a4-landscape';
+
+export interface VoucherMediaItem {
+  url: string;
+  caption?: string;
+  type?: 'image' | 'video';
+}
+
+export interface VoucherRuleItem {
+  title: string;
+  description: string;
+  badge?: string;
+  highlight?: boolean;
+}
+
+export interface VoucherEmergencyContact {
+  name: string;
+  phone: string;
+  category?: string;
+  whatsapp?: boolean;
+  is24h?: boolean;
+}
+
+export interface VoucherInsuranceData {
+  provider?: string;
+  policy_number?: string;
+  emergency_phone?: string;
+  coverage_details?: string;
+  studio_config?: VoucherStudioConfig;
+}
+
+export interface VoucherStudioConfig {
+  pdf_template?: VoucherPdfTemplateId;
+  theme_preset?: VoucherWebThemePreset;
+  hero_layout?: VoucherHeroLayout;
+  brand_color?: string | null;
+  canvas_bg_color?: string | null;
+  font_preset?: string | null;
+  canvas_format?: VoucherCanvasFormat;
+  general_locator?: string | null;
+  subtitle?: string | null;
+  traveler_notes?: string | null;
+  media_gallery?: VoucherMediaItem[];
+  rules?: VoucherRuleItem[];
+  hidden_sections?: string[];
+  show_qr_code?: boolean;
+  is_web_published?: boolean;
+  travel_start_date?: string | null;
+  travel_end_date?: string | null;
+}
+
+export interface VoucherStudioDTO {
+  id: string;
+  store_id: string;
+  trip_id?: string | null;
+  source_table: 'tourism_vouchers' | 'travel_vouchers';
+  public_token?: string | null;
+  voucher_code: string;
+  voucher_type: string;
+  template: VoucherPdfTemplateId;
+  destination: string;
+  cover_image_url?: string | null;
+  passengers: VoucherPassengerData[];
+  flights: VoucherFlightData[];
+  hotels: VoucherHotelData[];
+  transfers: VoucherTransferData[];
+  tours: VoucherTourData[];
+  itinerary: VoucherItineraryDayData[];
+  emergency_contacts: VoucherEmergencyContact[];
+  insurance: VoucherInsuranceData;
+  observations?: string | null;
+  studio_config: VoucherStudioConfig;
+  trip?: {
+    id: string;
+    trip_number?: string | null;
+    title?: string | null;
+    destination_city?: string | null;
+    client_name?: string | null;
+    travel_start_date?: string | null;
+    travel_end_date?: string | null;
+  } | null;
+  store?: {
+    id: string;
+    name: string;
+    slug?: string | null;
+    logo_url?: string | null;
+    whatsapp_phone?: string | null;
+    brand_color?: string | null;
+  } | null;
+  created_at?: string;
+  updated_at?: string;
+}

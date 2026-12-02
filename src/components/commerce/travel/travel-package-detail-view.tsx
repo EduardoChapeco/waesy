@@ -55,6 +55,11 @@ export function TravelPackageDetailView({
   const [layoutMode, setLayoutMode] = useState<"editorial" | "classic">(
     hasRichBlueprintData ? "editorial" : "classic",
   );
+  React.useEffect(() => {
+    if (hasRichBlueprintData) {
+      setLayoutMode("editorial");
+    }
+  }, [hasRichBlueprintData]);
   const { isCompact, isExpanded } = useWindowSizeClass();
 
  const destination = (packageData?.destination || {}) as any;
@@ -309,7 +314,7 @@ export function TravelPackageDetailView({
  };
 
  return (
- <div className="w-full bg-background text-foreground flex flex-col min-h-dvh relative select-none">
+ <div className={cn("w-full bg-background text-foreground flex flex-col relative select-none", isInteractivePreview ? "min-h-0" : "min-h-dvh")}>
  {/* ── 1. Barra Superior de Abas (Estilo App Nativo de Viagem) ── */}
  <header className="relative md:static z-20 bg-background md:bg-card border-b border-border md:rounded-lg mb-3">
  <div className="flex items-center justify-between px-4 h-12 max-w-4xl mx-auto w-full">

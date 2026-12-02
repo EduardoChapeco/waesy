@@ -12001,3 +12001,45 @@ outeTree.gen.ts), WorkspaceCanonicalToolbar, cards squircles sem truncamento com
 - **Fundamentação:** `docs/specs/SPEC-WHATSAPP-CHAT-AI-REFACTOR.md`, `docs/audits/LEDGER-20261201-WHATSAPP-CHAT-AI-REFACTOR.md`, `AGENTS.md` B.4, B.5, B.7, B.9, B.31.
 - **Consequências:** 11 suítes Vitest WhatsApp/Chat aprovadas (79/79 testes), inventário de 700 migrations e contratos BFF (0 tabelas não declaradas) aprovados, 0 violações de `design-lint` no módulo `components/atendimento` (10 violações P1 pré-existentes apenas em `components/app` fora de escopo). Aplicação das migrations em Postgres remoto e deploy aguardam autorização humana explícita.
 
+
+
+---
+
+### DEC-602: Refatoração E2E de Contratos (Pagador PF/PJ ≠ Viajantes, OCR em Lote, 49 Cláusulas) & Correção de OCR/Comissões/Políticas em Viagens (2026-12-02)
+- **Data (ISO):** `2026-12-02`
+- **ID da Decisão:** DEC-602
+- **Contexto:** Evolução E2E do Estúdio de Contratos (OCR multi-arquivo com exclusão da contratada, separação explícita entre múltiplos pagadores PF/PJ e múltiplos viajantes, 49 cláusulas auditadas parametrizadas, importação rica de leads) e correção de 3 falhas no Importador de Vouchers (`operator-voucher-import-sheet.tsx` + `travel-lifecycle.functions.ts`): cruzamento de CPF/documento de viajantes no lote, sincronização com `travel_sale_financial_sheets` e `financial_transactions` (comissão + over), e isolamento de políticas por fornecedor + política real da agência.
+- **Decisão Adotada:**
+  1. Criados `src/lib/contracts/tourism-audited-clauses.ts`, `src/lib/contracts/contract-parties-model.ts`, `src/components/contracts/ContractBatchOcrPanel.tsx`, `src/components/contracts/ContractPayersAndTravelersPanel.tsx` e `src/components/contracts/ContractClausesAndAddendumsPanel.tsx`.
+  2. Evoluídos `src/lib/contracts/contract-compiler.ts`, `src/lib/contracts/travel-contract-autofill.ts`, `src/services/contracts.functions.ts`, `src/components/contracts/contract-workspace-studio.tsx`, `src/routes/workspace.contratos.novo.tsx` e `src/components/tourism/contract/new-travel-contract-sheet.tsx`.
+  3. Atualizado `parseOperatorVoucherAI` e `applyParsedVoucherToTrip` em `src/services/travel-lifecycle.functions.ts` + `src/components/tourism/vouchers/operator-voucher-import-sheet.tsx`.
+- **Fundamentação:** `docs/specs/SPEC-20261202-CONTRACTS-STUDIO-ADVANCED-E2E.md`, `AGENTS.md` B.4, B.7, B.9.
+- **Consequências:** 5/5 suítes Vitest (22/22 testes) aprovadas; zero violações de `design-lint` nos componentes novos/alterados de contratos.
+
+---
+
+### DEC-602: Unificação End-to-End do Voucher Studio, Vitrine Digital Web/PDF Standalone e Minhas Viagens (2026-12-02)
+- **Data (ISO):** `2026-12-02`
+- **ID da Decisão:** DEC-602
+- **Contexto:** A rota pública `/voucher/$token` renderizava dentro do `AppShell` completo da loja Waesy; o Workspace não possuía rota imersiva `/workspace/turismo/vouchers/$id` no padrão do Studio de Propostas (canvas centralizado + editor à direita); havia duplicidade de componentes/templates legados (`VoucherStudio.tsx`, `voucher-creation-sheet.tsx`, `voucher-boarding-card.tsx`, templates legados) e restrições `CHECK` em `tourism_vouchers` (`template`, `voucher_type`) além de `deleteTravelVoucher`/`duplicateTravelVoucher` restritos a `travel_vouchers`.
+- **Decisão Adotada:**
+  1. **Isolamento Standalone & Imersivo:** Adicionado `/voucher/` em `isStandalonePage` (`src/components/shell/app-shell.tsx`) e `isVoucherStudio` (`/workspace/turismo/vouchers/$id`) em `isImmersiveEditor` (`src/routes/workspace.tsx`).
+  2. **Camada BFF Unificada (`src/services/travel-vouchers.functions.ts` & `src/types/travel-vouchers.ts`):** Implementados `getVoucherStudioById`, `saveVoucherStudio`, `createDraftVoucherForStudio` e `createAndLinkTripForVoucher`, com mapeamento seguro para os `CHECK` constraints de `tourism_vouchers` (`pdf_template` + `studio_config` persistidos em `insurance.studio_config`), suporte dual `travel_vouchers` + `tourism_vouchers` em `deleteTravelVoucher` e `duplicateTravelVoucher`, preservando `observations = NULL` na projeção pública.
+  3. **Voucher Studio & Vitrine Digital:** Criados `VoucherWebShowcase.tsx`, `VoucherCanvasRenderer.tsx`, `VoucherSidebarEditor.tsx` (painel direito + galeria de fotos/vídeos + criação/vínculo rápido de viagem) e a rota `workspace.turismo.vouchers.$id.tsx`; atualizados `_store.voucher.$token.tsx`, `workspace.turismo.vouchers.index.tsx` e `workspace.turismo.viagens.$id.tsx`.
+  4. **Faxina Estrutural:** Removidos 7 arquivos legados sem callers (`VoucherStudio.tsx`, `voucher-creation-sheet.tsx`, `voucher-boarding-card.tsx` e 4 templates legados).
+- **Fundamentação:** `docs/specs/SPEC-VOUCHER-STUDIO-WEB-PDF-2026-12-02.md`, `docs/specs/SPEC-VOUCHER-E2E-UNIFICATION.md`, `AGENTS.md` B.4, B.7, B.8, B.9, B.33.
+- **Consequências:** Fluxo único de criação/edição no Studio full-screen, vitrine pública Web + PDF 100% standalone, vínculo direto com Minhas Viagens (`/_store/conta/viagens`), 0 violações de `design-lint` nos arquivos de voucher e 23/23 testes Vitest aprovados.
+
+---
+
+### DEC-603: Paridade Total do Voucher Studio com Studio de Propostas e Legado (2026-12-02)
+- **Data (ISO):** `2026-12-02`
+- **ID da Decisão:** DEC-603
+- **Contexto:** Auditoria comparativa entre o novo Voucher Studio, o legado removido (`VoucherStudio.tsx` e templates) e o Studio de Propostas (`workspace.turismo.propostas.$id.tsx`) identificou lacunas: auto-save com debounce/`beforeunload`, `forceLoadElementImages` pré-exportação, `DocumentExportMenu`, resumo formatado WhatsApp, `FlightRouteMap` na Página Web, CRUD de regras, `hidden_sections`, `FONT_PRESET_OPTIONS`, `CANVAS_BG_PRESETS`, `a4-landscape`, e campos operacionais (`general_locator`, `terminal`, `gate`, `seat`, `class`, `address`, `phone`, motorista/veículo, foto de passeio).
+- **Decisão Adotada:**
+  1. Evoluído `VoucherStudioConfig` (`src/types/travel-vouchers.ts`) e `resolveVoucherThemeTokens` (`src/lib/tourism/proposal-theme-palettes.ts`) com `general_locator`, `font_preset`, `canvas_bg_color` e `hidden_sections`.
+  2. Adicionados `FlightRouteMap`, aplicação de tipografia/fundo e respeito a `hidden_sections` em `VoucherWebShowcase.tsx` e `VoucherCanvasRenderer.tsx`.
+  3. Expandido `VoucherSidebarEditor.tsx` (painel direito) com todos os campos legados, CRUD de regras/orientações, seletor de formato (`a4-portrait`/`a4-landscape`/`story-916`), fonte, fundo e toggles de seções.
+  4. Adicionados auto-save com debounce (900ms) + `beforeunload`, `forceLoadElementImages` pré-PDF/PNG, `DocumentExportMenu` e modal WhatsApp formatado em `workspace.turismo.vouchers.$id.tsx` e `forceLoadElementImages` em `_store.voucher.$token.tsx`.
+- **Fundamentação:** `docs/specs/SPEC-VOUCHER-PARITY-AUDIT.md`, `AGENTS.md` B.4, B.7, B.8, B.9.
+- **Consequências:** Paridade 100% atingida frente ao legado (zero perda) e ao Studio de Propostas, 0 violações de `design-lint` nos arquivos de voucher, 23/23 testes Vitest aprovados e build de produção validado.

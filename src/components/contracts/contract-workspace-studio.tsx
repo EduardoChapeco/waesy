@@ -64,8 +64,18 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ContractSignersListCard } from "@/components/contracts/ContractSignersListCard";
+import { ContractBatchOcrPanel } from "@/components/contracts/ContractBatchOcrPanel";
+import { ContractPayersAndTravelersPanel } from "@/components/contracts/ContractPayersAndTravelersPanel";
+import { ContractClausesAndAddendumsPanel } from "@/components/contracts/ContractClausesAndAddendumsPanel";
 import type { StudioSignerDraft } from "@/lib/contracts/signer-roles";
 export type { StudioSignerDraft };
+import {
+  createEmptyPayer,
+  syncSignersFromPayersAndTravelers,
+  type ContractPackageDraft,
+  type ContractPassengerDraft,
+  type ContractPayerDraft,
+} from "@/lib/contracts/contract-parties-model";
 import { Textarea } from "@/components/ui/textarea";
 import {
   WaesyDocumentEditor,
@@ -110,6 +120,7 @@ import {
   signContractEnvelope,
   updateContractDraft,
   type DispatchSettingsDTO,
+  type OcrBatchContractPackageResult,
   type ObserverDTO,
   type SignatureFieldDTO,
 } from "@/services/contracts.functions";
@@ -132,8 +143,13 @@ import { getAgencySalesAndCommissionConfigFn } from "@/services/travel-pre-board
 import {
   compileBlankContractForStudio,
   compileCrmCustomerForStudio,
+  compileLeadForStudio,
   compileTravelProposalForStudio,
+  resolveTourismClausesPreset,
+  toCompiledPassenger,
+  toCompiledPayer,
   type StudioPrefillPayload,
+  type TourismClausePreset,
 } from "@/lib/contracts/travel-contract-autofill";
 
 const SIGNER_PALETTE = [
@@ -180,7 +196,7 @@ interface ContractWorkspaceStudioProps {
   mode: "create" | "edit";
   initialContract?: any;
   initialFolderId?: string | null;
-  initialSource?: "proposal" | "crm" | "blank";
+  initialSource?: "proposal" | "crm" | "blank" | "ocr";
   initialProposalId?: string | null;
   initialCustomerId?: string | null;
   initialNiche?: string | null;
@@ -379,9 +395,50 @@ export function ContractWorkspaceStudio({
   const [leftTab, setLeftTab] = useState<"documento" | "assinantes" | "posicionamento" | "envio">(
     isSealed ? "envio" : "documento",
   );
-  const [sourceMode, setSourceMode] = useState<"compose" | "upload" | "crm">(
-    sourceFileUrl ? "upload" : "compose",
+  const [sourceMode, setSourceMode] = useState<"compose" | "ocr" | "upload" | "crm">(
+    sourceFileUrl ? "upload" : initialSource === "ocr" ? "ocr" : "compose",
   );
+  const [payers, setPayers] = useState<ContractPayerDraft[]>(() => {
+    const metaPayers = (initialContract?.metadata as any)?.payers;
+    if (Array.isArray(metaPayers) && metaPayers.length > 0) return metaPayers;
+    return [createEmptyPayer("pf")];
+  });
+  const [passengers, setPassengers] = useState<ContractPassengerDraft[]>(() => {
+    const metaPax = (initialContract?.metadata as any)?.passengers;
+    if (Array.isArray(metaPax)) {
+      return metaPax.map((p: any, idx: number) => ({
+        id: p.id || `pax_init_${idx}`,
+        name: String(p.name || ""),
+        document: String(p.document || ""),
+        birthDate: String(p.birthDate || p.birth_date || ""),
+        boardingPoint: String(p.boardingPoint || ""),
+        role: String(p.role || "Passageiro"),
+        signContract: Boolean(p.signContract),
+      }));
+    }
+    return [];
+  });
+  const [packageDraft, setPackageDraft] = useState<ContractPackageDraft>(() => {
+    const metaPkg = (initialContract?.metadata as any)?.packageDraft;
+    return (
+      metaPkg || {
+        reservationCode: "",
+        operatorName: "",
+        destination: "",
+        departureDate: "",
+        returnDate: "",
+        items: [],
+        totalCents: 0,
+        paymentMethod: "",
+        paymentConditions: "",
+      }
+    );
+  });
+  const [clausePreset, setClausePreset] = useState<TourismClausePreset>("full_49");
+  const [extraAddendums, setExtraAddendums] = useState<string[]>(() => {
+    const metaAdd = (initialContract?.metadata as any)?.extraAddendums;
+    return Array.isArray(metaAdd) ? metaAdd : [];
+  });
   const [mobilePane, setMobilePane] = useState<"panel" | "canvas">("panel");
   const [showVarPicker, setShowVarPicker] = useState(false);
   const docEditorRef = useRef<WaesyDocumentEditorHandle | null>(null);
@@ -504,18 +561,38 @@ export function ContractWorkspaceStudio({
     setLinkedContext(prefill.linkedContext || {});
     setStudioMetadata(prefill.metadata || {});
     setStudioClauses((prefill.clauses || []).map((c) => ({ ...c })));
+    if (Array.isArray(prefill.payers) && prefill.payers.length > 0) {
+      setPayers(prefill.payers);
+    }
+    if (Array.isArray(prefill.passengers)) {
+      setPassengers(prefill.passengers);
+    }
+    if (prefill.packageDraft) {
+      setPackageDraft(prefill.packageDraft);
+    }
     setPageCount(pages);
-    setSigners((prev) => [
-      {
-        ...prev[0],
-        name: prefill.signer0.name || prev[0]?.name || "",
-        email: prefill.signer0.email || prev[0]?.email || "",
-        phone: prefill.signer0.phone || prev[0]?.phone || "",
-        cpf: prefill.signer0.cpf || prev[0]?.cpf || "",
-        dispatchChannel: prefill.signer0.dispatchChannel,
-      },
-      ...prev.slice(1),
-    ]);
+    if (Array.isArray(prefill.payers) && prefill.payers.length > 0) {
+      setSigners(
+        syncSignersFromPayersAndTravelers(
+          prefill.payers,
+          prefill.passengers || [],
+          signers,
+          SIGNER_PALETTE,
+        ),
+      );
+    } else {
+      setSigners((prev) => [
+        {
+          ...prev[0],
+          name: prefill.signer0.name || prev[0]?.name || "",
+          email: prefill.signer0.email || prev[0]?.email || "",
+          phone: prefill.signer0.phone || prev[0]?.phone || "",
+          cpf: prefill.signer0.cpf || prev[0]?.cpf || "",
+          dispatchChannel: prefill.signer0.dispatchChannel,
+        },
+        ...prev.slice(1),
+      ]);
+    }
     setSignatureFields(
       mapAutoPositionedFieldsToDto(
         autoPositionSignatureFieldsFromContent(prefill.contentMarkdown, pages, 1),
@@ -814,25 +891,15 @@ export function ContractWorkspaceStudio({
       } else if (importSourceType === "lead") {
         const lead: any = (leadsList as any[]).find((l) => l.id === importRecordId);
         if (!lead) throw new Error("Lead não encontrado.");
-        customFields = normalizeCustomFieldMap(lead.custom_fields || {});
-        customerData = {
-          name: lead.full_name || "Cliente",
-          document: String(customFields.cpf || customFields.document || ""),
-          phone: lead.phone || "",
-          email: lead.email || "",
-        };
-        totalValueCents = Number(lead.estimated_value_cents || 0);
-        docTitle = `Contrato — ${lead.title || lead.full_name}`;
-        items = [
-          {
-            title: lead.title || "Objeto Negociado",
-            unit: "un",
-            quantity: 1,
-            unitPriceCents: totalValueCents,
-            totalPriceCents: totalValueCents,
-          },
-        ];
-        entityType = "lead";
+        const prefill = compileLeadForStudio({
+          lead,
+          storeInfo: (storeInfo as Record<string, any>) || null,
+          isTourism: nicheProfile.isTourism || initialNiche === "tourism",
+          clausePreset,
+          agencyClauses: agencyTourismClauses,
+        });
+        applyStudioPrefill(prefill, `Lead "${lead.full_name || lead.title}" compilado na minuta.`);
+        return;
       } else if (importSourceType === "proposal" && nicheProfile.allowTravelProposalsImport) {
         const prop: any = (proposalsList as any[]).find((p) => p.id === importRecordId);
         if (!prop) throw new Error("Proposta não encontrada.");
@@ -946,6 +1013,186 @@ export function ContractWorkspaceStudio({
       setSelectedSignerIdx(signers.length);
     }
     toast.success("Seus dados foram adicionados aos signatários.");
+  };
+
+  const recompileStructuredContract = (params: {
+    nextPayers: ContractPayerDraft[];
+    nextPassengers: ContractPassengerDraft[];
+    nextPackage: ContractPackageDraft;
+    nextPreset: TourismClausePreset;
+    nextAddendums: string[];
+    customTitle?: string;
+  }) => {
+    const storeRecord = (storeInfo as Record<string, any>) || {};
+    const isTourismContract =
+      nicheProfile.isTourism || initialNiche === "tourism" || category === "tourism_package";
+    const baseClauses = isTourismContract
+      ? resolveTourismClausesPreset({
+          preset: params.nextPreset,
+          agencyClauses: agencyTourismClauses,
+        })
+      : studioClauses;
+    const addendumClauses = params.nextAddendums
+      .map((txt) => txt.trim())
+      .filter(Boolean)
+      .map((txt, idx) => ({
+        number: baseClauses.length + idx + 1,
+        section: `DISPOSIÇÃO ADICIONAL ${idx + 1}`,
+        clause_text: txt,
+        is_mandatory: false,
+      }));
+    const allClauses = [...baseClauses, ...addendumClauses];
+
+    const primaryPayer = params.nextPayers[0];
+    const docTitle =
+      params.customTitle ||
+      title ||
+      (isTourismContract
+        ? `Contrato de Viagem — ${params.nextPackage.destination || primaryPayer?.name || "Cliente"}`
+        : `Contrato — ${primaryPayer?.name || "Cliente"}`);
+
+    const compiled = compileContractDocument({
+      title: docTitle,
+      nicheHint: isTourismContract ? "tourism" : storeNiche,
+      issuer: {
+        name: storeRecord.name || "Empresa Contratada",
+        document: storeRecord.cnpj || "",
+        address: storeRecord.address || "",
+        cityState: [storeRecord.city, storeRecord.state].filter(Boolean).join(" - "),
+        phone: storeRecord.phone || "",
+        email: storeRecord.email || "",
+      },
+      customer: {
+        name:
+          (primaryPayer?.personType === "pj"
+            ? primaryPayer.legalName || primaryPayer.name
+            : primaryPayer?.name) || "Cliente",
+        document: primaryPayer?.document || undefined,
+        phone: primaryPayer?.phone || undefined,
+        email: primaryPayer?.email || undefined,
+        address: primaryPayer?.address || undefined,
+      },
+      payers: params.nextPayers.map(toCompiledPayer),
+      passengers: params.nextPassengers.map(toCompiledPassenger),
+      items:
+        params.nextPackage.items.length > 0
+          ? params.nextPackage.items.map((it, idx) => ({
+              title: it,
+              quantity: 1,
+              unit: "srv",
+              unitPriceCents: idx === 0 ? params.nextPackage.totalCents : 0,
+              totalPriceCents: idx === 0 ? params.nextPackage.totalCents : 0,
+            }))
+          : undefined,
+      destination: params.nextPackage.destination || undefined,
+      travelStartDate: params.nextPackage.departureDate || undefined,
+      travelEndDate: params.nextPackage.returnDate || undefined,
+      totalValueCents: params.nextPackage.totalCents || 0,
+      paymentConditions:
+        params.nextPackage.paymentConditions ||
+        params.nextPackage.paymentMethod ||
+        "Conforme condições acordadas.",
+      paymentMethod: params.nextPackage.paymentMethod || undefined,
+      extraClauses: allClauses,
+    });
+
+    const pages = Math.max(1, paginateContractMarkdown(compiled.contentMarkdown).length);
+    setTitle(docTitle);
+    setContentMarkdown(compiled.contentMarkdown);
+    setVariablesApplied(compiled.variablesApplied);
+    setStudioClauses(allClauses);
+    setPageCount(pages);
+    setStudioMetadata((prev) => ({
+      ...prev,
+      payers: params.nextPayers,
+      passengers: params.nextPassengers,
+      packageDraft: params.nextPackage,
+      extraAddendums: params.nextAddendums,
+    }));
+  };
+
+  const handleApplyOcrBatchResult = (ocr: OcrBatchContractPackageResult) => {
+    const nextPayers: ContractPayerDraft[] =
+      ocr.payers.length > 0
+        ? ocr.payers.map((p, idx) => ({
+            id: `payer_ocr_${Date.now()}_${idx}`,
+            personType: p.personType,
+            name: p.name,
+            legalName: p.legalName,
+            document: p.document,
+            rg: p.rg,
+            birthDate: p.birthDate,
+            phone: p.phone,
+            email: p.email,
+            address: p.address,
+            cityState: p.cityState,
+            legalRepresentativeName: p.legalRepresentativeName,
+            legalRepresentativeCpf: p.legalRepresentativeCpf,
+            legalRepresentativeRole: "Sócio-Administrador",
+            isAlsoTraveler: p.isAlsoTraveler,
+          }))
+        : payers;
+
+    const nextPassengers: ContractPassengerDraft[] = ocr.passengers.map((p, idx) => ({
+      id: `pax_ocr_${Date.now()}_${idx}`,
+      name: p.name,
+      document: p.document,
+      birthDate: p.birthDate,
+      boardingPoint: p.boardingPoint,
+      role: "Passageiro",
+      signContract: false,
+    }));
+
+    const nextPkg: ContractPackageDraft = {
+      reservationCode: ocr.package.reservationCode,
+      operatorName: ocr.package.operatorName,
+      destination: ocr.package.destination,
+      departureDate: ocr.package.departureDate,
+      returnDate: ocr.package.returnDate,
+      items: ocr.package.items,
+      totalCents: ocr.package.totalCents,
+      paymentMethod: ocr.package.paymentMethod,
+      paymentConditions: ocr.package.paymentConditions,
+    };
+
+    const nextAddendums =
+      ocr.suggestedClauses.length > 0 ? ocr.suggestedClauses : extraAddendums;
+
+    setPayers(nextPayers);
+    setPassengers(nextPassengers);
+    setPackageDraft(nextPkg);
+    setExtraAddendums(nextAddendums);
+    setSigners(
+      syncSignersFromPayersAndTravelers(nextPayers, nextPassengers, signers, SIGNER_PALETTE),
+    );
+    recompileStructuredContract({
+      nextPayers,
+      nextPassengers,
+      nextPackage: nextPkg,
+      nextPreset: clausePreset,
+      nextAddendums,
+      customTitle: ocr.package.destination
+        ? `Contrato de Viagem — ${ocr.package.destination}`
+        : undefined,
+    });
+  };
+
+  const handleSyncAndRecompileParties = () => {
+    const synced = syncSignersFromPayersAndTravelers(
+      payers,
+      passengers,
+      signers,
+      SIGNER_PALETTE,
+    );
+    setSigners(synced);
+    recompileStructuredContract({
+      nextPayers: payers,
+      nextPassengers: passengers,
+      nextPackage: packageDraft,
+      nextPreset: clausePreset,
+      nextAddendums: extraAddendums,
+    });
+    toast.success("Signatários sincronizados e minuta atualizada.");
   };
 
   const handleSignerOcr = async (idx: number, file: File | undefined) => {
@@ -1611,6 +1858,7 @@ export function ContractWorkspaceStudio({
                   }}
                   options={[
                     { id: "compose", label: "Minuta", icon: <FileText className="size-3.5" /> },
+                    { id: "ocr", label: "OCR", icon: <ScanLine className="size-3.5" /> },
                     { id: "upload", label: "Upload", icon: <Upload className="size-3.5" /> },
                     { id: "crm", label: "Negócio", icon: <Database className="size-3.5" /> },
                   ]}
@@ -1637,6 +1885,13 @@ export function ContractWorkspaceStudio({
                     </SelectContent>
                   </Select>
                 </div>
+
+                {sourceMode === "ocr" && (
+                  <ContractBatchOcrPanel
+                    isLocked={isLocked}
+                    onExtracted={handleApplyOcrBatchResult}
+                  />
+                )}
 
                 {sourceMode === "upload" && (
                   <div className="space-y-3">
@@ -1905,14 +2160,48 @@ export function ContractWorkspaceStudio({
                         onInsertVariable={(token) => insertTextAtCursor(` ${token} `)}
                       />
                     )}
+
+                    <ContractClausesAndAddendumsPanel
+                      isTourism={
+                        nicheProfile.isTourism ||
+                        initialNiche === "tourism" ||
+                        category === "tourism_package"
+                      }
+                      isLocked={isLocked}
+                      clausePreset={clausePreset}
+                      extraClauses={extraAddendums}
+                      onChangePreset={setClausePreset}
+                      onChangeExtraClauses={setExtraAddendums}
+                      onRecompileClauses={() => {
+                        recompileStructuredContract({
+                          nextPayers: payers,
+                          nextPassengers: passengers,
+                          nextPackage: packageDraft,
+                          nextPreset: clausePreset,
+                          nextAddendums: extraAddendums,
+                        });
+                        toast.success("Cláusulas e adendos aplicados na minuta.");
+                      }}
+                    />
                   </div>
                 )}
               </>
             )}
 
-            {/* TAB 2: ASSINANTES E PALETA DE CAMPOS */}
+            {/* TAB 2: PARTES, VIAJANTES, ASSINANTES E PALETA DE CAMPOS */}
             {leftTab === "assinantes" && (
               <>
+                <ContractPayersAndTravelersPanel
+                  payers={payers}
+                  passengers={passengers}
+                  isLocked={isLocked}
+                  onChangePayers={setPayers}
+                  onChangePassengers={setPassengers}
+                  onSyncAndRecompile={handleSyncAndRecompileParties}
+                />
+
+                <div className="border-t border-border/60 pt-3" />
+
                 <div className="flex items-center justify-between gap-2">
                   <div className="space-y-1">
                     <p className="text-xs font-semibold text-foreground">Ordem de Coleta</p>

@@ -1,10 +1,12 @@
-import React, { useMemo } from "react";
-import { Anchor, Building2, Car, Compass, Copy, Globe, MapPin, Plane, Plus, Ship, Trash2 } from "lucide-react";
+import React, { useMemo, useState } from "react";
+import { Anchor, Building2, Car, Compass, Copy, FileText, Globe, MapPin, Plane, Plus, Printer, Ship, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { MediaGalleryField } from "@/components/ui/media-gallery-field";
 import { ProposalWebPageBuilder } from "@/components/tourism/studio/proposal-web-page-builder";
+import { ProposalCanvasRenderer } from "@/components/tourism/studio/proposal-canvas-renderer";
 import { blueprintFromPackage, blueprintToTravelProposalDTO } from "@/lib/tourism/travel-blueprint";
 import { CruiseRouteSvgMap } from "@/components/tourism/shared/CruiseRouteSvgMap";
 import type { ProposalWebPageDTO } from "@/lib/tourism/proposal-normalization";
@@ -940,6 +942,137 @@ export function TravelPackageCruisesSection({ value, onChange }: SectionProps) {
   );
 }
 
+export function TravelPackageMultiFlightsSection({ value, onChange }: SectionProps) {
+  const flights = Array.isArray(value.flights) ? value.flights : [];
+
+  const setFlights = (nextFlights: any[]) => {
+    onChange({ ...value, flights: nextFlights });
+  };
+
+  return (
+    <div className="bg-card rounded-lg p-5 space-y-4 border border-border/70">
+      <div className="flex items-center justify-between gap-2 pb-2 border-b border-border/40">
+        <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-foreground">
+          <Plane className="size-4 text-primary" />
+          <span>Múltiplos Trechos Aéreos / Conexões ({flights.length})</span>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() =>
+            setFlights([
+              ...flights,
+              {
+                id: `pkg-flight-${Date.now()}`,
+                type: flights.length % 2 === 0 ? "outbound" : "return",
+                airline_name: "",
+                flight_number: "",
+                origin_iata: "",
+                destination_iata: "",
+                departure_time: "",
+                arrival_time: "",
+                baggage: "1 mala despachada 23kg + mão 10kg",
+                stops: 0,
+              },
+            ])
+          }
+          className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-1 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <Plus className="size-4" />
+          <span>Trecho Aéreo</span>
+        </Button>
+      </div>
+
+      {flights.length === 0 ? (
+        <p className="text-xs text-muted-foreground">
+          Adicione múltiplos trechos, voos internos ou conexões para circuitos e pacotes multimodais.
+        </p>
+      ) : (
+        <div className="space-y-3">
+          {flights.map((fl: any, idx: number) => (
+            <div key={fl.id || idx} className="p-4 rounded-xl bg-muted/30 border border-border space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-foreground">
+                  Trecho {idx + 1} {fl.origin_iata && fl.destination_iata ? `(${fl.origin_iata} → ${fl.destination_iata})` : ""}
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setFlights(flights.filter((_, i) => i !== idx))}
+                  aria-label="Remover trecho aéreo"
+                  className="size-11 shrink-0 rounded-lg text-destructive cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Trash2 className="size-4" />
+                </Button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                <Input
+                  placeholder="Companhia (Ex: LATAM)"
+                  value={fl.airline_name || fl.airline || ""}
+                  onChange={(e) =>
+                    setFlights(flights.map((item, i) => (i === idx ? { ...item, airline_name: e.target.value, airline: e.target.value } : item)))
+                  }
+                  className="h-11 text-xs rounded-lg bg-background"
+                />
+                <Input
+                  placeholder="Nº Voo (Ex: LA 3412)"
+                  value={fl.flight_number || ""}
+                  onChange={(e) =>
+                    setFlights(flights.map((item, i) => (i === idx ? { ...item, flight_number: e.target.value } : item)))
+                  }
+                  className="h-11 text-xs rounded-lg bg-background"
+                />
+                <Input
+                  placeholder="Origem IATA (Ex: GRU)"
+                  value={fl.origin_iata || ""}
+                  onChange={(e) =>
+                    setFlights(flights.map((item, i) => (i === idx ? { ...item, origin_iata: e.target.value.toUpperCase() } : item)))
+                  }
+                  className="h-11 text-xs rounded-lg bg-background font-mono uppercase"
+                />
+                <Input
+                  placeholder="Destino IATA (Ex: LIS)"
+                  value={fl.destination_iata || ""}
+                  onChange={(e) =>
+                    setFlights(flights.map((item, i) => (i === idx ? { ...item, destination_iata: e.target.value.toUpperCase() } : item)))
+                  }
+                  className="h-11 text-xs rounded-lg bg-background font-mono uppercase"
+                />
+                <Input
+                  type="time"
+                  aria-label="Horário de saída"
+                  value={fl.departure_time || ""}
+                  onChange={(e) =>
+                    setFlights(flights.map((item, i) => (i === idx ? { ...item, departure_time: e.target.value } : item)))
+                  }
+                  className="h-11 text-xs rounded-lg bg-background font-mono"
+                />
+                <Input
+                  type="time"
+                  aria-label="Horário de chegada"
+                  value={fl.arrival_time || ""}
+                  onChange={(e) =>
+                    setFlights(flights.map((item, i) => (i === idx ? { ...item, arrival_time: e.target.value } : item)))
+                  }
+                  className="h-11 text-xs rounded-lg bg-background font-mono"
+                />
+                <Input
+                  placeholder="Bagagem (Ex: 23kg + 10kg)"
+                  value={typeof fl.baggage === "string" ? fl.baggage : ""}
+                  onChange={(e) =>
+                    setFlights(flights.map((item, i) => (i === idx ? { ...item, baggage: e.target.value } : item)))
+                  }
+                  className="h-11 text-xs rounded-lg bg-background sm:col-span-2"
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function TravelPackageWebPageSection({
   value,
   onChange,
@@ -948,6 +1081,8 @@ export function TravelPackageWebPageSection({
   storeName,
   storePhone,
 }: SectionProps) {
+  const [pdfPreviewOpen, setPdfPreviewOpen] = useState(false);
+
   const previewProposal = useMemo(
     () =>
       blueprintToTravelProposalDTO(
@@ -963,14 +1098,23 @@ export function TravelPackageWebPageSection({
 
   return (
     <div className="bg-card rounded-lg p-5 space-y-4 border border-border/70">
-      <div className="flex items-center justify-between gap-2 pb-2 border-b border-border/40">
+      <div className="flex items-center justify-between gap-2 pb-2 border-b border-border/40 flex-wrap">
         <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-primary">
           <Globe className="size-4" />
-          <span>Página Web Editorial Sincronizada</span>
+          <span>Página Web Editorial & Lâmina PDF Sincronizada</span>
         </div>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => setPdfPreviewOpen(true)}
+          className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <FileText className="size-4 text-primary" />
+          <span>Gerar / Visualizar PDF do Pacote</span>
+        </Button>
       </div>
       <Label className="text-xs text-muted-foreground block">
-        Configure os blocos, hero, vídeos e galeria exibidos ao cliente na página do pacote e herdados automaticamente ao gerar orçamentos/propostas.
+        Configure os blocos, hero, vídeos e galeria exibidos ao cliente na página do pacote e herdados automaticamente ao gerar orçamentos/propostas e lâminas PDF.
       </Label>
       <ProposalWebPageBuilder
         proposal={previewProposal}
@@ -983,6 +1127,27 @@ export function TravelPackageWebPageSection({
           onChange({ ...value, web_page_config: cfg });
         }}
       />
+
+      <Dialog open={pdfPreviewOpen} onOpenChange={setPdfPreviewOpen}>
+        <DialogContent className="max-w-4xl max-h-screen overflow-y-auto pt-safe-modal">
+          <DialogHeader className="flex flex-row items-center justify-between gap-2">
+            <DialogTitle className="text-sm font-bold">
+              Lâmina PDF do Pacote — {productTitle || "Prévia"}
+            </DialogTitle>
+            <Button
+              type="button"
+              onClick={() => window.print()}
+              className="h-11 min-h-11 px-4 text-xs font-semibold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Printer className="size-4" />
+              <span>Imprimir / Salvar PDF</span>
+            </Button>
+          </DialogHeader>
+          <div className="pt-2">
+            <ProposalCanvasRenderer proposal={previewProposal} />
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

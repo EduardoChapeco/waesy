@@ -1973,6 +1973,9 @@ export function OperatorVoucherImportSheet({
                   </div>
 
                   {/* Preview Visual do Recibo & Timers de Multa */}
+                  <div className="rounded-lg bg-muted/30 p-3 text-xs text-muted-foreground">
+                    Ao confirmar, o valor total será contabilizado apenas como <strong className="text-foreground">Faturamento Bruto</strong> na Planilha de Vendas &amp; Comissões, e somente a <strong className="text-foreground">Comissão + Over</strong> da agência entrará como lançamento financeiro.
+                  </div>
                   <TripPaymentReceiptCard
                     financialDetails={parsedData.financial_details}
                     operatorName={parsedData.operator_name}
@@ -1980,7 +1983,7 @@ export function OperatorVoucherImportSheet({
                   />
                   <PenaltyMiniTimer
                     tiers={parsedData.tariff_rules?.penalty_tiers}
-                    agencyPenaltyPct={parsedData.tariff_rules?.agency_penalty_pct ?? 30}
+                    agencyPenaltyPct={parsedData.tariff_rules?.agency_penalty_pct ?? 0}
                     totalPackageCents={parsedData.financial_details?.total_amount_cents || 0}
                   />
                 </div>

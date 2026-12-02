@@ -495,6 +495,7 @@ import { Route as WorkspaceTurismoPropostasNovoRouteImport } from './routes/work
 import { Route as WorkspaceTurismoViagensIndexRouteImport } from './routes/workspace.turismo.viagens.index'
 import { Route as WorkspaceTurismoViagensIdRouteImport } from './routes/workspace.turismo.viagens.$id'
 import { Route as WorkspaceTurismoVouchersIndexRouteImport } from './routes/workspace.turismo.vouchers.index'
+import { Route as WorkspaceTurismoVouchersIdRouteImport } from './routes/workspace.turismo.vouchers.$id'
 import { Route as WorkspacePedidosIdReciboRouteImport } from './routes/workspace_.pedidos.$id.recibo'
 import { Route as ApiMcpV1ToolsCallRouteImport } from './routes/api.mcp.v1.tools.call'
 import { Route as ApiWebhooksWhatsappEvolutionInstanceRouteImport } from './routes/api.webhooks.whatsapp.evolution.$instance'
@@ -3079,6 +3080,12 @@ const WorkspaceTurismoVouchersIndexRoute =
     path: '/turismo/vouchers/',
     getParentRoute: () => WorkspaceRoute,
   } as any)
+const WorkspaceTurismoVouchersIdRoute =
+  WorkspaceTurismoVouchersIdRouteImport.update({
+    id: '/turismo/vouchers/$id',
+    path: '/turismo/vouchers/$id',
+    getParentRoute: () => WorkspaceRoute,
+  } as any)
 const WorkspacePedidosIdReciboRoute =
   WorkspacePedidosIdReciboRouteImport.update({
     id: '/workspace_/pedidos/$id/recibo',
@@ -3579,6 +3586,7 @@ export interface FileRoutesByFullPath {
   '/workspace/turismo/propostas/$id': typeof WorkspaceTurismoPropostasIdRoute
   '/workspace/turismo/propostas/novo': typeof WorkspaceTurismoPropostasNovoRoute
   '/workspace/turismo/viagens/$id': typeof WorkspaceTurismoViagensIdRoute
+  '/workspace/turismo/vouchers/$id': typeof WorkspaceTurismoVouchersIdRoute
   '/workspace/pedidos/$id/recibo': typeof WorkspacePedidosIdReciboRoute
   '/conta/classificados/': typeof StoreContaClassificadosIndexRoute
   '/conta/conversas/': typeof StoreContaConversasIndexRoute
@@ -4062,6 +4070,7 @@ export interface FileRoutesByTo {
   '/workspace/turismo/propostas/$id': typeof WorkspaceTurismoPropostasIdRoute
   '/workspace/turismo/propostas/novo': typeof WorkspaceTurismoPropostasNovoRoute
   '/workspace/turismo/viagens/$id': typeof WorkspaceTurismoViagensIdRoute
+  '/workspace/turismo/vouchers/$id': typeof WorkspaceTurismoVouchersIdRoute
   '/workspace/pedidos/$id/recibo': typeof WorkspacePedidosIdReciboRoute
   '/conta/classificados': typeof StoreContaClassificadosIndexRoute
   '/conta/conversas': typeof StoreContaConversasIndexRoute
@@ -4556,6 +4565,7 @@ export interface FileRoutesById {
   '/workspace/turismo/propostas/$id': typeof WorkspaceTurismoPropostasIdRoute
   '/workspace/turismo/propostas/novo': typeof WorkspaceTurismoPropostasNovoRoute
   '/workspace/turismo/viagens/$id': typeof WorkspaceTurismoViagensIdRoute
+  '/workspace/turismo/vouchers/$id': typeof WorkspaceTurismoVouchersIdRoute
   '/workspace_/pedidos/$id/recibo': typeof WorkspacePedidosIdReciboRoute
   '/_store/conta/classificados/': typeof StoreContaClassificadosIndexRoute
   '/_store/conta/conversas/': typeof StoreContaConversasIndexRoute
@@ -5050,6 +5060,7 @@ export interface FileRouteTypes {
     | '/workspace/turismo/propostas/$id'
     | '/workspace/turismo/propostas/novo'
     | '/workspace/turismo/viagens/$id'
+    | '/workspace/turismo/vouchers/$id'
     | '/workspace/pedidos/$id/recibo'
     | '/conta/classificados/'
     | '/conta/conversas/'
@@ -5533,6 +5544,7 @@ export interface FileRouteTypes {
     | '/workspace/turismo/propostas/$id'
     | '/workspace/turismo/propostas/novo'
     | '/workspace/turismo/viagens/$id'
+    | '/workspace/turismo/vouchers/$id'
     | '/workspace/pedidos/$id/recibo'
     | '/conta/classificados'
     | '/conta/conversas'
@@ -6026,6 +6038,7 @@ export interface FileRouteTypes {
     | '/workspace/turismo/propostas/$id'
     | '/workspace/turismo/propostas/novo'
     | '/workspace/turismo/viagens/$id'
+    | '/workspace/turismo/vouchers/$id'
     | '/workspace_/pedidos/$id/recibo'
     | '/_store/conta/classificados/'
     | '/_store/conta/conversas/'
@@ -9530,6 +9543,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WorkspaceTurismoVouchersIndexRouteImport
       parentRoute: typeof WorkspaceRoute
     }
+    '/workspace/turismo/vouchers/$id': {
+      id: '/workspace/turismo/vouchers/$id'
+      path: '/turismo/vouchers/$id'
+      fullPath: '/workspace/turismo/vouchers/$id'
+      preLoaderRoute: typeof WorkspaceTurismoVouchersIdRouteImport
+      parentRoute: typeof WorkspaceRoute
+    }
     '/workspace_/pedidos/$id/recibo': {
       id: '/workspace_/pedidos/$id/recibo'
       path: '/workspace/pedidos/$id/recibo'
@@ -10390,6 +10410,7 @@ interface WorkspaceRouteChildren {
   WorkspaceTurismoPropostasIdRoute: typeof WorkspaceTurismoPropostasIdRoute
   WorkspaceTurismoPropostasNovoRoute: typeof WorkspaceTurismoPropostasNovoRoute
   WorkspaceTurismoViagensIdRoute: typeof WorkspaceTurismoViagensIdRoute
+  WorkspaceTurismoVouchersIdRoute: typeof WorkspaceTurismoVouchersIdRoute
   WorkspaceAgendaServicosIndexRoute: typeof WorkspaceAgendaServicosIndexRoute
   WorkspaceCatalogoCategoriasIndexRoute: typeof WorkspaceCatalogoCategoriasIndexRoute
   WorkspaceCatalogoProdutosIndexRoute: typeof WorkspaceCatalogoProdutosIndexRoute
@@ -10595,6 +10616,7 @@ const WorkspaceRouteChildren: WorkspaceRouteChildren = {
   WorkspaceTurismoPropostasIdRoute: WorkspaceTurismoPropostasIdRoute,
   WorkspaceTurismoPropostasNovoRoute: WorkspaceTurismoPropostasNovoRoute,
   WorkspaceTurismoViagensIdRoute: WorkspaceTurismoViagensIdRoute,
+  WorkspaceTurismoVouchersIdRoute: WorkspaceTurismoVouchersIdRoute,
   WorkspaceAgendaServicosIndexRoute: WorkspaceAgendaServicosIndexRoute,
   WorkspaceCatalogoCategoriasIndexRoute: WorkspaceCatalogoCategoriasIndexRoute,
   WorkspaceCatalogoProdutosIndexRoute: WorkspaceCatalogoProdutosIndexRoute,

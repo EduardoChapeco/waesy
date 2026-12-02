@@ -988,7 +988,7 @@ export const Customer360Sidebar: React.FC<Customer360SidebarProps> = ({
       toast.success(
         nextCompleted
           ? `Etapa "${ONBOARDING_CS_STEPS.find((s) => s.key === stepKey)?.shortLabel}" concluída!`
-          : "Etapa reaberta na Planilha Viva CS."
+          : "Etapa reaberta no Modo Planilha."
       );
     } catch (err: any) {
       toast.error(err?.message || "Erro ao sincronizar etapa CS.");

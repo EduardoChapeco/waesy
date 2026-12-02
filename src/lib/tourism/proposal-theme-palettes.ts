@@ -741,6 +741,56 @@ export function resolveWebShowcaseTheme(
   };
 }
 
+export interface VoucherThemeTokens {
+  isDark: boolean;
+  pageBg: string;
+  cardBg: string;
+  cardAltBg: string;
+  cardBorder: string;
+  textPrimary: string;
+  textMuted: string;
+  accentHex: string;
+  accentTextOn: string;
+  softAccentBg: string;
+  headingFont: string;
+  bodyFont: string;
+}
+
+export function resolveVoucherThemeTokens(
+  preset: string | null | undefined,
+  accentColor?: string | null,
+  fontPreset?: string | null,
+  canvasBgColor?: string | null,
+): VoucherThemeTokens {
+  const base = resolveWebShowcaseTheme(preset, accentColor);
+  const isDark = base.isDark;
+  const customBg = isValidHexColor(canvasBgColor) ? expandHex(canvasBgColor) : null;
+  const pageBg = customBg && !isDark ? customBg : base.surfaceBg;
+  const cardBg = isDark ? hex("111827") : customBg ? customBg : hex("FFFFFF");
+  const cardAltBg = isDark ? hex("1F2937") : hex("F8FAFC");
+  const cardBorder = isDark ? hex("374151") : hex("E2E8F0");
+  const textPrimary = isDark ? hex("F8FAFC") : hex("0F172A");
+  const textMuted = isDark ? hex("94A3B8") : hex("64748B");
+  const resolvedFont = fontPreset
+    ? FONT_PRESET_OPTIONS.find((f) => f.id === fontPreset)
+    : undefined;
+
+  return {
+    isDark,
+    pageBg,
+    cardBg,
+    cardAltBg,
+    cardBorder,
+    textPrimary,
+    textMuted,
+    accentHex: base.accentReadable,
+    accentTextOn: base.accentFg,
+    softAccentBg: base.cssVars["--web-accent-soft"] || mixHexColors(pageBg, base.accentReadable, 0.1),
+    headingFont: resolvedFont?.headingFont || base.headingFont,
+    bodyFont: resolvedFont?.bodyFont || base.bodyFont,
+  };
+}
+
 export interface ResolvedProposalCanvasTheme {
   templateId: ProposalTemplateCanonicalId;
   canvasBg: string;

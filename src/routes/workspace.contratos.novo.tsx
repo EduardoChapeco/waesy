@@ -3,7 +3,7 @@ import { ContractWorkspaceStudio } from "@/components/contracts/contract-workspa
 
 interface NovoContratoSearchParams {
   folderId?: string;
-  source?: "proposal" | "crm" | "blank";
+  source?: "proposal" | "crm" | "blank" | "ocr";
   proposalId?: string;
   customerId?: string;
   niche?: string;
@@ -34,7 +34,10 @@ export const Route = createFileRoute("/workspace/contratos/novo")({
         ? search.folderId.trim()
         : undefined,
     source:
-      search.source === "proposal" || search.source === "crm" || search.source === "blank"
+      search.source === "proposal" ||
+      search.source === "crm" ||
+      search.source === "blank" ||
+      search.source === "ocr"
         ? search.source
         : undefined,
     proposalId:
