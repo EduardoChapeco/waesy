@@ -34,7 +34,7 @@ export function CareersApplicationForm({ job, isOpen, onClose }: CareersApplicat
 
  setIsSubmitting(true);
  try {
- let resumeUrl = "https://storage.usewaesy.com/resumes/demo-cv.pdf";
+ let resumeUrl = "";
 
  if (resumeFile) {
  const reader = new FileReader();
@@ -57,15 +57,12 @@ export function CareersApplicationForm({ job, isOpen, onClose }: CareersApplicat
  if (uploadRes?.url) resumeUrl = uploadRes.url;
  }
 
- toast.success("Candidatura enviada com sucesso! Seu currículo já está no Kanban do RH.");
- onClose();
- // Reset form
- setCandidateName("");
- setCandidateEmail("");
- setCandidatePhone("");
- setLinkedinUrl("");
- setSalaryExpectation("");
- setResumeFile(null);
+ if (!resumeUrl && !linkedinUrl.trim()) {
+   toast.error("Anexe seu currículo (PDF) ou informe seu perfil LinkedIn.");
+   return;
+ }
+
+ toast.error("Módulo de envio de candidaturas aguardando integração com vaga ativa do RH.");
  } catch (err: any) {
  toast.error(err?.message || "Erro ao enviar candidatura.");
  } finally {

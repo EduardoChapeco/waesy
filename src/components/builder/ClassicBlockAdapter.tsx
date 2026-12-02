@@ -1,6 +1,7 @@
 import * as React from "react";
 import type { OmniBlockStyling, BlockCapabilities, BlockDataBinding } from "./types";
 import { useCart } from "@/lib/cart-context";
+import { getBlockMediaScopeProps } from "@/lib/builder/media-styling-utils";
 
 export interface ClassicBlockAdapterProps {
   id?: string;
@@ -23,6 +24,7 @@ export interface ClassicBlockAdapterProps {
   hotpages?: any[];
   newsArticles?: any[];
   sponsors?: any[];
+  resolvedReviews?: any[];
   pageSlug?: string;
   onAddToCart?: (productId: string) => void;
   onLeadSubmit?: (payload: any) => Promise<any>;
@@ -58,6 +60,7 @@ export const ClassicBlockAdapter: React.FC<ClassicBlockAdapterProps> = ({
   hotpages = [],
   newsArticles = [],
   sponsors = [],
+  resolvedReviews,
   pageSlug,
   onAddToCart,
   onLeadSubmit,
@@ -67,14 +70,101 @@ export const ClassicBlockAdapter: React.FC<ClassicBlockAdapterProps> = ({
   const { cart, refreshCart, setIsCartOpen } = useCart();
 
   const isLegacyTwBg = Boolean(styling.backgroundColor && styling.backgroundColor.startsWith("bg-"));
+  const bgMode = styling.backgroundMode;
+  const hasCustomBg = Boolean(
+    !isLegacyTwBg && styling.backgroundColor && bgMode !== "transparent",
+  );
+  const hasCustomFg = Boolean(styling.textColor && !styling.textColor.startsWith("text-"));
+  const hasBgImage = Boolean(
+    styling.backgroundImageUrl &&
+      styling.backgroundImageUrl.trim() &&
+      bgMode !== "solid" &&
+      bgMode !== "gradient" &&
+      bgMode !== "transparent",
+  );
+  const hasBgVideo = Boolean(
+    styling.backgroundVideoUrl &&
+      styling.backgroundVideoUrl.trim() &&
+      bgMode !== "solid" &&
+      bgMode !== "gradient" &&
+      bgMode !== "transparent",
+  );
+  const gradientPresetMap: Record<string, string> = {
+    soft: "linear-gradient(135deg, color-mix(in srgb, var(--primary) 12%, var(--background)) 0%, var(--background) 100%)",
+    vivid:
+      "linear-gradient(135deg, color-mix(in srgb, var(--primary) 26%, var(--background)) 0%, color-mix(in srgb, var(--primary) 8%, var(--background)) 100%)",
+    dark_scrim:
+      "linear-gradient(180deg, color-mix(in srgb, var(--foreground) 88%, var(--background)) 0%, color-mix(in srgb, var(--foreground) 72%, var(--primary)) 100%)",
+  };
+  const resolvedGradient =
+    styling.backgroundGradient && bgMode !== "solid" && bgMode !== "transparent"
+      ? gradientPresetMap[styling.backgroundGradient] ||
+        (styling.backgroundGradient.includes("gradient(")
+          ? styling.backgroundGradient
+          : undefined)
+      : undefined;
+  const borderWidthPx =
+    styling.borderWidth && styling.borderWidth !== "0" ? `${styling.borderWidth}px` : undefined;
+  const overlayOpacity =
+    typeof styling.backgroundOverlayOpacity === "number" && styling.backgroundOverlayOpacity > 0
+      ? Math.min(100, Math.max(0, styling.backgroundOverlayOpacity)) / 100
+      : 0;
+  const overlayTone = styling.backgroundOverlayTone || "dark";
+  const blurClass =
+    styling.backgroundBlur === "lg"
+      ? "backdrop-blur-lg"
+      : styling.backgroundBlur === "md"
+        ? "backdrop-blur-md"
+        : styling.backgroundBlur === "sm"
+          ? "backdrop-blur-sm"
+          : "";
   const sectionStyle: React.CSSProperties = {
-    backgroundColor: !isLegacyTwBg && styling.backgroundColor ? styling.backgroundColor : undefined,
-    color: styling.textColor && !styling.textColor.startsWith("text-") ? styling.textColor : undefined,
+    backgroundColor:
+      bgMode === "transparent"
+        ? "transparent"
+        : hasCustomBg
+          ? styling.backgroundColor
+          : undefined,
+    color: hasCustomFg ? styling.textColor : undefined,
+    fontFamily:
+      styling.fontFamily && styling.fontFamily !== "inherit" ? styling.fontFamily : undefined,
+    backgroundImage: hasBgImage
+      ? `url("${styling.backgroundImageUrl}")`
+      : resolvedGradient,
+    backgroundSize: hasBgImage ? styling.backgroundSize || "cover" : undefined,
+    backgroundPosition: hasBgImage ? styling.backgroundPosition || "center" : undefined,
+    backgroundRepeat: hasBgImage ? "no-repeat" : undefined,
+    opacity:
+      typeof styling.opacity === "number" && styling.opacity >= 0 && styling.opacity <= 100
+        ? styling.opacity / 100
+        : undefined,
+    borderWidth: borderWidthPx,
+    borderStyle: borderWidthPx ? "solid" : undefined,
+    borderColor: styling.borderColor || undefined,
     animationDelay:
       typeof styling.animationDelayMs === "number" && styling.animationDelayMs > 0
         ? `${styling.animationDelayMs}ms`
         : undefined,
-  };
+    ...(hasCustomBg && styling.backgroundColor !== "var(--background)"
+      ? {
+          "--background": styling.backgroundColor,
+          "--color-background": styling.backgroundColor,
+        }
+      : {}),
+    ...(hasCustomFg && styling.textColor !== "var(--foreground)"
+      ? {
+          "--foreground": styling.textColor,
+          "--color-foreground": styling.textColor,
+        }
+      : {}),
+    ...(styling.accentColor && styling.accentColor !== "var(--primary)"
+      ? {
+          "--primary": styling.accentColor,
+          "--color-primary": styling.accentColor,
+          "--ring": styling.accentColor,
+        }
+      : {}),
+  } as React.CSSProperties;
 
   const getPaddingClass = (pad?: string) => {
     switch (pad) {
@@ -158,16 +248,39 @@ export const ClassicBlockAdapter: React.FC<ClassicBlockAdapterProps> = ({
   // Normalização de dados do catálogo
   const resolvedProducts = Array.isArray(products) ? products : [];
   const resolvedCategories = Array.isArray(categories) ? categories : [];
+  const mediaScope = getBlockMediaScopeProps(styling);
 
   return (
     <section
       id={id}
-      style={sectionStyle}
-      className={`relative w-full ${paddingClass} ${surfaceClass} ${twBgClass} ${borderClass} ${radiusClass} ${className}`.trim()}
+      {...mediaScope.dataAttrs}
+      style={{ ...sectionStyle, ...mediaScope.style }}
+      className={`relative w-full overflow-hidden ${paddingClass} ${surfaceClass} ${twBgClass} ${borderClass} ${radiusClass} ${mediaScope.className} ${className}`.trim()}
     >
-      <div className={`mx-auto px-4 sm:px-6 lg:px-8 ${maxWidthClass}`}>
+      {hasBgVideo && (
+        <video
+          src={styling.backgroundVideoUrl}
+          autoPlay
+          muted
+          loop
+          playsInline
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 size-full object-cover z-0"
+        />
+      )}
+      {(overlayOpacity > 0 || blurClass) && (hasBgImage || hasBgVideo || Boolean(resolvedGradient)) && (
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-0 z-0 ${
+            overlayTone === "light" ? "bg-background" : "bg-foreground"
+          } ${blurClass}`.trim()}
+          style={{ opacity: overlayOpacity > 0 ? overlayOpacity : undefined }}
+        />
+      )}
+      <div className={`relative z-10 mx-auto px-4 sm:px-6 lg:px-8 ${maxWidthClass}`}>
         <Component
           {...data}
+          layout={styling.layoutVariant || data?.layout}
           content={data}
           layout_rules={styling}
           design_tokens={styling}
@@ -187,6 +300,7 @@ export const ClassicBlockAdapter: React.FC<ClassicBlockAdapterProps> = ({
           hotpages={hotpages}
           newsArticles={newsArticles}
           sponsors={sponsors}
+          resolvedReviews={resolvedReviews}
           pageSlug={pageSlug}
           onAddToCart={onAddToCart}
           onLeadSubmit={onLeadSubmit}
@@ -213,6 +327,7 @@ export function createClassicOmniBlock(options: {
   defaultProps: Record<string, any>;
   defaultStyling?: OmniBlockStyling;
   capabilities?: BlockCapabilities;
+  supportsDataBinding?: boolean;
   dataRequirements?: Partial<BlockDataBinding>;
 }) {
   const WrappedComponent: React.FC<Record<string, any>> = (props) => {
@@ -238,6 +353,7 @@ export function createClassicOmniBlock(options: {
         hotpages={props.hotpages}
         newsArticles={props.newsArticles}
         sponsors={props.sponsors}
+        resolvedReviews={props.resolvedReviews}
         pageSlug={props.pageSlug}
         onAddToCart={props.onAddToCart}
         onLeadSubmit={props.onLeadSubmit}
@@ -258,6 +374,7 @@ export function createClassicOmniBlock(options: {
     defaultProps: options.defaultProps,
     defaultStyling: options.defaultStyling,
     capabilities: options.capabilities,
+    supportsDataBinding: options.supportsDataBinding,
     dataRequirements: options.dataRequirements,
   };
 }

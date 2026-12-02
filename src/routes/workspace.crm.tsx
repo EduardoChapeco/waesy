@@ -1,7 +1,8 @@
-import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router";
+import { openOrCreateWhatsAppThreadForLead, listWhatsAppThreadsForLeadPicker } from "@/services/chat-quick-actions.functions";
 import { useState, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Users, Headphones, Search, Plus, Phone, Mail, ArrowUpRight, TrendingUp, MessageCircle, ExternalLink, ChevronRight, Filter, DollarSign, Kanban, CheckCircle2, Clock, UserCheck, Building2, Tag, ShieldCheck, MoreHorizontal, SlidersHorizontal, X, ChevronDown, ChevronUp, Globe, Share2, Brain } from "lucide-react";
+import { Users, Headphones, Search, Plus, Phone, Mail, ArrowUpRight, TrendingUp, MessageCircle, ExternalLink, ChevronRight, Filter, DollarSign, Kanban, CheckCircle2, Clock, UserCheck, Building2, Tag, ShieldCheck, MoreHorizontal, SlidersHorizontal, X, ChevronDown, ChevronUp, Globe, Share2, Brain, Calendar, Navigation, EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -10,18 +11,32 @@ import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuIte
 import { FilterBottomSheet, FilterTriggerButton } from "@/components/workspace/filter-bottom-sheet";
 import { StorePersonasMatrix } from "@/components/workspace/crm/store-personas-matrix";
 import { WhatsAppLeadsInbox } from "@/components/workspace/crm/whatsapp-leads-inbox";
-import { listCustomers, listLeads, updateLeadStatus, promoteLeadToCustomer } from "@/services/crm.functions";
+import { RotaryQueueView } from "@/components/workspace/crm/rotary-queue-view";
+import { FieldRoutesView } from "@/components/workspace/crm/field-routes-view";
+import { listCustomers, listLeads, updateLeadStatus, promoteLeadToCustomer, persistLeadMove, updateLeadDetails, ignoreLeadInCommercialFunnel, restoreLead } from "@/services/crm.functions";
+import { IgnoredCommercialContactsDrawer } from "@/components/workspace/kanban/ignored-commercial-contacts-drawer";
+import { formatKanbanActionError } from "@/lib/niches/kanban-niche-taxonomy";
 import { toast } from "sonner";
 import { getDashboardData } from "@/services/dashboard.functions";
 import { getEntityUnifiedTimeline } from "@/services/domain-events.functions";
 import { NicheKanbanBoard, NicheKanbanCardData } from "@/components/workspace/kanban/niche-kanban-board";
+import { AdvancedLeadTagsPicker } from "@/components/tourism/crm/advanced-lead-tags-picker";
+import { LeadRemindersManager } from "@/components/tourism/crm/lead-reminders-manager";
 import { UnifiedEntityTimeline } from "@/components/workspace/timeline/unified-entity-timeline";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { useNicheTaxonomy } from "@/hooks/use-niche-taxonomy";
-import { NicheId } from "@/lib/niche-manifest";
+import { NicheId } from "@/lib/niches/niche-manifest";
 import { formatMoney } from "@/lib/money";
 import { trackAndOpenWhatsApp } from "@/lib/whatsapp";
-import { EmptyState } from "@/components/state/states";
+import { EmptyState, ErrorState } from "@/components/state/states";
+import { buildEntityTraceHash, CustomerIdentityTagPill } from "@/lib/entity-trace-hash";
+import { StatefulNavIcon } from "@/components/ui/stateful-nav-icon";
+import { HiddenRawIntentDisclosure } from "@/components/tourism/shared/hidden-raw-intent-disclosure";
+import {
+  looksLikeRawImportedTranscript,
+  sanitizeKanbanLeadDestination,
+  sanitizeKanbanLeadTitle,
+} from "@/lib/travel/lead-display-sanitizer";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/workspace/crm")({
@@ -31,18 +46,20 @@ export const Route = createFileRoute("/workspace/crm")({
   loader: async () => {
     try {
       const [customers, dashboardMetrics] = await Promise.all([
-        listCustomers({ data: { status: "all" } }).catch(() => []),
-        getDashboardData().catch(() => null),
+        listCustomers({ data: { status: "all" } }),
+        getDashboardData(),
       ]);
       return {
         initialCustomers: customers || [],
         dashboardMetrics,
+        loadError: null as string | null,
       };
-    } catch (err) {
-      console.error("[loader:workspace.crm] Loader fallback:", err);
+    } catch (err: any) {
+      console.error("[loader:workspace.crm] Loader error:", err);
       return {
         initialCustomers: [],
         dashboardMetrics: null,
+        loadError: err?.message || "Não foi possível carregar os contatos do CRM.",
       };
     }
   },
@@ -50,16 +67,70 @@ export const Route = createFileRoute("/workspace/crm")({
 });
 
 export default function WorkspaceCrmPage() {
-  const { initialCustomers, dashboardMetrics } = Route.useLoaderData();
+  const loaderData = (Route.useLoaderData() as any) || {};
+  const initialCustomers = loaderData.initialCustomers || [];
+  const dashboardMetrics = loaderData.dashboardMetrics || null;
+  const loadError = loaderData.loadError || null;
   const router = useRouter();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const [threadPickerOpen, setThreadPickerOpen] = useState(false);
+  const [threadQuery, setThreadQuery] = useState("");
+  const [threadResults, setThreadResults] = useState<any[]>([]);
+  const [isLoadingThreads, setIsLoadingThreads] = useState(false);
+  const [isOpeningWhatsApp, setIsOpeningWhatsApp] = useState(false);
+
+  const handleOpenWhatsAppForLead = async (leadId: string, explicitThreadId?: string) => {
+    setIsOpeningWhatsApp(true);
+    try {
+      const res = await openOrCreateWhatsAppThreadForLead({
+        data: {
+          leadId,
+          ...(explicitThreadId ? { threadId: explicitThreadId } : {}),
+        },
+      });
+      toast.success(res.created ? "Conversa WhatsApp iniciada e vinculada ao lead!" : "Conversa WhatsApp vinculada!");
+      setSelectedEntity(null);
+      setThreadPickerOpen(false);
+      if (typeof window !== "undefined") {
+        const params = new URLSearchParams();
+        if (res.threadId) params.set("threadId", String(res.threadId));
+        if (leadId) params.set("leadId", String(leadId));
+        const qs = params.toString();
+        window.open(`/workspace/atendimento/chat${qs ? `?${qs}` : ""}`, "_blank", "noopener,noreferrer");
+      } else {
+        await navigate({
+          to: "/workspace/atendimento/chat",
+          search: { threadId: res.threadId, leadId },
+        });
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "Nao foi possivel abrir ou vincular conversa WhatsApp.");
+    } finally {
+      setIsOpeningWhatsApp(false);
+    }
+  };
+
+  const loadWhatsAppThreadsForPicker = async (q: string) => {
+    setIsLoadingThreads(true);
+    try {
+      const rows = await listWhatsAppThreadsForLeadPicker({ data: { query: q.trim() || undefined, limit: 20 } });
+      setThreadResults(rows || []);
+    } catch {
+      setThreadResults([]);
+    } finally {
+      setIsLoadingThreads(false);
+    }
+  };
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all");
   const [channelFilter, setChannelFilter] = useState<string>("all");
+  const [tagFilter, setTagFilter] = useState<string>("all");
   const [isFilterSheetOpen, setIsFilterSheetOpen] = useState(false);
   const [showMetricsMobile, setShowMetricsMobile] = useState(false);
-  const [activeTab, setActiveTab] = useState<"clientes" | "funil" | "personas" | "whatsapp">("clientes");
+  const [activeTab, setActiveTab] = useState<"clientes" | "funil" | "personas" | "whatsapp" | "rotary" | "rotas">("clientes");
+  const [isIgnoredDrawerOpen, setIsIgnoredDrawerOpen] = useState(false);
   const { nicheId } = useNicheTaxonomy();
   const [selectedEntity, setSelectedEntity] = useState<{ id: string; name: string; type: "lead" | "customer" } | null>(null);
 
@@ -87,12 +158,24 @@ export default function WorkspaceCrmPage() {
   const kanbanItems: NicheKanbanCardData[] = useMemo(() => {
     return (leads as any[]).map((l: any) => ({
       id: l.id,
-      title: l.title || l.full_name || "Oportunidade",
+      title:
+        l.title && !looksLikeRawImportedTranscript(l.title)
+          ? l.title
+          : sanitizeKanbanLeadTitle(l.full_name, l.phone),
       status: l.status || "new",
+      pipeline_stage: l.pipeline_stage || null,
       value: (l.estimated_value_cents || 0) / 100,
-      contactName: l.full_name,
+      contactName: sanitizeKanbanLeadTitle(l.full_name, l.phone),
       contactPhone: l.phone,
       tags: l.tags || [],
+      followUpAt: l.follow_up_at || null,
+      source: l.source || l.lead_source_detail || null,
+      custom_fields: l.custom_fields || null,
+      metadata: {
+        ...(l.custom_fields || {}),
+        follow_up_at: l.follow_up_at,
+        source: l.source || l.lead_source_detail,
+      },
     }));
   }, [leads]);
 
@@ -105,14 +188,62 @@ export default function WorkspaceCrmPage() {
     const prevLeads = queryClient.getQueryData<any[]>(["workspace-crm-leads"]) || [];
     queryClient.setQueryData<any[]>(["workspace-crm-leads"], (old) => {
       if (!Array.isArray(old)) return old;
-      return old.map((l) => (l.id === leadId ? { ...l, status: nextStatus } : l));
+      return old.map((l) =>
+        l.id === leadId
+          ? {
+              ...l,
+              status: nextStatus,
+              pipeline_stage: nextStatus,
+              custom_fields: {
+                ...(l.custom_fields && typeof l.custom_fields === "object" ? l.custom_fields : {}),
+                kanban_stage_key: nextStatus,
+              },
+            }
+          : l,
+      );
     });
 
     try {
-      await updateLeadStatus({ data: { leadId, status: nextStatus as any } });
+      await persistLeadMove({
+        data: {
+          leadId,
+          toStatus: nextStatus,
+          reorderedIds: [],
+        },
+      });
     } catch (err: any) {
       queryClient.setQueryData(["workspace-crm-leads"], prevLeads);
-      toast.error(err?.message || "Não foi possível mover o card no funil.");
+      toast.error(formatKanbanActionError(err, "Não foi possível mover o card no funil."));
+    } finally {
+      queryClient.invalidateQueries({ queryKey: ["workspace-crm-leads"] });
+    }
+  };
+
+  const handleIgnoreLeadInCrm = async (leadId: string) => {
+    const prevLeads = queryClient.getQueryData<any[]>(["workspace-crm-leads"]) || [];
+    const target = prevLeads.find((l: any) => l.id === leadId);
+    queryClient.setQueryData<any[]>(["workspace-crm-leads"], (old) =>
+      Array.isArray(old) ? old.filter((l) => l.id !== leadId) : old,
+    );
+    try {
+      await ignoreLeadInCommercialFunnel({
+        data: { leadId, scope: "ignored", reason: "Ignorado no funil CRM", suppressContactCapture: true },
+      });
+      toast.success(`${target?.full_name || "Contato"} ocultado do funil comercial.`, {
+        action: {
+          label: "Desfazer",
+          onClick: () => {
+            void restoreLead({ data: { leadId } }).then(() => {
+              void refetchLeads();
+              queryClient.invalidateQueries({ queryKey: ["ignored-commercial-contacts"] });
+            });
+          },
+        },
+      });
+      queryClient.invalidateQueries({ queryKey: ["ignored-commercial-contacts"] });
+    } catch (err: any) {
+      queryClient.setQueryData(["workspace-crm-leads"], prevLeads);
+      toast.error(err?.message || "Não foi possível ocultar o contato.");
     } finally {
       queryClient.invalidateQueries({ queryKey: ["workspace-crm-leads"] });
     }
@@ -123,6 +254,11 @@ export default function WorkspaceCrmPage() {
     if (channelFilter !== "all") {
       list = list.filter((c: any) => (c.channel || "").toLowerCase() === channelFilter.toLowerCase());
     }
+    if (tagFilter !== "all") {
+      list = list.filter((c: any) =>
+        Array.isArray(c.tags) && c.tags.some((tg: string) => tg.toLowerCase() === tagFilter.toLowerCase()),
+      );
+    }
     if (!search.trim()) return list;
     const q = search.toLowerCase();
     return list.filter(
@@ -131,9 +267,11 @@ export default function WorkspaceCrmPage() {
         c.email?.toLowerCase().includes(q) ||
         c.phone?.includes(q) ||
         c.document?.includes(q) ||
-        c.city?.toLowerCase().includes(q)
+        c.city?.toLowerCase().includes(q) ||
+        buildEntityTraceHash("customer", c.id || c.phone).toLowerCase().includes(q) ||
+        (Array.isArray(c.tags) && c.tags.some((tg: string) => tg.toLowerCase().includes(q)))
     );
-  }, [customers, search, channelFilter]);
+  }, [customers, search, channelFilter, tagFilter]);
 
   const metrics = useMemo(() => {
     const total = customers.length;
@@ -149,7 +287,22 @@ export default function WorkspaceCrmPage() {
     };
   }, [customers, dashboardMetrics]);
 
-  const activeFiltersCount = (statusFilter !== "all" ? 1 : 0) + (channelFilter !== "all" ? 1 : 0);
+  const activeFiltersCount =
+    (statusFilter !== "all" ? 1 : 0) +
+    (channelFilter !== "all" ? 1 : 0) +
+    (tagFilter !== "all" ? 1 : 0);
+
+  if (loadError) {
+    return (
+      <div className="p-6 max-w-4xl mx-auto">
+        <ErrorState
+          title="Erro ao carregar CRM"
+          description={loadError}
+          onRetry={() => router.invalidate()}
+        />
+      </div>
+    );
+  }
 
   return (
     <div
@@ -235,67 +388,112 @@ export default function WorkspaceCrmPage() {
       </div>
 
       {/* ── Sub-Navegação Silenciosa: Clientes vs Funil vs Personas vs WhatsApp ── */}
-      <div className="flex items-center gap-1 border-b border-border/40 pb-2 overflow-x-auto scroll-area no-scrollbar">
+      <div className="waesy-tab-strip items-center gap-1 border-b border-border/40 pb-2">
         <button
           type="button"
           onClick={() => setActiveTab("clientes")}
-          className={`h-11 min-h-11 px-3 rounded-lg text-xs font-bold transition-colors cursor-pointer flex items-center gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
+          aria-pressed={activeTab === "clientes"}
+          className={`h-11 min-h-11 px-3 rounded-xl text-xs font-semibold transition-colors cursor-pointer flex items-center gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
             activeTab === "clientes"
-              ? "bg-primary text-primary-foreground"
-              : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
+              ? "bg-rail-active text-foreground"
+              : "text-muted-foreground hover:text-foreground hover:bg-rail-hover"
           }`}
         >
-          <Users className="size-3.5" />
+          <StatefulNavIcon icon={Users} active={activeTab === "clientes"} size={16} className="size-4 shrink-0" />
           <span>Clientes</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab("funil")}
-          className={`h-11 min-h-11 px-3 rounded-lg text-xs font-bold transition-colors cursor-pointer flex items-center gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
+          aria-pressed={activeTab === "funil"}
+          className={`h-11 min-h-11 px-3 rounded-xl text-xs font-semibold transition-colors cursor-pointer flex items-center gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
             activeTab === "funil"
-              ? "bg-primary text-primary-foreground"
-              : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
+              ? "bg-rail-active text-foreground"
+              : "text-muted-foreground hover:text-foreground hover:bg-rail-hover"
           }`}
         >
-          <Kanban className="size-3.5" />
+          <StatefulNavIcon icon={Kanban} active={activeTab === "funil"} size={16} className="size-4 shrink-0" />
           <span>Funil de Vendas</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab("personas")}
-          className={`h-11 min-h-11 px-3 rounded-lg text-xs font-bold transition-colors cursor-pointer flex items-center gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
+          aria-pressed={activeTab === "personas"}
+          className={`h-11 min-h-11 px-3 rounded-xl text-xs font-semibold transition-colors cursor-pointer flex items-center gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
             activeTab === "personas"
-              ? "bg-primary text-primary-foreground"
-              : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
+              ? "bg-rail-active text-foreground"
+              : "text-muted-foreground hover:text-foreground hover:bg-rail-hover"
           }`}
         >
-          <Brain className="size-3.5" />
+          <StatefulNavIcon icon={Brain} active={activeTab === "personas"} size={16} className="size-4 shrink-0" />
           <span>Personas</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab("whatsapp")}
-          className={`h-11 min-h-11 px-3 rounded-lg text-xs font-bold transition-colors cursor-pointer flex items-center gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
+          aria-pressed={activeTab === "whatsapp"}
+          className={`h-11 min-h-11 px-3 rounded-xl text-xs font-semibold transition-colors cursor-pointer flex items-center gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
             activeTab === "whatsapp"
-              ? "bg-primary text-primary-foreground"
-              : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
+              ? "bg-rail-active text-foreground"
+              : "text-muted-foreground hover:text-foreground hover:bg-rail-hover"
           }`}
         >
-          <MessageCircle className="size-3.5" />
+          <StatefulNavIcon icon={MessageCircle} active={activeTab === "whatsapp"} size={16} className="size-4 shrink-0" />
           <span>Leads WhatsApp</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("rotary")}
+          aria-pressed={activeTab === "rotary"}
+          className={`h-11 min-h-11 px-3 rounded-xl text-xs font-semibold transition-colors cursor-pointer flex items-center gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
+            activeTab === "rotary"
+              ? "bg-rail-active text-foreground"
+              : "text-muted-foreground hover:text-foreground hover:bg-rail-hover"
+          }`}
+        >
+          <StatefulNavIcon icon={Calendar} active={activeTab === "rotary"} size={16} className="size-4 shrink-0" />
+          <span>Dia a Dia (Carteira)</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("rotas")}
+          aria-pressed={activeTab === "rotas"}
+          className={`h-11 min-h-11 px-3 rounded-xl text-xs font-semibold transition-colors cursor-pointer flex items-center gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
+            activeTab === "rotas"
+              ? "bg-rail-active text-foreground"
+              : "text-muted-foreground hover:text-foreground hover:bg-rail-hover"
+          }`}
+        >
+          <StatefulNavIcon icon={Navigation} active={activeTab === "rotas"} size={16} className="size-4 shrink-0" />
+          <span>Rotas GPS</span>
         </button>
       </div>
 
       {activeTab === "funil" ? (
-        <div className="flex-1 flex flex-col min-h-0 overflow-hidden pt-2">
+        <div className="flex-1 flex flex-col min-h-0 overflow-hidden pt-2 gap-2">
+          <div className="flex items-center justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setIsIgnoredDrawerOpen(true)}
+              className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium gap-2 cursor-pointer"
+            >
+              <EyeOff className="size-4" />
+              <span>Ignorados & Equipe</span>
+            </Button>
+          </div>
           <NicheKanbanBoard
             nicheId={(nicheId as NicheId) || "generic"}
             entity="lead"
             items={kanbanItems}
             onTransitionStatus={handleTransitionLead}
+            onIgnoreItem={(item) => void handleIgnoreLeadInCrm(item.id)}
             onCardClick={(item) =>
               setSelectedEntity({ id: item.id, name: item.title, type: "lead" })
             }
@@ -305,6 +503,10 @@ export default function WorkspaceCrmPage() {
         <StorePersonasMatrix />
       ) : activeTab === "whatsapp" ? (
         <WhatsAppLeadsInbox />
+      ) : activeTab === "rotary" ? (
+        <RotaryQueueView />
+      ) : activeTab === "rotas" ? (
+        <FieldRoutesView />
       ) : (
         <>
           {/* ── 2. Grid de Métricas (Visível sempre no Desktop; Alternável no Mobile) ── */}
@@ -317,7 +519,7 @@ export default function WorkspaceCrmPage() {
             </div>
           </div>
           <div className="mt-3">
-            <p className="text-2xl font-black text-foreground font-mono">{metrics.total}</p>
+            <p className="text-2xl font-semibold text-foreground font-mono">{metrics.total}</p>
             <p className="text-xs text-muted-foreground mt-1">Base ativa na loja</p>
           </div>
         </Card>
@@ -330,7 +532,7 @@ export default function WorkspaceCrmPage() {
             </div>
           </div>
           <div className="mt-3">
-            <p className="text-2xl font-black text-foreground font-mono">{metrics.active}</p>
+            <p className="text-2xl font-semibold text-foreground font-mono">{metrics.active}</p>
             <p className="text-xs text-muted-foreground mt-1">Compras regulares</p>
           </div>
         </Card>
@@ -343,7 +545,7 @@ export default function WorkspaceCrmPage() {
             </div>
           </div>
           <div className="mt-3">
-            <p className="text-2xl font-black text-foreground font-mono">{metrics.newCustomers30d}</p>
+            <p className="text-2xl font-semibold text-foreground font-mono">{metrics.newCustomers30d}</p>
             <p className="text-xs text-muted-foreground mt-1">Últimos 30 dias</p>
           </div>
         </Card>
@@ -356,7 +558,7 @@ export default function WorkspaceCrmPage() {
             </div>
           </div>
           <div className="mt-3">
-            <p className="text-2xl font-black text-foreground font-mono">{formatMoney(metrics.avgTicketCents)}</p>
+            <p className="text-2xl font-semibold text-foreground font-mono">{formatMoney(metrics.avgTicketCents)}</p>
             <p className="text-xs text-muted-foreground mt-1">Histórico acumulado</p>
           </div>
         </Card>
@@ -551,19 +753,12 @@ export default function WorkspaceCrmPage() {
                           params={{ id: customer.id }}
                           className="flex items-center gap-3 group"
                         >
-                          <div className="size-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center font-bold text-xs shrink-0">
-                            {(customer.full_name || "C").charAt(0).toUpperCase()}
-                          </div>
-                          <div className="min-w-0">
-                            <p className="font-bold text-foreground group-hover:text-primary transition-colors truncate">
-                              {customer.full_name || "Cliente sem nome"}
-                            </p>
-                            {customer.document && (
-                              <p className="text-xs text-muted-foreground font-mono">
-                                {customer.document}
-                              </p>
-                            )}
-                          </div>
+                          <CustomerIdentityTagPill
+                            name={customer.full_name || "Cliente sem nome"}
+                            avatarUrl={customer.avatar_url || null}
+                            traceHash={buildEntityTraceHash("customer", customer.id || customer.phone)}
+                            subtitle={customer.document || undefined}
+                          />
                         </Link>
                       </td>
 
@@ -633,7 +828,12 @@ export default function WorkspaceCrmPage() {
                               className="size-11 min-h-11 min-w-11 p-0 rounded-lg text-primary hover:text-primary hover:bg-primary/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                               title="Atender no SAC"
                             >
-                              <Link to="/workspace/atendimento" search={{ search: customer.phone || customer.full_name || undefined, threadId: undefined }}>
+                              <Link
+                                to="/workspace/atendimento/chat"
+                                search={{ search: customer.phone || customer.full_name || undefined, threadId: undefined }}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
                                 <Headphones className="size-4" />
                               </Link>
                             </Button>
@@ -678,7 +878,7 @@ export default function WorkspaceCrmPage() {
             <SheetDescription className="text-xs text-muted-foreground">
               {selectedEntity?.type === "lead"
                 ? "Ciclo comercial e conversão de oportunidade"
-                : "Histórico consolidado 360° e timeline"}
+                : "Histórico consolidado do cliente e timeline"}
             </SheetDescription>
           </SheetHeader>
 
@@ -694,8 +894,10 @@ export default function WorkspaceCrmPage() {
                 )}
                 {selectedLead.destination && (
                   <div className="flex items-center gap-2 text-muted-foreground">
-                    <Globe className="size-3.5 text-primary" />
-                    <span>{selectedLead.destination}</span>
+                    <Globe className="size-3.5 text-primary shrink-0" />
+                    <span className="line-clamp-2">
+                      {sanitizeKanbanLeadDestination(selectedLead.destination, selectedLead.destination_tags)}
+                    </span>
                   </div>
                 )}
                 {selectedLead.estimated_value_cents ? (
@@ -706,11 +908,46 @@ export default function WorkspaceCrmPage() {
                 ) : null}
               </div>
 
-              <div className="flex items-center gap-2 pt-1">
+              <HiddenRawIntentDisclosure
+                rawText={
+                  selectedLead.raw_intent_markdown ||
+                  selectedLead.custom_fields?.raw_intent_markdown ||
+                  (looksLikeRawImportedTranscript(selectedLead.notes) ? selectedLead.notes : null)
+                }
+              />
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
                 <Button
+                  type="button"
                   size="sm"
                   variant="default"
-                  className="flex-1 text-xs h-11 min-h-11 gap-2"
+                  disabled={isOpeningWhatsApp}
+                  onClick={() => void handleOpenWhatsAppForLead(selectedLead.id)}
+                  className="flex-1 text-xs h-11 min-h-11 gap-2 cursor-pointer"
+                >
+                  <MessageCircle className="size-4" />
+                  <span>{isOpeningWhatsApp ? "Abrindo..." : "Atender no WhatsApp"}</span>
+                </Button>
+
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    const nextOpen = !threadPickerOpen;
+                    setThreadPickerOpen(nextOpen);
+                    if (nextOpen) void loadWhatsAppThreadsForPicker(threadQuery);
+                  }}
+                  className="text-xs h-11 min-h-11 gap-2 cursor-pointer"
+                >
+                  <Share2 className="size-3.5" />
+                  <span>{threadPickerOpen ? "Fechar Vinculo" : "Vincular Chat"}</span>
+                </Button>
+
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="text-xs h-11 min-h-11 gap-2"
                   asChild
                 >
                   <Link
@@ -746,6 +983,100 @@ export default function WorkspaceCrmPage() {
                   Virar Cliente
                 </Button>
               </div>
+
+              {threadPickerOpen && (
+                <div className="mt-2 p-3 rounded-xl border border-border/70 bg-background space-y-2">
+                  <p className="text-xs font-semibold text-foreground">
+                    Selecione uma conversa WhatsApp existente (inclusive contatos sem numero visivel)
+                  </p>
+                  <Input
+                    value={threadQuery}
+                    onChange={(e) => {
+                      setThreadQuery(e.target.value);
+                      void loadWhatsAppThreadsForPicker(e.target.value);
+                    }}
+                    placeholder="Buscar conversa por nome, telefone ou ultima mensagem..."
+                    className="h-11 text-xs"
+                  />
+                  <div className="max-h-44 overflow-y-auto space-y-1">
+                    {isLoadingThreads ? (
+                      <p className="text-xs text-muted-foreground text-center py-3">Buscando conversas...</p>
+                    ) : threadResults.length === 0 ? (
+                      <p className="text-xs text-muted-foreground text-center py-3">Nenhuma conversa encontrada.</p>
+                    ) : (
+                      threadResults.map((th) => (
+                        <button
+                          key={th.id}
+                          type="button"
+                          disabled={isOpeningWhatsApp}
+                          onClick={() => void handleOpenWhatsAppForLead(selectedLead.id, th.id)}
+                          className="w-full min-h-11 px-3 py-2 rounded-lg border border-border/60 bg-card hover:bg-muted/50 text-left flex items-center justify-between gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-foreground truncate">
+                              {th.group_subject || th.guest_name || th.primary_phone_e164 || "Conversa WhatsApp"}
+                            </p>
+                            <p className="text-2xs text-muted-foreground truncate">
+                              {th.primary_phone_e164 || th.entity_id}{th.last_message_text ? ` · ${th.last_message_text}` : ""}
+                            </p>
+                          </div>
+                          <Badge variant={th.lead_id === selectedLead.id ? "default" : "outline"} className="text-2xs shrink-0">
+                            {th.lead_id === selectedLead.id ? "Vinculada" : "Vincular"}
+                          </Badge>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Gestão Avançada de Tags do Lead */}
+              <div className="pt-3 border-t border-border/40 space-y-2">
+                <span className="text-2xs font-bold uppercase tracking-wider text-muted-foreground block">
+                  Tags & Segmentação Comercial
+                </span>
+                <AdvancedLeadTagsPicker
+                  tags={selectedLead.tags || []}
+                  onChange={async (nextTags: string[]) => {
+                    try {
+                      await updateLeadDetails({
+                        data: {
+                          leadId: selectedLead.id,
+                          tags: nextTags,
+                        },
+                      });
+                      toast.success("Tags atualizadas com sucesso!");
+                      refetchLeads();
+                    } catch (e: any) {
+                      toast.error("Erro ao atualizar tags: " + (e?.message || "falha desconhecida"));
+                    }
+                  }}
+                />
+              </div>
+
+              {/* Gestão de Lembretes & Alarmes de Follow-up */}
+              <div className="pt-3 border-t border-border/40">
+                <LeadRemindersManager
+                  reminders={selectedLead.custom_fields?.reminders || []}
+                  onChange={async (nextReminders: any[], nextDue?: string | null) => {
+                    try {
+                      await updateLeadDetails({
+                        data: {
+                          leadId: selectedLead.id,
+                          follow_up_at: nextDue ?? null,
+                          custom_fields: {
+                            ...(selectedLead.custom_fields || {}),
+                            reminders: nextReminders,
+                          },
+                        },
+                      });
+                      refetchLeads();
+                    } catch (e: any) {
+                      toast.error("Erro ao atualizar lembretes: " + (e?.message || "falha desconhecida"));
+                    }
+                  }}
+                />
+              </div>
             </div>
           )}
 
@@ -761,6 +1092,15 @@ export default function WorkspaceCrmPage() {
           </div>
         </SheetContent>
       </Sheet>
+
+      <IgnoredCommercialContactsDrawer
+        open={isIgnoredDrawerOpen}
+        onOpenChange={setIsIgnoredDrawerOpen}
+        onRestoredOrCleaned={() => {
+          void refetchLeads();
+          queryClient.invalidateQueries({ queryKey: ["workspace-crm-leads"] });
+        }}
+      />
     </div>
   );
 }

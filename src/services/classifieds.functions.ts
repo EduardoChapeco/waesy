@@ -6,6 +6,7 @@ import { getServerClient } from "@/lib/supabase";
 import { logSystemError } from "@/lib/logger";
 import { getIdentity } from "./identity.functions";
 import { requireAdmin } from "@/lib/server-access";
+import { isPlatformAdminIdentity } from "@/lib/identity-core";
 import { z } from "zod";
 import { withDataPayload } from "@/services/cart-helpers";
 import { classifiedSchema } from "@/types/community";
@@ -760,12 +761,7 @@ export const getPublicClassifiedById = createServerFn({ method: "GET" })
       }
 
       const isOwner = !!(identity?.id && classifiedData.author_profile_id === identity.id);
-      const isAdmin = !!(
-        identity?.role === "admin" ||
-        identity?.role === "master" ||
-        identity?.role === "platform_admin" ||
-        identity?.role === "owner"
-      );
+      const isAdmin = isPlatformAdminIdentity(identity);
       const canManage = isOwner || isAdmin;
 
       const viewerContext: "owner" | "admin" | "visitor" | "anonymous" = isOwner
@@ -928,7 +924,7 @@ export const updateClassifiedStatus = createServerFn({ method: "POST" })
       throw new Error("Anúncio não encontrado.");
     }
 
-    const isAdmin = identity.role === "admin" || identity.role === "master";
+    const isAdmin = isPlatformAdminIdentity(identity);
     let hasAuthority = existing.author_profile_id === identity.id || isAdmin;
 
     if (!hasAuthority && existing.store_id) {
@@ -1331,11 +1327,11 @@ export const upsertClassified = createServerFn({ method: "POST" })
       if (!hasDirectMembership) {
         const { data: storeOwnerOrMember } = await supabase
           .from("stores")
-          .select("id, owner_id")
+          .select("id, organization_id")
           .eq("id", rest.store_id)
           .maybeSingle();
 
-        let authorizedStore = storeOwnerOrMember?.owner_id === identity.id;
+        let authorizedStore = storeOwnerOrMember?.organization_id === identity.id;
         if (!authorizedStore) {
           const { data: memberRow } = await supabase
             .from("workspace_members")
@@ -1739,6 +1735,20 @@ export const upsertClassified = createServerFn({ method: "POST" })
     }
 
     microCache.invalidatePrefix("classifieds:");
+    if (savedRecord?.store_id && identity?.id) {
+      const { logAuditAction } = await import("@/services/audit.functions");
+      await logAuditAction(
+        { ...(identity as any), store_id: savedRecord.store_id },
+        isUpdating ? "UPDATE_CLASSIFIED" : "CREATE_CLASSIFIED",
+        "classified",
+        savedRecord.id,
+        { title: savedRecord.title, niche: savedRecord.niche, status: savedRecord.status },
+        {
+          description: `${isUpdating ? "Atualizou" : "Criou"} anúncio/classificado "${savedRecord.title || savedRecord.id}" (${savedRecord.status || "active"})`,
+          route: "classifieds.upsertClassified",
+        },
+      ).catch(() => {});
+    }
     return savedRecord;
   });
 
@@ -1762,7 +1772,7 @@ export const deleteClassified = createServerFn({ method: "POST" })
       throw new Error("Anúncio não encontrado.");
     }
 
-    const isAdmin = identity.role === "admin" || identity.role === "master";
+    const isAdmin = isPlatformAdminIdentity(identity);
     let hasAuthority = existing.author_profile_id === identity.id || isAdmin;
 
     if (!hasAuthority && existing.store_id) {
@@ -1800,6 +1810,20 @@ export const deleteClassified = createServerFn({ method: "POST" })
     }
 
     microCache.invalidatePrefix("classifieds:");
+    if (existing.store_id && identity?.id) {
+      const { logAuditAction } = await import("@/services/audit.functions");
+      await logAuditAction(
+        { ...(identity as any), store_id: existing.store_id },
+        "DELETE_CLASSIFIED",
+        "classified",
+        id,
+        { id },
+        {
+          description: `Excluiu anúncio/classificado #${id.slice(0, 8)}`,
+          route: "classifieds.deleteClassified",
+        },
+      ).catch(() => {});
+    }
 
     return { success: true };
   });
@@ -1860,18 +1884,25 @@ export const applyToClassifiedJob = createServerFn({ method: "POST" })
 
     if (item?.store_id) {
       try {
-        await supabase.from("leads_crm").insert({
-          store_id: item.store_id,
-          full_name: input.candidate_name.trim(),
+        const { ingestOmnichannelLead } = await import("./omnichannel-lead-ingestion");
+        await ingestOmnichannelLead(supabase, {
+          storeId: item.store_id,
+          source: "lead_form",
+          sourceDetail: "Classificados / Vagas",
+          fullName: input.candidate_name.trim(),
           email: input.candidate_email || null,
           phone: input.candidate_phone || null,
           title: `Candidatura: ${item.title}`,
           destination: `Classificado: ${item.title}`,
-          source: "site",
-          lead_source_detail: "Classificados / Vagas",
-          status: "new",
-          tags: ["Classificados", "Candidato", input.candidate_role || item.title],
+          sourceListingId: item.id,
+          sourceListingOrigin: "classified",
+          sourceListingTitle: item.title,
           notes: `Candidatura a vaga via classificados. Cargo pretendido: ${input.candidate_role || "Não informado"}. Experiência: ${input.experience_years || "Não informada"}. Escolaridade: ${input.education_level || "Não informada"}. Nota: ${input.cover_note || "Nenhuma"}.`,
+          customFields: {
+            candidate_role: input.candidate_role || null,
+            experience_years: input.experience_years || null,
+            education_level: input.education_level || null,
+          },
         });
       } catch (err: any) {
         console.warn("[classifieds] Failed to sync to leads_crm:", err);
@@ -1892,7 +1923,7 @@ export const listClassifiedJobApplications = createServerFn({ method: "GET" })
       .from("classified_applications")
       .select("*")
       .eq("classified_id", classified_id)
-      .order("created_at", { ascending: false });
+      .order("applied_at", { ascending: false });
 
     if (error) {
       console.error("[classifieds] Erro ao listar candidaturas:", error);
@@ -2339,7 +2370,7 @@ export const getBoostPaymentStatus = createServerFn({ method: "GET" }).handler(a
   const activeProvider = hasAsaas ? "asaas" : hasStripe ? "stripe" : null;
 
   const identity = await getIdentity().catch(() => null);
-  const isAdmin = identity?.role === "admin" || identity?.role === "master";
+  const isAdmin = isPlatformAdminIdentity(identity);
 
   return {
     available: !!activeProvider,
@@ -2381,7 +2412,7 @@ export const initiateBoostPayment = createServerFn({ method: "POST" })
 
     if (classifiedErr || !classified) throw new Error("Anúncio não encontrado.");
 
-    const isAdmin = identity.role === "admin" || identity.role === "master";
+    const isAdmin = isPlatformAdminIdentity(identity);
     if (classified.author_profile_id !== identity.id && !isAdmin) {
       throw new Error("Você não tem autorização para impulsionar este anúncio.");
     }
@@ -2435,16 +2466,16 @@ export const initiateBoostPayment = createServerFn({ method: "POST" })
         ? "https://sandbox.asaas.com/api/v3"
         : "https://api.asaas.com/api/v3";
 
-      // Busca email e nome do usuário no banco (identity não tem esses campos)
+      // Busca nome do usuário no banco (e email da identidade autenticada)
       const { data: userProfile } = await supabase
         .from("profiles")
-        .select("name, username, email")
+        .select("full_name, username")
         .eq("id", identity.id!)
         .maybeSingle();
 
-      const userEmail = (userProfile as any)?.email || "";
+      const userEmail = identity.email || "";
       const userName =
-        (userProfile as any)?.name || (userProfile as any)?.username || "Usuário Waesy";
+        (userProfile as any)?.full_name || (userProfile as any)?.username || "Usuário Waesy";
 
       // Primeiro: verifica/cria customer no Asaas
       let asaasCustomerId: string | null = null;
@@ -3396,28 +3427,28 @@ export const refineClassifiedWithAI = createServerFn({ method: "POST" })
       if (!identity?.id) {
         throw new Error("Autenticação obrigatória para editar anúncio existente com o Copilot.");
       }
-      const isMaster = identity.role === "admin" || identity.role === "master";
+      const isMaster = isPlatformAdminIdentity(identity);
       if (!isMaster) {
         const supabase = await getServerClient();
         if (entityId) {
           const { data: existingAd } = await supabase
             .from("classifieds")
-            .select("id, user_id, store_id")
+            .select("id, author_profile_id, store_id")
             .eq("id", entityId)
             .maybeSingle();
 
-          if (existingAd && existingAd.user_id !== identity.id) {
+          if (existingAd && existingAd.author_profile_id !== identity.id) {
             throw new Error("Acesso negado: você não possui permissão para refinar este anúncio.");
           }
         }
         if (storeId) {
           const { data: existingStore } = await supabase
             .from("stores")
-            .select("id, owner_id")
+            .select("id, organization_id")
             .eq("id", storeId)
             .maybeSingle();
 
-          if (existingStore && existingStore.owner_id !== identity.id) {
+          if (existingStore && existingStore.organization_id !== identity.id) {
             throw new Error("Acesso negado: você não possui permissão para operar nesta loja.");
           }
         }
@@ -3473,7 +3504,7 @@ export const signClassifiedNda = createServerFn({ method: "POST" })
     // 1. Validar que o anúncio existe e exige NDA
     const { data: classified, error: classifiedErr } = await supabase
       .from("classified_ads")
-      .select("id, owner_id, title, attributes")
+      .select("id, author_profile_id, title, attributes")
       .eq("id", data.classifiedId)
       .maybeSingle();
 
@@ -3482,7 +3513,7 @@ export const signClassifiedNda = createServerFn({ method: "POST" })
     }
 
     // Se o usuário é o próprio anunciante, não precisa assinar
-    if (classified.owner_id === identity.id) {
+    if (classified.author_profile_id === identity.id) {
       return {
         success: true,
         alreadyOwner: true,
@@ -3557,11 +3588,11 @@ export const checkClassifiedNdaStatus = createServerFn({ method: "GET" })
     // 1. Verificar se é o proprietário
     const { data: classified } = await supabase
       .from("classified_ads")
-      .select("owner_id")
+      .select("author_profile_id")
       .eq("id", data.classifiedId)
       .maybeSingle();
 
-    if (classified?.owner_id === identity.id) {
+    if (classified?.author_profile_id === identity.id) {
       return { isSigned: true, isOwner: true };
     }
 
@@ -3599,13 +3630,13 @@ export const listClassifiedNdaSignatures = createServerFn({ method: "GET" })
     // Validar autoridade do proprietário ou admin
     const { data: classified } = await supabase
       .from("classified_ads")
-      .select("id, owner_id, title")
+      .select("id, author_profile_id, title")
       .eq("id", data.classifiedId)
       .single();
 
     if (!classified) throw new Error("Anúncio não encontrado");
 
-    if (classified.owner_id !== identity.id && identity.role !== "admin") {
+    if (classified.author_profile_id !== identity.id && identity.role !== "admin") {
       throw new Error("Apenas o anunciante pode auditar os termos de sigilo deste anúncio.");
     }
 

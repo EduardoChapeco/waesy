@@ -2,7 +2,14 @@ import { resolveUniqueStoreSlug } from "@/lib/slug-utils";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
-import { getServerIdentity, assertStoreAccess, assertOwnerAccess, requireAdmin } from "@/lib/server-access";
+import {
+  getServerIdentity,
+  assertStoreAccess,
+  assertOwnerAccess,
+  requireAdmin,
+  clearIdentityCache,
+} from "@/lib/server-access";
+import { isPlatformAdminIdentity } from "@/lib/identity-core";
 import type { Weekday, TimeInterval, DaySchedule, WeeklySchedule as WorkingHours } from "@/lib/business-hours";
 export type { Weekday, TimeInterval, DaySchedule, WorkingHours };
 
@@ -86,6 +93,8 @@ export async function _getStoreSettings(input?: { store_id?: string | null }) {
     weighable_pricing_mode: settings.weighable_pricing_mode || "bands",
     service_payment_policy: settings.service_payment_policy || "online_full",
     service_deposit_percentage: settings.service_deposit_percentage ?? 30,
+    service_full_payment_before_departure: settings.service_full_payment_before_departure ?? true,
+    service_balance_deadline_days: settings.service_balance_deadline_days ?? 0,
     wholesale_enabled: !!(
       settings.wholesale_enabled ||
       settings.wholesale_mode ||
@@ -149,6 +158,10 @@ export const saveStoreSettingsSchema = z.object({
  delivery: z.boolean().default(true),
  takeout: z.boolean().default(true),
  dine_in: z.boolean().default(true),
+ in_person: z.boolean().optional(),
+ remote_online: z.boolean().optional(),
+ auto_checkout: z.boolean().optional(),
+ corporate_b2b: z.boolean().optional(),
  })
  .optional(),
  orderTypes: z
@@ -156,6 +169,10 @@ export const saveStoreSettingsSchema = z.object({
  delivery: z.boolean().default(true),
  takeout: z.boolean().default(true),
  dine_in: z.boolean().default(true),
+ in_person: z.boolean().optional(),
+ remote_online: z.boolean().optional(),
+ auto_checkout: z.boolean().optional(),
+ corporate_b2b: z.boolean().optional(),
  })
  .optional(),
  checkout_config: z.record(z.any()).optional(),
@@ -169,6 +186,8 @@ export const saveStoreSettingsSchema = z.object({
   weighable_pricing_mode: z.string().optional(),
   service_payment_policy: z.string().optional(),
   service_deposit_percentage: z.number().optional(),
+  service_full_payment_before_departure: z.boolean().optional(),
+  service_balance_deadline_days: z.number().int().min(0).max(180).optional(),
 });
 
 export async function _saveStoreSettings(data: z.infer<typeof saveStoreSettingsSchema>) {
@@ -212,6 +231,8 @@ export async function _saveStoreSettings(data: z.infer<typeof saveStoreSettingsS
   weighable_pricing_mode,
   service_payment_policy,
   service_deposit_percentage,
+  service_full_payment_before_departure,
+  service_balance_deadline_days,
   latitude,
   longitude,
   zipCode,
@@ -231,11 +252,18 @@ export async function _saveStoreSettings(data: z.infer<typeof saveStoreSettingsS
  }
 
  // Get current settings to merge
- const { data: currentStore } = await db
+ const { data: currentStore, error: currentStoreErr } = await db
  .from("stores")
  .select("settings")
  .eq("id", identity.store_id)
  .single();
+
+ if (currentStoreErr || !currentStore) {
+   throw new Error(
+     "Erro ao ler configurações atuais da loja: " +
+       (currentStoreErr?.message || "loja não encontrada"),
+   );
+ }
 
  const resolvedDeliveryZones = delivery_zones !== undefined ? delivery_zones : deliveryZones;
  const resolvedDeliveryMatrix = delivery_matrix !== undefined ? delivery_matrix : deliveryMatrix;
@@ -261,6 +289,18 @@ export async function _saveStoreSettings(data: z.infer<typeof saveStoreSettingsS
      ? effectiveOrderTypes.takeout
      : currentStore?.settings?.allow_pickup ?? true;
 
+ const isPlatformAdminCaller = Boolean(
+   identity?.isPlatformAdmin ||
+   identity?.role === "platform_admin" ||
+   identity?.role === "master"
+ );
+ const hasExistingSegment = Boolean(
+   currentStore?.settings?.segment ||
+   currentStore?.settings?.type ||
+   currentStore?.settings?.niche
+ );
+ const canMutateNicheAndModules = isPlatformAdminCaller || !hasExistingSegment;
+
  const settings = {
  ...(currentStore?.settings || {}),
  ...(latitude !== undefined ? { latitude } : {}),
@@ -279,15 +319,18 @@ export async function _saveStoreSettings(data: z.infer<typeof saveStoreSettingsS
   ...((custom_checkout_fields ?? customCheckoutFields) !== undefined ? { custom_checkout_fields: custom_checkout_fields ?? customCheckoutFields } : {}),
   ...((holiday_exceptions ?? holidayExceptions) !== undefined ? { holiday_exceptions: holiday_exceptions ?? holidayExceptions } : {}),
   ...((emergency_pause_until ?? emergencyPauseUntil) !== undefined ? { emergency_pause_until: emergency_pause_until ?? emergencyPauseUntil } : {}),
- ...(segment ? { segment, type: segment, niche: segment } : {}),
- ...(type && !segment ? { type, segment: type, niche: type } : {}),
- ...(niche && !segment && !type ? { niche, segment: niche, type: niche } : {}),
- ...(enabled_modules !== undefined ? { enabled_modules } : {}),
+ ...(canMutateNicheAndModules && segment ? { segment, type: segment, niche: segment } : {}),
+ ...(canMutateNicheAndModules && type && !segment ? { type, segment: type, niche: type } : {}),
+ ...(canMutateNicheAndModules && niche && !segment && !type ? { niche, segment: niche, type: niche } : {}),
+ ...(isPlatformAdminCaller && enabled_modules !== undefined ? { enabled_modules } : {}),
  ...(wholesale_enabled !== undefined ? { wholesale_enabled } : {}),
  ...(payment_processing_mode !== undefined ? { payment_processing_mode } : {}),
  logoUrl,
+ ...(logoUrl !== undefined ? { logo_url: logoUrl || null } : {}),
  bannerUrl,
+ ...(bannerUrl !== undefined ? { banner_url: bannerUrl || null } : {}),
  faviconUrl,
+ ...(faviconUrl !== undefined ? { favicon_url: faviconUrl || null } : {}),
  hideNameWithLogo,
  allow_delivery: allowDeliveryComputed,
  delivery_enabled: allowDeliveryComputed,
@@ -323,18 +366,190 @@ export async function _saveStoreSettings(data: z.infer<typeof saveStoreSettingsS
   weighable_pricing_mode: weighable_pricing_mode !== undefined ? weighable_pricing_mode : currentStore?.settings?.weighable_pricing_mode,
   service_payment_policy: service_payment_policy !== undefined ? service_payment_policy : currentStore?.settings?.service_payment_policy,
   service_deposit_percentage: service_deposit_percentage !== undefined ? service_deposit_percentage : currentStore?.settings?.service_deposit_percentage,
+  service_full_payment_before_departure: service_full_payment_before_departure !== undefined ? service_full_payment_before_departure : currentStore?.settings?.service_full_payment_before_departure,
+  service_balance_deadline_days: service_balance_deadline_days !== undefined ? service_balance_deadline_days : currentStore?.settings?.service_balance_deadline_days,
  };
 
  const { error } = await db
  .from("stores")
- .update({ ...columns, ...(logoUrl !== undefined ? { logo_url: logoUrl || null } : {}), ...(bannerUrl !== undefined ? { banner_url: bannerUrl || null } : {}), ...(enabled_modules !== undefined ? { enabled_modules } : {}), settings })
+ .update({
+   ...columns,
+   ...(logoUrl !== undefined ? { logo_url: logoUrl || null } : {}),
+   ...(bannerUrl !== undefined ? { banner_url: bannerUrl || null } : {}),
+   ...(isPlatformAdminCaller && enabled_modules !== undefined ? { enabled_modules } : {}),
+   settings,
+ })
  .eq("id", identity.store_id);
 
  if (error) {
- throw new Error("Erro ao salvar configurações da loja: " + error.message);
+  throw new Error("Erro ao salvar configurações da loja: " + error.message);
  }
 
+ // Sincronização Bilateral SSOT: propaga dados fiscais e cadastrais para compliance e NFe
+ try {
+   const rawCnpj = columns.cnpj ? String(columns.cnpj).replace(/\D/g, "") : null;
+   const legalName = corporate_name || columns.name;
+   if (legalName || rawCnpj) {
+     if (rawCnpj && rawCnpj.length === 14) {
+       const formattedCnpj = rawCnpj.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5");
+       await db
+         .from("marketplace_compliance")
+         .update({
+           legal_name: legalName,
+           trade_name: trade_name || columns.name,
+           cnpj: formattedCnpj,
+           ...(columns.phone ? { sac_phone: columns.phone } : {}),
+           ...(columns.email ? { sac_email: columns.email } : {}),
+         })
+         .eq("store_id", identity.store_id);
+
+       await db
+         .from("store_nfe_configs")
+         .update({
+           razao_social: legalName,
+           nome_fantasia: trade_name || columns.name,
+           cnpj: rawCnpj,
+           ...(columns.email ? { accountant_email: columns.email } : {}),
+         })
+         .eq("store_id", identity.store_id);
+     }
+   }
+ } catch (syncErr) {
+   console.warn("[store.functions] Aviso de sincronização bilateral SSOT:", syncErr);
+ }
+
+ await syncStoreBrandVisualAssets(db, identity.store_id, {
+   logoUrl,
+   bannerUrl,
+   faviconUrl,
+   identityUserId: identity.id,
+ });
+
  return { status: "success" };
+}
+
+export async function syncStoreBrandVisualAssets(
+  db: any,
+  storeId: string | null | undefined,
+  assets: {
+    logoUrl?: string | null;
+    bannerUrl?: string | null;
+    faviconUrl?: string | null;
+    identityUserId?: string | null;
+  },
+) {
+  try {
+    await clearIdentityCache(assets.identityUserId || undefined);
+  } catch {}
+
+  if (!storeId) return;
+  const { logoUrl, bannerUrl, faviconUrl } = assets;
+  const hasVisualChange =
+    logoUrl !== undefined || bannerUrl !== undefined || faviconUrl !== undefined;
+  if (!hasVisualChange) return;
+
+  const nowIso = new Date().toISOString();
+
+  // 1. brand_kits (logos.main_url, logos.icon_url, logos.cover_url + logo_url / icon_url)
+  try {
+    const { data: existingKit } = await Promise.resolve(
+      db.from("brand_kits").select("id, logos").eq("store_id", storeId).maybeSingle?.(),
+    ).catch(() => ({ data: null }));
+    const currentLogos = ((existingKit?.logos as Record<string, any>) || {});
+    const nextLogos: Record<string, any> = {
+      ...currentLogos,
+      ...(logoUrl !== undefined
+        ? {
+            main_url: logoUrl || null,
+            icon_url: faviconUrl || logoUrl || currentLogos.icon_url || null,
+          }
+        : {}),
+      ...(faviconUrl !== undefined ? { icon_url: faviconUrl || logoUrl || null } : {}),
+      ...(bannerUrl !== undefined ? { cover_url: bannerUrl || null } : {}),
+    };
+    const kitUpdate: Record<string, any> = {
+      logos: nextLogos,
+      updated_at: nowIso,
+      ...(logoUrl !== undefined ? { logo_url: logoUrl || null } : {}),
+      ...(faviconUrl !== undefined ? { icon_url: faviconUrl || logoUrl || null } : {}),
+    };
+    await db.from("brand_kits").update(kitUpdate).eq("store_id", storeId);
+  } catch (err) {
+    console.warn("[syncStoreBrandVisualAssets] Aviso ao sincronizar brand_kits:", err);
+  }
+
+  // 2. brand_dna_profiles (logos.main_url, logos.icon_url, logos.cover_url)
+  try {
+    const { data: existingDna } = await Promise.resolve(
+      db.from("brand_dna_profiles").select("id, logos").eq("store_id", storeId).maybeSingle?.(),
+    ).catch(() => ({ data: null }));
+    const currentDnaLogos = ((existingDna?.logos as Record<string, any>) || {});
+    const nextDnaLogos: Record<string, any> = {
+      ...currentDnaLogos,
+      ...(logoUrl !== undefined
+        ? {
+            main_url: logoUrl || null,
+            icon_url: faviconUrl || logoUrl || currentDnaLogos.icon_url || null,
+          }
+        : {}),
+      ...(faviconUrl !== undefined ? { icon_url: faviconUrl || logoUrl || null } : {}),
+      ...(bannerUrl !== undefined ? { cover_url: bannerUrl || null } : {}),
+    };
+    await db
+      .from("brand_dna_profiles")
+      .update({ logos: nextDnaLogos, updated_at: nowIso })
+      .eq("store_id", storeId);
+  } catch (err) {
+    console.warn("[syncStoreBrandVisualAssets] Aviso ao sincronizar brand_dna_profiles:", err);
+  }
+
+  // 3. store_pwa_configs (logo_square_url, favicon_url, banner_url, cover_url, icon_192_url, icon_512_url)
+  try {
+    const pwaUpdate: Record<string, any> = { updated_at: nowIso };
+    if (logoUrl !== undefined) {
+      pwaUpdate.logo_square_url = logoUrl || null;
+      pwaUpdate.icon_192_url = faviconUrl || logoUrl || null;
+      pwaUpdate.icon_512_url = logoUrl || null;
+      pwaUpdate.favicon_url = faviconUrl || logoUrl || null;
+    }
+    if (faviconUrl !== undefined) {
+      pwaUpdate.favicon_url = faviconUrl || logoUrl || null;
+      if (faviconUrl) pwaUpdate.icon_192_url = faviconUrl;
+    }
+    if (bannerUrl !== undefined) {
+      pwaUpdate.cover_url = bannerUrl || null;
+      pwaUpdate.banner_url = bannerUrl || null;
+    }
+    await db.from("store_pwa_configs").update(pwaUpdate).eq("store_id", storeId);
+  } catch (err) {
+    console.warn("[syncStoreBrandVisualAssets] Aviso ao sincronizar store_pwa_configs:", err);
+  }
+
+  // 4. theme_settings (logo_url, favicon_url, hero_background_url)
+  try {
+    const themeUpdate: Record<string, any> = { updated_at: nowIso };
+    if (logoUrl !== undefined) themeUpdate.logo_url = logoUrl || null;
+    if (faviconUrl !== undefined) themeUpdate.favicon_url = faviconUrl || logoUrl || null;
+    if (bannerUrl !== undefined) themeUpdate.hero_background_url = bannerUrl || null;
+    await db.from("theme_settings").update(themeUpdate).eq("store_id", storeId);
+  } catch (err) {
+    console.warn("[syncStoreBrandVisualAssets] Aviso ao sincronizar theme_settings:", err);
+  }
+
+  // 5. directory_listings (logo_url, avatar_url, banner_url)
+  try {
+    const dirUpdate: Record<string, any> = { updated_at: nowIso };
+    if (logoUrl !== undefined) {
+      dirUpdate.logo_url = logoUrl || null;
+      dirUpdate.avatar_url = logoUrl || null;
+    }
+    if (bannerUrl !== undefined) {
+      dirUpdate.banner_url = bannerUrl || null;
+    }
+    await db.from("directory_listings").update(dirUpdate).eq("store_id", storeId);
+  } catch (err) {
+    console.warn("[syncStoreBrandVisualAssets] Aviso ao sincronizar directory_listings:", err);
+  }
 }
 
 export const saveStoreSettings = createServerFn({ method: "POST" })
@@ -415,7 +630,7 @@ export async function _getPolicies() {
  const db = getServerClient();
  const { data: store, error } = await db
  .from("stores")
- .select("id, policies")
+ .select("id, settings")
  .eq("id", identity.store_id)
  .single();
 
@@ -423,7 +638,11 @@ export async function _getPolicies() {
  throw new Error("Loja não encontrada ou erro ao carregar políticas");
  }
 
- return store;
+ const settings = (store.settings || {}) as Record<string, any>;
+ return {
+ id: store.id,
+ policies: (settings.policies || {}) as Record<string, any>,
+ };
 }
 
 export const getPolicies = createServerFn({ method: "GET" }).handler(_getPolicies);
@@ -443,7 +662,22 @@ export async function _savePolicies(data: z.infer<typeof savePoliciesSchema>) {
  assertStoreAccess(identity, ["owner", "admin"]);
 
  const db = getServerClient();
- const { error } = await db.from("stores").update({ policies: data }).eq("id", identity.store_id);
+ const { data: currentStore, error: readErr } = await db
+ .from("stores")
+ .select("settings")
+ .eq("id", identity.store_id)
+ .single();
+
+ if (readErr) {
+ throw new Error("Erro ao carregar configurações da loja: " + readErr.message);
+ }
+
+ const nextSettings = {
+ ...((currentStore?.settings as Record<string, any>) || {}),
+ policies: data,
+ };
+
+ const { error } = await db.from("stores").update({ settings: nextSettings }).eq("id", identity.store_id);
 
  if (error) {
  throw new Error("Erro ao salvar políticas: " + error.message);
@@ -559,10 +793,30 @@ export async function _savePublicProfile(data: z.infer<typeof savePublicProfileS
 
  const currentSettings = (currentStore?.settings || {}) as Record<string, any>;
  const { description, phone, address, business_hours, logo_url, settings: extraSettings } = data;
+ const sanitizedExtraSettings = { ...(extraSettings || {}) };
+ const RESERVED_GOVERNANCE_KEYS = [
+   "plan_tier",
+   "subscription_tier",
+   "vertical_sku",
+   "subscription_status",
+   "active_modules",
+   "enabled_modules",
+   "disabled_modules",
+   "blocked_due_to_debt",
+   "is_verified",
+   "approval_status",
+   "quota_overrides",
+   "is_platform_root",
+   "waesy_marketplace_enabled",
+   "publish_to_marketplace",
+ ];
+ for (const k of RESERVED_GOVERNANCE_KEYS) {
+   delete sanitizedExtraSettings[k];
+ }
 
  const mergedSettings = {
  ...currentSettings,
- ...(extraSettings || {}),
+ ...sanitizedExtraSettings,
  ...(logo_url !== undefined ? { logoUrl: logo_url, logo_url } : {}),
  ...(business_hours !== undefined ? { working_hours: business_hours, businessHours: business_hours } : {}),
  };
@@ -674,6 +928,87 @@ export const savePaymentSettings = createServerFn({ method: "POST" })
  return { status: "success" as const };
  });
 
+export const getGlobalPaymentPolicy = createServerFn({ method: "GET" })
+  .handler(async () => {
+    const { resolveStorePaymentPolicy } = await import("@/lib/pricing/payment-policy");
+    const identity = await getServerIdentity();
+    if (!identity?.store_id) {
+      return resolveStorePaymentPolicy(null);
+    }
+    const db = getServerClient();
+    const { data: store } = await db
+      .from("stores")
+      .select("id, pix_key, payment_instructions, settings")
+      .eq("id", identity.store_id)
+      .maybeSingle();
+
+    return resolveStorePaymentPolicy(store);
+  });
+
+export const saveGlobalPaymentPolicy = createServerFn({ method: "POST" })
+  .validator(async (raw: unknown) => {
+    const { GlobalPaymentPolicySchema } = await import("@/lib/pricing/payment-policy");
+    return GlobalPaymentPolicySchema.parse(raw);
+  })
+  .handler(async ({ data: policy }) => {
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "finance"]);
+
+    const db = getServerClient();
+    const { data: store } = await db
+      .from("stores")
+      .select("id, settings")
+      .eq("id", identity.store_id)
+      .single();
+
+    const currentSettings = (store?.settings || {}) as Record<string, any>;
+    const onlineCard = policy.channels.online_store.methods.credit_card;
+    const onlinePix = policy.channels.online_store.methods.pix;
+
+    // Espelha campos legados para retrocompatibilidade 100% sem quebrar consumidores antigos
+    const updatedSettings = {
+      ...currentSettings,
+      payment_policy_v2: policy,
+      payment_processing_mode: policy.processing_mode,
+      service_payment_policy: policy.channels.online_store.methods.deposit_and_balance.enabled
+        ? "deposit_and_balance"
+        : "online_full",
+      service_deposit_percentage: Math.round(policy.deposit_policy.default_deposit_bps / 100),
+      service_full_payment_before_departure: policy.deposit_policy.require_full_payment_before_departure,
+      service_balance_deadline_days: policy.deposit_policy.default_balance_deadline_days,
+      payment_settings: {
+        ...(currentSettings.payment_settings || {}),
+        pix_discount_percentage: Number((onlinePix.max_discount_bps / 100).toFixed(2)),
+        max_installments: onlineCard.max_installments,
+        interest_free_installments: onlineCard.interest_free_installments,
+        installment_interest_rate: Number((onlineCard.monthly_interest_rate_bps / 100).toFixed(2)),
+      },
+      custom_checkout_fields: policy.onboarding_requirements.custom_fields,
+      checkout_config: {
+        ...(currentSettings.checkout_config || {}),
+        cpf_on_receipt: {
+          ...(currentSettings.checkout_config?.cpf_on_receipt || {}),
+          required: policy.onboarding_requirements.require_cpf_on_checkout,
+        },
+      },
+    };
+
+    const { error } = await db
+      .from("stores")
+      .update({
+        pix_key: policy.pix_key || null,
+        payment_instructions: policy.payment_instructions || null,
+        settings: updatedSettings,
+      })
+      .eq("id", identity.store_id);
+
+    if (error) {
+      throw new Error(`Falha ao salvar política global de pagamento: ${error.message}`);
+    }
+
+    return { status: "success" as const, policy };
+  });
+
 /**
  * Public-facing: Returns PIX key and payment instructions for a specific order.
  * Uses service role so it's safe to call from customer-facing server functions.
@@ -765,11 +1100,15 @@ export const getWorkingHours = createServerFn({ method: "GET" }).handler(async (
  assertStoreAccess(identity, ["owner", "admin", "manager"]);
 
  const db = getServerClient();
- const { data: store } = await db
+ const { data: store, error } = await db
  .from("stores")
  .select("settings")
  .eq("id", identity.store_id)
  .single();
+
+ if (error) {
+   throw new Error("Erro ao carregar horários: " + error.message);
+ }
 
  const raw = (store?.settings as any)?.working_hours;
  if (!raw) return DEFAULT_WORKING_HOURS;
@@ -919,11 +1258,11 @@ export const getMyStoresList = createServerFn({ method: "GET" }).handler(async (
  .from("stores")
  .select("id, name, slug, phone, email, cnpj, address, city, state, description, settings, logo_url, created_at, is_active");
 
- if (isPlatformAdmin) {
- // Platform Admin tem visão completa de todas as lojas e empresas
- query = query.order("created_at", { ascending: false }).limit(50);
- } else if (storeIdsSet.size > 0) {
+ if (storeIdsSet.size > 0) {
  query = query.in("id", Array.from(storeIdsSet)).order("created_at", { ascending: false });
+ } else if (isPlatformAdmin) {
+ // Para administradores da plataforma sem lojas associadas, retorna exclusivamente a matriz institucional
+ query = query.eq("is_platform_root", true).limit(1);
  } else {
  return [];
  }
@@ -1081,17 +1420,12 @@ export const updateStoreDetails = createServerFn({ method: "POST" })
  throw new Error("Erro ao atualizar loja: " + storeError.message);
  }
 
- // Sincroniza logo e banner no theme_settings automaticamente
- if (data.logo_url !== undefined || data.banner_url !== undefined) {
- try {
- const themeUpdate: Record<string, any> = {};
- if (data.logo_url !== undefined) themeUpdate.logo_url = data.logo_url;
- if (data.banner_url !== undefined) themeUpdate.hero_background_url = data.banner_url;
- await db.from("theme_settings").update(themeUpdate).eq("store_id", data.store_id);
- } catch (e) {
- console.warn("[updateStoreDetails] Aviso ao sincronizar theme_settings:", e);
- }
- }
+ // Sincroniza logo, banner e cache de identidade em todas as superfícies
+ await syncStoreBrandVisualAssets(db, data.store_id, {
+   logoUrl: data.logo_url,
+   bannerUrl: data.banner_url,
+   identityUserId: identity.id,
+ });
 
   return { success: true, store_id: data.store_id, name: data.name };
 });
@@ -1357,13 +1691,16 @@ export const updateStoreProfileFn = createServerFn({ method: "POST" })
     const identity = await getServerIdentity();
     const db = getServerClient();
 
-    // Autorização: Usuário deve ter papel de gestão no storeId ou no perfil
-    const isOwnerOrAdmin =
+    // Autorização Zero-Trust: usuário deve pertencer explicitamente à loja alvo (ou ser Admin Master)
+    const isMaster = isPlatformAdminIdentity(identity);
+    const hasScopedStoreAccess =
       identity.store_id === data.storeId ||
-      identity.role === "admin" ||
-      identity.role === "owner";
+      (Array.isArray(identity.memberships) &&
+        identity.memberships.some(
+          (m) => m.store_id === data.storeId && ["owner", "admin", "manager", "proprietario"].includes((m.role || "").toLowerCase()),
+        ));
 
-    if (!isOwnerOrAdmin) {
+    if (!isMaster && !hasScopedStoreAccess) {
       const { data: membership } = await db
         .from("workspace_members")
         .select("role")
@@ -1458,6 +1795,11 @@ export const updateStoreProfileFn = createServerFn({ method: "POST" })
     } catch (e: any) {
       console.warn("[updateStoreProfileFn] Erro ao sincronizar directory_listings:", e?.message);
     }
+
+    await syncStoreBrandVisualAssets(db, data.storeId, {
+      logoUrl: data.logo_url,
+      bannerUrl: data.banner_url ?? data.cover_url,
+    });
 
     return {
       success: true,

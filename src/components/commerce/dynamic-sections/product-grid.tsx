@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { ArrowRight, ShoppingBag } from "lucide-react";
 import { ProductCard } from "@/components/commerce/product-card";
 import { Button } from "@/components/ui/button";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 import { cn } from "@/lib/utils";
 
 interface ProductGridProps {
@@ -44,6 +45,7 @@ export function ProductGrid({
   transientData,
   isEditing,
 }: ProductGridProps) {
+  const brandScope = useBrandedAppScope();
   const rawProducts: any[] =
     resolvedProducts ??
     (resolvedData?.products || (Array.isArray(resolvedData) ? resolvedData : null)) ??
@@ -95,12 +97,27 @@ export function ProductGrid({
               )}
               {subtitle && <p className="text-muted-foreground text-xs @md:text-sm mt-1">{subtitle}</p>}
             </div>
-            <Button variant="ghost" size="sm" className="hidden @md:flex gap-2 text-xs font-bold h-11 min-h-11" asChild>
-              <Link to="/mercado">
-                <span>Ver Todos</span>
-                <ArrowRight className="size-3.5" />
-              </Link>
-            </Button>
+            {brandScope.isBrandedApp ? (
+              brandScope.onOpenCatalog ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => brandScope.onOpenCatalog?.()}
+                  className="hidden @md:flex gap-2 text-xs font-bold h-11 min-h-11 cursor-pointer"
+                >
+                  <span>Ver Todos</span>
+                  <ArrowRight className="size-3.5" />
+                </Button>
+              ) : null
+            ) : (
+              <Button variant="ghost" size="sm" className="hidden @md:flex gap-2 text-xs font-bold h-11 min-h-11" asChild>
+                <Link to="/mercado">
+                  <span>Ver Todos</span>
+                  <ArrowRight className="size-3.5" />
+                </Link>
+              </Button>
+            )}
           </div>
 
           <div className="flex gap-4 overflow-x-auto scroll-area-carousel no-scrollbar pb-4 snap-x snap-mandatory">
@@ -142,12 +159,27 @@ export function ProductGrid({
  )}
  {subtitle && <p className="text-muted-foreground text-xs @md:text-sm mt-1">{subtitle}</p>}
  </div>
- <Button variant="ghost" size="sm" className="hidden @md:flex gap-2 text-xs font-bold" asChild>
- <Link to="/mercado">
- <span>Ver Todos</span>
- <ArrowRight className="size-3.5" />
- </Link>
- </Button>
+ {brandScope.isBrandedApp ? (
+   brandScope.onOpenCatalog ? (
+     <Button
+       type="button"
+       variant="ghost"
+       size="sm"
+       onClick={() => brandScope.onOpenCatalog?.()}
+       className="hidden @md:flex gap-2 text-xs font-bold h-11 min-h-11 cursor-pointer"
+     >
+       <span>Ver Todos</span>
+       <ArrowRight className="size-3.5" />
+     </Button>
+   ) : null
+ ) : (
+   <Button variant="ghost" size="sm" className="hidden @md:flex gap-2 text-xs font-bold" asChild>
+     <Link to="/mercado">
+       <span>Ver Todos</span>
+       <ArrowRight className="size-3.5" />
+     </Link>
+   </Button>
+ )}
  </div>
 
  {products.length === 0 ? (

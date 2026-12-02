@@ -10,6 +10,7 @@ import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
 import { executeUnifiedAiCall } from "@/services/api-orchestrator.functions";
 import { normalizeHexPalette, inferProductCategoryFromText } from "@/lib/color-extractor";
 import { validateBrandSourceUrl } from "@/lib/brand-source-url";
+import { safeEdgeFetch } from "@/lib/safe-edge-fetch";
 import type { JsonValue } from "@/types/json-value";
 
 // ── 1. SCHEMAS E TIPOS CANÔNICOS ─────────────────────────────────────────────
@@ -293,6 +294,11 @@ export const saveStoreBrandKit = createServerFn({ method: "POST" })
           accent: z.string(),
           background: z.string(),
           text: z.string(),
+          bg_light: z.string().optional(),
+          text_light: z.string().optional(),
+          success: z.string().optional(),
+          warning: z.string().optional(),
+          danger: z.string().optional(),
           palette: z.array(z.string()).default([]),
         }),
         typography: z.object({
@@ -327,7 +333,7 @@ export const saveStoreBrandKit = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<{ success: boolean; updated_at: string }> => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
-    const storeId = data.storeId || identity.store_id;
+    const storeId = data.storeId || identity?.store_id;
 
     if (!storeId) {
       throw new Error("Não autorizado: loja não informada.");
@@ -372,7 +378,10 @@ export const saveStoreBrandKit = createServerFn({ method: "POST" })
         storeUpdates.banner_url = data.logos.cover_url;
       }
       if (Object.keys(storeUpdates).length > 0) {
-        await supabase.from("stores").update(storeUpdates).eq("id", storeId);
+        const { error: storeSyncError } = await supabase.from("stores").update(storeUpdates).eq("id", storeId);
+        if (storeSyncError) {
+          console.warn("[saveStoreBrandKit] Falha ao sincronizar com stores:", storeSyncError.message);
+        }
       }
     } catch (syncErr) {
       console.warn("[saveStoreBrandKit] Aviso ao sincronizar com stores:", syncErr);
@@ -405,15 +414,16 @@ export const extractBrandDnaFromUrl = createServerFn({ method: "POST" })
     if (!/^https?:\/\//i.test(targetUrl)) targetUrl = `https://${targetUrl}`;
     targetUrl = validateBrandSourceUrl(targetUrl).toString();
 
-    // 1. Fetch da URL pública para extrair metadados e CSS inline
+    // 1. Fetch da URL pública para extrair metadados e CSS inline (compatível com Cloudflare Workers via redirect: "manual")
     let html = "";
     try {
-      const res = await fetch(targetUrl, {
+      const res = await safeEdgeFetch(targetUrl, {
+        maxRedirects: 3,
+        validateUrl: validateBrandSourceUrl,
         headers: {
           "User-Agent": "Mozilla/5.0 (compatible; Waesy-BrandBot/2.0; +https://usewaesy.com)",
           Accept: "text/html,application/xhtml+xml",
         },
-        redirect: "error",
         signal: AbortSignal.timeout(9000),
       });
       if (!res.ok) throw new Error(`A página respondeu HTTP ${res.status}.`);
@@ -581,6 +591,16 @@ Gere a estrutura completa em JSON:
     const now = new Date().toISOString();
 
     // 6. Gravar perfil enriquecido no banco
+    const { data: existingProfile } = await supabase
+      .from("brand_dna_profiles")
+      .select("logos")
+      .eq("store_id", storeId)
+      .maybeSingle();
+    const preservedLogos =
+      existingProfile?.logos && typeof existingProfile.logos === "object"
+        ? existingProfile.logos
+        : DEFAULT_BRAND_KIT_LOGOS;
+
     const { data: updated, error: saveError } = await supabase
       .from("brand_dna_profiles")
       .upsert(
@@ -595,7 +615,7 @@ Gere a estrutura completa em JSON:
           forbidden_words: validatedAiResult.forbidden_words,
           color_palette: finalColors,
           typography: finalTypography,
-          logos: DEFAULT_BRAND_KIT_LOGOS,
+          logos: preservedLogos,
           visual_style: validatedAiResult.visual_style,
           swot_analysis: validatedAiResult.swot_analysis,
           seven_sins_triggers: validatedAiResult.seven_sins_triggers,
@@ -623,7 +643,7 @@ Gere a estrutura completa em JSON:
       archetype_justification: updated.archetype_justification,
       colors: finalColors,
       typography: finalTypography,
-      logos: DEFAULT_BRAND_KIT_LOGOS,
+      logos: preservedLogos,
       voice: {
         tone_of_voice: updated.tone_of_voice,
         tone_rules: updated.tone_rules || [],

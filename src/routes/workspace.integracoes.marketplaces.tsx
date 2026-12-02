@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { ShoppingBag, Store, Truck, Utensils, RefreshCw, CheckCircle2, AlertCircle, Link2, Unlink, Sliders, ExternalLink, ChevronRight, TrendingUp, Package, Copy, Plus, Search, Check, Radio, FileCode2, History, Barcode } from "lucide-react";
+import { ShoppingBag, Store, Truck, Utensils, RefreshCw, CheckCircle2, AlertCircle, Link2, Unlink, Sliders, ExternalLink, ChevronRight, TrendingUp, Package, Copy, Plus, Search, Check, Radio, FileCode2, History, Barcode, MessageSquare, Warehouse, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/commerce/page-header";
 import { Button } from "@/components/ui/button";
@@ -11,24 +11,55 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { listMarketplaceConnectors, saveMarketplaceConnector, disconnectMarketplaceConnector, triggerSyncConnector, getMarketplaceFinancialSummary, syncProductStockToMarketplaces, mapProductToMarketplace, deleteProductChannelListing, listProductMarketplaceMappings, importProductFromMercadoLivre, calculateAndApplyChannelPricing, listMarketplaceSyncLogs, getMarketplaceOAuthUrl, testMarketplaceConnectorCredentialsFn, type MarketplaceConnectorDTO, type MarketplacePlatform, type ProductMarketplaceMappingDTO, type MarketplaceSyncLogDTO } from "@/services/marketplace-hub.functions";
-import { listStoreWebhookEvents, reprocessWebhookEvent } from "@/services/marketplace-webhooks.functions";
+import {
+  MarketplaceCatalogActionsBar,
+  MarketplaceOrdersPanel,
+  MarketplaceQuestionsPanel,
+  MarketplaceWarehousesPanel,
+  PublishAndPriceModal,
+} from "@/components/workspace/marketplace-hub-panels";
+import {
+  listMarketplaceConnectors,
+  saveMarketplaceConnector,
+  disconnectMarketplaceConnector,
+  triggerSyncConnector,
+  getMarketplaceFinancialSummary,
+  syncProductStockToMarketplaces,
+  mapProductToMarketplace,
+  deleteProductChannelListing,
+  listProductMarketplaceMappings,
+  listMarketplaceSyncLogs,
+  listMarketplaceExternalOrders,
+  listInventoryLocations,
+  getMarketplaceOAuthUrl,
+  testMarketplaceConnectorCredentialsFn,
+  type MarketplaceConnectorDTO,
+  type MarketplacePlatform,
+  type ProductMarketplaceMappingDTO,
+  type MarketplaceSyncLogDTO,
+} from "@/services/marketplace-hub.functions";
+import { listStoreWebhookEvents, reprocessWebhookEvent, retryStoreFailedWebhooks } from "@/services/marketplace-webhooks.functions";
 import { formatMoney } from "@/lib/money";
 import { formatDateTime } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
+import { getStoreSettings } from "@/services/store.functions";
+import { getNicheSemantics } from "@/lib/niches/niche-semantics";
 
 export const Route = createFileRoute("/workspace/integracoes/marketplaces")({
   head: () => ({
-    meta: [{ title: "Marketplaces | Workspace Waesy" }],
+    meta: [{ title: "Integrações e Canais | Workspace Waesy" }],
   }),
   loader: async () => {
     try {
-      const [connectors, financialSummary, mappings, syncLogs, webhookEvents] = await Promise.all([
+      const [connectors, financialSummary, mappings, syncLogs, webhookEvents, externalOrders, locations, storeSettings] = await Promise.all([
         listMarketplaceConnectors().catch(() => []),
         getMarketplaceFinancialSummary().catch(() => []),
         listProductMarketplaceMappings().catch(() => []),
         listMarketplaceSyncLogs({ data: { limit: 20 } }).catch(() => []),
         listStoreWebhookEvents({ data: { status: "all", limit: 20 } }).catch(() => []),
+        listMarketplaceExternalOrders().catch(() => []),
+        listInventoryLocations().catch(() => []),
+        getStoreSettings().catch(() => null),
       ]);
       return {
         initialConnectors: connectors,
@@ -36,6 +67,9 @@ export const Route = createFileRoute("/workspace/integracoes/marketplaces")({
         initialMappings: mappings,
         initialSyncLogs: syncLogs,
         initialWebhookEvents: webhookEvents,
+        initialExternalOrders: externalOrders,
+        initialLocations: locations,
+        initialStore: storeSettings,
       };
     } catch (err) {
       console.error("[loader:workspace.integracoes.marketplaces] error:", err);
@@ -45,6 +79,9 @@ export const Route = createFileRoute("/workspace/integracoes/marketplaces")({
         initialMappings: [],
         initialSyncLogs: [],
         initialWebhookEvents: [],
+        initialExternalOrders: [],
+        initialLocations: [],
+        initialStore: null,
       };
     }
   },
@@ -213,6 +250,48 @@ const PLATFORMS_CATALOG: PlatformMeta[] = [
     ],
   },
   {
+    platform: "99food",
+    name: "99Food",
+    category: "food",
+    icon: Utensils,
+    color: "bg-muted text-foreground border border-border/60",
+    docUrl: "https://food.99app.com/",
+    badgeLabel: "Open API / Webhooks",
+    credentialFields: [
+      { key: "client_id", label: "App ID / Loja ID 99Food", placeholder: "12345678", required: true },
+      { key: "api_key", label: "API Key / Token", placeholder: "xxxxxxxxxxxxxxxxxxxxxxxx", type: "password", required: true },
+      { key: "webhook_secret", label: "Webhook Secret (HMAC)", placeholder: "xxxxxxxxxxxxxxxx", type: "password" },
+    ],
+  },
+  {
+    platform: "tridelivery",
+    name: "TriDelivery",
+    category: "food",
+    icon: Utensils,
+    color: "bg-muted text-foreground border border-border/60",
+    docUrl: "https://tridelivery.com.br/",
+    badgeLabel: "Delivery Regional",
+    credentialFields: [
+      { key: "api_key", label: "Token API TriDelivery", placeholder: "xxxxxxxxxxxxxxxxxxxxxxxx", type: "password", required: true },
+      { key: "merchant_id", label: "ID da Loja no TriDelivery", placeholder: "12345" },
+      { key: "webhook_secret", label: "Webhook Secret (HMAC)", placeholder: "xxxxxxxxxxxxxxxx", type: "password" },
+    ],
+  },
+  {
+    platform: "amoofertas",
+    name: "Amo Ofertas",
+    category: "food",
+    icon: Utensils,
+    color: "bg-muted text-foreground border border-border/60",
+    docUrl: "https://amoofertas.com.br/",
+    badgeLabel: "App Delivery Brasil",
+    credentialFields: [
+      { key: "api_key", label: "Token API Amo Ofertas", placeholder: "xxxxxxxxxxxxxxxxxxxxxxxx", type: "password", required: true },
+      { key: "merchant_id", label: "ID do Estabelecimento", placeholder: "12345" },
+      { key: "webhook_secret", label: "Webhook Secret (HMAC)", placeholder: "xxxxxxxxxxxxxxxx", type: "password" },
+    ],
+  },
+  {
     platform: "amodelivery",
     name: "Amo Delivery",
     category: "food",
@@ -223,6 +302,22 @@ const PLATFORMS_CATALOG: PlatformMeta[] = [
     credentialFields: [
       { key: "api_key", label: "API Key", placeholder: "xxxxxxxxxxxxxxxxxxxxxxxx", type: "password", required: true },
       { key: "restaurant_id", label: "ID do Restaurante", placeholder: "12345" },
+      { key: "webhook_secret", label: "Webhook Secret (HMAC)", placeholder: "xxxxxxxxxxxxxxxx", type: "password" },
+    ],
+  },
+  {
+    platform: "aiqfome",
+    name: "aiqfome",
+    category: "food",
+    icon: Utensils,
+    color: "bg-muted text-foreground border border-border/60",
+    docUrl: "https://aiqfome.com/",
+    badgeLabel: "Open API Delivery",
+    credentialFields: [
+      { key: "client_id", label: "Client ID aiqfome", placeholder: "xxxxxxxx-xxxx-xxxx", required: true },
+      { key: "client_secret", label: "Client Secret", placeholder: "xxxxxxxxxxxxxxxx", type: "password", required: true },
+      { key: "store_id", label: "ID da Loja aiqfome", placeholder: "12345" },
+      { key: "webhook_secret", label: "Webhook Secret (HMAC)", placeholder: "xxxxxxxxxxxxxxxx", type: "password" },
     ],
   },
   {
@@ -248,19 +343,28 @@ function MarketplaceHubPage() {
     initialMappings,
     initialSyncLogs,
     initialWebhookEvents,
+    initialExternalOrders,
+    initialLocations,
+    initialStore,
   } = Route.useLoaderData();
 
+  const semantics = getNicheSemantics(initialStore);
+  const isFoodVertical = semantics.nicheId === "gastronomy";
   const queryClient = useQueryClient();
 
   // Navigation tabs
-  const [mainView, setMainView] = useState<"connectors" | "mapping" | "audit">("connectors");
-  const [categoryFilter, setCategoryFilter] = useState<"all" | "ecommerce" | "food" | "logistics">("all");
+  const [mainView, setMainView] = useState<"connectors" | "orders" | "mapping" | "questions" | "warehouses" | "audit">("connectors");
+  const [categoryFilter, setCategoryFilter] = useState<"all" | "ecommerce" | "food" | "logistics">(
+    isFoodVertical ? "food" : "all"
+  );
 
   // Modal states
   const [selectedPlatform, setSelectedPlatform] = useState<PlatformMeta | null>(null);
   const [configModalOpen, setConfigModalOpen] = useState(false);
   const [webhookModalOpen, setWebhookModalOpen] = useState(false);
   const [mappingModalOpen, setMappingModalOpen] = useState(false);
+  const [publishModalProduct, setPublishModalProduct] = useState<ProductMarketplaceMappingDTO | null>(null);
+  const [selectedMappingProductId, setSelectedMappingProductId] = useState<string>("");
 
   // Form states for Connector Config
   const [formValues, setFormValues] = useState<Record<string, string>>({});
@@ -385,9 +489,22 @@ function MarketplaceHubPage() {
     onSuccess: () => {
       toast.success("Evento de webhook reprocessado com sucesso!");
       queryClient.invalidateQueries({ queryKey: ["marketplace-webhook-events"] });
+      queryClient.invalidateQueries({ queryKey: ["marketplace-external-orders"] });
     },
     onError: (err: any) => {
       toast.error(err.message || "Falha ao reprocessar evento.");
+    },
+  });
+
+  const retryFailedMutation = useMutation({
+    mutationFn: () => retryStoreFailedWebhooks(),
+    onSuccess: (res) => {
+      toast.success(`${res.retried || 0} evento(s) reprocessado(s), ${res.recovered || 0} recuperado(s).`);
+      queryClient.invalidateQueries({ queryKey: ["marketplace-webhook-events"] });
+      queryClient.invalidateQueries({ queryKey: ["marketplace-external-orders"] });
+    },
+    onError: (err: any) => {
+      toast.error(err?.message || "Erro ao reprocessar fila com falha.");
     },
   });
 
@@ -460,9 +577,13 @@ function MarketplaceHubPage() {
   };
 
   const handleSaveMapping = () => {
-    if (!selectedProductForMapping) return;
+    const productId = selectedProductForMapping?.id || selectedMappingProductId;
+    if (!productId) {
+      toast.error("Selecione um produto para vincular.");
+      return;
+    }
     mapProductMutation.mutate({
-      productId: selectedProductForMapping.id,
+      productId,
       platform: mappingPlatform,
       externalListingId,
       externalSku: externalSku || undefined,
@@ -486,26 +607,28 @@ function MarketplaceHubPage() {
       {/* Header Canônico */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <PageHeader
-          eyebrow="Ecossistema Omnicanal"
-          title="Hub de Marketplaces"
-          description="Gestão unificada: conectores oficiais, mapeamento de SKUs, estoque ativo e conciliação de webhooks."
+          eyebrow="Canais Conectados"
+          title={isFoodVertical ? "Canais de Delivery" : "Central de Canais"}
+          description={
+            isFoodVertical
+              ? "Conecte iFood, 99Food, TriDelivery, Amo Ofertas, Rappi e aiqfome direto ao seu Gestor de Pedidos."
+              : "Conecte marketplaces, cardápios e canais de venda para receber pedidos e atualizar estoque."
+          }
         />
         <div className="flex items-center gap-2">
-          
-          <Button asChild variant="outline" className="h-11 sm:h-11 min-h-11 sm:h-9 px-4 rounded-lg text-xs font-medium cursor-pointer">
+          <Button asChild variant="outline" className="h-11 sm:min-h-11 sm:h-9 px-4 rounded-lg text-xs font-medium cursor-pointer">
             <Link to="/workspace/fiscal/nfe">
-              Módulo Fiscal (NF-e)
+              Notas Fiscais
             </Link>
           </Button>
-          <Button asChild className="h-11 sm:h-11 min-h-11 sm:h-9 px-4 rounded-lg text-xs font-semibold bg-primary text-primary-foreground cursor-pointer">
-            <Link to="/workspace/pedidos/expedicao">
-              Expedição WMS
+          <Button asChild className="h-11 sm:min-h-11 sm:h-9 px-4 rounded-lg text-xs font-semibold bg-primary text-primary-foreground cursor-pointer">
+            <Link to={isFoodVertical ? "/workspace/pedidos" : "/workspace/pedidos/expedicao"}>
+              {isFoodVertical ? "Gestor de Pedidos" : "Separação e Envio"}
             </Link>
           </Button>
         </div>
       </div>
 
-      {/* V143 Truth Engine: Silent Empty State quando nenhum marketplace está conectado */}
       {totalConnected === 0 && (
         <div className="rounded-lg border border-border/70 bg-card p-8 flex flex-col sm:flex-row items-center justify-between gap-4">
           <div className="flex items-center gap-4">
@@ -513,15 +636,21 @@ function MarketplaceHubPage() {
               <Utensils className="size-6" />
             </div>
             <div className="space-y-1">
-              <h3 className="text-base font-bold text-foreground">iFood e Marketplaces não conectados</h3>
+              <h3 className="text-base font-bold text-foreground">
+                {isFoodVertical ? "Nenhum canal de delivery conectado" : "Nenhum canal externo conectado"}
+              </h3>
               <p className="text-xs text-muted-foreground">
-                Zero vendas externas registradas ({formatMoney(0)}). Conecte sua chave de API oficial para sincronizar pedidos reais.
+                Nenhuma venda externa registrada ({formatMoney(0)}). Conecte sua chave de API para receber pedidos automaticamente.
               </p>
             </div>
           </div>
           <Button
             size="sm"
-            onClick={() => handleOpenConfig(PLATFORMS_CATALOG[1])}
+            onClick={() =>
+              handleOpenConfig(
+                PLATFORMS_CATALOG.find((p) => p.platform === (isFoodVertical ? "ifood" : "mercadolivre")) || PLATFORMS_CATALOG[1]
+              )
+            }
             className="h-11 rounded-lg text-xs font-bold px-5 shrink-0"
           >
             Ativar Integração
@@ -564,13 +693,14 @@ function MarketplaceHubPage() {
         </div>
       </div>
 
-      {/* Barra de Abas Principal (Apple Segmented Control) */}
+      {/* Barra de Abas Principal */}
       <div className="flex items-center gap-2 border-b border-border pb-3 overflow-x-auto scroll-area-carousel">
         <button
           type="button"
           onClick={() => setMainView("connectors")}
-          className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
-            "px-4 py-2 rounded-lg text-xs font-semibold transition-colors flex items-center gap-2 cursor-pointer",
+          className={cn(
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            "h-11 min-h-11 px-4 rounded-lg text-xs font-semibold transition-colors flex items-center gap-2 cursor-pointer shrink-0",
             mainView === "connectors"
               ? "bg-foreground text-background"
               : "text-muted-foreground hover:text-foreground bg-muted/40"
@@ -580,29 +710,90 @@ function MarketplaceHubPage() {
         </button>
         <button
           type="button"
+          onClick={() => setMainView("orders")}
+          className={cn(
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            "h-11 min-h-11 px-4 rounded-lg text-xs font-semibold transition-colors flex items-center gap-2 cursor-pointer shrink-0",
+            mainView === "orders"
+              ? "bg-foreground text-background"
+              : "text-muted-foreground hover:text-foreground bg-muted/40"
+          )}
+        >
+          <ShoppingBag className="size-3.5" /> Pedidos Externos ({initialExternalOrders.length})
+        </button>
+        <button
+          type="button"
           onClick={() => setMainView("mapping")}
-          className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
-            "px-4 py-2 rounded-lg text-xs font-semibold transition-colors flex items-center gap-2 cursor-pointer",
+          className={cn(
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            "h-11 min-h-11 px-4 rounded-lg text-xs font-semibold transition-colors flex items-center gap-2 cursor-pointer shrink-0",
             mainView === "mapping"
               ? "bg-foreground text-background"
               : "text-muted-foreground hover:text-foreground bg-muted/40"
           )}
         >
-          <Barcode className="size-3.5" /> Mapeamento de SKUs ({mappings.length})
+          <Barcode className="size-3.5" /> Catálogo & SKUs ({mappings.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setMainView("questions")}
+          className={cn(
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            "h-11 min-h-11 px-4 rounded-lg text-xs font-semibold transition-colors flex items-center gap-2 cursor-pointer shrink-0",
+            mainView === "questions"
+              ? "bg-foreground text-background"
+              : "text-muted-foreground hover:text-foreground bg-muted/40"
+          )}
+        >
+          <MessageSquare className="size-3.5" /> Perguntas ML
+        </button>
+        <button
+          type="button"
+          onClick={() => setMainView("warehouses")}
+          className={cn(
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            "h-11 min-h-11 px-4 rounded-lg text-xs font-semibold transition-colors flex items-center gap-2 cursor-pointer shrink-0",
+            mainView === "warehouses"
+              ? "bg-foreground text-background"
+              : "text-muted-foreground hover:text-foreground bg-muted/40"
+          )}
+        >
+          <Warehouse className="size-3.5" /> Depósitos ({initialLocations.length})
         </button>
         <button
           type="button"
           onClick={() => setMainView("audit")}
-          className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
-            "px-4 py-2 rounded-lg text-xs font-semibold transition-colors flex items-center gap-2 cursor-pointer",
+          className={cn(
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            "h-11 min-h-11 px-4 rounded-lg text-xs font-semibold transition-colors flex items-center gap-2 cursor-pointer shrink-0",
             mainView === "audit"
               ? "bg-foreground text-background"
               : "text-muted-foreground hover:text-foreground bg-muted/40"
           )}
         >
-          <History className="size-3.5" /> Auditoria de Webhooks ({webhookEvents.length})
+          <History className="size-3.5" /> Webhooks & Logs ({webhookEvents.length})
         </button>
       </div>
+
+      {/* ========================================================================= */}
+      {/* ABA: PEDIDOS EXTERNOS DE MARKETPLACES                                     */}
+      {/* ========================================================================= */}
+      {mainView === "orders" && (
+        <MarketplaceOrdersPanel
+          initialOrders={initialExternalOrders}
+          hasBlingConnected={connectors.some((c: MarketplaceConnectorDTO) => c.platform === "bling" && c.status === "connected")}
+        />
+      )}
+
+      {/* ========================================================================= */}
+      {/* ABA: PERGUNTAS PRÉ-VENDA (MERCADO LIVRE Q&A)                              */}
+      {/* ========================================================================= */}
+      {mainView === "questions" && <MarketplaceQuestionsPanel />}
+
+      {/* ========================================================================= */}
+      {/* ABA: DEPÓSITOS E DARK STORES                                              */}
+      {/* ========================================================================= */}
+      {mainView === "warehouses" && <MarketplaceWarehousesPanel initialLocations={initialLocations} />}
 
       {/* ========================================================================= */}
       {/* ABA 1: CANAIS */}
@@ -778,6 +969,8 @@ function MarketplaceHubPage() {
       {/* ========================================================================= */}
       {mainView === "mapping" && (
         <div className="space-y-4">
+          <MarketplaceCatalogActionsBar />
+
           <div className="rounded-lg border border-border/70 bg-card p-6 shadow-xs space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
               <div>
@@ -791,13 +984,17 @@ function MarketplaceHubPage() {
                   size="sm"
                   onClick={() => {
                     setSelectedProductForMapping(null);
+                    setSelectedMappingProductId(mappings[0]?.id || "");
                     setMappingPlatform("mercadolivre");
+                    setExternalListingId("");
+                    setExternalSku(mappings[0]?.sku || "");
+                    setPriceMarginPercent(0);
                     setMappingModalOpen(true);
                   }}
-                  className="rounded-lg text-xs font-bold gap-2 h-11 min-h-11 sm:h-9 px-4 bg-primary hover:opacity-90 text-primary-foreground cursor-pointer shadow-xs"
+                  className="rounded-lg text-xs font-bold gap-2 h-11 min-h-11 px-4 bg-primary hover:opacity-90 text-primary-foreground cursor-pointer shadow-xs"
                 >
                   <ShoppingBag className="size-3.5" />
-                  <span>Vincular ao Mercado Livre</span>
+                  <span>Vincular Anúncio</span>
                 </Button>
               </div>
             </div>
@@ -873,25 +1070,37 @@ function MarketplaceHubPage() {
                               </div>
                             )}
                           </TableCell>
-                          <TableCell className="text-right space-x-2">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="h-11 min-h-11 sm:h-11 min-h-11 sm:h-9 px-3 text-xs font-medium cursor-pointer"
-                              onClick={() => syncStockMutation.mutate({ productId: item.id, newStockQty: item.stock_on_hand })}
-                              disabled={syncStockMutation.isPending}
-                              title="Sincronizar estoque nos canais"
-                            >
-                              <RefreshCw className={cn("size-3 mr-1", syncStockMutation.isPending && "animate-spin motion-reduce:animate-none")} />
-                              Sync Estoque
-                            </Button>
-                            <Button
-                              size="sm"
-                              className="h-11 min-h-11 sm:h-11 min-h-11 sm:h-9 px-3 text-xs font-semibold bg-foreground text-background cursor-pointer"
-                              onClick={() => handleOpenMapping(item)}
-                            >
-                              <Plus className="size-3 mr-1" /> Vincular Canal
-                            </Button>
+                          <TableCell className="text-right">
+                            <div className="flex flex-wrap justify-end gap-2">
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-11 min-h-11 px-3 text-xs font-medium cursor-pointer"
+                                onClick={() => syncStockMutation.mutate({ productId: item.id, newStockQty: item.stock_on_hand })}
+                                disabled={syncStockMutation.isPending}
+                                title="Sincronizar estoque nos canais"
+                              >
+                                <RefreshCw className={cn("size-3 mr-1", syncStockMutation.isPending && "animate-spin motion-reduce:animate-none")} />
+                                Sync Estoque
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-11 min-h-11 px-3 text-xs font-medium cursor-pointer"
+                                onClick={() => setPublishModalProduct(item)}
+                                title="Publicar ou calcular preço no canal"
+                              >
+                                <Upload className="size-3 mr-1" />
+                                Publicar
+                              </Button>
+                              <Button
+                                size="sm"
+                                className="h-11 min-h-11 px-3 text-xs font-semibold bg-foreground text-background cursor-pointer"
+                                onClick={() => handleOpenMapping(item)}
+                              >
+                                <Plus className="size-3 mr-1" /> Vincular Canal
+                              </Button>
+                            </div>
                           </TableCell>
                         </TableRow>
                       );
@@ -920,14 +1129,26 @@ function MarketplaceHubPage() {
                   Auditoria em tempo real de notificações de pedidos e eventos recebidos de Mercado Livre, iFood, Shopee e APIs fiscais.
                 </p>
               </div>
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-11 min-h-11 sm:h-11 min-h-11 sm:h-9 text-xs cursor-pointer"
-                onClick={() => queryClient.invalidateQueries({ queryKey: ["marketplace-webhook-events"] })}
-              >
-                <RefreshCw className="size-3 mr-1" /> Atualizar Feed
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-11 min-h-11 text-xs cursor-pointer gap-2"
+                  disabled={retryFailedMutation.isPending}
+                  onClick={() => retryFailedMutation.mutate()}
+                >
+                  <RefreshCw className={cn("size-3", retryFailedMutation.isPending && "animate-spin motion-reduce:animate-none")} />
+                  {retryFailedMutation.isPending ? "Reprocessando..." : "Reprocessar Falhas"}
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-11 min-h-11 text-xs cursor-pointer gap-2"
+                  onClick={() => queryClient.invalidateQueries({ queryKey: ["marketplace-webhook-events"] })}
+                >
+                  <RefreshCw className="size-3" /> Atualizar Feed
+                </Button>
+              </div>
             </div>
 
             <div className="border border-border/70 rounded-lg overflow-hidden">
@@ -1080,7 +1301,7 @@ function MarketplaceHubPage() {
             </DialogDescription>
           </DialogHeader>
 
-          {selectedPlatform && ["mercadolivre", "bling"].includes(selectedPlatform.platform) && (
+          {selectedPlatform && ["mercadolivre", "bling", "shopee", "magalu", "ifood"].includes(selectedPlatform.platform) && (
             <div className="pt-1 pb-2 border-b border-border/50">
               <Button
                 type="button"
@@ -1088,17 +1309,20 @@ function MarketplaceHubPage() {
                 size="sm"
                 onClick={async () => {
                   try {
+                    const rawClientId = (formValues.client_id || formValues.partner_id || "").trim();
+                    const rawPartnerKey = (formValues.partner_key || formValues.client_secret || "").trim();
                     const res = await getMarketplaceOAuthUrl({
                       data: {
                         platform: selectedPlatform.platform,
-                        clientId: formValues.client_id || undefined,
+                        clientId: rawClientId && !rawClientId.includes("••••") ? rawClientId : undefined,
+                        partnerKey: rawPartnerKey && !rawPartnerKey.includes("••••") ? rawPartnerKey : undefined,
                       },
                     });
                     if (res?.configured && res.authUrl) {
                       window.location.href = res.authUrl;
                       return;
                     }
-                    toast.info(res?.message || "Preencha o Client ID abaixo para iniciar o OAuth 2.0.");
+                    toast.info(res?.message || "Preencha o Client ID / Partner ID ou configure no Admin Master para iniciar o OAuth 2.0.");
                   } catch (err: any) {
                     toast.error(err?.message || "Falha ao gerar link OAuth 2.0.");
                   }
@@ -1177,10 +1401,13 @@ function MarketplaceHubPage() {
               onClick={async () => {
                 if (!selectedPlatform) return;
                 try {
+                  const cleanPayload = Object.fromEntries(
+                    Object.entries(formValues).filter(([, v]) => v.trim() !== "" && !v.includes("••••"))
+                  );
                   const res = await testMarketplaceConnectorCredentialsFn({
                     data: {
                       platform: selectedPlatform.platform,
-                      credentialPayload: formValues,
+                      credentialPayload: Object.keys(cleanPayload).length > 0 ? cleanPayload : undefined,
                     },
                   });
                   if (res.success) {
@@ -1235,11 +1462,13 @@ function MarketplaceHubPage() {
               <div className="flex items-center gap-2">
                 <Input
                   readOnly
-                  value={
-                    typeof window !== "undefined"
-                      ? `${window.location.origin}/api/webhooks/marketplaces?platform=${selectedPlatform?.platform || "mercadolivre"}`
-                      : `/api/webhooks/marketplaces?platform=${selectedPlatform?.platform || "mercadolivre"}`
-                  }
+                  value={(() => {
+                    const activeStoreId = initialStore?.id || connectors[0]?.store_id || "";
+                    const qs = `platform=${selectedPlatform?.platform || "mercadolivre"}${activeStoreId ? `&store_id=${activeStoreId}` : ""}`;
+                    return typeof window !== "undefined"
+                      ? `${window.location.origin}/api/webhooks/marketplaces?${qs}`
+                      : `/api/webhooks/marketplaces?${qs}`;
+                  })()}
                   className="h-11 min-h-11 text-xs rounded-lg font-mono bg-muted/30"
                 />
                 <Button
@@ -1247,7 +1476,9 @@ function MarketplaceHubPage() {
                   variant="outline"
                   className="h-11 min-h-11 px-3 cursor-pointer"
                   onClick={() => {
-                    const url = `${window.location.origin}/api/webhooks/marketplaces?platform=${selectedPlatform?.platform || "mercadolivre"}`;
+                    const activeStoreId = initialStore?.id || connectors[0]?.store_id || "";
+                    const qs = `platform=${selectedPlatform?.platform || "mercadolivre"}${activeStoreId ? `&store_id=${activeStoreId}` : ""}`;
+                    const url = `${window.location.origin}/api/webhooks/marketplaces?${qs}`;
                     navigator.clipboard.writeText(url);
                     toast.success("Webhook URL copiada para a área de transferência!");
                   }}
@@ -1259,9 +1490,9 @@ function MarketplaceHubPage() {
 
             <div className="rounded-lg bg-muted/40 p-3 text-xs text-muted-foreground space-y-2">
               <p className="font-semibold text-foreground">Garantias Técnicas Ativas:</p>
-              <p>• Idempotência transacional com prevenção estrita de duplicidade.</p>
-              <p>• Inserção automática na tabela mestra de pedidos e KDS.</p>
-              <p>• Baixa de estoque física imediata para SKUs mapeados.</p>
+              <p>• Validação criptográfica HMAC-SHA256 por provedor e janela anti-replay.</p>
+              <p>• Idempotência transacional com pull-back completo da API oficial.</p>
+              <p>• Baixa de estoque isolada por loja e reconciliação no pedido mestre.</p>
             </div>
           </div>
 
@@ -1284,11 +1515,29 @@ function MarketplaceHubPage() {
               Vincular Canal ao Produto
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">
-              {selectedProductForMapping?.title}
+              {selectedProductForMapping?.title || "Selecione o produto local e informe o ID do anúncio externo."}
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-4 py-2">
+            {!selectedProductForMapping && (
+              <div className="space-y-2">
+                <Label className="text-xs font-medium">Produto Local</Label>
+                <select
+                  value={selectedMappingProductId}
+                  onChange={(e) => setSelectedMappingProductId(e.target.value)}
+                  className="w-full h-11 min-h-11 px-3 rounded-lg border border-input bg-background text-xs"
+                >
+                  <option value="">Selecione um produto...</option>
+                  {mappings.map((m: ProductMarketplaceMappingDTO) => (
+                    <option key={m.id} value={m.id}>
+                      {m.title} {m.sku ? `(${m.sku})` : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             <div className="space-y-2">
               <Label className="text-xs font-medium">Plataforma Externa</Label>
               <select
@@ -1296,11 +1545,18 @@ function MarketplaceHubPage() {
                 onChange={(e) => setMappingPlatform(e.target.value as any)}
                 className="w-full h-11 min-h-11 px-3 rounded-lg border border-input bg-background text-xs"
               >
-                <option value="mercadolivre">Mercado Livre</option>
                 <option value="ifood">iFood</option>
+                <option value="99food">99Food</option>
+                <option value="tridelivery">TriDelivery</option>
+                <option value="amoofertas">Amo Ofertas</option>
+                <option value="amodelivery">Amo Delivery</option>
+                <option value="rappi">Rappi</option>
+                <option value="aiqfome">aiqfome</option>
+                <option value="mercadolivre">Mercado Livre</option>
                 <option value="shopee">Shopee</option>
                 <option value="amazon">Amazon Brasil</option>
                 <option value="magalu">Magazine Luiza</option>
+                <option value="bling">Bling ERP v3</option>
               </select>
             </div>
 
@@ -1356,13 +1612,19 @@ function MarketplaceHubPage() {
             <Button
               className="h-11 min-h-11 rounded-lg text-xs font-semibold bg-foreground text-background cursor-pointer"
               onClick={handleSaveMapping}
-              disabled={mapProductMutation.isPending || !externalListingId.trim()}
+              disabled={mapProductMutation.isPending || !externalListingId.trim() || (!selectedProductForMapping && !selectedMappingProductId)}
             >
               {mapProductMutation.isPending ? "Salvando..." : "Salvar Mapeamento"}
             </Button>
           </div>
         </DialogContent>
       </Dialog>
+
+      <PublishAndPriceModal
+        product={publishModalProduct}
+        open={Boolean(publishModalProduct)}
+        onOpenChange={(open) => !open && setPublishModalProduct(null)}
+      />
     </div>
   );
 }

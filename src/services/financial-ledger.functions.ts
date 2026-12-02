@@ -269,9 +269,12 @@ export const transferP2P = createServerFn({ method: "POST" })
     }
 
     const supabase = getServerClient();
-    const idemKey = data.idempotencyKey || `p2p_${identity.id}_${data.recipientProfileId}_${Date.now()}`;
+    const scopedIdemKey = data.idempotencyKey
+      ? `p2p_${identity.id}_${data.idempotencyKey}`
+      : `p2p_${identity.id}_${data.recipientProfileId}_${Date.now()}`;
+    const idemKey = scopedIdemKey;
 
-    // 1. Verifica se já foi executada sob a mesma chave de idempotência
+    // 1. Verifica se já foi executada sob a mesma chave de idempotência (escopo isolado por usuário)
     const { data: existingEntry } = await supabase
       .from("financial_ledger_entries")
       .select("id, transaction_id")
@@ -745,7 +748,11 @@ export const getReceiptDetails = createServerFn({ method: "GET" })
   )
   .handler(async ({ data: { idOrCode } }): Promise<FinancialReceiptDTO | null> => {
     const identity = await getServerIdentity();
+    if (!identity?.id) throw new Error("Autenticação obrigatória para visualizar comprovante.");
     const supabase = getServerClient();
+
+    const sanitizedCode = idOrCode.replace(/[^a-zA-Z0-9_-]/g, "");
+    if (!sanitizedCode) return null;
 
     let query = supabase
       .from("financial_receipts")
@@ -753,11 +760,11 @@ export const getReceiptDetails = createServerFn({ method: "GET" })
       .or(`payer_profile_id.eq.${identity.id},payee_profile_id.eq.${identity.id}`);
 
     // Verifica se é UUID ou código alfanumérico
-    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idOrCode);
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sanitizedCode);
     if (isUuid) {
-      query = query.eq("id", idOrCode);
+      query = query.eq("id", sanitizedCode);
     } else {
-      query = query.or(`authentication_code.eq.${idOrCode},transaction_id.eq.${idOrCode}`);
+      query = query.or(`authentication_code.eq.${sanitizedCode},transaction_id.eq.${sanitizedCode}`);
     }
 
     const { data, error } = await query.maybeSingle();

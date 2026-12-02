@@ -11,20 +11,12 @@ import { FormTextarea as Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/badge";
 import { formatDate, formatCurrency } from "@/lib/formatters";
+import { slugify } from "@/lib/slug-utils";
 import { SheetPage } from "@/components/ui/sheet-page";
 import { toast } from "sonner";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
-
-function slugify(s: string) {
-  return s
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
-}
 
 const STEPS = [
   "Essencial",
@@ -55,6 +47,9 @@ const tourWizardSchema = z
     includes: z.array(z.string()).default([]),
     excludes: z.array(z.string()).default([]),
     hasFlights: z.boolean().default(false),
+    departureCity: z.string().optional(),
+    departureTime: z.string().optional(),
+    returnTime: z.string().optional(),
     coverUrl: z.string().optional().nullable(),
     itinerary: z
       .array(
@@ -94,6 +89,20 @@ const tourWizardSchema = z
         }),
       )
       .default([]),
+    // Condições Comerciais & Pagamento
+    acceptsPix: z.boolean().default(true),
+    pixDiscountPercent: z.number().min(0).max(50).default(5),
+    acceptsCard: z.boolean().default(true),
+    maxInstallments: z.number().min(1).max(36).default(12),
+    feeFreeInstallments: z.number().min(1).max(36).default(12),
+    acceptsBoleto: z.boolean().default(false),
+    boletoInstallments: z.number().min(1).max(36).default(10),
+    applyDepositRule: z.boolean().default(false),
+    depositPercent: z.number().min(0).max(100).default(0),
+    fullPaymentBeforeDeparture: z.boolean().default(true),
+    allowOnlineGatewayPayment: z.boolean().default(false),
+    paymentGatewayUrl: z.string().optional(),
+    paymentTermsText: z.string().optional(),
   })
   .refine(
     (data) => {
@@ -214,6 +223,17 @@ export function NewGroupTourWizard({
   const watchYoutubeUrl = watch("youtubeUrl");
   const watchPricingTiers = watch("pricingTiers");
   const watchExtraOptions = watch("extraOptions");
+  const watchMaxInstallments = watch("maxInstallments") || 12;
+  const watchFeeFreeInstallments = watch("feeFreeInstallments") || 12;
+  const watchPixDiscountPercent = watch("pixDiscountPercent") ?? 5;
+  const watchAcceptsBoleto = watch("acceptsBoleto") ?? false;
+  const watchBoletoInstallments = watch("boletoInstallments") || 10;
+  const watchApplyDepositRule = watch("applyDepositRule") ?? false;
+  const watchDepositPercent = watch("depositPercent") ?? 0;
+  const watchFullPaymentBeforeDeparture = watch("fullPaymentBeforeDeparture") ?? true;
+  const watchAllowOnlineGatewayPayment = watch("allowOnlineGatewayPayment") ?? false;
+  const watchPaymentGatewayUrl = watch("paymentGatewayUrl") || "";
+  const watchPaymentTermsText = watch("paymentTermsText");
 
   const busesQ = useQuery({
     queryKey: ["bus-layouts", agencyId],
@@ -307,18 +327,48 @@ export function NewGroupTourWizard({
   async function onSubmit(data: TourWizardFormData) {
     setSubmitting(true);
     try {
+      const payParts: string[] = [];
+      if (data.allowOnlineGatewayPayment) {
+        payParts.push("Pagamento online via gateway seguro");
+      }
+      if (data.maxInstallments) {
+        payParts.push(
+          `Até ${data.maxInstallments}x no cartão${(data.feeFreeInstallments || 12) >= data.maxInstallments ? " sem juros" : ""}`,
+        );
+      }
+      if (data.pixDiscountPercent && data.pixDiscountPercent > 0) {
+        payParts.push(`${data.pixDiscountPercent}% de desconto à vista via PIX`);
+      }
+      if (data.acceptsBoleto) {
+        payParts.push(`Boleto bancário em até ${data.boletoInstallments || 10}x`);
+      }
+      if (data.applyDepositRule && data.depositPercent && data.depositPercent > 0) {
+        payParts.push(`Entrada mínima de ${data.depositPercent}%`);
+        if (data.fullPaymentBeforeDeparture) {
+          payParts.push("Quitação total até a data do embarque");
+        }
+      }
+      if (data.paymentTermsText && data.paymentTermsText.trim()) {
+        payParts.push(data.paymentTermsText.trim());
+      }
+      const paymentConditions = payParts.join(" · ") || undefined;
+
       await createGroupTour({
         data: {
           title: data.title,
           slug: data.slug || slugify(data.title) + "-" + crypto.randomUUID(),
           destination: data.destination || "Destino",
-          departureCity: "São Miguel do Oeste",
+          departureCity: (data.departureCity || "").trim() || "A Definir",
           departureDate: data.departure || new Date().toISOString(),
-          departureTime: "06:00",
+          departureTime: (data.departureTime || "").trim() || "06:00",
           returnDate: data.ret || new Date().toISOString(),
-          returnTime: "20:00",
+          returnTime: (data.returnTime || "").trim() || "20:00",
           totalSeats: data.seats || 46,
           priceCents: Math.round((data.price || 0) * 100),
+          paymentConditions,
+          applyDepositRule: Boolean(data.applyDepositRule),
+          depositPercent: data.applyDepositRule ? Number(data.depositPercent || 10) : 0,
+          fullPaymentBeforeDeparture: Boolean(data.applyDepositRule && data.fullPaymentBeforeDeparture),
           includedItems: data.includes || [],
           excludedItems: data.excludes || [],
           notes: data.hotelDescription || undefined,
@@ -337,6 +387,27 @@ export function NewGroupTourWizard({
           promoMedia: {
             youtube_url: data.youtubeUrl || "",
           },
+          hotels: data.hotelName
+            ? [
+                {
+                  id: "wizard-hotel-1",
+                  hotel_name: data.hotelName,
+                  stars: Number(data.hotelStars || 3),
+                  checkin_date: data.hotelCheckIn || undefined,
+                  checkout_date: data.hotelCheckOut || undefined,
+                  amenities: data.hotelAmenities || [],
+                  images: data.hotelGallery || [],
+                },
+              ]
+            : [],
+          media: [
+            ...(data.coverUrl
+              ? [{ id: "wizard-cover", url: data.coverUrl, type: "image" as const, order: 0 }]
+              : []),
+            ...(data.youtubeUrl
+              ? [{ id: "wizard-video", url: data.youtubeUrl, type: "video" as const, order: 1 }]
+              : []),
+          ],
           pricingTiers: data.pricingTiers || [],
           extraOptions: data.extraOptions || [],
           itinerary: data.itinerary.map((item) => ({
@@ -487,15 +558,16 @@ export function NewGroupTourWizard({
                 </div>
                 <Field label="Slug (URL Amigável)" error={errors.slug?.message}>
                   <div className="flex items-center gap-2">
-                    <span className="text-muted-foreground bg-surface-alt px-3 py-2 rounded-full border border-border text-sm">
+                    <span className="text-muted-foreground bg-surface-alt px-3 h-11 sm:h-9 inline-flex items-center rounded-lg border border-border/70 text-xs font-mono">
                       /tour/
                     </span>
                     <Input {...register("slug")} placeholder="reveillon-gramado-2027" />
                     <Button
-                      variant="ghost"
+                      variant="outline"
+                      size="sm"
                       type="button"
                       onClick={generateSlug}
-                      className="shrink-0 h-9 min-h-11 sm:min-h-0"
+                      className="shrink-0 h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg border-border/70"
                     >
                       Gerar
                     </Button>
@@ -602,6 +674,7 @@ export function NewGroupTourWizard({
                         <Button
                           key={amenity}
                           type="button"
+                          variant="outline"
                           onClick={() => {
                             const current = watchHotelAmenities || [];
                             const next = selected
@@ -609,10 +682,10 @@ export function NewGroupTourWizard({
                               : [...current, amenity];
                             setValue("hotelAmenities", next, { shouldValidate: true });
                           }}
-                          className={`px-3 py-2 rounded-full text-xs font-medium border transition-colors duration-200 duration-200 cursor-pointer ${
+                          className={`px-3 py-2 h-11 min-h-11 sm:h-8 sm:min-h-8 rounded-lg text-xs font-medium border transition-colors duration-200 cursor-pointer ${
                             selected
-                              ? "bg-brand/10 border-brand text-brand  shadow-brand/10"
-                              : "bg-surface-alt/55 border-border text-muted-foreground hover:border-muted-foreground/30"
+                              ? "bg-brand/10 border-brand text-brand shadow-brand/10"
+                              : "bg-surface-alt/55 border-border/70 text-muted-foreground hover:border-muted-foreground/30"
                           }`}
                         >
                           {amenity}
@@ -898,6 +971,193 @@ export function NewGroupTourWizard({
                   Incluir Voos no Pacote Base
                 </label>
 
+                {/* Condições Comerciais & Pagamento Unificadas */}
+                <div className="p-5 rounded-2xl bg-card border border-border space-y-4">
+                  <div className="flex items-center justify-between pb-2 border-b border-border">
+                    <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-foreground">
+                      <DollarSign className="size-4 text-primary" />
+                      <span>Condições Comerciais & Pagamento</span>
+                    </div>
+                    {(watchPrice || 0) > 0 && (
+                      <span className="text-xs font-mono font-bold text-primary">
+                        Até {watchMaxInstallments}x de R${" "}
+                        {((watchPrice || 0) / watchMaxInstallments).toLocaleString("pt-BR", {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                        })}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="space-y-1">
+                      <Field label={`Parcelamento no Cartão (${watchMaxInstallments}x)`}>
+                        <input
+                          type="range"
+                          min={1}
+                          max={24}
+                          step={1}
+                          value={watchMaxInstallments}
+                          onChange={(e) =>
+                            setValue("maxInstallments", Number(e.target.value), {
+                              shouldValidate: true,
+                            })
+                          }
+                          className="w-full h-2 rounded-full accent-primary cursor-pointer mt-3"
+                          aria-label="Máximo de parcelas no cartão"
+                        />
+                      </Field>
+                    </div>
+
+                    <div className="space-y-1">
+                      <Field label="Parcelas Sem Juros">
+                        <Input
+                          type="number"
+                          min={1}
+                          max={watchMaxInstallments}
+                          value={watchFeeFreeInstallments}
+                          onChange={(e) =>
+                            setValue("feeFreeInstallments", Number(e.target.value), {
+                              shouldValidate: true,
+                            })
+                          }
+                          className="h-11 text-xs font-mono"
+                        />
+                      </Field>
+                    </div>
+
+                    <div className="space-y-1">
+                      <Field label="Desconto à Vista no PIX (%)">
+                        <Input
+                          type="number"
+                          min={0}
+                          max={50}
+                          value={watchPixDiscountPercent}
+                          onChange={(e) =>
+                            setValue("pixDiscountPercent", Number(e.target.value), {
+                              shouldValidate: true,
+                            })
+                          }
+                          className="h-11 text-xs font-mono"
+                        />
+                      </Field>
+                    </div>
+
+                    <div className="space-y-2 sm:col-span-3 p-3 rounded-lg bg-muted/20 border border-border/50">
+                      <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer select-none min-h-11">
+                        <input
+                          type="checkbox"
+                          checked={watchApplyDepositRule}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setValue("applyDepositRule", checked, { shouldValidate: true });
+                            if (checked && watchDepositPercent <= 0) {
+                              setValue("depositPercent", 10, { shouldValidate: true });
+                            } else if (!checked) {
+                              setValue("depositPercent", 0, { shouldValidate: true });
+                            }
+                          }}
+                          className="rounded size-4 text-primary focus:ring-primary"
+                        />
+                        <span>Aplicar Regra de Sinal Antecipado + Saldo neste grupo</span>
+                      </label>
+
+                      {watchApplyDepositRule && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-border/30">
+                          <Field label="Sinal Mínimo de Entrada (%)">
+                            <Input
+                              type="number"
+                              min={5}
+                              max={90}
+                              value={watchDepositPercent || 10}
+                              onChange={(e) =>
+                                setValue("depositPercent", Math.min(90, Math.max(5, Number(e.target.value) || 10)), {
+                                  shouldValidate: true,
+                                })
+                              }
+                              className="h-11 text-xs font-mono"
+                            />
+                          </Field>
+                          <div className="flex items-end">
+                            <label className="flex items-center gap-2 text-xs font-medium cursor-pointer select-none min-h-11 px-3 rounded-lg border border-border/60 bg-background w-full">
+                              <input
+                                type="checkbox"
+                                checked={watchFullPaymentBeforeDeparture}
+                                onChange={(e) =>
+                                  setValue("fullPaymentBeforeDeparture", e.target.checked, { shouldValidate: true })
+                                }
+                                className="rounded size-4 text-primary focus:ring-primary"
+                              />
+                              <span>Quitação total até a data do embarque</span>
+                            </label>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2 pt-2 border-t border-border">
+                    <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={watchAcceptsBoleto}
+                        onChange={(e) =>
+                          setValue("acceptsBoleto", e.target.checked, { shouldValidate: true })
+                        }
+                        className="rounded size-4 text-primary focus:ring-primary"
+                      />
+                      <span>Aceita Boleto Bancário Parcelado</span>
+                    </label>
+                    {watchAcceptsBoleto && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                        <Field label="Máximo de Parcelas no Boleto">
+                          <Input
+                            type="number"
+                            min={1}
+                            max={24}
+                            value={watchBoletoInstallments}
+                            onChange={(e) =>
+                              setValue("boletoInstallments", Number(e.target.value), {
+                                shouldValidate: true,
+                              })
+                            }
+                            className="h-11 text-xs font-mono"
+                          />
+                        </Field>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="space-y-2 pt-2 border-t border-border">
+                    <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={watchAllowOnlineGatewayPayment}
+                        onChange={(e) =>
+                          setValue("allowOnlineGatewayPayment", e.target.checked, { shouldValidate: true })
+                        }
+                        className="rounded size-4 text-primary focus:ring-primary"
+                      />
+                      <span>Habilitar Pagamento Online via Gateway (Cartão / PIX)</span>
+                    </label>
+                    {watchAllowOnlineGatewayPayment && (
+                      <div className="pt-1">
+                        <Field label="Link / URL de Pagamento Direto (Opcional)">
+                          <Input
+                            type="url"
+                            value={watchPaymentGatewayUrl}
+                            onChange={(e) =>
+                              setValue("paymentGatewayUrl", e.target.value, { shouldValidate: true })
+                            }
+                            placeholder="https://seguro.agencia.com.br/checkout/..."
+                            className="h-11 text-xs font-mono"
+                          />
+                        </Field>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   {/* Includes */}
                   <div className="space-y-3">
@@ -1172,6 +1432,35 @@ export function NewGroupTourWizard({
                       </div>
                     )}
                   </div>
+
+                  <div className="space-y-2 pt-2 border-t border-border">
+                    <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={watchAllowOnlineGatewayPayment}
+                        onChange={(e) =>
+                          setValue("allowOnlineGatewayPayment", e.target.checked, { shouldValidate: true })
+                        }
+                        className="rounded size-4 text-primary focus:ring-primary"
+                      />
+                      <span>Habilitar Pagamento Online via Gateway (Cartão / PIX)</span>
+                    </label>
+                    {watchAllowOnlineGatewayPayment && (
+                      <div className="pt-1">
+                        <Field label="Link / URL de Pagamento Direto (Opcional)">
+                          <Input
+                            type="url"
+                            value={watchPaymentGatewayUrl}
+                            onChange={(e) =>
+                              setValue("paymentGatewayUrl", e.target.value, { shouldValidate: true })
+                            }
+                            placeholder="https://seguro.agencia.com.br/checkout/..."
+                            className="h-11 text-xs font-mono"
+                          />
+                        </Field>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             )}
@@ -1217,6 +1506,13 @@ export function NewGroupTourWizard({
                         <span className="text-muted-foreground">Preço Base:</span>
                         <strong className="text-brand font-mono text-sm">
                           R$ {watchPrice.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                        </strong>
+                      </div>
+                      <div className="flex flex-col">
+                        <span className="text-muted-foreground">Condição Comercial:</span>
+                        <strong className="text-xs">
+                          Até {watchMaxInstallments}x{" "}
+                          {watchPixDiscountPercent > 0 ? `· ${watchPixDiscountPercent}% OFF no PIX` : ""}
                         </strong>
                       </div>
                       <div className="flex flex-col">

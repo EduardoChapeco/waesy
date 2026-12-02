@@ -3,25 +3,67 @@ import { z } from "zod";
 import { createHash } from "node:crypto";
 import { getServerClient } from "@/lib/supabase";
 import { enforceRateLimit } from "@/lib/rate-limiter";
+import { assertStoreAccess, STAFF_ROLES } from "@/lib/identity-core";
 import { BuilderAssetRefSchema, STUDIO_UPLOAD_RIGHTS_ATTESTATION_VERSION, type BuilderAssetRef } from "@/lib/builder/asset-contract";
+import { classifyChatFile, extensionForMime, resolveNormalizedMimeType } from "@/lib/chat-media-attachment";
 
 const ALLOWED_MIME_TYPES = new Set([
   "image/jpeg",
+  "image/jpg",
   "image/png",
   "image/webp",
   "image/gif",
   "image/svg+xml",
   "image/avif",
+  "image/bmp",
   "video/mp4",
   "video/webm",
   "video/quicktime",
+  "video/x-matroska",
+  "video/x-msvideo",
+  "video/3gpp",
+  "audio/mpeg",
+  "audio/mp3",
+  "audio/ogg",
+  "audio/opus",
+  "audio/wav",
+  "audio/x-wav",
+  "audio/webm",
+  "audio/mp4",
+  "audio/x-m4a",
+  "audio/aac",
   "application/pdf",
   "text/plain",
+  "text/markdown",
+  "text/x-markdown",
   "text/csv",
+  "text/rtf",
+  "application/rtf",
+  "application/json",
+  "application/xml",
+  "text/xml",
   "application/msword",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.ms-excel",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.ms-powerpoint",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   "application/zip",
+  "application/x-zip-compressed",
+  "application/vnd.rar",
+  "application/x-rar-compressed",
+  "application/x-7z-compressed",
   "application/octet-stream",
+]);
+
+const PRIVATE_SIGNED_BUCKETS = new Set([
+  "payment-proofs",
+  "rma-proofs",
+  "legal-documents",
+  "receipts",
+  "order-receipts",
+  "identity-vault",
+  "copilot-uploads",
 ]);
 
 const ALLOWED_BFF_BUCKETS = new Set([
@@ -34,6 +76,8 @@ const ALLOWED_BFF_BUCKETS = new Set([
   "covers",
   "avatars",
   "banners",
+  "home-banners",
+  "home-categories",
   "post-media",
   "public_media",
   "legal-documents",
@@ -41,9 +85,14 @@ const ALLOWED_BFF_BUCKETS = new Set([
   "order-receipts",
   "identity-vault",
   "store-assets",
+  "brand-assets",
   "destination-media",
+  "recipes",
   "social",
   "copilot-uploads",
+  "viability-reports",
+  "task-attachments",
+  "support-attachments",
 ]);
 
 const MAX_INLINE_UPLOAD_BYTES = 20 * 1024 * 1024;
@@ -79,14 +128,9 @@ function validateMimeType(contentType: string) {
   const cleanType = contentType.toLowerCase().split(";")[0].trim();
   if (!ALLOWED_MIME_TYPES.has(cleanType)) {
     throw new Error(
-      `Tipo de arquivo não permitido (${contentType}). Aceitos: imagens, vídeos, PDFs, documentos (DOC/DOCX) e textos/logs.`,
+      `Tipo de arquivo não permitido (${contentType}). Aceitos: imagens, GIFs, vídeos, áudios, PDFs, planilhas, apresentações, documentos e arquivos compactados.`,
     );
   }
-}
-
-function extensionForMime(contentType: string): string {
-  const map: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif", "image/avif": "avif", "image/svg+xml": "svg", "video/mp4": "mp4", "video/webm": "webm", "video/quicktime": "mov" };
-  return map[contentType.toLowerCase().split(";")[0].trim()] || "bin";
 }
 
 function inspectImageDimensions(buffer: Buffer, contentType: string): { width: number | null; height: number | null } {
@@ -126,36 +170,61 @@ export const getSignedUploadUrl = createServerFn({ method: "POST" })
         "covers",
         "avatars",
         "banners",
+        "home-banners",
+        "home-categories",
         "post-media",
         "public_media",
         "legal-documents",
         "receipts",
+        "order-receipts",
         "identity-vault",
         "store-assets",
+        "brand-assets",
         "destination-media",
+        "recipes",
         "social",
+        "copilot-uploads",
+        "task-attachments",
+        "support-attachments",
       ]),
       contentType: z.string(),
     }),
   )
   .handler(async ({ data: { fileName, bucket, contentType } }) => {
     try {
-      validateMimeType(contentType);
+      const normalizedType = resolveNormalizedMimeType(contentType, fileName);
+      validateMimeType(normalizedType);
 
       const supabase = getServerClient();
-      const ext = fileName.split(".").pop() || "png";
+      const ext = extensionForMime(normalizedType, fileName);
 
       const { getServerIdentity } = await import("@/lib/server-access");
-      const { store_id, id: userId } = await getServerIdentity();
-      if (!store_id && !userId) throw new Error("Não autorizado");
+      const { store_id, id: userId, role } = await getServerIdentity();
+      if (!userId) throw new Error("Faça login para enviar arquivos.");
 
-      enforceRateLimit(userId || store_id || "guest", "media_upload");
+      enforceRateLimit(userId, "media_upload");
 
-      const folder = store_id || userId;
+      const adminOnlyBuckets = new Set([
+        "home-banners",
+        "home-categories",
+      ]);
+      const isStaffUser = role !== "customer" && Boolean(store_id);
+      if (adminOnlyBuckets.has(bucket) && role !== "platform_admin" && !isStaffUser) {
+        throw new Error("Bucket restrito à administração da plataforma.");
+      }
+
+      const folder = isStaffUser && store_id ? store_id : userId;
       const uniqueName = `${folder}/${Date.now()}-${Math.random().toString(36).substring(2, 15)}.${ext}`;
 
-      // Tenta criar a URL assinada
+      // Tenta criar a URL assinada; se o bucket ainda não existir no Storage, provisiona e tenta novamente
       let result = await supabase.storage.from(bucket).createSignedUploadUrl(uniqueName);
+
+      if (result.error && /not found|bucket/i.test(result.error.message || "")) {
+        await supabase.storage
+          .createBucket(bucket, { public: !PRIVATE_SIGNED_BUCKETS.has(bucket) })
+          .catch(() => null);
+        result = await supabase.storage.from(bucket).createSignedUploadUrl(uniqueName);
+      }
 
       if (result.error || !result.data) {
         throw new Error(`Erro ao gerar URL de upload: ${result.error?.message}`);
@@ -244,20 +313,27 @@ export const uploadStoreMedia = createServerFn({ method: "POST" })
       fileType: z.string().min(1),
       base64Data: z.string().min(1),
       bucket: z.string().default("cms-media"),
+      storeId: z.string().uuid().optional(),
     }),
   )
-  .handler(async ({ data: { fileName, fileType, base64Data, bucket } }) => {
+  .handler(async ({ data: { fileName, fileType, base64Data, bucket, storeId } }) => {
     try {
       validateMimeType(fileType);
       assertAllowedBffBucket(bucket);
 
-      const { requireStaff } = await import("@/lib/server-access");
-      const identity = await requireStaff();
+      const { getServerIdentity } = await import("@/lib/server-access");
+      const identity = await getServerIdentity();
+      if (!identity?.id) {
+        throw new Error("Sessão não autenticada. Faça login para enviar arquivos.");
+      }
+      if (storeId) {
+        assertStoreAccess(identity, STAFF_ROLES, storeId);
+      }
       enforceRateLimit(identity.id, "media_upload");
 
       const supabase = getServerClient();
       const ext = fileName.split(".").pop() || "png";
-      const folder = identity.store_id;
+      const folder = storeId || identity.store_id || identity.id;
       const uniqueName = `stores/${folder}/${Date.now()}-${Math.random().toString(36).substring(2, 9)}.${ext}`;
 
       // Extrai os bytes a partir da string base64
@@ -268,15 +344,36 @@ export const uploadStoreMedia = createServerFn({ method: "POST" })
         upsert: true,
       });
 
+      if (uploadError && /not found|bucket/i.test(uploadError.message || "")) {
+        await supabase.storage
+          .createBucket(bucket, { public: !PRIVATE_SIGNED_BUCKETS.has(bucket) })
+          .catch(() => null);
+        const retry = await supabase.storage.from(bucket).upload(uniqueName, buffer, {
+          contentType: fileType,
+          upsert: true,
+        });
+        uploadError = retry.error;
+      }
+
       if (uploadError) {
         throw new Error(`Erro ao fazer upload da mídia: ${uploadError.message}`);
       }
 
       const { data: publicUrlData } = supabase.storage.from(bucket).getPublicUrl(uniqueName);
+      let resolvedUrl = publicUrlData.publicUrl;
+      if (PRIVATE_SIGNED_BUCKETS.has(bucket)) {
+        const { data: signedData } = await supabase.storage
+          .from(bucket)
+          .createSignedUrl(uniqueName, 60 * 60 * 6);
+        if (signedData?.signedUrl) {
+          resolvedUrl = signedData.signedUrl;
+        }
+      }
 
       return {
-        url: publicUrlData.publicUrl,
+        url: resolvedUrl,
         path: uniqueName,
+        bucket,
       };
     } catch (e: any) {
       console.error("[storage] uploadStoreMedia error:", e);
@@ -333,6 +430,119 @@ export const uploadPostMedia = createServerFn({ method: "POST" })
   });
 
 /**
+ * Upload autenticado de comprovante financeiro (payment-proofs) ou memória de grupo (post-media)
+ * validando vínculo do usuário com a viagem no servidor.
+ */
+export const uploadTravelerTripAttachment = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      tripId: z.string().uuid("ID de viagem inválido"),
+      kind: z.enum(["receipt", "group_memory"]),
+      fileName: z.string().min(1).max(256),
+      fileType: z.string().min(1).max(120),
+      base64Data: z.string().min(1),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const { tripId, kind, fileName, fileType, base64Data } = data;
+    validateMimeType(fileType);
+
+    const { getServerIdentity } = await import("@/lib/server-access");
+    const identity = await getServerIdentity();
+    if (!identity?.id) {
+      throw new Error("Faça login para enviar anexos nesta viagem.");
+    }
+
+    enforceRateLimit(identity.id, "media_upload");
+    const supabase = getServerClient();
+
+    const { data: trip, error: tripErr } = await supabase
+      .from("tourism_trips")
+      .select("id, store_id, customer_id, client_email, client_document")
+      .eq("id", tripId)
+      .maybeSingle();
+
+    if (tripErr || !trip) {
+      throw new Error("Viagem não encontrada.");
+    }
+
+    const isStaff =
+      identity.role === "platform_admin" ||
+      (identity.role !== "customer" && Boolean(identity.store_id) && identity.store_id === trip.store_id);
+
+    if (!isStaff) {
+      const { data: profile } = await supabase
+        .from("profiles")
+        .select("cpf")
+        .eq("id", identity.id)
+        .maybeSingle();
+      const userEmail = String(identity.email || "").trim().toLowerCase();
+      const rawUserCpf = String(profile?.cpf || "").replace(/\D/g, "");
+      const userCpf = rawUserCpf.length === 11 && !/^(\d)\1{10}$/.test(rawUserCpf) ? rawUserCpf : "";
+      const rawTripCpf = String(trip.client_document || "").replace(/\D/g, "");
+      const tripCpf = rawTripCpf.length === 11 && !/^(\d)\1{10}$/.test(rawTripCpf) ? rawTripCpf : "";
+
+      let isPassenger = false;
+      if (userEmail || userCpf) {
+        const { data: paxRows } = await supabase
+          .from("trip_passengers")
+          .select("email, document")
+          .eq("trip_id", tripId);
+        isPassenger = (paxRows || []).some((p: any) => {
+          const pCpf = String(p.document || "").replace(/\D/g, "");
+          return (
+            (Boolean(userEmail) && String(p.email || "").trim().toLowerCase() === userEmail) ||
+            (Boolean(userCpf) && pCpf === userCpf)
+          );
+        });
+      }
+
+      const isOwner =
+        trip.customer_id === identity.id ||
+        (Boolean(userEmail) && String(trip.client_email || "").trim().toLowerCase() === userEmail) ||
+        (Boolean(userCpf) && tripCpf === userCpf);
+
+      if (!isOwner && !isPassenger) {
+        throw new Error("Acesso negado para enviar anexos nesta viagem.");
+      }
+    }
+
+    const bucket = kind === "receipt" ? "payment-proofs" : "post-media";
+    const ext = (fileName.split(".").pop() || "bin").replace(/[^a-zA-Z0-9]/g, "").slice(0, 10) || "bin";
+    const objectPath = `${trip.store_id}/${tripId}/${identity.id}/${Date.now()}-${Math.random().toString(36).substring(2, 8)}.${ext}`;
+    const buffer = decodeInlineUpload(base64Data);
+
+    const { error: uploadError } = await supabase.storage.from(bucket).upload(objectPath, buffer, {
+      contentType: fileType,
+      upsert: true,
+    });
+    if (uploadError) {
+      throw new Error(`Falha ao gravar arquivo no Storage: ${uploadError.message}`);
+    }
+
+    let resolvedUrl: string;
+    if (PRIVATE_SIGNED_BUCKETS.has(bucket)) {
+      const { data: signedData, error: signErr } = await supabase.storage
+        .from(bucket)
+        .createSignedUrl(objectPath, 60 * 60 * 24);
+      if (signErr || !signedData?.signedUrl) {
+        throw new Error(`Arquivo salvo, mas falha ao assinar URL: ${signErr?.message || "URL ausente"}`);
+      }
+      resolvedUrl = signedData.signedUrl;
+    } else {
+      const { data: publicUrlData } = supabase.storage.from(bucket).getPublicUrl(objectPath);
+      resolvedUrl = publicUrlData.publicUrl;
+    }
+
+    return {
+      success: true,
+      url: resolvedUrl,
+      path: objectPath,
+      bucket,
+    };
+  });
+
+/**
  * Upload de mídia para a administração global (Admin Master)
  * Utilizado para ícones customizados, cards de super nichos e banners do app.
  */
@@ -384,7 +594,7 @@ export const uploadAdminMedia = createServerFn({ method: "POST" })
 
 /**
  * Upload universal e resiliente de mídia (imagens e vídeos) via Server Function
- * Bypassa RLS client-side através do service_role e auto-cria buckets faltantes.
+ * Bypassa RLS client-side através do service_role com validação prévia de bucket/MIME.
  */
 export const uploadMediaUniversal = createServerFn({ method: "POST" })
   .validator(
@@ -408,7 +618,8 @@ export const uploadMediaUniversal = createServerFn({ method: "POST" })
     try {
       assertAllowedBffBucket(bucket);
       assertSafeFolder(folder);
-      validateMimeType(fileType);
+      const normalizedType = resolveNormalizedMimeType(fileType, fileName);
+      validateMimeType(normalizedType);
       const { getServerIdentity, requireAdmin } = await import("@/lib/server-access");
       const identity = studioAsset ? await requireAdmin() : await getServerIdentity();
       if (!identity.id) throw new Error("Faça login para enviar mídia.");
@@ -417,7 +628,6 @@ export const uploadMediaUniversal = createServerFn({ method: "POST" })
       if (studioAsset && (bucket !== "public_media" || folder !== "builder" || !identity.store_id)) {
         throw new Error("Upload Studio exige administrador de loja, pasta builder e bucket público aprovado.");
       }
-      const normalizedType = fileType.toLowerCase().split(";")[0].trim();
       if (studioAsset && !normalizedType.startsWith("image/")) {
         throw new Error("O ledger Studio aceita somente arquivos de imagem.");
       }
@@ -426,7 +636,7 @@ export const uploadMediaUniversal = createServerFn({ method: "POST" })
       }
       const supabase = getServerClient();
       storageClient = supabase;
-      const ext = extensionForMime(normalizedType);
+      const ext = extensionForMime(normalizedType, fileName);
       const cleanName = `${Date.now()}_${Math.random().toString(36).substring(2, 9)}.${ext}`;
       const tenantNamespace = identity.store_id || identity.id;
       const uniqueName = `${tenantNamespace}/${folder}/${cleanName}`;
@@ -446,6 +656,49 @@ export const uploadMediaUniversal = createServerFn({ method: "POST" })
       }
       const sha256 = createHash("sha256").update(buffer).digest("hex");
       const dimensions = normalizedType.startsWith("image/") ? inspectImageDimensions(buffer, normalizedType) : { width: null, height: null };
+
+      // Deduplicação por conteúdo (sha256) para ativos de Studio na mesma loja
+      if (studioAsset && identity.store_id) {
+        try {
+          const { data: existingAsset } = await supabase
+            .from("media_assets")
+            .select("id, file_path, public_url, mime_type, file_size, rights_attested_at")
+            .eq("store_id", identity.store_id)
+            .eq("sha256", sha256)
+            .limit(1)
+            .maybeSingle();
+          if (existingAsset?.id && existingAsset.public_url) {
+            const reusedAssetRef = BuilderAssetRefSchema.parse({
+              asset_id: existingAsset.id,
+              provider: "upload",
+              source_asset_id: existingAsset.file_path,
+              source_url: existingAsset.public_url,
+              license_id: "user-rights-attestation",
+              usage_slot: studioAsset.usageSlot,
+              alt_text: studioAsset.altText || null,
+              download_event_status: "not-required",
+              byte_size: existingAsset.file_size || buffer.byteLength,
+              mime_type: existingAsset.mime_type || normalizedType,
+              width: dimensions.width,
+              height: dimensions.height,
+              provenance_state: "user-provided",
+              captured_at: existingAsset.rights_attested_at || new Date().toISOString(),
+              rights_attested_at: existingAsset.rights_attested_at || new Date().toISOString(),
+            });
+            return {
+              success: true,
+              url: existingAsset.public_url,
+              path: existingAsset.file_path,
+              signedUrl: null,
+              bucket,
+              sha256,
+              assetRef: reusedAssetRef,
+            };
+          }
+        } catch {
+          // Segue com upload normal se coluna sha256 ainda não estiver no schema cache
+        }
+      }
 
       let { error: uploadError } = await supabase.storage.from(bucket).upload(uniqueName, buffer, {
         contentType: normalizedType,
@@ -475,6 +728,7 @@ export const uploadMediaUniversal = createServerFn({ method: "POST" })
             bucket_name: bucket,
             file_path: uniqueName,
             public_url: url,
+            sha256,
             uploaded_by: identity.id,
             studio_usage_slot: studioAsset.usageSlot,
             rights_attested_at: rightsAttestedAt,
@@ -508,12 +762,20 @@ export const uploadMediaUniversal = createServerFn({ method: "POST" })
         });
         studioUploadPath = null;
         studioLedgerId = null;
+      } else if (!PRIVATE_SIGNED_BUCKETS.has(bucket)) {
+        const { data: publicUrlData } = supabase.storage.from(bucket).getPublicUrl(uniqueName);
+        if (!publicUrlData?.publicUrl) {
+          throw new Error("Erro ao resolver URL pública da mídia.");
+        }
+        url = publicUrlData.publicUrl;
       } else {
         const { data: signedUrlData, error: signedUrlError } = await supabase.storage.from(bucket).createSignedUrl(uniqueName, 60 * 60);
         if (signedUrlError || !signedUrlData?.signedUrl) throw new Error(`Erro ao gerar URL assinada da mídia: ${signedUrlError?.message || "URL ausente"}`);
         url = signedUrlData.signedUrl;
         signedUrl = signedUrlData.signedUrl;
       }
+
+      const classified = classifyChatFile({ name: fileName, type: normalizedType });
 
       return {
         id: cleanName,
@@ -522,13 +784,13 @@ export const uploadMediaUniversal = createServerFn({ method: "POST" })
         assetRef,
         path: uniqueName,
         name: fileName,
-        type: normalizedType.startsWith("video/") ? ("video" as const) : ("image" as const),
+        type: classified.outboundMessageType,
         mimeType: normalizedType,
         byteSize: buffer.byteLength,
         sha256,
         width: dimensions.width,
         height: dimensions.height,
-        expiresInSeconds: 60 * 60,
+        expiresInSeconds: PRIVATE_SIGNED_BUCKETS.has(bucket) ? 60 * 60 : 0,
       };
     } catch (e: any) {
       if (studioLedgerId && storageClient) {
@@ -612,20 +874,21 @@ export const uploadProfileMediaDirect = createServerFn({ method: "POST" })
       const identity = await getServerIdentity();
       if (!identity.id) throw new Error("Faça login para atualizar a mídia do seu perfil.");
 
+      validateMimeType(fileType);
+      if (fileType.toLowerCase().includes("svg")) {
+        throw new Error("SVG não é permitido para mídia de perfil.");
+      }
+
       const supabase = getServerClient();
       const bucket =
         target === "avatar" || target === "creator_avatar"
           ? "avatars"
           : target === "cover" || target === "creator_cover"
             ? "covers"
-            : target === "biolink_banner"
-              ? "banners"
-              : "post-media";
-      const ext = fileName.split(".").pop() || "png";
+            : "banners";
+      const ext = extensionForMime(fileType, fileName);
       const uniqueName = `profiles/${identity.id}/${target}_${Date.now()}.${ext}`;
-
-      const base64Content = base64Data.includes(",") ? base64Data.split(",")[1] : base64Data;
-      const buffer = Buffer.from(base64Content, "base64");
+      const buffer = decodeInlineUpload(base64Data);
 
       let resolvedBucket = bucket;
       let { error: uploadError } = await supabase.storage.from(bucket).upload(uniqueName, buffer, {
@@ -651,22 +914,25 @@ export const uploadProfileMediaDirect = createServerFn({ method: "POST" })
 
       // Persistência Atômica Imediata no Banco de Dados
       if (target === "avatar") {
-        await supabase
+        const { error: dbErr } = await supabase
           .from("profiles")
           .update({ avatar_url: publicUrl, updated_at: new Date().toISOString() })
           .eq("id", identity.id);
+        if (dbErr) throw new Error(`Erro ao atualizar avatar do perfil: ${dbErr.message}`);
       } else if (target === "cover") {
-        await supabase
+        const { error: dbErr } = await supabase
           .from("profiles")
           .update({ cover_url: publicUrl, updated_at: new Date().toISOString() })
           .eq("id", identity.id);
+        if (dbErr) throw new Error(`Erro ao atualizar capa do perfil: ${dbErr.message}`);
       } else if (target === "creator_avatar") {
-        await supabase
+        const { error: dbErr } = await supabase
           .from("creator_profiles")
           .update({ avatar_url: publicUrl, updated_at: new Date().toISOString() })
           .eq("user_id", identity.id);
+        if (dbErr) throw new Error(`Erro ao atualizar avatar do criador: ${dbErr.message}`);
       } else if (target === "creator_cover") {
-        await supabase
+        const { error: dbErr } = await supabase
           .from("creator_profiles")
           .update({
             cover_url: publicUrl,
@@ -674,6 +940,13 @@ export const uploadProfileMediaDirect = createServerFn({ method: "POST" })
             updated_at: new Date().toISOString(),
           })
           .eq("user_id", identity.id);
+        if (dbErr) throw new Error(`Erro ao atualizar capa do criador: ${dbErr.message}`);
+      } else if (target === "biolink_banner") {
+        const { error: dbErr } = await supabase
+          .from("creator_profiles")
+          .update({ banner_url: publicUrl, updated_at: new Date().toISOString() })
+          .eq("user_id", identity.id);
+        if (dbErr) throw new Error(`Erro ao atualizar banner do biolink: ${dbErr.message}`);
       }
 
       return {
@@ -709,35 +982,6 @@ export const getSignedMediaDownloadUrl = createServerFn({ method: "POST" })
   });
 
 
-function assertSafeExternalMediaUrl(rawUrl: string): URL {
-  let parsed: URL;
-  try {
-    parsed = new URL(rawUrl);
-  } catch {
-    throw new Error("URL externa inválida.");
-  }
-  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-    throw new Error("Apenas URLs HTTP/HTTPS são permitidas para ingestão.");
-  }
-  const host = parsed.hostname.toLowerCase();
-  if (
-    host === "localhost" ||
-    host === "127.0.0.1" ||
-    host === "0.0.0.0" ||
-    host === "::1" ||
-    host === "[::1]" ||
-    host.endsWith(".local") ||
-    host.endsWith(".internal") ||
-    /^10\./.test(host) ||
-    /^192\.168\./.test(host) ||
-    /^169\.254\./.test(host) ||
-    /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
-  ) {
-    throw new Error("Host bloqueado por política de segurança (SSRF Protection).");
-  }
-  return parsed;
-}
-
 /**
  * Ingestão segura server-side de mídia por URL externa:
  * Realiza download validado no servidor (anti-SSRF, validação MIME e limite de 20MB)
@@ -754,28 +998,43 @@ export const ingestExternalMediaUrl = createServerFn({ method: "POST" })
   .handler(async ({ data: { externalUrl, bucket, folder } }) => {
     assertAllowedBffBucket(bucket);
     assertSafeFolder(folder);
+    const { assertSafeExternalMediaUrl } = await import("@/lib/security/external-url.server");
     const parsedUrl = assertSafeExternalMediaUrl(externalUrl);
 
     const { getServerIdentity } = await import("@/lib/server-access");
     const identity = await getServerIdentity();
-    if (!identity.id && !identity.store_id) {
+    if (!identity.id) {
       throw new Error("Faça login para importar mídia por URL.");
     }
-    enforceRateLimit(identity.id || identity.store_id || "guest", "media_upload");
+    enforceRateLimit(identity.id, "media_upload");
 
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 12000);
     let response: Response;
     try {
-      response = await fetch(parsedUrl.toString(), {
-        method: "GET",
-        redirect: "follow",
-        signal: controller.signal,
-        headers: {
-          Accept: "image/*,video/*,*/*;q=0.8",
-          "User-Agent": "WaesyMediaIngestor/1.0",
-        },
-      });
+      let currentUrl = parsedUrl;
+      let hopCount = 0;
+      while (true) {
+        response = await fetch(currentUrl.toString(), {
+          method: "GET",
+          redirect: "manual",
+          signal: controller.signal,
+          headers: {
+            Accept: "image/*,video/*,*/*;q=0.8",
+            "User-Agent": "WaesyMediaIngestor/1.0",
+          },
+        });
+        if (response.status >= 300 && response.status < 400) {
+          const locationHeader = response.headers.get("location");
+          if (!locationHeader || hopCount >= 3) {
+            throw new Error("Redirecionamento externo bloqueado por segurança.");
+          }
+          currentUrl = assertSafeExternalMediaUrl(new URL(locationHeader, currentUrl).toString());
+          hopCount++;
+          continue;
+        }
+        break;
+      }
     } finally {
       clearTimeout(timeout);
     }

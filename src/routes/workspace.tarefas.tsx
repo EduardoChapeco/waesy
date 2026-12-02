@@ -1,108 +1,312 @@
 import { createFileRoute, useRouter } from "@tanstack/react-router";
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { toast } from "sonner";
-import { Plus, Sun, ListTodo, Kanban, CheckCircle2, Calendar, AlertCircle, Clock, Flame, CheckCheck } from "lucide-react";
+import {
+  Plus,
+  Sun,
+  ListTodo,
+  Kanban,
+  CheckCircle2,
+  Calendar,
+  AlertCircle,
+  Clock,
+  Flame,
+  CheckCheck,
+  Search,
+  Settings2,
+  BarChart3,
+  X,
+  Archive,
+} from "lucide-react";
 
-import { EmptyState } from "@/components/state/states";
+import { ErrorState } from "@/components/state/states";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { SegmentedControl } from "@/design-system/components";
+import { cn } from "@/lib/utils";
+import { MANAGER_ROLES } from "@/lib/identity-core";
 
-import { getStoreSettings } from "@/services/store.functions";
-import { listWorkspaceTasks, updateTaskStatus, toggleTaskMyDay, getDailyTaskDigest } from "@/services/tasks.functions";
+import {
+  ensureWorkspaceStoreSettings,
+  ensureWorkspaceSession,
+} from "@/lib/workspace-route-cache";
+import {
+  listWorkspaceTasks,
+  moveTaskToPhase,
+  toggleTaskMyDay,
+  getDailyTaskDigest,
+  listTaskWorkspaceResources,
+  processOverdueTaskAutomations,
+} from "@/services/tasks.functions";
 import { listKanbanStages, type KanbanStageDTO } from "@/services/kanban-config.functions";
 import { useWorkspaceViewMode } from "@/components/workspace/view-modes";
 
-import type { WorkspaceTask, TaskStatus } from "@/components/tasks/task-types";
-import { TaskItemCard } from "@/components/tasks/task-item-card";
+import {
+  CONTEXT_TYPE_LABELS,
+  type WorkspaceTask,
+  type TaskWorkspaceResources,
+} from "@/components/tasks/task-types";
 import { TaskKanbanBoard } from "@/components/tasks/task-kanban";
+import { TaskListSpreadsheet } from "@/components/tasks/task-list-spreadsheet";
 import { NewTaskModal } from "@/components/tasks/new-task-modal";
 import { TaskDetailSheet } from "@/components/tasks/task-detail-sheet";
 import { TaskCalendarView } from "@/components/tasks/task-calendar-view";
+import {
+  evaluatePhaseTransition,
+  resolveCanonicalStatusForPhase,
+} from "@/lib/tasks/pipe-engine";
+import { computeTasksAnalyticsMetrics } from "@/lib/support/helpdesk-engine";
+import { SAC_FUNCTION_ROLES } from "@/lib/entity-trace-hash";
 
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { WorkspaceDashboardSheet } from "@/components/workspace/workspace-dashboard-sheet";
 import { KanbanColumnCustomizerModal } from "@/components/workspace/kanban/kanban-column-customizer-modal";
 
+const EMPTY_RESOURCES: TaskWorkspaceResources = {
+  staff: [],
+  leads: [],
+  customers: [],
+  documents: [],
+};
+
 export const Route = createFileRoute("/workspace/tarefas")({
+  staleTime: 60_000,
+  gcTime: 300_000,
   head: () => ({ meta: [{ title: "Tarefas | Workspace Waesy" }] }),
-  loader: async () => {
+  validateSearch: (search: Record<string, unknown>): { taskId?: string } => ({
+    taskId: typeof search.taskId === "string" ? search.taskId : undefined,
+  }),
+  loader: async ({ context }) => {
     try {
-    const store = await getStoreSettings().catch(() => null);
-    const storeId = store?.id || "";
-    const [tasks, digest, stages] = await Promise.all([
-      storeId ? listWorkspaceTasks({ data: { store_id: storeId } }).catch(() => []) : [],
-      storeId ? getDailyTaskDigest({ data: { store_id: storeId } }).catch(() => null) : null,
-      storeId ? listKanbanStages({ data: { storeId, module: "tasks" } }).catch(() => []) : [],
-    ]);
-    return {
-      store,
-      initialTasks: (tasks || []) as WorkspaceTask[],
-      initialDigest: digest,
-      initialStages: (stages || []) as KanbanStageDTO[],
-    };
-    } catch (err) {
+      const [store, session] = await Promise.all([
+        ensureWorkspaceStoreSettings((context as any)?.queryClient),
+        ensureWorkspaceSession((context as any)?.queryClient).catch(() => null),
+      ]);
+      const storeId = store?.id || "";
+      const role = String(session?.role || "").toLowerCase();
+      const canPermanentDelete = Boolean(
+        session?.isPlatformAdmin ||
+          session?.isMaster ||
+          (MANAGER_ROLES as readonly string[]).includes(role) ||
+          (Array.isArray(session?.memberships) &&
+            session.memberships.some(
+              (m: any) =>
+                m.store_id === storeId &&
+                (MANAGER_ROLES as readonly string[]).includes(String(m.role || "").toLowerCase()),
+            )),
+      );
+      const [tasks, digest, stages, resources] = await Promise.all([
+        storeId ? listWorkspaceTasks({ data: { store_id: storeId, include_archived: true } }) : [],
+        storeId ? getDailyTaskDigest({ data: { store_id: storeId } }) : null,
+        storeId ? listKanbanStages({ data: { storeId, module: "tasks" } }) : [],
+        storeId
+          ? listTaskWorkspaceResources({ data: { store_id: storeId } }).catch(() => EMPTY_RESOURCES)
+          : EMPTY_RESOURCES,
+      ]);
+      return {
+        store,
+        canPermanentDelete,
+        initialTasks: (tasks || []) as WorkspaceTask[],
+        initialDigest: digest,
+        initialStages: (stages || []) as KanbanStageDTO[],
+        initialResources: (resources || EMPTY_RESOURCES) as TaskWorkspaceResources,
+        loadError: null as string | null,
+      };
+    } catch (err: any) {
       console.error("[loader:workspace.tarefas] Unhandled loader error:", err);
-      return { store: null, initialTasks: null, initialDigest: null, initialStages: null };
+      return {
+        store: null,
+        canPermanentDelete: false,
+        initialTasks: [] as WorkspaceTask[],
+        initialDigest: null,
+        initialStages: [] as KanbanStageDTO[],
+        initialResources: EMPTY_RESOURCES,
+        loadError: err?.message || "Não foi possível carregar as tarefas do Workspace.",
+      };
     }
   },
   component: WorkspaceTasksPage,
 });
 
 function WorkspaceTasksPage() {
-  const { store, initialTasks, initialDigest, initialStages } = (Route.useLoaderData as any)();
+  const {
+    store,
+    canPermanentDelete = false,
+    initialTasks,
+    initialDigest,
+    initialStages,
+    initialResources,
+    loadError,
+  } = (Route.useLoaderData as any)() || {};
   const router = useRouter();
+  const routeSearch = (Route.useSearch as any)?.() || {};
   const storeId = store?.id || "";
 
   const [tasks, setTasks] = useState<WorkspaceTask[]>(initialTasks || []);
   const [stages, setStages] = useState<KanbanStageDTO[]>(initialStages || []);
+  const [resources] = useState<TaskWorkspaceResources>(initialResources || EMPTY_RESOURCES);
   const [digest, setDigest] = useState(initialDigest);
-  const [activeTab, setActiveTab] = useState<"my-day" | "all" | "urgent" | "done">("my-day");
+  const [isReloading, setIsReloading] = useState(false);
+
+  useEffect(() => {
+    setTasks(initialTasks || []);
+  }, [initialTasks]);
+
+  useEffect(() => {
+    setStages(initialStages || []);
+  }, [initialStages]);
+
+  useEffect(() => {
+    setDigest(initialDigest);
+  }, [initialDigest]);
+
+  const [activeTab, setActiveTab] = useState<"my-day" | "all" | "urgent" | "done" | "archived">("all");
   const { currentView: viewMode, setViewMode } = useWorkspaceViewMode({
     module: "tarefas",
     defaultMode: "kanban",
   });
+
   const [searchQuery, setSearchQuery] = useState("");
   const [isDashboardOpen, setIsDashboardOpen] = useState(false);
   const [isCustomizerOpen, setIsCustomizerOpen] = useState(false);
+
+  const [assigneeFilter, setAssigneeFilter] = useState<string>("all");
   const [priorityFilter, setPriorityFilter] = useState<string>("all");
+  const [sectorFilter, setSectorFilter] = useState<string>("all");
+  const [dueFilter, setDueFilter] = useState<string>("all");
   const [contextFilter, setContextFilter] = useState<string>("all");
 
   const [newTaskOpen, setNewTaskOpen] = useState(false);
+  const [newTaskInitialDueDate, setNewTaskInitialDueDate] = useState<string | undefined>(undefined);
+  const [newTaskInitialStageKey, setNewTaskInitialStageKey] = useState<string | undefined>(undefined);
   const [selectedTask, setSelectedTask] = useState<WorkspaceTask | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
+  const overdueSweepDoneRef = useRef<string | null>(null);
+  const deepLinkOpenedRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const deepTaskId = routeSearch?.taskId;
+    if (!deepTaskId || deepLinkOpenedRef.current === deepTaskId) return;
+    const found = tasks.find((t) => t.id === deepTaskId);
+    if (found) {
+      deepLinkOpenedRef.current = deepTaskId;
+      setSelectedTask(found);
+      setDetailOpen(true);
+    }
+  }, [routeSearch?.taskId, tasks]);
+
+  // Automação idempotente de tarefas com prazo/validade vencidos (1x/dia por tarefa)
+  useEffect(() => {
+    if (!storeId || (digest?.overdueCount ?? 0) <= 0) return;
+    if (overdueSweepDoneRef.current === storeId) return;
+    overdueSweepDoneRef.current = storeId;
+    void processOverdueTaskAutomations({ data: { store_id: storeId } }).catch((err) => {
+      console.warn("[workspace.tarefas] Falha ao processar automações de tarefas vencidas:", err);
+    });
+  }, [storeId, digest?.overdueCount]);
+
+  const openNewTask = (opts?: { dueDate?: string; stageKey?: string }) => {
+    setNewTaskInitialDueDate(opts?.dueDate);
+    setNewTaskInitialStageKey(opts?.stageKey);
+    setNewTaskOpen(true);
+  };
 
   // Recarregar dados
   const reloadTasks = async () => {
     if (!storeId) return;
+    setIsReloading(true);
     try {
       const [updatedTasks, updatedDigest] = await Promise.all([
-        listWorkspaceTasks({ data: { store_id: storeId } }),
+        listWorkspaceTasks({ data: { store_id: storeId, include_archived: true } }),
         getDailyTaskDigest({ data: { store_id: storeId } }),
       ]);
-      setTasks(updatedTasks as WorkspaceTask[]);
+      const nextList = (updatedTasks || []) as WorkspaceTask[];
+      setTasks(nextList);
       setDigest(updatedDigest);
+      setSelectedTask((prev) => (prev ? nextList.find((t) => t.id === prev.id) || prev : null));
       router.invalidate();
     } catch (err: any) {
       toast.error(err?.message || "Erro ao atualizar tarefas");
+    } finally {
+      setIsReloading(false);
     }
   };
 
-  // Alternar status da tarefa
-  const handleToggleStatus = async (task: WorkspaceTask) => {
-    const nextStatus: TaskStatus = task.status === "done" ? "todo" : "done";
+  // Mover fase no Pipe (com validação de regras/WIP e automações server-side)
+  const handleMoveTaskPhase = async (task: WorkspaceTask, targetStageKey: string) => {
+    const targetStage = stages.find((s) => s.stage_key === targetStageKey);
+    const targetCurrentCount = tasks.filter(
+      (t) => t.id !== task.id && (t.kanban_column_id || t.status) === targetStageKey,
+    ).length;
+
+    const evalResult = evaluatePhaseTransition({
+      task,
+      targetStage: targetStage
+        ? {
+            stage_key: targetStage.stage_key,
+            title: targetStage.title,
+            purpose: targetStage.purpose,
+            wip_limit: targetStage.wip_limit,
+            phase_rules: targetStage.phase_rules,
+          }
+        : undefined,
+      targetStageCurrentCount: targetCurrentCount,
+    });
+
+    if (!evalResult.allowed) {
+      toast.error(evalResult.violations[0] || "Regras da fase não atendidas");
+      return;
+    }
+
+    const nextStatus = resolveCanonicalStatusForPhase(targetStageKey, targetStage?.purpose);
+    const snapshot = tasks;
+
+    setTasks((prev) =>
+      prev.map((t) =>
+        t.id === task.id
+          ? {
+              ...t,
+              status: nextStatus,
+              kanban_column_id: targetStageKey,
+              phase_entered_at: new Date().toISOString(),
+            }
+          : t,
+      ),
+    );
+
     try {
-      await updateTaskStatus({
+      const res = await moveTaskToPhase({
         data: {
           store_id: storeId,
           task_id: task.id,
-          status: nextStatus,
+          target_stage_key: targetStageKey,
         },
       });
-      setTasks((prev) =>
-        prev.map((t) => (t.id === task.id ? { ...t, status: nextStatus } : t))
-      );
-      reloadTasks();
+      if (res?.automations_triggered?.includes("next_recurrence_created")) {
+        toast.success("Próxima ocorrência da tarefa recorrente gerada");
+      }
+      if (res?.automations_triggered?.some((a: string) => a.startsWith("crm_lead_synced:"))) {
+        toast.success("Status do Lead CRM sincronizado");
+      }
+      if (res?.automations_triggered?.includes("support_ticket_notified")) {
+        toast.success("Chamado de suporte vinculado notificado internamente");
+      }
+      void reloadTasks();
     } catch (err: any) {
-      toast.error(err?.message || "Erro ao atualizar status");
+      setTasks(snapshot);
+      toast.error(err?.message || "Erro ao mover tarefa");
     }
+  };
+
+  // Alternar conclusão respeitando fases do Pipe
+  const handleToggleStatus = async (task: WorkspaceTask) => {
+    const isDone = task.status === "done";
+    const doneStage = stages.find((s) => s.purpose === "won" || s.stage_key === "done");
+    const inboxStage = stages.find((s) => s.purpose === "inbox" || s.stage_key === "todo");
+    const targetStageKey = isDone
+      ? inboxStage?.stage_key || "todo"
+      : doneStage?.stage_key || "done";
+    await handleMoveTaskPhase(task, targetStageKey);
   };
 
   // Alternar Meu Dia
@@ -117,179 +321,413 @@ function WorkspaceTasksPage() {
         },
       });
       setTasks((prev) =>
-        prev.map((t) => (t.id === task.id ? { ...t, is_my_day: nextValue } : t))
+        prev.map((t) => (t.id === task.id ? { ...t, is_my_day: nextValue } : t)),
       );
-      reloadTasks();
+      void reloadTasks();
     } catch (err: any) {
       toast.error(err?.message || "Erro ao alternar Meu Dia");
     }
   };
 
-  // Mover status no Kanban
-  const handleMoveTaskStatus = async (task: WorkspaceTask, newStatus: TaskStatus) => {
-    try {
-      await updateTaskStatus({
-        data: {
-          store_id: storeId,
-          task_id: task.id,
-          status: newStatus,
-        },
-      });
-      setTasks((prev) =>
-        prev.map((t) => (t.id === task.id ? { ...t, status: newStatus } : t))
-      );
-      reloadTasks();
-    } catch (err: any) {
-      toast.error(err?.message || "Erro ao mover tarefa");
-    }
-  };
-
-  // Filtro de tarefas
+  // Filtros combinados (aba, busca, responsável, prioridade, setor, prazo, contexto)
   const filteredTasks = useMemo(() => {
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const endOfToday = startOfToday + 24 * 60 * 60 * 1000 - 1;
+    const endOfWeek = startOfToday + 7 * 24 * 60 * 60 * 1000;
+    const q = searchQuery.trim().toLowerCase();
+
     return tasks.filter((t) => {
-      // Filtro da aba
-      if (activeTab === "my-day" && !t.is_my_day) return false;
-      if (activeTab === "urgent" && t.priority !== "urgent" && t.priority !== "high") return false;
-      if (activeTab === "done" && t.status !== "done") return false;
-
-      // Filtro de contexto / nicho
-      if (contextFilter !== "all" && t.context_type !== contextFilter) return false;
-
-      // Filtro de busca
-      if (searchQuery.trim()) {
-        const matchesTitle = t.title.toLowerCase().includes(searchQuery.toLowerCase());
-        const matchesDesc = t.description?.toLowerCase().includes(searchQuery.toLowerCase());
-        const matchesCode = t.task_code?.toLowerCase().includes(searchQuery.toLowerCase());
-        const matchesTag = t.tags?.some((tag) => tag.toLowerCase().includes(searchQuery.toLowerCase()));
-        if (!matchesTitle && !matchesDesc && !matchesCode && !matchesTag) return false;
+      if (activeTab === "archived") {
+        if (t.status !== "archived") return false;
+      } else {
+        if (t.status === "archived") return false;
+        if (activeTab === "my-day" && !t.is_my_day) return false;
+        if (activeTab === "urgent" && t.priority !== "urgent" && t.priority !== "high") return false;
+        if (activeTab === "done" && t.status !== "done") return false;
       }
 
-      // Filtro de prioridade
       if (priorityFilter !== "all" && t.priority !== priorityFilter) return false;
+      if (contextFilter !== "all" && t.context_type !== contextFilter) return false;
+
+      const cf = (t.custom_fields || {}) as Record<string, any>;
+
+      if (assigneeFilter !== "all") {
+        const ids = new Set<string>(
+          Array.isArray(t.assignee_ids) ? t.assignee_ids : [],
+        );
+        if (t.assigned_to_profile_id) ids.add(t.assigned_to_profile_id);
+        if (assigneeFilter === "unassigned") {
+          if (ids.size > 0) return false;
+        } else if (!ids.has(assigneeFilter)) {
+          return false;
+        }
+      }
+
+      if (sectorFilter !== "all" && cf.assigned_sector !== sectorFilter) return false;
+
+      if (dueFilter !== "all") {
+        const dueMs = t.due_date ? new Date(t.due_date).getTime() : null;
+        const expRaw = t.expires_at || (typeof cf.expires_at === "string" ? cf.expires_at : null);
+        const expMs = expRaw ? new Date(expRaw).getTime() : null;
+        if (dueFilter === "overdue" && !(dueMs !== null && dueMs < now.getTime() && t.status !== "done")) return false;
+        if (dueFilter === "today" && !(dueMs !== null && dueMs >= startOfToday && dueMs <= endOfToday)) return false;
+        if (dueFilter === "week" && !(dueMs !== null && dueMs >= startOfToday && dueMs <= endOfWeek)) return false;
+        if (dueFilter === "expired" && !(expMs !== null && expMs < now.getTime() && t.status !== "done")) return false;
+        if (dueFilter === "no_date" && dueMs !== null) return false;
+      }
+
+      if (q) {
+        const haystack = [
+          t.title,
+          t.description,
+          t.task_code,
+          t.assigned_to_name,
+          t.context_label,
+          cf.customer_name,
+          ...(Array.isArray(t.tags) ? t.tags : []),
+          ...(Array.isArray(t.assignees) ? t.assignees.map((a) => a.full_name) : []),
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
 
       return true;
     });
-  }, [tasks, activeTab, contextFilter, searchQuery, priorityFilter]);
+  }, [
+    tasks,
+    activeTab,
+    priorityFilter,
+    contextFilter,
+    assigneeFilter,
+    sectorFilter,
+    dueFilter,
+    searchQuery,
+  ]);
 
-  const pendingTasks = useMemo(() => filteredTasks.filter((t) => t.status !== "done"), [filteredTasks]);
-  const completedTasks = useMemo(() => filteredTasks.filter((t) => t.status === "done"), [filteredTasks]);
+  const activeNonArchivedTasks = useMemo(
+    () => tasks.filter((t) => t.status !== "archived"),
+    [tasks],
+  );
 
-  // Indicadores do Dashboard Sob Demanda
+  const analytics = useMemo(
+    () => computeTasksAnalyticsMetrics(activeNonArchivedTasks, resources.staff || []),
+    [activeNonArchivedTasks, resources.staff],
+  );
+
+  // Indicadores do Dashboard Sob Demanda (Lead Time, Atrasos, Produtividade)
   const dashboardMetrics = useMemo(() => {
     return [
       {
+        id: "lead-time",
+        label: "Lead Time Médio",
+        value: analytics.avgLeadTimeLabel,
+        icon: Clock,
+        subtext: `${analytics.completedTotal} entregas concluídas`,
+      },
+      {
+        id: "on-time",
+        label: "No Prazo (SLA)",
+        value: `${analytics.onTimeRatePct}%`,
+        icon: CheckCheck,
+        subtext: analytics.overdueCount > 0 ? `${analytics.overdueCount} atrasadas` : "Sem atrasos",
+      },
+      {
         id: "my-day",
-        label: "Meu Dia (Foco)",
-        value: digest?.myDayCount ?? tasks.filter((t) => t.is_my_day && t.status !== "done").length,
+        label: "Meu Dia",
+        value: digest?.myDayCount ?? activeNonArchivedTasks.filter((t) => t.is_my_day && t.status !== "done").length,
         icon: Sun,
-        trend: { value: "Hoje", direction: "neutral" as const },
-        description: "Tarefas selecionadas para execução prioritária hoje",
       },
       {
         id: "pending",
-        label: "Pendentes",
-        value: digest?.pendingCount ?? tasks.filter((t) => t.status !== "done").length,
-        icon: Clock,
-        trend: { value: "Abertas", direction: "neutral" as const },
-        description: "Aguardando execução ou em andamento",
-      },
-      {
-        id: "completed-today",
-        label: "Concluídas Hoje",
-        value: digest?.completedTodayCount ?? 0,
-        icon: CheckCheck,
-        trend: { value: "Finalizadas", direction: "up" as const },
-        description: "Entregas finalizadas nas últimas 24 horas",
+        label: "Abertas",
+        value: digest?.pendingCount ?? activeNonArchivedTasks.filter((t) => t.status !== "done").length,
+        icon: ListTodo,
       },
       {
         id: "urgent",
-        label: "Urgentes / Críticas",
-        value: digest?.urgentCount ?? tasks.filter((t) => (t.priority === "urgent" || t.priority === "high") && t.status !== "done").length,
+        label: "Alta e Urgente",
+        value:
+          digest?.urgentCount ??
+          activeNonArchivedTasks.filter((t) => (t.priority === "urgent" || t.priority === "high") && t.status !== "done").length,
         icon: Flame,
-        description: "Demandas que exigem atenção imediata",
       },
       {
         id: "overdue",
-        label: "Prazos Atrasados",
-        value: digest?.overdueCount ?? 0,
+        label: "Atrasadas",
+        value: digest?.overdueCount ?? analytics.overdueCount,
         icon: AlertCircle,
-        trend: (digest?.overdueCount ?? 0) > 0 ? { value: "Atenção", direction: "down" as const } : undefined,
-        description: "Tarefas que ultrapassaram a data limite estimada",
       },
     ];
-  }, [digest, tasks]);
+  }, [digest, tasks, analytics]);
+
+  if (loadError) {
+    return (
+      <div className="p-6 max-w-4xl mx-auto">
+        <ErrorState
+          title="Erro ao carregar tarefas"
+          description={loadError}
+          onRetry={() => router.invalidate()}
+        />
+      </div>
+    );
+  }
 
   return (
-    <div className="flex flex-col gap-4 flex-1 min-h-0">
-      {/* ── 1. Barra Canônica de Operação Silenciosa ── */}
-      <WorkspaceCanonicalToolbar
-        tabs={[
-          { id: "my-day", label: "Meu Dia", icon: Sun, count: tasks.filter((t) => t.is_my_day && t.status !== "done").length },
-          { id: "all", label: "Todas", icon: ListTodo, count: tasks.filter((t) => t.status !== "done").length },
-          { id: "urgent", label: "Urgentes", icon: Flame, count: tasks.filter((t) => (t.priority === "urgent" || t.priority === "high") && t.status !== "done").length },
-          { id: "done", label: "Concluídas", icon: CheckCircle2, count: tasks.filter((t) => t.status === "done").length },
-        ]}
-        activeTab={activeTab}
-        onTabChange={(id) => setActiveTab(id as any)}
-        viewModes={[
-          { id: "kanban", label: "Kanban", icon: Kanban },
-          { id: "table", label: "Lista", icon: ListTodo },
-          { id: "calendar", label: "Calendário", icon: Calendar },
-        ]}
-        activeViewMode={viewMode}
-        onViewModeChange={(m) => setViewMode(m as any)}
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        searchPlaceholder="Buscar por título, código ou tag..."
-        filters={[
-          {
-            id: "priority",
-            label: "Prioridade",
-            value: priorityFilter,
-            options: [
-              { label: "Todas Prioridades", value: "all" },
-              { label: "Urgente", value: "urgent" },
-              { label: "Alta", value: "high" },
-              { label: "Normal", value: "medium" },
-              { label: "Baixa", value: "low" },
-            ],
-            onChange: setPriorityFilter,
-          },
-          {
-            id: "context",
-            label: "Contexto",
-            value: contextFilter,
-            options: [
-              { label: "Todos os Contextos", value: "all" },
-              { label: "Geral", value: "general" },
-              { label: "Turismo", value: "turismo" },
-              { label: "Eventos", value: "eventos" },
-              { label: "Delivery", value: "delivery" },
-              { label: "Comercial", value: "comercial" },
-            ],
-            onChange: setContextFilter,
-          },
-        ]}
-        onMetricsClick={() => setIsDashboardOpen(true)}
-        metricsBadge={(digest?.overdueCount ?? 0) > 0 ? `${digest.overdueCount} atrasadas` : undefined}
-        onColumnsClick={viewMode === "kanban" ? () => setIsCustomizerOpen(true) : undefined}
-        primaryAction={{
-          label: "Nova Tarefa",
-          icon: Plus,
-          onClick: () => setNewTaskOpen(true),
-        }}
-      />
+    <div
+      className={cn(
+        "flex flex-col gap-4 flex-1 min-h-0",
+        viewMode === "kanban" && "sm:h-full sm:overflow-hidden",
+      )}
+    >
+      {/* ── 1. Cabeçalho Alinhado & Barra Unificada (Altura Canônica 36px Desktop / 44px Mobile) ── */}
+      <header className="flex flex-col gap-3 w-full min-w-0 shrink-0">
+        {/* Linha 1: Abas Segmentadas à Esquerda + Switcher / Utilitários / CTA Primário à Direita */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-border pb-3 min-w-0">
+          <div className="waesy-tab-strip items-center gap-3 min-w-0">
+            <h1 className="text-lg font-semibold tracking-tight text-foreground shrink-0">Tarefas</h1>
+            <SegmentedControl
+              size="sm"
+              value={activeTab}
+              onChange={(id) => setActiveTab(id as any)}
+              options={[
+                {
+                  id: "my-day",
+                  label: "Meu Dia",
+                  icon: <Sun className="size-3.5" />,
+                  badge:
+                    activeNonArchivedTasks.filter((t) => t.is_my_day && t.status !== "done").length > 0
+                      ? String(activeNonArchivedTasks.filter((t) => t.is_my_day && t.status !== "done").length)
+                      : undefined,
+                },
+                {
+                  id: "all",
+                  label: "Todas",
+                  icon: <ListTodo className="size-3.5" />,
+                  badge:
+                    activeNonArchivedTasks.filter((t) => t.status !== "done").length > 0
+                      ? String(activeNonArchivedTasks.filter((t) => t.status !== "done").length)
+                      : undefined,
+                },
+                {
+                  id: "urgent",
+                  label: "Urgentes",
+                  icon: <Flame className="size-3.5" />,
+                  badge:
+                    activeNonArchivedTasks.filter((t) => (t.priority === "urgent" || t.priority === "high") && t.status !== "done").length > 0
+                      ? String(activeNonArchivedTasks.filter((t) => (t.priority === "urgent" || t.priority === "high") && t.status !== "done").length)
+                      : undefined,
+                },
+                {
+                  id: "done",
+                  label: "Concluídas",
+                  icon: <CheckCircle2 className="size-3.5" />,
+                  badge:
+                    activeNonArchivedTasks.filter((t) => t.status === "done").length > 0
+                      ? String(activeNonArchivedTasks.filter((t) => t.status === "done").length)
+                      : undefined,
+                },
+                {
+                  id: "archived",
+                  label: "Arquivadas",
+                  icon: <Archive className="size-3.5" />,
+                  badge:
+                    tasks.filter((t) => t.status === "archived").length > 0
+                      ? String(tasks.filter((t) => t.status === "archived").length)
+                      : undefined,
+                },
+              ]}
+            />
+          </div>
 
-      {/* ── 2. Área Principal de Visualização ── */}
-      <div className="flex-1 min-h-0">
-        {(viewMode as string) === "calendar" ? (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <SegmentedControl
+              size="sm"
+              value={viewMode}
+              onChange={(id) => setViewMode(id as any)}
+              options={[
+                { id: "kanban", label: "Kanban", icon: <Kanban className="size-3.5" /> },
+                { id: "table", label: "Lista", icon: <ListTodo className="size-3.5" /> },
+                { id: "calendar", label: "Calendário", icon: <Calendar className="size-3.5" /> },
+              ]}
+            />
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setIsCustomizerOpen(true)}
+              className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium gap-2 shrink-0"
+            >
+              <Settings2 className="size-3.5 text-muted-foreground" />
+              <span>Colunas</span>
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setIsDashboardOpen(true)}
+              className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium gap-2 shrink-0"
+            >
+              <BarChart3 className="size-3.5 text-primary" />
+              <span>Métricas</span>
+            </Button>
+
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => openNewTask()}
+              className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-4 rounded-lg text-xs font-semibold gap-2 shrink-0"
+            >
+              <Plus className="size-4" />
+              <span>Nova Tarefa</span>
+            </Button>
+          </div>
+        </div>
+
+        {/* Linha 2: Busca + Filtros Alinhados na mesma linha base (0px de desnível) */}
+        <div className="flex flex-wrap items-center gap-2 w-full min-w-0">
+          <div className="relative flex-1 min-w-56 max-w-sm">
+            <Search className="size-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Buscar tarefa, código, tag ou cliente..."
+              aria-label="Buscar tarefas"
+              className="w-full h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg border border-border/80 bg-card pl-9 pr-10 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+            {searchQuery && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="iconSm"
+                onClick={() => setSearchQuery("")}
+                aria-label="Limpar busca"
+                className="absolute right-0 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              >
+                <X className="size-3.5" />
+              </Button>
+            )}
+          </div>
+
+          <select
+            value={assigneeFilter}
+            onChange={(e) => setAssigneeFilter(e.target.value)}
+            aria-label="Filtrar por responsável"
+            className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg border border-border/80 bg-card px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <option value="all">Responsável: Todos</option>
+            <option value="unassigned">Sem responsável</option>
+            {(resources.staff || []).map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.full_name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={priorityFilter}
+            onChange={(e) => setPriorityFilter(e.target.value)}
+            aria-label="Filtrar por prioridade"
+            className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg border border-border/80 bg-card px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <option value="all">Prioridade: Todas</option>
+            <option value="urgent">Urgente</option>
+            <option value="high">Alta</option>
+            <option value="medium">Média</option>
+            <option value="low">Baixa</option>
+          </select>
+
+          <select
+            value={dueFilter}
+            onChange={(e) => setDueFilter(e.target.value)}
+            aria-label="Filtrar por prazo"
+            className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg border border-border/80 bg-card px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <option value="all">Prazo: Todos</option>
+            <option value="overdue">Atrasadas</option>
+            <option value="today">Vence Hoje</option>
+            <option value="week">Próximos 7 dias</option>
+            <option value="expired">Expiradas</option>
+            <option value="no_date">Sem data</option>
+          </select>
+
+          <select
+            value={sectorFilter}
+            onChange={(e) => setSectorFilter(e.target.value)}
+            aria-label="Filtrar por setor"
+            className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg border border-border/80 bg-card px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <option value="all">Setor: Todos</option>
+            {SAC_FUNCTION_ROLES.map((r) => (
+              <option key={r.key} value={r.key}>
+                {r.shortLabel}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={contextFilter}
+            onChange={(e) => setContextFilter(e.target.value)}
+            aria-label="Filtrar por contexto"
+            className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg border border-border/80 bg-card px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <option value="all">Contexto: Todos</option>
+            {Object.entries(CONTEXT_TYPE_LABELS).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+
+          {(searchQuery || assigneeFilter !== "all" || priorityFilter !== "all" || dueFilter !== "all" || sectorFilter !== "all" || contextFilter !== "all") && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setSearchQuery("");
+                setAssigneeFilter("all");
+                setPriorityFilter("all");
+                setDueFilter("all");
+                setSectorFilter("all");
+                setContextFilter("all");
+              }}
+              className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs text-muted-foreground hover:text-foreground gap-1"
+            >
+              <X className="size-3.5" />
+              <span>Limpar</span>
+            </Button>
+          )}
+        </div>
+      </header>
+
+      {/* ── 2. Área Principal de Visualização (Kanban Pipe / Lista Planilha / Calendário) ── */}
+      <div
+        className={cn(
+          "flex-1 min-h-0 flex flex-col",
+          viewMode === "kanban" && "sm:overflow-hidden",
+        )}
+      >
+        {isReloading && tasks.length === 0 ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <Skeleton className="h-64 rounded-2xl" />
+            <Skeleton className="h-64 rounded-2xl" />
+            <Skeleton className="h-64 rounded-2xl" />
+            <Skeleton className="h-64 rounded-2xl" />
+          </div>
+        ) : (viewMode as string) === "calendar" ? (
           <TaskCalendarView
             tasks={filteredTasks}
             onSelectTask={(task) => {
               setSelectedTask(task);
               setDetailOpen(true);
             }}
-            onAddTaskOnDate={() => setNewTaskOpen(true)}
+            onAddTaskOnDate={(dateStr) => openNewTask({ dueDate: dateStr })}
           />
         ) : viewMode === "kanban" ? (
           <TaskKanbanBoard
@@ -301,109 +739,80 @@ function WorkspaceTasksPage() {
               setSelectedTask(task);
               setDetailOpen(true);
             }}
-            onMoveTaskStatus={handleMoveTaskStatus}
-            onNewTaskClick={() => setNewTaskOpen(true)}
+            onMoveTaskPhase={handleMoveTaskPhase}
+            onNewTaskClick={(stageKey) => openNewTask({ stageKey })}
           />
         ) : (
-          <div className="space-y-6">
-            {/* Tarefas Pendentes */}
-            <div className="space-y-2">
-              {pendingTasks.map((task) => (
-                <TaskItemCard
-                  className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                  key={task.id}
-                  task={task}
-                  onToggleStatus={handleToggleStatus}
-                  onToggleMyDay={handleToggleMyDay}
-                  onClick={(t) => {
-                    setSelectedTask(t);
-                    setDetailOpen(true);
-                  }}
-                />
-              ))}
-
-              {pendingTasks.length === 0 && (
-                <EmptyState
-                  title={
-                    activeTab === "my-day"
-                      ? "Nenhuma tarefa focada para hoje"
-                      : "Nenhuma tarefa pendente encontrada"
-                  }
-                  description={
-                    activeTab === "my-day"
-                      ? "Marque com a estrela as tarefas que deseja executar hoje ou crie uma nova."
-                      : "Todas as atividades deste filtro foram concluídas ou ainda não foram criadas."
-                  }
-                />
-              )}
-            </div>
-
-            {/* Tarefas Concluídas */}
-            {completedTasks.length > 0 && (
-              <div className="space-y-2 pt-4 border-t border-border/60">
-                <div className="flex items-center gap-2 text-xs font-bold text-muted-foreground">
-                  <CheckCircle2 className="size-4 text-emerald-500" />
-                  <span>Concluídas ({completedTasks.length})</span>
-                </div>
-
-                {completedTasks.map((task) => (
-                  <TaskItemCard
-                    className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                    key={task.id}
-                    task={task}
-                    onToggleStatus={handleToggleStatus}
-                    onToggleMyDay={handleToggleMyDay}
-                    onClick={(t) => {
-                      setSelectedTask(t);
-                      setDetailOpen(true);
-                    }}
-                  />
-                ))}
-              </div>
-            )}
-          </div>
+          <TaskListSpreadsheet
+            tasks={filteredTasks}
+            stages={stages}
+            onToggleStatus={handleToggleStatus}
+            onToggleMyDay={handleToggleMyDay}
+            onMovePhase={handleMoveTaskPhase}
+            onSelectTask={(t) => {
+              setSelectedTask(t);
+              setDetailOpen(true);
+            }}
+            emptyTitle={
+              activeTab === "my-day"
+                ? "Nenhuma tarefa focada hoje"
+                : "Nenhuma tarefa encontrada"
+            }
+            emptyDescription="Ajuste os filtros ativos ou crie uma nova tarefa para iniciar o fluxo."
+          />
         )}
       </div>
 
-      {/* ── 3. Painel de Métricas / Dashboard Sob Demanda ── */}
+      {/* ── 3. Painel de Métricas Sob Demanda (Lead Time, Atrasos & Produtividade por Membro) ── */}
       <WorkspaceDashboardSheet
         open={isDashboardOpen}
         onOpenChange={setIsDashboardOpen}
-        title="Tarefas"
-        description="Indicadores de foco, volume pendente, conclusões e atrasos da equipe."
+        title="Métricas de Tarefas"
+        description="Lead time, cumprimento de prazos e produtividade por membro."
         metrics={dashboardMetrics}
-        breakdown={{
-          title: "Distribuição por Prioridade",
-          items: [
-            {
-              label: "Urgente",
-              value: tasks.filter((t) => t.priority === "urgent" && t.status !== "done").length,
-              total: Math.max(tasks.length, 1),
-              color: "bg-red-500",
-            },
-            {
-              label: "Alta",
-              value: tasks.filter((t) => t.priority === "high" && t.status !== "done").length,
-              total: Math.max(tasks.length, 1),
-              color: "bg-warning",
-            },
-            {
-              label: "Normal",
-              value: tasks.filter((t) => t.priority === "medium" && t.status !== "done").length,
-              total: Math.max(tasks.length, 1),
-              color: "bg-sky-500",
-            },
-            {
-              label: "Baixa",
-              value: tasks.filter((t) => t.priority === "low" && t.status !== "done").length,
-              total: Math.max(tasks.length, 1),
-              color: "bg-slate-400",
-            },
-          ],
-        }}
-      />
+      >
+        {analytics.byMember.length > 0 && (
+          <div className="space-y-3 pt-2">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              Produtividade por Membro
+            </h3>
+            <div className="w-full overflow-x-auto table-container border-y border-border/60">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-border/60 text-2xs uppercase tracking-wider text-muted-foreground">
+                    <th className="py-2 pr-3 font-semibold">Membro</th>
+                    <th className="py-2 px-3 text-right font-semibold">Concluídas</th>
+                    <th className="py-2 px-3 text-right font-semibold">Abertas</th>
+                    <th className="py-2 px-3 text-right font-semibold">Atrasadas</th>
+                    <th className="py-2 pl-3 text-right font-semibold">Lead Time</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/50">
+                  {analytics.byMember.map((m) => (
+                    <tr key={m.memberId}>
+                      <td className="py-2 pr-3 font-medium text-foreground">{m.memberName}</td>
+                      <td className="py-2 px-3 text-right font-mono tabular-nums text-success font-semibold">
+                        {m.completedCount}
+                      </td>
+                      <td className="py-2 px-3 text-right font-mono tabular-nums text-foreground">
+                        {m.openCount}
+                      </td>
+                      <td className="py-2 px-3 text-right font-mono tabular-nums text-destructive">
+                        {m.overdueCount}
+                      </td>
+                      <td className="py-2 pl-3 text-right font-mono tabular-nums text-muted-foreground">
+                        {m.avgLeadTimeHours !== null ? `${m.avgLeadTimeHours}h` : "—"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </WorkspaceDashboardSheet>
 
-      {/* ── 4. Modal de Customização de Colunas do Kanban ── */}
+      {/* ── 4. Modal de Customização do Pipe (Fases, WIP, SLA, Regras & Automações) ── */}
       {storeId && (
         <KanbanColumnCustomizerModal
           open={isCustomizerOpen}
@@ -415,21 +824,29 @@ function WorkspaceTasksPage() {
         />
       )}
 
-      {/* ── 5. Modal de Criação de Tarefa ── */}
+      {/* ── 5. Dossiê de Criação de Tarefa ── */}
       <NewTaskModal
         open={newTaskOpen}
         onOpenChange={setNewTaskOpen}
         storeId={storeId}
         defaultMyDay={activeTab === "my-day"}
+        initialDueDate={newTaskInitialDueDate}
+        initialStageKey={newTaskInitialStageKey}
+        stages={stages}
+        resources={resources}
         onTaskCreated={reloadTasks}
       />
 
-      {/* ── 6. Drawer Lateral de Detalhes ── */}
+      {/* ── 6. Dossiê Completo de Visualização & Edição ── */}
       <TaskDetailSheet
         task={selectedTask}
         open={detailOpen}
         onOpenChange={setDetailOpen}
         storeId={storeId}
+        stages={stages}
+        allTasks={tasks}
+        resources={resources}
+        canPermanentDelete={canPermanentDelete}
         onTaskUpdated={reloadTasks}
       />
     </div>

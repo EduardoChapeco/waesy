@@ -1,5 +1,5 @@
 import * as React from "react";
-import { useMemo } from "react";
+import { useMemo, useState, useEffect, useRef, useCallback } from "react";
 import { Zap, ArrowRight } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
@@ -17,6 +17,7 @@ export interface QuickReplyItem {
 export interface QuickRepliesMenuProps {
   searchTerm: string; // The text typed after '/'
   quickReplies: QuickReplyItem[];
+  visible?: boolean;
   customerName?: string;
   customerPhone?: string;
   storeName?: string;
@@ -30,14 +31,19 @@ export interface QuickRepliesMenuProps {
 export function QuickRepliesMenu({
   searchTerm,
   quickReplies,
+  visible = true,
   customerName = "Cliente",
   customerPhone,
   storeName = "Nossa Loja",
   orderNumber,
   paymentLink,
   onSelectReply,
+  onClose,
   className,
 }: QuickRepliesMenuProps) {
+  const [activeIndex, setActiveIndex] = useState(0);
+  const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
   const cleanFilter = (searchTerm.startsWith("/") ? searchTerm.slice(1) : searchTerm)
     .toLowerCase()
     .trim();
@@ -52,16 +58,70 @@ export function QuickRepliesMenu({
     );
   }, [quickReplies, cleanFilter]);
 
-  const handleSelect = (qr: QuickReplyItem) => {
-    const expanded = interpolateTemplateVariables(qr.content, {
-      customerName,
-      customerPhone,
-      storeName,
-      orderNumber,
-      paymentLink,
-    });
-    onSelectReply(expanded);
-  };
+  const handleSelect = useCallback(
+    (qr: QuickReplyItem) => {
+      const expanded = interpolateTemplateVariables(qr.content, {
+        customerName,
+        customerPhone,
+        storeName,
+        orderNumber,
+        paymentLink,
+      });
+      onSelectReply(expanded);
+    },
+    [customerName, customerPhone, storeName, orderNumber, paymentLink, onSelectReply],
+  );
+
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [cleanFilter, filtered.length]);
+
+  useEffect(() => {
+    if (!visible) return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+        return;
+      }
+
+      if (filtered.length === 0) return;
+
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        e.stopPropagation();
+        setActiveIndex((prev) => {
+          const next = (prev + 1) % filtered.length;
+          itemRefs.current[next]?.scrollIntoView?.({ block: "nearest" });
+          return next;
+        });
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        e.stopPropagation();
+        setActiveIndex((prev) => {
+          const next = (prev - 1 + filtered.length) % filtered.length;
+          itemRefs.current[next]?.scrollIntoView?.({ block: "nearest" });
+          return next;
+        });
+      } else if (e.key === "Enter" && !e.shiftKey) {
+        const target = filtered[activeIndex] ?? filtered[0];
+        if (target) {
+          e.preventDefault();
+          e.stopPropagation();
+          handleSelect(target);
+        }
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown, true);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown, true);
+    };
+  }, [visible, filtered, activeIndex, handleSelect, onClose]);
+
+  if (!visible) return null;
 
   if (filtered.length === 0) {
     return (
@@ -91,35 +151,47 @@ export function QuickRepliesMenu({
         <span>{filtered.length} disponíveis</span>
       </div>
 
-      <div className="overflow-y-auto no-scrollbar divide-y divide-border/30 max-h-56">
-        {filtered.map((qr) => (
-          <button
-            key={qr.id}
-            type="button"
-            onClick={() => handleSelect(qr)}
-            className="w-full min-h-11 p-3 flex items-start justify-between gap-3 text-left hover:bg-muted/50 transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <div className="min-w-0 flex-1 space-y-1">
-              <div className="flex items-center gap-2">
-                <span className="font-mono font-bold text-xs text-primary">
-                  /{qr.shortcut}
-                </span>
-                <span className="text-xs font-semibold text-foreground truncate">
-                  {qr.title}
-                </span>
-                {qr.category && (
-                  <Badge variant="outline" className="text-xs px-2 py-0 font-normal">
-                    {qr.category}
-                  </Badge>
-                )}
+      <div role="listbox" className="overflow-y-auto no-scrollbar divide-y divide-border/30 max-h-56">
+        {filtered.map((qr, idx) => {
+          const isActive = idx === activeIndex;
+          return (
+            <button
+              key={qr.id}
+              ref={(el) => {
+                itemRefs.current[idx] = el;
+              }}
+              type="button"
+              role="option"
+              aria-selected={isActive}
+              onMouseEnter={() => setActiveIndex(idx)}
+              onClick={() => handleSelect(qr)}
+              className={cn(
+                "w-full min-h-11 p-3 flex items-start justify-between gap-3 text-left transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                isActive ? "bg-primary/10" : "hover:bg-muted/50",
+              )}
+            >
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex items-center gap-2">
+                  <span className="font-mono font-bold text-xs text-primary">
+                    /{qr.shortcut}
+                  </span>
+                  <span className="text-xs font-semibold text-foreground truncate">
+                    {qr.title}
+                  </span>
+                  {qr.category && (
+                    <Badge variant="outline" className="text-xs px-2 py-0 font-normal">
+                      {qr.category}
+                    </Badge>
+                  )}
+                </div>
+                <p className="text-xs text-muted-foreground line-clamp-1">
+                  {qr.content}
+                </p>
               </div>
-              <p className="text-xs text-muted-foreground line-clamp-1">
-                {qr.content}
-              </p>
-            </div>
-            <ArrowRight className="size-4 text-muted-foreground/50 shrink-0 self-center" />
-          </button>
-        ))}
+              <ArrowRight className="size-4 text-muted-foreground/50 shrink-0 self-center" />
+            </button>
+          );
+        })}
       </div>
     </div>
   );

@@ -1,18 +1,18 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { getTravelQuoteBundleBySlug } from "@/services/travel-financials.functions";
-import { EditorialShowcaseView } from "@/components/classifieds/editorial-showcase-view";
+import { ProposalWebShowcase } from "@/components/tourism/studio/proposal-web-showcase";
+import { mapQuoteBundleToTravelProposal } from "@/lib/tourism/proposal-normalization";
 import { formatMoney } from "@/lib/money";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
-  Sparkles,
-  CheckCircle2,
   Users,
-  Building2,
   Plane,
   Share2,
   ArrowLeft,
+  Building2,
+  CheckCircle2,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -51,7 +51,32 @@ function QuoteBundleComparisonPage() {
   const { bundle } = (Route.useLoaderData?.() as any) || {};
   const [selectedIndex, setSelectedIndex] = useState(0);
 
-  if (!bundle || !Array.isArray(bundle.items) || bundle.items.length === 0) {
+  const canonicalProposal = useMemo(
+    () => (bundle && Array.isArray(bundle.items) && bundle.items.length > 0 ? mapQuoteBundleToTravelProposal(bundle) : null),
+    [bundle],
+  );
+
+  const activeProposal = useMemo(() => {
+    if (!canonicalProposal) return null;
+    const opts = Array.isArray(canonicalProposal.options) ? canonicalProposal.options : [];
+    const activeOpt = opts[selectedIndex] || opts[0];
+    if (!activeOpt) return canonicalProposal;
+    return {
+      ...canonicalProposal,
+      cover_image_url: activeOpt.cover_image_url || canonicalProposal.cover_image_url,
+      hotels: Array.isArray(activeOpt.hotels) && activeOpt.hotels.length > 0 ? activeOpt.hotels : canonicalProposal.hotels,
+      flights: Array.isArray(activeOpt.flights) && activeOpt.flights.length > 0 ? activeOpt.flights : canonicalProposal.flights,
+      transfers: Array.isArray(activeOpt.transfers) ? activeOpt.transfers : canonicalProposal.transfers,
+      tours: Array.isArray(activeOpt.tours) ? activeOpt.tours : canonicalProposal.tours,
+      itinerary: Array.isArray(activeOpt.itinerary) ? activeOpt.itinerary : canonicalProposal.itinerary,
+      includes: Array.isArray(activeOpt.includes) ? activeOpt.includes : canonicalProposal.includes,
+      excludes: Array.isArray(activeOpt.excludes) ? activeOpt.excludes : canonicalProposal.excludes,
+      pricing: activeOpt.pricing || canonicalProposal.pricing,
+      subtitle: activeOpt.notes || canonicalProposal.subtitle,
+    };
+  }, [canonicalProposal, selectedIndex]);
+
+  if (!bundle || !Array.isArray(bundle.items) || bundle.items.length === 0 || !activeProposal) {
     return (
       <div className="min-h-dvh bg-background text-foreground flex flex-col items-center justify-center p-6 text-center space-y-4">
         <div className="size-12 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
@@ -62,7 +87,7 @@ function QuoteBundleComparisonPage() {
           Este link de proposta múltipla pode ter expirado ou foi atualizado pelo seu consultor de viagens.
         </p>
         <Button asChild className="h-11 px-5 rounded-lg font-bold">
-          <Link to="/classificados">Explorar Vitrines</Link>
+          <Link to="/turismo">Explorar Pacotes e Roteiros</Link>
         </Button>
       </div>
     );
@@ -70,20 +95,9 @@ function QuoteBundleComparisonPage() {
 
   const items = bundle.items;
   const activeItem = items[selectedIndex] || items[0];
-  const activeListing = activeItem?.listing
-    ? {
-        ...activeItem.listing,
-        price_cents:
-          activeItem.custom_price_cents != null && activeItem.custom_price_cents > 0
-            ? activeItem.custom_price_cents
-            : activeItem.listing.price_cents,
-        is_custom_quote: true,
-        visibility_mode: "unlisted",
-        passenger_composition:
-          bundle.passenger_composition ||
-          activeItem.listing.passenger_composition ||
-          activeItem.listing.attributes?.passenger_composition,
-      }
+  const rawWhatsappDigits = String(bundle?.store?.whatsapp || bundle?.store?.phone || "").replace(/\D/g, "");
+  const whatsappHref = rawWhatsappDigits
+    ? `https://wa.me/${rawWhatsappDigits.startsWith("55") ? rawWhatsappDigits : `55${rawWhatsappDigits}`}?text=${encodeURIComponent(`Olá! Gostaria de falar sobre a opção "${activeItem?.option_label || bundle.title}" da proposta comparativa.`)}`
     : null;
 
   const comp = bundle.passenger_composition || { adults: 2, children: 0, children_max_age: 12 };
@@ -98,21 +112,21 @@ function QuoteBundleComparisonPage() {
   return (
     <div className="min-h-dvh bg-background text-foreground">
       {/* ── Header Especial de Comparação de Múltiplos Orçamentos ── */}
-      <div className="sticky top-0 z-30 bg-card/95 backdrop-blur-xl border-b border-border/70 shadow-xs">
-        <div className="max-w-7xl mx-auto px-4 py-3 sm:py-4 space-y-3">
+      <div className="sticky top-0 z-30 bg-card border-b border-border">
+        <div className="max-w-7xl mx-auto px-2 sm:px-4 py-3 sm:py-4 space-y-3">
           {/* Topo: Identificação do Cliente, Agência e Composição */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <Link
-                to="/classificados"
-                className="size-11 rounded-lg border border-border/60 bg-muted/40 hover:bg-muted flex items-center justify-center text-foreground shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                to="/turismo"
+                className="size-11 rounded-lg border border-border bg-muted hover:bg-muted/80 flex items-center justify-center text-foreground shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 aria-label="Voltar"
               >
                 <ArrowLeft className="size-4" />
               </Link>
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <Badge className="bg-primary/10 text-primary border border-primary/25 text-xs font-bold">
+                  <Badge className="bg-muted text-foreground border border-border text-xs font-bold">
                     Proposta Comparativa ({items.length} Opções)
                   </Badge>
                   {bundle.client_name && (
@@ -240,7 +254,7 @@ function QuoteBundleComparisonPage() {
           {/* Nota do Consultor para a Opção Ativa */}
           {(activeItem?.advisor_notes || bundle.intro_notes) && (
             <div className="p-3 rounded-lg bg-primary/5 border border-primary/20 flex items-start gap-2 text-xs text-foreground">
-              <Sparkles className="size-4 text-primary shrink-0 mt-1" />
+              <Plane className="size-4 text-primary shrink-0 mt-1" />
               <div>
                 <span className="font-bold text-primary mr-2">
                   Nota do Consultor ({activeItem?.option_label || `Opção ${selectedIndex + 1}`}):
@@ -252,8 +266,11 @@ function QuoteBundleComparisonPage() {
         </div>
       </div>
 
-      {/* ── Vitrine Editorial Completa da Opção Selecionada ── */}
-      {activeListing && <EditorialShowcaseView classified={activeListing} isOwner={false} />}
+      {/* ── Vitrine Editorial Canônica de Turismo ── */}
+      <ProposalWebShowcase
+        proposal={activeProposal}
+        whatsappHref={whatsappHref}
+      />
     </div>
   );
 }

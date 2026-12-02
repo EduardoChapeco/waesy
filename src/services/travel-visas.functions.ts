@@ -55,7 +55,17 @@ export const listTravelVisas = createServerFn({ method: 'GET' })
       .order('created_at', { ascending: false });
 
     if (data?.status && data.status !== 'all') {
-      q = q.eq('status', data.status);
+      const statusGroupMap: Record<string, string[]> = {
+        in_progress: ['coleta_documentos', 'formulario_preenchido', 'analise_consular', 'em_analise_consular'],
+        interview: ['entrevista_agendada', 'agendamento_consular'],
+        approved: ['aprovado', 'entregue'],
+      };
+      const mappedGroup = statusGroupMap[data.status];
+      if (mappedGroup) {
+        q = q.in('status', mappedGroup);
+      } else {
+        q = q.eq('status', data.status);
+      }
     }
 
     const { data: rows, error } = await q;

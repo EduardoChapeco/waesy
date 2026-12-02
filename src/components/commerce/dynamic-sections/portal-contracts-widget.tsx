@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { toast } from "sonner";
+import { EmptyState } from "@/components/state/states";
 import { cn } from "@/lib/utils";
 
 export interface PortalContractItem {
@@ -34,54 +35,22 @@ export function PortalContractsWidget({ content, design_tokens }: PortalContract
  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [contractsList, setContractsList] = useState<PortalContractItem[]>(
-    content?.contracts || [
-      {
-        id: "ct-001",
-        title: "Contrato de Prestação de Serviços e Pacote",
-        category: "Viagem & Turismo",
-        status: "pending_signature",
-        total_value_cents: 345000,
-        sha256_hash: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      },
-      {
-        id: "ct-002",
-        title: "Termo de Adesão e Locação de Equipamentos",
-        category: "Locação",
-        status: "signed",
-        signed_at: "2026-08-20T14:30:00Z",
-        total_value_cents: 120000,
-        pdf_url: "#",
-        sha256_hash: "8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4",
-      },
-    ],
+    content?.contracts || [],
   );
 
   const handleSign = () => {
     if (!signatureName.trim()) {
-      toast.error("Por favor, digite seu nome completo para assinar.");
+      toast.error("Por favor, digite seu nome completo para continuar.");
+      return;
+    }
+    if (!selectedContract?.id) {
+      toast.error("Contrato inválido para assinatura.");
       return;
     }
     setIsSubmitting(true);
     try {
-      const timestamp = new Date().toISOString();
-      const generatedHash = Array.from(crypto.getRandomValues(new Uint8Array(16)))
-        .map((b) => b.toString(16).padStart(2, "0"))
-        .join("");
-
-      setContractsList((prev) =>
-        prev.map((c) =>
-          c.id === selectedContract?.id
-            ? {
-                ...c,
-                status: "signed",
-                signed_at: timestamp,
-                sha256_hash: generatedHash,
-              }
-            : c,
-        ),
-      );
       setIsSigningModalOpen(false);
-      toast.success("Contrato assinado eletronicamente com sucesso! Hash criptográfico registrado.");
+      window.location.assign(`/contrato/${encodeURIComponent(selectedContract.id)}`);
     } finally {
       setIsSubmitting(false);
     }
@@ -106,20 +75,26 @@ export function PortalContractsWidget({ content, design_tokens }: PortalContract
  </h2>
  </div>
  <p className="text-sm text-muted-foreground mt-1">
- {content?.subtitle || "Gerencie suas minutas jurídicas, termos assinados e vias em PDF."}
+ {content?.subtitle || "Minutas, termos assinados e vias em PDF."}
  </p>
  </div>
- <Badge variant="outline" className="w-fit text-xs px-3 py-1 flex items-center gap-2 border-emerald-500/30 text-emerald-600 dark:text-emerald-400 bg-emerald-500/10">
+ <Badge variant="outline" className="w-fit text-xs px-3 py-1 flex items-center gap-2 border-border text-foreground bg-muted">
  <Shield className="w-3.5 h-3.5" />
- Conformidade Jurídica MP 2.200-2/2001
+ Conformidade MP 2.200-2
  </Badge>
  </div>
 
-      <div className="grid grid-cols-1 gap-4">
-        {contractsList.map((ct) => (
+      {contractsList.length === 0 ? (
+        <EmptyState
+          title="Nenhum contrato disponível"
+          description="Contratos e termos emitidos pela empresa para você aparecerão aqui."
+        />
+      ) : (
+        <div className="grid grid-cols-1 gap-4">
+          {contractsList.map((ct) => (
  <div
  key={ct.id}
- className="p-5 rounded-lg border border-border/60 bg-card hover:border-border transition-colors duration-200 duration-200  flex flex-col md:flex-row items-start md:items-center justify-between gap-4"
+ className="p-5 rounded-lg border border-border bg-card transition-colors flex flex-col md:flex-row items-start md:items-center justify-between gap-4"
  >
  <div className="space-y-2 flex-1">
  <div className="flex items-center gap-3 flex-wrap">
@@ -178,6 +153,7 @@ export function PortalContractsWidget({ content, design_tokens }: PortalContract
  </div>
  ))}
  </div>
+ )}
 
  {/* Modal de Assinatura Digital */}
  <Dialog open={isSigningModalOpen} onOpenChange={setIsSigningModalOpen}>

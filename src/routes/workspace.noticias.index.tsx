@@ -324,13 +324,13 @@ function WorkspaceNoticiasIndexPage() {
               size="sm"
               variant="ghost"
               onClick={() => setIsUpgradeModalOpen(true)}
-              className="h-11 min-h-11 px-3 rounded-xl text-xs font-semibold gap-2 text-muted-foreground hover:text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 text-muted-foreground hover:text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               title="Configurar Chave IA"
             >
               <Star className="size-4 text-primary" />
               <span>Curadoria IA</span>
             </Button>
-            <Button asChild variant="outline" size="sm" className="h-11 min-h-11 px-3 rounded-xl font-bold text-xs gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <Button asChild variant="outline" size="sm" className="h-11 min-h-11 px-3 rounded-lg font-bold text-xs gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
               <Link to="/workspace/marketing/patrocinadores">
                 <Megaphone className="size-4" />
                 <span>Ad Server</span>
@@ -341,12 +341,12 @@ function WorkspaceNoticiasIndexPage() {
               variant="outline"
               size="sm"
               onClick={() => handleOpenScheduleModal()}
-              className="h-11 min-h-11 px-3 rounded-xl font-bold text-xs gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-11 min-h-11 px-3 rounded-lg font-bold text-xs gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Instagram className="size-4" />
               <span>Agendar Post</span>
             </Button>
-            <Button asChild size="sm" className="h-11 min-h-11 px-4 rounded-xl font-bold gap-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <Button asChild size="sm" className="h-11 min-h-11 px-4 rounded-lg font-bold gap-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
               <Link to="/workspace/noticias/novo">
                 <Plus className="size-4" />
                 <span>Nova Matéria</span>
@@ -393,20 +393,20 @@ function WorkspaceNoticiasIndexPage() {
 
       {/* Abas Principais */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full space-y-6">
-        <TabsList className="grid grid-cols-2 sm:grid-cols-4 h-11 w-full max-w-2xl p-1 bg-muted/40 rounded-2xl">
-          <TabsTrigger value="materias" className="h-9 min-h-11 rounded-xl text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <TabsList className="grid grid-cols-2 sm:grid-cols-4 h-11 w-full max-w-2xl p-1 bg-muted/40 rounded-lg">
+          <TabsTrigger value="materias" className="h-9 min-h-11 rounded-md text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <Newspaper className="size-4 shrink-0" />
             <span className="truncate">Matérias ({articles.length})</span>
           </TabsTrigger>
-          <TabsTrigger value="mineradas" className="h-9 min-h-11 rounded-xl text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <TabsTrigger value="mineradas" className="h-9 min-h-11 rounded-md text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <Radio className="size-4 shrink-0" />
             <span className="truncate">Curadoria IA ({minedArticles.length})</span>
           </TabsTrigger>
-          <TabsTrigger value="social" className="h-9 min-h-11 rounded-xl text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <TabsTrigger value="social" className="h-9 min-h-11 rounded-md text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <Instagram className="size-4 shrink-0" />
             <span className="truncate">Instagram & Fila ({schedules.length})</span>
           </TabsTrigger>
-          <TabsTrigger value="pautas" className="h-9 min-h-11 rounded-xl text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <TabsTrigger value="pautas" className="h-9 min-h-11 rounded-md text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <Inbox className="size-4 shrink-0" />
             <span className="truncate">Pautas ({tips.length})</span>
           </TabsTrigger>
@@ -547,7 +547,7 @@ function WorkspaceNoticiasIndexPage() {
                       variant="outline"
                       size="sm"
                       onClick={() => handleOpenScheduleModal(art)}
-                      className="h-11 min-h-11 px-3 rounded-xl text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <Instagram className="size-4 text-primary" />
                       <span>Agendar</span>
@@ -603,7 +603,7 @@ function WorkspaceNoticiasIndexPage() {
                       size="sm"
                       disabled={isBatchProcessing}
                       onClick={() => handleBatchCurate("approve")}
-                      className="h-11 min-h-11 px-4 rounded-xl text-xs font-bold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       {isBatchProcessing ? <Loader2 className="size-4 animate-spin" /> : <CheckCircle2 className="size-4" />}
                       <span>Aprovar & Publicar ({selectedMinedIds.length})</span>
@@ -613,7 +613,7 @@ function WorkspaceNoticiasIndexPage() {
                       variant="outline"
                       disabled={isBatchProcessing}
                       onClick={() => handleBatchCurate("reject")}
-                      className="h-11 min-h-11 px-3 rounded-xl text-xs font-bold text-destructive hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="h-11 min-h-11 px-3 rounded-lg text-xs font-bold text-destructive hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <Trash2 className="size-4" />
                     </Button>
@@ -667,7 +667,7 @@ function WorkspaceNoticiasIndexPage() {
                         <Button
                           size="sm"
                           onClick={() => handleApproveMined(m)}
-                          className="h-11 min-h-11 px-3 rounded-xl text-xs font-bold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          className="h-11 min-h-11 px-3 rounded-lg text-xs font-bold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           <CheckCircle2 className="size-4" />
                           <span>Aprovar</span>
@@ -676,7 +676,7 @@ function WorkspaceNoticiasIndexPage() {
                           size="sm"
                           variant="ghost"
                           onClick={() => handleRejectMined(m.id)}
-                          className="h-11 min-h-11 px-3 rounded-xl text-xs text-muted-foreground hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          className="h-11 min-h-11 px-3 rounded-lg text-xs text-muted-foreground hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           <Trash2 className="size-4" />
                         </Button>
@@ -709,7 +709,7 @@ function WorkspaceNoticiasIndexPage() {
               <Button
                 type="button"
                 onClick={() => handleOpenScheduleModal()}
-                className="h-11 min-h-11 px-4 rounded-xl text-xs font-bold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <Plus className="size-4" />
                 <span>Novo Agendamento</span>
@@ -801,7 +801,7 @@ function WorkspaceNoticiasIndexPage() {
                 <Button
                   type="submit"
                   disabled={isSavingSettings}
-                  className="h-11 min-h-11 px-5 rounded-2xl font-bold text-xs gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="h-11 min-h-11 px-5 rounded-lg font-bold text-xs gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {isSavingSettings ? <Loader2 className="size-4 animate-spin" /> : <CheckCircle2 className="size-4" />}
                   <span>Salvar Configurações Sociais</span>
@@ -812,7 +812,7 @@ function WorkspaceNoticiasIndexPage() {
 
           {/* Fila de Postagens e Histórico */}
           <div className="space-y-3">
-            <h3 className="text-sm font-bold text-foreground">Fila de Agendamentos & Postagens Recentes</h3>
+            <h3 className="text-sm font-bold text-foreground">Agendamentos Recentes</h3>
             {schedules.length === 0 ? (
               <EmptyState
                 title="Nenhum agendamento social na fila"
@@ -913,7 +913,7 @@ function WorkspaceNoticiasIndexPage() {
                         minute: "2-digit",
                       })}
                     </span>
-                    <Button asChild size="sm" variant="outline" className="h-11 min-h-11 px-3 text-xs font-bold gap-2 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    <Button asChild size="sm" variant="outline" className="h-11 min-h-11 px-3 text-xs font-bold gap-2 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                       <Link to="/workspace/noticias/novo">
                         <Plus className="size-4" />
                         <span>Escrever Matéria</span>
@@ -933,18 +933,19 @@ function WorkspaceNoticiasIndexPage() {
           role="dialog"
           aria-modal="true"
           aria-label="Agendar Publicação no Instagram"
-          className="fixed inset-0 z-50 bg-overlay backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-overlay flex items-center justify-center p-4"
         >
-          <div className="w-full max-w-lg bg-background text-foreground rounded-3xl border border-border p-6 space-y-5 ">
-            <div className="flex items-center justify-between border-b border-border/60 pb-3">
+          <div className="w-full max-w-lg bg-card text-foreground rounded-3xl border border-border p-6 space-y-5">
+            <div className="flex items-center justify-between border-b border-border pb-3">
               <div className="flex items-center gap-2">
                 <Instagram className="size-5 text-primary" />
                 <h3 className="text-base font-bold text-foreground">Agendar no Instagram</h3>
               </div>
               <button
                 type="button"
+                aria-label="Fechar"
                 onClick={() => setIsScheduleModalOpen(false)}
-                className="size-11 min-h-11 rounded-full border border-border bg-muted/30 hover:bg-muted flex items-center justify-center text-foreground transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="size-11 min-h-11 sm:size-9 sm:min-h-9 rounded-lg border border-border/70 bg-muted/40 hover:bg-accent flex items-center justify-center text-foreground transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
               >
                 <X className="size-4" />
               </button>
@@ -1033,14 +1034,14 @@ function WorkspaceNoticiasIndexPage() {
                   type="button"
                   variant="outline"
                   onClick={() => setIsScheduleModalOpen(false)}
-                  className="h-11 min-h-11 px-4 rounded-2xl text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   Cancelar
                 </Button>
                 <Button
                   type="submit"
                   disabled={isSubmittingSchedule}
-                  className="h-11 min-h-11 px-5 rounded-2xl text-xs font-bold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="h-11 min-h-11 px-5 rounded-lg text-xs font-bold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {isSubmittingSchedule ? <Loader2 className="size-4 animate-spin" /> : <CalendarClock className="size-4" />}
                   <span>Confirmar Agendamento</span>

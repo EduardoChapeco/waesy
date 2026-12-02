@@ -5,11 +5,13 @@ import { TrendingUp, TrendingDown, Package, ShoppingBag, Truck, Users, AlertTria
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { getUserSession } from "@/services/auth.functions";
+import { ensureWorkspaceSession } from "@/lib/workspace-route-cache";
 import { getDashboardData, type DashboardMetrics } from "@/services/dashboard.functions";
 import { toggleStoreOpenStatus } from "@/services/store.functions";
 import { StoreShareQrModal } from "@/components/workspace/store-share-qr-modal";
-import { getNicheSemantics } from "@/lib/niche-semantics";
+import { getNicheSemantics } from "@/lib/niches/niche-semantics";
+import { resolveUnifiedNicheId } from "@/lib/niches/niche-ssot";
+import { isStorePlanExempt } from "@/lib/architecture/module-plan-governance";
 import { formatMoney } from "@/lib/money";
 import { SeasonalMarketingCalendarWidget } from "@/components/admin/marketing/seasonal-marketing-calendar-widget";
 import { PolymorphicDashboardRenderer } from "@/components/workspace/dashboard/PolymorphicDashboardRenderer";
@@ -17,16 +19,18 @@ import { getWorkspaceDashboardKpisFn } from "@/services/workspace-dashboard.func
 import { StatTile, SegmentedControl } from "@/design-system/components";
 
 export const Route = createFileRoute("/workspace/")({
+  staleTime: 60_000,
+  gcTime: 300_000,
   head: () => ({ meta: [{ title: "Operação | Workspace Waesy" }] }),
   validateSearch: (search: Record<string, unknown>): { storeId?: string } => ({
     storeId: typeof search.storeId === "string" ? search.storeId : undefined,
   }),
   loaderDeps: ({ search }) => ({ storeId: search?.storeId }),
-  loader: async ({ deps }) => {
+  loader: async ({ deps, context }) => {
     try {
       let session: any = null;
       try {
-        session = await getUserSession();
+        session = await ensureWorkspaceSession((context as any)?.queryClient);
       } catch {
         session = null;
       }
@@ -97,6 +101,7 @@ export const Route = createFileRoute("/workspace/")({
 export default function WorkspaceDashboardPage() {
   const { activeStore, dashboardMetrics } = ((Route.useLoaderData?.() as any) || {});
   const semantics = getNicheSemantics(activeStore);
+  const unifiedNicheId = resolveUnifiedNicheId(activeStore);
 
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
   const [metricsPeriod, setMetricsPeriod] = useState<string>("today");
@@ -106,6 +111,74 @@ export default function WorkspaceDashboardPage() {
     return new Date(pauseUntil).getTime() <= Date.now();
   });
   const [isTogglingStatus, setIsTogglingStatus] = useState(false);
+
+  const operationalStatusCopy = (() => {
+    if (semantics.nicheId === "tourism" || unifiedNicheId === "tourism") {
+      return {
+        openLabel: "Agência Aberta",
+        pausedLabel: "Agência Pausada",
+        reopenedToast: "Agência reaberta! Recebimento de solicitações ativo.",
+        pausedToast: "Agência pausada por 60 min! Novas solicitações pausadas temporariamente.",
+        errorToast: "Erro ao alterar status operacional da agência.",
+      };
+    }
+    if (
+      unifiedNicheId === "healthcare" ||
+      unifiedNicheId === "dental" ||
+      unifiedNicheId === "psychology" ||
+      unifiedNicheId === "aesthetics_clinic"
+    ) {
+      return {
+        openLabel: "Clínica Aberta",
+        pausedLabel: "Clínica Pausada",
+        reopenedToast: "Clínica reaberta! Novos agendamentos ativos.",
+        pausedToast: "Clínica pausada por 60 min! Novos agendamentos pausados temporariamente.",
+        errorToast: "Erro ao alterar status operacional da clínica.",
+      };
+    }
+    if (
+      unifiedNicheId === "beauty_salon" ||
+      unifiedNicheId === "barbershop" ||
+      semantics.nicheId === "services"
+    ) {
+      return {
+        openLabel: "Agenda Aberta",
+        pausedLabel: "Agenda Pausada",
+        reopenedToast: "Agenda reaberta! Novos horários disponíveis.",
+        pausedToast: "Agenda pausada por 60 min! Novos horários pausados temporariamente.",
+        errorToast: "Erro ao alterar status da agenda.",
+      };
+    }
+    if (
+      semantics.nicheId === "legal" ||
+      semantics.nicheId === "real_estate" ||
+      unifiedNicheId === "accounting"
+    ) {
+      return {
+        openLabel: "Atendimento Ativo",
+        pausedLabel: "Atendimento Pausado",
+        reopenedToast: "Atendimento reativado com sucesso.",
+        pausedToast: "Atendimento pausado por 60 min.",
+        errorToast: "Erro ao alterar status de atendimento.",
+      };
+    }
+    if (semantics.nicheId === "gastronomy") {
+      return {
+        openLabel: "Restaurante Aberto",
+        pausedLabel: "Restaurante Pausado",
+        reopenedToast: "Restaurante reaberto! Recebimento de pedidos ativo.",
+        pausedToast: "Restaurante pausado por 60 min! Novos pedidos bloqueados temporariamente.",
+        errorToast: "Erro ao alterar status operacional do restaurante.",
+      };
+    }
+    return {
+      openLabel: "Operação Ativa",
+      pausedLabel: "Operação Pausada",
+      reopenedToast: "Operação reativada! Novos pedidos ativos.",
+      pausedToast: "Operação pausada por 60 min! Novos pedidos bloqueados temporariamente.",
+      errorToast: "Erro ao alterar status operacional.",
+    };
+  })();
 
   const handleToggleStoreStatus = async () => {
     if (isTogglingStatus) return;
@@ -120,12 +193,10 @@ export default function WorkspaceDashboardPage() {
       });
       setIsOpenNow(nextState);
       toast.success(
-        nextState
-          ? "Loja reaberta! Recebimento de pedidos ativo."
-          : "Loja pausada por 60 min! Novos pedidos bloqueados temporariamente."
+        nextState ? operationalStatusCopy.reopenedToast : operationalStatusCopy.pausedToast,
       );
     } catch (err: any) {
-      toast.error(err.message || "Erro ao alterar status operacional da loja.");
+      toast.error(err.message || operationalStatusCopy.errorToast);
     } finally {
       setIsTogglingStatus(false);
     }
@@ -136,6 +207,39 @@ export default function WorkspaceDashboardPage() {
 
   // Mapeia os atalhos de canais e vitrine de forma estritamente contextual por nicho
   const getContextualChannelLinks = () => {
+    if (unifiedNicheId === "automotive" || semantics.nicheId === "vehicles" || semantics.nicheId === "tech_repair") {
+      return [
+        { label: "Ordens de Serviço", path: "/workspace/ordens-servico", icon: Wrench },
+        { label: "Veículos & Itens", path: "/workspace/catalogo/produtos", icon: CarFront },
+        { label: "Orçamentos", path: "/workspace/orcamentos", icon: FileText },
+        { label: "Clientes", path: "/workspace/clientes", icon: Users },
+      ];
+    }
+    if (unifiedNicheId === "accounting") {
+      return [
+        { label: "Ordens de Serviço", path: "/workspace/ordens-servico", icon: Wrench },
+        { label: "Honorários", path: "/workspace/orcamentos", icon: FileText },
+        { label: "Financeiro", path: "/workspace/financeiro/caixa", icon: DollarSign },
+        { label: "Clientes", path: "/workspace/clientes", icon: Users },
+      ];
+    }
+    if (unifiedNicheId === "beauty_salon" || unifiedNicheId === "barbershop" || unifiedNicheId === "aesthetics_clinic") {
+      return [
+        { label: "Agenda", path: "/workspace/agenda", icon: Calendar },
+        { label: "Serviços", path: "/workspace/agenda/servicos", icon: Layers },
+        { label: "Comandas", path: "/workspace/pdv/comandas", icon: CreditCard },
+        { label: "Pacotes", path: "/workspace/pacotes", icon: Ticket },
+      ];
+    }
+    if (unifiedNicheId === "healthcare" || unifiedNicheId === "dental" || unifiedNicheId === "psychology") {
+      return [
+        { label: "Agenda", path: "/workspace/agenda", icon: Calendar },
+        { label: "Procedimentos", path: "/workspace/agenda/servicos", icon: Layers },
+        { label: "Pacientes", path: "/workspace/clientes", icon: Users },
+        { label: "Financeiro", path: "/workspace/financeiro/caixa", icon: DollarSign },
+      ];
+    }
+
     switch (semantics.nicheId) {
       case "tourism":
         return [
@@ -148,11 +252,10 @@ export default function WorkspaceDashboardPage() {
       case "gastronomy":
         return [
           { label: "Cozinha", path: "/workspace/pdv/cozinha", icon: ChefHat },
-          { label: "Reservas", path: "/workspace/reservas", icon: UtensilsCrossed },
-          { label: "Comandas", path: "/workspace/pdv/comandas", icon: UtensilsCrossed },
+          { label: "Mesas e Comandas", path: "/workspace/pdv/comandas", icon: UtensilsCrossed },
           { label: "Caixa", path: "/workspace/pdv", icon: CreditCard },
           { label: "Relatórios", path: "/workspace/relatorios/gastronomia", icon: BarChart3 },
-          { label: "Delivery", path: "/workspace/pedidos/gestor", icon: Store },
+          { label: "Delivery", path: "/workspace/pedidos", icon: Store },
         ];
       case "services":
         return [
@@ -194,6 +297,7 @@ export default function WorkspaceDashboardPage() {
       case "vehicles":
         return [
           { label: "Veículos", path: "/workspace/catalogo/produtos", icon: CarFront },
+          { label: "Ordens de Serviço", path: "/workspace/ordens-servico", icon: Wrench },
           { label: "Propostas", path: "/workspace/orcamentos", icon: FileText },
           { label: "Leads", path: "/workspace/clientes", icon: Users },
         ];
@@ -216,7 +320,15 @@ export default function WorkspaceDashboardPage() {
   const channelLinks = getContextualChannelLinks();
 
   const getOrdersDestination = () => {
-    if (semantics.nicheId === "gastronomy") return "/workspace/pedidos/gestor";
+    if (
+      unifiedNicheId === "automotive" ||
+      unifiedNicheId === "accounting" ||
+      semantics.nicheId === "vehicles" ||
+      semantics.nicheId === "tech_repair"
+    ) {
+      return "/workspace/ordens-servico";
+    }
+    if (semantics.nicheId === "gastronomy") return "/workspace/pedidos";
     if (semantics.nicheId === "tourism") return "/workspace/turismo/cotacoes";
     if (semantics.nicheId === "legal") return "/workspace/advocacia";
     if (semantics.nicheId === "jobs") return "/workspace/empregos/candidatos";
@@ -261,17 +373,41 @@ export default function WorkspaceDashboardPage() {
   };
 
   const catalogDetails = getCatalogCardDetails();
+  const subStatus = activeStore?.subscription_status || activeStore?.settings?.subscription_status;
+  const isExemptFromBillingBanner = isStorePlanExempt(activeStore?.store || activeStore);
 
   return (
-    <div className="w-full space-y-4 sm:space-y-6 animate-in fade-in duration-200">
+    <div className="w-full min-w-0 space-y-4 sm:space-y-6 animate-in fade-in duration-200">
+      {!isExemptFromBillingBanner && (subStatus === "past_due" || subStatus === "trialing") && (
+        <div className="rounded-lg border border-border bg-card p-3 sm:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="text-xs text-foreground">
+            {subStatus === "past_due" ? (
+              <span className="font-semibold text-destructive">
+                Assinatura com fatura pendente. Regularize para evitar bloqueio operacional.
+              </span>
+            ) : (
+              <span>
+                Período de avaliação ativo
+                {activeStore?.trial_ends_at
+                  ? ` até ${new Date(activeStore.trial_ends_at).toLocaleDateString("pt-BR")}`
+                  : ""}
+                . Ative seu plano para manter os módulos liberados.
+              </span>
+            )}
+          </div>
+          <Button asChild size="sm" variant="outline" className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg text-xs shrink-0">
+            <Link to="/workspace/configuracoes/planos">Gerenciar Plano</Link>
+          </Button>
+        </div>
+      )}
       {/* ── 1. Top Header com Identificação do Negócio ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 sm:gap-4 p-4 sm:p-5 rounded-2xl bg-card">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-semibold text-muted-foreground/80">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 p-4 sm:p-5 rounded-2xl bg-card min-w-0">
+        <div className="space-y-1 min-w-0 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-xs font-semibold text-muted-foreground/80 truncate">
               {activeStore?.name || "Meu Espaço"}
             </span>
-            <Badge variant="outline" className="text-xs py-0 px-2 bg-muted font-semibold">
+            <Badge variant="outline" className="text-xs py-0 px-2 bg-muted font-semibold shrink-0">
               {semantics.name}
             </Badge>
           </div>
@@ -281,13 +417,15 @@ export default function WorkspaceDashboardPage() {
         </div>
 
         {/* Quick Top Actions Contextuais */}
-        <div className="flex items-center gap-2 overflow-x-auto scroll-area-carousel pb-1 sm:pb-0 sm:flex-wrap no-scrollbar">
-          {/* Chave de Operação Instantânea "Loja Aberta / Pausada" */}
-          <button
+        <div className="waesy-tab-strip items-center gap-2 min-w-0 max-w-full">
+          {/* Chave de Operação Instantânea Dinâmica por Nicho */}
+          <Button
             type="button"
+            variant="ghost"
+            size="sm"
             onClick={handleToggleStoreStatus}
             disabled={isTogglingStatus}
-            className="inline-flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold bg-transparent hover:bg-muted text-foreground transition-colors cursor-pointer h-11 min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-flex items-center gap-2 px-3 rounded-lg text-xs font-semibold text-foreground h-11 min-h-11 shrink-0 whitespace-nowrap"
             title="Status Operacional"
           >
             {isTogglingStatus ? (
@@ -295,8 +433,10 @@ export default function WorkspaceDashboardPage() {
             ) : (
               <span className={`size-2 rounded-full ${isOpenNow ? "bg-success" : "bg-destructive"}`} />
             )}
-            <span>{isOpenNow ? "Loja Aberta" : "Loja Pausada"}</span>
-          </button>
+            <span>
+              {isOpenNow ? operationalStatusCopy.openLabel : operationalStatusCopy.pausedLabel}
+            </span>
+          </Button>
 
           {/* Botão de Divulgação & QR Code */}
           <Button
@@ -304,44 +444,38 @@ export default function WorkspaceDashboardPage() {
             variant="outline"
             size="sm"
             onClick={() => setIsShareModalOpen(true)}
-            className="rounded-lg text-xs font-semibold gap-2 cursor-pointer border-border/40 hover:bg-muted/50 h-11 min-h-11"
+            className="rounded-lg text-xs font-semibold gap-2 cursor-pointer border-border/40 hover:bg-muted/50 h-11 min-h-11 shrink-0 whitespace-nowrap"
           >
             <QrCode className="size-3.5 text-primary" />
             <span>Divulgar</span>
           </Button>
 
-          <Button asChild size="sm" variant="outline" className="rounded-lg text-xs font-semibold border-border/40 hover:bg-muted/50 h-11 min-h-11">
-            <Link to="/workspace/lojas">
-              Trocar Loja
-            </Link>
-          </Button>
-
           {activeStore?.slug && (
-            <Button asChild size="sm" variant="outline" className="rounded-lg text-xs font-semibold gap-2 border-border/40 hover:bg-muted/50 h-11 min-h-11 focus-visible:ring-2 focus-visible:ring-ring">
-              <Link to="/diretorio/$id" params={{ id: activeStore.slug }} target="_blank">
+            <Button asChild size="sm" variant="outline" className="rounded-lg text-xs font-semibold gap-2 border-border/40 hover:bg-muted/50 h-11 min-h-11 shrink-0 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-ring">
+              <Link to="/app/$slug" params={{ slug: activeStore.slug }} target="_blank" rel="noopener noreferrer">
                 <Store className="size-3.5 text-primary" />
-                <span>Vitrine Pública</span>
+                <span>Abrir App</span>
                 <ArrowUpRight className="size-3 text-muted-foreground" />
               </Link>
             </Button>
           )}
 
-          <Button asChild size="sm" variant="ghost" className="rounded-lg text-xs font-semibold gap-1 text-muted-foreground hover:text-foreground hover:bg-muted/50 h-11 min-h-11 focus-visible:ring-2 focus-visible:ring-ring">
-            <Link to="/workspace/marketing/vitrine">
+          <Button asChild size="sm" variant="ghost" className="rounded-lg text-xs font-semibold gap-2 text-muted-foreground hover:text-foreground hover:bg-muted/50 h-11 min-h-11 shrink-0 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-ring">
+            <Link to="/workspace/configuracoes/pwa" search={{ tab: undefined }}>
               <Layers className="size-3.5" />
-              <span>Editar Vitrine</span>
+              <span>Editar App</span>
             </Link>
           </Button>
 
           {/* Ação Primária Única da Tela */}
           {semantics.primaryQuickAction ? (
-            <Button asChild size="sm" className="rounded-lg text-xs font-semibold bg-primary text-primary-foreground shadow-none h-11 min-h-11 px-4">
+            <Button asChild size="sm" className="rounded-lg text-xs font-semibold bg-primary text-primary-foreground shadow-none h-11 min-h-11 px-4 shrink-0 whitespace-nowrap">
               <Link to={semantics.primaryQuickAction.path as any}>
                 {semantics.primaryQuickAction.label}
               </Link>
             </Button>
           ) : (
-            <Button asChild size="sm" className="rounded-lg text-xs font-semibold bg-primary text-primary-foreground shadow-none h-11 min-h-11 px-4">
+            <Button asChild size="sm" className="rounded-lg text-xs font-semibold bg-primary text-primary-foreground shadow-none h-11 min-h-11 px-4 shrink-0 whitespace-nowrap">
               <Link to="/workspace/pdv">
                 PDV
               </Link>
@@ -395,18 +529,16 @@ export default function WorkspaceDashboardPage() {
           </div>
 
           <div className="flex items-center gap-2 pt-3 border-t border-border/40">
-            <Link
-              to="/workspace/financeiro/caixa"
-              className="inline-flex items-center justify-center h-11 min-h-11 px-4 rounded-lg bg-muted hover:bg-muted/80 text-foreground text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              Fluxo de Caixa
-            </Link>
-            <Link
-              to={catalogDetails.path as any}
-              className="inline-flex items-center justify-center h-11 min-h-11 px-4 rounded-lg bg-muted/60 hover:bg-muted text-foreground text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              {semantics.catalogTitle}
-            </Link>
+            <Button asChild variant="secondary" size="sm" className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold">
+              <Link to="/workspace/financeiro/caixa">
+                Fluxo de Caixa
+              </Link>
+            </Button>
+            <Button asChild variant="outline" size="sm" className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold">
+              <Link to={catalogDetails.path as any}>
+                {semantics.catalogTitle}
+              </Link>
+            </Button>
           </div>
         </div>
 
@@ -541,7 +673,7 @@ export default function WorkspaceDashboardPage() {
                   <Link
                     key={idx}
                     to={link.path as any}
-                    className="flex items-center justify-between p-3 rounded-xl bg-muted/40 hover:bg-muted text-xs font-medium transition-colors group h-11 min-h-11"
+                    className="flex items-center justify-between p-3 rounded-xl bg-muted/40 hover:bg-muted text-xs font-medium transition-colors group h-11 min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <div className="flex items-center gap-3">
                       <Icon className="size-4 text-muted-foreground group-hover:text-foreground transition-colors" />
@@ -566,34 +698,43 @@ export default function WorkspaceDashboardPage() {
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 pt-1">
-          {/* 1. Vitrine & Marketing */}
+          {/* 1. App Oficial & Marca */}
           <Link
-            to="/workspace/marketing/banners"
-            className="p-4 rounded-2xl bg-muted/40 hover:bg-muted transition-colors text-left group flex flex-col justify-between min-h-24"
+            to="/workspace/configuracoes/pwa"
+            search={{ tab: undefined }}
+            className="p-4 rounded-2xl bg-muted/40 hover:bg-muted transition-colors text-left group flex flex-col justify-between min-h-24 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <div className="size-9 rounded-xl bg-card text-foreground flex items-center justify-center mb-3">
               <Megaphone className="size-4" />
             </div>
             <div>
-              <p className="font-semibold text-xs text-foreground">Marketing</p>
-              <p className="text-xs text-muted-foreground">Vitrine</p>
+              <p className="font-semibold text-xs text-foreground">App Oficial</p>
+              <p className="text-xs text-muted-foreground">Marca e Catálogo</p>
             </div>
           </Link>
 
-          {/* 2. Vendas & CRM */}
+          {/* 2. Comercial & Vendas */}
           <Link
-            to={semantics.nicheId === "tourism" ? "/workspace/comercial" : "/workspace/pedidos"}
-            className="p-4 rounded-2xl bg-muted/40 hover:bg-muted transition-colors text-left group flex flex-col justify-between min-h-24"
+            to={getOrdersDestination()}
+            className="p-4 rounded-2xl bg-muted/40 hover:bg-muted transition-colors text-left group flex flex-col justify-between min-h-24 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <div className="size-9 rounded-xl bg-card text-foreground flex items-center justify-center mb-3">
               <ShoppingBag className="size-4" />
             </div>
             <div>
               <p className="font-semibold text-xs text-foreground">
-                {semantics.nicheId === "tourism" ? "Comercial" : "Vendas"}
+                {unifiedNicheId === "automotive" || unifiedNicheId === "accounting" || semantics.nicheId === "vehicles" || semantics.nicheId === "tech_repair"
+                  ? "Operação & OS"
+                  : semantics.nicheId === "tourism"
+                  ? "Comercial"
+                  : "Vendas"}
               </p>
               <p className="text-xs text-muted-foreground">
-                {semantics.nicheId === "tourism" ? "Funil & CRM" : "Pedidos & PDV"}
+                {unifiedNicheId === "automotive" || unifiedNicheId === "accounting" || semantics.nicheId === "vehicles" || semantics.nicheId === "tech_repair"
+                  ? "Ordens de Serviço"
+                  : semantics.nicheId === "tourism"
+                  ? "Funil & CRM"
+                  : "Pedidos & PDV"}
               </p>
             </div>
           </Link>
@@ -601,42 +742,42 @@ export default function WorkspaceDashboardPage() {
           {/* 3. Financeiro & Caixa */}
           <Link
             to="/workspace/financeiro/caixa"
-            className="p-4 rounded-2xl bg-muted/40 hover:bg-muted transition-colors text-left group flex flex-col justify-between min-h-24"
+            className="p-4 rounded-2xl bg-muted/40 hover:bg-muted transition-colors text-left group flex flex-col justify-between min-h-24 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <div className="size-9 rounded-xl bg-card text-foreground flex items-center justify-center mb-3">
               <DollarSign className="size-4" />
             </div>
             <div>
               <p className="font-semibold text-xs text-foreground">Financeiro</p>
-              <p className="text-xs text-muted-foreground">Caixa</p>
+              <p className="text-xs text-muted-foreground">Caixa e Docs</p>
             </div>
           </Link>
 
-          {/* 4. RH & Pessoas */}
+          {/* 4. RH & Equipe */}
           <Link
             to="/workspace/configuracoes/equipe"
-            className="p-4 rounded-2xl bg-muted/40 hover:bg-muted transition-colors text-left group flex flex-col justify-between min-h-24"
+            className="p-4 rounded-2xl bg-muted/40 hover:bg-muted transition-colors text-left group flex flex-col justify-between min-h-24 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <div className="size-9 rounded-xl bg-card text-foreground flex items-center justify-center mb-3">
               <Users className="size-4" />
             </div>
             <div>
               <p className="font-semibold text-xs text-foreground">Equipe</p>
-              <p className="text-xs text-muted-foreground">Folha</p>
+              <p className="text-xs text-muted-foreground">RH e Acessos</p>
             </div>
           </Link>
 
-          {/* 5. Logística & Estoque */}
+          {/* 5. Operação Vertical */}
           <Link
-            to={semantics.nicheId === "tourism" ? "/workspace/turismo/embarques" : "/workspace/estoque"}
-            className="p-4 rounded-2xl bg-muted/40 hover:bg-muted transition-colors text-left group flex flex-col justify-between min-h-24"
+            to={semantics.nicheId === "tourism" ? "/workspace/turismo/viagens" : "/workspace/estoque"}
+            className="p-4 rounded-2xl bg-muted/40 hover:bg-muted transition-colors text-left group flex flex-col justify-between min-h-24 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <div className="size-9 rounded-xl bg-card text-foreground flex items-center justify-center mb-3">
-              {semantics.nicheId === "tourism" ? <Bus className="size-4" /> : <Package className="size-4" />}
+              {semantics.nicheId === "tourism" ? <Plane className="size-4" /> : <Package className="size-4" />}
             </div>
             <div>
               <p className="font-semibold text-xs text-foreground">
-                {semantics.nicheId === "tourism" ? "Operações" : "Logística"}
+                {semantics.nicheId === "tourism" ? "Viagens" : "Logística"}
               </p>
               <p className="text-xs text-muted-foreground">
                 {semantics.nicheId === "tourism" ? "Embarques" : "Estoque"}
@@ -644,17 +785,17 @@ export default function WorkspaceDashboardPage() {
             </div>
           </Link>
 
-          {/* 6. Governança & Config */}
+          {/* 6. Configurações */}
           <Link
             to="/workspace/configuracoes"
-            className="p-4 rounded-2xl bg-muted/40 hover:bg-muted transition-colors text-left group flex flex-col justify-between min-h-24"
+            className="p-4 rounded-2xl bg-muted/40 hover:bg-muted transition-colors text-left group flex flex-col justify-between min-h-24 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <div className="size-9 rounded-xl bg-card text-foreground flex items-center justify-center mb-3">
               <Store className="size-4" />
             </div>
             <div>
-              <p className="font-semibold text-xs text-foreground">Governança</p>
-              <p className="text-xs text-muted-foreground">Geral</p>
+              <p className="font-semibold text-xs text-foreground">Configurações</p>
+              <p className="text-xs text-muted-foreground">Empresa</p>
             </div>
           </Link>
         </div>

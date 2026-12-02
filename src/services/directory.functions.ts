@@ -59,7 +59,7 @@ export const getPublicDirectory = createServerFn({ method: "GET" })
 
       let query = supabase
         .from("directory_listings")
-        .select("*, stores:stores!directory_listings_store_id_fkey(id, name, slug, settings, is_hidden_from_directory, access_type)")
+        .select("*, stores:stores!directory_listings_store_id_fkey(id, name, slug, settings, is_hidden_from_directory, access_type, claim_status)")
         .eq("status", "active")
         .order("is_verified", { ascending: false })
         .order("rating", { ascending: false })
@@ -89,7 +89,7 @@ export const getPublicDirectory = createServerFn({ method: "GET" })
     if (!error && (!rows || rows.length === 0) && data?.city) {
       let fallbackQuery = supabase
         .from("directory_listings")
-        .select("*, stores:stores!directory_listings_store_id_fkey(id, name, slug, settings, is_hidden_from_directory, access_type)")
+        .select("*, stores:stores!directory_listings_store_id_fkey(id, name, slug, settings, is_hidden_from_directory, access_type, claim_status)")
         .eq("status", "active")
         .order("is_verified", { ascending: false })
         .order("rating", { ascending: false })
@@ -151,7 +151,7 @@ export const getPublicDirectory = createServerFn({ method: "GET" })
             typeof row.working_hours === "string"
               ? row.working_hours
               : row.working_hours?.weekdays || null,
-          is_verified: !!row.is_verified || !!row.stores?.is_verified || !!storeSettings.is_verified,
+          is_verified: !!row.is_verified || row.stores?.claim_status === "verified" || !!storeSettings.is_verified,
           rating: Number(row.reviews_count || 0) > 0 && row.rating ? Number(row.rating) : 0,
           reviews_count: Number(row.reviews_count || 0),
           avatar_url: row.avatar_url || storeLogo,
@@ -174,17 +174,37 @@ export const getPublicDirectoryById = createServerFn({ method: "GET" })
  .handler(async ({ data: { listingId } }) => {
  const supabase = getServerClient();
 
- // 1. Tenta buscar em directory_listings por ID ou store_id
-  let query = supabase.from("directory_listings").select("*, stores:stores!directory_listings_store_id_fkey(id, name, slug, settings)");
+ // 1. Tenta buscar em directory_listings por ID/store_id (apenas se UUID válido) ou via stores.slug
+ const baseSelect = "*, stores:stores!directory_listings_store_id_fkey(id, name, slug, settings)";
  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(listingId);
 
- if (isUuid) {
- query = query.or(`id.eq.${listingId},store_id.eq.${listingId}`);
- } else {
- query = query.eq("id", listingId);
- }
+ let row: any = null;
+ let preloadedStoreRow: any = null;
 
- const { data: row } = await query.maybeSingle();
+ if (isUuid) {
+ const { data } = await supabase
+ .from("directory_listings")
+ .select(baseSelect)
+ .or(`id.eq.${listingId},store_id.eq.${listingId}`)
+ .maybeSingle();
+ row = data;
+ } else {
+ const { data: storeBySlug } = await supabase
+ .from("stores")
+ .select("*")
+ .eq("slug", listingId)
+ .maybeSingle();
+ preloadedStoreRow = storeBySlug;
+
+ if (storeBySlug?.id) {
+ const { data } = await supabase
+ .from("directory_listings")
+ .select(baseSelect)
+ .eq("store_id", storeBySlug.id)
+ .maybeSingle();
+ row = data;
+ }
+ }
 
  if (row) {
  const storeSettings = (row.stores?.settings as any) || {};
@@ -207,7 +227,7 @@ export const getPublicDirectoryById = createServerFn({ method: "GET" })
  website_url: row.website_url,
  working_hours: typeof row.working_hours === "string" ? row.working_hours : (row.working_hours?.weekdays || null),
  is_verified: !!row.is_verified,
- rating: row.rating ? Number(row.rating) : 0,
+ rating: Number(row.reviews_count || 0) > 0 && row.rating ? Number(row.rating) : 0,
  reviews_count: Number(row.reviews_count || 0),
  avatar_url: row.avatar_url || storeLogo,
  banner_url: row.banner_url || storeSettings.bannerUrl || null,
@@ -217,6 +237,8 @@ export const getPublicDirectoryById = createServerFn({ method: "GET" })
  }
 
  // 2. Fallback resiliente: busca na tabela stores por ID ou Slug para garantir 0% de quebras ou 404s
+ let storeRow = preloadedStoreRow;
+ if (!storeRow) {
  let storeQuery = supabase.from("stores").select("*");
  if (isUuid) {
  storeQuery = storeQuery.eq("id", listingId);
@@ -224,10 +246,13 @@ export const getPublicDirectoryById = createServerFn({ method: "GET" })
  storeQuery = storeQuery.eq("slug", listingId);
  }
 
- const { data: storeRow } = await storeQuery.maybeSingle();
+ const { data } = await storeQuery.maybeSingle();
+ storeRow = data;
+ }
 
  if (storeRow) {
  const settings = (storeRow.settings ?? {}) as Record<string, any>;
+ const reviewCount = Number(storeRow.google_review_count || 0);
  return {
  id: storeRow.id,
  store_id: storeRow.id,
@@ -237,19 +262,19 @@ export const getPublicDirectoryById = createServerFn({ method: "GET" })
  description: storeRow.description || "",
  specialties: settings.specialties || [],
  address: storeRow.address ? `${storeRow.address}${storeRow.city ? ` — ${storeRow.city}${storeRow.state ? `, ${storeRow.state}` : ""}` : ""}` : (storeRow.city ? `${storeRow.city}${storeRow.state ? ` - ${storeRow.state}` : ""}` : null),
- latitude: storeRow.latitude,
- longitude: storeRow.longitude,
+ latitude: typeof settings.latitude === "number" ? settings.latitude : null,
+ longitude: typeof settings.longitude === "number" ? settings.longitude : null,
  contact_phone: storeRow.phone,
  contact_whatsapp: settings.whatsapp || null,
  contact_email: storeRow.email,
  website_url: null,
  working_hours: typeof settings.businessHours === "string" ? settings.businessHours : null,
- is_verified: Boolean(storeRow.is_verified),
- rating: storeRow.rating ? Number(storeRow.rating) : 0,
- reviews_count: Number(storeRow.reviews_count || 0),
+ is_verified: Boolean(settings.is_verified || storeRow.claim_status === "verified"),
+ rating: reviewCount > 0 && storeRow.google_rating ? Number(storeRow.google_rating) : 0,
+ reviews_count: reviewCount,
  avatar_url: storeRow.logo_url || settings.logoUrl || settings.logo_url,
  banner_url: storeRow.banner_url || settings.cover_url || settings.bannerUrl,
- status: storeRow.status || null,
+ status: storeRow.is_active ? "active" : "inactive",
  created_at: storeRow.created_at,
  } as DirectoryListingDTO;
  }
@@ -332,16 +357,34 @@ export const updateDirectoryListingFn = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const supabase = getServerClient();
 
-    // 1. Localizar o registro em directory_listings
+    // 1. Localizar o registro em directory_listings (sem passar slug não-UUID para coluna id)
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(data.id);
-    let query = supabase.from("directory_listings").select("*");
-    if (isUuid) {
-      query = query.or(`id.eq.${data.id},store_id.eq.${data.id}`);
-    } else {
-      query = query.eq("id", data.id);
-    }
+    let listing: any = null;
+    let resolvedStoreIdBySlug: string | null = null;
 
-    const { data: listing } = await query.maybeSingle();
+    if (isUuid) {
+      const { data: foundListing } = await supabase
+        .from("directory_listings")
+        .select("*")
+        .or(`id.eq.${data.id},store_id.eq.${data.id}`)
+        .maybeSingle();
+      listing = foundListing;
+    } else {
+      const { data: storeBySlug } = await supabase
+        .from("stores")
+        .select("id")
+        .eq("slug", data.id)
+        .maybeSingle();
+      resolvedStoreIdBySlug = storeBySlug?.id || null;
+      if (resolvedStoreIdBySlug) {
+        const { data: foundListing } = await supabase
+          .from("directory_listings")
+          .select("*")
+          .eq("store_id", resolvedStoreIdBySlug)
+          .maybeSingle();
+        listing = foundListing;
+      }
+    }
 
     const updatePayload: Record<string, any> = {};
     if (data.businessName !== undefined) updatePayload.business_name = data.businessName.trim();
@@ -369,7 +412,7 @@ export const updateDirectoryListingFn = createServerFn({ method: "POST" })
     }
 
     // 2. Se houver vínculo com a tabela stores, sincronizar atomicamente
-    const targetStoreId = listing?.store_id || (isUuid ? data.id : null);
+    const targetStoreId = listing?.store_id || (isUuid ? data.id : resolvedStoreIdBySlug);
     if (targetStoreId) {
       const { data: storeRow } = await supabase
         .from("stores")

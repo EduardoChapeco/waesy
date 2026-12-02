@@ -79,10 +79,11 @@ export default function WorkspaceReviewsPage() {
 
   const handleCopyReviewLink = () => {
     if (typeof window !== "undefined") {
-      const url = `${window.location.origin}/avaliar`;
+      const storeIdFromReviews = (reviews[0] as any)?.store_id || (data as any)?.storeId || "geral";
+      const url = `${window.location.origin}/avaliar/loja-${storeIdFromReviews}`;
       navigator.clipboard.writeText(url);
       setCopiedLink(true);
-      toast.success("Link para envio a clientes copiado!");
+      toast.success("Link do Review Booster copiado!");
       setTimeout(() => setCopiedLink(false), 2000);
     }
   };
@@ -116,30 +117,25 @@ export default function WorkspaceReviewsPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/40 pb-5">
         <div>
-          <div className="flex items-center gap-2 mb-1">
-            <span className="p-2 rounded-lg bg-warning/10 text-warning-strong">
-              <Star className="w-5 h-5 fill-warning text-warning-strong" />
-            </span>
-            <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+          <div className="flex items-center gap-2">
+            <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
               Avaliações
             </h1>
-            <Badge variant="outline" className="text-xs border-warning/40 text-warning-strong bg-warning/10">
-              {stats.total_reviews > 0 ? `${stats.average_rating.toFixed(1)} / 5 (${stats.total_reviews})` : "Sem avaliações"}
-            </Badge>
+            {stats.total_reviews > 0 && (
+              <span className="text-xs text-muted-foreground tabular-nums">
+                {stats.average_rating.toFixed(1)} / 5 ({stats.total_reviews})
+              </span>
+            )}
           </div>
-          <p className="text-sm text-muted-foreground">
-            Acompanhe o que seus clientes dizem, responda aos feedbacks e gerencie a prova social da sua marca.
-          </p>
         </div>
 
         <Button
           variant="outline"
-          size="sm"
           onClick={handleCopyReviewLink}
-          className="rounded-lg h-10 px-4 gap-2 text-xs min-h-11 sm:min-h-0"
+          className="rounded-lg h-11 min-h-11 px-4 gap-2 text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          {copiedLink ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
-          <span>{copiedLink ? "Link Copiado" : "Copiar Link de Avaliação"}</span>
+          {copiedLink ? <Check className="size-4 text-emerald-700 dark:text-emerald-400" /> : <Copy className="size-4" />}
+          <span>{copiedLink ? "Link Copiado" : "Copiar Link"}</span>
         </Button>
       </div>
 

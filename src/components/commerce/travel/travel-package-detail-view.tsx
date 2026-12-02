@@ -2,6 +2,7 @@ import React, { useState, useMemo } from "react";
 import { Plane, Bus, Ship, Anchor, Layers, Hotel, Calendar, Compass, MapPin, Clock, Check, ChevronRight, ExternalLink, MessageCircle, Share2, Sliders, Sun, CloudSun, CloudRain, ShieldCheck, ShieldAlert, Camera, Star, Coffee, Car, Ticket, Users, Utensils, ArrowRight, Info, Luggage, X, Edit3, Navigation } from 'lucide-react';
 import { Button } from "@/components/ui/button";
 import { formatMoney } from "@/lib/money";
+import { calcDepositAndBalancePlan } from "@/lib/pricing/price-calculator";
 import { cn } from "@/lib/utils";
 import { useWindowSizeClass } from "@/hooks/use-mobile";
 import type { TravelPackageData } from "@/types/travel-package";
@@ -9,6 +10,9 @@ import { WeatherWidget } from "@/components/classifieds/weather-widget";
 import { MapLibreCanvas, type MapMarkerItem } from "@/components/mobility/maplibre-canvas";
 import { downloadTripIcsFile } from "@/services/travel-calendar-export";
 import { CANONICAL_BUS_CATEGORIES, CANONICAL_GUIDE_SERVICES, DEPARTURE_STATUS_CONFIG, type DepartureOption } from "@/lib/classifieds/canonical-airports";
+import { ProposalWebShowcase } from "@/components/tourism/studio/proposal-web-showcase";
+import { ExcursionAndPackageBlocks } from "@/components/tourism/studio/excursion-and-package-blocks";
+import { blueprintFromPackage, blueprintToTravelProposalDTO } from "@/lib/tourism/travel-blueprint";
 
 interface TravelPackageDetailViewProps {
  packageData?: Partial<TravelPackageData>;
@@ -42,6 +46,15 @@ export function TravelPackageDetailView({
   const [activeTab, setActiveTab] = useState<"destination" | "resort" | "itinerary" | "explore">("destination");
   const [expandedDays, setExpandedDays] = useState<Record<number, boolean>>({ 1: true });
   const [selectedDepartureId, setSelectedDepartureId] = useState<string | null>(null);
+  const hasRichBlueprintData = Boolean(
+    (packageData as any)?.web_page_config ||
+      (Array.isArray((packageData as any)?.hotels) && (packageData as any).hotels.length > 0) ||
+      (Array.isArray((packageData as any)?.transfers) && (packageData as any).transfers.length > 0) ||
+      (Array.isArray((packageData as any)?.tours) && (packageData as any).tours.length > 0),
+  );
+  const [layoutMode, setLayoutMode] = useState<"editorial" | "classic">(
+    hasRichBlueprintData ? "editorial" : "classic",
+  );
   const { isCompact, isExpanded } = useWindowSizeClass();
 
  const destination = (packageData?.destination || {}) as any;
@@ -139,6 +152,8 @@ export function TravelPackageDetailView({
  const feeFreeInstallments = maxInstallments > 0 ? Math.min(maxInstallments, paymentConditions?.installments_fee_free || maxInstallments) : 0;
  const pixDiscountPercent = paymentConditions?.pix_discount_percent || 0;
  const depositPercent = paymentConditions?.deposit_percent || 0;
+ const applyDepositRule = Boolean(paymentConditions?.use_store_deposit_rule || depositPercent > 0);
+ const fullPaymentBeforeDeparture = Boolean(paymentConditions?.full_payment_before_departure);
 
  const selectedDeparture = departureOptions.find(d => (d.id || "") === selectedDepartureId) || departureOptions[0] || null;
  const effectivePriceCents = (selectedDeparture?.price_override_cents && selectedDeparture.price_override_cents > 0)
@@ -152,6 +167,14 @@ export function TravelPackageDetailView({
  const formattedInstallment = installmentCents > 0 ? formatMoney(installmentCents) : "—";
  const pixTotalCents = pixDiscountPercent > 0 && totalCents > 0 ? Math.round(totalCents * (1 - pixDiscountPercent / 100)) : totalCents;
  const formattedPixTotal = pixTotalCents > 0 ? formatMoney(pixTotalCents) : "—";
+ const depositBalancePlan = calcDepositAndBalancePlan({
+   totalCents,
+   depositPercent: applyDepositRule ? depositPercent : 0,
+   applyDepositRule,
+   fullPaymentBeforeDeparture,
+   departureDate: selectedDeparture?.departure_date || null,
+   balanceDeadlineDays: paymentConditions?.balance_deadline_days ?? 0,
+ });
 
  const toggleDay = (day: number) => {
  setExpandedDays((prev) => ({ ...prev, [day]: !prev[day] }));
@@ -242,7 +265,26 @@ export function TravelPackageDetailView({
     });
   };
 
- const handleBooking = () => {
+  const packageBlueprint = useMemo(
+    () =>
+      blueprintFromPackage(packageData || {}, {
+        title: productTitle,
+        priceCents: effectivePriceCents,
+        compareAtCents: compareAtCents ?? null,
+        coverImageUrl: coverImageUrl || mediaUrls[0] || null,
+        mediaUrls,
+        agencyName: storeName,
+        agencyPhone: storePhone || null,
+      }),
+    [packageData, productTitle, effectivePriceCents, compareAtCents, coverImageUrl, mediaUrls, storeName, storePhone],
+  );
+
+  const packageEditorialProposal = useMemo(
+    () => blueprintToTravelProposalDTO(packageBlueprint),
+    [packageBlueprint],
+  );
+
+  const handleBooking = () => {
  if (onReserveClick) {
  onReserveClick(selectedDeparture || undefined);
  return;
@@ -269,10 +311,10 @@ export function TravelPackageDetailView({
  return (
  <div className="w-full bg-background text-foreground flex flex-col min-h-dvh relative select-none">
  {/* ── 1. Barra Superior de Abas (Estilo App Nativo de Viagem) ── */}
- <header className="relative md:static z-20 bg-background/95 md:bg-card/40 backdrop-blur-xl md:backdrop-blur-none border-b border-border/70 md:rounded-lg shadow-2xs md:shadow-none mb-3">
+ <header className="relative md:static z-20 bg-background md:bg-card border-b border-border md:rounded-lg mb-3">
  <div className="flex items-center justify-between px-4 h-12 max-w-4xl mx-auto w-full">
- <div className="flex items-center gap-2 truncate">
- <span className="text-xs font-bold uppercase tracking-wider bg-primary/10 text-primary px-2 py-1 rounded-full">
+ <div className="flex items-center gap-2 min-w-0">
+ <span className="text-xs font-bold uppercase tracking-wider bg-muted text-primary border border-border px-2 py-1 rounded-full shrink-0">
  Pacote Oficial
  </span>
  <span className="text-xs text-muted-foreground">•</span>
@@ -282,6 +324,28 @@ export function TravelPackageDetailView({
  </div>
 
         <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1 p-1 rounded-lg bg-muted/50 border border-border">
+            <button
+              type="button"
+              onClick={() => setLayoutMode("editorial")}
+              className={cn(
+                "h-11 min-h-11 sm:h-8 sm:min-h-0 px-3 text-xs font-bold rounded-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                layoutMode === "editorial" ? "bg-background text-foreground" : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              Editorial
+            </button>
+            <button
+              type="button"
+              onClick={() => setLayoutMode("classic")}
+              className={cn(
+                "h-11 min-h-11 sm:h-8 sm:min-h-0 px-3 text-xs font-bold rounded-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                layoutMode === "classic" ? "bg-background text-foreground" : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              Clássico
+            </button>
+          </div>
           {resort.duration_text && (
             <span className="text-xs font-mono text-muted-foreground border border-border/80 px-2 py-1 rounded-full">
               {resort.duration_text}
@@ -321,7 +385,8 @@ export function TravelPackageDetailView({
         </div>
       )}
 
- {/* Abas dinâmicas com omissão de estados vazios (Invariante B.33), piso 44px (DL-14) e foco teclado (DL-15) */}
+      {/* Abas dinâmicas com omissão de estados vazios (Invariante B.33), piso 44px (DL-14) e foco teclado (DL-15) */}
+      {layoutMode === "classic" && (
         <nav className="flex w-full max-w-4xl mx-auto px-2 justify-between border-t border-border/40 text-xs font-semibold overflow-x-auto scroll-area-carousel no-scrollbar">
           {availableTabs.map((tab) => {
             const Icon = tab.icon;
@@ -345,7 +410,32 @@ export function TravelPackageDetailView({
             );
           })}
         </nav>
+      )}
  </header>
+
+ {layoutMode === "editorial" ? (
+   <div className="max-w-5xl mx-auto px-2 sm:px-4 w-full pb-12">
+     <ProposalWebShowcase
+       proposal={packageEditorialProposal}
+       ctaLabel={isPriceOnQuote ? "Solicitar Orçamento" : "Reservar Pacote"}
+       onAcceptClick={handleBooking}
+       whatsappHref={
+         storePhone
+           ? `https://wa.me/${storePhone.replace(/\D/g, "").startsWith("55") ? storePhone.replace(/\D/g, "") : `55${storePhone.replace(/\D/g, "")}`}?text=${encodeURIComponent(`Olá! Tenho interesse no pacote "${productTitle}".`)}`
+           : null
+       }
+       supplementarySlot={
+         <ExcursionAndPackageBlocks
+           departureOptions={departureOptions}
+           boardingPoints={packageBlueprint.boardingPoints}
+           selectedDepartureId={selectedDeparture?.id || null}
+           onSelectDeparture={(id) => setSelectedDepartureId(id)}
+         />
+       }
+     />
+   </div>
+ ) : (
+   <>
 
  {/* ── 2. Conteúdo Principal das Abas ── */}
  <main className="flex-1 pb-32 max-w-4xl mx-auto w-full">
@@ -353,22 +443,24 @@ export function TravelPackageDetailView({
  {currentTab === "destination" && (
  <div className="flex flex-col w-full space-y-6 animate-in fade-in duration-200">
  {/* Hero Panorâmico com Gradiente Editorial */}
- <div className="relative w-full aspect-video min-h-64 sm:h-96 max-h-96 overflow-hidden sm:rounded-b-lg">
+ <div className="relative w-full aspect-video min-h-64 sm:h-96 max-h-96 overflow-hidden sm:rounded-b-lg bg-muted">
+ {heroImage && (
  <img src={heroImage} alt={productTitle} className="absolute inset-0 size-full object-cover" />
- <div className="absolute inset-0 bg-foreground/70" />
- <div className="absolute bottom-0 left-0 w-full p-5 sm:p-7 flex flex-col justify-end text-primary-foreground">
+ )}
+ <div className="absolute inset-0 bg-neutral-950/75" />
+ <div className="absolute bottom-0 left-0 w-full p-5 sm:p-7 flex flex-col justify-end text-neutral-50">
  {(destination.country || destination.region || destination.state) && (
  <div className="flex items-center gap-2 mb-2">
  {destination.country && (
- <span className="px-3 py-1 rounded-full text-xs font-bold bg-primary-foreground/20 backdrop-blur-md uppercase tracking-wider">
+ <span className="px-3 py-1 rounded-full text-xs font-bold bg-neutral-900 border border-neutral-700 text-neutral-50 uppercase tracking-wider">
  {destination.country}
  </span>
  )}
  {destination.country && (destination.region || destination.state) && (
- <span className="text-xs text-primary-foreground/80">•</span>
+ <span className="text-xs text-neutral-300">•</span>
  )}
  {(destination.region || destination.state) && (
- <span className="text-xs text-primary-foreground/90 font-medium">{destination.region || destination.state}</span>
+ <span className="text-xs text-neutral-200 font-medium">{destination.region || destination.state}</span>
  )}
  </div>
  )}
@@ -607,12 +699,18 @@ export function TravelPackageDetailView({
  {/* Foto com anel gradiente de viagem */}
  <div className="relative shrink-0">
  <div className="size-20 rounded-full p-1 bg-border">
- <div className="size-full bg-background rounded-full p-1 overflow-hidden">
+ <div className="size-full bg-background rounded-full p-1 overflow-hidden flex items-center justify-center">
+ {(resort.cover_image_url || heroImage) ? (
  <img
  src={resort.cover_image_url || heroImage}
  alt={resort.name || "Resort"}
  className="size-full object-cover rounded-full"
  />
+ ) : (
+ <span className="text-xs font-bold text-muted-foreground uppercase">
+ {(resort.name || "H").slice(0, 2)}
+ </span>
+ )}
  </div>
  </div>
  <span className="absolute bottom-0 right-0 size-5 bg-sky-500 text-primary-foreground rounded-full flex items-center justify-center ring-2 ring-background">
@@ -721,10 +819,18 @@ export function TravelPackageDetailView({
  )}
  </div>
  </div>
- {depositPercent > 0 ? (
- <span className="text-xs font-mono font-bold text-primary">
- Sinal: {depositPercent}%
- </span>
+ {applyDepositRule && depositBalancePlan.depositPercent > 0 ? (
+   <div className="text-right space-y-1">
+     <span className="text-xs font-mono font-bold text-primary block">
+       Sinal {depositBalancePlan.depositPercent}%: {formatMoney(depositBalancePlan.depositCents)}
+     </span>
+     {totalCents > 0 && (
+       <span className="text-2xs text-muted-foreground font-mono block">
+         Saldo: {formatMoney(depositBalancePlan.balanceCents)}
+         {fullPaymentBeforeDeparture ? " · Quitação até o embarque" : ""}
+       </span>
+     )}
+   </div>
  ) : totalCents > 0 ? (
  <span className="text-xs font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
  Melhor Tarifa
@@ -1357,7 +1463,7 @@ export function TravelPackageDetailView({
  </main>
 
  {/* ── 3. Barra Fixa Inferior de Conversão (Bottom Booking Bar Dinâmica & Bilateral) ── */}
- <footer className={cn("fixed bottom-0 z-30 bg-background/95 backdrop-blur-xl border-t border-border/80 p-3 sm:p-4 shadow-2xs pb-safe", isCompact ? "left-0 right-0" : "left-1/2 -translate-x-1/2 w-full max-w-4xl rounded-t-lg border-x")}>
+ <footer className={cn("fixed bottom-0 z-30 bg-background border-t border-border p-3 sm:p-4 pb-safe", isCompact ? "left-0 right-0" : "left-1/2 -translate-x-1/2 w-full max-w-4xl rounded-t-lg border-x")}>
  <div className="max-w-4xl mx-auto flex items-center justify-between gap-3">
  <div className="flex flex-col">
  <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
@@ -1414,13 +1520,15 @@ export function TravelPackageDetailView({
  type="button"
  size="lg"
  onClick={handleBooking}
- className="rounded-full px-6 sm:px-8 h-11 text-xs sm:text-sm font-bold bg-primary text-primary-foreground hover:bg-primary/90  cursor-pointer flex items-center gap-2"
+ className="rounded-lg px-6 sm:px-8 h-11 text-xs sm:text-sm font-bold bg-primary text-primary-foreground hover:bg-primary/90  cursor-pointer flex items-center gap-2"
  >
  <MessageCircle className="size-4" />
  <span>Reservar Pacote</span>
  </Button>
  </div>
  </footer>
+   </>
+ )}
  </div>
  );
 }

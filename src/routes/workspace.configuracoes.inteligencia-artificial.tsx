@@ -12,11 +12,12 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 
 import { getStoreSettings, saveStoreSettings } from "@/services/store.functions";
 import { listTenantAiProviders, saveTenantAiProvider, deleteTenantAiProvider, testAiProviderConnection, type TenantAiProviderItem, type AiProviderType } from "@/services/ai-providers.functions";
+import { AiAutonomousAgentsConfigPanel } from "@/components/atendimento/AiAutonomousAgentsConfigPanel";
 
 export const Route = createFileRoute(
  "/workspace/configuracoes/inteligencia-artificial"
 )({
- head: () => ({ meta: [{ title: "Inteligência Artificial e Chaves | Workspace" }] }),
+ head: () => ({ meta: [{ title: "Automação e Chaves | Workspace" }] }),
  loader: async () => {
    try {
  const store = await getStoreSettings().catch(() => null);
@@ -264,7 +265,7 @@ function WorkspaceAiSettingsPage() {
  size="sm"
  disabled={isTesting}
  onClick={() => handleTest(prov)}
- className="flex-1 h-9 rounded-lg text-xs font-bold gap-2 cursor-pointer"
+ className="flex-1 h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg text-xs font-bold gap-2 cursor-pointer"
  >
  <Zap className={`size-3.5 ${isTesting ? "animate-spin motion-reduce:animate-none text-primary" : ""}`} />
  {isTesting ? "Testando..." : "Testar"}
@@ -275,7 +276,7 @@ function WorkspaceAiSettingsPage() {
  variant="outline"
  size="sm"
  onClick={() => handleOpenModal(prov)}
- className="h-9 px-3 rounded-lg text-xs cursor-pointer"
+ className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs cursor-pointer"
  >
  Editar
  </Button>
@@ -283,9 +284,10 @@ function WorkspaceAiSettingsPage() {
  <Button
  type="button"
  variant="ghost"
- size="icon"
+ size="iconSm"
+ aria-label={`Remover chave ${prov}`}
  onClick={() => handleDelete(prov)}
- className="size-9 rounded-lg text-muted-foreground hover:text-rose-600 cursor-pointer"
+ className="rounded-lg text-muted-foreground hover:text-rose-600 cursor-pointer"
  >
  <Trash2 className="size-3.5" />
  </Button>
@@ -293,8 +295,10 @@ function WorkspaceAiSettingsPage() {
  ) : (
  <Button
  type="button"
+ variant="outline"
+ size="sm"
  onClick={() => handleOpenModal(prov)}
- className="w-full h-9 rounded-lg text-xs font-bold gap-2 cursor-pointer shadow-xs"
+ className="w-full h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg text-xs font-bold gap-2 cursor-pointer"
  >
  <Plus className="size-3.5" /> Configurar Chave
  </Button>
@@ -327,12 +331,14 @@ function WorkspaceAiSettingsPage() {
           <Button
             onClick={handleSaveKnowledgeBase}
             disabled={savingKb}
-            className="h-9 rounded-lg text-xs font-bold gap-2 px-6 cursor-pointer"
+            className="h-11 min-h-11 rounded-lg text-xs font-bold gap-2 px-6 cursor-pointer"
           >
             {savingKb ? "Salvando..." : "Salvar DNA da IA"}
           </Button>
         </div>
       </div>
+
+      <AiAutonomousAgentsConfigPanel />
 
       {/* ── 4. Modal de Configuração ── */}
  <Dialog open={modalOpen} onOpenChange={setModalOpen}>
@@ -389,7 +395,7 @@ function WorkspaceAiSettingsPage() {
  <Button
  type="submit"
  disabled={submitting || !apiKey.trim()}
- className="w-full h-10 rounded-lg text-xs font-bold cursor-pointer"
+ className="w-full h-11 min-h-11 rounded-lg text-xs font-bold cursor-pointer"
  >
  {submitting ? "Salvando..." : "Salvar e Habilitar Provedor"}
  </Button>

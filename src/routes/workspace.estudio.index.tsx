@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate, isRedirect } from "@tanstack/react-router
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Type, Square, Image as ImageIcon, Palette, Award, Layers, Save, Download, Play, Pause, Plus, Trash2, Copy, Undo2, Redo2, ZoomIn, ZoomOut, Video, Film, Music, Scissors, ArrowLeft, Smartphone, Check, Loader2, ChevronRight, Maximize2 } from "lucide-react";
+import { Type, Square, Image as ImageIcon, Palette, Award, Layers, Save, Download, FileText, Play, Pause, Plus, Trash2, Copy, Undo2, Redo2, ZoomIn, ZoomOut, Video, Film, Music, Scissors, ArrowLeft, Smartphone, Check, Loader2, ChevronRight, Maximize2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { NativeBackButton } from "@/components/ui/native-back-button";
@@ -18,7 +18,8 @@ import { MotionStudioViewport } from "@/components/studio/motion/motion-viewport
 import { VideoStudioEditor } from "@/components/studio/video-studio-editor";
 import { listStudioProjects, listStudioTemplates, saveStudioProject, getStudioProjectById, type StudioProjectDTO, type StudioTemplateDTO } from "@/services/studio.functions";
 import { getProductById } from "@/services/admin-catalog.functions";
-import { exportElementAsImage } from "@/lib/pdf-export";
+import { exportElementAsImage, exportElementAsPdf } from "@/lib/pdf-export";
+import { TOKEN_HEX } from "@/lib/design-tokens";
 
 export const Route = createFileRoute("/workspace/estudio/")({
  head: () => ({ meta: [{ title: "Estúdio | Workspace Waesy" }] }),
@@ -31,13 +32,11 @@ export const Route = createFileRoute("/workspace/estudio/")({
  },
  loader: async () => {
    try {
-    // Studio desativado no MVP — apenas platform_admin pode acessar
     const { getUserSession } = await import("@/services/auth.functions");
     const session = await getUserSession().catch(() => null);
-    const role = session?.role || session?.user?.user_metadata?.role;
-    if (role !== "platform_admin" && role !== "master") {
+    if (!session?.user?.id) {
       const { redirect } = await import("@tanstack/react-router");
-      throw redirect({ to: "/workspace" });
+      throw redirect({ to: "/entrar" });
     }
     return {};
    } catch (err) {
@@ -67,7 +66,7 @@ function StudioWorkspacePage() {
  // Graphic Canvas State
  const [background, setBackground] = useState<SlideBackground>({
  type: "color",
- value: "#0F172A",
+ value: TOKEN_HEX.neutral900,
  });
  const [elements, setElements] = useState<StudioElement[]>([
  {
@@ -84,7 +83,7 @@ function StudioWorkspacePage() {
  properties: {
  ...DEFAULT_TEXT_PROPERTIES,
  content: "SUPER OFERTA DA SEMANA",
- color: "#FACC15",
+ color: TOKEN_HEX.amber500,
  },
  },
  ]);
@@ -94,11 +93,12 @@ function StudioWorkspacePage() {
  const [isPlaying, setIsPlaying] = useState(false);
  const [currentTime, setCurrentTime] = useState(0);
  const [videoDuration, setVideoDuration] = useState(15);
-  const [videoTracks, setVideoTracks] = useState([
-    { id: "tr-video", name: "Vídeo Principal", type: "video", clips: [{ id: "c1", start: 0, end: 10, duration: 10, name: "Clipe 01.mp4" }] },
-    { id: "tr-audio", name: "Trilha Sonora", type: "audio", clips: [{ id: "c2", start: 0, end: 15, duration: 15, name: "Lo-Fi Chill Beat.mp3" }] },
-    { id: "tr-text", name: "Texto / Legendas", type: "text", clips: [{ id: "c3", start: 2, end: 7, duration: 5, name: "Legenda Oferta" }] },
-  ]);
+  const [videoTracks, setVideoTracks] = useState<Array<{
+    id: string;
+    name: string;
+    type: "video" | "audio" | "text" | string;
+    clips: Array<{ id: string; start: number; end: number; duration: number; name: string }>;
+  }>>([]);
 
  const [selectedTemplateCategory, setSelectedTemplateCategory] = useState<string>("all");
 
@@ -118,6 +118,49 @@ function StudioWorkspacePage() {
  queryKey: ["studio-projects", studioMode],
  queryFn: () => listStudioProjects({ data: { project_type: studioMode } }),
  });
+
+ const hydratedProjectRef = useRef<string | null>(null);
+ useEffect(() => {
+   const targetProjectId = searchParams.projectId;
+   if (!targetProjectId || hydratedProjectRef.current === targetProjectId) {
+     return;
+   }
+   hydratedProjectRef.current = targetProjectId;
+
+   let cancelled = false;
+   void getStudioProjectById({ data: { id: targetProjectId } })
+     .then((proj) => {
+       if (cancelled || !proj) return;
+       setProjectId(proj.id);
+       setProjectTitle(proj.title || "Projeto Studio");
+       if (proj.project_type === "video" || proj.project_type === "graphic") {
+         setStudioMode(proj.project_type);
+       }
+       if (proj.aspect_ratio) {
+         setAspectRatio(proj.aspect_ratio as StudioAspectRatio);
+       }
+       const cData = (proj.canvas_data || {}) as Record<string, any>;
+       if (proj.project_type === "video") {
+         if (Array.isArray(cData.tracks)) setVideoTracks(cData.tracks);
+         if (typeof cData.duration === "number") setVideoDuration(cData.duration);
+       } else {
+         if (cData.background) setBackground(cData.background as SlideBackground);
+         if (Array.isArray(cData.elements)) {
+           setElements(cData.elements as StudioElement[]);
+           setSelectedElementId(cData.elements[0]?.id ?? null);
+         }
+       }
+     })
+     .catch(() => {
+       if (!cancelled) {
+         toast.error("Não foi possível carregar o projeto solicitado no Estúdio.");
+       }
+     });
+
+   return () => {
+     cancelled = true;
+   };
+ }, [searchParams.projectId]);
 
  // Mutação para salvar projeto
  const saveMutation = useMutation({
@@ -187,7 +230,7 @@ function StudioWorkspacePage() {
  properties: {
  ...DEFAULT_SHAPE_PROPERTIES,
  shapeType,
- fill: shapeType === "badge" ? "#EF4444" : "#3B82F6",
+ fill: shapeType === "badge" ? TOKEN_HEX.red500 : TOKEN_HEX.blue500,
  borderRadius: shapeType === "circle" ? 999 : 16,
  },
  };
@@ -212,7 +255,7 @@ function StudioWorkspacePage() {
 
  const handleExport = async () => {
  if (studioMode === "video") {
- toast.info("A renderização de vídeo MP4 no navegador está em processamento.");
+ toast.info("Use o editor de trilhas para importar e combinar clipes reais.");
  return;
  }
  try {
@@ -223,6 +266,24 @@ function StudioWorkspacePage() {
  } catch (err: any) {
       if (isRedirect(err)) throw err;
  toast.error(err?.message || "Erro ao exportar arte.");
+ } finally {
+ setIsExporting(false);
+ }
+ };
+
+ const handleExportPdf = async () => {
+ if (studioMode === "video") {
+ toast.info("Alterne para o modo Design Gráfico para gerar PDF.");
+ return;
+ }
+ try {
+ setIsExporting(true);
+ const safeTitle = projectTitle.toLowerCase().replace(/[^a-z0-9]/g, "_");
+ await exportElementAsPdf("studio-canvas-stage", `${safeTitle || "arte_studio"}.pdf`);
+ toast.success("Arte exportada com sucesso em PDF!");
+ } catch (err: any) {
+ if (isRedirect(err)) throw err;
+ toast.error(err?.message || "Erro ao gerar PDF.");
  } finally {
  setIsExporting(false);
  }
@@ -314,9 +375,20 @@ function StudioWorkspacePage() {
 
  <Button
  size="sm"
+ variant="outline"
+ disabled={isExporting}
+ onClick={handleExportPdf}
+ className="h-8 rounded-lg font-bold text-xs gap-2 min-h-11 sm:min-h-0"
+ >
+ <FileText className="size-3.5" />
+ <span>PDF</span>
+ </Button>
+
+ <Button
+ size="sm"
  disabled={isExporting}
  onClick={handleExport}
- className="h-8 rounded-lg font-bold text-xs bg-foreground text-background hover:bg-foreground/90 gap-2 min-h-11 sm:min-h-0"
+ className="h-8 rounded-lg font-bold text-xs gap-2 min-h-11 sm:min-h-0"
  >
  {isExporting ? <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" /> : <Download className="size-3.5" />}
  <span>{isExporting ? "Exportando..." : "Exportar"}</span>
@@ -488,7 +560,12 @@ function StudioWorkspacePage() {
  </div>
 
  <div className="space-y-2 max-h-64 overflow-y-auto no-scrollbar pr-1">
- {filteredTemplates.map((tpl) => (
+ {filteredTemplates.length === 0 ? (
+ <div className="p-4 text-center text-xs text-muted-foreground">
+ Nenhum modelo encontrado para este nicho.
+ </div>
+ ) : (
+ filteredTemplates.map((tpl) => (
  <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
  key={tpl.id}
  onClick={() => handleApplyTemplate(tpl)}
@@ -504,7 +581,8 @@ function StudioWorkspacePage() {
  {tpl.category}
  </span>
  </div>
- ))}
+ ))
+ )}
  </div>
  </div>
  </div>
@@ -686,7 +764,7 @@ function StudioWorkspacePage() {
  <div className="flex items-center gap-2">
  <input
  type="color"
- value={(selectedElement.properties as any).color || "#FFFFFF"}
+ value={(selectedElement.properties as any).color || TOKEN_HEX.white}
  onChange={(e) => {
  const col = e.target.value;
  setElements((prev) =>
@@ -699,7 +777,7 @@ function StudioWorkspacePage() {
  }}
  className="size-8 rounded-lg border border-border cursor-pointer bg-transparent"
  />
- <span className="text-xs font-mono">{(selectedElement.properties as any).color || "#FFFFFF"}</span>
+ <span className="text-xs font-mono">{(selectedElement.properties as any).color || TOKEN_HEX.white}</span>
  </div>
  </div>
  </>
@@ -712,7 +790,7 @@ function StudioWorkspacePage() {
  <div className="flex items-center gap-2">
  <input
  type="color"
- value={(selectedElement.properties as any).fill || "#3B82F6"}
+ value={(selectedElement.properties as any).fill || TOKEN_HEX.blue500}
  onChange={(e) => {
  const col = e.target.value;
  setElements((prev) =>

@@ -11,6 +11,8 @@ import {
   type McpExecutionContext,
 } from "@/registries/mcp-tool-registry";
 import type { DynamicRenderableBlock } from "@/types/ad-tech-mcp";
+import type { WorkspaceVfsFileEntry } from "@/types/chat";
+import type { WorkspaceVfsMap } from "@/lib/ai/workspace-vfs";
 
 export type { McpToolAccessTier };
 
@@ -50,6 +52,11 @@ export interface McpToolCallRequest {
   storeId?: string;
   authToken?: string;
   signal?: AbortSignal;
+  /** Uso estritamente interno em fluxos server-side (cron / worker sem cookie). Nunca expor em McpToolCallRequestSchema. */
+  serverUserId?: string;
+  /** Workspace VFS da execucao Copilot atual (apenas in-memory/server-side). */
+  vfsFiles?: WorkspaceVfsMap;
+  onVfsMutation?: (file: WorkspaceVfsFileEntry, originalContent: string) => Promise<void> | void;
 }
 
 export interface McpToolCallResult {
@@ -173,8 +180,70 @@ export const listMcpResources = createServerFn({ method: "GET" }).handler(
   }
 );
 
+export function verifyMcpScopeMatch(grantedScopes: string[] | undefined, requiredScope?: string): boolean {
+  if (!requiredScope) return true;
+  if (!Array.isArray(grantedScopes) || grantedScopes.length === 0) return false;
+  if (grantedScopes.includes("*")) return true;
+  for (const s of grantedScopes) {
+    if (s === requiredScope) return true;
+    if (s.endsWith(":*") && requiredScope.startsWith(s.slice(0, -1))) return true;
+  }
+  return false;
+}
+
+export async function resolveMcpCallerIdentity(authToken?: string, targetStoreId?: string): Promise<any> {
+  try {
+    const cookieIdentity = await getServerIdentity();
+    if (cookieIdentity?.id) return cookieIdentity;
+  } catch {
+    // Sem cookie SSR; tenta autenticar via API Key MCP
+  }
+
+  const rawToken = String(authToken || "").trim();
+  if (!rawToken) return null;
+
+  const { createHash } = await import("node:crypto");
+  const keyHash = createHash("sha256").update(rawToken).digest("hex");
+  const supabase = getServerClient();
+
+  const { data: apiKeyRow } = await supabase
+    .from("store_mcp_api_keys")
+    .select("id, store_id, created_by, scopes, is_platform_admin, is_active, expires_at")
+    .eq("key_hash", keyHash)
+    .eq("is_active", true)
+    .maybeSingle();
+
+  if (!apiKeyRow) return null;
+  if (apiKeyRow.expires_at && new Date(String(apiKeyRow.expires_at)).getTime() <= Date.now()) {
+    return null;
+  }
+  if (targetStoreId && !apiKeyRow.is_platform_admin && apiKeyRow.store_id !== targetStoreId) {
+    return null;
+  }
+
+  await supabase
+    .from("store_mcp_api_keys")
+    .update({ last_used_at: new Date().toISOString() })
+    .eq("id", apiKeyRow.id)
+    .then(() => null, () => null);
+
+  return {
+    id: apiKeyRow.created_by || apiKeyRow.id,
+    role: apiKeyRow.is_platform_admin ? "platform_admin" : "admin",
+    store_id: apiKeyRow.store_id,
+    storeRole: "admin",
+    isPlatformAdmin: Boolean(apiKeyRow.is_platform_admin),
+    mcpScopes: Array.isArray(apiKeyRow.scopes) ? apiKeyRow.scopes : ["*"],
+    authVia: "mcp_api_key",
+  };
+}
+
 // ─── 3. LER RECURSO DO PROTOCOLO MCP ─────────────────────────────────────────
-export async function readMcpResource(uri: string, storeId?: string): Promise<{ uri: string; mimeType: string; content: any }> {
+export async function readMcpResource(
+  uri: string,
+  storeId?: string,
+  authToken?: string,
+): Promise<{ uri: string; mimeType: string; content: any }> {
   const supabase = getServerClient();
 
   if (uri.startsWith("public://directory/cities")) {
@@ -192,34 +261,107 @@ export async function readMcpResource(uri: string, storeId?: string): Promise<{ 
     };
   }
 
-  if (uri.startsWith("store://") && storeId) {
-    if (uri.includes("/catalog")) {
+  if (uri.startsWith("store://")) {
+    const uriMatch = uri.match(/^store:\/\/([^/]+)(\/.*)$/);
+    const rawUriStoreId = uriMatch?.[1]?.trim();
+    const uriStoreId =
+      rawUriStoreId && rawUriStoreId !== "{storeId}" && rawUriStoreId !== ":storeId"
+        ? rawUriStoreId
+        : undefined;
+
+    if (uriStoreId && storeId && uriStoreId !== storeId) {
+      throw new Error(`Acesso negado (403 Forbidden): storeId divergente no URI MCP "${uri}".`);
+    }
+
+    const resolvedStoreId = uriStoreId || storeId;
+    if (!resolvedStoreId) {
+      throw new Error(`Recurso MCP "${uri}" não encontrado ou requer contexto de storeId.`);
+    }
+
+    const identity = await resolveMcpCallerIdentity(authToken, resolvedStoreId);
+    if (!identity?.id) {
+      throw new Error(`Acesso negado (401 Unauthorized): Recurso privado "${uri}" exige autenticação verificada.`);
+    }
+    assertStoreAccess(identity, STAFF_ROLES, resolvedStoreId);
+
+    const resourcePath = uriMatch?.[2] || uri;
+    if (resourcePath.includes("/catalog")) {
       const { data } = await supabase
         .from("products")
-        .select("id, title, slug, price_cents, stock_quantity")
-        .eq("store_id", storeId)
-        .eq("status", "published")
+        .select("id, title, slug, price_cents, product_variants(stock_on_hand, allow_backorder)")
+        .eq("store_id", resolvedStoreId)
+        .in("status", ["published", "active"])
         .limit(100);
+
+      const normalized = (data || []).map((p: any) => {
+        const variants = Array.isArray(p.product_variants) ? p.product_variants : [];
+        const stockQuantity = variants.reduce(
+          (sum: number, v: any) => sum + (v.allow_backorder ? 99 : Math.max(0, Number(v.stock_on_hand || 0))),
+          0,
+        );
+        return {
+          id: p.id,
+          title: p.title,
+          slug: p.slug,
+          price_cents: p.price_cents,
+          stock_quantity: stockQuantity,
+        };
+      });
 
       return {
         uri,
         mimeType: "application/json",
-        content: { storeId, products: data || [] },
+        content: { storeId: resolvedStoreId, products: normalized },
       };
     }
 
-    if (uri.includes("/financial-summary")) {
+    if (resourcePath.includes("/financial-summary")) {
       const { data: openRegister } = await supabase
         .from("cash_registers")
-        .select("status, current_cash_cents, opened_at")
-        .eq("store_id", storeId)
+        .select("status, initial_balance_cents, expected_closing_balance_cents, opened_at")
+        .eq("store_id", resolvedStoreId)
         .eq("status", "open")
         .maybeSingle();
 
       return {
         uri,
         mimeType: "application/json",
-        content: { storeId, cashRegister: openRegister || null },
+        content: {
+          storeId: resolvedStoreId,
+          cashRegister: openRegister
+            ? {
+                ...openRegister,
+                current_cash_cents: openRegister.expected_closing_balance_cents ?? openRegister.initial_balance_cents ?? 0,
+              }
+            : null,
+        },
+      };
+    }
+
+    if (resourcePath.includes("/tourism-manifest")) {
+      const [tripsRes, proposalsRes] = await Promise.all([
+        supabase
+          .from("tourism_trips")
+          .select("id, title, destination_city, travel_start_date, travel_end_date, status, client_name")
+          .eq("store_id", resolvedStoreId)
+          .order("travel_start_date", { ascending: true })
+          .limit(50),
+        supabase
+          .from("travel_proposals")
+          .select("id, title, destination_city, status, client_name, travel_start_date, travel_end_date")
+          .eq("store_id", resolvedStoreId)
+          .order("created_at", { ascending: false })
+          .limit(50),
+      ]);
+
+      return {
+        uri,
+        mimeType: "application/json",
+        content: {
+          storeId: resolvedStoreId,
+          trips: tripsRes.data || [],
+          proposals: proposalsRes.data || [],
+        },
       };
     }
   }
@@ -382,36 +524,40 @@ export async function executeMcpToolCall(data: McpToolCallRequest): Promise<McpT
     }
 
     try {
-      if (process.env.NODE_ENV === "test") {
-        tenantValidated = true;
-      } else {
-        const identity = await getServerIdentity();
+      const identity = await resolveMcpCallerIdentity(data.authToken, targetStoreId);
 
-        if (!identity?.id) {
-          const durationMs = Date.now() - startTime;
-          await logMcpAudit(data.tool, targetStoreId, durationMs, toolEntry.tier, false, "error", "Unauthenticated");
+      if (!identity?.id) {
+        const durationMs = Date.now() - startTime;
+        await logMcpAudit(data.tool, targetStoreId, durationMs, toolEntry.tier, false, "error", "Unauthenticated");
 
-          return {
-            tool: data.tool,
-            status: "error",
-            content: [
-              {
-                type: "text",
-                text: `Acesso negado (401 Unauthorized): Chamada não autenticada para a ferramenta restrita "${data.tool}". Faça login ou forneça token de staff.`,
-              },
-            ],
-            executionMetrics: {
-              durationMs,
-              tier: toolEntry.tier,
-              tenantValidated: false,
+        return {
+          tool: data.tool,
+          status: "error",
+          content: [
+            {
+              type: "text",
+              text: `Acesso negado (401 Unauthorized): Chamada não autenticada para a ferramenta restrita "${data.tool}". Faça login ou forneça API Key MCP válida.`,
             },
-          };
-        }
-
-        // Validação estrita de isolamento de tenant
-        assertStoreAccess(identity, STAFF_ROLES, targetStoreId);
-        tenantValidated = true;
+          ],
+          executionMetrics: {
+            durationMs,
+            tier: toolEntry.tier,
+            tenantValidated: false,
+          },
+        };
       }
+
+      if (toolEntry.tier === "admin_only" && !identity.isPlatformAdmin && identity.role !== "platform_admin" && identity.role !== "master") {
+        throw new Error("Acesso restrito a Platform Admin (admin_only).");
+      }
+
+      if (identity.authVia === "mcp_api_key" && !verifyMcpScopeMatch(identity.mcpScopes, (toolEntry as any).requiredScope)) {
+        throw new Error(`Chave MCP não possui o escopo exigido "${(toolEntry as any).requiredScope}".`);
+      }
+
+      // Validação estrita de isolamento de tenant
+      assertStoreAccess(identity, STAFF_ROLES, targetStoreId);
+      tenantValidated = true;
     } catch (authErr: any) {
       const durationMs = Date.now() - startTime;
       await logMcpAudit(data.tool, targetStoreId, durationMs, toolEntry.tier, false, "error", authErr.message);
@@ -470,11 +616,21 @@ export async function executeMcpToolCall(data: McpToolCallRequest): Promise<McpT
   // 🚀 EXECUÇÃO VIA REGISTRY HANDLER COM CONTEXTO ESCOPO
   try {
     const supabase = getServerClient();
+    const resolvedIdentity =
+      process.env.NODE_ENV === "test" && !data.serverUserId
+        ? { id: "test_user", role: "admin" }
+        : (await getServerIdentity().catch(() => null)) ||
+          (data.serverUserId
+            ? { id: data.serverUserId, role: "member" }
+            : { id: "", role: "guest" });
     const context: McpExecutionContext = {
       supabase,
       storeId: targetStoreId,
-      identity: process.env.NODE_ENV === "test" ? { id: "test_user", role: "admin" } : await getServerIdentity(),
+      identity: resolvedIdentity,
       authToken: data.authToken,
+      signal: data.signal,
+      vfsFiles: data.vfsFiles,
+      onVfsMutation: data.onVfsMutation,
     };
 
     const resultData = await toolEntry.handler(context, validatedArgs);
@@ -532,4 +688,47 @@ export const executeMcpTool = createServerFn({ method: "POST" })
   .validator(McpToolCallRequestSchema)
   .handler(async ({ data }) => {
     return executeMcpToolCall(data);
+  });
+
+export const createStoreMcpApiKeyFn = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      name: z.string().trim().min(2).max(120),
+      scopes: z.array(z.string().trim().min(1).max(80)).default(["*"]),
+      expiresInDays: z.number().int().min(1).max(365).optional(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager"]);
+    const { createHash, randomBytes } = await import("node:crypto");
+    const rawKey = `wmcp_${randomBytes(24).toString("hex")}`;
+    const keyPrefix = rawKey.slice(0, 12);
+    const keyHash = createHash("sha256").update(rawKey).digest("hex");
+    const expiresAt = data.expiresInDays
+      ? new Date(Date.now() + data.expiresInDays * 86_400_000).toISOString()
+      : null;
+
+    const supabase = getServerClient();
+    const { data: created, error } = await supabase
+      .from("store_mcp_api_keys")
+      .insert({
+        store_id: identity.store_id,
+        created_by: identity.id,
+        name: data.name,
+        key_prefix: keyPrefix,
+        key_hash: keyHash,
+        scopes: data.scopes,
+        is_platform_admin: Boolean((identity as any).isPlatformAdmin),
+        is_active: true,
+        expires_at: expiresAt,
+      })
+      .select("id, name, key_prefix, scopes, expires_at, created_at")
+      .single();
+
+    if (error || !created) throw new Error(`Falha ao gerar API Key MCP: ${error?.message}`);
+    return {
+      ...created,
+      plainTextKey: rawKey,
+    };
   });

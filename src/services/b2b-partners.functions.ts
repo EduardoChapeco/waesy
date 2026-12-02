@@ -42,13 +42,14 @@ export const listStoreAccountants = createServerFn({ method: "GET" })
   .validator(z.object({ store_id: z.string().uuid().optional() }).optional())
   .handler(async ({ data }) => {
     const identity = await getServerIdentity();
-    assertStoreAccess(identity);
-
     const targetStoreId = data?.store_id || identity.store_id;
+    if (!targetStoreId) throw new Error("Loja não selecionada.");
+    assertStoreAccess(identity, undefined, targetStoreId);
+
     const supabase = getServerClient();
     const { data: accountants, error } = await supabase
       .from("store_accountant_access")
-      .select("*, accountant_profile:profiles(full_name, email, phone)")
+      .select("*, accountant_profile:profiles(full_name, phone)")
       .eq("store_id", targetStoreId)
       .neq("status", "revoked")
       .order("created_at", { ascending: false });
@@ -64,24 +65,32 @@ export const inviteAccountantToStore = createServerFn({ method: "POST" })
   .validator(inviteAccountantSchema)
   .handler(async ({ data }) => {
     const identity = await getServerIdentity();
-    assertStoreAccess(identity);
-
     const targetStoreId = data.store_id || identity.store_id;
+    if (!targetStoreId) throw new Error("Loja não selecionada.");
+    assertStoreAccess(identity, undefined, targetStoreId);
     const supabase = getServerClient();
 
-    // Checa se o contador já tem perfil na plataforma pelo e-mail
-    const { data: profile } = await supabase
-      .from("profiles")
-      .select("id")
-      .eq("email", data.accountant_email.toLowerCase().trim())
-      .maybeSingle();
+    // Checa se o contador já tem conta na plataforma pelo e-mail (profiles não possui coluna email)
+    const normalizedEmail = data.accountant_email.toLowerCase().trim();
+    let matchedProfileId: string | null = null;
+    try {
+      const { data: authUser } = await (supabase as any)
+        .schema("auth")
+        .from("users")
+        .select("id")
+        .ilike("email", normalizedEmail)
+        .maybeSingle();
+      if (authUser?.id) matchedProfileId = authUser.id;
+    } catch {
+      matchedProfileId = null;
+    }
 
     const { data: access, error } = await supabase
       .from("store_accountant_access")
       .insert({
         store_id: targetStoreId,
-        accountant_profile_id: profile?.id || null,
-        accountant_email: data.accountant_email.toLowerCase().trim(),
+        accountant_profile_id: matchedProfileId,
+        accountant_email: normalizedEmail,
         accountant_crc: data.accountant_crc || null,
         permissions: data.permissions,
         status: "active",
@@ -161,7 +170,7 @@ export const getAccountantFinancialSummary = createServerFn({ method: "GET" })
     // 2. Busca pedidos faturados / concluídos
     const { data: orders } = await supabase
       .from("orders")
-      .select("id, total_cents, payment_method, channel_origin, created_at, status")
+      .select("id, total_cents, channel_origin, created_at, status, payments(method)")
       .eq("store_id", targetStoreId)
       .in("status", ["completed", "delivered", "paid", "processing", "shipped"]);
 
@@ -176,10 +185,11 @@ export const getAccountantFinancialSummary = createServerFn({ method: "GET" })
       other: 0,
     };
 
-    ordersList.forEach((o) => {
+    ordersList.forEach((o: any) => {
       const amount = Number(o.total_cents) || 0;
       grossTotalCents += amount;
-      const method = o.payment_method || "other";
+      const firstPay = Array.isArray(o.payments) ? o.payments[0] : o.payments;
+      const method = firstPay?.method || "other";
       byMethod[method] = (byMethod[method] || 0) + amount;
       if (o.channel_origin && o.channel_origin !== "pos_counter") {
         marketplaceRevenueCents += amount;

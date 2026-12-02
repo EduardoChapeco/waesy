@@ -1,4 +1,4 @@
-import type { ExperienceNode } from '@/lib/builder-types';
+import type { ExperienceNode } from '@/lib/builder/builder-types';
 
 export interface ExportHtmlOptions {
  title?: string;
@@ -40,7 +40,7 @@ export function exportStaticHtml(
  heading: ['Outfit', 'sans-serif'],
  },
  colors: {
- brand: '#0284c7',
+ brand: 'var(--color-primary)',
  }
  }
  }

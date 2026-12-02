@@ -10,7 +10,6 @@ import {
   Phone,
   Mail,
   FileText,
-  ShieldCheck,
   ChevronRight,
   CheckCircle2,
 } from "lucide-react";
@@ -154,7 +153,7 @@ export default function NovaLojaPage() {
   };
 
   return (
-    <div className="w-full max-w-3xl mx-auto space-y-6 pb-safe pb-24 px-4 sm:px-6">
+    <div className="w-full max-w-3xl mx-auto space-y-6 pb-safe pb-24 px-0 sm:px-6">
       {/* ── Native Mobile Header ── */}
       <NativeMobileHeader title="Nova Loja" fallbackHref="/conta/lojas" mobileOnly />
 
@@ -333,14 +332,6 @@ export default function NovaLojaPage() {
                 />
               </div>
             </div>
-          </div>
-
-          {/* Garantia de Segurança Zero-Trust */}
-          <div className="flex items-center gap-3 p-3 rounded-lg bg-muted/40 border border-border/60 text-xs text-muted-foreground">
-            <ShieldCheck className="size-4 text-emerald-500 shrink-0" />
-            <span className="leading-tight">
-              Seu perfil será registrado atomicamente como proprietário único desta loja com controle de acesso multi-tenant.
-            </span>
           </div>
 
           {/* Botão de Ação Primária */}

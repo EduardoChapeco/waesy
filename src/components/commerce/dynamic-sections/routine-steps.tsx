@@ -1,6 +1,7 @@
 import React from "react";
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, CheckCircle2 } from "lucide-react";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 
 interface Step {
  step_number: number;
@@ -21,6 +22,7 @@ export function RoutineSteps({
  subtitle = "Siga o passo a passo para garantir os melhores resultados",
  steps = [],
 }: RoutineStepsProps) {
+ const brandScope = useBrandedAppScope();
  return (
  <section className="w-full py-12 px-4 md:px-8 max-w-7xl mx-auto">
  {(title || subtitle) && (
@@ -65,7 +67,17 @@ export function RoutineSteps({
  {step.description}
  </p>
 
- {step.product_slug && (
+ {step.product_slug &&
+ (brandScope.isBrandedApp ? (
+ <button
+ type="button"
+ onClick={() => brandScope.onInspectProduct?.(step.product_slug)}
+ className="inline-flex items-center gap-2 min-h-11 text-sm font-semibold text-primary hover:underline mt-auto pt-2 cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md"
+ >
+ Ver Produto Recomendado
+ <ArrowRight className="w-4 h-4" />
+ </button>
+ ) : (
  <Link
  to="/produto/$slug"
  params={{ slug: step.product_slug }}
@@ -74,7 +86,7 @@ export function RoutineSteps({
  Ver Produto Recomendado
  <ArrowRight className="w-4 h-4" />
  </Link>
- )}
+ ))}
  </div>
  ))}
  </div>

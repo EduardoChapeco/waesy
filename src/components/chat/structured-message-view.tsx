@@ -7,6 +7,11 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import {
+  renderCopilotWidget,
+  type StructuredWidgetPayload,
+} from "@/design-system/copilot/widget-registry";
+import { ArtifactCreativePost } from "@/components/chat/artifacts/ArtifactCreativePost";
+import {
   Package,
   CheckCircle2,
   Clock,
@@ -50,6 +55,7 @@ import {
   ChatAppointmentCard,
   ChatQuoteCard,
 } from "./chat-commerce-card";
+import { CopilotHotOfferWorkflowCard } from "./copilot-hot-offer-workflow-card";
 
 // ============================================================
 // Tipos Canônicos de Mensagem Estruturada (ia/09-chat.md & ia/13-design-conversa.md)
@@ -81,7 +87,10 @@ export type AIChatBlockType =
   | "travel_itinerary"
   | "legal_triage"
   | "food_modifier_selector"
-  | "creative_ad_preview";
+  | "creative_ad_preview"
+  | "in_chat_simlab_verdict"
+  | "hot_offer_workflow"
+  | "widget";
 
 export interface AIChatBlock {
   type: AIChatBlockType;
@@ -107,13 +116,20 @@ export interface AIChatAction {
     | "open_place"
     | "request_travel_quote"
     | "submit_legal_demand"
-    | "publish_ad";
+    | "publish_ad"
+    | "open_artifact";
   payload: Record<string, any>;
 }
 
 export interface StructuredMessagePayload {
   text?: string;
   blocks?: AIChatBlock[];
+  widgets?: Array<{
+    widgetType?: string;
+    widget?: string;
+    payload?: Record<string, any>;
+    data?: Record<string, any>;
+  }>;
   actions?: AIChatAction[];
   telemetry?: {
     latency_ms: number;
@@ -152,18 +168,17 @@ function OrderTrackerBlock({ data }: { data: Record<string, any> }) {
     0,
     ORDER_STAGES.findIndex((s) => s.id === currentStage),
   );
-  const pickupCode =
-    data.pickup_code ||
-    data.pickupCode ||
-    (stageIndex >= 1 && stageIndex < 4
-      ? String(data.order_id || "4829")
-          .replace(/\D/g, "")
-          .slice(-4)
-          .padStart(4, "8")
-      : undefined);
-  const lat = Number(data.current_lat ?? data.currentLat ?? -26.7254);
-  const lng = Number(data.current_lng ?? data.currentLng ?? -53.5178);
-  const eta = data.estimated_arrival || data.estimatedArrival || "12-18 min";
+  const pickupCode = data.pickup_code || data.pickupCode || undefined;
+  const rawLat = data.current_lat ?? data.currentLat;
+  const rawLng = data.current_lng ?? data.currentLng;
+  const hasGpsCoords =
+    typeof rawLat === "number" &&
+    typeof rawLng === "number" &&
+    Number.isFinite(rawLat) &&
+    Number.isFinite(rawLng);
+  const lat = hasGpsCoords ? rawLat : 0;
+  const lng = hasGpsCoords ? rawLng : 0;
+  const eta = data.estimated_arrival || data.estimatedArrival || null;
   const storeSlug = data.store_slug || data.storeSlug;
 
   return (
@@ -179,7 +194,7 @@ function OrderTrackerBlock({ data }: { data: Record<string, any> }) {
             </p>
             {data.total_cents && (
               <p className="text-xs font-mono font-semibold text-primary">
-                {formatMoney(data.total_cents / 100)}
+                {formatMoney(data.total_cents)}
               </p>
             )}
           </div>
@@ -236,67 +251,73 @@ function OrderTrackerBlock({ data }: { data: Record<string, any> }) {
         </div>
       )}
 
-      <div className="space-y-2">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => setShowMap((prev) => !prev)}
-          className="w-full h-11 min-h-11 rounded-md text-xs font-semibold flex items-center justify-between px-3 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
-        >
-          <span className="flex items-center gap-2">
-            <Navigation className="size-3.5 text-primary" />
-            <span>{showMap ? "Ocultar Mapa" : "Ver Mapa de Entrega"}</span>
-          </span>
-          <span className="flex items-center gap-2 text-muted-foreground font-mono">
-            <span>{eta}</span>
-            {showMap ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
-          </span>
-        </Button>
-
-        {showMap && (
-          <div className="rounded-md border border-border/70 bg-muted/30 p-3 space-y-2 animate-in fade-in duration-150">
-            <div className="flex items-center justify-between text-xs">
-              <span className="inline-flex items-center gap-2 font-semibold text-foreground">
-                <span className="size-2 rounded-full bg-emerald-500 animate-pulse motion-reduce:animate-none" />
-                <span>Rastreamento GPS Ao Vivo</span>
+      {hasGpsCoords && (
+        <div className="space-y-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setShowMap((prev) => !prev)}
+            className="w-full h-11 min-h-11 rounded-md text-xs font-semibold flex items-center justify-between px-3 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
+          >
+            <span className="flex items-center gap-2">
+              <Navigation className="size-3.5 text-primary" />
+              <span>{showMap ? "Ocultar Mapa" : "Ver Mapa de Entrega"}</span>
+            </span>
+            {eta && (
+              <span className="flex items-center gap-2 text-muted-foreground font-mono">
+                <span>{eta}</span>
+                {showMap ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
               </span>
-              <Badge variant="secondary" className="text-xs font-mono">
-                ETA {eta}
-              </Badge>
-            </div>
-            <div className="rounded-md border border-border/60 bg-background/80 p-3 space-y-2 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="flex items-center gap-2 text-muted-foreground">
-                  <Store className="size-3.5 text-primary" />
-                  <span>{data.store_name || "Loja"}</span>
+            )}
+          </Button>
+
+          {showMap && (
+            <div className="rounded-md border border-border/70 bg-muted/30 p-3 space-y-2 animate-in fade-in duration-150">
+              <div className="flex items-center justify-between text-xs">
+                <span className="inline-flex items-center gap-2 font-semibold text-foreground">
+                  <span className="size-2 rounded-full bg-emerald-500 animate-pulse motion-reduce:animate-none" />
+                  <span>Rastreamento GPS Ao Vivo</span>
                 </span>
-                <div className="flex-1 mx-2 h-1 rounded-full bg-primary/20 overflow-hidden">
-                  <div className="w-2/3 h-full bg-primary rounded-full" />
+                {eta && (
+                  <Badge variant="secondary" className="text-xs font-mono">
+                    ETA {eta}
+                  </Badge>
+                )}
+              </div>
+              <div className="rounded-md border border-border/60 bg-background/80 p-3 space-y-2 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="flex items-center gap-2 text-muted-foreground">
+                    <Store className="size-3.5 text-primary" />
+                    <span>{data.store_name || "Loja"}</span>
+                  </span>
+                  <div className="flex-1 mx-2 h-1 rounded-full bg-primary/20 overflow-hidden">
+                    <div className="w-2/3 h-full bg-primary rounded-full" />
+                  </div>
+                  <span className="flex items-center gap-2 text-foreground font-semibold">
+                    <MapPin className="size-3.5 text-emerald-600" />
+                    <span>Você</span>
+                  </span>
                 </div>
-                <span className="flex items-center gap-2 text-foreground font-semibold">
-                  <MapPin className="size-3.5 text-emerald-600" />
-                  <span>Você</span>
-                </span>
-              </div>
-              <div className="flex items-center justify-between pt-1 border-t border-border/40 font-mono text-muted-foreground">
-                <span>
-                  {lat.toFixed(4)}, {lng.toFixed(4)}
-                </span>
-                <a
-                  href={`https://www.google.com/maps?q=${lat},${lng}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-primary font-sans font-semibold hover:underline inline-flex items-center gap-1 focus-visible:ring-2 focus-visible:ring-primary rounded"
-                >
-                  <span>Abrir GPS</span>
-                  <ExternalLink className="size-3" />
-                </a>
+                <div className="flex items-center justify-between pt-1 border-t border-border/40 font-mono text-muted-foreground">
+                  <span>
+                    {lat.toFixed(4)}, {lng.toFixed(4)}
+                  </span>
+                  <a
+                    href={`https://www.google.com/maps?q=${lat},${lng}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-primary font-sans font-semibold hover:underline inline-flex items-center gap-1 focus-visible:ring-2 focus-visible:ring-primary rounded"
+                  >
+                    <span>Abrir GPS</span>
+                    <ExternalLink className="size-3" />
+                  </a>
+                </div>
               </div>
             </div>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      )}
 
       {Boolean(storeSlug) && (
         <div className="pt-1 border-t border-border/50">
@@ -353,7 +374,7 @@ function ProductCardBlock({
           <div className="flex items-baseline gap-2 pt-1">
             <span className="text-sm font-bold font-mono text-primary">
               {typeof data.price_cents === "number"
-                ? formatMoney(data.price_cents / 100)
+                ? formatMoney(data.price_cents)
                 : typeof data.price === "number"
                 ? formatMoney(data.price)
                 : "Consulte"}
@@ -438,7 +459,7 @@ function ProposalCardBlock({
           <span className="text-muted-foreground">Valor Total:</span>
           <span className="font-bold font-mono text-primary text-sm">
             {typeof data.total_cents === "number"
-              ? formatMoney(data.total_cents / 100)
+              ? formatMoney(data.total_cents)
               : data.total || "—"}
           </span>
         </div>
@@ -643,7 +664,7 @@ function CardCarouselBlock({
             )}
             {item.price_cents && (
               <p className="text-xs font-mono font-bold text-primary">
-                {formatMoney(item.price_cents / 100)}
+                {formatMoney(item.price_cents)}
               </p>
             )}
             {item.source_table && (
@@ -1038,7 +1059,7 @@ function FinancialEntryBlock({
       <div className="flex items-baseline justify-between text-xs">
         <span className="text-muted-foreground">Valor:</span>
         <span className="text-sm font-bold font-mono text-primary">
-          {typeof data.amount_cents === "number" ? formatMoney(data.amount_cents / 100) : data.amount || "—"}
+          {typeof data.amount_cents === "number" ? formatMoney(data.amount_cents) : data.amount || "—"}
         </span>
       </div>
       <Button
@@ -1310,7 +1331,7 @@ function MobilityQuoteBlock({
               </div>
 
               <span className="font-mono font-bold text-sm text-primary shrink-0 ml-2">
-                {typeof q.estimated_price_cents === "number" ? formatMoney(q.estimated_price_cents / 100) : "Sob consulta"}
+                {typeof q.estimated_price_cents === "number" ? formatMoney(q.estimated_price_cents) : "Sob consulta"}
               </span>
             </button>
           );
@@ -1376,7 +1397,7 @@ function TravelItineraryBlock({
           <div className="text-right">
             <span className="text-2xs text-muted-foreground block">Orcamento Est.</span>
             <span className="text-xs font-mono font-bold text-primary">
-              {formatMoney(estimatedBudgetCents / 100)}
+              {formatMoney(estimatedBudgetCents)}
             </span>
           </div>
         )}
@@ -1602,7 +1623,7 @@ function FoodModifierSelectorBlock({
         <div className="min-w-0 flex-1">
           <h4 className="text-xs font-bold text-foreground truncate">{item.title || "Item do Cardapio"}</h4>
           {item.description && <p className="text-2xs text-muted-foreground line-clamp-1">{item.description}</p>}
-          <span className="text-xs font-mono font-bold text-primary">{formatMoney(basePriceCents / 100)}</span>
+          <span className="text-xs font-mono font-bold text-primary">{formatMoney(basePriceCents)}</span>
         </div>
       </div>
 
@@ -1631,7 +1652,7 @@ function FoodModifierSelectorBlock({
                     )}
                   >
                     <span>{opt.name}</span>
-                    <span className="font-mono">{opt.price_cents > 0 ? `+${formatMoney(opt.price_cents / 100)}` : "Gratis"}</span>
+                    <span className="font-mono">{opt.price_cents > 0 ? `+${formatMoney(opt.price_cents)}` : "Gratis"}</span>
                   </button>
                 );
               })}
@@ -1660,7 +1681,7 @@ function FoodModifierSelectorBlock({
           })
         }
       >
-        <span>Adicionar • {formatMoney(totalPriceCents / 100)}</span>
+        <span>Adicionar • {formatMoney(totalPriceCents)}</span>
       </Button>
     </div>
   );
@@ -1673,56 +1694,147 @@ function CreativeAdPreviewBlock({
   data: Record<string, any>;
   onAction?: (action: AIChatAction) => void;
 }) {
-  const headline = data.headline || "Oferta Especial";
-  const bodyText = data.body_text || data.copy || "Confira as novidades imperdiveis da nossa loja.";
-  const ctaLabel = data.cta_label || "Aproveitar Agora";
-  const format = data.format || "feed";
+  const headline = data.headline || data.title || "Oferta Especial";
+  const subheadline =
+    data.subheadline ||
+    data.body_text ||
+    data.copy ||
+    "Confira os detalhes completos e garanta condições exclusivas.";
+  const ctaLabel = data.cta_label || data.ctaText || "Aproveitar Agora";
 
   return (
-    <div className="rounded-lg border border-border/80 bg-card p-4 shadow-2xs max-w-sm w-full space-y-3">
-      <div className="flex items-center justify-between border-b border-border/60 pb-2">
-        <span className="text-2xs uppercase tracking-wider font-semibold text-primary flex items-center gap-2">
-          <Layers className="size-3.5" />
-          <span>Arte & Anuncio Gerado</span>
-        </span>
-        <Badge variant="outline" className="text-2xs font-mono">
-          {format === "story" ? "Story (9:16)" : "Feed (1:1)"}
-        </Badge>
-      </div>
+    <ArtifactCreativePost
+      compact
+      title={headline}
+      format={data.format}
+      aspectRatio={data.aspectRatio || data.aspect_ratio}
+      archetype={data.archetype || "promo_offer"}
+      themeId={data.themeId || data.theme_id || data.theme || "emerald"}
+      badge={data.badge || "Em Destaque"}
+      headline={headline}
+      subheadline={subheadline}
+      bullets={Array.isArray(data.bullets) ? data.bullets : undefined}
+      offerBadge={data.offerBadge || data.offer_badge}
+      offerPrice={data.offerPrice || data.offer_price}
+      installments={data.installments}
+      ctaText={ctaLabel}
+      storeName={data.storeName || data.store_name || "Waesy Studio"}
+      brandHandle={data.brandHandle || data.brand_handle}
+      locationLabel={data.locationLabel || data.location_label}
+      imageUrl={data.imageUrl || data.image_url}
+      logoUrl={data.logoUrl || data.logo_url}
+      caption={data.caption}
+      hashtags={Array.isArray(data.hashtags) ? data.hashtags : undefined}
+      slides={Array.isArray(data.slides) ? data.slides : undefined}
+      onOpenInStudio={(snapshot) =>
+        onAction?.({
+          id: `open-studio-${Date.now()}`,
+          label: "Abrir no Estúdio",
+          action_type: "open_artifact",
+          payload: {
+            artifact_id: data.artifact_id,
+            type: "creative_post",
+            title: snapshot.headline || headline,
+            data: { ...data, ...snapshot },
+          },
+        })
+      }
+      onPublish={(snapshot) =>
+        onAction?.({
+          id: `publish-ad-${Date.now()}`,
+          label: "Publicar no Mural",
+          action_type: "publish_ad",
+          payload: {
+            headline: snapshot.headline || headline,
+            body_text: snapshot.body_text || subheadline,
+            cta_label: snapshot.cta_label || ctaLabel,
+            format: snapshot.format,
+          },
+        })
+      }
+    />
+  );
+}
 
-      {/* Canvas Mock do Anuncio */}
-      <div className="rounded-md border border-border/60 bg-muted/40 p-4 space-y-3 text-center">
-        <h4 className="text-sm font-bold text-foreground tracking-tight">{headline}</h4>
-        <p className="text-xs text-muted-foreground leading-relaxed">{bodyText}</p>
-        <div className="pt-2">
-          <span className="inline-block px-4 py-2 rounded-full bg-primary text-primary-foreground font-bold text-xs select-none">
-            {ctaLabel}
+function SimlabVerdictBlock({
+  data,
+  onAction,
+}: {
+  data: Record<string, any>;
+  onAction?: (action: AIChatAction) => void;
+}) {
+  const verdict = String(data.verdict || data.summary || "Simulação de audiência concluída.");
+  const score =
+    typeof data.score === "number"
+      ? data.score
+      : typeof data.winRate === "number"
+        ? data.winRate
+        : null;
+  const risks = Array.isArray(data.risks) ? data.risks : Array.isArray(data.criticisms) ? data.criticisms : [];
+  const recommendations = Array.isArray(data.recommendations)
+    ? data.recommendations
+    : Array.isArray(data.suggestions)
+      ? data.suggestions
+      : [];
+
+  return (
+    <div className="rounded-2xl border border-border/80 bg-card p-4 max-w-md w-full space-y-3">
+      <div className="flex items-center justify-between gap-2 border-b border-border/50 pb-2">
+        <div className="flex items-center gap-2">
+          <Zap className="size-4 text-primary shrink-0" />
+          <span className="text-xs font-bold text-foreground">
+            {data.title || "Veredito do SimLabs"}
           </span>
         </div>
+        {score !== null && (
+          <Badge variant="outline" className="text-2xs font-mono">
+            {score}% adesão
+          </Badge>
+        )}
       </div>
 
-      {/* Acao de Publicar */}
-      <Button
-        type="button"
-        size="sm"
-        className="w-full h-11 rounded-md text-xs font-bold cursor-pointer focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
-        onClick={() => /* focus-visible:ring-2 */
-          onAction?.({
-            id: `publish-ad-${Date.now()}`,
-            label: "Publicar no Mural",
-            action_type: "publish_ad",
-            payload: {
-              headline,
-              body_text: bodyText,
-              cta_label: ctaLabel,
-              format,
-            },
-          })
-        }
-      >
-        <span>Publicar Anuncio no Mural</span>
-        <ArrowRight className="size-4 ml-2" />
-      </Button>
+      <p className="text-xs text-muted-foreground leading-relaxed">{verdict}</p>
+
+      {risks.length > 0 && (
+        <div className="space-y-1">
+          <span className="text-2xs font-semibold text-foreground block">Pontos de atenção</span>
+          <ul className="space-y-1 text-2xs text-muted-foreground list-disc pl-4">
+            {risks.slice(0, 4).map((r: any, idx: number) => (
+              <li key={idx}>{String(typeof r === "string" ? r : r?.label || r?.reason || "")}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {recommendations.length > 0 && (
+        <div className="space-y-1">
+          <span className="text-2xs font-semibold text-foreground block">Ajustes recomendados</span>
+          <ul className="space-y-1 text-2xs text-muted-foreground list-disc pl-4">
+            {recommendations.slice(0, 3).map((rec: any, idx: number) => (
+              <li key={idx}>{String(rec)}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {onAction && data.fixPrompt && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() =>
+            onAction({
+              id: `simlab-apply-${Date.now()}`,
+              label: "Aplicar melhorias sugeridas",
+              action_type: "execute_vertical_ai",
+              payload: { prompt: String(data.fixPrompt) },
+            })
+          }
+          className="h-11 min-h-11 w-full rounded-xl text-xs font-semibold"
+        >
+          Aplicar melhorias sugeridas
+        </Button>
+      )}
     </div>
   );
 }
@@ -1784,10 +1896,11 @@ export function StructuredMessageView({
   }
 
   const blocks = payload.blocks || [];
+  const widgets = payload.widgets || [];
   const actions = payload.actions || [];
 
   // Estado 3: Vazio (Empty)
-  if ((Boolean(payload.text) === false) && blocks.length === 0 && actions.length === 0) {
+  if ((Boolean(payload.text) === false) && blocks.length === 0 && widgets.length === 0 && actions.length === 0) {
     return (
       <div className="py-2 text-xs text-muted-foreground italic select-none">
         Mensagem sem conteúdo.
@@ -2005,10 +2118,61 @@ export function StructuredMessageView({
               <CreativeAdPreviewBlock key={index} data={block.data} onAction={handleAction} />
             );
 
+          case "in_chat_simlab_verdict":
+            return (
+              <SimlabVerdictBlock key={index} data={block.data} onAction={handleAction} />
+            );
+
+          case "hot_offer_workflow":
+            return (
+              <CopilotHotOfferWorkflowCard
+                key={index}
+                data={block.data as any}
+                onCompletedAction={(res) => {
+                  handleAction?.({
+                    id: `hot-offer-done-${res.offer.id}`,
+                    label: "Ver Oferta Publicada",
+                    action_type: "open_artifact",
+                    payload: { offerId: res.offer.id, slug: res.offer.slug },
+                  });
+                }}
+              />
+            );
+
+          case "widget": {
+            const widgetName = String(block.data?.widget || block.data?.widgetType || "");
+            const widgetData = (block.data?.data || block.data?.payload || block.data) as unknown;
+            return (
+              <div key={index} className="w-full">
+                {renderCopilotWidget({
+                  type: "widget",
+                  widget: widgetName,
+                  data: widgetData,
+                } as StructuredWidgetPayload)}
+              </div>
+            );
+          }
+
           default:
             return null;
         }
       })}
+
+      {/* Widgets declarativos emitidos via WidgetRegistry / SSE */}
+      {widgets.length > 0 &&
+        widgets.map((w, wIdx) => {
+          const widgetName = String(w.widgetType || w.widget || "");
+          if (!widgetName) return null;
+          return (
+            <div key={`widget-${wIdx}`} className="w-full">
+              {renderCopilotWidget({
+                type: "widget",
+                widget: widgetName,
+                data: w.payload || w.data || {},
+              })}
+            </div>
+          );
+        })}
 
       {/* Ações Tipadas Interativas na Base da Mensagem */}
       {actions.length > 0 && (

@@ -1,7 +1,14 @@
 import { type ReactNode, useEffect, useRef } from "react";
 import { useLocation } from "@tanstack/react-router";
-import { resolveContextNavigation } from "@/lib/navigation-registry";
+import {
+  resolveContextNavigation,
+  resolveCleanMobileTitle,
+  checkHasCustomPageMobileHeader,
+  isFullBleedStoreRoute,
+  isEditorialMarketingRoute,
+} from "@/lib/navigation-registry";
 import { TopBar } from "./top-bar";
+import { PublicLandingHeader } from "./public-landing-header";
 import { ContextSidebar } from "./context-sidebar";
 import { MobileNav } from "./mobile-nav";
 import { CartSheet } from "@/components/commerce/cart-sheet";
@@ -17,161 +24,7 @@ import { useWindowSizeClass } from "@/hooks/use-mobile";
 import { useSuperAppDrawer } from "@/lib/drawer-store";
 import { cn } from "@/lib/utils";
 
-function resolveCleanMobileTitle(pathname: string, fallbackTitle?: string): string {
-  const map: Record<string, string> = {
-    "/marketplace": "Marketplace",
-    "/copilot": "Waesy Copilot",
-    "/buscar": "Buscar",
-    "/carrinho": "Carrinho",
-    "/checkout": "Finalizar Pedido",
-    "/notificacoes": "Notificações",
-    "/afiliados": "Programa de Afiliados",
-    "/agenda": "Agenda Cultural",
-    "/agendar": "Agendamentos",
-    "/servicos": "Serviços",
-    "/classificados": "Classificados",
-    "/diretorio": "Guia Local",
-    "/empregos": "Vagas e Carreiras",
-    "/eventos": "Eventos",
-    "/noticias": "Notícias",
-    "/imoveis": "Imóveis",
-    "/turismo": "Turismo e Viagens",
-    "/hospedagem": "Hospedagem",
-    "/gastronomia": "Gastronomia",
-    "/moda": "Moda",
-    "/eletronicos": "Eletrônicos",
-    "/pet": "Pet Shop",
-    "/farmacia": "Farmácia",
-    "/limpeza": "Limpeza",
-    "/livros": "Livros",
-    "/mercado": "Mercado",
-    "/casa": "Casa e Decoração",
-    "/acougue": "Açougue",
-    "/bebidas": "Bebidas",
-    "/construcao": "Construção",
-    "/beleza": "Beleza e Estética",
-    "/receitas": "Receitas",
-    "/explorar": "Explorar",
-    "/mural": "Comunidade",
-    "/criar-negocio": "Criar Negócio",
-    "/contato": "Atendimento",
-    "/conta/pedidos": "Meus Pedidos",
-    "/conta/enderecos": "Endereços",
-    "/conta/financas": "Carteira Digital",
-    "/conta/seguranca": "Segurança",
-    "/conta/salvos": "Itens Salvos",
-    "/conta/notificacoes": "Notificações",
-    "/conta/classificados": "Meus Anúncios",
-    "/conta/creditos": "Créditos",
-    "/conta/tokens": "Tokens",
-    "/conta/contratos": "Contratos",
-    "/conta/curriculo": "Currículo",
-    "/conta/candidaturas": "Candidaturas",
-    "/conta/pacotes": "Pacotes",
-    "/conta/pagamentos": "Pagamentos",
-    "/conta/ingressos": "Ingressos",
-    "/conta/gift-cards": "Gift Cards",
-    "/conta/lojas": "Minhas Lojas",
-    "/conta/metricas": "Métricas",
-    "/conta/mobilidade": "Mobilidade",
-    "/conta/negociacoes": "Negociações",
-    "/conta/processos": "Processos",
-    "/conta/suporte": "Suporte",
-    "/conta/trocas": "Trocas e Devoluções",
-    "/conta/verificacao": "Verificação Civil",
-    "/conta/viagens": "Minhas Viagens",
-    "/comunidades": "Comunidades",
-  };
-  const cleanPath = pathname.replace(/\/+$/, "") || "/";
-  if (map[cleanPath]) return map[cleanPath];
-  if (fallbackTitle) return fallbackTitle.replace(/\s+&\s+/g, " e ");
-  const seg = cleanPath.split("/").filter(Boolean).pop() || "Waesy";
-  return seg.charAt(0).toUpperCase() + seg.slice(1).replace(/-/g, " ");
-}
-
-/**
- * Determina se a rota ativa renderiza seu próprio NativeMobileHeader ou cabeçalho dedicado,
- * impedindo a renderização duplicada de cabeçalho global pelo AppShell.
- */
-export function checkHasCustomPageMobileHeader(pathname: string): boolean {
-  const clean = pathname.replace(/\/+$/, "") || "/";
-
-  const exactCustomRoutes = new Set([
-    "/",
-    "/gastronomia",
-    "/mercado",
-    "/farmacia",
-    "/bebidas",
-    "/acougue",
-    "/pet",
-    "/conta",
-    "/agenda",
-    "/afiliados",
-    "/classificados",
-    "/marketplace",
-    "/diretorio",
-    "/imoveis",
-    "/servicos",
-    "/eventos",
-    "/empregos",
-    "/agendar",
-    "/turismo",
-    "/faq",
-    "/moda",
-    "/eletronicos",
-    "/casa",
-    "/construcao",
-    "/beleza",
-    "/limpeza",
-    "/livros",
-    "/comunidades",
-  ]);
-
-  if (exactCustomRoutes.has(clean)) return true;
-
-  const prefixCustomRoutes = [
-    "/eventos",
-    "/doacoes",
-    "/ofertas",
-    "/recuperar-senha",
-    "/redefinir-senha",
-    "/destaques",
-    "/admin-master",
-    "/conta/atividade",
-    "/conta/avaliacoes",
-    "/conta/candidaturas",
-    "/conta/carnes",
-    "/conta/creditos",
-    "/conta/enderecos",
-    "/conta/entregador",
-    "/conta/eventos",
-    "/conta/financas",
-    "/conta/gift-cards",
-    "/conta/lojas",
-    "/conta/pacotes",
-    "/conta/pagamentos",
-    "/conta/salvos",
-    "/conta/seguranca",
-    "/conta/suporte",
-    "/conta/tokens",
-    "/conta/trocas",
-    "/conta/viagens",
-    "/conta/conversas",
-    "/conta/agendamentos",
-    "/conta/classificados",
-    "/conta/negociacoes",
-    "/conta/comissoes",
-    "/conta/curriculo",
-    "/conta/empresa",
-    "/conta/ingressos",
-    "/conta/contratos",
-    "/conta/notificacoes",
-    "/conta/pedidos",
-    "/c",
-  ];
-
-  return prefixCustomRoutes.some((prefix) => clean === prefix || clean.startsWith(`${prefix}/`));
-}
+export { resolveCleanMobileTitle, checkHasCustomPageMobileHeader };
 
 export interface AppShellProps {
  children: ReactNode;
@@ -179,10 +32,11 @@ export interface AppShellProps {
  brandSettings?: {
  logo_url?: string | null;
  favicon_url?: string | null;
- show_logo?: boolean;
- show_name?: boolean;
- platform_name?: string;
- } | null;
+    show_logo?: boolean;
+    show_name?: boolean;
+    platform_name?: string;
+    root_experience_mode?: string | null;
+  } | null;
 }
 
 export function AppShell({ children, session, brandSettings }: AppShellProps) {
@@ -202,30 +56,68 @@ export function AppShell({ children, session, brandSettings }: AppShellProps) {
    }
  }, [location.pathname]);
 
-  // Check if current page is full-screen standalone auth page, landing form, or mobile customer portal
+  const isAppScopedOrderFlow =
+    (location.pathname.startsWith("/checkout") || location.pathname.startsWith("/pedido/")) &&
+    (Boolean((location.search as any)?.app || (location.search as any)?.store) ||
+      (typeof window !== "undefined" &&
+        (window.location.search.includes("app=") || window.location.search.includes("store="))));
+
+  // Check if current page is full-screen standalone auth page, landing form, business onboarding, or mobile customer portal
   const isStandalonePage =
     location.pathname.startsWith("/entrar") ||
     location.pathname.startsWith("/cadastro") ||
     location.pathname.startsWith("/cadastroantecipado") ||
+    location.pathname.startsWith("/criar-negocio") ||
     location.pathname.startsWith("/recuperar-senha") ||
+    location.pathname.startsWith("/redefinir-senha") ||
     location.pathname.startsWith("/f/") ||
     location.pathname.startsWith("/m/") ||
     location.pathname.startsWith("/assinar/") ||
     location.pathname.startsWith("/proposta/") ||
-    location.pathname.startsWith("/entrega/");
+    location.pathname.startsWith("/entrega/") ||
+    isAppScopedOrderFlow;
 
   if (isStandalonePage) {
     return (
-      <div className="min-h-dvh w-full bg-background text-foreground flex flex-col overflow-x-hidden">
+      <div className="min-h-dvh w-full bg-background text-foreground flex flex-col overflow-x-clip">
         {children}
       </div>
     );
   }
 
+  const searchStr =
+    (location as any)?.searchStr ||
+    (typeof window !== "undefined" ? window.location.search : "");
+  const isEditorialMarketingPage = isEditorialMarketingRoute(
+    location.pathname,
+    brandSettings?.root_experience_mode,
+    searchStr,
+  );
+
+  if (isEditorialMarketingPage) {
+    return (
+      <div className="min-h-dvh w-full max-w-full bg-background text-foreground font-sans antialiased flex flex-col overflow-x-clip">
+        <PublicLandingHeader
+          brandName={brandSettings?.platform_name}
+          logoUrl={brandSettings?.logo_url}
+          showLogo={brandSettings?.show_logo}
+          showName={brandSettings?.show_name}
+          session={session}
+        />
+        <main ref={mainRef} className="flex-1 w-full min-w-0">
+          {children}
+        </main>
+        <OfflineIndicator />
+        <PWAInstallBanner
+          storeName={brandSettings?.platform_name || "Waesy"}
+          storeLogoUrl={brandSettings?.favicon_url || brandSettings?.logo_url || undefined}
+        />
+      </div>
+    );
+  }
+
  const contextConfig = resolveContextNavigation(location.pathname, session);
- const isFullBleedPage =
- location.pathname.startsWith("/mapa") ||
- location.pathname.startsWith("/mobilidade");
+ const isFullBleedPage = isFullBleedStoreRoute(location.pathname);
 
   const isProfilePage =
     location.pathname.startsWith("/membro/") ||
@@ -249,6 +141,13 @@ export function AppShell({ children, session, brandSettings }: AppShellProps) {
  {children}
  </main>
  <CartSheet />
+ <SuperAppModuleDrawer
+ open={isSuperAppOpen}
+ onOpenChange={setIsSuperAppOpen}
+ session={session}
+ userRole={session?.role}
+ brandName={brandSettings?.platform_name}
+ />
  </div>
  );
  }
@@ -352,13 +251,13 @@ export function AppShell({ children, session, brandSettings }: AppShellProps) {
       <div
         id="app-push-canvas"
         className={cn(
-          "size-full flex flex-col relative canvas-push-transition",
+          "size-full min-h-0 flex flex-col relative overflow-hidden canvas-push-transition",
           isSuperAppOpen &&
-            "max-md:canvas-pushed max-md:rounded-l-2xl max-md:overflow-hidden max-md:pointer-events-none max-md:border-l max-md:border-border/40"
+            "max-md:canvas-pushed max-md:rounded-l-2xl max-md:overflow-hidden max-md:pointer-events-none max-md:border-l max-md:border-border"
         )}
       >
-        {/* ── Barra de Topo Horizontal (Ocultada no Mobile em Telas Nativas de App, Perfil, Formulário, Copilot e Afiliados) ── */}
-      <div className={isProfilePage || isFormPage || isCleanMobileAppPage || isDetailPage || isCopilotPage ? "hidden md:block" : ""}>
+        {/* ── Barra de Topo Horizontal (Ocultada no Compact Mobile <600px em Telas Nativas) ── */}
+      <div className={isProfilePage || isFormPage || isCleanMobileAppPage || isDetailPage || isCopilotPage ? "waesy-rail-block" : ""}>
         <TopBar
           session={session}
           brandSettings={brandSettings}
@@ -378,7 +277,7 @@ export function AppShell({ children, session, brandSettings }: AppShellProps) {
       <ActiveContextBanner session={session} />
 
       {/* ── Corpo Principal com Scrolls Independentes (Sidebar fixa + Main independente) ── */}
-      <div className="flex-1 flex min-w-0 w-full max-w-full relative overflow-hidden">
+      <div className="flex-1 min-h-0 flex min-w-0 w-full max-w-full relative overflow-hidden">
         {/* Coluna Contextual Fixa com Scroll Próprio (Desktop apenas) */}
         {contextConfig.showContextSidebar !== false && (
           <ContextSidebar config={contextConfig} session={session} />
@@ -387,18 +286,18 @@ export function AppShell({ children, session, brandSettings }: AppShellProps) {
         {/* Viewport Central com Container Canônico Único + Container Query Anti-Jank */}
         <main
           ref={mainRef}
-          className={`main-container-query flex-1 flex flex-col min-w-0 h-full w-full max-w-full ${
+          className={`main-container-query flex-1 flex flex-col min-w-0 min-h-0 h-full w-full max-w-full ${
             isCopilotPage
-              ? "p-0 m-0 overflow-hidden min-h-0"
+              ? "p-0 m-0 overflow-hidden"
               : isCleanMobileAppPage
-              ? "overflow-y-auto no-scrollbar overflow-x-hidden px-0 sm:px-6 md:px-8 pt-0 md:pt-3 pb-24 md:pb-8"
+              ? "overflow-y-auto scrollbar-waesy overflow-x-hidden px-0 sm:px-6 md:px-8 pt-0 md:pt-3 pb-24 md:pb-8"
               : isFeedPage
-              ? "overflow-y-auto no-scrollbar overflow-x-hidden px-2 sm:px-6 md:px-8 pt-0 md:pt-3 pb-24 md:pb-8"
+              ? "overflow-y-auto scrollbar-waesy overflow-x-hidden px-2 sm:px-6 md:px-8 pt-0 md:pt-3 pb-24 md:pb-8"
               : isFormPage
-              ? "overflow-y-auto no-scrollbar overflow-x-hidden px-2 sm:px-6 md:px-8 pt-0 md:pt-4 pb-20 md:pb-8"
+              ? "overflow-y-auto scrollbar-waesy overflow-x-hidden px-2 sm:px-6 md:px-8 pt-0 md:pt-4 pb-20 md:pb-8"
               : isDetailPage
-              ? "overflow-y-auto no-scrollbar overflow-x-hidden px-2 sm:px-6 md:px-8 py-0 md:py-3 pb-20 md:pb-8"
-              : "overflow-y-auto no-scrollbar overflow-x-hidden px-2 sm:px-6 md:px-8 pt-0 md:pt-3 pb-24 md:pb-8"
+              ? "overflow-y-auto scrollbar-waesy overflow-x-hidden px-2 sm:px-6 md:px-8 py-0 md:py-3 pb-20 md:pb-8"
+              : "overflow-y-auto scrollbar-waesy overflow-x-hidden px-2 sm:px-6 md:px-8 pt-0 md:pt-3 pb-24 md:pb-8"
           }`}
         >
           <div className={`w-full mx-auto flex flex-col items-stretch min-w-0 flex-1 ${

@@ -9,12 +9,12 @@ import {
   Smartphone,
   Shirt,
   Pill,
-  Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
+import { getTripPackingChecklist, saveTripPackingChecklist } from "@/services/travel-lifecycle.functions";
 import { cn } from "@/lib/utils";
 
 export interface PackingItem {
@@ -70,49 +70,62 @@ const CATEGORY_CONFIG: Record<
   tech: { label: "Eletrônicos & Conectividade", icon: Smartphone, color: "text-sky-500" },
   clothes: { label: "Vestuário & Calçados", icon: Shirt, color: "text-warning-strong" },
   health: { label: "Farmácia & Saúde", icon: Pill, color: "text-rose-500" },
-  comfort: { label: "Higiene & Conforto", icon: Sparkles, color: "text-purple-500" },
+  comfort: { label: "Higiene & Conforto", icon: Luggage, color: "text-purple-500" },
 };
 
 export function SmartPackingChecklist({ tripId, destination }: SmartPackingChecklistProps) {
-  const storageKey = `waesy_packing_list_${tripId || "default"}`;
-
-  const [items, setItems] = useState<PackingItem[]>(() => {
-    try {
-      const saved = localStorage.getItem(storageKey);
-      if (saved) return JSON.parse(saved);
-    } catch {
-      // Fallback para defaults
-    }
-    return DEFAULT_PACKING_ITEMS.map((item, idx) => ({
-      ...item,
-      id: `default-${idx}`,
-      checked: false,
-    }));
-  });
-
+  const [items, setItems] = useState<PackingItem[]>([]);
+  const [isLoading, setIsLoading] = useState(Boolean(tripId));
   const [newItemText, setNewItemText] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<PackingItem["category"]>("docs");
 
   useEffect(() => {
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(items));
-    } catch {
-      // Ignorar falha de quota em navegadores privados
+    if (!tripId) {
+      setIsLoading(false);
+      return;
     }
-  }, [items, storageKey]);
+    let active = true;
+    setIsLoading(true);
+    getTripPackingChecklist({ data: { tripId } })
+      .then((res) => {
+        if (!active) return;
+        setItems(Array.isArray(res?.items) ? res.items : []);
+      })
+      .catch((err: any) => {
+        if (!active) return;
+        toast.error(err?.message || "Erro ao carregar checklist da viagem.");
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [tripId]);
+
+  const persistItems = async (nextItems: PackingItem[], successMsg?: string) => {
+    setItems(nextItems);
+    if (!tripId) return;
+    try {
+      await saveTripPackingChecklist({ data: { tripId, items: nextItems } });
+      if (successMsg) toast.success(successMsg);
+    } catch (err: any) {
+      toast.error(err?.message || "Não foi possível salvar o checklist no servidor.");
+    }
+  };
 
   const totalCount = items.length;
   const checkedCount = items.filter((i) => i.checked).length;
   const progressPercent = totalCount > 0 ? Math.round((checkedCount / totalCount) * 100) : 0;
 
   const toggleItem = (id: string) => {
-    setItems((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, checked: !item.checked } : item))
-    );
+    const next = items.map((item) => (item.id === id ? { ...item, checked: !item.checked } : item));
+    void persistItems(next);
   };
 
   const removeItem = (id: string) => {
-    setItems((prev) => prev.filter((item) => item.id !== id));
+    const next = items.filter((item) => item.id !== id);
+    void persistItems(next);
   };
 
   const handleAddItem = (e?: React.FormEvent) => {
@@ -127,9 +140,9 @@ export function SmartPackingChecklist({ tripId, destination }: SmartPackingCheck
       isCustom: true,
     };
 
-    setItems((prev) => [...prev, newItem]);
+    const next = [...items, newItem];
     setNewItemText("");
-    toast.success("Item adicionado ao checklist de bagagem!");
+    void persistItems(next, "Item salvo no checklist da viagem!");
   };
 
   const handleReset = () => {
@@ -138,8 +151,7 @@ export function SmartPackingChecklist({ tripId, destination }: SmartPackingCheck
       id: `default-${idx}`,
       checked: false,
     }));
-    setItems(resetList);
-    toast.info("Checklist reiniciado para os itens padrão de viagem.");
+    void persistItems(resetList, "Sugestão básica carregada e salva na viagem.");
   };
 
   return (

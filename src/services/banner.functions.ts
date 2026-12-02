@@ -207,6 +207,41 @@ export const listActiveBanners = createServerFn({ method: "GET" })
     );
   });
 
+export async function _listStoreBannersForTenant(
+  supabase: any,
+  storeId: string,
+): Promise<BannerDTO[]> {
+  if (!storeId) return [];
+  const { data, error } = await supabase
+    .from("banners")
+    .select("*")
+    .eq("store_id", storeId)
+    .order("sort_order", { ascending: true })
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    throw new Error(`Erro ao carregar banners da empresa: ${error.message}`);
+  }
+
+  return (data || []).map((b: any) => ({
+    ...b,
+    show_title: b.show_title === true,
+    show_description: b.show_description === true,
+    show_overlay: b.show_overlay === true,
+    show_badge: b.show_badge === true,
+    show_cta: b.show_cta === true,
+  })) as BannerDTO[];
+}
+
+export const listStoreBanners = createServerFn({ method: "GET" }).handler(
+  async (): Promise<BannerDTO[]> => {
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "content", "seller"]);
+    const supabase = getServerClient();
+    return _listStoreBannersForTenant(supabase, identity.store_id);
+  },
+);
+
 export const createBanner = createServerFn({ method: "POST" })
   .validator(
     z.object({

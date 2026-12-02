@@ -347,16 +347,16 @@ export const VitrineBlockInspector: React.FC<VitrineBlockInspectorProps> = ({
           </div>
 
           <div className="grid grid-cols-2 gap-2 pt-2 border-t border-border/50">
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-semibold text-foreground mb-1">Cantos</label>
               <select
                 value={config.rounded || "lg"}
                 onChange={(e) => onUpdateConfig("rounded", e.target.value)}
                 className={SELECT_CLASS}
               >
-                <option value="lg">Arredondado (Padrão)</option>
+                <option value="lg">Arredondado</option>
                 <option value="md">Suave</option>
-                <option value="none">Sangria Total (0px)</option>
+                <option value="none">Reto (0px)</option>
               </select>
             </div>
             <div>
@@ -458,7 +458,7 @@ export const VitrineBlockInspector: React.FC<VitrineBlockInspectorProps> = ({
             <Input
               value={config.greetingTitle || ""}
               onChange={(e) => onUpdateConfig("greetingTitle", e.target.value)}
-              placeholder="Ex: Aproveite o Waesy!"
+              placeholder="Ex: Menu"
               className={INPUT_CLASS}
             />
           </div>
@@ -1888,7 +1888,7 @@ export const VitrineBlockInspector: React.FC<VitrineBlockInspectorProps> = ({
                       Ícone Vetorial
                     </label>
                     <select
-                      value={tile.iconName || "Sparkles"}
+                      value={tile.iconName || "Star"}
                       onChange={(e) => updateTile({ iconName: e.target.value })}
                       className={SELECT_CLASS}
                     >
@@ -2013,7 +2013,7 @@ export const VitrineBlockInspector: React.FC<VitrineBlockInspectorProps> = ({
                     { id: "cvc-6", label: "Seguros", iconName: "ShieldCheck", href: "/turismo?tab=seguros", badge: "", shape: "squircle", showLabel: true },
                     { id: "cvc-7", label: "Ingressos", iconName: "Ticket", href: "/turismo?tab=passeios", badge: "", shape: "squircle", showLabel: true },
                     { id: "cvc-8", label: "Ônibus", iconName: "Bus", href: "/turismo?tab=onibus", badge: "Fretamento", shape: "squircle", showLabel: true },
-                    { id: "cvc-9", label: "Corporativo", iconName: "Sparkles", href: "/turismo?tab=corporativo", badge: "VOLL", shape: "squircle", showLabel: true },
+                    { id: "cvc-9", label: "Corporativo", iconName: "Briefcase", href: "/turismo?tab=corporativo", badge: "VOLL", shape: "squircle", showLabel: true },
                   ]);
                 }}
                 className="h-11 min-h-11 px-3 rounded-lg text-2xs font-bold gap-1"

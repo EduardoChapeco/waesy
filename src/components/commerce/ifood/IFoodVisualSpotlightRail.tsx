@@ -2,6 +2,8 @@ import React from "react";
 import { Link } from "@tanstack/react-router";
 import { CaretRight } from "@phosphor-icons/react";
 import { IFoodStoreFeedCard, type IFoodStoreCardData } from "./IFoodStoreFeedCard";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
+import { sanitizeBrandedAppHref } from "@/lib/branded-app-links";
 import { cn } from "@/lib/utils";
 
 export interface IFoodVisualSpotlightRailProps {
@@ -33,7 +35,11 @@ export function IFoodVisualSpotlightRail({
   onFavoriteToggle,
   className,
 }: IFoodVisualSpotlightRailProps) {
+  const brandScope = useBrandedAppScope();
   if (!stores || stores.length === 0) return null;
+  const safeViewMoreHref = brandScope.isBrandedApp
+    ? sanitizeBrandedAppHref(viewMoreTo, { storeSlug: brandScope.storeSlug })
+    : viewMoreTo;
 
   return (
     <section
@@ -56,15 +62,24 @@ export function IFoodVisualSpotlightRail({
           ) : null}
         </div>
 
-        {viewMoreTo && (
-          <Link
-            to={viewMoreTo as any}
-            className="text-xs font-bold text-primary hover:underline flex items-center gap-1 pt-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-xs"
-          >
-            <span>{viewMoreLabel}</span>
-            <CaretRight size={12} weight="bold" />
-          </Link>
-        )}
+        {safeViewMoreHref &&
+          (brandScope.isBrandedApp ? (
+            <a
+              href={safeViewMoreHref}
+              className="text-xs font-bold text-primary hover:underline flex items-center gap-1 pt-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-xs"
+            >
+              <span>{viewMoreLabel}</span>
+              <CaretRight size={12} weight="bold" />
+            </a>
+          ) : (
+            <Link
+              to={safeViewMoreHref as any}
+              className="text-xs font-bold text-primary hover:underline flex items-center gap-1 pt-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-xs"
+            >
+              <span>{viewMoreLabel}</span>
+              <CaretRight size={12} weight="bold" />
+            </Link>
+          ))}
       </div>
 
       {/* Trilho Deslizante Horizontal com Cards Visuais Grandes */}

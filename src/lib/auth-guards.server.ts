@@ -12,28 +12,57 @@ import type { Role } from "@/types/domain";
  * Supports multi-store memberships automatically.
  */
 export async function requireRole(allowedRoles: Role[]): Promise<{ id: string; role: Role; store_id: string }> {
- const { getServerIdentity } = await import("./identity.server");
- const identity = await getServerIdentity();
+  const { getServerIdentity } = await import("./identity.server");
+  const identity = await getServerIdentity();
 
- if (!identity.id) {
- throw new Error("Unauthorized: User not authenticated.");
- }
+  if (!identity.id) {
+    throw new Error("Unauthorized: User not authenticated.");
+  }
 
- const isGlobalAdmin = identity.role === "platform_admin" || identity.role === "master";
+  const isGlobalAdmin = identity.role === "platform_admin" || identity.role === "master";
 
- if (!isGlobalAdmin && !(allowedRoles as readonly string[]).includes(identity.role)) {
- throw new Error(`Forbidden: Insufficient privileges (${identity.role}). Required one of: ${allowedRoles.join(", ")}`);
- }
+  if (isGlobalAdmin) {
+    if (!identity.store_id) {
+      if (identity.memberships && identity.memberships.length > 0 && identity.memberships[0]?.store_id) {
+        identity.store_id = identity.memberships[0].store_id;
+      }
+    }
+    return { id: identity.id, role: identity.role as Role, store_id: (identity.store_id || "") as string };
+  }
 
-  if (!identity.store_id) {
-    if (identity.memberships && identity.memberships.length > 0 && identity.memberships[0]?.store_id) {
-      identity.store_id = identity.memberships[0].store_id;
-    } else if (!isGlobalAdmin) {
-      throw new Error("Forbidden: No active store context associated with this identity.");
+  if ((allowedRoles as readonly string[]).includes(identity.role)) {
+    if (!identity.store_id) {
+      if (identity.memberships && identity.memberships.length > 0 && identity.memberships[0]?.store_id) {
+        identity.store_id = identity.memberships[0].store_id;
+      } else {
+        throw new Error("Forbidden: No active store context associated with this identity.");
+      }
+    }
+    return { id: identity.id, role: identity.role as Role, store_id: identity.store_id };
+  }
+
+  // Recuperação de contexto para staff corporativo (DEC-514): se identity.role foi rebaixado para "customer"
+  // por resíduo de cookie civil de vitrine, inspeciona os vínculos verificados em workspace_members.
+  // Se identity.store_id já estiver definido, NUNCA faz fallback para outra loja (isolamento estrito multi-tenant).
+  if (identity.memberships && identity.memberships.length > 0) {
+    const targetMembership = identity.store_id
+      ? identity.memberships.find((m) => m.store_id === identity.store_id)
+      : identity.memberships.find((m) => (allowedRoles as readonly string[]).includes(m.role || "owner")) ||
+        identity.memberships[0];
+
+    if (targetMembership) {
+      const effectiveRole = (targetMembership.role as Role) || "owner";
+      if ((allowedRoles as readonly string[]).includes(effectiveRole)) {
+        return {
+          id: identity.id,
+          role: effectiveRole,
+          store_id: targetMembership.store_id,
+        };
+      }
     }
   }
 
- return { id: identity.id, role: identity.role as Role, store_id: (identity.store_id || "") as string };
+  throw new Error(`Forbidden: Insufficient privileges (${identity.role}). Required one of: ${allowedRoles.join(", ")}`);
 }
 
 /**
@@ -119,13 +148,14 @@ export async function requireStaff(): Promise<{ id: string; role: Role; store_id
 
 /**
  * Exige acesso global de plataforma (master/platform_admin).
+ * Inclui verificação fallback na tabela `profiles` e promoção idempotente de e-mail bootstrap allowlisted.
  */
 export async function requirePlatformAdmin(): Promise<{ id: string; role: Role; store_id: string | null }> {
-  const { getServerIdentity } = await import("./identity.server");
+  const { getServerIdentity, isBootstrapPlatformAdminEmail } = await import("./identity.server");
   const identity = await getServerIdentity();
 
   if (!identity.id) {
-    throw new Error("Unauthorized: User not authenticated.");
+    throw new Error("Não autenticado. Por favor, faça login.");
   }
 
   const isGlobalAdmin =
@@ -133,10 +163,215 @@ export async function requirePlatformAdmin(): Promise<{ id: string; role: Role; 
     identity.role === "master" ||
     Boolean((identity as any).isPlatformAdmin);
 
-  if (!isGlobalAdmin) {
-    throw new Error(`Forbidden: Platform admin privileges required (${identity.role}).`);
+  if (isGlobalAdmin) {
+    return {
+      ...identity,
+      id: identity.id,
+      role: (identity.role === "master" ? "master" : "platform_admin") as Role,
+      store_id: identity.store_id || null,
+    };
   }
 
-  return { id: identity.id, role: identity.role as Role, store_id: identity.store_id || null };
+  const { getServerClient } = await import("@/lib/supabase");
+  const db = getServerClient();
+  const { data: profile } = await db
+    .from("profiles")
+    .select("role")
+    .eq("id", identity.id)
+    .maybeSingle();
+
+  if (profile?.role === "platform_admin" || profile?.role === "master") {
+    return {
+      ...identity,
+      id: identity.id,
+      role: "platform_admin" as Role,
+      store_id: identity.store_id || null,
+    };
+  }
+
+  const { data: userData, error: userFetchError } = await db.auth.admin.getUserById(identity.id);
+  if (userFetchError) {
+    console.warn("[auth-guards] Falha ao consultar e-mail do usuário na auth admin:", userFetchError.message);
+  }
+  const email = userData?.user?.email?.toLowerCase();
+
+  if (email && isBootstrapPlatformAdminEmail(email)) {
+    const { error: promotionError } = await db
+      .from("profiles")
+      .update({ role: "platform_admin" })
+      .eq("id", identity.id);
+    if (promotionError) {
+      console.error("[auth-guards] Falha ao persistir promoção para platform_admin:", promotionError);
+      throw new Error("Não foi possível confirmar a autorização administrativa.");
+    }
+    return {
+      ...identity,
+      id: identity.id,
+      role: "platform_admin" as Role,
+      store_id: identity.store_id || null,
+    };
+  }
+
+  throw new Error(`Acesso negado. Apenas administradores globais master podem realizar esta ação (${identity.role}).`);
 }
+
+/**
+ * Exige que a loja ativa do usuário possua plano ou entitlement válido para a vertical solicitada.
+ * Admin Master e lojas com plano Waesy Pro (All-in-One) / Enterprise passam automaticamente.
+ */
+export async function requireStoreVerticalAccess(
+  targetVertical: string,
+  requestedStoreId?: string | null,
+) {
+  const { getServerIdentity } = await import("./identity.server");
+  const { checkStoreVerticalAccess } = await import("./architecture/vertical-entitlement");
+  const identity = await getServerIdentity();
+
+  if (!identity.id) {
+    throw new Error("Não autenticado. Por favor, faça login.");
+  }
+
+  const { isPlatformAdminIdentity } = await import("./identity-core");
+  const isPlatformAdmin = isPlatformAdminIdentity(identity);
+
+  if (isPlatformAdmin) {
+    return {
+      identity,
+      store: null,
+      access: checkStoreVerticalAccess(null, { targetSubsystemId: targetVertical, isPlatformAdmin: true }),
+    };
+  }
+
+  const targetStoreId = requestedStoreId || identity.store_id;
+  if (!targetStoreId) {
+    throw new Error("Nenhuma empresa ativa encontrada para acessar este módulo.");
+  }
+
+  const { getServerClient } = await import("@/lib/supabase");
+  const db = getServerClient();
+  const { data: store, error } = await db
+    .from("stores")
+    .select("id, name, slug, is_platform_root, is_active, approval_status, brand_origin, subscription_tier, plan_tier, subscription_status, vertical_sku, enabled_modules, settings")
+    .eq("id", targetStoreId)
+    .maybeSingle();
+
+  if (error || !store) {
+    throw new Error("Empresa ativa não encontrada ou inacessível.");
+  }
+
+  const access = checkStoreVerticalAccess(store, {
+    targetSubsystemId: targetVertical,
+    isPlatformAdmin: false,
+  });
+
+  if (!access.allowed) {
+    throw new Error(access.reason || "Plano não ativo nesta vertical. Faça upgrade para o Waesy Pro.");
+  }
+
+  return { identity, store, access };
+}
+
+const MODULE_TO_VERTICAL_MAP: Record<string, string> = {
+  module_omnichannel_whatsapp: "talk",
+  module_ai_copilot_voice: "copilot",
+  module_tourism_studio: "tourism",
+  module_food_delivery: "gastronomy",
+};
+
+const MODULE_HUMAN_LABELS: Record<string, string> = {
+  module_omnichannel_whatsapp: "Atendimento & WhatsApp",
+  module_ai_copilot_voice: "IA Copilot & Automação",
+  module_tourism_studio: "Turismo & Studio",
+  module_food_delivery: "Food & Delivery",
+  module_financial_erp: "Financeiro & ERP",
+  module_ads_booster: "Ads Booster",
+};
+
+/**
+ * Exige que a loja possua o módulo comercial ativo (e não desativado explicitamente em `settings.disabled_modules`)
+ * e assinatura regular. Admin Master ignora paywall de plano, mas respeita desativação explícita do módulo na loja.
+ */
+export async function requireStoreModuleAccess(
+  moduleId: string,
+  requestedStoreId?: string | null,
+  opts?: { db?: any; identity?: any; allowInactiveSubscription?: boolean },
+) {
+  const { getServerIdentity } = await import("./identity.server");
+  const { isPlatformAdminIdentity } = await import("./identity-core");
+  const { isStoreModuleActive } = await import("./architecture/module-plan-governance");
+  const { checkStoreVerticalAccess } = await import("./architecture/vertical-entitlement");
+
+  const identity = opts?.identity ?? (await getServerIdentity());
+  if (!identity?.id) {
+    throw new Error("Não autenticado. Por favor, faça login.");
+  }
+
+  const targetStoreId = requestedStoreId || identity.store_id || identity.memberships?.[0]?.store_id;
+  if (!targetStoreId) {
+    throw new Error("Nenhuma empresa ativa encontrada para validar este módulo.");
+  }
+
+  const db = opts?.db ?? (await import("@/lib/supabase")).getServerClient();
+  const { data: store, error } = await db
+    .from("stores")
+    .select(
+      "id, name, slug, is_platform_root, is_active, approval_status, brand_origin, subscription_tier, plan_tier, subscription_status, vertical_sku, enabled_modules, settings",
+    )
+    .eq("id", targetStoreId)
+    .maybeSingle();
+
+  if (error || !store) {
+    throw new Error("Empresa ativa não encontrada ou inacessível.");
+  }
+
+  const settings = store.settings && typeof store.settings === "object" ? (store.settings as Record<string, any>) : {};
+  const disabledModules = [
+    ...(Array.isArray(settings.disabled_modules) ? settings.disabled_modules : []),
+    ...(Array.isArray((store as any).disabled_modules) ? (store as any).disabled_modules : []),
+  ].map((m: unknown) => String(m || "").trim().toLowerCase());
+
+  const normalizedMod = String(moduleId || "").trim().toLowerCase();
+  const mappedVertical = MODULE_TO_VERTICAL_MAP[normalizedMod] || null;
+  const label = MODULE_HUMAN_LABELS[normalizedMod] || moduleId;
+
+  // Mesmo para Admin Master, se a loja desligou explicitamente este módulo nas configurações, bloqueia.
+  if (
+    disabledModules.includes(normalizedMod) ||
+    (mappedVertical && disabledModules.includes(mappedVertical)) ||
+    (normalizedMod === "module_omnichannel_whatsapp" &&
+      (disabledModules.includes("whatsapp") || disabledModules.includes("atendimento"))) ||
+    (normalizedMod === "module_ai_copilot_voice" &&
+      (disabledModules.includes("copilot") || disabledModules.includes("ia")))
+  ) {
+    throw new Error(
+      `O módulo "${label}" está desativado para esta empresa. Ative-o em Configurações > Módulos & Planos para usar esta função.`,
+    );
+  }
+
+  const isPlatformAdmin = isPlatformAdminIdentity(identity);
+  if (isPlatformAdmin) {
+    return { identity, store, moduleActive: true };
+  }
+
+  const subStatus = String(store.subscription_status || "active").toLowerCase();
+  if (!opts?.allowInactiveSubscription && (subStatus === "past_due" || subStatus === "cancelled" || subStatus === "canceled" || subStatus === "suspended")) {
+    throw new Error(
+      `A assinatura da empresa está ${subStatus === "past_due" ? "pendente de regularização" : "inativa"}. Regularize em Assinatura para utilizar "${label}".`,
+    );
+  }
+
+  const moduleActive = isStoreModuleActive(store as any, moduleId as any);
+  const verticalAllowed = mappedVertical
+    ? checkStoreVerticalAccess(store, { targetSubsystemId: mappedVertical, isPlatformAdmin: false }).allowed
+    : true;
+
+  if (!moduleActive || !verticalAllowed) {
+    throw new Error(
+      `O módulo "${label}" não está ativo no plano atual desta empresa. Ative o módulo em Configurações > Planos para continuar.`,
+    );
+  }
+
+  return { identity, store, moduleActive: true };
+}
+
 

@@ -18,24 +18,24 @@ import { toast } from "sonner";
 import { ImageUpload } from "@/components/ui/image-upload";
 import { uploadStoreMedia } from "@/services/storage.functions";
 import { listDestinations, createDestination, updateDestination, deleteDestination, type DestinationDTO, type DestinationSection, type DestinationAttraction, type DestinationCatalogReview } from "@/services/travel-catalog.functions";
-import { getStoreSettings } from "@/services/store.functions";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 import { AirportCombobox } from "@/components/ui/airport-combobox";
-import { CANONICAL_DESTINATIONS, BRAZIL_STATES, MAJOR_IATA_AIRPORTS, TOURISM_TAGS_PRESETS, getDestinationsByState, findAirportByIata, searchCanonicalDestinations, type CanonicalDestination } from "@/lib/destinations-catalog";
+import { CANONICAL_DESTINATIONS, BRAZIL_STATES, TOURISM_TAGS_PRESETS, getDestinationsByState, searchCanonicalDestinations, type CanonicalDestination } from "@/lib/tourism/destinations-catalog";
 import { CancellationPenaltyCalculatorDialog } from "@/components/turismo/cancellation-penalty-calculator-dialog";
 
 export const Route = createFileRoute("/workspace/turismo/destinos")({
  head: () => ({ meta: [{ title: "Destinos Turísticos | Workspace Waesy" }] }),
- loader: async () => {
+ loader: async ({ context }) => {
    try {
- const [destinations, store] = await Promise.all([
- listDestinations().catch(() => []),
- getStoreSettings().catch(() => null),
- ]);
- return { destinations: destinations || [], store };
-   } catch (err) {
+     const [destinations, store] = await Promise.all([
+       listDestinations(),
+       ensureWorkspaceStoreSettings((context as any)?.queryClient),
+     ]);
+     return { destinations: destinations || [], store, loadError: null as string | null };
+   } catch (err: any) {
      console.error("[loader:workspace.turismo.destinos] Unhandled loader error:", err);
-     return { destinations: null, store: null };
+     return { destinations: null, store: null, loadError: err?.message || "Erro ao carregar destinos." };
    }
  },
  component: WorkspaceDestinationsPage,
@@ -273,7 +273,7 @@ export default function WorkspaceDestinationsPage() {
  {
  id: crypto.randomUUID(),
  title: "Qual aeroporto mais próximo devo comprar?",
- description: `O aeroporto gateway recomendado é ${canonical.iata} (${findAirportByIata(canonical.iata)?.name || canonical.iata}), permitindo transfer rápido até os principais hotéis.`,
+ description: `O aeroporto gateway recomendado para ${canonical.name} é ${canonical.iata}, permitindo transfer rápido até os principais hotéis.`,
  },
  {
  id: crypto.randomUUID(),
@@ -598,7 +598,6 @@ export default function WorkspaceDestinationsPage() {
           onSearchChange={setSearch}
           searchPlaceholder="Buscar por cidade, UF, aeroporto IATA (ex: MCZ, Gramado)..."
           onMetricsClick={() => setIsMetricsOpen(true)}
-          metricsBadge={metrics.total > 0 ? `${metrics.total} Destinos` : undefined}
           secondaryAction={{
             label: "Simulador de Multas",
             icon: Calculator,
@@ -642,7 +641,7 @@ export default function WorkspaceDestinationsPage() {
  {filtered.map((dest: DestinationDTO) => (
  <Card
  key={dest.id}
- className="rounded-2xl border border-black/[0.06] dark:border-white/[0.08] bg-card overflow-hidden hover:border-black/[0.12] dark:hover:border-white/[0.16] transition-colors duration-200 flex flex-col justify-between group shadow-none"
+ className="rounded-2xl border border-border bg-card overflow-hidden hover:border-foreground transition-colors duration-200 flex flex-col justify-between group"
  >
  {/* Capa do Destino */}
  <div className="h-44 w-full relative bg-muted overflow-hidden">
@@ -653,13 +652,13 @@ export default function WorkspaceDestinationsPage() {
  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
  />
  ) : (
- <div className="w-full h-full flex items-center justify-center bg-muted/60 text-muted-foreground">
+ <div className="w-full h-full flex items-center justify-center bg-muted text-muted-foreground">
  <Camera className="size-8" />
  </div>
  )}
 
  <div className="absolute top-3 left-3 flex items-center gap-2">
- <Badge className="bg-background/95 text-foreground border border-border/80 text-xs font-semibold shadow-xs">
+ <Badge className="bg-card text-foreground border border-border text-xs font-semibold">
  {dest.state ? `${dest.state} • ${dest.country}` : dest.country}
  </Badge>
  </div>
@@ -827,30 +826,30 @@ export default function WorkspaceDestinationsPage() {
  className="flex-1 flex flex-col overflow-hidden"
  >
  {/* design-lint-ignore DL-30 reason:"Horizontal tab rail inside studio sheet" expiry:"2028-12-31" */}
- <div className="px-5 pt-3 pb-2 border-b border-border/60 bg-card overflow-x-auto scroll-area-carousel no-scrollbar ">
- <TabsList className="inline-flex w-auto min-w-full sm:grid sm:grid-cols-6 h-9 rounded-lg p-1 bg-muted/50">
- <TabsTrigger value="identificacao" className="text-xs font-bold rounded-lg gap-2 py-1">
- <MapPin className="size-3.5" />
+ <div className="px-4 sm:px-5 pt-3 pb-2 border-b border-border/60 bg-card min-w-0">
+ <TabsList className="waesy-tab-strip items-center justify-start gap-1 w-full h-11 min-h-11 rounded-lg p-1 bg-muted/50">
+ <TabsTrigger value="identificacao" className="text-xs font-bold rounded-lg gap-2 py-1 shrink-0 whitespace-nowrap">
+ <MapPin className="size-3.5 shrink-0" />
  <span>1. Localização</span>
  </TabsTrigger>
- <TabsTrigger value="midias" className="text-xs font-bold rounded-lg gap-2 py-1">
- <ImageIcon className="size-3.5" />
+ <TabsTrigger value="midias" className="text-xs font-bold rounded-lg gap-2 py-1 shrink-0 whitespace-nowrap">
+ <ImageIcon className="size-3.5 shrink-0" />
  <span>2. Mídias</span>
  </TabsTrigger>
- <TabsTrigger value="secoes" className="text-xs font-bold rounded-lg gap-2 py-1">
- <Layers className="size-3.5" />
+ <TabsTrigger value="secoes" className="text-xs font-bold rounded-lg gap-2 py-1 shrink-0 whitespace-nowrap">
+ <Layers className="size-3.5 shrink-0" />
  <span>3. Seções CMS ({sections.length})</span>
  </TabsTrigger>
- <TabsTrigger value="avaliacoes" className="text-xs font-bold rounded-lg gap-2 py-1">
- <Award className="size-3.5" />
+ <TabsTrigger value="avaliacoes" className="text-xs font-bold rounded-lg gap-2 py-1 shrink-0 whitespace-nowrap">
+ <Award className="size-3.5 shrink-0" />
  <span>4. Avaliações ({reviews.length})</span>
  </TabsTrigger>
- <TabsTrigger value="tags" className="text-xs font-bold rounded-lg gap-2 py-1">
- <Tag className="size-3.5" />
+ <TabsTrigger value="tags" className="text-xs font-bold rounded-lg gap-2 py-1 shrink-0 whitespace-nowrap">
+ <Tag className="size-3.5 shrink-0" />
  <span>5. Tags e SEO</span>
  </TabsTrigger>
- <TabsTrigger value="preview" className="text-xs font-bold rounded-lg gap-2 py-1">
- <Eye className="size-3.5" />
+ <TabsTrigger value="preview" className="text-xs font-bold rounded-lg gap-2 py-1 shrink-0 whitespace-nowrap">
+ <Eye className="size-3.5 shrink-0" />
  <span>6. Live Preview</span>
  </TabsTrigger>
  </TabsList>
@@ -1129,7 +1128,7 @@ export default function WorkspaceDestinationsPage() {
  <button
  type="button"
  onClick={() => handleRemoveGalleryUrl(idx)}
- className="absolute top-1.5 right-1.5 size-11 min-h-11 sm:size-6 rounded-full bg-foreground/70 text-foreground flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity hover:bg-destructive cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+ className="absolute top-1 right-1 size-11 min-h-11 sm:size-7 sm:min-h-7 rounded-lg bg-foreground/75 text-background flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity hover:bg-destructive hover:text-destructive-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
  >
  <X className="size-3.5" />
  </button>
@@ -1188,11 +1187,8 @@ export default function WorkspaceDestinationsPage() {
  {/* Lista de Seções Adicionadas */}
  {sections.length === 0 ? (
  <div className="p-10 rounded-lg border border-border/60 bg-muted/10 text-center space-y-2">
- <Layers className="size-8 mx-auto text-muted-foreground/40" />
- <p className="text-xs font-bold text-foreground">Nenhuma seção personalizada adicionada ainda</p>
- <p className="text-xs text-muted-foreground/75 text-muted-foreground max-w-md mx-auto">
- Clique em um dos botões acima para adicionar seções de Foto + Texto, Atrações, Gastronomia ou FAQ, ou aplique um modelo pronto na aba 1.
- </p>
+ <Layers className="size-6 mx-auto text-muted-foreground/40" />
+ <p className="text-xs font-medium text-muted-foreground">Nenhuma seção adicionada.</p>
  </div>
  ) : (
  <div className="space-y-4">
@@ -1538,7 +1534,7 @@ export default function WorkspaceDestinationsPage() {
  <button
  type="button"
  onClick={() => handleRemoveReview(rev.id)}
- className="absolute top-2 right-2 size-11 min-h-11 sm:size-6 rounded-full bg-destructive/10 text-destructive flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+ className="absolute top-2 right-2 size-11 min-h-11 sm:size-7 sm:min-h-7 rounded-lg border border-destructive/20 bg-destructive/10 text-destructive flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
  title="Remover avaliação"
  >
  <X className="size-3" />

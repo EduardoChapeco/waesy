@@ -52,13 +52,15 @@ async function generateDeviceFingerprint(): Promise<DeviceFingerprint> {
     const ctx = canvas.getContext("2d");
     if (ctx) {
       ctx.textBaseline = "alphabetic";
-      ctx.fillStyle = "#f60";
+      ctx.fillStyle = "orangered";
       ctx.fillRect(125, 1, 62, 20);
-      ctx.fillStyle = "#069";
+      ctx.fillStyle = "darkslateblue";
       ctx.font = "11pt no-real-font-xyz";
       ctx.fillText("Waesy  Sentinel v1", 2, 15);
-      ctx.fillStyle = "rgba(102, 204, 0, 0.7)";
+      ctx.globalAlpha = 0.7;
+      ctx.fillStyle = "yellowgreen";
       ctx.fillText("Waesy  Sentinel v1", 4, 17);
+      ctx.globalAlpha = 1;
       const raw = canvas.toDataURL();
       canvasHash = raw.substring(raw.length - 32); // Últimos 32 chars são únicos
     }
@@ -241,7 +243,7 @@ export function initSecuritySentinel(): () => void {
   if (_sentinelActive || typeof window === "undefined") return () => {};
   _sentinelActive = true;
 
-  // Checar DevTools periodicamente (a cada 30 segundos, sem flood na CPU)
+  // Checar DevTools periodicamente (a cada 3 minutos, zero consumo ocioso - EARS-RES-01)
   const interval = setInterval(async () => {
     if (typeof document !== "undefined" && document.hidden) return; // Pausa quando aba estiver em segundo plano
     const isOpen = detectByWindowSize() || detectByFirebug() || detectByConsoleProbe();
@@ -256,7 +258,7 @@ export function initSecuritySentinel(): () => void {
       _devtoolsWasOpen = false;
       // Não reportamos "fechamento" para evitar false positives
     }
-  }, 30_000);
+  }, 180_000);
 
   // Detectar automação / headless browsers
   const checkAutomation = async () => {

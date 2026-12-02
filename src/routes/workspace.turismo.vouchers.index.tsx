@@ -13,9 +13,9 @@ import { VoucherCreationSheet } from "@/components/tourism/vouchers/voucher-crea
 import { OperatorVoucherImportSheet } from "@/components/tourism/vouchers/operator-voucher-import-sheet";
 import { VoucherStudio } from "@/components/tourism/vouchers/VoucherStudio";
 import { toast } from "sonner";
-import { getStoreSettings } from "@/services/store.functions";
-import { listTravelVouchers, createTravelVoucher, deleteTravelVoucher } from "@/services/travel-vouchers.functions";
-import { VOUCHER_TYPE_LABELS, type VoucherType } from "@/types/travel-vouchers";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
+import { listTravelVouchers, createTravelVoucher, duplicateTravelVoucher, deleteTravelVoucher } from "@/services/travel-vouchers.functions";
+import { VOUCHER_TYPE_LABELS, type TravelVoucherDTO, type VoucherType } from "@/types/travel-vouchers";
 import { TemplateVoucherA4 } from "@/components/tourism/vouchers/templates/template-voucher-a4";
 import { TemplateVoucherStory } from "@/components/tourism/vouchers/templates/template-voucher-story";
 import { exportElementAsPdf } from "@/lib/pdf-export";
@@ -26,9 +26,9 @@ export const Route = createFileRoute("/workspace/turismo/vouchers/")({
   head: () => ({
     meta: [{ title: "Vouchers | Workspace Waesy" }],
   }),
-  loader: async () => {
+  loader: async ({ context }) => {
     try {
-      const store = await getStoreSettings().catch(() => null);
+      const store = await ensureWorkspaceStoreSettings((context as any)?.queryClient);
       return { store };
     } catch (err) {
       console.error("[loader:workspace.turismo.vouchers.index] Unhandled loader error:", err);
@@ -46,6 +46,7 @@ export default function WorkspaceVouchersPage() {
   const [selectedType, setSelectedType] = useState("all");
   const [isMetricsOpen, setIsMetricsOpen] = useState(false);
   const [isCreationSheetOpen, setIsCreationSheetOpen] = useState(false);
+  const [editingVoucher, setEditingVoucher] = useState<TravelVoucherDTO | null>(null);
   const [isImportVoucherOpen, setIsImportVoucherOpen] = useState(false);
   const [isUniversalOcrOpen, setIsUniversalOcrOpen] = useState(false);
   const [creationType, setCreationType] = useState<VoucherType>("flight");
@@ -115,6 +116,16 @@ export default function WorkspaceVouchersPage() {
     }
   };
 
+  const handleDuplicate = async (id: string) => {
+    try {
+      const cloned = await duplicateTravelVoucher({ data: { id } });
+      toast.success(`Voucher ${cloned.voucher_number} duplicado com sucesso!`);
+      refetch();
+    } catch (err: any) {
+      toast.error("Erro ao duplicar voucher: " + err?.message);
+    }
+  };
+
   const handleDownloadPdf = async (v: any) => {
     setPreviewVoucher(v);
     setTimeout(async () => {
@@ -152,6 +163,7 @@ export default function WorkspaceVouchersPage() {
             flightNumber: primarySegment.flightNumber || "",
             origin: primarySegment.origin || "",
             destination: primarySegment.destination || "",
+            departureDate: extracted.dates?.departure || "",
             departureTime: primarySegment.departureTime || "",
             arrivalTime: primarySegment.arrivalTime || "",
             locator: primarySegment.locator || extracted.code || "",
@@ -163,6 +175,7 @@ export default function WorkspaceVouchersPage() {
               flightNumber: flights[0].title?.split("·")[1]?.trim() || "",
               origin: flights[0].subtitle?.split("->")[0]?.trim() || "",
               destination: flights[0].subtitle?.split("->")[1]?.trim() || "",
+              departureDate: extracted.dates?.departure || "",
               locator: extracted.code || "",
             }
           : {};
@@ -172,13 +185,19 @@ export default function WorkspaceVouchersPage() {
             hotelName: extracted.hotel.name || extracted.title,
             address: extracted.hotel.address,
             checkIn: extracted.hotel.checkIn,
+            checkInDate: extracted.hotel.checkIn,
             checkOut: extracted.hotel.checkOut,
+            checkOutDate: extracted.hotel.checkOut,
             confirmationCode: extracted.code || "",
           }
         : hotels[0]
           ? {
               hotelName: hotels[0].title,
               address: hotels[0].subtitle,
+              checkIn: extracted.dates?.departure || "",
+              checkInDate: extracted.dates?.departure || "",
+              checkOut: extracted.dates?.return || "",
+              checkOutDate: extracted.dates?.return || "",
               confirmationCode: extracted.code || "",
             }
           : {};
@@ -190,6 +209,52 @@ export default function WorkspaceVouchersPage() {
           }
         : {};
 
+      const extractedHotels = Array.isArray(extracted.hotels) && extracted.hotels.length > 0
+        ? extracted.hotels.map((h: any) => ({
+            hotelName: h.name || h.hotelName || extracted.title,
+            city: h.city || "",
+            address: h.address || "",
+            checkIn: h.checkIn || h.checkin || "",
+            checkInDate: h.checkIn || h.checkin || "",
+            checkOut: h.checkOut || h.checkout || "",
+            checkOutDate: h.checkOut || h.checkout || "",
+            nights: h.nights || undefined,
+            roomType: h.roomType || "",
+            boardBasis: h.mealPlan || "",
+            confirmationCode: h.confirmation || extracted.code || "",
+          }))
+        : Object.keys(hotelPayload).length > 0
+          ? [hotelPayload]
+          : [];
+
+      const extractedTransfers = Array.isArray(extracted.transfers) && extracted.transfers.length > 0
+        ? extracted.transfers.map((t: any) => ({
+            name: t.name || t.type || "Transfer",
+            type: t.type || "",
+            pickupLocation: t.origin || "",
+            dropoffLocation: t.destination || "",
+            date: t.date || "",
+            pickupTime: t.pickupTime || "",
+            vehicleType: t.vehicle || "",
+          }))
+        : Object.keys(transferPayload).length > 0
+          ? [transferPayload]
+          : [];
+
+      const extractedTours = Array.isArray(extracted.tours) && extracted.tours.length > 0
+        ? extracted.tours
+        : (extracted.sections || []).filter((s: any) => s.type === "tour").map((s: any) => ({ title: s.title, location: s.subtitle }));
+
+      const extractedItinerary = Array.isArray(extracted.itinerary_days) ? extracted.itinerary_days : [];
+
+      const resolvedVoucherType =
+        extractedItinerary.length > 1 ||
+        extractedHotels.length > 1 ||
+        extractedTransfers.length > 1 ||
+        (flightSegments.length > 0 && extractedHotels.length > 0)
+          ? "package"
+          : voucherType;
+
       const passengers = Array.isArray(extracted.participants) && extracted.participants.length > 0
         ? extracted.participants.filter(Boolean)
         : [extracted.clientName || "Passageiro Principal"];
@@ -198,13 +263,20 @@ export default function WorkspaceVouchersPage() {
         await createTravelVoucher({
           data: {
             store_id: storeId,
-            voucher_type: voucherType as any,
+            voucher_type: resolvedVoucherType as any,
             title: `${extracted.title || "Voucher de Viagem"} — ${pax}`,
             passenger_name: pax,
             passenger_document: extracted.clientDocument || null,
             flight_data: flightPayload,
-            hotel_data: hotelPayload,
-            transfer_data: transferPayload,
+            hotel_data: extractedHotels[0] || hotelPayload,
+            transfer_data: extractedTransfers[0] || transferPayload,
+            passengers_data: passengers.map((name: string) => ({ name })),
+            flights_data: flightSegments.length > 0 ? flightSegments : (Object.keys(flightPayload).length > 0 ? [flightPayload] : []),
+            hotels_data: extractedHotels,
+            transfers_data: extractedTransfers,
+            tours_data: extractedTours,
+            itinerary_data: extractedItinerary,
+            observations: extracted.observations || null,
           },
         });
       }
@@ -237,7 +309,6 @@ export default function WorkspaceVouchersPage() {
         onSearchChange={setSearch}
         onOpenDashboard={() => setIsMetricsOpen(true)}
         dashboardLabel="Métricas"
-        metricsBadge={`${vouchers.length} docs`}
         primaryAction={{
           label: "Importar Operadora (OCR)",
           icon: FileText,
@@ -253,6 +324,7 @@ export default function WorkspaceVouchersPage() {
             label: "Emitir Manual",
             icon: Plus,
             onClick: () => {
+              setEditingVoucher(null);
               setCreationType("flight");
               setIsCreationSheetOpen(true);
             },
@@ -382,6 +454,11 @@ export default function WorkspaceVouchersPage() {
 
                 <CrudActionsMenu
                   entityName="Voucher"
+                  onEdit={() => {
+                    setEditingVoucher(v);
+                    setIsCreationSheetOpen(true);
+                  }}
+                  onDuplicate={() => handleDuplicate(v.id)}
                   onDelete={() => handleDelete(v.id, v.voucher_number)}
                   deleteConfirmTitle={`Excluir voucher ${v.voucher_number}?`}
                   deleteConfirmDescription="Esta ação removerá permanentemente o voucher operacional emitido."
@@ -409,8 +486,12 @@ export default function WorkspaceVouchersPage() {
       {/* ── 3. SHEET DE EMISSÃO COMPLETA DE VOUCHER ── */}
       <VoucherCreationSheet
         open={isCreationSheetOpen}
-        onOpenChange={setIsCreationSheetOpen}
+        onOpenChange={(open) => {
+          setIsCreationSheetOpen(open);
+          if (!open) setEditingVoucher(null);
+        }}
         defaultType={creationType}
+        initialVoucher={editingVoucher}
         storeId={storeId}
         onSuccess={refetch}
       />

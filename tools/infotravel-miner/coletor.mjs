@@ -5,10 +5,12 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const OUTPUT_DIR = path.join(__dirname, 'output');
+const TRIPS_DIR = path.join(OUTPUT_DIR, 'viagens');
 const CSV_FILE = path.join(OUTPUT_DIR, 'clientes_excelencia_tour_oficial.csv');
 const JSON_FILE = path.join(OUTPUT_DIR, 'clientes_excelencia_tour_oficial.json');
 
 fs.mkdirSync(OUTPUT_DIR, { recursive: true });
+fs.mkdirSync(TRIPS_DIR, { recursive: true });
 
 const CANONICAL_HEADERS = [
   'ID Reserva',
@@ -22,13 +24,20 @@ const CANONICAL_HEADERS = [
   'Telefone Contato',
   'Nome Passageiro',
   'CPF Passageiro',
+  'RG Passageiro',
+  'Passaporte',
+  'Email Passageiro',
+  'Telefone Passageiro',
   'Data Nascimento',
   'Idade',
   'Tipo (ADT/CHD/INF)',
   'E Titular?',
   'Hotel / Destino',
   'Acomodacao',
+  'Regime Alimentar',
   'Localizador',
+  'Vendedor',
+  'Unidade',
   'Valor Total Venda (R$)',
   'Taxas Inclusas (R$)',
   'Impostos Inclusos (R$)',
@@ -38,11 +47,25 @@ const CANONICAL_HEADERS = [
   'Banco Emissor',
   'Parcelamento',
   'Comissao Agencia (R$)',
+  'Qtd Boletos',
+  'Qtd Documentos',
 ];
 
-// Inicializa CSV com BOM UTF-8 se não existir
-if (!fs.existsSync(CSV_FILE)) {
-  fs.writeFileSync(CSV_FILE, '\uFEFF' + CANONICAL_HEADERS.join(';') + '\n', 'utf-8');
+// Inicializa CSV com BOM UTF-8 e protege contra desalinhamento de cabeçalho legado
+const EXPECTED_HEADER_LINE = CANONICAL_HEADERS.join(';');
+if (fs.existsSync(CSV_FILE)) {
+  const existingCsv = fs.readFileSync(CSV_FILE, 'utf-8').replace(/^\uFEFF/, '');
+  const firstLine = (existingCsv.split(/\r?\n/)[0] || '').trim();
+  const nonEmptyLines = existingCsv.split(/\r?\n/).filter((l) => l.trim().length > 0);
+  if (firstLine !== EXPECTED_HEADER_LINE) {
+    if (nonEmptyLines.length > 1) {
+      const backup = path.join(OUTPUT_DIR, `clientes_legado_${Date.now()}.csv`);
+      fs.renameSync(CSV_FILE, backup);
+    }
+    fs.writeFileSync(CSV_FILE, '\uFEFF' + EXPECTED_HEADER_LINE + '\n', 'utf-8');
+  }
+} else {
+  fs.writeFileSync(CSV_FILE, '\uFEFF' + EXPECTED_HEADER_LINE + '\n', 'utf-8');
 }
 
 if (!fs.existsSync(JSON_FILE)) {
@@ -79,6 +102,61 @@ function appendJsonReservation(dados) {
   }
 }
 
+function writeTripFolder(dados, paxList) {
+  try {
+    const safeOp = String(dados.operatorSlug || 'orinter').replace(/[^a-z0-9_-]/gi, '').toUpperCase();
+    const safeId = String(dados.resId || 'sem-id').replace(/[^a-z0-9_-]/gi, '');
+    const tripDir = path.join(TRIPS_DIR, `OP-${safeOp}-${safeId}`);
+    fs.mkdirSync(tripDir, { recursive: true });
+    fs.writeFileSync(path.join(tripDir, 'viagem.json'), JSON.stringify(dados, null, 2), 'utf-8');
+
+    const paxHeaders = [
+      'Nome', 'Tipo', 'Titular', 'CPF', 'RG', 'Passaporte', 'Validade Documento',
+      'Data Nascimento', 'Idade', 'Email', 'Telefone', 'Quarto', 'Assento',
+    ];
+    const paxCsv = '\uFEFF' + paxHeaders.join(';') + '\n' +
+      paxList.map((p) => [
+        p.nome || '',
+        p.tipo || 'ADT',
+        p.titular === true || p.titular === 'SIM' ? 'SIM' : 'NAO',
+        p.cpf || '',
+        p.rg || '',
+        p.passaporte || '',
+        p.validadeDocumento || '',
+        p.nasc || p.birthDate || '',
+        p.idade || '',
+        p.email || '',
+        p.telefone || '',
+        p.quarto || '',
+        p.assento || '',
+      ].map(escapeCsv).join(';')).join('\n') + '\n';
+    fs.writeFileSync(path.join(tripDir, 'passageiros.csv'), paxCsv, 'utf-8');
+
+    if (Array.isArray(dados.boletos) && dados.boletos.length > 0) {
+      const bolHeaders = ['Parcela', 'Total Parcelas', 'Vencimento', 'Valor', 'Status', 'Banco', 'Linha Digitavel', 'PIX', 'PDF URL'];
+      const bolCsv = '\uFEFF' + bolHeaders.join(';') + '\n' +
+        dados.boletos.map((b) => [
+          b.numeroParcela || '',
+          b.totalParcelas || '',
+          b.vencimento || '',
+          b.valor || '',
+          b.status || 'pending',
+          b.bancoEmissor || '',
+          b.linhaDigitavel || '',
+          b.pixCopiaECola || '',
+          b.pdfUrl || '',
+        ].map(escapeCsv).join(';')).join('\n') + '\n';
+      fs.writeFileSync(path.join(tripDir, 'boletos.csv'), bolCsv, 'utf-8');
+    }
+
+    if (Array.isArray(dados.documentos) && dados.documentos.length > 0) {
+      fs.writeFileSync(path.join(tripDir, 'documentos.json'), JSON.stringify(dados.documentos, null, 2), 'utf-8');
+    }
+  } catch {
+    // Nao interrompe gravacao principal
+  }
+}
+
 const server = http.createServer((req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
@@ -112,7 +190,10 @@ const server = http.createServer((req, res) => {
           telefone = '',
           hotel = '',
           acomodacao = 'Standard',
+          regimeAlimentar = '',
           localizador = '',
+          vendedor = '',
+          unidade = '',
           totalCompra = '0,00',
           taxas = '0,00',
           impostos = '0,00',
@@ -123,13 +204,15 @@ const server = http.createServer((req, res) => {
           parcelamento = '1x',
           comissaoTotal = '0,00',
           passageiros = [],
+          boletos = [],
+          documentos = [],
         } = dados;
 
         const linhasParaGravar = [];
         const paxList =
           Array.isArray(passageiros) && passageiros.length > 0
             ? passageiros
-            : [{ nome: contato || 'Titular', cpf: '', nasc: '', idade: '', tipo: 'ADT', titular: true }];
+            : [{ nome: contato || 'Titular', cpf: '', rg: '', passaporte: '', email: '', telefone: '', nasc: '', idade: '', tipo: 'ADT', titular: true }];
 
         paxList.forEach((p) => {
           linhasParaGravar.push(
@@ -145,13 +228,20 @@ const server = http.createServer((req, res) => {
               telefone,
               p.nome,
               p.cpf,
-              p.nasc,
-              p.idade,
+              p.rg || '',
+              p.passaporte || '',
+              p.email || '',
+              p.telefone || '',
+              p.nasc || p.birthDate || '',
+              p.idade || '',
               p.tipo || 'ADT',
               p.titular === true || p.titular === 'SIM' ? 'SIM' : 'NAO',
               hotel,
               acomodacao,
+              regimeAlimentar,
               localizador,
+              vendedor,
+              unidade,
               totalCompra,
               taxas,
               impostos,
@@ -161,6 +251,8 @@ const server = http.createServer((req, res) => {
               bancoEmissor,
               parcelamento,
               comissaoTotal,
+              Array.isArray(boletos) ? boletos.length : 0,
+              Array.isArray(documentos) ? documentos.length : 0,
             ]
               .map(escapeCsv)
               .join(';')
@@ -170,6 +262,7 @@ const server = http.createServer((req, res) => {
 
         fs.appendFileSync(CSV_FILE, linhasParaGravar.join('\n') + '\n', 'utf-8');
         appendJsonReservation(dados);
+        writeTripFolder(dados, paxList);
 
         if (resId) uniqueTripIds.add(String(resId));
         const vNum = parseFloat(String(totalCompra).replace(/\./g, '').replace(',', '.')) || 0;

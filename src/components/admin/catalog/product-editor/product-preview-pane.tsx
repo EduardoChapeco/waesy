@@ -176,7 +176,7 @@ export function ProductPreviewPane({
             <TravelPackageDetailView
               packageData={travelData}
               productTitle={formValues.title || travelData.destination?.name || "Pacote de Viagem"}
-              priceCents={formValues.price_cents || 425000}
+              priceCents={formValues.price_cents ?? 0}
               compareAtCents={formValues.compare_at_cents}
               coverImageUrl={effectiveImages[0]}
               mediaUrls={effectiveImages}
@@ -202,7 +202,7 @@ export function ProductPreviewPane({
                   </div>
                 )}
                 {isUsingVariantImage && (
-                  <Badge variant="outline" className="absolute bottom-3 left-3 text-xs bg-background/80 backdrop-blur-sm border-border text-foreground font-semibold">
+                  <Badge variant="outline" className="absolute bottom-3 left-3 text-xs bg-card border-border text-foreground font-semibold">
                     Foto da Variação
                   </Badge>
                 )}

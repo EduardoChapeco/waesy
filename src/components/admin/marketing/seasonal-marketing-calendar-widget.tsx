@@ -160,7 +160,8 @@ export function SeasonalMarketingCalendarWidget({
         <Button
           asChild
           size="sm"
-          className="h-11 min-h-11 rounded-lg text-xs font-bold px-4 gap-2 bg-primary text-primary-foreground shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          variant="outline"
+          className="h-11 min-h-11 rounded-lg text-xs font-semibold px-4 gap-2 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Link to="/workspace/marketing/promocoes">
             <Gift className="size-3.5" />

@@ -4,10 +4,14 @@
  */
 
 export const LEAD_SOURCES = [
+  { value: "App Oficial", label: "App Oficial" },
   { value: "whatsapp", label: "WhatsApp" },
-  { value: "balcao", label: "Balcão / Loja Física" },
-  { value: "instagram", label: "Instagram" },
+  { value: "meta_ads", label: "Meta Ads (CTWA / Formulário)" },
+  { value: "lead_form", label: "Formulário / Quiz" },
   { value: "google_ads", label: "Google Ads" },
+  { value: "instagram", label: "Instagram" },
+  { value: "tiktok_ads", label: "TikTok Ads" },
+  { value: "balcao", label: "Balcão / Loja Física" },
   { value: "indicacao", label: "Indicação" },
   { value: "site", label: "Site / Biolink" },
   { value: "outros", label: "Outros" },
@@ -52,7 +56,7 @@ export interface TravelerAddress {
   utility_bill_verified: boolean;
 }
 
-export type TravelerDocumentType =
+export type TravelDossierDocumentType =
   | "rg_front"
   | "rg_back"
   | "cnh"
@@ -66,7 +70,7 @@ export type TravelerDocumentType =
 
 export interface TravelerDocumentItem {
   id: string;
-  type: TravelerDocumentType;
+  type: TravelDossierDocumentType;
   label: string;
   file_url?: string | null;
   status: "pendente" | "enviado" | "validado" | "rejeitado";

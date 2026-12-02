@@ -16,6 +16,7 @@ import {
   Star,
 } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
+import { RouteErrorFallback } from "@/components/state/route-error-fallback";
 import { HotpagesRail } from "@/components/commerce/hotpages-rail";
 import { DiscoveryControlBar, type FilterChipOption } from "@/components/commerce/discovery-control-bar";
 import { BusTicketResultsRail } from "@/components/tourism/BusTicketResultsRail";
@@ -36,7 +37,7 @@ import { CorporateVollConciergeView } from "@/components/tourism/corporate-voll-
 import { WeekendIdeasRail } from "@/components/tourism/weekend-ideas-rail";
 import { CarRentalShowcaseRail } from "@/components/tourism/CarRentalOfferCard";
 import { GlobalTripCompanionWidget } from "@/components/tourism/traveler/GlobalTripCompanionWidget";
-import { useWindowSizeClass } from "@/hooks/use-mobile";
+import { useEffectiveViewport } from "@/design-system/vitrine";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { buildUniversalHead } from "@/lib/seo/universal-seo-head";
@@ -77,26 +78,17 @@ export const Route = createFileRoute("/_store/turismo/")({
       return { banners: [], hotpages: [], tourismItems: [], surfaceFeed: null };
     }
   },
-  errorComponent: TourismErrorComponent,
+  errorComponent: ({ error, reset }) => (
+    <RouteErrorFallback
+      error={error}
+      reset={reset}
+      icon={AirplaneTilt}
+      title="Instabilidade ao carregar viagens e turismo"
+      description="Não foi possível carregar os pacotes e destinos no momento."
+    />
+  ),
   component: TourismMasterPage,
 });
-
-function TourismErrorComponent({ error, reset }: { error: any; reset: () => void }) {
-  return (
-    <div className="mx-auto max-w-2xl px-4 py-20 text-center space-y-4">
-      <div className="inline-flex size-16 items-center justify-center rounded-2xl bg-destructive/10 text-destructive mb-2">
-        <AirplaneTilt size={32} />
-      </div>
-      <h2 className="text-2xl font-bold text-foreground">Instabilidade ao carregar viagens e turismo</h2>
-      <p className="text-sm text-muted-foreground max-w-md mx-auto">
-        {error?.message || "Não foi possível carregar os pacotes e destinos no momento."}
-      </p>
-      <Button onClick={reset} className="rounded-lg font-bold min-h-11 h-11 px-6">
-        Tentar Novamente
-      </Button>
-    </div>
-  );
-}
 
 export type TourismLayoutMode = "cards" | "compact" | "rails";
 
@@ -114,6 +106,7 @@ const CATEGORY_CHIPS: FilterChipOption[] = [
 ];
 
 function TourismMasterPage() {
+  const { isCompact } = useEffectiveViewport();
   const { banners = [], hotpages = [], tourismItems: initialItems = [], surfaceFeed = null, surfaceExperience = null } =
     ((Route.useLoaderData() as any) || {});
 
@@ -250,17 +243,15 @@ function TourismMasterPage() {
     );
   }
 
-  const { isCompact } = useWindowSizeClass();
-
   return (
-    <div className="w-full max-w-5xl mx-auto space-y-6 pb-24 px-3 sm:px-4">
+    <div className="w-full max-w-5xl mx-auto space-y-6 pb-24 px-0 sm:px-4">
       {/* ── Cabeçalho Inpage Desktop (Apple HIG) ── */}
       {!isCompact && (
-        <div className="flex items-center justify-between pt-2 pb-3 border-b border-border/40">
+        <div className="flex items-center justify-between pt-2 pb-3 border-b border-border">
           <div>
             <h1 className="text-xl font-bold tracking-tight text-foreground flex items-center gap-2">
               <span>Turis</span>
-              <span className="text-3xs font-extrabold uppercase px-2 py-1 rounded-full bg-primary/10 text-primary font-mono">
+              <span className="text-3xs font-extrabold uppercase px-2 py-1 rounded-full bg-muted text-foreground border border-border font-mono">
                 Excelência Tour · Agência Parceira
               </span>
             </h1>
@@ -293,6 +284,8 @@ function TourismMasterPage() {
       <TourismHeroBanner
         banner={primaryBanner}
         onOpenQuote={handleOpenQuote}
+        storeName="Excelência Tour"
+        badgeLabel="GDS & Wooba"
       />
 
       {/* ── Stories Contextuais do Nicho de Turismo (Desktop) ── */}
@@ -313,13 +306,14 @@ function TourismMasterPage() {
           activeChannel={selectedCategory === "todos" ? "pacotes" : selectedCategory}
           onChannelChange={(ch) => setSelectedCategory(ch)}
           onOpenQuote={handleOpenQuote}
+          agencyName="Excelência Tour"
         />
       </section>
 
       {/* ── 4. Visão Corporativa VOLL (se a aba 'corporativo' estiver selecionada) ── */}
       {selectedCategory === "corporativo" && (
         <section aria-label="Painel Corporativo VOLL" className="w-full">
-          <CorporateVollConciergeView whatsappNumber={agencyWhatsapp} />
+          <CorporateVollConciergeView whatsappNumber={agencyWhatsapp} agencyName="Excelência Tour" />
         </section>
       )}
 
@@ -435,7 +429,7 @@ function TourismMasterPage() {
               {Array.from({ length: 6 }).map((_, i) => (
                 <div
                   key={i}
-                  className="rounded-2xl border border-border/60 bg-card overflow-hidden animate-pulse motion-reduce:animate-none"
+                  className="rounded-2xl border border-border bg-card overflow-hidden animate-pulse motion-reduce:animate-none"
                 >
                   <div className="aspect-video w-full bg-muted" />
                   <div className="p-4 space-y-3">
@@ -447,8 +441,8 @@ function TourismMasterPage() {
               ))}
             </div>
           ) : tourismList.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-border/70 p-10 text-center bg-card space-y-3">
-              <Compass size={40} className="mx-auto text-muted-foreground/40" />
+            <div className="rounded-2xl border border-dashed border-border p-10 text-center bg-card space-y-3">
+              <Compass size={40} className="mx-auto text-muted-foreground" />
               <p className="text-sm font-bold text-foreground">Nenhum pacote encontrado para estes filtros</p>
               <p className="text-xs text-muted-foreground max-w-sm mx-auto">
                 Tente ajustar a cidade de saída ou buscar por outro termo.
@@ -486,12 +480,12 @@ function TourismMasterPage() {
                 return (
                   <div
                     key={item.id}
-                    className="group relative overflow-hidden rounded-2xl border border-border/60 bg-card min-h-36 pl-32 sm:pl-44 p-4 hover:border-foreground/30 transition-colors flex items-center justify-between gap-4 w-full"
+                    className="group relative overflow-hidden rounded-2xl border border-border bg-card min-h-36 pl-32 sm:pl-44 p-4 hover:border-ring transition-colors flex items-center justify-between gap-4 w-full"
                   >
                     <Link
                       to="/turismo/$id"
                       params={{ id: item.id }}
-                      className="absolute inset-y-0 left-0 w-32 sm:w-44 overflow-hidden rounded-l-2xl bg-muted border-r border-border/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="absolute inset-y-0 left-0 w-32 sm:w-44 overflow-hidden rounded-l-2xl bg-muted border-r border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       {item.cover_image || item.image_url ? (
                         <img
@@ -502,14 +496,14 @@ function TourismMasterPage() {
                         />
                       ) : (
                         <div className="w-full h-full flex items-center justify-center bg-muted">
-                          <AirplaneTilt size={24} className="opacity-40" />
+                          <AirplaneTilt size={24} className="text-muted-foreground" />
                         </div>
                       )}
                     </Link>
 
                     <div className="flex-1 min-w-0 pl-1 space-y-2 flex flex-col justify-between">
                       <div>
-                        <span className="text-3xs font-bold uppercase tracking-wider text-muted-foreground block truncate">
+                        <span className="text-3xs font-bold uppercase tracking-wider text-muted-foreground block line-clamp-2 text-anti-truncate">
                           {item.location_name || item.destination || "Regional"}
                         </span>
                         <Link
@@ -517,14 +511,14 @@ function TourismMasterPage() {
                           params={{ id: item.id }}
                           className="block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
                         >
-                          <h3 className="font-bold text-xs sm:text-sm text-foreground line-clamp-2 group-hover:text-primary transition-colors">
+                          <h3 className="font-bold text-xs sm:text-sm text-foreground line-clamp-2 text-anti-truncate group-hover:text-primary transition-colors">
                             {item.title}
                           </h3>
                         </Link>
                       </div>
 
                       <div className="pt-1 flex items-center justify-between gap-2">
-                        <span className="font-mono text-sm sm:text-base font-black text-foreground truncate">
+                        <span className="font-mono text-sm sm:text-base font-black text-foreground tabular-nums">
                           {item.price_display || (priceCents > 0 ? formatMoney(priceCents) : "Consulte")}
                         </span>
                         <Button

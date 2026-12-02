@@ -9,27 +9,30 @@ import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-cano
 import { WorkspaceDashboardSheet, type MetricCardItem } from "@/components/workspace/workspace-dashboard-sheet";
 import { toast } from "sonner";
 import { CrudActionsMenu } from "@/components/ui/crud-actions-menu";
-import { listAgencyTravelContracts, deleteTravelContract, type TravelContractDTO } from "@/services/travel-contract.functions";
+import { listAgencyTravelContracts, deleteTravelContract, duplicateTravelContract, type TravelContractDTO } from "@/services/travel-contract.functions";
 import { AgencyClausesEditorModal } from "@/components/tourism/contract/agency-clauses-editor-modal";
+import { ContractAddendumsSheet } from "@/components/tourism/contract/contract-addendums-sheet";
 import { NewTravelContractSheet } from "@/components/tourism/contract/new-travel-contract-sheet";
-import { getStoreSettings } from "@/services/store.functions";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 import { formatMoney } from "@/lib/money";
 
 export const Route = createFileRoute("/workspace/turismo/contratos/")({
+  staleTime: 60_000,
+  gcTime: 300_000,
   head: () => ({
     meta: [{ title: "Contratos Turísticos | Workspace Waesy" }],
   }),
-  loader: async () => {
+  loader: async ({ context }) => {
     try {
-    const [contracts, store] = await Promise.all([
-      listAgencyTravelContracts().catch(() => []),
-      getStoreSettings().catch(() => null),
-    ]);
-    return { contracts: contracts || [], store };
-    } catch (err) {
+      const [contracts, store] = await Promise.all([
+        listAgencyTravelContracts(),
+        ensureWorkspaceStoreSettings((context as any)?.queryClient),
+      ]);
+      return { contracts: contracts || [], store, loadError: null as string | null };
+    } catch (err: any) {
       console.error("[loader:workspace.turismo.contratos.index] Unhandled error:", err);
-      return { contracts: null, store: null };
+      return { contracts: null, store: null, loadError: err?.message || "Erro ao carregar contratos." };
     }
   },
   component: WorkspaceContractsIndexPage,
@@ -44,6 +47,11 @@ export default function WorkspaceContractsIndexPage() {
   const [isNewModalOpen, setIsNewModalOpen] = useState(false);
   const [isClausesModalOpen, setIsClausesModalOpen] = useState(false);
   const [isDashboardOpen, setIsDashboardOpen] = useState(false);
+  const [addendumsTarget, setAddendumsTarget] = useState<{
+    id: string;
+    title: string;
+    status: string;
+  } | null>(null);
 
   const { data: contracts = [], refetch, isLoading } = useQuery({
     queryKey: ["agency-contracts", selectedStatus, search],
@@ -64,6 +72,15 @@ export default function WorkspaceContractsIndexPage() {
       queryClient.invalidateQueries({ queryKey: ["agency-contracts"] });
     },
     onError: (err: any) => toast.error(err?.message || "Erro ao excluir contrato."),
+  });
+
+  const duplicateMutation = useMutation({
+    mutationFn: (id: string) => duplicateTravelContract({ data: { id } }),
+    onSuccess: () => {
+      toast.success("Contrato duplicado com sucesso!");
+      queryClient.invalidateQueries({ queryKey: ["agency-contracts"] });
+    },
+    onError: (err: any) => toast.error(err?.message || "Erro ao duplicar contrato."),
   });
 
   const handleCopyLink = (publicToken: string) => {
@@ -122,19 +139,18 @@ export default function WorkspaceContractsIndexPage() {
           tabs={TABS}
           activeTab={selectedStatus}
           onTabChange={(id) => setSelectedStatus(id)}
-          searchPlaceholder="Buscar contrato por título, cliente ou destino..."
+          searchPlaceholder="Buscar por título, cliente ou destino..."
           searchValue={search}
           onSearchChange={setSearch}
           onOpenDashboard={() => setIsDashboardOpen(true)}
-          dashboardLabel="Métricas Jurídicas"
-          metricsBadge={`${signedCount} assinados`}
+          dashboardLabel="Métricas"
           primaryAction={{
-            label: "Emitir Contrato",
+            label: "Novo Contrato",
             icon: Plus,
             onClick: () => setIsNewModalOpen(true),
           }}
           secondaryAction={{
-            label: "Minuta e Cláusulas Padrão",
+            label: "Cláusulas Padrão",
             icon: Scale,
             onClick: () => setIsClausesModalOpen(true),
           }}
@@ -153,19 +169,16 @@ export default function WorkspaceContractsIndexPage() {
             ))}
           </div>
         ) : contractsList.length === 0 ? (
-          <div className="py-20 text-center space-y-3 bg-card rounded-lg border border-dashed border-border/70 p-6 sm:p-8">
-            <FileText className="size-12 mx-auto text-muted-foreground/40" />
+          <div className="py-16 text-center space-y-3 rounded-lg border border-dashed border-border/70 p-6 sm:p-8">
+            <FileText className="size-10 mx-auto text-muted-foreground/40" />
             <h3 className="text-sm font-bold text-foreground">Nenhum contrato encontrado</h3>
-            <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-              Emita minutas com cláusulas padrão, pacotes detalhados e link público com validade jurídica para assinatura na tela.
-            </p>
             <Button
               size="sm"
               onClick={() => setIsNewModalOpen(true)}
-              className="rounded-lg text-xs font-bold gap-2 h-11 mt-2 cursor-pointer"
+              className="rounded-lg text-xs font-semibold gap-2 h-11 min-h-11 px-4 cursor-pointer"
             >
               <Plus className="size-4" />
-              <span>Emitir Primeiro Contrato</span>
+              <span>Novo Contrato</span>
             </Button>
           </div>
         ) : (
@@ -175,15 +188,15 @@ export default function WorkspaceContractsIndexPage() {
               return (
                 <Card
                   key={c.id}
-                  className="rounded-2xl border border-black/[0.06] dark:border-white/[0.08] bg-card p-4 sm:p-5 space-y-4 hover:border-black/[0.12] dark:hover:border-white/[0.16] transition-colors flex flex-col justify-between shadow-none"
+                  className="rounded-2xl border border-border bg-card p-4 sm:p-5 space-y-4 hover:border-foreground transition-colors flex flex-col justify-between"
                 >
                   <div className="space-y-3">
                     <div className="flex items-start justify-between gap-2">
-                      <div className="space-y-1">
+                      <div className="space-y-1 min-w-0">
                         <span className="text-xs font-mono text-muted-foreground uppercase font-bold">
                           Token: {c.public_token}
                         </span>
-                        <h3 className="text-sm font-bold text-foreground line-clamp-1">
+                        <h3 className="text-sm font-bold text-foreground line-clamp-2 text-anti-truncate">
                           {c.contract_title}
                         </h3>
                       </div>
@@ -238,27 +251,43 @@ export default function WorkspaceContractsIndexPage() {
                       asChild
                       variant="secondary"
                       size="sm"
-                      className="rounded-lg text-xs font-bold gap-2 h-11 px-3 flex-1 cursor-pointer"
+                      className="rounded-lg text-xs font-semibold gap-2 h-11 min-h-11 px-3 flex-1 cursor-pointer"
                     >
-                      <a
-                        href={`/contrato/${c.public_token}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                      <Link
+                        to="/workspace/contratos/$id/editor"
+                        params={{ id: c.id }}
                       >
-                        <ExternalLink className="size-3.5 sm:size-3" />
-                        <span>Abrir Contrato</span>
-                      </a>
+                        <FileText className="size-4" />
+                        <span>Editar no Studio</span>
+                      </Link>
                     </Button>
 
                     <CrudActionsMenu
+                      entityName="Contrato"
+                      onDuplicate={() => duplicateMutation.mutate(c.id)}
                       onDelete={() => deleteMutation.mutate(c.id)}
                       deleteTitle="Excluir este contrato?"
                       deleteDescription="O documento de viagem será cancelado e removido do sistema."
                       customActions={[
                         {
+                          label: "Abrir Link Público",
+                          icon: ExternalLink,
+                          onClick: () => window.open(`/contrato/${c.public_token}`, "_blank", "noopener,noreferrer"),
+                        },
+                        {
                           label: "Copiar Link Público",
                           icon: Copy,
                           onClick: () => handleCopyLink(c.public_token),
+                        },
+                        {
+                          label: "Aditivos Contratuais",
+                          icon: Plus,
+                          onClick: () =>
+                            setAddendumsTarget({
+                              id: c.id,
+                              title: c.contract_title || "Contrato de Viagem",
+                              status: c.status || "draft",
+                            }),
                         },
                         ...(isSigned
                           ? [
@@ -290,6 +319,17 @@ export default function WorkspaceContractsIndexPage() {
           open={isClausesModalOpen}
           onOpenChange={setIsClausesModalOpen}
           storeId={store?.id || ""}
+        />
+
+        <ContractAddendumsSheet
+          open={Boolean(addendumsTarget)}
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) setAddendumsTarget(null);
+          }}
+          contractId={addendumsTarget?.id ?? null}
+          contractTitle={addendumsTarget?.title ?? ""}
+          contractStatus={addendumsTarget?.status ?? "draft"}
+          onCreated={refetch}
         />
 
         {/* ── 4. DASHBOARD SHEET DE MÉTRICAS JURÍDICAS ── */}

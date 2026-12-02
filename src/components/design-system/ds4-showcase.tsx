@@ -52,7 +52,6 @@ import {
   DashboardGrid,
 } from "@/design-system";
 import {
-  Sparkles,
   Plane,
   Users,
   Briefcase,
@@ -187,7 +186,7 @@ export function DS4Showcase() {
               <Button variant="ghost" data-action-intent="preview-only" data-action-reason="Especime do catalogo de componentes">Fantasma</Button>
               <Button variant="destructive" data-action-intent="preview-only" data-action-reason="Especime do catalogo de componentes">Excluir Item</Button>
               <Button isLoading loadingText="Processando" data-action-intent="preview-only" data-action-reason="Especime do catalogo de componentes">Carregando</Button>
-              <IconButton icon={<Sparkles className="size-4 min-h-11 sm:min-h-0 min-w-11 sm:min-w-0" />} aria-label="Copilot IA" />
+              <IconButton icon={<Layers className="size-4 min-h-11 sm:min-h-0 min-w-11 sm:min-w-0" />} aria-label="Copilot" />
             </div>
           </div>
 
@@ -277,7 +276,7 @@ export function DS4Showcase() {
     title="Nova Cotação Aérea"
     description="Inicie a parametrização de trechos nacionais ou internacionais com tarifas corporativas."
     icon={<Plane className="size-5" />}
-    onClick={() => {}}
+    onClick={() => setModalOpen(true)}
     className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
   />
           </div>
@@ -292,14 +291,14 @@ export function DS4Showcase() {
               location="Pernambuco, Brasil"
               badgeText="Mais Vendido"
               ctaText="Ver Pacote"
-              onCtaClick={() => {}}
+              onCtaClick={() => setSheetOpen(true)}
             />
             <MediaCard
               title="Vídeo Apresentação — Rota das Emoções"
               subtitle="Expedição pelos Lençóis Maranhenses e Parnaíba"
               duration="04:22"
               badge="Full HD"
-              onPlay={() => {}}
+              onPlay={() => setSideSheetOpen(true)}
             />
           </div>
 

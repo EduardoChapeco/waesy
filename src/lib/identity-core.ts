@@ -20,6 +20,17 @@ export interface ServerIdentity {
     name?: string;
     slug?: string;
     logo_url?: string;
+    is_active?: boolean;
+    is_platform_root?: boolean;
+    approval_status?: string | null;
+    plan_tier?: string | null;
+    subscription_tier?: string | null;
+    subscription_status?: string | null;
+    vertical_sku?: string | null;
+    brand_origin?: string | null;
+    enabled_modules?: string[] | null;
+    settings?: Record<string, any> | null;
+    store?: Record<string, any> | null;
   }[];
   // Extended optional fields used by legacy/extended services
   empresa_id?: string | null;
@@ -33,14 +44,49 @@ export interface ServerIdentity {
   avatar_url?: string | null;
   avatarUrl?: string | null;
   username?: string | null;
-  /** @deprecated use (identity.role === "platform_admin") instead */
+  /** Flag canônica de Admin Master global (preservada mesmo dentro do contexto de uma loja). */
   isPlatformAdmin?: boolean;
+  /** Alias canônico de Admin Master global. */
+  isMaster?: boolean;
   isCivilContext?: boolean;
   activeContext?: string | null;
   /** @deprecated use identity.id instead */
   userId?: string | null;
   user?: any;
   profile?: any;
+}
+
+export const PLATFORM_ADMIN_ROLES = [
+  "platform_admin",
+  "master",
+  "admin_master",
+  "superadmin",
+] as const;
+
+export function isPlatformAdminRole(role?: unknown): boolean {
+  const normalized = String(role || "").trim().toLowerCase();
+  return (PLATFORM_ADMIN_ROLES as readonly string[]).includes(normalized);
+}
+
+/**
+ * Avalia se uma sessão ou identidade pertence a um Admin Master global,
+ * independentemente de o usuário estar operando no contexto de uma loja (ex.: membership.role === "owner").
+ * Papel "admin" de loja em workspace_members NÃO confere privilégio de plataforma.
+ */
+export function isPlatformAdminSession(subject: any): boolean {
+  if (!subject || typeof subject !== "object") return false;
+  if (subject.isPlatformAdmin === true || subject.isMaster === true) return true;
+  if (isPlatformAdminRole(subject.role)) return true;
+  if (isPlatformAdminRole(subject.profile?.role)) return true;
+  if (isPlatformAdminRole(subject.user?.role)) return true;
+  if (isPlatformAdminRole(subject.user?.app_metadata?.role)) return true;
+  if (
+    subject.user?.app_metadata?.is_master === true ||
+    subject.user?.app_metadata?.is_platform_admin === true
+  ) {
+    return true;
+  }
+  return false;
 }
 
 export const STAFF_ROLES = [
@@ -51,11 +97,49 @@ export const STAFF_ROLES = [
   "manager",
   "gerente",
   "seller",
+  "cashier",
   "finance",
+  "accounting",
+  "contador",
+  "contabilidade",
+  "rh",
+  "dp",
+  "operations",
+  "operacional",
   "content",
   "support",
   "stock",
+  "waiter",
+  "driver",
+  "collaborator",
 ] as const;
+
+export const ACCOUNTING_ROLES = [
+  "owner",
+  "store_owner",
+  "proprietario",
+  "admin",
+  "manager",
+  "gerente",
+  "accounting",
+  "contador",
+  "contabilidade",
+] as const;
+
+export function hasWorkspaceAccessSession(session: any): boolean {
+  if (!session) return false;
+  if (Array.isArray(session.memberships) && session.memberships.length > 0) return true;
+  if (Boolean(session.store_id)) return true;
+  if (session.isMaster || session.isPlatformAdmin) return true;
+  const role = String(session.role || "").trim().toLowerCase();
+  return (
+    (STAFF_ROLES as readonly string[]).includes(role) ||
+    role === "platform_admin" ||
+    role === "master" ||
+    role === "admin_master" ||
+    role === "superadmin"
+  );
+}
 
 export const OWNER_ROLES = [
   "owner",
@@ -78,6 +162,17 @@ export const MANAGER_ROLES = [
 ] as const;
 
 /**
+ * Unica fonte de verdade para verificar privilegio de Admin Master Global.
+ * Papel "admin" de loja em workspace_members NAO confere privilegio de plataforma.
+ */
+export function isPlatformAdminIdentity(
+  identity: Partial<ServerIdentity> | null | undefined,
+): boolean {
+  if (!identity || !identity.id) return false;
+  return isPlatformAdminSession(identity);
+}
+
+/**
  * Asserts que o usuário tem acesso de staff à loja ou é platform_admin global.
  * Lança Error se não autorizado.
  */
@@ -90,7 +185,7 @@ export function assertStoreAccess(
     throw new Error("Unauthorized: User not authenticated.");
   }
 
-  if (identity.role === "platform_admin" || identity.role === "master") {
+  if (isPlatformAdminIdentity(identity)) {
     if (targetStoreId) {
       (identity as any).store_id = targetStoreId;
     } else if (!identity.store_id && identity.memberships?.[0]?.store_id) {
@@ -99,32 +194,27 @@ export function assertStoreAccess(
     return; // Global admins have access
   }
 
-  // If targetStoreId is provided, enforce cross-tenant isolation
-  const effectiveStoreId = targetStoreId || identity.store_id;
+  // If targetStoreId is provided, enforce cross-tenant isolation BEFORE mutating identity
+  const effectiveStoreId = targetStoreId || identity.store_id || identity.memberships?.[0]?.store_id;
 
   if (!effectiveStoreId) {
-    if (identity.memberships?.[0]?.store_id) {
-      (identity as any).store_id = identity.memberships[0].store_id;
-    } else {
-      throw new Error("Unauthorized: No active store context found.");
-    }
-  } else {
-    (identity as any).store_id = effectiveStoreId;
+    throw new Error("Unauthorized: No active store context found.");
   }
 
   // Enforce that user actually has an authorized membership in the effective store
   const targetMembership = (identity.memberships || []).find(
-    (m) => m.store_id === (identity as any).store_id,
+    (m) => m.store_id === effectiveStoreId,
   );
 
   const effectiveRole = targetMembership?.role || identity.role;
 
   if (!targetMembership || !(allowedRoles as readonly string[]).includes(effectiveRole)) {
     throw new Error(
-      `Unauthorized: Insufficient permissions for store ${(identity as any).store_id}. Required one of: ${allowedRoles.join(", ")}`,
+      `Unauthorized: Insufficient permissions for store ${effectiveStoreId}. Required one of: ${allowedRoles.join(", ")}`,
     );
   }
 
+  (identity as any).store_id = effectiveStoreId;
   (identity as any).role = effectiveRole;
 }
 

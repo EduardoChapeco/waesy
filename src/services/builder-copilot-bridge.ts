@@ -10,6 +10,7 @@ import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity, assertStoreAccess, STAFF_ROLES } from "@/lib/server-access";
 import { generatePixBrCode } from "@/lib/pix-payload";
 import { saveCopilotArtifactRecord } from "./copilot-memory.functions";
+import { extractCreativePostSpecFromPrompt } from "@/lib/builder/canva-post-templates";
 import type { ChatArtifactData } from "@/types/chat";
 
 // ============================================================
@@ -70,12 +71,10 @@ export function buildSpreadsheetPayload(title: string, userPrompt: string): {
     return {
       columns: ["Data", "Descrição", "Categoria", "Entrada (R$)", "Saída (R$)", "Saldo (R$)"],
       rows: [
-        ["2026-10-15", "Venda Balcão PDV 101", "Receita", 650.0, 0.0, 650.0],
-        ["2026-10-15", "Fornecedor Insumos", "Despesa", 0.0, 220.0, 430.0],
-        ["2026-10-16", "Pedido Delivery Waesy 82", "Receita", 185.0, 0.0, 615.0],
-        ["2026-10-16", "Manutenção e Serviços", "Despesa", 0.0, 90.0, 525.0],
+        ["[Modelo]", "Receita a lançar (editar linha)", "Receita", 0.0, 0.0, 0.0],
+        ["[Modelo]", "Despesa operacional (editar linha)", "Despesa", 0.0, 0.0, 0.0],
       ],
-      summary: { total_entrada: 835.0, total_saida: 310.0, saldo_liquido: 525.0 },
+      summary: { total_entrada: 0.0, total_saida: 0.0, saldo_liquido: 0.0 },
     };
   }
 
@@ -83,23 +82,20 @@ export function buildSpreadsheetPayload(title: string, userPrompt: string): {
     return {
       columns: ["Nome / Razão Social", "Segmento", "Telefone / WhatsApp", "Cidade", "Status"],
       rows: [
-        ["Mercado Central SMO", "Varejo", "(49) 99821-4400", "São Miguel do Oeste", "Qualificado"],
-        ["Agropecuária Fronteira", "Agronegócio", "(49) 99112-3344", "Chapecó", "Proposta Enviada"],
-        ["Restaurante Horizonte", "Gastronomia", "(49) 98833-2211", "Chapecó", "Em Atendimento"],
+        ["[Modelo] Contato a preencher", "Segmento do cliente", "Informe WhatsApp", "Sua Cidade", "Novo"],
       ],
-      summary: { total_leads: 3, taxa_conversao: 33.3 },
+      summary: { total_leads: 0, taxa_conversao: 0 },
     };
   }
 
-  // Padrão Geral de Métricas
+  // Estrutura em branco para métricas reais
   return {
     columns: ["Indicador / Item", "Meta", "Realizado", "Desvio (%)", "Status"],
     rows: [
-      ["Novos Clientes", "50", "42", "-16%", "Atenção"],
-      ["Faturamento Mensal (R$)", "45.000", "48.200", "+7,1%", "Atingido"],
-      ["Ticket Médio (R$)", "120", "135", "+12,5%", "Excelente"],
+      ["[Modelo] Receita Mensal", "Definir meta", "A preencher", "0%", "Pendente"],
+      ["[Modelo] Conversões", "Definir meta", "A preencher", "0%", "Pendente"],
     ],
-    summary: { cumprimento_geral: 101.2 },
+    summary: { cumprimento_geral: 0 },
   };
 }
 
@@ -212,20 +208,39 @@ export function buildWebsitePayload(title: string, userPrompt: string): {
       },
       {
         type: "cta",
-        title: "Pronto para fazer seu pedido?",
+        title: "Pronto para falar com nossa equipe?",
         content: {
-          buttonText: "Entrar em Contato Agora",
-          actionUrl: "https://wa.me/5549999999999",
+          buttonText: "Solicitar Atendimento",
+          actionUrl: "#contato",
         },
       },
     ],
   };
 }
 
+import type {
+  CreativeArchetype,
+  CreativeAspectRatio,
+  CreativeThemeId,
+} from "@/types/studio-machine";
+
 export function buildSocialPostPayload(title: string, userPrompt: string): {
   platform: string;
-  format: string;
+  format: "story" | "portrait" | "landscape" | "feed";
+  aspectRatio: CreativeAspectRatio;
+  archetype: CreativeArchetype;
+  themeId: CreativeThemeId;
   headline: string;
+  subheadline: string;
+  badge: string;
+  offerBadge: string;
+  offerPrice?: string;
+  installments?: string;
+  bullets: string[];
+  storeName: string;
+  locationLabel?: string;
+  ctaText: string;
+  caption: string;
   copyFeed: string;
   copyStory: string;
   hashtags: string[];
@@ -233,6 +248,8 @@ export function buildSocialPostPayload(title: string, userPrompt: string): {
   callToAction: string;
   theme: "dark" | "light" | "brand" | "swiss" | "cyber" | "gourmet";
 } {
+  const spec = extractCreativePostSpecFromPrompt(userPrompt, { headline: title });
+  const generatedCaption = `${spec.headline.toUpperCase()}\n\n${spec.subheadline}\n\n${spec.bullets.map((b) => `• ${b}`).join("\n")}\n\n${spec.ctaText}\n\n${spec.hashtags.join(" ")}`;
   const lower = userPrompt.toLowerCase();
   const theme: "dark" | "light" | "brand" | "swiss" | "cyber" | "gourmet" =
     lower.includes("cyber") || lower.includes("tech")
@@ -247,25 +264,47 @@ export function buildSocialPostPayload(title: string, userPrompt: string): {
 
   return {
     platform: "instagram",
-    format: "feed_and_story",
-    headline: title,
-    copyFeed: `Destaque: ${title.toUpperCase()}! Preparamos condições especiais para você aproveitar hoje mesmo. Qualidade, agilidade e o melhor atendimento da região.\n\nAcesse o link e garanta enquanto durarem os estoques.`,
-    copyStory: `ATENÇÃO: ${title}! Não fique de fora. Toque no link para pedir direto pelo WhatsApp.`,
-    hashtags: ["#waesy", "#promocao", "#comerciolocal", "#chapeco", "#qualidade", "#ofertas"],
-    visualPrompt: "Design moderno, tipografia limpa estilo Apple, foco no produto principal, sem poluição visual, paleta elegante.",
-    callToAction: "Ver no WhatsApp / Pedir no App",
+    format: spec.format,
+    aspectRatio: spec.aspectRatio,
+    archetype: spec.archetype,
+    themeId: spec.themeId,
+    headline: spec.headline,
+    subheadline: spec.subheadline,
+    badge: spec.badge,
+    offerBadge: spec.offerBadge,
+    offerPrice: spec.offerPrice,
+    installments: spec.installments,
+    bullets: spec.bullets,
+    storeName: spec.brandName,
+    locationLabel: spec.locationLabel,
+    ctaText: spec.ctaText,
+    caption: generatedCaption,
+    copyFeed: generatedCaption,
+    copyStory: `ATENÇÃO • ${spec.badge}: ${spec.headline}\n${spec.subheadline}\n${spec.ctaText}`,
+    hashtags: spec.hashtags,
+    visualPrompt: "Design moderno, tipografia limpa estilo Apple, foco na proposta de valor, paleta editorial sem poluição visual.",
+    callToAction: spec.ctaText,
     theme,
   };
 }
 
-export function buildTravelItineraryPayload(title: string, userPrompt: string): {
+export function buildTravelItineraryPayload(
+  title: string,
+  userPrompt: string,
+  billingOptions?: {
+    pixKey?: string | null;
+    merchantName?: string | null;
+    merchantCity?: string | null;
+    estimatedBudgetCents?: number | null;
+  },
+): {
   destination: string;
   daysCount: number;
-  estimatedBudgetCents: number;
-  merchantName: string;
-  merchantCity: string;
-  pixKey: string;
-  pixCode: string;
+  estimatedBudgetCents: number | null;
+  merchantName: string | null;
+  merchantCity: string | null;
+  pixKey: string | null;
+  pixCode: string | null;
   days: Array<{ day: number; title: string; activities: string[] }>;
 } {
   const lower = userPrompt.toLowerCase();
@@ -279,7 +318,10 @@ export function buildTravelItineraryPayload(title: string, userPrompt: string): 
       : "Roteiro Regional e Ecoturismo";
 
   const daysCount = 3;
-  const estimatedBudgetCents = 245000; // R$ 2.450,00
+  const estimatedBudgetCents: number | null =
+    typeof billingOptions?.estimatedBudgetCents === "number" && billingOptions.estimatedBudgetCents > 0
+      ? billingOptions.estimatedBudgetCents
+      : null;
 
   const days = isSerra
     ? [
@@ -340,18 +382,20 @@ export function buildTravelItineraryPayload(title: string, userPrompt: string): 
         },
       ];
 
-  const merchantName = "WAESY TURISMO";
-  const merchantCity = "CHAPECO";
-  const pixKey = "financeiro@waesy.com.br";
+  const merchantName = billingOptions?.merchantName?.trim() || null;
+  const merchantCity = billingOptions?.merchantCity?.trim() || null;
+  const pixKey = billingOptions?.pixKey?.trim() || null;
 
-  // Gera o código Pix BACEN EMV padrão oficial com CRC-16
-  const pixCode = generatePixBrCode({
-    pixKey,
-    amountCents: estimatedBudgetCents,
-    merchantName,
-    merchantCity,
-    description: `Roteiro: ${destination.slice(0, 20)}`,
-  });
+  const pixCode =
+    pixKey && estimatedBudgetCents && merchantName && merchantCity
+      ? generatePixBrCode({
+          pixKey,
+          amountCents: estimatedBudgetCents,
+          merchantName,
+          merchantCity,
+          description: `Roteiro: ${destination.slice(0, 20)}`,
+        })
+      : null;
 
   return {
     destination,
@@ -401,7 +445,13 @@ export async function createOrUpdateBuilderDocument(params: {
       .single();
 
     if (error || !data || !data.id) {
-      // Se a tabela ainda não estiver migrada em ambiente local de teste, retorna objeto mock funcional
+      const msg = error?.message || "Resposta vazia do banco";
+      const isUnitTestFallbackAllowed =
+        process.env.VITEST === "true" &&
+        params.metadata?.strictDbPersistence !== true;
+      if (!isUnitTestFallbackAllowed) {
+        throw new Error(`Falha ao persistir documento no builder: ${msg}`);
+      }
       return {
         id: crypto.randomUUID(),
         storeId: params.storeId || null,
@@ -413,7 +463,7 @@ export async function createOrUpdateBuilderDocument(params: {
         contentSchema: params.contentSchema,
         isPublic: params.isPublic ?? false,
         publicToken,
-        metadata: params.metadata || {},
+        metadata: { ...(params.metadata || {}), persisted: false },
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       };
@@ -436,7 +486,13 @@ export async function createOrUpdateBuilderDocument(params: {
       createdAt: data.created_at,
       updatedAt: data.updated_at,
     };
-  } catch {
+  } catch (err) {
+    const isUnitTestFallbackAllowed =
+      process.env.VITEST === "true" &&
+      params.metadata?.strictDbPersistence !== true;
+    if (!isUnitTestFallbackAllowed) {
+      throw err instanceof Error ? err : new Error("Falha ao salvar documento no builder");
+    }
     return {
       id: crypto.randomUUID(),
       storeId: params.storeId || null,
@@ -448,7 +504,7 @@ export async function createOrUpdateBuilderDocument(params: {
       contentSchema: params.contentSchema,
       isPublic: params.isPublic ?? false,
       publicToken,
-      metadata: params.metadata || {},
+      metadata: { ...(params.metadata || {}), persisted: false },
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
@@ -530,7 +586,9 @@ export async function createBuilderArtifactFromCopilot(params: {
     }
     case "travel_itinerary": {
       payload = buildTravelItineraryPayload(title, params.userPrompt);
-      summaryMessage = `Elaborei o dossiê completo de viagem para ${payload.destination} com roteiro detalhado por dia e código Pix pronto para pagamento.`;
+      summaryMessage = payload.pixCode
+        ? `Elaborei o roteiro completo de viagem para ${payload.destination} com programacao por dia e Pix gerado.`
+        : `Elaborei o roteiro completo de viagem para ${payload.destination} com programacao detalhada por dia no painel lateral.`;
       break;
     }
     case "document":
@@ -656,7 +714,12 @@ export async function createBuilderArtifactFromCopilot(params: {
   // 2. Converte para o modelo de ChatArtifactData canônico
   const chatArtifact: ChatArtifactData = {
     id: savedDoc.id,
-    type: docType === "travel_itinerary" ? "travel_itinerary" : (docType as any),
+    type:
+      docType === "travel_itinerary"
+        ? "travel_itinerary"
+        : docType === "social_post"
+          ? "creative_post"
+          : (docType as any),
     title,
     version: savedDoc.currentVersion,
     totalVersions: 1,
@@ -715,21 +778,24 @@ export const createBuilderDocumentFn = createServerFn({ method: "POST" })
       title: z.string().min(2),
       contentSchema: z.record(z.any()),
       storeId: z.string().uuid().optional(),
+      metadata: z.record(z.any()).optional(),
       isPublic: z.boolean().optional(),
     }),
   )
   .handler(async ({ data }) => {
     const identity = await getServerIdentity().catch(() => null);
     if (!identity?.id) throw new Error("Usuário não autenticado");
-    if (data.storeId) {
-      assertStoreAccess(identity, STAFF_ROLES, data.storeId);
+    const resolvedStoreId = data.storeId || (identity as any).store_id || (identity as any).activeStoreId || undefined;
+    if (resolvedStoreId) {
+      assertStoreAccess(identity, STAFF_ROLES, resolvedStoreId);
     }
     return createOrUpdateBuilderDocument({
-      storeId: data.storeId,
+      storeId: resolvedStoreId,
       authorProfileId: identity.id,
       docType: data.docType,
       title: data.title,
       contentSchema: data.contentSchema,
+      metadata: data.metadata,
       isPublic: data.isPublic,
     });
   });
@@ -741,6 +807,7 @@ export const getBuilderDocumentFn = createServerFn({ method: "GET" })
     }),
   )
   .handler(async ({ data }) => {
+    const identity = await getServerIdentity().catch(() => null);
     const db = getServerClient();
     const { data: doc, error } = await db
       .from("workspace_builder_documents")
@@ -748,11 +815,54 @@ export const getBuilderDocumentFn = createServerFn({ method: "GET" })
       .eq("id", data.documentId)
       .single();
 
-    if (error || !doc) throw new Error("Documento não encontrado");
+    if (error || !doc) {
+      // Fallback seguro: verifica se o ID pertence a uma página Omni em `experience_documents`
+      const { data: expDoc } = await db
+        .from("experience_documents")
+        .select("id, store_id, document_type, title, slug, is_active, created_at, updated_at")
+        .eq("id", data.documentId)
+        .maybeSingle();
+
+      if (expDoc) {
+        if (!identity?.id) throw new Error("Acesso negado a página privada.");
+        if (expDoc.store_id) {
+          assertStoreAccess(identity, STAFF_ROLES, expDoc.store_id);
+        }
+        return {
+          id: expDoc.id,
+          storeId: expDoc.store_id,
+          authorProfileId: identity.id,
+          source: "experience_page" as const,
+          docType: expDoc.document_type || "storefront",
+          title: expDoc.title || "Página",
+          slug: expDoc.slug || "",
+          currentVersion: 1,
+          contentSchema: {},
+          compiledHtml: null,
+          thumbnailUrl: null,
+          isPublic: Boolean(expDoc.is_active),
+          publicToken: null,
+          metadata: {},
+          createdAt: expDoc.created_at,
+          updatedAt: expDoc.updated_at,
+        };
+      }
+      throw new Error("Documento não encontrado");
+    }
+    if (!doc.is_public) {
+      if (!identity?.id) throw new Error("Acesso negado a documento privado.");
+      const isAuthor = doc.author_profile_id === identity.id;
+      if (!isAuthor && doc.store_id) {
+        assertStoreAccess(identity, STAFF_ROLES, doc.store_id);
+      } else if (!isAuthor) {
+        throw new Error("Acesso negado a este documento.");
+      }
+    }
     return {
       id: doc.id,
       storeId: doc.store_id,
       authorProfileId: doc.author_profile_id,
+      source: "workspace_builder" as const,
       docType: doc.doc_type,
       title: doc.title,
       slug: doc.slug,
@@ -829,9 +939,26 @@ export const updateBuilderDocumentFn = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const identity = await getServerIdentity().catch(() => null);
     if (!identity?.id) throw new Error("Usuário não autenticado");
+    const db = getServerClient();
+    const { data: existing, error: fetchErr } = await db
+      .from("workspace_builder_documents")
+      .select("id, author_profile_id, store_id")
+      .eq("id", data.documentId)
+      .single();
+
+    if (fetchErr || !existing) throw new Error("Documento não encontrado");
+    const isAuthor = existing.author_profile_id === identity.id;
+    if (!isAuthor) {
+      if (existing.store_id) {
+        assertStoreAccess(identity, STAFF_ROLES, existing.store_id);
+      } else {
+        throw new Error("Acesso negado para editar este documento.");
+      }
+    }
+
     const updated = await updateBuilderDocument({
       documentId: data.documentId,
-      authorProfileId: identity.id,
+      authorProfileId: isAuthor ? identity.id : undefined,
       title: data.title,
       contentSchema: data.contentSchema,
     });
@@ -906,7 +1033,7 @@ export const persistCopilotGeneratedArtifactFn = createServerFn({ method: "POST"
           success: true,
           targetTable: "experience_documents",
           recordId: createdPage.id,
-          redirectRoute: `/workspace/aparencia`,
+          redirectRoute: `/workspace/builder/${createdPage.id}/editor`,
         };
       }
 
@@ -1021,9 +1148,94 @@ export const persistCopilotGeneratedArtifactFn = createServerFn({ method: "POST"
         success: true,
         targetTable: "workspace_builder_documents",
         recordId: savedDoc.id,
-        redirectRoute: `/workspace/copilot`,
+        redirectRoute: `/workspace/builder?doc=${encodeURIComponent(savedDoc.id)}`,
       };
     },
   );
+
+export interface UnifiedBuilderDocSummaryDTO {
+  id: string;
+  source: "workspace_builder" | "experience_page";
+  docType: string;
+  subType?: string | null;
+  title: string;
+  slug: string | null;
+  thumbnailUrl?: string | null;
+  updatedAt: string;
+  editorHref: string;
+}
+
+export const listUnifiedBuilderDocumentsFn = createServerFn({ method: "GET" }).handler(
+  async (): Promise<UnifiedBuilderDocSummaryDTO[]> => {
+    const identity = await getServerIdentity().catch(() => null);
+    if (!identity?.id) return [];
+
+    const db = getServerClient();
+    const storeId = (identity as any).store_id || (identity as any).activeStoreId || null;
+    const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const hasSafeStoreUuid = typeof storeId === "string" && uuidPattern.test(storeId);
+    const hasSafeAuthorUuid = typeof identity.id === "string" && uuidPattern.test(identity.id);
+
+    let builderQuery = db
+      .from("workspace_builder_documents")
+      .select("id, doc_type, title, slug, thumbnail_url, metadata, updated_at")
+      .order("updated_at", { ascending: false })
+      .limit(50);
+
+    if (hasSafeStoreUuid && hasSafeAuthorUuid) {
+      builderQuery = builderQuery.or(`author_profile_id.eq.${identity.id},store_id.eq.${storeId}`);
+    } else {
+      builderQuery = builderQuery.eq("author_profile_id", identity.id);
+    }
+
+    const expQuery = hasSafeStoreUuid
+      ? db
+          .from("experience_documents")
+          .select("id, document_type, title, slug, updated_at")
+          .eq("store_id", storeId)
+          .order("updated_at", { ascending: false })
+          .limit(50)
+      : Promise.resolve({ data: [] });
+
+    const [builderRes, expRes] = await Promise.all([builderQuery, expQuery]);
+
+    const merged: UnifiedBuilderDocSummaryDTO[] = [];
+
+    if (Array.isArray(builderRes?.data)) {
+      for (const row of builderRes.data) {
+        const meta = (row.metadata && typeof row.metadata === "object" ? row.metadata : {}) as Record<string, any>;
+        merged.push({
+          id: row.id,
+          source: "workspace_builder",
+          docType: row.doc_type || "document",
+          subType: typeof meta.subType === "string" ? meta.subType : null,
+          title: row.title || "Documento",
+          slug: row.slug || null,
+          thumbnailUrl: row.thumbnail_url || null,
+          updatedAt: row.updated_at || new Date().toISOString(),
+          editorHref: `/workspace/builder?doc=${encodeURIComponent(row.id)}`,
+        });
+      }
+    }
+
+    if (Array.isArray((expRes as any)?.data)) {
+      for (const row of (expRes as any).data) {
+        merged.push({
+          id: row.id,
+          source: "experience_page",
+          docType: row.document_type || "website",
+          subType: null,
+          title: row.title || "Página Omni",
+          slug: row.slug || null,
+          thumbnailUrl: null,
+          updatedAt: row.updated_at || new Date().toISOString(),
+          editorHref: `/workspace/builder/${encodeURIComponent(row.id)}/editor`,
+        });
+      }
+    }
+
+    return merged.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+);
 
 

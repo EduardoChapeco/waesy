@@ -1,57 +1,38 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Plane, FileText, Plus, Calendar, Users, Compass, ArrowUpRight, CheckCircle2, Clock, Luggage, Building2, Banknote, Check, AlertTriangle, FileSpreadsheet } from "lucide-react";
+import { Plane, FileText, Plus, Calendar, Users, Compass, ArrowUpRight, CheckCircle2, Clock, Luggage, Building2, Check, AlertTriangle, Table2, LayoutGrid } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { ErrorState } from "@/components/state/states";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { WorkspaceDashboardSheet, type MetricCardItem } from "@/components/workspace/workspace-dashboard-sheet";
 import { NewTripSheet } from "@/components/tourism/trips/new-trip-sheet";
 import { OperatorVoucherImportSheet } from "@/components/tourism/vouchers/operator-voucher-import-sheet";
 import { listStoreTrips, type TourismTripDTO } from "@/services/travel-lifecycle.functions";
-import { getStoreSettings } from "@/services/store.functions";
+import { listCustomerSuccessOnboardingSheet } from "@/services/support-tickets.functions";
+import { CustomerSuccessOnboardingSheet } from "@/components/support/CustomerSuccessOnboardingSheet";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { formatMoney } from "@/lib/money";
-import { cn } from "@/lib/utils";
-import { ModuleTourModal, ModuleTourTrigger, type TourSlide } from "@/components/ui/module-tour-modal";
-
-const TURISMO_TOUR_SLIDES: TourSlide[] = [
-  {
-    title: "Gestão Completa de Viagens e Roteiros",
-    description: "Controle roteiros terrestres e aéreos, datas de embarque, lista de passageiros e status de confirmação com integração direta a vouchers.",
-    icon: Compass,
-    highlightBadge: "Roteiros & PNR",
-    tip: "Clique em 'Nova Reserva' para cadastrar um pacote ou 'Importar Operadora' para OCR automático de vouchers da CVC, Azul e ViagensPromo.",
-  },
-  {
-    title: "Mapa Interativo de Assentos do Ônibus",
-    description: "Aloque passageiros poltrona por poltrona no mapa visual do veículo (convencional, executivo ou double decker) e veja a ocupação em tempo real.",
-    icon: Users,
-    highlightBadge: "Frota & Assentos",
-    tip: "A poltrona selecionada é sincronizada no ingresso do passageiro com QR Code de embarque.",
-  },
-  {
-    title: "Emissão de Manifesto ANTT e Rooming List",
-    description: "Exporte em 1 clique o manifesto formal de passageiros exigido pela ANTT em PDF e a lista de quartos (Rooming List) para a recepção dos hotéis.",
-    icon: FileSpreadsheet,
-    highlightBadge: "Compliance & PDF",
-    tip: "O manifesto já sai com número de documento, órgão expedidor e telefone de emergência.",
-  },
-];
 
 export const Route = createFileRoute("/workspace/turismo/viagens/")({
   head: () => ({
     meta: [{ title: "Viagens Confirmadas | Workspace Waesy" }],
   }),
-  loader: async () => {
+  loader: async ({ context }) => {
     try {
-    const [trips, store] = await Promise.all([
-      listStoreTrips({ data: { status: "all" } }).catch(() => []),
-      getStoreSettings().catch(() => null),
-    ]);
-    return { trips: trips || [], store };
-    } catch (err) {
+      const [trips, store] = await Promise.all([
+        listStoreTrips({ data: { status: "all" } }),
+        ensureWorkspaceStoreSettings((context as any)?.queryClient),
+      ]);
+      return { trips: trips || [], store, loadError: null as string | null };
+    } catch (err: any) {
       console.error("[loader:workspace.turismo.viagens.index] Unhandled error:", err);
-      return { trips: [], store: null };
+      return {
+        trips: [] as TourismTripDTO[],
+        store: null,
+        loadError: err?.message || "Não foi possível carregar as viagens confirmadas.",
+      };
     }
   },
   component: WorkspaceTripsListPage,
@@ -60,18 +41,28 @@ export const Route = createFileRoute("/workspace/turismo/viagens/")({
 type TripStatus = "all" | "confirmed" | "in_progress" | "completed" | "cancelled";
 
 export default function WorkspaceTripsListPage() {
-  const { trips: initialTrips, store } = ((Route.useLoaderData?.() as any) || {});
+  const { trips: initialTrips, store, loadError } = ((Route.useLoaderData?.() as any) || {});
   const storeId = store?.id || "";
   const navigate = useNavigate();
+  const router = useRouter();
 
   const [searchQuery, setSearchQuery] = useState("");
   const [activeStatus, setActiveStatus] = useState<TripStatus>("all");
+  const [viewLayout, setViewLayout] = useState<"cards" | "cs_sheet">("cards");
   const [isDashboardOpen, setIsDashboardOpen] = useState(false);
   const [isNewTripOpen, setIsNewTripOpen] = useState(false);
   const [isImportVoucherOpen, setIsImportVoucherOpen] = useState(false);
-  const [isTourOpen, setIsTourOpen] = useState(false);
 
   const safeInitialTrips = Array.isArray(initialTrips) ? initialTrips : [];
+
+  const {
+    data: csSheetRows = [],
+    refetch: refetchCsSheet,
+  } = useQuery({
+    queryKey: ["workspace-tourism-cs-sheet", storeId],
+    queryFn: () => listCustomerSuccessOnboardingSheet({ data: { store_id: storeId, niche_filter: "trip" } }),
+    enabled: Boolean(storeId),
+  });
 
   const {
     data: rawTrips = [],
@@ -136,53 +127,73 @@ export default function WorkspaceTripsListPage() {
     { id: "cancelled", label: "Canceladas", icon: AlertTriangle, count: metrics.cancelled },
   ];
 
+  if (loadError) {
+    return (
+      <div className="p-6 max-w-4xl mx-auto">
+        <ErrorState
+          title="Erro ao carregar viagens confirmadas"
+          description={loadError}
+          onRetry={() => router.invalidate()}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="w-full px-0 sm:px-4 space-y-6 pb-20 animate-in fade-in duration-200">
-      <div className="flex items-center justify-between px-1 flex-wrap gap-2">
-        <div className="flex items-center gap-2 flex-wrap">
-          <Link
-            to="/workspace/turismo/cotacoes"
-            className="inline-flex items-center gap-2 text-xs font-semibold px-3 py-2 rounded-lg bg-primary/10 text-primary hover:bg-primary/15 transition-colors border border-primary/20"
-          >
-            <Clock className="size-3.5" />
-            <span>Cotações</span>
-          </Link>
-          <Link
-            to="/workspace/turismo/aereos"
-            className="inline-flex items-center gap-2 text-xs font-semibold px-3 py-2 rounded-lg bg-muted/60 text-muted-foreground hover:text-foreground hover:bg-muted transition-colors border border-border/50"
-          >
-            <Plane className="size-3.5" />
-            <span>Malha Aérea e PNR</span>
-          </Link>
-        </div>
-        <ModuleTourTrigger onClick={() => setIsTourOpen(true)} label="Guia do Módulo" className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" />
-      </div>
-
       {/* ── 1. TOOLBAR CANÔNICA PADRÃO Waesy ── */}
       <WorkspaceCanonicalToolbar
         tabs={TABS}
         activeTab={activeStatus}
         onTabChange={(id) => setActiveStatus(id as TripStatus)}
+        viewModes={[
+          { id: "cards", label: "Cards", icon: LayoutGrid },
+          { id: "cs_sheet", label: "Planilha Viva CS", icon: Table2 },
+        ]}
+        activeViewMode={viewLayout}
+        onViewModeChange={(mode) => setViewLayout(mode === "cs_sheet" ? "cs_sheet" : "cards")}
         searchPlaceholder="Buscar por número da viagem, destino ou passageiro..."
         searchValue={searchQuery}
         onSearchChange={setSearchQuery}
         onOpenDashboard={() => setIsDashboardOpen(true)}
         dashboardLabel="Métricas"
-        metricsBadge={formatMoney(metrics.totalRevenueCents)}
         primaryAction={{
-          label: "Importar Operadora (OCR)",
-          icon: FileText,
-          onClick: () => setIsImportVoucherOpen(true),
-        }}
-        secondaryAction={{
           label: "Nova Reserva",
           icon: Plus,
           onClick: () => setIsNewTripOpen(true),
         }}
+        secondaryAction={{
+          label: "Importar Operadora (OCR)",
+          icon: FileText,
+          variant: "outline",
+          onClick: () => setIsImportVoucherOpen(true),
+        }}
+        secondaryActions={[
+          {
+            label: "Cotações",
+            icon: Clock,
+            onClick: () => navigate({ to: "/workspace/turismo/cotacoes" }),
+          },
+          {
+            label: "Malha Aérea e PNR",
+            icon: Plane,
+            onClick: () => navigate({ to: "/workspace/turismo/aereos" }),
+          },
+        ]}
       />
 
-      {/* ── 2. LISTA DE VIAGENS COM CARDS PADRONIZADOS ── */}
-      {isLoading ? (
+      {/* ── 2. LISTA DE VIAGENS OU PLANILHA VIVA CS (SHEET) ── */}
+      {viewLayout === "cs_sheet" ? (
+        <CustomerSuccessOnboardingSheet
+          storeId={storeId}
+          rows={csSheetRows}
+          onRefresh={() => {
+            refetch();
+            refetchCsSheet();
+          }}
+          onOpenNewTicketForRow={() => navigate({ to: "/workspace/suporte" })}
+        />
+      ) : isLoading ? (
         <div className="py-12 text-center text-xs text-muted-foreground">
           Carregando roteiros de viagem...
         </div>
@@ -202,14 +213,15 @@ export default function WorkspaceTripsListPage() {
           <div className="flex items-center justify-center gap-2 pt-1">
             <Button
               size="sm"
+              variant="outline"
               onClick={() => setIsNewTripOpen(true)}
-              className="rounded-lg text-xs font-bold gap-2 cursor-pointer shadow-xs"
+              className="rounded-lg text-xs font-semibold gap-2 h-11 min-h-11 px-4 cursor-pointer"
             >
               <Plus className="size-3.5" />
-              <span>Registrar Primeira Viagem</span>
+              <span>Registrar Viagem</span>
             </Button>
-            <Button asChild  variant="outline" className="rounded-lg text-xs font-bold h-11 min-h-11 px-3 text-xs">
-              <Link to="/workspace/turismo/cotacoes">Ver Cotações e Leads</Link>
+            <Button asChild variant="outline" className="rounded-lg text-xs font-semibold h-11 min-h-11 px-4">
+              <Link to="/workspace/turismo/cotacoes">Ver Cotações</Link>
             </Button>
           </div>
         </div>
@@ -222,7 +234,7 @@ export default function WorkspaceTripsListPage() {
               confirmed: "bg-emerald-500/10 text-emerald-600 border-emerald-500/20",
               in_progress: "bg-warning/10 text-warning-strong border-warning/20",
               completed: "bg-sky-500/10 text-sky-600 border-sky-500/20",
-              cancelled: "bg-rose-500/10 text-rose-600 border-rose-500/20",
+              cancelled: "bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300 border-rose-300 dark:border-rose-800",
             };
 
             const statusLabels: Record<string, string> = {
@@ -235,7 +247,7 @@ export default function WorkspaceTripsListPage() {
             return (
               <div
                 key={trip.id}
-                className="group relative rounded-2xl border border-black/[0.06] dark:border-white/[0.08] bg-card hover:border-black/[0.12] dark:hover:border-white/[0.16] transition-colors duration-200 flex flex-col justify-between overflow-hidden"
+                className="group relative rounded-2xl border border-border bg-card hover:border-foreground transition-colors duration-200 flex flex-col justify-between overflow-hidden"
               >
                 <div className="p-4 space-y-3">
                   {/* Topo do Card */}
@@ -309,7 +321,7 @@ export default function WorkspaceTripsListPage() {
                     </span>
                   </div>
 
-                  <Button asChild className="rounded-lg text-xs font-bold gap-2 h-11 px-4 cursor-pointer shadow-2xs">
+                  <Button asChild variant="outline" className="rounded-lg text-xs font-semibold gap-2 h-11 min-h-11 px-4 cursor-pointer">
                     <Link to="/workspace/turismo/viagens/$id" params={{ id: trip.id }}>
                       <span>Gerenciar</span>
                       <ArrowUpRight className="size-3.5" />
@@ -344,15 +356,6 @@ export default function WorkspaceTripsListPage() {
         title="Viagens"
         subtitle="Indicadores de Viagem"
         metrics={metricsItems}
-      />
-
-      {/* ── 5. ONBOARDING GUIADO DO MÓDULO DE TURISMO ── */}
-      <ModuleTourModal
-        moduleId="turismo"
-        moduleName="Turismo e Viagens"
-        slides={TURISMO_TOUR_SLIDES}
-        isOpen={isTourOpen}
-        onOpenChange={setIsTourOpen}
       />
     </div>
   );

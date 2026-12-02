@@ -144,7 +144,7 @@ function WorkspaceLogisticsInvoicesPage() {
               onClick={handleExportCSV}
               variant="outline"
               size="sm"
-              className="font-bold text-xs gap-2 h-10 px-4 rounded-lg cursor-pointer"
+              className="font-bold text-xs gap-2 h-11 min-h-11 sm:h-9 px-4 rounded-lg cursor-pointer"
             >
               <FileSpreadsheet className="size-4 text-emerald-600" />
               <span>Exportar CSV</span>
@@ -152,7 +152,7 @@ function WorkspaceLogisticsInvoicesPage() {
             <Button
               asChild
               size="sm"
-              className="font-bold text-xs bg-primary text-primary-foreground gap-2 h-10 px-4 rounded-lg cursor-pointer shadow-2xs"
+              className="font-bold text-xs bg-primary text-primary-foreground gap-2 h-11 min-h-11 sm:h-9 px-4 rounded-lg cursor-pointer"
             >
               <Link to="/workspace/pedidos/frota">
                 <Truck className="size-4" />

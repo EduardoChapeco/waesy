@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useRouter } from "@tanstack/react-router";
 import {
   ShieldAlert,
   ShieldCheck,
@@ -18,6 +18,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { ErrorState } from "@/components/state/states";
 import { getStoreSettings } from "@/services/store.functions";
 import {
   getStoreBrandDna,
@@ -27,11 +28,19 @@ import type { BrandDnaProfileDTO } from "@/types/squads-and-onboarding";
 import { generateAiSwotAnalysis } from "@/services/canvas-bmc.functions";
 
 export const Route = createFileRoute("/workspace/marketing/swot")({
-  head: () => ({ meta: [{ title: "Matriz SWOT Estratégica | Waesy" }] }),
+  head: () => ({ meta: [{ title: "Matriz SWOT | Waesy" }] }),
   loader: async () => {
-    const store = await getStoreSettings();
-    const dna = store?.id ? await getStoreBrandDna({ data: { storeId: store.id } }) : null;
-    return { store, initialDna: dna };
+    try {
+      const store = await getStoreSettings();
+      const dna = store?.id ? await getStoreBrandDna({ data: { storeId: store.id } }) : null;
+      return { store, initialDna: dna, loadError: null as string | null };
+    } catch (err: any) {
+      return {
+        store: null,
+        initialDna: null,
+        loadError: err?.message || "Não foi possível carregar a Matriz SWOT.",
+      };
+    }
   },
   component: SwotMatrixPage,
 });
@@ -107,7 +116,8 @@ const QUADRANTS: Record<QuadrantKey, QuadrantMeta> = {
 };
 
 export function SwotMatrixPage() {
-  const { store, initialDna } = (Route.useLoaderData() as any) || {};
+  const router = useRouter();
+  const { store, initialDna, loadError } = (Route.useLoaderData() as any) || {};
   const storeId = store?.id || "";
 
   const [swot, setSwot] = useState<SwotData>(
@@ -128,6 +138,18 @@ export function SwotMatrixPage() {
     setSwot(initialDna?.swot_analysis || DEFAULT_SWOT);
     setAnalysisStatus(initialDna?.analysis_status || "not_created");
   }, [initialDna]);
+
+  if (loadError) {
+    return (
+      <div className="p-6 max-w-4xl mx-auto">
+        <ErrorState
+          title="Erro ao carregar Matriz SWOT"
+          description={loadError}
+          onRetry={() => router.invalidate()}
+        />
+      </div>
+    );
+  }
 
   // ── MANIPULAÇÃO LOCAL DOS QUADRANTES ──────────────────────────────────────
   function handleAddItem(key: QuadrantKey) {

@@ -16,7 +16,6 @@ import {
   RefreshCw,
   Save,
   ShieldCheck,
-  Sparkles,
   Store,
   Target,
   TrendingUp,
@@ -24,7 +23,13 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { formatMoney as formatBrlFromCents } from "@/lib/money";
 import { getStoreSettings } from "@/services/store.functions";
+import { getUserSession } from "@/services/auth.functions";
+import {
+  checkSessionVerticalAccess,
+  type VerticalAccessCheckResult,
+} from "@/lib/architecture/vertical-entitlement";
 import {
   listViabilityStudies,
   runCortexViabilityAndGeomarketingStudy,
@@ -49,14 +54,23 @@ export const Route = createFileRoute("/workspace/viabilidade")({
   }),
   loader: async () => {
     try {
+      const session = await getUserSession().catch(() => null);
+      const effectiveUserId = session?.id || session?.user?.id || null;
+      const activeStoreId = session?.store_id || session?.memberships?.[0]?.store_id || null;
+      const verticalAccess = checkSessionVerticalAccess(session, {
+        pathname: "/workspace/viabilidade",
+      });
+      if (effectiveUserId && activeStoreId && !verticalAccess.allowed) {
+        return { store: null, initialStudies: [], verticalAccessDenied: verticalAccess };
+      }
       const [store, studies] = await Promise.all([
         getStoreSettings().catch(() => null),
         listViabilityStudies({ data: { limit: 10 } }).catch(() => []),
       ]);
-      return { store, initialStudies: studies || [] };
+      return { store, initialStudies: studies || [], verticalAccessDenied: null };
     } catch (err) {
       console.error("[loader:workspace.viabilidade] Erro:", err);
-      return { store: null, initialStudies: [] };
+      return { store: null, initialStudies: [], verticalAccessDenied: null };
     }
   },
   component: WorkspaceViabilityPage,
@@ -89,19 +103,44 @@ const BMC_BLOCKS: Array<{
   { key: "revenue_streams", label: "9. Fontes de Receita", subtitle: "Ticket base, combos e recorrência" },
 ];
 
-function formatBrlFromCents(cents: number): string {
-  return (Number(cents || 0) / 100).toLocaleString("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-  });
-}
-
 export function WorkspaceViabilityPage() {
   const loaderData = (Route.useLoaderData?.() as {
     store: any;
     initialStudies: ViabilityStudyDTO[];
-  }) || { store: null, initialStudies: [] };
+    verticalAccessDenied?: VerticalAccessCheckResult | null;
+  }) || { store: null, initialStudies: [], verticalAccessDenied: null };
 
+  if (loaderData.verticalAccessDenied) {
+    return (
+      <div className="min-h-96 flex items-center justify-center p-6">
+        <div className="max-w-md w-full rounded-2xl border border-border bg-card p-6 sm:p-8 text-center space-y-4">
+          <h2 className="text-lg font-bold text-foreground">
+            Plano não ativo em {loaderData.verticalAccessDenied.targetLabel}
+          </h2>
+          <p className="text-xs text-muted-foreground leading-relaxed">
+            {loaderData.verticalAccessDenied.reason}
+          </p>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-2 pt-2">
+            <Button asChild className="w-full sm:w-auto h-11 min-h-11 px-5 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <Link to="/workspace/configuracoes/planos">Ativar Waesy Pro</Link>
+            </Button>
+            <Button asChild variant="outline" className="w-full sm:w-auto h-11 min-h-11 px-4 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <Link to="/workspace">Ir para meu Painel</Link>
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return <WorkspaceViabilityAuthorizedView loaderData={loaderData} />;
+}
+
+function WorkspaceViabilityAuthorizedView({
+  loaderData,
+}: {
+  loaderData: { store: any; initialStudies: ViabilityStudyDTO[] };
+}) {
   const store = loaderData.store;
   const [studies, setStudies] = useState<ViabilityStudyDTO[]>(loaderData.initialStudies || []);
   const [activeStudy, setActiveStudy] = useState<ViabilityStudyDTO | null>(
@@ -154,10 +193,12 @@ export function WorkspaceViabilityPage() {
           competitorName: comp.name,
           category: comp.category || nicheSlug,
           city: activeStudy?.city || city,
-          estimatedTicketCents: comp.estimatedTicketCents || 5500,
+          estimatedTicketCents: comp.estimatedTicketCents ?? null,
         },
       });
       setWebAudits((prev) => ({ ...prev, [comp.id]: audit }));
+    } catch (err: any) {
+      setErrorMessage(err?.message || "Falha ao inspecionar presença digital do concorrente.");
     } finally {
       setInspectingCompId(null);
     }
@@ -166,20 +207,26 @@ export function WorkspaceViabilityPage() {
   async function handleExportExecutivePdf() {
     if (!activeStudy) return;
     setIsExportingPdf(true);
+    setErrorMessage(null);
     try {
       const dossierEl = document.getElementById("waesy-viability-executive-dossier");
       const htmlContent = dossierEl ? dossierEl.innerHTML : activeStudy.executive_summary;
-      await exportViabilityStudyDossier({
+      const result = await exportViabilityStudyDossier({
         data: {
           studyId: activeStudy.id,
           storeId: store?.id || activeStudy.store_id || null,
           htmlContent,
         },
       });
-      setStatusBanner(`Dossiê Executivo armazenado em viability-reports/${store?.id || "workspace"}/${activeStudy.id}.pdf e pronto para impressão A4.`);
+      if (!result.success) {
+        throw new Error("Falha ao armazenar o Dossiê Executivo no repositório.");
+      }
+      setStatusBanner(`Dossiê Executivo armazenado em ${result.storagePath} e pronto para impressão A4.`);
       if (typeof window !== "undefined") {
         window.print();
       }
+    } catch (err: any) {
+      setErrorMessage(err?.message || "Erro ao exportar o Dossiê Executivo em PDF.");
     } finally {
       setIsExportingPdf(false);
     }
@@ -532,7 +579,7 @@ export function WorkspaceViabilityPage() {
                 </>
               ) : (
                 <>
-                  <Sparkles className="size-4" />
+                  <Activity className="size-4" />
                   <span>Analisar Viabilidade</span>
                 </>
               )}
@@ -1059,15 +1106,15 @@ export function WorkspaceViabilityPage() {
                               {comp.distanceKm.toFixed(2)} km
                             </td>
                             <td className="p-3 font-mono font-semibold text-foreground">
-                              {formatBrlFromCents(comp.estimatedTicketCents)}
+                              {comp.estimatedTicketCents ? formatBrlFromCents(comp.estimatedTicketCents) : "Não informado"}
                             </td>
                             <td className="p-3">
                               <Badge variant="outline" className="text-xs capitalize">
-                                {comp.pricePositioning}
+                                {comp.pricePositioning === "nao_informado" ? "Não avaliado" : comp.pricePositioning}
                               </Badge>
                             </td>
                             <td className="p-3 text-muted-foreground">
-                              {comp.strengths.join(" · ")}
+                              {comp.strengths.length > 0 ? comp.strengths.join(" · ") : "Sem diagnóstico registrado"}
                             </td>
                             <td className="p-3 text-foreground font-medium">
                               <div className="pt-2">
@@ -1085,17 +1132,34 @@ export function WorkspaceViabilityPage() {
                               {webAudits[comp.id] && (
                                 <div className="mt-2 p-3 rounded-lg border border-border bg-muted/30 space-y-1 text-xs">
                                   <div className="font-bold text-foreground">
-                                    Tom: {webAudits[comp.id].communicationTone} · Nota ~{webAudits[comp.id].estimatedRating}
+                                    {webAudits[comp.id].communicationTone
+                                      ? `Tom: ${webAudits[comp.id].communicationTone}`
+                                      : "Perfil Digital Verificado"}
+                                    {webAudits[comp.id].estimatedRating !== null
+                                      ? ` · Nota ${webAudits[comp.id].estimatedRating?.toFixed(1)}`
+                                      : " · Sem avaliações"}
                                   </div>
                                   <div className="text-muted-foreground font-mono">
-                                    Faixa Pública: {webAudits[comp.id].publicPriceRange} · Maturidade Digital: {webAudits[comp.id].digitalMaturityScore}/100
+                                    {webAudits[comp.id].publicPriceRange
+                                      ? `Faixa Pública: ${webAudits[comp.id].publicPriceRange}`
+                                      : "Faixa Pública: Não informada"}
+                                    {webAudits[comp.id].digitalMaturityScore !== null
+                                      ? ` · Presença Digital: ${webAudits[comp.id].digitalMaturityScore}/100`
+                                      : ""}
                                   </div>
-                                  <div className="text-foreground">
-                                    {webAudits[comp.id].strategicWeaknessToExploit}
-                                  </div>
+                                  {webAudits[comp.id].channelsDetected.length > 0 && (
+                                    <div className="text-muted-foreground">
+                                      Canais: {webAudits[comp.id].channelsDetected.join(", ")}
+                                    </div>
+                                  )}
+                                  {webAudits[comp.id].strategicWeaknessToExploit && (
+                                    <div className="text-foreground">
+                                      {webAudits[comp.id].strategicWeaknessToExploit}
+                                    </div>
+                                  )}
                                 </div>
                               )}
-                              {comp.weaknesses.join(" · ")}
+                              {comp.weaknesses.length > 0 ? comp.weaknesses.join(" · ") : null}
                             </td>
                           </tr>
                         ))}

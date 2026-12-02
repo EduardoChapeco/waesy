@@ -8,6 +8,9 @@ import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/state/states";
 import { listPayments } from "@/services/order.functions";
 import { approvePayment, rejectPayment } from "@/services/payment.functions";
+import { getGlobalPaymentPolicy } from "@/services/store.functions";
+import { GlobalPaymentPolicyPanel } from "@/components/finance/GlobalPaymentPolicyPanel";
+import { createDefaultGlobalPaymentPolicy, type GlobalPaymentPolicy } from "@/lib/pricing/payment-policy";
 import { useState, useMemo } from "react";
 import { toast } from "sonner";
 import { useRouter } from "@tanstack/react-router";
@@ -21,19 +24,35 @@ export const Route = createFileRoute("/workspace/financeiro/pagamentos")({
   head: () => ({ meta: [{ title: "Pagamentos | Workspace Waesy" }] }),
   loader: async () => {
     try {
-      const res = await listPayments();
-      return Array.isArray(res) ? res : [];
+      const [res, policy] = await Promise.all([
+        listPayments().catch(() => []),
+        getGlobalPaymentPolicy().catch(() => createDefaultGlobalPaymentPolicy()),
+      ]);
+      return {
+        payments: Array.isArray(res) ? res : [],
+        policy: policy || createDefaultGlobalPaymentPolicy(),
+      };
     } catch (err) {
       console.error("[loader:workspace.financeiro.pagamentos] Unhandled loader error:", err);
-      return [];
+      return { payments: [], policy: createDefaultGlobalPaymentPolicy() };
     }
   },
   component: AdminPaymentsPage,
 });
 
 function AdminPaymentsPage() {
-  const initialPayments = Route.useLoaderData() as any[];
-  const [payments, setPayments] = useState<any[]>(initialPayments || []);
+  const loaderData = Route.useLoaderData() as { payments: any[]; policy: GlobalPaymentPolicy };
+  const [payments, setPayments] = useState<any[]>(loaderData?.payments || []);
+  const [globalPolicy, setGlobalPolicy] = useState<GlobalPaymentPolicy>(
+    loaderData?.policy || createDefaultGlobalPaymentPolicy(),
+  );
+  const [activeTab, setActiveTab] = useState<"ledger" | "policy">(() => {
+    if (typeof window !== "undefined") {
+      const tabParam = new URLSearchParams(window.location.search).get("tab");
+      if (tabParam === "policy") return "policy";
+    }
+    return "ledger";
+  });
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "paid" | "processing" | "awaiting">("all");
   const router = useRouter();
@@ -62,7 +81,7 @@ function AdminPaymentsPage() {
     let processingCount = 0;
 
     payments.forEach((p) => {
-      if (p.status === "paid") {
+      if (p.status === "paid" || p.status === "processing" || p.status === "completed") {
         totalPaidCents += p.total_cents || 0;
         paidCount += 1;
       } else if (p.status === "payment_processing") {
@@ -92,9 +111,10 @@ function AdminPaymentsPage() {
   const filteredPayments = useMemo(() => {
     return payments.filter((p) => {
       // Filtro Status
-      if (statusFilter === "paid" && p.status !== "paid") return false;
+      const isSettled = p.status === "paid" || p.status === "processing" || p.status === "completed";
+      if (statusFilter === "paid" && !isSettled) return false;
       if (statusFilter === "processing" && p.status !== "payment_processing") return false;
-      if (statusFilter === "awaiting" && (p.status === "paid" || p.status === "payment_processing")) return false;
+      if (statusFilter === "awaiting" && (isSettled || p.status === "payment_processing")) return false;
 
       // Busca texto
       if (searchTerm.trim()) {
@@ -198,21 +218,52 @@ function AdminPaymentsPage() {
   return (
     <div className="w-full px-0 sm:px-0 space-y-6 pb-20 animate-in fade-in duration-200">
       <PageHeader /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
-        eyebrow="Financeiro"
         title="Pagamentos"
-        description="Acompanhe entradas financeiras, aprove comprovantes pendentes e monitore o faturamento em tempo real."
         actions={
           <Button
             onClick={handleExportCsv}
             variant="outline"
-            size="sm"
-            className="rounded-lg text-xs font-bold h-9 gap-2 cursor-pointer"
+            className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <FileSpreadsheet className="size-3.5 text-emerald-600" />
-            <span>Exportar Conciliação CSV</span>
+            <FileSpreadsheet className="size-4 text-muted-foreground" />
+            <span>Exportar CSV</span>
           </Button>
         }
       />
+
+      {/* Navegação Central Financeira: Conciliação vs Política Global */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-border pb-3">
+        <button
+          type="button"
+          onClick={() => setActiveTab("ledger")}
+          className={`h-11 min-h-11 px-4 rounded-lg text-xs font-bold border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+            activeTab === "ledger"
+              ? "border-primary bg-primary/10 text-primary"
+              : "border-border bg-card text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          Conciliação & Baixas
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("policy")}
+          className={`h-11 min-h-11 px-4 rounded-lg text-xs font-bold border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+            activeTab === "policy"
+              ? "border-primary bg-primary/10 text-primary"
+              : "border-border bg-card text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          Política Global & Canais
+        </button>
+      </div>
+
+      {activeTab === "policy" ? (
+        <GlobalPaymentPolicyPanel
+          initialPolicy={globalPolicy}
+          onSaved={(next) => setGlobalPolicy(next)}
+        />
+      ) : (
+        <>
 
       {/* ── KPIS FINANCEIROS NO PARADIGMA CLEAN ── */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -438,14 +489,14 @@ function AdminPaymentsPage() {
               variant="outline"
               onClick={() => setApproveModal({ isOpen: false, order: null })}
               disabled={isApproving}
-              className="h-10 px-4 rounded-lg text-xs font-bold"
+              className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold"
             >
               Cancelar
             </Button>
             <Button
               onClick={handleConfirmApprove}
               disabled={isApproving}
-              className="h-10 px-5 rounded-lg font-bold text-xs bg-primary hover:bg-primary/90 text-primary-foreground gap-2"
+              className="h-11 min-h-11 px-5 rounded-lg font-bold text-xs bg-primary hover:bg-primary/90 text-primary-foreground gap-2"
             >
               {isApproving ? "Processando..." : "Confirmar Recebimento"}
             </Button>
@@ -526,14 +577,14 @@ function AdminPaymentsPage() {
               variant="outline"
               onClick={() => setRejectModal({ isOpen: false, order: null })}
               disabled={isRejecting}
-              className="h-10 px-4 rounded-lg text-xs font-bold"
+              className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold"
             >
               Voltar
             </Button>
             <Button
               onClick={handleConfirmReject}
               disabled={isRejecting}
-              className="h-10 px-5 rounded-lg font-bold text-xs bg-rose-600 hover:bg-rose-700 text-foreground gap-2"
+              className="h-11 min-h-11 px-5 rounded-lg font-bold text-xs bg-rose-600 hover:bg-rose-700 text-foreground gap-2"
             >
               {isRejecting ? "Recusando..." : "Confirmar Recusa"}
             </Button>
@@ -562,6 +613,8 @@ function AdminPaymentsPage() {
           </div>
         </div>
       </SheetPage>
+        </>
+      )}
     </div>
   );
 }

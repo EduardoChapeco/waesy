@@ -3,6 +3,7 @@ import { ImageOff, ShoppingBag, Clock } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { PriceDisplay } from "@/components/commerce/price-display";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 import type { ProductCardDTO } from "@/types/catalog";
 
 /**
@@ -17,22 +18,15 @@ export function ProductCard({
   product: ProductCardDTO;
   className?: string;
 }) {
+  const brandScope = useBrandedAppScope();
   const isNew =
     product.publishedAt &&
     (new Date().getTime() - new Date(product.publishedAt).getTime()) / (1000 * 3600 * 24) <= 7;
 
   const isHardOutOfStock = product.isOutOfStock && (!product.isBackorderAvailable);
 
-  return (
-    <Link
-      to="/produto/$slug"
-      params={{ slug: product.slug }}
-      search={product.variantId ? { v: product.variantId } : undefined}
-      className={cn(
-        "group flex flex-col gap-3 rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none transition-colors",
-        className,
-      )}
-    >
+  const cardInner = (
+    <>
       {/* Image Container — Proporção canônica com preenchimento limpo e zero corte */}
       <div className="relative aspect-4/5 overflow-hidden rounded-lg bg-secondary">
         {product.coverUrl ? (
@@ -163,6 +157,35 @@ export function ProductCard({
           <span>{product.isBackorderAvailable ? "Encomendar" : "Ver Detalhes"}</span>
         </div>
       </div>
+    </>
+  );
+
+  if (brandScope.isBrandedApp) {
+    return (
+      <button
+        type="button"
+        onClick={() => brandScope.onInspectProduct?.(product)}
+        className={cn(
+          "w-full text-left group flex flex-col gap-3 rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none transition-colors cursor-pointer",
+          className,
+        )}
+      >
+        {cardInner}
+      </button>
+    );
+  }
+
+  return (
+    <Link
+      to="/produto/$slug"
+      params={{ slug: product.slug }}
+      search={product.variantId ? { v: product.variantId } : undefined}
+      className={cn(
+        "group flex flex-col gap-3 rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none transition-colors",
+        className,
+      )}
+    >
+      {cardInner}
     </Link>
   );
 }

@@ -5,6 +5,8 @@ import { useCallback, useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { useBuilderClickTracking } from "../analytics-provider";
+import { sanitizeBrandedAppHref } from "@/lib/branded-app-links";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 
 export function HeroCarousel({
   content,
@@ -17,6 +19,7 @@ export function HeroCarousel({
   block_type?: string;
   resolvedBanners?: any[];
 }) {
+  const brandScope = useBrandedAppScope();
   const autoPlay = content.autoPlay !== false;
   const interval = Number(content.interval || 5) * 1000;
   let banners = (resolvedBanners && resolvedBanners.length > 0
@@ -107,7 +110,10 @@ export function HeroCarousel({
             const bg_url = String(banner.image_url || "");
             const mobile_bg_url = String(banner.mobile_image_url || bg_url);
             const button_text = String(banner.button_text || "");
-            const button_link = String(banner.link || "");
+            const raw_button_link = String(banner.link || "");
+            const button_link = brandScope.isBrandedApp
+              ? sanitizeBrandedAppHref(raw_button_link, { storeSlug: brandScope.storeSlug })
+              : raw_button_link;
 
             return (
               <div
@@ -168,21 +174,53 @@ export function HeroCarousel({
                       {title}
                     </h2>
                   )}
-                  {button_link && button_text && (
+                  {button_text && (button_link || brandScope.isBrandedApp) && (
                     <div className="mt-4 sm:mt-6 @md:mt-8 pointer-events-auto">
-                      <Button
-                        size="lg"
-                        className="bg-card/95 text-foreground hover:bg-card border border-transparent hover:scale-102 transition-transform duration-200 font-medium rounded-full px-6 sm:px-8 h-11 min-h-11 sm:h-12 text-xs sm:text-sm"
-                        asChild
-                      >
-                        <Link className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                          to={button_link as never}
-                          onClick={() => trackClick({ index, title, link: button_link })}
+                      {brandScope.isBrandedApp ? (
+                        button_link ? (
+                          <Button
+                            size="lg"
+                            className="bg-card/95 text-foreground hover:bg-card border border-transparent hover:scale-102 transition-transform duration-200 font-medium rounded-lg px-6 sm:px-8 h-11 min-h-11 sm:h-12 text-xs sm:text-sm"
+                            asChild
+                          >
+                            <a
+                              className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              href={button_link}
+                              onClick={() => trackClick({ index, title, link: button_link })}
+                            >
+                              {button_text}
+                              <ChevronRight className="size-4 ml-1" aria-hidden />
+                            </a>
+                          </Button>
+                        ) : (
+                          <Button
+                            type="button"
+                            size="lg"
+                            onClick={() => {
+                              trackClick({ index, title, link: raw_button_link });
+                              brandScope.onOpenCatalog?.();
+                            }}
+                            className="bg-card/95 text-foreground hover:bg-card border border-transparent hover:scale-102 transition-transform duration-200 font-medium rounded-lg px-6 sm:px-8 h-11 min-h-11 sm:h-12 text-xs sm:text-sm cursor-pointer"
+                          >
+                            {button_text}
+                            <ChevronRight className="size-4 ml-1" aria-hidden />
+                          </Button>
+                        )
+                      ) : (
+                        <Button
+                          size="lg"
+                          className="bg-card/95 text-foreground hover:bg-card border border-transparent hover:scale-102 transition-transform duration-200 font-medium rounded-lg px-6 sm:px-8 h-11 min-h-11 sm:h-12 text-xs sm:text-sm"
+                          asChild
                         >
-                          {button_text}
-                          <ChevronRight className="size-4 ml-1" aria-hidden />
-                        </Link>
-                      </Button>
+                          <Link className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            to={button_link as any}
+                            onClick={() => trackClick({ index, title, link: button_link })}
+                          >
+                            {button_text}
+                            <ChevronRight className="size-4 ml-1" aria-hidden />
+                          </Link>
+                        </Button>
+                      )}
                     </div>
                   )}
                 </div>

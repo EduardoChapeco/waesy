@@ -2,9 +2,10 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity, requireStaff } from "@/lib/server-access";
-import { processOperatorQuoteOcr } from "./travel-operator-ocr.functions";
+import { processBoletoOcr, processOperatorQuoteOcr } from "./travel-operator-ocr.functions";
 import { applyParsedVoucherToTrip, parseOperatorVoucherAI } from "./travel-lifecycle.functions";
 import { normalizeOperatorDocument } from "@/lib/travel-operator-sync";
+import { inferMimeTypeFromFileName } from "@/lib/ai/multimodal-payload";
 
 const SourceKindSchema = z.enum([
   "operator_quote",
@@ -45,7 +46,18 @@ async function sha256Hex(value: string): Promise<string> {
 
 export const ingestTravelDocument = createServerFn({ method: "POST" })
   .validator(DocumentInputSchema)
-  .handler(async ({ data }) => {
+  .handler(
+    async ({
+      data,
+    }): Promise<{
+      success: boolean;
+      ingestionId: string;
+      requiresReview: boolean;
+      sourceKind: string;
+      data: Record<string, any>;
+      canonical: Record<string, any>;
+      isDuplicate?: boolean;
+    }> => {
     const identity = await requireStaff();
     const supabase = getServerClient();
     const contentSha256 = await sha256Hex(
@@ -97,37 +109,79 @@ export const ingestTravelDocument = createServerFn({ method: "POST" })
     }
 
     try {
+      const resolvedMime = inferMimeTypeFromFileName(data.fileName, data.fileMime);
       // Os extratores existentes continuam sendo a única porta de IA; esta camada
       // apenas torna cada resultado persistente, revisável e ligado ao tenant correto.
-      const extraction =
-        data.sourceKind === "operator_quote"
-          ? await (processOperatorQuoteOcr as any)({
-              data: {
-                fileBase64: data.fileBase64,
-                fileMime: data.fileMime,
-                fileName: data.fileName,
-                rawText: data.rawText,
-              },
-            })
-          : await (parseOperatorVoucherAI as any)({
-              data: {
-                fileBase64: data.fileBase64,
-                fileMime: data.fileMime,
-                fileName: data.fileName,
-                rawText: data.rawText,
-              },
-            });
+      let extractedPayload: Record<string, unknown>;
+      if (data.sourceKind === "operator_quote") {
+        const res = await (processOperatorQuoteOcr as any)({
+          data: {
+            fileBase64: data.fileBase64,
+            fileMime: resolvedMime,
+            fileName: data.fileName,
+            rawText: data.rawText,
+          },
+        });
+        extractedPayload = (res?.data || res?.parsed || {}) as Record<string, unknown>;
+      } else if (data.sourceKind === "payment_receipt") {
+        const boletoRes = await (processBoletoOcr as any)({
+          data: {
+            fileBase64: data.fileBase64,
+            fileMime: resolvedMime,
+            fileName: data.fileName,
+            rawText: data.rawText,
+          },
+        }).catch(() => null);
+        if (boletoRes?.success && boletoRes?.data && Array.isArray(boletoRes.data.installments) && boletoRes.data.installments.length > 0) {
+          const b = boletoRes.data;
+          extractedPayload = {
+            operator_name: b.beneficiary_name || "Financeiro / Operadora",
+            client_name: b.payer_name || undefined,
+            paid_amount_cents: b.total_amount_cents,
+            total_installments: b.total_installments,
+            payment_method: "boleto",
+            financial_details: {
+              total_amount_cents: b.total_amount_cents,
+              installments_count: b.total_installments || b.installments.length,
+              payment_method: "boleto",
+              bank_name: b.installments[0]?.bank_name || null,
+              barcode_digits: b.installments[0]?.digitable_line || b.installments[0]?.barcode || null,
+              installments: b.installments,
+            },
+          };
+        } else {
+          const fallbackVoucher = await (parseOperatorVoucherAI as any)({
+            data: {
+              fileBase64: data.fileBase64,
+              fileMime: resolvedMime,
+              fileName: data.fileName,
+              rawText: data.rawText,
+            },
+          });
+          extractedPayload = (fallbackVoucher?.data || fallbackVoucher?.parsed || {}) as Record<string, unknown>;
+        }
+      } else {
+        const res = await (parseOperatorVoucherAI as any)({
+          data: {
+            fileBase64: data.fileBase64,
+            fileMime: resolvedMime,
+            fileName: data.fileName,
+            rawText: data.rawText,
+          },
+        });
+        extractedPayload = (res?.data || res?.parsed || {}) as Record<string, unknown>;
+      }
 
       const canonical = normalizeOperatorDocument({
         sourceKind: data.sourceKind,
         ingestionId: ingestion.id,
-        extraction: extraction.data || extraction.parsed,
+        extraction: extractedPayload,
       });
 
       const { error: updateError } = await supabase
         .from("travel_document_ingestions")
         .update({
-          extraction: extraction.data || extraction.parsed,
+          extraction: extractedPayload,
           operator_code: canonical.operator.code,
           normalized_payload: canonical,
           canonical_status: "review_required",
@@ -143,7 +197,7 @@ export const ingestTravelDocument = createServerFn({ method: "POST" })
 
       // Auto-catalogação deduplicada de Hotel/Resort no hotels_bank da agência
       try {
-        const rawExt = (extraction.data || extraction.parsed || {}) as any;
+        const rawExt = extractedPayload as any;
         const hotelCandidate =
           rawExt?.hotel?.name ||
           rawExt?.hotel?.hotel_name ||
@@ -197,7 +251,7 @@ export const ingestTravelDocument = createServerFn({ method: "POST" })
         ingestionId: ingestion.id,
         requiresReview: true,
         sourceKind: data.sourceKind,
-        data: extraction.data || extraction.parsed,
+        data: extractedPayload,
         canonical,
       };
     } catch (error) {
@@ -342,3 +396,5 @@ export const applyReviewedTravelDocumentToTrip = createServerFn({ method: "POST"
       result,
     };
   });
+
+export const ingestTravelDocumentForReview = ingestTravelDocument;

@@ -50,8 +50,8 @@ export default function LoyaltyDashboardPage() {
  const [targetStamps, setTargetStamps] = useState(10);
  const [welcomeStamps, setWelcomeStamps] = useState(0);
  const [rewardDesc, setRewardDesc] = useState("");
- const [cardBgColor, setCardBgColor] = useState("#18181B");
- const [cardTextColor, setCardTextColor] = useState("#FFFFFF");
+ const [cardBgColor, setCardBgColor] = useState("var(--color-zinc-900)");
+ const [cardTextColor, setCardTextColor] = useState("var(--color-neutral-50)");
  const [stampIcon, setStampIcon] = useState("star");
  const [proximityAlerts, setProximityAlerts] = useState(false);
 
@@ -93,8 +93,8 @@ export default function LoyaltyDashboardPage() {
  setTargetStamps(program.target_stamps || 10);
  setWelcomeStamps(program.welcome_stamps || 0);
  setRewardDesc(program.reward_description || "");
- setCardBgColor(program.card_bg_color || "#18181B");
- setCardTextColor(program.card_text_color || "#FFFFFF");
+ setCardBgColor(program.card_bg_color || "var(--color-zinc-900)");
+ setCardTextColor(program.card_text_color || "var(--color-neutral-50)");
  setStampIcon(program.stamp_icon || "star");
  setProximityAlerts(program.proximity_alerts_enabled || false);
  }
@@ -233,13 +233,13 @@ export default function LoyaltyDashboardPage() {
  />
 
  <Tabs defaultValue="config" className="w-full">
- <TabsList className="bg-muted/60 p-1 rounded-lg mb-6">
- <TabsTrigger value="config" className="rounded-lg font-bold text-xs gap-2">
- <CreditCard className="size-4" />
+ <TabsList className="waesy-tab-strip items-center justify-start gap-1 bg-muted/60 p-1 rounded-lg mb-6 w-full sm:w-auto max-w-full min-w-0 h-11 min-h-11 sm:h-10 sm:min-h-10">
+ <TabsTrigger value="config" className="rounded-lg font-bold text-xs gap-2 shrink-0 whitespace-nowrap">
+ <CreditCard className="size-4 shrink-0" />
  Configurar Cartão e Wallet
  </TabsTrigger>
- <TabsTrigger value="customers" className="rounded-lg font-bold text-xs gap-2">
- <Users className="size-4" />
+ <TabsTrigger value="customers" className="rounded-lg font-bold text-xs gap-2 shrink-0 whitespace-nowrap">
+ <Users className="size-4 shrink-0" />
  Clientes & Selos ({customers.length})
  </TabsTrigger>
  </TabsList>
@@ -401,8 +401,8 @@ export default function LoyaltyDashboardPage() {
  <div className="w-full max-w-full max-w-85 bg-card rounded-lg border-4 border-foreground/10 p-4 shadow-xs space-y-4">
  {/* Cartão de Fidelidade Digital (Wallet Pass) */}
  <div
- style={{ backgroundColor: cardBgColor, color: cardTextColor }}
- className="rounded-lg p-5 shadow-xs flex flex-col justify-between min-h-90 relative overflow-hidden transition-colors duration-200 duration-300"
+ style={{ "--dyn-bg": cardBgColor, "--dyn-fg": cardTextColor } as React.CSSProperties}
+ className="rounded-lg p-5 shadow-xs flex flex-col justify-between min-h-90 relative overflow-hidden transition-colors duration-200 duration-300 waesy-dyn-bg waesy-dyn-fg"
  >
  {/* Topo do Cartão */}
  <div className="flex items-start justify-between">
@@ -437,8 +437,8 @@ export default function LoyaltyDashboardPage() {
  className={cn(
  "size-8 rounded-full flex items-center justify-center text-xs font-bold border transition-colors duration-200",
  isStamped
- ? "bg-card text-foreground border-white shadow-xs"
- : "bg-foreground/20 text-foreground/40 border-white/20",
+ ? "bg-card text-foreground border-border"
+ : "bg-neutral-900/70 text-neutral-200 border-neutral-600",
  )}
  >
  {isStamped ? <SelectedIconComponent className="size-4 text-emerald-600" /> : i + 1}

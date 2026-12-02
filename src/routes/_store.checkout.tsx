@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate, useRouter, Link } from "@tanstack/react-router";
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getActiveOrderBumpForCart, type OrderBumpOfferDTO } from "@/services/upsell.functions";
 import { cn } from "@/lib/utils";
@@ -7,12 +7,17 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { formatMoney } from "@/lib/money";
+import { resolveStorePaymentPolicy } from "@/lib/pricing/payment-policy";
+import { calcInstallmentScheduleCents } from "@/lib/pricing/price-calculator";
 import { getCart, getGlobalCarts, cancelCart, updateCartShipping, applyCouponToCart, updateCartContact } from "@/services/cart.functions";
 import { useCartContext } from "@/lib/cart-context";
 import { checkGiftCardBalance } from "@/services/giftcard.functions";
 import { getCheckoutWzAvailability } from "@/services/wz-engine.functions";
 import { formatWz } from "@/lib/wz-quote-engine";
-import { processCheckout, getStoreCheckoutConfig, type CheckoutDynamicConfig } from "@/services/checkout.functions";
+import { processCheckout, getStoreCheckoutConfig, captureCheckoutAbandonedCartFn, type CheckoutDynamicConfig } from "@/services/checkout.functions";
+import { StoreAnalyticsInjector } from "@/components/analytics/StoreAnalyticsInjector";
+import { trackInitiateCheckoutEvent } from "@/components/commerce/product-telemetry";
+import { collectClientAttribution } from "@/lib/attribution-collector";
 import { initiatePaymentTransaction, getPublicPaymentMethods, getGatewayStatus } from "@/services/payment.functions";
 import { calculateShipping } from "@/services/shipping.functions";
 import { getPublicStoreProfile } from "@/services/catalog.functions";
@@ -32,58 +37,64 @@ import { CepField } from "@/components/ui/cep-field";
 import { PhoneField } from "@/components/ui/phone-field";
 import { CreditCardNumberInput, CardExpiryInput, CardCvvInput } from "@/components/ui/credit-card-field";
 import { Surface } from "@/components/ui/surface";
+import { ErrorState } from "@/components/state/states";
 import { DeliverySelector } from "@/components/checkout/delivery-selector";
-import { getNicheSemantics } from "@/lib/niche-semantics";
+import { getNicheSemantics } from "@/lib/niches/niche-semantics";
+
+const EMPTY_CART_FALLBACK = {
+  id: "",
+  items: [],
+  totalCents: 0,
+  subtotalCents: 0,
+  discountCents: 0,
+  shippingCents: 0,
+  shippingMethod: "",
+  couponCode: null,
+  itemCount: 0,
+};
 
 export const Route = createFileRoute("/_store/checkout")({
   head: () => ({ meta: [{ title: "Checkout | Waesy" }] }),
-  validateSearch: (search: Record<string, unknown>): { store?: string } => {
+  validateSearch: (search: Record<string, unknown>): { store?: string; app?: string } => {
     return {
       store: (search.store as string) || undefined,
+      app: (search.app as string) || undefined,
     };
   },
-  loaderDeps: ({ search: { store } }) => ({ store }),
-  loader: async ({ deps: { store } }) => {
+  loaderDeps: ({ search: { store, app } }) => ({ store, app }),
+  loader: async ({ deps: { store, app } }) => {
     try {
-      const [
-        cart,
-        globalCarts,
-        profileRes,
-        paymentMethodsRes,
-        gatewayStatus,
-        userProfile,
-        userAddresses,
-        checkoutConfigRes,
-      ] = await Promise.all([
-        getCart(store ? { data: { storeId: store } } : undefined).catch((e) => {
-          console.warn("[checkout] getCart fallback:", e);
-          return null;
-        }),
-        getGlobalCarts().catch(() => []),
-        getPublicStoreProfile(store ? { data: { storeId: store } } : undefined).catch(() => null),
-        getPublicPaymentMethods(store ? { data: { storeId: store } } : undefined).catch(() => []),
-        getGatewayStatus(store ? { data: { storeId: store } } : undefined).catch(() => false),
-        getProfile().catch(() => null),
-        getUserAddresses().catch(() => []),
-        getStoreCheckoutConfig({ data: { storeId: store || undefined } }).catch(() => null),
+      const [cart, globalCarts, userProfile, userAddresses] = await Promise.all([
+        getCart(store ? { data: { storeId: store } } : undefined),
+        getGlobalCarts(),
+        getProfile(),
+        getUserAddresses(),
       ]);
 
       const matchingCart = store
-        ? (globalCarts.find((c: any) => c.storeId === store) || cart)
-        : (cart || (globalCarts.length > 0 ? globalCarts[0] : null));
+        ? globalCarts.find((c: any) => c.storeId === store) || cart
+        : cart || (globalCarts.length > 0 ? globalCarts[0] : null);
+
+      const resolvedStoreId =
+        store || (matchingCart as any)?.storeId || undefined;
+
+      const [profileRes, paymentMethodsRes, gatewayStatus, checkoutConfigRes] =
+        resolvedStoreId
+          ? await Promise.all([
+              getPublicStoreProfile({ data: { storeId: resolvedStoreId } }),
+              getPublicPaymentMethods({ data: { storeId: resolvedStoreId } }),
+              getGatewayStatus({ data: { storeId: resolvedStoreId } }),
+              getStoreCheckoutConfig({
+                data: {
+                  storeId: resolvedStoreId,
+                  cartId: (matchingCart as any)?.id || undefined,
+                },
+              }),
+            ])
+          : [null, [], false, null];
 
       return {
-        initialCart: matchingCart || {
-          id: "",
-          items: [],
-          totalCents: 0,
-          subtotalCents: 0,
-          discountCents: 0,
-          shippingCents: 0,
-          shippingMethod: "",
-          couponCode: null,
-          itemCount: 0,
-        },
+        initialCart: matchingCart || EMPTY_CART_FALLBACK,
         globalCarts,
         storeProfile: profileRes || null,
         paymentMethods: paymentMethodsRes || [],
@@ -91,18 +102,13 @@ export const Route = createFileRoute("/_store/checkout")({
         userProfile: userProfile || null,
         userAddresses: userAddresses || [],
         checkoutConfig: (checkoutConfigRes as CheckoutDynamicConfig | null) || null,
+        appSlug: app || null,
+        loadError: null as string | null,
       };
-    } catch (err) {
+    } catch (err: any) {
       console.error("[loader:_store.checkout] Unhandled loader error:", err);
       return {
-        initialCart: {
-          id: "",
-          items: [],
-          totalCents: 0,
-          subtotalCents: 0,
-          discountCents: 0,
-          shippingCents: 0,
-        },
+        initialCart: EMPTY_CART_FALLBACK,
         globalCarts: [],
         storeProfile: null,
         paymentMethods: [],
@@ -110,6 +116,8 @@ export const Route = createFileRoute("/_store/checkout")({
         userProfile: null,
         userAddresses: [],
         checkoutConfig: null,
+        loadError:
+          err?.message || "Não foi possível carregar o checkout. Tente novamente.",
       } as any;
     }
   },
@@ -125,6 +133,25 @@ interface ManualPaymentOption {
 }
 
 export function CheckoutPage() {
+  const loaderData = ((Route.useLoaderData?.() as any) || {});
+  const router = useRouter();
+
+  if (loaderData.loadError) {
+    return (
+      <div className="w-full max-w-5xl mx-auto py-12 px-4">
+        <ErrorState
+          title="Erro ao carregar checkout"
+          description={loaderData.loadError}
+          onRetry={() => router.invalidate()}
+        />
+      </div>
+    );
+  }
+
+  return <CheckoutPageContent loaderData={loaderData} />;
+}
+
+function CheckoutPageContent({ loaderData }: { loaderData: any }) {
   const {
     initialCart,
     globalCarts,
@@ -134,7 +161,8 @@ export function CheckoutPage() {
     userAddresses,
     isGatewayConfigured,
     checkoutConfig,
-  } = ((Route.useLoaderData?.() as any) || {});
+    appSlug,
+  } = loaderData;
   const navigate = useNavigate();
   const router = useRouter();
   const { refreshCart } = useCartContext();
@@ -424,6 +452,58 @@ export function CheckoutPage() {
  setCart(initialCart);
  }, [initialCart]);
 
+  // Telemetria InitiateCheckout (Meta Pixel + GA4 + CAPI com event_id determinístico)
+  const initiatedCheckoutCartRef = useRef<string | null>(null);
+  useEffect(() => {
+    const resolvedStoreId = storeProfile?.id || (cart as any)?.storeId || (cart as any)?.store_id || null;
+    if (cart?.id && Array.isArray(cart.items) && cart.items.length > 0 && initiatedCheckoutCartRef.current !== cart.id) {
+      initiatedCheckoutCartRef.current = cart.id;
+      trackInitiateCheckoutEvent({
+        storeId: resolvedStoreId,
+        cartId: cart.id,
+        totalCents: Number(cart.totalCents || cart.subtotalCents || 0),
+        items: cart.items.map((it: any) => ({
+          productId: it.productId || it.product_id || it.id,
+          productTitle: it.productTitle || it.title || "Item",
+          priceCents: Number(it.priceCents || it.unit_price_cents || 0),
+          quantity: Number(it.quantity || it.qty || 1),
+        })),
+      });
+    }
+  }, [cart?.id, cart?.items, cart?.totalCents, cart?.subtotalCents, storeProfile?.id]);
+
+  // Captura debounced de carrinho abandonado quando o comprador preenche telefone ou e-mail
+  useEffect(() => {
+    if (!cart?.id || !Array.isArray(cart.items) || cart.items.length === 0) return;
+    const cleanPhone = (formData.customerPhone || "").replace(/\D/g, "");
+    const hasEmail = Boolean(formData.customerEmail && formData.customerEmail.includes("@"));
+    if (cleanPhone.length < 10 && !hasEmail) return;
+
+    const timer = setTimeout(() => {
+      const attr = collectClientAttribution();
+      captureCheckoutAbandonedCartFn({
+        data: {
+          cartId: cart.id,
+          storeId: storeProfile?.id || (cart as any)?.storeId || (cart as any)?.store_id || undefined,
+          guestName: formData.customerName || undefined,
+          guestEmail: formData.customerEmail || undefined,
+          guestPhone: formData.customerPhone || undefined,
+          totalCents: Number(cart.totalCents || cart.subtotalCents || 0),
+          itemsSnapshot: cart.items.map((it: any) => ({
+            product_id: it.productId || it.product_id || it.id,
+            title: it.productTitle || it.title || "Item",
+            qty: Number(it.quantity || it.qty || 1),
+            unit_price_cents: Number(it.priceCents || it.unit_price_cents || 0),
+          })),
+          recoveryUrl: typeof window !== "undefined" ? window.location.pathname + window.location.search : undefined,
+          attribution: attr as unknown as Record<string, unknown>,
+        },
+      }).catch(() => {});
+    }, 1800);
+
+    return () => clearTimeout(timer);
+  }, [cart?.id, cart?.items, cart?.totalCents, cart?.subtotalCents, formData.customerName, formData.customerEmail, formData.customerPhone, storeProfile?.id]);
+
  // Pre-fill user profile info if logged in
  useEffect(() => {
  if (userProfile) {
@@ -675,11 +755,15 @@ export function CheckoutPage() {
  return null as any;
     };
 
- const paymentSettings = storeProfile?.settings?.payment_settings || {};
- const pixDiscountPercent = Number(paymentSettings.pix_discount_percentage || 0);
- const maxInstallments = Number(paymentSettings.max_installments || 1);
- const interestFreeInstallments = Number(paymentSettings.interest_free_installments || 3);
- const installmentInterestRate = Number(paymentSettings.installment_interest_rate || 2.99);
+ const storePolicy = resolveStorePaymentPolicy(storeProfile);
+ const onlineMethods = storePolicy.channels.online_store.methods;
+ const isPixEnabledOnline = onlineMethods.pix.enabled;
+ const isCardEnabledOnline = onlineMethods.credit_card.enabled;
+
+ const pixDiscountPercent = Number((onlineMethods.pix.max_discount_bps / 100).toFixed(2));
+ const maxInstallments = Math.max(1, onlineMethods.credit_card.max_installments);
+ const interestFreeInstallments = Math.min(maxInstallments, Math.max(0, onlineMethods.credit_card.interest_free_installments));
+ const installmentInterestRate = Number((onlineMethods.credit_card.monthly_interest_rate_bps / 100).toFixed(2));
 
  const paymentInfo = getSelectedPaymentMethodInfo();
  let paymentSurchargeCents = 0;
@@ -687,33 +771,35 @@ export function CheckoutPage() {
 
  if (paymentInfo) {
  if (Number(paymentInfo.discount_percentage) > 0) {
- paymentDiscountCents = Math.floor(
+ paymentDiscountCents = Math.round(
  cart.subtotalCents * (Number(paymentInfo.discount_percentage) / 100)
  );
  } else if (Number(paymentInfo.surcharge_percentage) > 0) {
- paymentSurchargeCents = Math.floor(
+ paymentSurchargeCents = Math.round(
  cart.subtotalCents * (Number(paymentInfo.surcharge_percentage) / 100)
  );
  }
  } else if (formData.paymentMethod === "pix" && pixDiscountPercent > 0) {
- paymentDiscountCents = Math.floor(cart.subtotalCents * (pixDiscountPercent / 100));
+ paymentDiscountCents = Math.round(cart.subtotalCents * (pixDiscountPercent / 100));
  }
 
  const calculateInstallmentOptions = (totalCents: number) => {
  const maxInst = maxInstallments;
  const freeInst = interestFreeInstallments;
  const monthlyRate = installmentInterestRate / 100;
+ const minInstallmentCents = onlineMethods.credit_card.min_installment_cents || 0;
 
  const options = [];
  for (let i = 1; i <= maxInst; i++) {
  if (i <= freeInst) {
- const installmentValue = Math.round(totalCents / i);
+ const schedule = calcInstallmentScheduleCents(totalCents, i);
+ if (i > 1 && minInstallmentCents > 0 && schedule.installmentCents < minInstallmentCents) continue;
  options.push({
  number: i,
- valueCents: installmentValue,
- totalCents: installmentValue * i,
+ valueCents: schedule.installmentCents,
+ totalCents: schedule.totalCents,
  interestFree: true,
- formattedText: `${i}x de ${formatMoney(installmentValue)} sem juros`,
+ formattedText: `${i}x de ${formatMoney(schedule.installmentCents)} sem juros`,
  });
  } else {
  const p = totalCents;
@@ -721,11 +807,12 @@ export function CheckoutPage() {
  const n = i;
  let installmentValue = 0;
  if (r === 0) {
- installmentValue = Math.round(p / n);
+ installmentValue = calcInstallmentScheduleCents(p, n).installmentCents;
  } else {
  const factor = Math.pow(1 + r, n);
  installmentValue = Math.round((p * (r * factor)) / (factor - 1));
  }
+ if (i > 1 && minInstallmentCents > 0 && installmentValue < minInstallmentCents) continue;
  options.push({
  number: i,
  valueCents: installmentValue,
@@ -869,14 +956,17 @@ export function CheckoutPage() {
  return;
  }
 
- // Required custom checkout fields validation
- const storeCustomFields: any[] = storeProfile?.settings?.custom_checkout_fields || [];
- for (const f of storeCustomFields) {
- const fieldKey = f.label || f.id;
- if (f.required && (!customFieldValues[fieldKey] || String(customFieldValues[fieldKey]).trim() === "")) {
- toast.error(`Preencha o campo obrigatório: "${f.label || "Pergunta da Loja"}"`);
- return;
- }
+ // Required onboarding & custom checkout fields validation (Política Global)
+ const { validateOnboardingFieldsServerSide } = await import("@/lib/pricing/payment-policy");
+ const onboardingValidation = validateOnboardingFieldsServerSide({
+  policy: storePolicy,
+  channel: "online_store",
+  customFields: customFieldValues,
+  cpf: cpfOnReceipt || formData.customerDocument,
+ });
+ if (!onboardingValidation.valid) {
+  toast.error(`Preencha os campos obrigatórios: ${onboardingValidation.missing.join(", ")}`);
+  return;
  }
 
  setIsSubmitting(true);
@@ -940,6 +1030,7 @@ export function CheckoutPage() {
           utensilsRequested: utensilsRequested,
           itemNotes: Object.keys(itemNotes).length > 0 ? itemNotes : undefined,
           checkoutNicheMetadata: metamorphicNicheMetadata,
+          attribution: collectClientAttribution(),
         },
       });
 
@@ -997,13 +1088,14 @@ export function CheckoutPage() {
  await refreshCart().catch(() => {});
 
  const remainingCarts = globalCarts.filter((c: any) => c.id !== cart.id);
- if (remainingCarts.length > 0) {
+ if (remainingCarts.length > 0 && !appSlug) {
  toast.info(`Mais ${remainingCarts.length} pedido(s) pendente(s)`);
  navigate({ to: "/checkout" });
  } else {
  navigate({
  to: "/pedido/$publicToken/confirmacao",
  params: { publicToken: (res as any).orderToken as string },
+ search: appSlug ? { app: appSlug } : undefined,
  });
  }
  } catch (err: unknown) {
@@ -1059,7 +1151,12 @@ export function CheckoutPage() {
  </p>
  </div>
  <Button asChild className="rounded-lg px-6 h-11 min-h-11 font-bold text-xs">
- <Link to="/">Explorar Produtos</Link>
+ <Link
+ to={appSlug ? "/app/$slug" : "/"}
+ params={appSlug ? { slug: appSlug } : undefined}
+ >
+ {appSlug ? "Voltar ao Aplicativo" : "Explorar Produtos"}
+ </Link>
  </Button>
  </div>
  );
@@ -1067,13 +1164,21 @@ export function CheckoutPage() {
 
   return (
     <div className="w-full max-w-5xl mx-auto pb-32 sm:pb-16 space-y-6 px-0 sm:px-4 md:px-0 pt-4 sm:pt-0">
+      {(storeProfile?.id || (cart as any)?.storeId || (cart as any)?.store_id) && (
+        <StoreAnalyticsInjector
+          storeId={storeProfile?.id || (cart as any)?.storeId || (cart as any)?.store_id}
+          storeSettings={storeProfile?.settings}
+          pageContext="checkout"
+        />
+      )}
   {/* ── Sub-Header Clean (Silêncio Operacional) ── */}
  <div className="flex items-center justify-between gap-4 pb-2">
  <div className="flex items-center gap-3">
  <Link
- to="/"
+ to={appSlug ? "/app/$slug" : "/"}
+ params={appSlug ? { slug: appSlug } : undefined}
  className="size-11 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
- aria-label="Voltar"
+ aria-label={appSlug ? "Voltar ao app" : "Voltar"}
  >
  <ArrowLeft className="size-5" />
  </Link>
@@ -1098,11 +1203,11 @@ export function CheckoutPage() {
 
           
         {/* ── Omni-Checkout Multi-Loja: Seletor de Lojas com Carrinho Aberto (V141) ── */}
-        {globalCarts && globalCarts.length > 1 && (
+        {globalCarts && globalCarts.length > 1 && !appSlug && (
           <div className="p-4 rounded-lg border border-border/60 bg-muted/20 space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-foreground flex items-center gap-2">
-                <Store className="size-3.5 text-primary" />
+                <Store className="size-4 text-primary" />
                 <span>Omni-Checkout: Pedidos Segregados por Loja ({globalCarts.length} lojas)</span>
               </span>
               <span className="text-xs text-muted-foreground">
@@ -1427,14 +1532,14 @@ export function CheckoutPage() {
         {activeStep === 2 && isTourismNiche && (
           <Surface className="p-5 sm:p-6 rounded-lg space-y-6">
             {/* Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-border/60">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-border">
               <div className="flex items-center gap-3">
-                <div className="size-10 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                <div className="size-10 rounded-lg bg-muted border border-border text-foreground flex items-center justify-center shrink-0">
                   <Plane size={20} />
                 </div>
                 <div>
-                  <h3 className="text-sm sm:text-base font-bold text-foreground">Reserva de Viagem & Turismo</h3>
-                  <p className="text-xs text-muted-foreground">Emissão de Voucher Digital com validade legal Embratur e Cadastur</p>
+                  <h3 className="text-sm sm:text-base font-bold text-foreground">Reserva de Viagem</h3>
+                  <p className="text-xs text-muted-foreground">Emissão de voucher digital Cadastur</p>
                 </div>
               </div>
               <Badge variant="outline" className="font-mono text-xs text-emerald-600 dark:text-emerald-400 border-emerald-500/30 gap-2 w-fit">
@@ -1457,7 +1562,7 @@ export function CheckoutPage() {
               </div>
               <div className="sm:text-right">
                 <span className="text-xs font-mono text-muted-foreground block">Total do Pacote</span>
-                <span className="text-base font-black font-mono text-foreground">{formatMoney(cart.subtotalCents)}</span>
+                <span className="text-base font-semibold font-mono text-foreground">{formatMoney(cart.subtotalCents)}</span>
               </div>
             </div>
 
@@ -2377,7 +2482,9 @@ export function CheckoutPage() {
  <Label className="text-xs font-bold text-foreground">Escolha a Forma de Pagamento</Label>
 
  <div className="space-y-3">
- {/* 1. PIX */}
+ {/* 1. PIX (habilitado pela Política Global Online) */}
+ {isPixEnabledOnline && (
+ <>
  <button
  type="button"
  onClick={() => setFormData({ ...formData, paymentMethod: "pix", paymentMethodId: "" })}
@@ -2431,9 +2538,11 @@ export function CheckoutPage() {
  </p>
  </div>
  )}
+ </>
+ )}
 
- {/* 2. Cartão de Crédito Online (apenas se gateway ativo na plataforma ou configurado) */}
- {(isGatewayConfigured || storeProfile?.settings?.payment_processing_mode !== "direct_store") && (
+ {/* 2. Cartão de Crédito Online (habilitado pela Política Global Online) */}
+ {isCardEnabledOnline && (isGatewayConfigured || storeProfile?.settings?.payment_processing_mode !== "direct_store") && (
  <>
  <button
  type="button"
@@ -2967,9 +3076,9 @@ export function CheckoutPage() {
                 </div>
               )}
 
-              <div className="pt-2 flex justify-between items-baseline text-base font-bold text-foreground">
+              <div className="pt-2 flex justify-between items-baseline text-base font-semibold text-foreground">
                 <span>Total</span>
-                <span className="font-mono text-lg font-black">{formatMoney(checkoutTotalCents)}</span>
+                <span className="font-mono text-lg font-semibold">{formatMoney(checkoutTotalCents)}</span>
               </div>
             </div>
           </Surface>
@@ -2979,7 +3088,7 @@ export function CheckoutPage() {
  {/* ── BARRA FIXA MOBILE NA THUMB ZONE (ETAPA 4) ── */}
  {activeStep === 4 && (
  <div
-   className="fixed bottom-0 left-0 right-0 bg-background border-t border-border/60 z-40 sm:hidden p-4 pb-6"
+   className="fixed bottom-0 left-0 right-0 bg-background border-t border-border/60 z-30 sm:hidden p-4 pb-6"
    
  >
    <div
@@ -2987,13 +3096,13 @@ export function CheckoutPage() {
      
    >
    <div className="flex flex-col">
-   <span className="text-xs text-muted-foreground/75 text-muted-foreground uppercase font-bold tracking-wider">Total</span>
-   <span className="text-base font-black font-mono text-foreground leading-tight">{formatMoney(checkoutTotalCents)}</span>
+   <span className="text-xs text-muted-foreground/75 text-muted-foreground uppercase font-semibold tracking-wider">Total</span>
+   <span className="text-base font-semibold font-mono text-foreground leading-tight">{formatMoney(checkoutTotalCents)}</span>
    </div>
    <Button
    onClick={handleSubmitOrder}
    disabled={isSubmitting}
-   className="flex-1 h-11 rounded-lg bg-primary text-primary-foreground font-bold text-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary active:scale-98 flex items-center justify-center gap-2"
+   className="flex-1 h-11 rounded-lg bg-primary text-primary-foreground font-semibold text-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary active:scale-98 flex items-center justify-center gap-2"
    >
    {isSubmitting ? (
    <>

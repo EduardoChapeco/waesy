@@ -10,7 +10,7 @@ import { Badge } from '@/components/ui/badge';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { WorkspaceCanonicalToolbar } from '@/components/workspace/workspace-canonical-toolbar';
 import { EmptyState } from '@/components/state/states';
-import { getStoreSettings } from '@/services/store.functions';
+import { ensureWorkspaceStoreSettings } from '@/lib/workspace-route-cache';
 import { listTourismIncidents, createTourismIncident, getIncidentDetail, addIncidentEvent, updateIncidentStatus, INCIDENT_TYPE_LABELS, INCIDENT_STATUS_LABELS, type TourismIncidentItem, type TourismIncidentEvent, type TourismIncidentType, type TourismIncidentPriority, type TourismIncidentStatus, type TourismEventType } from '@/services/tourism-incidents.functions';
 import { useWorkspaceStore } from '@/lib/store-context';
 
@@ -18,9 +18,9 @@ export const Route = createFileRoute('/workspace/turismo/incidentes')({
   head: () => ({
     meta: [{ title: 'Incidentes Turísticos | Workspace' }],
   }),
-  loader: async () => {
+  loader: async ({ context }) => {
     try {
-    const store = await getStoreSettings().catch(() => null);
+    const store = await ensureWorkspaceStoreSettings((context as any)?.queryClient);
     return { store };
     } catch (err) {
       console.error("[loader:workspace.turismo.incidentes] Unhandled error:", err);
@@ -259,10 +259,10 @@ export default function TourismIncidentsPage() {
               <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
                 key={incident.id}
                 onClick={() => setSelectedId(incident.id)}
-                className="flex items-center justify-between p-4 sm:p-4 rounded-2xl border border-black/[0.06] dark:border-white/[0.08] bg-card hover:border-black/[0.12] dark:hover:border-white/[0.16] hover:bg-muted/20 cursor-pointer transition-colors duration-200 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="flex items-center justify-between p-4 sm:p-4 rounded-2xl border border-border bg-card hover:border-foreground hover:bg-muted cursor-pointer transition-colors duration-200 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <div className="flex items-center gap-3 min-w-0 flex-1">
-                  <div className="size-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                  <div className="size-9 rounded-lg bg-muted text-foreground border border-border flex items-center justify-center shrink-0">
                     <IncidentTypeIcon type={incident.incident_type} />
                   </div>
                   <div className="space-y-1 min-w-0 flex-1">
@@ -392,7 +392,7 @@ export default function TourismIncidentsPage() {
                         size="sm"
                         onClick={() => updateStatusMutation.mutate({ status: 'awaiting_airline' })}
                         disabled={updateStatusMutation.isPending}
-                        className="h-11 min-h-11 px-4 text-xs rounded-xl gap-1 font-semibold cursor-pointer"
+                        className="h-11 min-h-11 px-4 text-xs rounded-lg gap-1 font-semibold cursor-pointer"
                       >
                         Aguardando CIA
                       </Button>
@@ -402,7 +402,7 @@ export default function TourismIncidentsPage() {
                       size="sm"
                       onClick={() => updateStatusMutation.mutate({ status: 'resolved', note: 'Incidente resolvido pela agência.' })}
                       disabled={updateStatusMutation.isPending}
-                      className="h-11 min-h-11 px-4 text-xs rounded-xl gap-1 text-emerald-600 hover:text-emerald-700 font-semibold cursor-pointer"
+                      className="h-11 min-h-11 px-4 text-xs rounded-lg gap-1 text-emerald-600 hover:text-emerald-700 font-semibold cursor-pointer"
                     >
                       <CheckCircle2 className="size-3.5" />
                       Marcar Resolvido
@@ -471,8 +471,10 @@ export default function TourismIncidentsPage() {
                   />
                   <Button
                     type="submit"
+                    size="icon"
+                    aria-label="Enviar registro"
                     disabled={addEventMutation.isPending || !replyText.trim()}
-                    className="size-11 min-h-11 min-w-11 rounded-xl shrink-0 cursor-pointer"
+                    className="size-11 min-h-11 min-w-11 rounded-lg shrink-0 cursor-pointer"
                   >
                     <Send className="size-4" />
                   </Button>
@@ -639,14 +641,14 @@ export default function TourismIncidentsPage() {
                 type="button"
                 variant="outline"
                 onClick={() => setNewOpen(false)}
-                className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold cursor-pointer"
+                className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold cursor-pointer"
               >
                 Cancelar
               </Button>
               <Button
                 type="submit"
                 disabled={createMutation.isPending || !description.trim()}
-                className="h-11 min-h-11 px-5 rounded-xl text-xs font-bold cursor-pointer"
+                className="h-11 min-h-11 px-5 rounded-lg text-xs font-bold cursor-pointer"
               >
                 {createMutation.isPending ? (
                   <><Loader2 className="size-3 animate-spin motion-reduce:animate-none mr-2" />Registrando...</>

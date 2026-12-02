@@ -3,6 +3,7 @@ import { useState, useEffect } from "react";
 import { toast } from "sonner";
 import { Package, CheckCircle2, Camera, Layers, Barcode, Table, Plus, Trash2, ArrowRight, ShieldCheck, Search, ExternalLink, Loader2, Cpu } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SegmentedControl } from "@/design-system/components";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { searchMasterCatalog, importMasterCatalogProduct, importProductsTraditional, approveOnboardingProducts, getOnboardingSession } from "@/services/multimodal-onboarding.functions";
@@ -214,48 +215,17 @@ export function OnboardingReviewPage() {
         </div>
 
         {/* Abas Superiores sem scrollbar visível */}
-        <nav className="flex items-center gap-2 flex-wrap bg-muted/40 p-1 rounded-lg border border-border/40 w-full sm:w-auto shrink-0">
-          <button
-            type="button"
-            onClick={() => setActiveTab("multimodal")}
-            className={`px-4 py-2 rounded-lg text-xs font-medium transition-colors motion-reduce:transition-none h-11 min-h-11 flex items-center gap-2 ${
-              activeTab === "multimodal"
-                ? "bg-card text-foreground shadow-xs"
-                : "text-muted-foreground hover:text-foreground"
-            } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
-          >
-            <Camera className="size-3.5" />
-            <span>Revisão por Foto</span>
-            <Badge variant="secondary" className="text-xs px-1 py-0 h-4">
-              {items.length}
-            </Badge>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab("master_catalog")}
-            className={`px-4 py-2 rounded-lg text-xs font-medium transition-colors motion-reduce:transition-none h-11 min-h-11 flex items-center gap-2 ${
-              activeTab === "master_catalog"
-                ? "bg-card text-foreground shadow-xs"
-                : "text-muted-foreground hover:text-foreground"
-            } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
-          >
-            <Barcode className="size-3.5" />
-            <span>Master Catalog (500 SKUs)</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab("traditional")}
-            className={`px-4 py-2 rounded-lg text-xs font-medium transition-colors motion-reduce:transition-none h-11 min-h-11 flex items-center gap-2 ${
-              activeTab === "traditional"
-                ? "bg-card text-foreground shadow-xs"
-                : "text-muted-foreground hover:text-foreground"
-            } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
-          >
-            <Table className="size-3.5" />
-            <span>Modo Tradicional (Sem IA)</span>
-          </button>
+        <nav className="waesy-tab-strip w-full sm:w-auto shrink-0">
+          <SegmentedControl
+            size="sm"
+            value={activeTab}
+            onChange={(val) => setActiveTab(val as any)}
+            options={[
+              { id: "multimodal", label: "Revisão por Foto", icon: <Camera className="size-3.5" />, badge: String(items.length) },
+              { id: "master_catalog", label: "Master Catalog (500 SKUs)", icon: <Barcode className="size-3.5" /> },
+              { id: "traditional", label: "Modo Tradicional (Sem IA)", icon: <Table className="size-3.5" /> },
+            ]}
+          />
         </nav>
       </header>
 
@@ -313,7 +283,7 @@ export function OnboardingReviewPage() {
                   disabled={isApproving || items.length === 0}
                   className="h-11 rounded-lg px-5 font-semibold text-xs bg-foreground text-background hover:opacity-90 transition-opacity gap-2"
                 >
-                  {isApproving ? <Loader2 className="size-4 animate-spin" /> : <CheckCircle2 className="size-4" />}
+                  {isApproving ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" /> : <CheckCircle2 className="size-4" />}
                   <span>Aprovar Todos ({items.length})</span>
                 </Button>
               </div>
@@ -336,13 +306,16 @@ export function OnboardingReviewPage() {
                         <Badge variant="secondary" className="text-xs">
                           {item.category}
                         </Badge>
-                        <button
+                        <Button
                           type="button"
+                          variant="ghost"
+                          size="iconSm"
+                          aria-label={`Remover item ${idx + 1}`}
                           onClick={() => handleRemoveItem(item.id)}
-                          className="text-muted-foreground hover:text-destructive p-1 rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          className="text-muted-foreground hover:text-destructive"
                         >
                           <Trash2 className="size-3.5" />
-                        </button>
+                        </Button>
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -430,7 +403,7 @@ export function OnboardingReviewPage() {
             {/* Grid de SKUs Populares */}
             {isSearchingCatalog ? (
               <div className="py-20 flex flex-col items-center justify-center gap-2 text-muted-foreground">
-                <Loader2 className="size-6 animate-spin" />
+                <Loader2 className="size-6 animate-spin motion-reduce:animate-none" />
                 <span className="text-xs">Consultando catálogo global...</span>
               </div>
             ) : catalogItems.length === 0 ? (
@@ -480,7 +453,7 @@ export function OnboardingReviewPage() {
                         className="h-11 min-h-11 rounded-lg text-xs font-medium px-4 bg-foreground text-background hover:opacity-90 gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                       >
                         {importingId === sku.id ? (
-                          <Loader2 className="size-3 animate-spin" />
+                          <Loader2 className="size-3 animate-spin motion-reduce:animate-none" />
                         ) : (
                           <Plus className="size-3" />
                         )}
@@ -557,7 +530,7 @@ export function OnboardingReviewPage() {
                   disabled={isSavingManual}
                   className="w-full h-11 rounded-lg font-semibold text-xs bg-foreground text-background hover:opacity-90 gap-2"
                 >
-                  {isSavingManual ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
+                  {isSavingManual ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" /> : <Plus className="size-4" />}
                   <span>Cadastrar Produto Manualmente</span>
                 </Button>
               </form>

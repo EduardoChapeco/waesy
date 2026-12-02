@@ -16,7 +16,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { formatDate } from "@/lib/datetime";
 
 export const Route = createFileRoute("/workspace/configuracoes/ai")({
- head: () => ({ meta: [{ title: "Inteligência Artificial | Workspace Waesy" }] }),
+ head: () => ({ meta: [{ title: "Modelos e Chaves | Workspace Waesy" }] }),
  component: AIConfigurationPage,
 });
 
@@ -119,34 +119,25 @@ function AIConfigurationPage() {
 
  return (
  <div className="w-full px-0 sm:px-0 space-y-6 pb-20 animate-in fade-in duration-200">
- {/* Header Operacional */}
- <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4">
- <div>
- <h1 className="text-xl font-bold tracking-tight text-foreground flex items-center gap-2">
- <Cpu className="size-5 text-primary" />
- <span>Inteligência Artificial</span>
+ <header className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-border/60 pb-4">
+ <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
+ Provedores e Chaves
  </h1>
- <p className="text-xs text-muted-foreground mt-1">
- Gerencie chaves criptografadas de provedores de Inteligência Artificial e automação.
- </p>
- </div>
 
  <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
  <DialogTrigger asChild>
- <Button size="sm" className="rounded-lg text-xs font-bold gap-2 ">
+ <Button className="h-11 min-h-11 rounded-lg text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
  <Plus className="size-4" />
- <span>Conectar Provedor (BYOK)</span>
+ <span>Conectar Provedor</span>
  </Button>
  </DialogTrigger>
  <DialogContent className="sm:max-w-md sm:rounded-lg">
  <DialogHeader>
- <DialogTitle className="text-lg font-bold flex items-center gap-2">
- <Key className="size-5 text-primary" />
- Adicionar Credencial Segura
+ <DialogTitle className="text-base font-semibold">
+ Adicionar Credencial
  </DialogTitle>
  <DialogDescription className="text-xs text-muted-foreground">
- Sua chave será armazenada com criptografia. A chave completa nunca é retornada para
- a interface após o salvamento.
+ Armazenada com criptografia; a chave não volta a ser exibida após salvar.
  </DialogDescription>
  </DialogHeader>
 
@@ -154,7 +145,7 @@ function AIConfigurationPage() {
  <div className="space-y-2">
  <Label className="text-xs font-semibold">Provedor</Label>
  <Select value={provider} onValueChange={setProvider}>
- <SelectTrigger className="h-10 rounded-lg text-xs bg-background">
+ <SelectTrigger className="h-11 min-h-11 rounded-lg text-xs bg-background">
  <SelectValue />
  </SelectTrigger>
  <SelectContent>
@@ -204,63 +195,63 @@ function AIConfigurationPage() {
  <Button
  onClick={handleSaveKey}
  disabled={saveMutation.isPending}
- className="w-full h-10 rounded-lg text-xs font-bold gap-2 mt-2"
+ className="w-full h-11 min-h-11 rounded-lg text-xs font-semibold gap-2 mt-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
  >
  {saveMutation.isPending ? (
  <>
  <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
- <span>Criptografando e Salvando...</span>
+ <span>Salvando...</span>
  </>
  ) : (
  <>
  <ShieldCheck className="size-4" />
- <span>Salvar no Cofre Seguro</span>
+ <span>Salvar Chave</span>
  </>
  )}
  </Button>
  </div>
  </DialogContent>
  </Dialog>
- </div>
+ </header>
 
  {/* Card de Quotas de IA & Arquitetura Dual (V141) */}
  <div className="p-5 rounded-lg border border-border/60 bg-card shadow-2xs space-y-4">
  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
- <div>
- <div className="flex items-center gap-2">
- <span className="text-sm font-bold text-foreground">
- Cotas Mensais de IA & Arquitetura Dual
- </span>
- {quota?.planTier === "WAESY_MAX" ? (
- <Badge variant="default" className="text-xs font-mono gap-1">
- <Zap className="size-3" />
- Waesy Max
- </Badge>
- ) : (
- <Badge variant="secondary" className="text-xs font-mono">
- Modo Rápido MVP
- </Badge>
- )}
- </div>
- <p className="text-xs text-muted-foreground mt-1">
- {quota?.planTier === "WAESY_MAX"
- ? "Franquia expandida de 200 chamadas mensais com inteligência profunda multissetorial."
- : "Franquia essencial de 10 chamadas mensais para operações de catálogo e anúncios."}
- </p>
- </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-bold text-foreground">
+                Cotas Mensais de IA
+              </span>
+              {quota?.planTier === "WAESY_MAX" ? (
+                <Badge variant="default" className="text-xs font-mono gap-1">
+                  <Zap className="size-3" />
+                  Waesy Max
+                </Badge>
+              ) : (
+                <Badge variant="secondary" className="text-xs font-mono">
+                  Plano Essencial
+                </Badge>
+              )}
+            </div>
+            <p className="text-xs text-muted-foreground mt-1">
+              {quota?.planTier === "WAESY_MAX"
+                ? "Franquia expandida de 200 chamadas mensais para geração de conteúdo."
+                : "Franquia essencial de 10 chamadas mensais para catálogo e anúncios."}
+            </p>
+          </div>
 
- <div className="flex items-center gap-2">
- {quota?.hasByokConfigured ? (
- <Badge variant="outline" className="text-emerald-600 border-emerald-500/30 text-xs font-mono gap-1">
- <Zap className="size-3" />
- BYOK Ativo ({quota.byokProvider})
- </Badge>
- ) : (
- <Badge variant="outline" className="text-xs font-mono text-muted-foreground">
- Fallback BYOK Inativo
- </Badge>
- )}
- </div>
+          <div className="flex items-center gap-2">
+            {quota?.hasByokConfigured ? (
+              <Badge variant="outline" className="text-emerald-600 border-emerald-500/30 text-xs font-mono gap-1">
+                <Zap className="size-3" />
+                Chave Própria Ativa ({quota.byokProvider})
+              </Badge>
+            ) : (
+              <Badge variant="outline" className="text-xs font-mono text-muted-foreground">
+                Chave Própria Inativa
+              </Badge>
+            )}
+          </div>
  </div>
 
  {loadingQuota ? (
@@ -334,12 +325,13 @@ function AIConfigurationPage() {
                     </Badge>
                     <Button
                       variant="ghost"
-                      size="icon"
+                      size="iconSm"
+                      aria-label="Remover chave do cofre"
                       onClick={() => {
                         deleteMutation.mutate(sec.id);
                       }}
                       disabled={deleteMutation.isPending}
-                      className="size-7 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-lg cursor-pointer"
+                      className="text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-lg cursor-pointer"
                       title="Remover chave do cofre"
                     >
                       <Trash2 className="size-3.5" />

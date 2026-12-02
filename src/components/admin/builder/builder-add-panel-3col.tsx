@@ -1,22 +1,23 @@
 import * as React from "react";
-import { useState } from "react";
-import { X, Search, Plus, ImageIcon, ShoppingCart, ShoppingBag, AlignLeft, Star, Zap, Store, LayoutTemplate, SlidersHorizontal, ArrowRight, Sliders, Grid, Film, CheckCircle2, Plane, Flame, Calendar, UtensilsCrossed, Shirt, Home, Link2, HelpCircle, Clock, Layers, MapPin, Mail, UserCheck, Route, Landmark, Map, Tags, Timer, FileText, ChevronDown, CheckSquare, MousePointer2, CreditCard, DollarSign, MessageCircle, Briefcase, Table as TableIcon, ClipboardList, Images } from 'lucide-react';
+import { useEffect, useMemo, useState } from "react";
+import { X, Search, Plus, ImageIcon, ShoppingBag, AlignLeft, Star, Zap, LayoutTemplate, ArrowLeft, ArrowRight, Film, Plane, Flame, Calendar, UtensilsCrossed, Shirt, Home, Link2, HelpCircle, Clock, Layers, MapPin, Route, Landmark, Map, Tags, Timer, FileText, ChevronDown, CheckSquare, MousePointer2, CreditCard, DollarSign, MessageCircle, Briefcase, Table as TableIcon, ClipboardList, Images } from "lucide-react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { sectionTemplates } from "@/lib/section-templates";
-import type { SectionTemplate } from "@/lib/builder-types";
+import { sectionTemplates } from "@/lib/builder/section-templates";
+import type { SectionTemplate } from "@/lib/builder/builder-types";
 
 export interface BuilderAddPanel3ColProps {
  isOpen: boolean;
  onClose: () => void;
  onSelectTemplate: (template: SectionTemplate) => void;
  onInsertSingleBlock: (blockType: string) => void;
+ storeNiche?: string | null;
 }
 
-interface CategoryDefinition {
+export interface CategoryDefinition {
  id: string;
  label: string;
  icon: any;
@@ -24,12 +25,31 @@ interface CategoryDefinition {
  id: string;
  label: string;
  icon?: any;
- templateIds?: string[];
- subcategories?: { id: string; label: string; icon?: any; templateIds: string[] }[];
+ templateIds: string[];
  }[];
 }
 
-const CATEGORY_TREE: CategoryDefinition[] = [
+export const TEMPLATE_CATEGORY_LABELS: Record<string, string> = {
+ commerce: "Vitrine",
+ hero: "Destaque",
+ tourism: "Turismo",
+ gastronomy: "Gastronomia",
+ fashion: "Moda",
+ services: "Serviços",
+ real_estate: "Imóveis",
+ biolink: "BioLink",
+ conversion: "Conversão",
+ media: "Mídia",
+ content: "Editorial",
+ social: "Social",
+};
+
+export function formatTemplateCategoryLabel(rawCategory?: string | null): string {
+ const key = String(rawCategory || "").trim().toLowerCase();
+ return TEMPLATE_CATEGORY_LABELS[key] || "Seção";
+}
+
+export const CATEGORY_TREE: CategoryDefinition[] = [
  {
  id: "hero",
  label: "Faixas e Heros",
@@ -45,55 +65,30 @@ const CATEGORY_TREE: CategoryDefinition[] = [
  label: "Vitrine e Produtos",
  icon: ShoppingBag,
  subcategories: [
- { id: "prod_hits", label: "Top Mais Vendidos (Hits)", templateIds: ["curated_hits_rail", "dynamic_product_carousel", "product_carousel"] },
-   {
-  id: "supermarket",
-  label: "Supermercado & Varejo",
-  icon: ShoppingCart,
-  subcategories: [
-  { id: "super_hero", label: "Capa & Carrossel Contínuo", templateIds: ["supermarket_hero_carousel"] },
-  { id: "super_dock", label: "Departamentos Circulares", templateIds: ["supermarket_category_dock"] },
-  { id: "super_shelf", label: "Ofertas & Clube K", templateIds: ["supermarket_product_shelf"] },
-  { id: "super_fulfillment", label: "Entrega e Retirada", templateIds: ["supermarket_fulfillment_pill"] },
-  ],
-  },
-  {
-  id: "omni_apps",
-  label: "Omni Apps (Pacotes)",
-  icon: LayoutTemplate,
-  subcategories: [
-  { id: "apps_supermarket", label: "Supermercado & Atacarejo", templateIds: [] },
-  { id: "apps_delivery", label: "Gastronomia & Delivery", templateIds: [] },
-  { id: "apps_events", label: "Eventos & Ingressos", templateIds: [] },
-  { id: "apps_appointments", label: "Agendamentos & Clínicas", templateIds: [] },
-  { id: "apps_ecommerce", label: "E-Commerce B2B/B2C", templateIds: [] },
-  { id: "apps_biolink", label: "BioLink Pro (Hopp)", templateIds: [] },
-  { id: "apps_news", label: "Portal de Notícias & Blog", templateIds: [] },
-  ],
-  },
-  { id: "prod_grid", label: "Grade de Produtos", templateIds: ["product_grid", "product_carousel"] },
+ { id: "prod_hits", label: "Mais Vendidos", templateIds: ["curated_hits_rail", "dynamic_product_carousel", "product_carousel"] },
+ { id: "prod_grid", label: "Grade de Produtos", templateIds: ["product_grid", "product_carousel"] },
  { id: "prod_carousel", label: "Carrosséis", templateIds: ["dynamic_product_carousel", "product_carousel"] },
  { id: "prod_categories", label: "Categorias e Coleções", templateIds: ["category_icon_grid", "category_cards_grid", "featured_collection_banner"] },
  ],
  },
  {
-    id: "tourism",
-    label: "Turismo e Viagens",
-    icon: Plane,
-    subcategories: [
-      { id: "tourism_cotacao", label: "Motor de Busca & Cotação", templateIds: ["dynamic_booking_hero", "tourism_quote_hero", "tourism_services_grid"] },
-      { id: "tourism_destinos", label: "Destinos & Pacotes Imperdíveis", templateIds: ["dynamic_product_carousel", "tourism_destinations_carousel", "category_icon_grid"] },
-      { id: "tourism_roteiros", label: "Detalhes de Hospedagem & Vouchers", templateIds: ["travel_product_detail", "customer_travel_portal", "tourism_itinerary_timeline"] },
-    ],
-  },
+ id: "tourism",
+ label: "Turismo e Viagens",
+ icon: Plane,
+ subcategories: [
+ { id: "tourism_cotacao", label: "Busca e Cotação", templateIds: ["dynamic_booking_hero", "tourism_quote_hero", "tourism_services_grid"] },
+ { id: "tourism_destinos", label: "Destinos e Pacotes", templateIds: ["dynamic_product_carousel", "tourism_destinations_carousel", "category_icon_grid"] },
+ { id: "tourism_roteiros", label: "Roteiros e Vouchers", templateIds: ["travel_product_detail", "customer_travel_portal", "tourism_itinerary_timeline", "tourism_traveler_info"] },
+ ],
+ },
  {
  id: "gastronomy",
  label: "Gastronomia e Food",
  icon: UtensilsCrossed,
  subcategories: [
- { id: "gastro_streamlined", label: "Cardápio Mobile-First", templateIds: ["food_menu_streamlined", "food_menu_tabs"] },
+ { id: "gastro_streamlined", label: "Cardápio Rápido", templateIds: ["food_menu_streamlined", "food_menu_tabs"] },
  { id: "gastro_menu", label: "Cardápio por Abas", templateIds: ["food_menu_tabs", "chef_special_banner"] },
- { id: "gastro_comanda", label: "Comanda e QR Code Mesa", templateIds: ["table_order_comanda"] },
+ { id: "gastro_comanda", label: "Comanda na Mesa", templateIds: ["table_order_comanda"] },
  { id: "gastro_special", label: "Prato do Chef", templateIds: ["chef_special_banner"] },
  { id: "gastro_hours", label: "Horários e Delivery", templateIds: ["restaurant_hours_delivery", "table_booking_card"] },
  { id: "gastro_reserva", label: "Reserva de Mesa", templateIds: ["table_booking_card"] },
@@ -115,7 +110,7 @@ const CATEGORY_TREE: CategoryDefinition[] = [
  icon: Calendar,
  subcategories: [
  { id: "serv_pricing", label: "Tabela de Preços", templateIds: ["service_pricing_table", "service_catalog_list"] },
- { id: "serv_team", label: "Corpo Clínico e Equipe", templateIds: ["specialist_team_grid"] },
+ { id: "serv_team", label: "Equipe Especialista", templateIds: ["specialist_team_grid"] },
  { id: "serv_booking", label: "Agendamento Online", templateIds: ["booking_calendar"] },
  ],
  },
@@ -131,12 +126,12 @@ const CATEGORY_TREE: CategoryDefinition[] = [
  },
  {
  id: "biolink",
- label: "Biolink e Social",
+ label: "BioLink e Social",
  icon: Link2,
  subcategories: [
- { id: "bio_profile", label: "Perfil e Apresentação", templateIds: ["biolink_profile_header", "biolink_featured_product"] },
+ { id: "bio_profile", label: "Perfil e Destaque", templateIds: ["biolink_profile_header", "biolink_featured_product"] },
  { id: "bio_links", label: "Botões e Links", templateIds: ["biolink_action_buttons", "biolink_pix_card"] },
- { id: "bio_pix", label: "Chave Pix e Pagamento", templateIds: ["biolink_pix_card"] },
+ { id: "bio_pix", label: "Pagamento Pix", templateIds: ["biolink_pix_card"] },
  ],
  },
  {
@@ -153,8 +148,8 @@ const CATEGORY_TREE: CategoryDefinition[] = [
  label: "Galeria e Mídia",
  icon: Film,
  subcategories: [
- { id: "media_video", label: "Vídeo Imersivo / GIF", templateIds: ["video_section"] },
-				{ id: "media_galeria", label: "Mural e Fotos", templateIds: ["gallery_grid"] },
+ { id: "media_video", label: "Vídeo Imersivo", templateIds: ["video_section"] },
+ { id: "media_galeria", label: "Mural de Fotos", templateIds: ["gallery_grid"] },
  { id: "media_comparador", label: "Antes e Depois", templateIds: ["before_after_slider"] },
  { id: "media_stories", label: "Stories no Topo", templateIds: ["stories_ring"] },
  ],
@@ -164,8 +159,8 @@ const CATEGORY_TREE: CategoryDefinition[] = [
  label: "Conteúdo e Layout",
  icon: AlignLeft,
  subcategories: [
- { id: "content_rich", label: "Artigo e Texto Editorial", templateIds: ["rich_text"] },
-				{ id: "content_bento", label: "Bento Grid", templateIds: ["bento_grid"] },
+ { id: "content_rich", label: "Texto Editorial", templateIds: ["rich_text"] },
+ { id: "content_bento", label: "Grade Bento", templateIds: ["bento_grid"] },
  { id: "content_passos", label: "Passo a Passo", templateIds: ["routine_steps"] },
  { id: "content_location", label: "Localização e Mapa", templateIds: ["location_map_card"] },
  ],
@@ -176,21 +171,269 @@ const CATEGORY_TREE: CategoryDefinition[] = [
  icon: Layers,
  subcategories: [
  { id: "blocos_viagem", label: "Viagem e Turismo", templateIds: [] },
- { id: "blocos_negocios", label: "Negócios e E-commerce", templateIds: [] },
+ { id: "blocos_negocios", label: "Negócios e Vitrine", templateIds: [] },
  { id: "blocos_basico", label: "Básicos e Utilitários", templateIds: [] },
- { id: "blocos_jornalismo", label: "Portal de Notícias & Jornal", templateIds: [] },
+ { id: "blocos_jornalismo", label: "Portal de Notícias", templateIds: [] },
  ],
  },
  {
  id: "social",
- label: "Social e Depoimentos",
+ label: "Social e Provas",
  icon: Star,
  subcategories: [
- { id: "social_reviews", label: "Depoimentos de Clientes", templateIds: ["testimonial_carousel"] },
+ { id: "social_reviews", label: "Depoimentos", templateIds: ["testimonial_carousel"] },
  { id: "social_news", label: "Captura de Leads", templateIds: ["newsletter_capture"] },
  ],
  },
 ];
+
+export function resolvePriorityCategoryForNiche(storeNiche?: string | null): string {
+ const normalized = String(storeNiche || "")
+ .trim()
+ .toLowerCase()
+ .normalize("NFD")
+ .replace(/[\u0300-\u036f]/g, "");
+
+ if (!normalized) return "hero";
+ if (/(tourism|turism|viag|excurs|agencia|hotel|pousada|receptivo|resort)/.test(normalized)) {
+ return "tourism";
+ }
+ if (/(gastron|food|restaurante|delivery|lanchon|hamburg|pizza|padaria|cafe|bar|acai)/.test(normalized)) {
+ return "gastronomy";
+ }
+ if (/(fashion|moda|vestuario|roupa|calcado|joia|acessorio)/.test(normalized)) {
+ return "fashion";
+ }
+ if (/(service|servic|clinic|saude|estetic|beleza|salao|barbear|advoc|consultor|oficina|academia|pet)/.test(normalized)) {
+ return "services";
+ }
+ if (/(real_estate|imove|imobil|corretor|construc)/.test(normalized)) {
+ return "real_estate";
+ }
+ if (/(biolink|creator|criador|influenc|artista)/.test(normalized)) {
+ return "biolink";
+ }
+ if (/(commerce|varejo|loja|ecommerce|supermercado|mercado|farmacia|eletronico|autopeca|retail|store)/.test(normalized)) {
+ return "products";
+ }
+ return "hero";
+}
+
+export function getOrderedCategoriesForNiche(storeNiche?: string | null): CategoryDefinition[] {
+ const priorityId = resolvePriorityCategoryForNiche(storeNiche);
+ const priorityCat = CATEGORY_TREE.find((c) => c.id === priorityId);
+ if (!priorityCat || CATEGORY_TREE[0]?.id === priorityId) {
+ return CATEGORY_TREE;
+ }
+ return [priorityCat, ...CATEGORY_TREE.filter((c) => c.id !== priorityId)];
+}
+
+export type SectionWireframeKind =
+ | "hero"
+ | "product_carousel"
+ | "food_menu"
+ | "bento_grid"
+ | "testimonials"
+ | "biolink"
+ | "tourism_quote"
+ | "announcement"
+ | "editorial";
+
+export function resolveSectionWireframeKind(
+ templateId: string,
+ category?: string | null,
+): SectionWireframeKind {
+ const id = String(templateId || "").toLowerCase();
+ const cat = String(category || "").toLowerCase();
+
+ if (id.includes("announcement")) return "announcement";
+ if (id.includes("tourism") || id.includes("booking_hero") || id.includes("travel_")) return "tourism_quote";
+ if (id.includes("food_menu") || id.includes("table_order") || id.includes("chef_special") || id.includes("restaurant_") || id.includes("table_booking") || cat === "gastronomy") {
+ return "food_menu";
+ }
+ if (id.includes("biolink")) return "biolink";
+ if (id.includes("bento") || id.includes("gallery") || id.includes("lookbook") || id.includes("hotspot") || id.includes("before_after") || id.includes("virtual_tour")) {
+ return "bento_grid";
+ }
+ if (id.includes("testimonial") || id.includes("faq") || id.includes("newsletter") || cat === "social") {
+ return "testimonials";
+ }
+ if (id.includes("product") || id.includes("hits") || id.includes("category_") || id.includes("collection") || id.includes("pricing") || id.includes("service_catalog")) {
+ return "product_carousel";
+ }
+ if (id.includes("hero") || id.includes("banner") || id.includes("video") || id.includes("countdown") || id.includes("stories")) {
+ return "hero";
+ }
+ if (cat === "tourism") return "tourism_quote";
+ return "editorial";
+}
+
+function SectionWireframePreview({ kind }: { kind: SectionWireframeKind }) {
+ switch (kind) {
+ case "tourism_quote":
+ return (
+ <div className="w-full h-full p-3 flex flex-col justify-between gap-2" aria-hidden="true">
+ <div className="flex items-center gap-1">
+ <span className="h-2.5 w-10 rounded-full bg-primary/70" />
+ <span className="h-2.5 w-8 rounded-full bg-muted-foreground/25" />
+ <span className="h-2.5 w-9 rounded-full bg-muted-foreground/25" />
+ </div>
+ <div className="flex items-end gap-1 bg-background/80 rounded-lg p-2">
+ <div className="flex-1 min-w-0 space-y-1">
+ <div className="h-1.5 w-8 rounded bg-muted-foreground/30" />
+ <div className="h-2.5 w-full rounded bg-muted" />
+ </div>
+ <div className="flex-1 min-w-0 space-y-1">
+ <div className="h-1.5 w-8 rounded bg-muted-foreground/30" />
+ <div className="h-2.5 w-full rounded bg-muted" />
+ </div>
+ <div className="w-14 shrink-0">
+ <div className="h-5 w-full rounded-md bg-primary/80" />
+ </div>
+ </div>
+ <div className="flex items-center gap-2">
+ <span className="h-2 w-12 rounded-full bg-muted-foreground/20" />
+ <span className="h-2 w-14 rounded-full bg-muted-foreground/20" />
+ <span className="h-2 w-10 rounded-full bg-muted-foreground/20" />
+ </div>
+ </div>
+ );
+
+ case "hero":
+ return (
+ <div className="w-full h-full p-3 flex gap-2 items-center" aria-hidden="true">
+ <div className="w-3/5 min-w-0 space-y-2">
+ <div className="h-2 w-12 rounded-full bg-primary/40" />
+ <div className="h-3 w-full rounded bg-foreground/25" />
+ <div className="h-2 w-4/5 rounded bg-muted-foreground/25" />
+ <div className="h-5 w-16 rounded-md bg-primary/80" />
+ </div>
+ <div className="w-2/5 h-full rounded-lg bg-muted-foreground/15 flex items-center justify-center shrink-0">
+ <ImageIcon className="size-5 text-muted-foreground/50" />
+ </div>
+ </div>
+ );
+
+ case "product_carousel":
+ return (
+ <div className="w-full h-full p-3 flex gap-2" aria-hidden="true">
+ {[0, 1, 2].map((idx) => (
+ <div key={idx} className="flex-1 min-w-0 rounded-md bg-background/85 p-1 flex flex-col justify-between gap-1">
+ <div className="h-10 w-full rounded bg-muted-foreground/15" />
+ <div className="h-1.5 w-4/5 rounded bg-foreground/25" />
+ <div className="h-2 w-3/5 rounded bg-primary/65" />
+ </div>
+ ))}
+ </div>
+ );
+
+ case "food_menu":
+ return (
+ <div className="w-full h-full p-3 flex flex-col justify-between gap-2" aria-hidden="true">
+ <div className="flex items-center gap-1">
+ <span className="h-2.5 w-10 rounded-full bg-primary/70" />
+ <span className="h-2.5 w-10 rounded-full bg-muted-foreground/20" />
+ <span className="h-2.5 w-10 rounded-full bg-muted-foreground/20" />
+ </div>
+ <div className="space-y-1">
+ {[0, 1].map((row) => (
+ <div key={row} className="flex items-center gap-2 rounded-md bg-background/85 p-1">
+ <div className="size-6 rounded bg-muted-foreground/20 shrink-0" />
+ <div className="flex-1 space-y-1 min-w-0">
+ <div className="h-1.5 w-3/4 rounded bg-foreground/25" />
+ <div className="h-1.5 w-1/2 rounded bg-muted-foreground/20" />
+ </div>
+ <div className="h-3 w-8 rounded bg-primary/50 shrink-0" />
+ </div>
+ ))}
+ </div>
+ </div>
+ );
+
+ case "bento_grid":
+ return (
+ <div className="w-full h-full p-3 flex gap-2" aria-hidden="true">
+ <div className="w-1/2 h-full rounded-lg bg-primary/15 p-2 flex flex-col justify-end gap-1">
+ <div className="h-2 w-3/4 rounded bg-foreground/25" />
+ <div className="h-1.5 w-1/2 rounded bg-muted-foreground/30" />
+ </div>
+ <div className="w-1/2 flex flex-col gap-2 h-full">
+ <div className="flex-1 rounded-lg bg-background/85 p-2 flex items-center gap-2">
+ <div className="size-4 rounded bg-primary/40 shrink-0" />
+ <div className="h-2 flex-1 rounded bg-muted-foreground/25" />
+ </div>
+ <div className="flex-1 rounded-lg bg-background/85 p-2 flex items-center gap-2">
+ <div className="size-4 rounded bg-muted-foreground/30 shrink-0" />
+ <div className="h-2 flex-1 rounded bg-muted-foreground/25" />
+ </div>
+ </div>
+ </div>
+ );
+
+ case "testimonials":
+ return (
+ <div className="w-full h-full p-3 grid grid-cols-2 gap-2 items-center" aria-hidden="true">
+ {[0, 1].map((idx) => (
+ <div key={idx} className="rounded-lg bg-background/85 p-2 space-y-2 h-full flex flex-col justify-between">
+ <div className="flex items-center gap-2">
+ <div className="size-5 rounded-full bg-primary/30 shrink-0" />
+ <div className="h-2 w-12 rounded bg-foreground/25" />
+ </div>
+ <div className="space-y-1">
+ <div className="h-1.5 w-full rounded bg-muted-foreground/25" />
+ <div className="h-1.5 w-4/5 rounded bg-muted-foreground/20" />
+ </div>
+ <div className="flex gap-1">
+ {[0, 1, 2, 3, 4].map((s) => (
+ <span key={s} className="size-1.5 rounded-full bg-primary/70" />
+ ))}
+ </div>
+ </div>
+ ))}
+ </div>
+ );
+
+ case "biolink":
+ return (
+ <div className="w-full h-full p-3 flex flex-col items-center justify-center gap-2" aria-hidden="true">
+ <div className="size-7 rounded-full bg-primary/30" />
+ <div className="h-2 w-16 rounded bg-foreground/25" />
+ <div className="w-3/4 space-y-1">
+ <div className="h-3.5 w-full rounded-full bg-primary/70" />
+ <div className="h-3.5 w-full rounded-full bg-background/90" />
+ </div>
+ </div>
+ );
+
+ case "announcement":
+ return (
+ <div className="w-full h-full p-3 flex flex-col justify-center gap-2" aria-hidden="true">
+ <div className="h-7 w-full rounded-lg bg-primary/80 px-3 flex items-center justify-between">
+ <div className="h-2 w-1/2 rounded bg-primary-foreground/80" />
+ <div className="h-3.5 w-10 rounded-full bg-primary-foreground/90" />
+ </div>
+ <div className="h-10 w-full rounded-lg bg-background/70" />
+ </div>
+ );
+
+ case "editorial":
+ default:
+ return (
+ <div className="w-full h-full p-3 flex flex-col justify-center gap-2" aria-hidden="true">
+ <div className="h-2.5 w-2/5 rounded bg-foreground/25" />
+ <div className="space-y-1">
+ <div className="h-1.5 w-full rounded bg-muted-foreground/25" />
+ <div className="h-1.5 w-11/12 rounded bg-muted-foreground/20" />
+ <div className="h-1.5 w-3/4 rounded bg-muted-foreground/20" />
+ </div>
+ <div className="flex items-center gap-2 pt-1">
+ <div className="h-4 w-14 rounded bg-primary/70" />
+ <div className="h-4 w-12 rounded bg-muted-foreground/20" />
+ </div>
+ </div>
+ );
+ }
+}
 
 // ── Catálogo de Blocos Individuais transplantado de cloudblock/BlockLibrary.tsx ──
 // Fonte: projetos-referencias/cloudblock/src/components/editor/BlockLibrary.tsx
@@ -267,18 +510,51 @@ export function BuilderAddPanel3Col({
  onClose,
  onSelectTemplate,
  onInsertSingleBlock,
+ storeNiche,
 }: BuilderAddPanel3ColProps) {
- const [selectedCatId, setSelectedCatId] = useState("hero");
- const [selectedSubId, setSelectedSubId] = useState("hero_destaque");
+ const orderedCategories = useMemo(
+ () => getOrderedCategoriesForNiche(storeNiche),
+ [storeNiche],
+ );
+ const priorityCategoryId = useMemo(
+ () => resolvePriorityCategoryForNiche(storeNiche),
+ [storeNiche],
+ );
+ const hasExplicitNichePriority = Boolean(storeNiche && priorityCategoryId !== "hero");
+
+ const [selectedCatId, setSelectedCatId] = useState<string>(priorityCategoryId);
+ const [selectedSubId, setSelectedSubId] = useState<string>(
+ () => orderedCategories[0]?.subcategories[0]?.id || "hero_destaque",
+ );
  const [searchQuery, setSearchQuery] = useState("");
  const [singleBlockSub, setSingleBlockSub] = useState<"viagem" | "negocios" | "basico" | "jornalismo">("viagem");
+ const [compactLevel, setCompactLevel] = useState<"categories" | "subcategories" | "templates">("templates");
+
+ useEffect(() => {
+ const targetCat = orderedCategories.find((c) => c.id === priorityCategoryId) || orderedCategories[0];
+ if (targetCat) {
+ setSelectedCatId(targetCat.id);
+ setSelectedSubId(targetCat.subcategories[0]?.id || "");
+ }
+ }, [orderedCategories, priorityCategoryId]);
+
+ useEffect(() => {
+ if (!isOpen) return;
+ const handleKeyDown = (event: KeyboardEvent) => {
+ if (event.key === "Escape") {
+ onClose();
+ }
+ };
+ window.addEventListener("keydown", handleKeyDown);
+ return () => window.removeEventListener("keydown", handleKeyDown);
+ }, [isOpen, onClose]);
 
  if (!isOpen) return null;
 
  const isBlocosMode = selectedCatId === "blocos";
 
  const currentCategory =
- CATEGORY_TREE.find((c) => c.id === selectedCatId) || CATEGORY_TREE[0];
+ orderedCategories.find((c) => c.id === selectedCatId) || orderedCategories[0];
  const currentSubcategory =
  currentCategory.subcategories.find((s) => s.id === selectedSubId) ||
  currentCategory.subcategories[0];
@@ -289,32 +565,83 @@ export function BuilderAddPanel3Col({
  .filter(Boolean)
  : [];
 
- // Filtragem se houver busca
- const displayedTemplates = searchQuery.trim()
+ const normalizedSearch = searchQuery.trim().toLowerCase();
+ const displayedTemplates = normalizedSearch
  ? Object.values(sectionTemplates).filter(
  (t) =>
- t.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
- t.description.toLowerCase().includes(searchQuery.toLowerCase())
+ t.name.toLowerCase().includes(normalizedSearch) ||
+ t.description.toLowerCase().includes(normalizedSearch) ||
+ formatTemplateCategoryLabel(t.category).toLowerCase().includes(normalizedSearch),
  )
  : activeTemplates;
 
  return (
- <div className="fixed inset-y-0 left-12 z-40 flex select-none animate-in slide-in-from-left duration-200 motion-reduce:animate-none">
- {/* ── PAINEL PRINCIPAL DE 3 COLUNAS (Wix Studio / Linear Standard) ── */}
- <div className="flex h-full bg-card border-r border-border">
- {/* COLUNA 1: Categorias Principais (170px) */}
- <div className="w-48 bg-muted/20 border-r border-border/70 flex flex-col py-3">
- <div className="px-3 pb-2 flex items-center justify-between border-b border-border/50">
- <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+ <div
+ role="dialog"
+ aria-label="Biblioteca de Seções"
+ className="fixed inset-0 md:absolute md:inset-y-0 md:left-14 md:right-0 z-40 flex select-none"
+ >
+ {/* Painel ancorado rente à rail esquerda, com sombra sutil de popover/drawer e zero corte de texto */}
+ <div className="flex flex-col lg:flex-row h-full w-full md:max-w-3xl lg:max-w-4xl bg-card border-r border-border shadow-overlay overflow-hidden min-w-0">
+ {/* Barra de navegação em níveis para viewports menores (< lg) */}
+ <div className="flex lg:hidden items-center justify-between gap-2 px-3 py-2 border-b border-border bg-muted/30 shrink-0">
+ <div className="flex items-center gap-2 min-w-0">
+ {compactLevel !== "categories" && (
+ <Button
+ type="button"
+ variant="ghost"
+ size="icon"
+ aria-label="Voltar nível"
+ onClick={() =>
+ setCompactLevel((prev) => (prev === "templates" ? "subcategories" : "categories"))
+ }
+ className="size-11 min-h-11 min-w-11 rounded-lg shrink-0"
+ >
+ <ArrowLeft className="size-4" />
+ </Button>
+ )}
+ <div className="min-w-0">
+ <p className="text-xs font-bold text-foreground truncate">Biblioteca de Seções</p>
+ <p className="text-xs text-muted-foreground truncate">
+ {compactLevel === "categories"
+ ? "Categorias"
+ : compactLevel === "subcategories"
+ ? currentCategory.label
+ : currentSubcategory?.label || currentCategory.label}
+ </p>
+ </div>
+ </div>
+ <Button
+ type="button"
+ variant="ghost"
+ size="icon"
+ aria-label="Fechar biblioteca de seções"
+ onClick={onClose}
+ className="size-11 min-h-11 min-w-11 rounded-lg shrink-0"
+ >
+ <X className="size-4" />
+ </Button>
+ </div>
+
+ {/* FAIXA 1: Categorias */}
+ <div
+ className={cn(
+ "w-full lg:w-56 shrink-0 min-w-0 bg-muted/20 lg:border-r border-border/70 flex-col",
+ compactLevel === "categories" ? "flex flex-1 lg:flex-none" : "hidden lg:flex",
+ )}
+ >
+ <div className="h-14 px-3 flex items-center justify-between border-b border-border/60 shrink-0">
+ <span className="text-xs font-bold text-foreground truncate">
  Biblioteca de Seções
  </span>
  </div>
 
- <ScrollArea className="flex-1 py-1 px-2">
+ <ScrollArea className="flex-1 p-2">
  <div className="space-y-1">
- {CATEGORY_TREE.map((cat) => {
+ {orderedCategories.map((cat) => {
  const Icon = cat.icon;
  const isSelected = selectedCatId === cat.id;
+ const isNicheTop = hasExplicitNichePriority && cat.id === priorityCategoryId;
 
  return (
  <button
@@ -323,19 +650,27 @@ export function BuilderAddPanel3Col({
  onClick={() => {
  setSelectedCatId(cat.id);
  setSelectedSubId(cat.subcategories[0]?.id || "");
+ setSearchQuery("");
+ setCompactLevel("subcategories");
  }}
  className={cn(
- "w-full min-h-11 min-w-11 flex items-center justify-between px-3 py-2 rounded-lg text-xs transition-colors motion-reduce:transition-none cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+ "w-full h-11 min-h-11 min-w-0 flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs transition-colors motion-reduce:transition-none cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
  isSelected
- ? "bg-primary/10 text-primary font-bold shadow-2xs border border-primary/20"
- : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
+ ? "bg-primary/10 text-primary font-semibold"
+ : "text-muted-foreground hover:text-foreground hover:bg-muted/60",
  )}
  >
- <div className="flex items-center gap-2 truncate">
- <Icon className="size-3.5 shrink-0" />
+ <div className="flex items-center gap-2 min-w-0 flex-1">
+ <Icon className="size-4 shrink-0" />
  <span className="truncate">{cat.label}</span>
  </div>
- {isSelected && <ArrowRight className="size-3 text-primary shrink-0" />}
+ {isNicheTop ? (
+ <Badge variant="secondary" className="text-2xs px-2 py-0 shrink-0 font-semibold">
+ Seu nicho
+ </Badge>
+ ) : isSelected ? (
+ <ArrowRight className="size-3.5 text-primary shrink-0" />
+ ) : null}
  </button>
  );
  })}
@@ -343,44 +678,56 @@ export function BuilderAddPanel3Col({
  </ScrollArea>
  </div>
 
- {/* COLUNA 2: Subcategorias (150px) */}
- <div className="w-40 bg-card border-r border-border/70 flex flex-col py-3">
- <div className="px-3 pb-2 border-b border-border/50">
- <span className="text-xs font-bold text-foreground truncate block">
+ {/* FAIXA 2: Subcategorias */}
+ <div
+ className={cn(
+ "w-full lg:w-52 shrink-0 min-w-0 bg-card lg:border-r border-border/70 flex-col",
+ compactLevel === "subcategories" ? "flex flex-1 lg:flex-none" : "hidden lg:flex",
+ )}
+ >
+ <div className="h-14 px-3 flex items-center border-b border-border/60 shrink-0 min-w-0">
+ <span className="text-xs font-semibold text-foreground truncate block">
  {currentCategory.label}
  </span>
  </div>
 
- <ScrollArea className="flex-1 py-1 px-2">
+ <ScrollArea className="flex-1 p-2">
  <div className="space-y-1">
  {isBlocosMode
-  ? SINGLE_BLOCK_SUBCATEGORIES.map((sub) => (
-  <button
-  key={sub.id}
-  type="button"
-  onClick={() => setSingleBlockSub(sub.id)}
-  className={cn(
-  "w-full min-h-11 min-w-11 px-3 py-2 rounded-lg text-xs transition-colors motion-reduce:transition-none cursor-pointer text-left truncate block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+ ? SINGLE_BLOCK_SUBCATEGORIES.map((sub) => (
+ <button
+ key={sub.id}
+ type="button"
+ onClick={() => {
+ setSingleBlockSub(sub.id);
+ setCompactLevel("templates");
+ }}
+ className={cn(
+ "w-full h-11 min-h-11 min-w-0 px-3 py-2 rounded-lg text-xs transition-colors motion-reduce:transition-none cursor-pointer text-left truncate block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
  singleBlockSub === sub.id
- ? "bg-primary text-primary-foreground font-bold shadow-2xs"
- : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
+ ? "bg-primary text-primary-foreground font-semibold"
+ : "text-muted-foreground hover:text-foreground hover:bg-muted/60",
  )}
  >
  {sub.label}
  </button>
  ))
-  : currentCategory.subcategories.map((sub) => {
-  const isSelected = selectedSubId === sub.id;
-  return (
-  <button
-  key={sub.id}
-  type="button"
-  onClick={() => setSelectedSubId(sub.id)}
-  className={cn(
-  "w-full min-h-11 min-w-11 px-3 py-2 rounded-lg text-xs transition-colors motion-reduce:transition-none cursor-pointer text-left truncate block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+ : currentCategory.subcategories.map((sub) => {
+ const isSelected = selectedSubId === sub.id;
+ return (
+ <button
+ key={sub.id}
+ type="button"
+ onClick={() => {
+ setSelectedSubId(sub.id);
+ setSearchQuery("");
+ setCompactLevel("templates");
+ }}
+ className={cn(
+ "w-full h-11 min-h-11 min-w-0 px-3 py-2 rounded-lg text-xs transition-colors motion-reduce:transition-none cursor-pointer text-left truncate block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
  isSelected
- ? "bg-primary text-primary-foreground font-bold shadow-2xs"
- : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
+ ? "bg-primary text-primary-foreground font-semibold"
+ : "text-muted-foreground hover:text-foreground hover:bg-muted/60",
  )}
  >
  {sub.label}
@@ -391,62 +738,71 @@ export function BuilderAddPanel3Col({
  </ScrollArea>
  </div>
 
- {/* COLUNA 3: Cards Visuais com Render & Inserção (380px) */}
- <div className="w-96 bg-card flex flex-col">
- {/* Header da Coluna 3 com Busca e Fechar */}
- <div className="p-3 border-b border-border/70 flex items-center justify-between gap-2 bg-muted/10">
- <div className="relative flex-1">
- <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
+ {/* FAIXA 3: Modelos com Wireframes Visuais Reais */}
+ <div
+ className={cn(
+ "flex-1 min-w-0 bg-card flex-col",
+ compactLevel === "templates" ? "flex" : "hidden lg:flex",
+ )}
+ >
+ <div className="h-14 px-3 border-b border-border/60 flex items-center justify-between gap-2 bg-muted/10 shrink-0">
+ <div className="relative flex-1 min-w-0">
+ <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
  <Input
  value={searchQuery}
  onChange={(e) => setSearchQuery(e.target.value)}
- placeholder="Buscar modelos de seção..."
- className="h-11 min-h-11 pl-8 text-xs rounded-lg bg-background border-border/80"
+ placeholder="Buscar seções..."
+ aria-label="Buscar seções"
+ className="h-11 min-h-11 pl-9 text-xs rounded-lg bg-background border-border"
  />
  </div>
  <Button
  type="button"
  variant="ghost"
  size="icon"
+ aria-label="Fechar biblioteca de seções"
  onClick={onClose}
- className="size-11 min-h-11 min-w-11 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+ className="hidden lg:inline-flex size-11 min-h-11 min-w-11 rounded-lg text-muted-foreground hover:text-foreground shrink-0"
  >
- <X className="size-3.5" />
+ <X className="size-4" />
  </Button>
  </div>
 
- {/* Lista de Seções com Visual Render */}
  <ScrollArea className="flex-1 p-3">
  <div className="space-y-3 pb-8">
  {isBlocosMode ? (
-  SINGLE_BLOCKS[singleBlockSub].map((block) => (
-  <button
-  type="button"
-  key={block.type}
-  onClick={() => {
-  onInsertSingleBlock(block.type);
-  onClose();
-  }}
-  className="group w-full min-h-11 min-w-11 rounded-lg border border-border/70 bg-muted/20 hover:bg-muted/50 hover:border-primary/50 transition-colors motion-reduce:transition-none cursor-pointer overflow-hidden p-3 flex items-center gap-3 text-left shadow-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-  >
-  <div className="size-10 rounded-lg bg-background border border-border/50 flex items-center justify-center text-muted-foreground">
-  <block.icon className="size-5" />
-  </div>
-  <div className="flex-1">
-  <p className="text-xs font-bold text-foreground">{block.label}</p>
-  <p className="text-xs text-muted-foreground">Inserir bloco individual</p>
-  </div>
-  <Plus className="size-4 text-muted-foreground group-hover:text-primary" />
-  </button>
-  ))
+ SINGLE_BLOCKS[singleBlockSub].map((block) => (
+ <button
+ type="button"
+ key={block.type}
+ onClick={() => {
+ onInsertSingleBlock(block.type);
+ onClose();
+ }}
+ className="group w-full min-h-11 rounded-xl border border-border bg-card hover:bg-muted/40 hover:border-primary/60 transition-colors motion-reduce:transition-none cursor-pointer p-3 flex items-center gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+ >
+ <div className="size-10 rounded-lg bg-muted flex items-center justify-center text-foreground shrink-0">
+ <block.icon className="size-4" />
+ </div>
+ <div className="flex-1 min-w-0">
+ <p className="text-xs font-semibold text-foreground truncate">{block.label}</p>
+ <p className="text-xs text-muted-foreground truncate">Bloco individual</p>
+ </div>
+ <Plus className="size-4 text-muted-foreground group-hover:text-primary shrink-0" />
+ </button>
+ ))
  ) : displayedTemplates.length === 0 ? (
- <div className="p-8 text-center text-muted-foreground text-xs space-y-1">
- <LayoutTemplate className="size-6 mx-auto text-muted-foreground/50 mb-2" />
+ <div className="p-8 text-center text-muted-foreground text-xs space-y-2">
+ <LayoutTemplate className="size-6 mx-auto text-muted-foreground/60" />
  <p className="font-semibold text-foreground">Nenhuma seção encontrada</p>
- <p>Tente outro termo na busca ou selecione outra categoria.</p>
+ <p>Altere o termo da busca ou escolha outra categoria.</p>
  </div>
  ) : (
- displayedTemplates.map((template) => (
+ displayedTemplates.map((template) => {
+ const wireframeKind = resolveSectionWireframeKind(template.id, template.category);
+ const categoryLabel = formatTemplateCategoryLabel(template.category);
+
+ return (
  <button
  type="button"
  key={template.id}
@@ -454,34 +810,34 @@ export function BuilderAddPanel3Col({
  onSelectTemplate(template);
  onClose();
  }}
- className="group w-full min-h-11 min-w-11 rounded-lg border border-border/70 bg-muted/20 hover:bg-muted/50 hover:border-primary/50 transition-colors motion-reduce:transition-none cursor-pointer overflow-hidden p-3 space-y-3 text-left shadow-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+ className="group w-full min-h-11 rounded-xl border border-border bg-card hover:border-primary/60 transition-colors motion-reduce:transition-none cursor-pointer overflow-hidden p-3 space-y-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
  >
- <div className="flex items-center justify-between">
- <span className="text-xs font-bold text-foreground group-hover:text-primary transition-colors motion-reduce:transition-none">
+ <div className="flex items-center justify-between gap-2 min-w-0">
+ <span className="text-xs font-semibold text-foreground group-hover:text-primary transition-colors motion-reduce:transition-none truncate">
  {template.name}
  </span>
- <Badge variant="outline" className="text-xs px-2 py-0 font-medium">
- {template.category}
+ <Badge variant="secondary" className="text-2xs px-2 py-0 font-medium shrink-0">
+ {categoryLabel}
  </Badge>
  </div>
 
- {/* Render Visual / Miniatura Gráfica da Seção */}
- <div className="h-28 rounded-lg bg-background border border-border/60 overflow-hidden relative flex items-center justify-center group-hover:shadow-xs transition-shadow motion-reduce:transition-none">
+ {/* Wireframe Visual Esquemático da Seção */}
+ <div
+ data-wireframe-kind={wireframeKind}
+ className="h-28 rounded-lg bg-muted/40 overflow-hidden relative flex items-center justify-center"
+ >
  {template.previewImageUrl ? (
  <img
  src={template.previewImageUrl}
  alt={template.name}
- className="size-full object-cover group-hover:scale-105 transition-transform duration-300 motion-reduce:transition-none"
+ className="size-full object-cover group-hover:scale-105 transition-transform duration-200 motion-reduce:transition-none"
  />
  ) : (
- <div className="flex flex-col items-center gap-1 text-muted-foreground/50">
- <LayoutTemplate className="size-6" />
- <span className="text-xs font-mono">Prévia da Seção</span>
- </div>
+ <SectionWireframePreview kind={wireframeKind} />
  )}
  <div className="absolute inset-0 bg-primary/0 group-hover:bg-primary/10 transition-colors motion-reduce:transition-none flex items-center justify-center">
- <span className="px-3 py-1 rounded-full bg-primary text-primary-foreground text-xs font-bold opacity-0 group-hover:opacity-100 transition-opacity motion-reduce:transition-none flex items-center gap-1">
- <Plus className="size-3" />
+ <span className="px-3 py-1 rounded-lg bg-primary text-primary-foreground text-xs font-semibold opacity-0 group-hover:opacity-100 transition-opacity motion-reduce:transition-none flex items-center gap-1">
+ <Plus className="size-3.5" />
  <span>Inserir</span>
  </span>
  </div>
@@ -491,12 +847,21 @@ export function BuilderAddPanel3Col({
  {template.description}
  </p>
  </button>
- ))
+ );
+ })
  )}
  </div>
  </ScrollArea>
  </div>
  </div>
+
+ {/* Backdrop clicável no canvas à direita para fechar sem sobreposição residual */}
+ <button
+ type="button"
+ aria-label="Fechar biblioteca ao clicar fora"
+ onClick={onClose}
+ className="hidden md:block flex-1 h-full bg-background/40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+ />
  </div>
  );
 }

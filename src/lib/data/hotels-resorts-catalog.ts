@@ -797,6 +797,19 @@ export function normalizeHotelName(name: string): string {
 }
 
 /**
+ * Gera slug canônico determinístico para URLs de hotéis (/turismo/hoteis/$slug)
+ */
+export function slugifyHotelName(raw: string): string {
+  return raw
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 80);
+}
+
+/**
  * Busca de hotéis no catálogo estático SSOT com suporte a nome, cidade, estado e badges
  */
 export function searchHotelsCatalog(query: string, limit = 20): HotelRecord[] {

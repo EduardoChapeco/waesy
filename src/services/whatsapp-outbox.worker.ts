@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { getServerClient } from "@/lib/supabase";
 import { encryptConversationMessageForThread } from "@/lib/conversation-crypto.server";
-import { sendWithWhatsAppAdapter, OutboundAdapterError, type OutboundInstance } from "./whatsapp-outbound-adapters.server";
+import { sendWithWhatsAppAdapter, sendWhatsAppPresence, OutboundAdapterError, type OutboundInstance } from "./whatsapp-outbound-adapters.server";
 
 const MAX_BACKOFF_SECONDS = 60 * 60;
 
@@ -13,6 +13,7 @@ type ClaimedOutbox = {
   provider: string;
   recipient_phone: string;
   message_type: string;
+  idempotency_key?: string | null;
   payload: Record<string, unknown>;
   attempts: number;
   max_attempts: number;
@@ -32,7 +33,8 @@ export type WhatsAppWorkerResult = {
 };
 
 function backoffSeconds(attempt: number): number {
-  const base = Math.min(MAX_BACKOFF_SECONDS, 30 * 2 ** Math.max(0, attempt - 1));
+  if (attempt <= 1) return 8 + Math.floor(Math.random() * 4);
+  const base = Math.min(MAX_BACKOFF_SECONDS, 30 * 2 ** Math.max(0, attempt - 2));
   return base + Math.floor(Math.random() * Math.min(30, Math.max(1, base / 4)));
 }
 
@@ -76,14 +78,23 @@ async function recordAttempt(db: ReturnType<typeof getServerClient>, row: Claime
   durationMs: number;
   metadata?: Record<string, unknown>;
 }) {
-  await db.from("whatsapp_outbox_attempts").insert({
+  const { error } = await db.from("whatsapp_outbox_attempts").insert({
     outbox_id: row.id,
     store_id: row.store_id,
     worker_id: workerId,
     attempt_number: row.attempts,
     provider: row.provider,
-    ...data,
+    outcome: data.outcome,
+    http_status: data.httpStatus ?? null,
+    external_message_id: data.externalMessageId ?? null,
+    error_code: data.errorCode ?? null,
+    error_message: data.errorMessage ? data.errorMessage.slice(0, 1000) : null,
+    duration_ms: Math.max(0, Math.round(data.durationMs || 0)),
+    metadata: data.metadata ?? {},
   });
+  if (error) {
+    console.warn("[whatsapp-worker] falha ao registrar whatsapp_outbox_attempts:", error.message);
+  }
 }
 
 async function acquireCircuitPermit(db: ReturnType<typeof getServerClient>, instanceId: string, workerId: string): Promise<CircuitPermit> {
@@ -130,16 +141,8 @@ async function resolveTargetChatMessageId(db: ReturnType<typeof getServerClient>
   if (outboxMeta?.idempotency_key && outboxMeta.idempotency_key.startsWith("chat_msg:")) {
     return outboxMeta.idempotency_key.slice("chat_msg:".length);
   }
-  const { data: fallbackMsg } = await db
-    .from("chat_messages")
-    .select("id")
-    .eq("thread_id", row.thread_id)
-    .eq("is_staff_reply", true)
-    .is("external_message_id", null)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  return fallbackMsg?.id || null;
+  // Não faz fallback cego para a última mensagem da thread para nunca corromper mensagens internas/whispers não relacionadas.
+  return null;
 }
 
 async function finalizeFailure(db: ReturnType<typeof getServerClient>, row: ClaimedOutbox, workerId: string, data: {
@@ -227,14 +230,48 @@ async function finalizeFailure(db: ReturnType<typeof getServerClient>, row: Clai
 }
 
 async function resolveInstance(db: ReturnType<typeof getServerClient>, row: ClaimedOutbox): Promise<OutboundInstance> {
+  const { isWhatsAppInstanceTrulyConnected } = await import(
+    "@/lib/whatsapp/whatsapp-connection-ssot.server"
+  );
+  const selectCols =
+    "id, store_id, provider, instance_key, external_instance_id, phone_number_id, public_config, secret_payload_encrypted, is_active, status";
   if (row.channel_instance_id) {
-    const { data, error } = await db.from("whatsapp_channel_instances").select("id, store_id, provider, instance_key, external_instance_id, phone_number_id, public_config, secret_payload_encrypted").eq("id", row.channel_instance_id).eq("store_id", row.store_id).eq("provider", row.provider).eq("is_active", true).maybeSingle();
-    if (error || !data) throw new OutboundAdapterError("INVALID_CHANNEL_INSTANCE", "Instância outbound ausente, inativa ou incompatível com a loja", false);
+    const { data, error } = await db
+      .from("whatsapp_channel_instances")
+      .select(selectCols)
+      .eq("id", row.channel_instance_id)
+      .eq("store_id", row.store_id)
+      .eq("provider", row.provider)
+      .eq("is_active", true)
+      .maybeSingle();
+    if (error || !data || !isWhatsAppInstanceTrulyConnected(data)) {
+      throw new OutboundAdapterError(
+        "INVALID_CHANNEL_INSTANCE",
+        "Instância outbound ausente, desconectada ou incompatível com a loja",
+        false,
+      );
+    }
     return data as OutboundInstance;
   }
-  const { data, error } = await db.from("whatsapp_channel_instances").select("id, store_id, provider, instance_key, external_instance_id, phone_number_id, public_config, secret_payload_encrypted").eq("store_id", row.store_id).eq("provider", row.provider).eq("is_active", true).limit(2);
-  if (error || !data || data.length !== 1) throw new OutboundAdapterError("AMBIGUOUS_CHANNEL_INSTANCE", "Item legado sem instância: é necessário exatamente uma instância ativa compatível", false);
-  return data[0] as OutboundInstance;
+  const { data, error } = await db
+    .from("whatsapp_channel_instances")
+    .select(selectCols)
+    .eq("store_id", row.store_id)
+    .eq("provider", row.provider)
+    .eq("is_active", true)
+    .eq("status", "connected")
+    .limit(2);
+  const connectedList = (Array.isArray(data) ? data : []).filter((inst) =>
+    isWhatsAppInstanceTrulyConnected(inst),
+  );
+  if (error || connectedList.length !== 1) {
+    throw new OutboundAdapterError(
+      "AMBIGUOUS_CHANNEL_INSTANCE",
+      "Item sem instância conectada: é necessário exatamente uma instância WhatsApp conectada compatível",
+      false,
+    );
+  }
+  return connectedList[0] as OutboundInstance;
 }
 
 async function processClaimedRow(db: ReturnType<typeof getServerClient>, row: ClaimedOutbox, workerId: string): Promise<"accepted" | "retryable_failure" | "permanent_failure" | "dead_letter" | "skipped"> {
@@ -266,11 +303,125 @@ async function processClaimedRow(db: ReturnType<typeof getServerClient>, row: Cl
         return "accepted";
       }
     }
+    // Barreira Absoluta de Opt-Out: nunca enviar campanhas, prospecção, follow-up ou IA para contatos que solicitaram saída
+    const msgOrigin = typeof row.payload?.origin === "string" ? row.payload.origin : "";
+    const isExemptDirectOrTransactional =
+      msgOrigin === "waesy_panel" ||
+      msgOrigin === "opt_out_confirmation" ||
+      msgOrigin === "transactional_otp";
+    if (!isExemptDirectOrTransactional) {
+      let optedOut = false;
+      if (row.thread_id) {
+        const { data: thRow } = await db
+          .from("chat_threads")
+          .select("metadata")
+          .eq("id", row.thread_id)
+          .eq("store_id", row.store_id)
+          .maybeSingle();
+        if ((thRow?.metadata as Record<string, unknown> | null)?.whatsapp_opt_out === true) {
+          optedOut = true;
+        }
+      }
+      const digits = String(row.recipient_phone || "").replace(/\D/g, "");
+      if (!optedOut && digits.length >= 8) {
+        const suffix8 = digits.slice(-8);
+        const [leadOpt, custOpt, identOpt] = await Promise.all([
+          db
+            .from("leads_crm")
+            .select("id")
+            .eq("store_id", row.store_id)
+            .eq("whatsapp_opt_out", true)
+            .ilike("phone", `%${suffix8}%`)
+            .limit(1),
+          db
+            .from("customers_crm")
+            .select("id")
+            .eq("store_id", row.store_id)
+            .eq("whatsapp_opt_out", true)
+            .ilike("phone", `%${suffix8}%`)
+            .limit(1),
+          db
+            .from("whatsapp_contact_identities")
+            .select("id")
+            .eq("store_id", row.store_id)
+            .eq("consent_status", "opted_out")
+            .ilike("phone_e164", `%${suffix8}%`)
+            .limit(1),
+        ]);
+        if (
+          (leadOpt.data && leadOpt.data.length > 0) ||
+          (custOpt.data && custOpt.data.length > 0) ||
+          (identOpt.data && identOpt.data.length > 0)
+        ) {
+          optedOut = true;
+        }
+      }
+      if (optedOut) {
+        throw new OutboundAdapterError(
+          "OPT_OUT_SUPPRESSED",
+          "Envio bloqueado automaticamente: contato solicitou opt-out/remoção de mensagens.",
+          false,
+        );
+      }
+    }
+
+    // Respeito real ao expediente comercial para campanhas com guardrail anti-ban ativo
+    if (row.payload?.respect_business_hours === true && !isExemptDirectOrTransactional) {
+      try {
+        const [{ loadStoreRoutingSnapshot }, { resolveAutoRouteForIncomingMessage, computeNextShiftStartIso }] =
+          await Promise.all([
+            import("@/services/attendance-routing-engine.server"),
+            import("@/lib/atendimento/auto-routing-schedule"),
+          ]);
+        const snapshot = await loadStoreRoutingSnapshot(db, row.store_id);
+        const decision = resolveAutoRouteForIncomingMessage({
+          sectorSchedules: snapshot.sectors,
+          agentSchedules: [],
+          companySchedule: snapshot.companySchedule,
+          holidays: snapshot.holidays,
+          activeLoadByAgentId: {},
+          timeZone: snapshot.companySchedule.timeZone || "America/Sao_Paulo",
+        });
+        if (decision.mode === "after_hours") {
+          const nextShiftIso = computeNextShiftStartIso({
+            companySchedule: snapshot.companySchedule,
+            holidays: snapshot.holidays,
+            timeZone: snapshot.companySchedule.timeZone || "America/Sao_Paulo",
+          });
+          await db
+            .from("whatsapp_outbox")
+            .update({
+              status: "pending",
+              next_attempt_at: nextShiftIso,
+              locked_by: null,
+              locked_at: null,
+              last_error_code: "OUTSIDE_BUSINESS_HOURS_DEFERRED",
+              last_error_message: `Envio adiado para o próximo expediente (${nextShiftIso}).`,
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", row.id)
+            .eq("locked_by", workerId);
+          return "skipped";
+        }
+      } catch {
+        // segue envio caso snapshot não esteja disponível em ambiente de teste leve
+      }
+    }
+
     const instance = await resolveInstance(db, row);
     const permit = await acquireCircuitPermit(db, instance.id, workerId);
     if (!permit.allowed) {
       await deferCircuitOpen(db, row, workerId, permit, Date.now() - startedAt);
       return "skipped";
+    }
+    if (msgOrigin === "ai_autonomous" || msgOrigin === "ai_autonomous_voice" || msgOrigin === "ai_sandbox" || msgOrigin === "ai_sandbox_voice" || row.payload?.simulate_presence === true) {
+      const presenceType = row.message_type === "audio" ? "recording" : "composing";
+      const rawDelay =
+        row.message_type === "audio"
+          ? (typeof row.payload?.recording_delay_ms === "number" ? row.payload.recording_delay_ms : row.payload?.typing_delay_ms)
+          : row.payload?.typing_delay_ms;
+      const delayMs = typeof rawDelay === "number" ? rawDelay : (row.message_type === "audio" ? 2200 : 1600);
+      await sendWhatsAppPresence(instance, row.recipient_phone, presenceType, delayMs).catch(() => false);
     }
     const result = await sendWithWhatsAppAdapter(instance, { recipientPhone: row.recipient_phone, messageType: row.message_type, payload: row.payload });
     await recordCircuitResult(db, instance.id, workerId, true);
@@ -280,7 +431,22 @@ async function processClaimedRow(db: ReturnType<typeof getServerClient>, row: Cl
     await refreshCampaignProgress(db, row.id);
     await db.from("whatsapp_delivery_events").upsert({ store_id: row.store_id, phone_number_id: instance.phone_number_id || instance.instance_key, external_message_id: result.externalMessageId, delivery_status: "accepted", recipient_phone: row.recipient_phone, payload: result.response, occurred_at: nowIso }, { onConflict: "store_id,external_message_id,delivery_status" });
     if (row.thread_id) {
-      const text = typeof row.payload.text === "string" ? row.payload.text : `[${row.message_type}]`;
+      const text = typeof row.payload.text === "string" && row.payload.text.trim()
+        ? row.payload.text
+        : typeof row.payload.caption === "string" && row.payload.caption.trim()
+          ? row.payload.caption
+          : `[${row.message_type}]`;
+      const resolvedChannel = row.provider === "instagram_graph_api" ? "instagram" : "whatsapp";
+      const outboxMediaUrl =
+        typeof row.payload.media_url === "string" && row.payload.media_url.trim()
+          ? row.payload.media_url.trim()
+          : typeof row.payload.audio_url === "string" && row.payload.audio_url.trim()
+            ? row.payload.audio_url.trim()
+            : null;
+      const preservedOrigin =
+        typeof row.payload.origin === "string" && row.payload.origin.trim()
+          ? row.payload.origin.trim()
+          : "waesy_panel";
       if (targetChatMsgId) {
         const { data: existingRow } = await db.from("chat_messages").select("id, payload").eq("id", targetChatMsgId).maybeSingle();
         const existingPayload = (existingRow?.payload && typeof existingRow.payload === "object" ? existingRow.payload : {}) as Record<string, unknown>;
@@ -288,6 +454,8 @@ async function processClaimedRow(db: ReturnType<typeof getServerClient>, row: Cl
           .from("chat_messages")
           .update({
             external_message_id: result.externalMessageId,
+            provider_message_id: result.externalMessageId,
+            provider_name: row.provider,
             provider: row.provider,
             delivery_status: "accepted",
             sent_at: nowIso,
@@ -296,7 +464,7 @@ async function processClaimedRow(db: ReturnType<typeof getServerClient>, row: Cl
             error_message: null,
             payload: {
               ...existingPayload,
-              origin: existingPayload.origin || "waesy_panel",
+              origin: existingPayload.origin || preservedOrigin,
               delivery_state: "accepted",
               outbox_id: row.id,
               instance_id: instance.id,
@@ -304,30 +472,73 @@ async function processClaimedRow(db: ReturnType<typeof getServerClient>, row: Cl
             },
           })
           .eq("id", targetChatMsgId);
+        if (row.thread_id) {
+          await db
+            .from("chat_threads")
+            .update({
+              last_staff_reply_at: nowIso,
+              last_message_is_staff: true,
+              updated_at: nowIso,
+            } as any)
+            .eq("id", row.thread_id)
+            .then(() => null, () => null);
+        }
       } else {
-        await db.from("chat_messages").insert({
+        const { error: msgInsertErr } = await db.from("chat_messages").insert({
+          store_id: row.store_id,
           thread_id: row.thread_id,
           message: text,
           message_type: row.message_type,
           is_staff_reply: true,
-          channel: "whatsapp",
+          channel: resolvedChannel,
           is_encrypted: false,
           encryption_version: 1,
           provider: row.provider,
+          provider_name: row.provider,
+          provider_message_id: result.externalMessageId,
           external_message_id: result.externalMessageId,
+          idempotency_key: `wpp_out:${row.store_id}:${row.idempotency_key || row.id}`,
           delivery_status: "accepted",
+          occurred_at: nowIso,
           sent_at: nowIso,
+          attachments: outboxMediaUrl ? [outboxMediaUrl] : [],
           payload: {
-            channel: "whatsapp",
-            origin: "waesy_panel",
+            channel: resolvedChannel,
+            origin: preservedOrigin,
             delivery_state: "accepted",
             outbox_id: row.id,
             provider: row.provider,
             instance_id: instance.id,
             to: row.recipient_phone,
             message_id: result.externalMessageId,
+            ...(typeof row.payload.agent_slug === "string" ? { agent_slug: row.payload.agent_slug } : {}),
+            ...(typeof row.payload.intent === "string" ? { intent: row.payload.intent } : {}),
+            ...(typeof row.payload.transcript === "string" ? { transcript: row.payload.transcript } : {}),
+            ...(row.payload.voice_note === true || row.payload.ptt === true ? { voice_note: true, ptt: true } : {}),
+            ...(outboxMediaUrl
+              ? {
+                  media: {
+                    type: row.message_type,
+                    url: outboxMediaUrl,
+                    mimetype: typeof row.payload.mimetype === "string" ? row.payload.mimetype : undefined,
+                    ...(typeof row.payload.storage_path === "string"
+                      ? { storage_bucket: "chat-media-private", storage_path: row.payload.storage_path, hydrated_at: nowIso }
+                      : {}),
+                  },
+                }
+              : {}),
           },
         });
+        await db
+          .from("chat_threads")
+          .update({
+            last_message_at: nowIso,
+            last_staff_reply_at: nowIso,
+            last_message_is_staff: true,
+            last_message_text: (row.message_type === "audio" ? `[Nota de voz IA]: ${text}` : text).slice(0, 280),
+            updated_at: nowIso,
+          } as any)
+          .eq("id", row.thread_id);
       }
     }
     const schedId =
@@ -375,6 +586,30 @@ export async function runWhatsAppOutboxWorker(options?: {
   const db = getServerClient();
   const runStartedAt = new Date().toISOString();
   await touchWorkerHeartbeat(db, workerId, { status: "running", lastRunAt: runStartedAt });
+
+  // Promove campanhas agendadas vencidas (status = 'scheduled') e mensagens agendadas para o outbox
+  try {
+    const dueIso = new Date().toISOString();
+    const { data: dueCampaigns } = await db
+      .from("whatsapp_campaigns")
+      .select("id, store_id")
+      .eq("status", "scheduled")
+      .not("scheduled_at", "is", null)
+      .lte("scheduled_at", dueIso)
+      .limit(5);
+    if (dueCampaigns && dueCampaigns.length > 0) {
+      const { executeLaunchWhatsAppCampaign } = await import("./whatsapp-automation.functions");
+      for (const camp of dueCampaigns) {
+        if (camp?.id && camp?.store_id) {
+          await executeLaunchWhatsAppCampaign(db, String(camp.store_id), String(camp.id)).catch((err) => {
+            console.warn("[whatsapp-worker] falha ao promover campanha agendada:", errorText(err));
+          });
+        }
+      }
+    }
+  } catch {
+    // resiliente caso tabela nao exista em mocks leves
+  }
 
   // Promove mensagens agendadas com prazo atingido para a fila ativa de outbox
   try {
@@ -494,4 +729,61 @@ export async function runWhatsAppOutboxWorker(options?: {
     lastResult: result,
   });
   return result;
+}
+
+export interface WhatsAppOutboxHeartbeatSnapshot {
+  workerStatus: "running" | "idle" | "degraded" | "failed" | "stale" | "unknown";
+  lastSeenAt: string | null;
+  pendingCount: number;
+  failedCount: number;
+  deadLetterCount: number;
+  isHealthy: boolean;
+}
+
+/** Retorna snapshot leve de saúde da fila canônica `whatsapp_outbox` + worker heartbeat para a UI. */
+export async function getWhatsAppOutboxHeartbeat(
+  db: ReturnType<typeof getServerClient>,
+  storeId: string,
+): Promise<WhatsAppOutboxHeartbeatSnapshot> {
+  const [hbRes, pendingRes, failedRes, dlqRes] = await Promise.all([
+    db
+      .from("whatsapp_worker_heartbeats")
+      .select("status, last_seen_at")
+      .order("last_seen_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    db
+      .from("whatsapp_outbox")
+      .select("id", { count: "exact", head: true })
+      .eq("store_id", storeId)
+      .in("status", ["pending", "processing"]),
+    db
+      .from("whatsapp_outbox")
+      .select("id", { count: "exact", head: true })
+      .eq("store_id", storeId)
+      .eq("status", "failed"),
+    db
+      .from("whatsapp_outbox")
+      .select("id", { count: "exact", head: true })
+      .eq("store_id", storeId)
+      .eq("status", "dead_letter"),
+  ]);
+
+  const lastSeenAt = hbRes?.data?.last_seen_at ? String(hbRes.data.last_seen_at) : null;
+  const lastSeenMs = lastSeenAt ? Date.parse(lastSeenAt) : 0;
+  const isStale = lastSeenMs > 0 && Date.now() - lastSeenMs > 5 * 60_000;
+  const rawStatus = String(hbRes?.data?.status || "unknown") as WhatsAppOutboxHeartbeatSnapshot["workerStatus"];
+  const workerStatus = isStale ? "stale" : rawStatus;
+  const pendingCount = Number(pendingRes?.count || 0);
+  const failedCount = Number(failedRes?.count || 0);
+  const deadLetterCount = Number(dlqRes?.count || 0);
+
+  return {
+    workerStatus,
+    lastSeenAt,
+    pendingCount,
+    failedCount,
+    deadLetterCount,
+    isHealthy: workerStatus !== "failed" && deadLetterCount === 0 && (pendingCount === 0 || !isStale),
+  };
 }

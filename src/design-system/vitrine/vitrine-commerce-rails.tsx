@@ -6,11 +6,11 @@ import {
   Package,
   Plus,
   ShoppingBag,
-  Sparkles,
   Tag,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatMoney } from "@/lib/money";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 import {
   resolveBidirectionalMedia,
   resolveSafeLinkHref,
@@ -188,7 +188,8 @@ export function VitrineProductShelf({
   onAddToCart,
   className,
 }: VitrineProductShelfProps) {
-  const { isMobile, isEditorCanvas } = useEffectiveViewport();
+  const { isMobile, isMedium, isEditorCanvas } = useEffectiveViewport();
+  const brandScope = useBrandedAppScope();
 
   const resolvedProducts = React.useMemo(() => {
     let sourceList: VitrineProductItem[] = [];
@@ -217,7 +218,7 @@ export function VitrineProductShelf({
     return sourceList.slice(0, Math.max(1, maxItems));
   }, [categoryFilter, dataSource, items, liveProducts, maxItems, onlyPromotions]);
 
-  const safeViewAllHref = isEditorCanvas ? undefined : resolveSafeLinkHref(viewAllHref);
+  const safeViewAllHref = isEditorCanvas ? undefined : resolveSafeLinkHref(viewAllHref, brandScope);
 
   if (resolvedProducts.length === 0) {
     if (!isEditorCanvas) return null;
@@ -245,10 +246,10 @@ export function VitrineProductShelf({
       },
       isMobile,
     );
-    const safeLeadHref = isEditorCanvas ? undefined : resolveSafeLinkHref(leadCard.href);
+    const safeLeadHref = isEditorCanvas ? undefined : resolveSafeLinkHref(leadCard.href, brandScope);
 
     const leadBody = (
-      <div className="group relative w-56 sm:w-64 h-full min-h-80 rounded-lg border border-border/70 bg-primary/10 overflow-hidden flex flex-col justify-between p-4 shrink-0 snap-start hover:border-primary/60 transition-colors duration-150 motion-reduce:transition-none">
+      <div className="group relative w-56 sm:w-64 h-full min-h-80 rounded-lg border border-border bg-card overflow-hidden flex flex-col justify-between p-4 shrink-0 snap-start hover:border-primary transition-colors duration-150 motion-reduce:transition-none">
         {mediaSrc && (
           <img
             src={mediaSrc}
@@ -260,17 +261,17 @@ export function VitrineProductShelf({
 
         <div className="relative z-10 flex items-start justify-between">
           {leadCard.badge ? (
-            <span className="px-2 py-1 rounded-md bg-background/90 backdrop-blur-md text-xs font-bold uppercase tracking-wider text-primary">
+            <span className="px-2 py-1 rounded-md bg-card border border-border text-xs font-bold uppercase tracking-wider text-primary">
               {leadCard.badge}
             </span>
           ) : (
-            <span className="size-10 rounded-lg bg-background/90 backdrop-blur-md text-primary flex items-center justify-center">
-              <Sparkles className="size-5" />
+            <span className="size-10 rounded-lg bg-card border border-border text-primary flex items-center justify-center">
+              <Tag className="size-5" />
             </span>
           )}
         </div>
 
-        <div className="relative z-10 rounded-lg bg-background/90 backdrop-blur-md border border-border/60 p-3 space-y-2">
+        <div className="relative z-10 rounded-lg bg-card border border-border p-3 space-y-2">
           {leadCard.title && (
             <h3 className="text-sm sm:text-base font-extrabold text-foreground leading-tight break-words text-wrap">
               {leadCard.title}
@@ -300,13 +301,32 @@ export function VitrineProductShelf({
         </a>
       );
     }
+    if (!isEditorCanvas && brandScope.isBrandedApp && brandScope.onOpenCatalog) {
+      return (
+        <button
+          type="button"
+          onClick={() => brandScope.onOpenCatalog?.()}
+          aria-label={leadCard.title || "Destaque da seção"}
+          className="block text-left shrink-0 rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {leadBody}
+        </button>
+      );
+    }
     return leadBody;
   };
 
   const renderProductCard = (product: VitrineProductItem, idx: number, horizontal = false) => {
     const safeHref = isEditorCanvas
       ? undefined
-      : resolveSafeLinkHref(product.href || (product.slug ? `/produto/${product.slug}` : undefined));
+      : resolveSafeLinkHref(
+          product.href || (product.slug ? `/produto/${product.slug}` : undefined),
+          brandScope,
+        );
+    const rawProductMatch =
+      (liveProducts || []).find(
+        (lp) => String(lp.id) === product.id || String(lp.slug) === product.slug,
+      ) || product;
     const discountPct =
       product.originalPriceCents && product.originalPriceCents > product.priceCents
         ? Math.round(
@@ -367,6 +387,14 @@ export function VitrineProductShelf({
             >
               <span>{actionText}</span>
             </a>
+          ) : brandScope.isBrandedApp && brandScope.onInspectProduct && !isEditorCanvas ? (
+            <button
+              type="button"
+              onClick={() => brandScope.onInspectProduct?.(rawProductMatch)}
+              className="h-11 min-h-11 px-3 rounded-lg bg-primary text-primary-foreground text-xs font-bold inline-flex items-center justify-center shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <span>{actionText}</span>
+            </button>
           ) : (
             <span className="h-11 min-h-11 px-3 rounded-lg bg-muted text-foreground text-xs font-bold inline-flex items-center justify-center shrink-0">
               <span>{actionText}</span>
@@ -406,7 +434,7 @@ export function VitrineProductShelf({
                   </span>
                 )}
                 {product.badge && (
-                  <span className="px-2 py-1 rounded-md bg-background/90 backdrop-blur-md text-foreground text-xs font-bold">
+                  <span className="px-2 py-1 rounded-md bg-card border border-border text-foreground text-xs font-bold">
                     {product.badge}
                   </span>
                 )}
@@ -455,6 +483,15 @@ export function VitrineProductShelf({
               <span>{actionText}</span>
               <ArrowRight className="size-4 shrink-0" />
             </a>
+          ) : brandScope.isBrandedApp && brandScope.onInspectProduct && !isEditorCanvas ? (
+            <button
+              type="button"
+              onClick={() => brandScope.onInspectProduct?.(rawProductMatch)}
+              className="w-full h-11 min-h-11 px-4 rounded-lg bg-primary text-primary-foreground text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer hover:opacity-95 transition-opacity duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <span>{actionText}</span>
+              <ArrowRight className="size-4 shrink-0" />
+            </button>
           ) : (
             <span className="w-full h-11 min-h-11 px-4 rounded-lg bg-primary text-primary-foreground text-xs font-bold inline-flex items-center justify-center gap-2">
               <span>{actionText}</span>
@@ -480,7 +517,7 @@ export function VitrineProductShelf({
               <p className="text-xs sm:text-sm text-muted-foreground">{sectionSubtitle}</p>
             )}
           </div>
-          {viewAllLabel && safeViewAllHref && (
+          {viewAllLabel && safeViewAllHref ? (
             <a
               href={safeViewAllHref}
               className="h-11 min-h-11 px-3 rounded-lg text-xs font-bold text-primary hover:bg-primary/10 inline-flex items-center gap-1 shrink-0 transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -488,7 +525,16 @@ export function VitrineProductShelf({
               <span>{viewAllLabel}</span>
               <ChevronRight className="size-4" />
             </a>
-          )}
+          ) : viewAllLabel && brandScope.isBrandedApp && brandScope.onOpenCatalog && !isEditorCanvas ? (
+            <button
+              type="button"
+              onClick={() => brandScope.onOpenCatalog?.()}
+              className="h-11 min-h-11 px-3 rounded-lg text-xs font-bold text-primary hover:bg-primary/10 inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <span>{viewAllLabel}</span>
+              <ChevronRight className="size-4" />
+            </button>
+          ) : null}
         </div>
       )}
 
@@ -518,11 +564,11 @@ export function VitrineProductShelf({
           {resolvedProducts.map((p, idx) => renderProductCard(p, idx, true))}
         </div>
       ) : desktopLayout === "bento_3" ? (
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+        <div className={cn("grid gap-4", isMedium ? "grid-cols-2" : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3")}>
           {resolvedProducts.map((p, idx) => renderProductCard(p, idx, false))}
         </div>
       ) : desktopLayout === "grid_4col" ? (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        <div className={cn("grid gap-4", isMedium ? "grid-cols-2" : "grid-cols-2 lg:grid-cols-4")}>
           {resolvedProducts.map((p, idx) => renderProductCard(p, idx, false))}
         </div>
       ) : (
@@ -695,7 +741,8 @@ export function VitrineClassifiedsRail({
   liveClassifieds,
   className,
 }: VitrineClassifiedsRailProps) {
-  const { isMobile, isEditorCanvas } = useEffectiveViewport();
+  const { isMobile, isMedium, isEditorCanvas } = useEffectiveViewport();
+  const brandScope = useBrandedAppScope();
 
   const resolvedAds = React.useMemo(() => {
     let list: VitrineClassifiedItem[] = [];
@@ -713,7 +760,7 @@ export function VitrineClassifiedsRail({
     return list.slice(0, Math.max(1, maxItems));
   }, [dataSource, items, liveClassifieds, maxItems, nicheFilter]);
 
-  const safeViewAllHref = isEditorCanvas ? undefined : resolveSafeLinkHref(viewAllHref);
+  const safeViewAllHref = isEditorCanvas ? undefined : resolveSafeLinkHref(viewAllHref, brandScope);
 
   if (resolvedAds.length === 0) {
     if (!isEditorCanvas) return null;
@@ -733,7 +780,9 @@ export function VitrineClassifiedsRail({
   }
 
   const renderAdCard = (ad: VitrineClassifiedItem, idx: number) => {
-    const safeHref = isEditorCanvas ? undefined : resolveSafeLinkHref(ad.href);
+    const safeHref = isEditorCanvas ? undefined : resolveSafeLinkHref(ad.href, brandScope);
+    const rawAdMatch =
+      (liveClassifieds || []).find((lc) => String(lc.id) === ad.id) || ad;
     const actionText = ad.ctaLabel || ctaLabel || "Ver Anúncio";
     const badgeLabel = ad.badge || (ad.niche ? NICHE_LABELS[ad.niche] : undefined);
 
@@ -757,7 +806,7 @@ export function VitrineClassifiedsRail({
               </div>
             )}
             {badgeLabel && (
-              <span className="absolute top-2 left-2 px-2 py-1 rounded-md bg-background/90 backdrop-blur-md text-foreground text-xs font-bold">
+              <span className="absolute top-2 left-2 px-2 py-1 rounded-md bg-card border border-border text-foreground text-xs font-bold">
                 {badgeLabel}
               </span>
             )}
@@ -808,6 +857,15 @@ export function VitrineClassifiedsRail({
               <span>{actionText}</span>
               <ArrowRight className="size-4 shrink-0" />
             </a>
+          ) : brandScope.isBrandedApp && brandScope.onInspectClassified && !isEditorCanvas ? (
+            <button
+              type="button"
+              onClick={() => brandScope.onInspectClassified?.(rawAdMatch)}
+              className="w-full h-11 min-h-11 px-4 rounded-lg bg-primary text-primary-foreground text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer hover:opacity-95 transition-opacity duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <span>{actionText}</span>
+              <ArrowRight className="size-4 shrink-0" />
+            </button>
           ) : (
             <span className="w-full h-11 min-h-11 px-4 rounded-lg bg-primary text-primary-foreground text-xs font-bold inline-flex items-center justify-center gap-2">
               <span>{actionText}</span>
@@ -836,7 +894,7 @@ export function VitrineClassifiedsRail({
           {viewAllLabel && safeViewAllHref && (
             <a
               href={safeViewAllHref}
-              className="h-11 min-h-11 px-3 rounded-lg text-xs font-bold text-primary hover:bg-primary/10 inline-flex items-center gap-1 shrink-0 transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-11 min-h-11 px-3 rounded-lg text-xs font-bold text-primary hover:bg-muted inline-flex items-center gap-1 shrink-0 transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <span>{viewAllLabel}</span>
               <ChevronRight className="size-4" />
@@ -864,11 +922,11 @@ export function VitrineClassifiedsRail({
           </div>
         )
       ) : desktopLayout === "grid_3col" ? (
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+        <div className={cn("grid gap-4", isMedium ? "grid-cols-2" : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3")}>
           {resolvedAds.map((ad, idx) => renderAdCard(ad, idx))}
         </div>
       ) : desktopLayout === "grid_4col" ? (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        <div className={cn("grid gap-4", isMedium ? "grid-cols-2" : "grid-cols-2 lg:grid-cols-4")}>
           {resolvedAds.map((ad, idx) => renderAdCard(ad, idx))}
         </div>
       ) : (

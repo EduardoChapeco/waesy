@@ -171,6 +171,26 @@ export const createMarketplaceOrderFn = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<CreateMarketplaceOrderResult> => {
     const identity = await getServerIdentity().catch(() => null);
     const supabase = getServerClient();
+
+    // Validação Zero-Trust contra Política Global de Pagamentos da Loja (quando configurada)
+    const { data: policyStore } = await supabase
+      .from("stores")
+      .select("id, pix_key, payment_instructions, settings")
+      .eq("id", data.storeId)
+      .maybeSingle();
+
+    if (policyStore?.settings?.payment_policy_v2) {
+      const { resolveStorePaymentPolicy, assertPaymentPolicyCompliance } = await import("@/lib/pricing/payment-policy");
+      const storePolicy = resolveStorePaymentPolicy(policyStore);
+      assertPaymentPolicyCompliance({
+        policy: storePolicy,
+        channel: "online_store",
+        method: data.paymentMethod,
+        totalCents: 0,
+        installments: data.installments,
+      });
+    }
+
     const { data: atomic, error } = await supabase.rpc("create_marketplace_checkout_atomic", {
       p_store_id: data.storeId,
       p_customer_id: identity?.id || null,

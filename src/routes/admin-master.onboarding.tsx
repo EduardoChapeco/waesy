@@ -8,8 +8,11 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
+import { ImageUpload } from "@/components/ui/image-upload";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { AdminB2bOnboardingKanbanPanel } from "@/components/onboarding/AdminB2bOnboardingKanbanPanel";
 import {
   Dialog,
   DialogContent,
@@ -137,11 +140,11 @@ function AdminOnboardingManager() {
   };
 
   return (
-    <div className="space-y-6 max-w-5xl mx-auto px-4 sm:px-0 py-6">
+    <div className="space-y-6 max-w-7xl mx-auto px-4 sm:px-0 py-6">
       <PageHeader
-        eyebrow="Admin Master / UX"
-        title="Motor de Onboarding"
-        description="Gerencie os passos explicativos exibidos aos lojistas e novos usuários."
+        eyebrow="Admin Master / Comercial e UX"
+        title="Onboarding e Funil B2B"
+        description="Gerencie os passos guiados de ativação e acompanhe as conversões de campanhas no Kanban Comercial B2B."
         actions={
           <Button
             type="button"
@@ -154,6 +157,21 @@ function AdminOnboardingManager() {
         }
       />
 
+      <Tabs defaultValue="kanban_b2b" className="space-y-6">
+        <TabsList className="h-11 p-1 rounded-lg bg-muted">
+          <TabsTrigger value="kanban_b2b" className="h-9 px-4 rounded-md text-xs font-semibold cursor-pointer">
+            Funil Comercial B2B
+          </TabsTrigger>
+          <TabsTrigger value="steps" className="h-9 px-4 rounded-md text-xs font-semibold cursor-pointer">
+            Passos do Checklist
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="kanban_b2b" className="outline-none">
+          <AdminB2bOnboardingKanbanPanel />
+        </TabsContent>
+
+        <TabsContent value="steps" className="outline-none">
       <Card className="rounded-lg border border-border/80 shadow-xs">
         <CardHeader>
           <CardTitle className="text-xl">Passos Ativos</CardTitle>
@@ -229,6 +247,8 @@ function AdminOnboardingManager() {
           )}
         </CardContent>
       </Card>
+        </TabsContent>
+      </Tabs>
 
       {/* Modal de Criação / Edição do Passo */}
       <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
@@ -265,15 +285,15 @@ function AdminOnboardingManager() {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-3">
                 <div className="space-y-1">
-                  <Label htmlFor="step-media-url" className="text-xs font-semibold">URL da Mídia (opcional)</Label>
-                  <Input
-                    id="step-media-url"
+                  <Label className="text-xs font-semibold">Mídia do Passo (Upload Nativo)</Label>
+                  <ImageUpload
                     value={mediaUrl}
-                    onChange={(e) => setMediaUrl(e.target.value)}
-                    placeholder="https://..."
-                    className="rounded-lg h-11"
+                    onChange={(url) => setMediaUrl(url)}
+                    onRemove={() => setMediaUrl("")}
+                    bucket="cms-media"
+                    aspectPreset="widescreen"
                   />
                 </div>
 

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { MessageCircle, MessageSquare, UserCheck, Search, Clock, ExternalLink, RefreshCw, Phone, CheckCircle2, Kanban } from "lucide-react";
+import { MessageCircle, MessageSquare, UserCheck, Search, Clock, ExternalLink, RefreshCw, Phone, CheckCircle2, Kanban, Bell, Tag } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -35,7 +35,7 @@ export function WhatsAppLeadsInbox() {
   const qualifyMutation = useMutation({
     mutationFn: (leadId: string) => updateLeadStatus({ data: { leadId, status: "qualified" } }),
     onSuccess: () => {
-      toast.success("Lead qualificado com sucesso. Evento enviado para Meta CAPI e Google Ads.");
+      toast.success("Lead qualificado com sucesso.");
       queryClient.invalidateQueries({ queryKey: ["workspace-whatsapp-leads"] });
       queryClient.invalidateQueries({ queryKey: ["leads"] });
     },
@@ -50,8 +50,9 @@ export function WhatsAppLeadsInbox() {
       toast.error("Telefone inválido.");
       return;
     }
+    const waPhone = cleanPhone.startsWith("55") && cleanPhone.length >= 12 ? cleanPhone : `55${cleanPhone}`;
     const message = encodeURIComponent(`Olá, ${name}! Sou da equipe de atendimento. Como posso te ajudar hoje?`);
-    window.open(`https://wa.me/55${cleanPhone}?text=${message}`, "_blank");
+    window.open(`https://wa.me/${waPhone}?text=${message}`, "_blank");
   };
 
   return (
@@ -129,6 +130,35 @@ export function WhatsAppLeadsInbox() {
                   <span className="font-mono">{lead.phone}</span>
                 </div>
 
+                {/* Tags do Lead WhatsApp */}
+                {Array.isArray(lead.tags) && lead.tags.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1 pt-1">
+                    {lead.tags.slice(0, 3).map((t: string) => (
+                      <span
+                        key={t}
+                        className="text-3xs font-semibold px-2 py-1 rounded-md bg-muted/60 border border-border/70 text-muted-foreground"
+                      >
+                        {t}
+                      </span>
+                    ))}
+                    {lead.tags.length > 3 && (
+                      <span className="text-3xs font-bold px-2 py-1 rounded-md bg-muted text-muted-foreground">
+                        +{lead.tags.length - 3}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {/* Alerta de Follow-up se agendado */}
+                {lead.follow_up_at && (
+                  <div className="pt-1">
+                    <span className="text-3xs font-mono font-bold px-2 py-1 rounded-md bg-warning/10 text-warning border border-warning/30 inline-flex items-center gap-1">
+                      <Bell className="size-3 shrink-0" />
+                      <span>Agendado: {new Date(lead.follow_up_at).toLocaleDateString("pt-BR")}</span>
+                    </span>
+                  </div>
+                )}
+
                 {lead.notes && (
                   <p className="text-xs text-muted-foreground/90 line-clamp-2 bg-muted/40 p-2 rounded-md mt-1 font-sans">
                     {lead.notes}
@@ -149,7 +179,7 @@ export function WhatsAppLeadsInbox() {
                   <span>Qualificar</span>
                 </Button>
 
-                <Button asChild variant="outline" size="sm" className="min-h-11 px-3 rounded-md text-xs font-semibold gap-2 flex-1 sm:flex-none cursor-pointer focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-hidden" title="Abrir Central de Leads e CRM 360°">
+                <Button asChild variant="outline" size="sm" className="min-h-11 sm:min-h-9 sm:h-9 px-3 rounded-lg text-xs font-medium gap-2 flex-1 sm:flex-none cursor-pointer focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-hidden" title="Abrir Central de Leads e CRM">
                   <Link to="/workspace/crm" search={{ search: lead.phone || lead.name || undefined }}>
                     <Kanban className="size-3.5 text-muted-foreground" />
                     <span className="hidden md:inline">CRM</span>
@@ -157,7 +187,7 @@ export function WhatsAppLeadsInbox() {
                 </Button>
 
                 <Button asChild variant="default" size="sm" className="min-h-11 px-4 rounded-md text-xs font-semibold gap-2 flex-1 sm:flex-none cursor-pointer focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-hidden">
-                  <Link to="/workspace/atendimento" search={{ search: lead.phone || undefined, threadId: undefined }}>
+                  <Link to="/workspace/atendimento/chat" search={{ search: lead.phone || undefined, threadId: undefined }}>
                     <MessageSquare className="size-3.5" />
                     <span>SAC</span>
                   </Link>

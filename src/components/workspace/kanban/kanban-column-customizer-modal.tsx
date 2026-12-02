@@ -1,8 +1,22 @@
 import React, { useState, useEffect } from "react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ArrowUp, ArrowDown, Eye, EyeOff, RotateCcw, Check, Sparkles, Plus, Trash2, Clock } from "lucide-react";
+import {
+  ArrowUp,
+  ArrowDown,
+  Eye,
+  EyeOff,
+  RotateCcw,
+  Check,
+  Plus,
+  Trash2,
+  Clock,
+  ShieldCheck,
+  ChevronDown,
+  ChevronUp,
+  Gauge,
+} from "lucide-react";
 import {
   type KanbanStageDTO,
   type KanbanPurpose,
@@ -10,6 +24,12 @@ import {
   resetKanbanStages,
   KANBAN_PRESETS_CATALOG,
 } from "@/services/kanban-config.functions";
+import { listWhatsAppFlows } from "@/services/whatsapp-automation.functions";
+import type { TaskPhaseAutomations, TaskPhaseRules } from "@/lib/tasks/pipe-engine";
+import {
+  formatKanbanActionError,
+  listAllNicheKanbanPresets,
+} from "@/lib/niches/kanban-niche-taxonomy";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
@@ -42,6 +62,25 @@ const COLOR_PRESETS = [
   { value: "var(--accent-foreground)", label: "Destaque" },
 ];
 
+const PHASE_RULE_TOGGLES: Array<{ key: keyof TaskPhaseRules; label: string }> = [
+  { key: "require_assignee", label: "Exigir responsável" },
+  { key: "require_attachment", label: "Exigir anexo/mídia" },
+  { key: "require_checklist_complete", label: "Checklist 100%" },
+  { key: "require_due_date", label: "Exigir entrega" },
+  { key: "require_description", label: "Exigir descrição" },
+  { key: "require_comment", label: "Exigir comentário" },
+];
+
+const CONVERSION_EVENT_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: "", label: "Automático (padrão da etapa)" },
+  { value: "Lead", label: "Meta Lead / GA4 generate_lead" },
+  { value: "QualifiedLead", label: "Meta QualifiedLead / GA4 qualify_lead" },
+  { value: "Schedule", label: "Meta Schedule / Agendamento" },
+  { value: "InitiateCheckout", label: "Meta InitiateCheckout" },
+  { value: "Purchase", label: "Meta Purchase / GA4 purchase" },
+  { value: "SubmitApplication", label: "Meta SubmitApplication" },
+];
+
 export function KanbanColumnCustomizerModal({
   open,
   onOpenChange,
@@ -54,12 +93,27 @@ export function KanbanColumnCustomizerModal({
   const initialStages = currentStages || propStages || [];
   const [stages, setStages] = useState<KanbanStageDTO[]>(initialStages);
   const [isSaving, setIsSaving] = useState(false);
+  const [expandedStageKey, setExpandedStageKey] = useState<string | null>(null);
+  const [cadenceWorkflows, setCadenceWorkflows] = useState<Array<{ id: string; title: string; status: string }>>([]);
+  const isTasksPipe = module === "tasks";
 
   useEffect(() => {
     if (open) {
       setStages(currentStages || propStages || []);
+      setExpandedStageKey(null);
+      if (storeId) {
+        listWhatsAppFlows()
+          .then((flows) => {
+            setCadenceWorkflows(
+              Array.isArray(flows)
+                ? flows.map((f: any) => ({ id: String(f.id), title: String(f.title), status: String(f.status || "draft") }))
+                : [],
+            );
+          })
+          .catch(() => setCadenceWorkflows([]));
+      }
     }
-  }, [open, currentStages, propStages]);
+  }, [open, currentStages, propStages, storeId]);
 
   const handleMove = (index: number, direction: "up" | "down") => {
     const targetIndex = direction === "up" ? index - 1 : index + 1;
@@ -69,32 +123,31 @@ export function KanbanColumnCustomizerModal({
     const [moved] = copy.splice(index, 1);
     copy.splice(targetIndex, 0, moved);
 
-    // Reordenar sort_order
     const reordered = copy.map((s, idx) => ({ ...s, sort_order: idx }));
     setStages(reordered);
   };
 
   const handleTitleChange = (index: number, newTitle: string) => {
     const copy = [...stages];
-    copy[index].title = newTitle;
+    copy[index] = { ...copy[index], title: newTitle };
     setStages(copy);
   };
 
   const handlePurposeChange = (index: number, newPurpose: KanbanPurpose) => {
     const copy = [...stages];
-    copy[index].purpose = newPurpose;
+    copy[index] = { ...copy[index], purpose: newPurpose };
     setStages(copy);
   };
 
   const handleColorChange = (index: number, newColor: string) => {
     const copy = [...stages];
-    copy[index].color = newColor;
+    copy[index] = { ...copy[index], color: newColor };
     setStages(copy);
   };
 
   const handleToggleVisible = (index: number) => {
     const copy = [...stages];
-    copy[index].is_visible = !copy[index].is_visible;
+    copy[index] = { ...copy[index], is_visible: !copy[index].is_visible };
     setStages(copy);
   };
 
@@ -102,11 +155,14 @@ export function KanbanColumnCustomizerModal({
     const newKey = `col_${Date.now()}`;
     const newStage: KanbanStageDTO = {
       stage_key: newKey,
-      title: "Nova Coluna",
+      title: "Nova Fase",
       purpose: "in_progress",
       color: "var(--primary)",
       sort_order: stages.length,
       is_visible: true,
+      wip_limit: undefined,
+      phase_rules: {},
+      automations: {},
     };
     setStages((prev) => [...prev, newStage]);
   };
@@ -121,7 +177,45 @@ export function KanbanColumnCustomizerModal({
 
   const handleSlaChange = (index: number, minutes: number | undefined) => {
     const copy = [...stages];
-    copy[index].sla_minutes = minutes;
+    copy[index] = { ...copy[index], sla_minutes: minutes };
+    setStages(copy);
+  };
+
+  const handleWipLimitChange = (index: number, limit: number | undefined) => {
+    const copy = [...stages];
+    copy[index] = { ...copy[index], wip_limit: limit };
+    setStages(copy);
+  };
+
+  const handleToggleRule = (index: number, ruleKey: keyof TaskPhaseRules) => {
+    const copy = [...stages];
+    const current = copy[index].phase_rules || {};
+    copy[index] = {
+      ...copy[index],
+      phase_rules: { ...current, [ruleKey]: !current[ruleKey] },
+    };
+    setStages(copy);
+  };
+
+  const handleAutomationChange = (index: number, patch: Partial<TaskPhaseAutomations>) => {
+    const copy = [...stages];
+    const current = copy[index].automations || {};
+    copy[index] = {
+      ...copy[index],
+      automations: { ...current, ...patch },
+    };
+    setStages(copy);
+  };
+
+  const handleStageConversionConfig = (
+    index: number,
+    patch: { conversion_event_name?: string | null; auto_cadence_workflow_id?: string | null },
+  ) => {
+    const copy = [...stages];
+    copy[index] = {
+      ...copy[index],
+      ...patch,
+    };
     setStages(copy);
   };
 
@@ -143,9 +237,9 @@ export function KanbanColumnCustomizerModal({
 
       onStagesUpdated(stages);
       onOpenChange(false);
-      toast.success("Colunas do Kanban atualizadas com sucesso!");
+      toast.success("Fases do Pipe atualizadas");
     } catch (err: any) {
-      toast.error(err?.message || "Erro ao salvar colunas");
+      toast.error(formatKanbanActionError(err, "Erro ao salvar fases"));
     } finally {
       setIsSaving(false);
     }
@@ -163,9 +257,9 @@ export function KanbanColumnCustomizerModal({
       });
       setStages(res.defaults);
       onStagesUpdated(res.defaults);
-      toast.success("Colunas restauradas para o padrão!");
+      toast.success("Fases restauradas para o padrão");
     } catch (err: any) {
-      toast.error(err?.message || "Erro ao restaurar colunas");
+      toast.error(formatKanbanActionError(err, "Erro ao restaurar fases"));
     } finally {
       setIsSaving(false);
     }
@@ -173,180 +267,400 @@ export function KanbanColumnCustomizerModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-xl p-0 rounded-lg border border-border/80 bg-background overflow-hidden select-none">
-        <DialogHeader className="p-5 pb-3 border-b border-border/60 bg-muted/20">
+      <DialogContent className="sm:max-w-2xl p-0 rounded-lg border border-border/80 bg-background overflow-hidden select-none">
+        <DialogHeader className="pl-6 pr-16 pt-5 pt-safe-modal pb-4 border-b border-border/60 bg-muted/20">
           <DialogTitle className="text-sm font-bold text-foreground">
-            Personalizar Colunas do Kanban
+            {isTasksPipe ? "Configurar Fases do Pipe" : "Personalizar Colunas do Kanban"}
           </DialogTitle>
-          <DialogDescription className="text-xs text-muted-foreground">
-            Altere nomes, ordem, cores e propósitos semânticos de cada etapa do seu fluxo de trabalho.
-          </DialogDescription>
         </DialogHeader>
 
         {/* Seletor Rápido de Presets por Nicho / Setor */}
-        <div className="px-5 py-3 border-b border-border/40 bg-muted/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Sparkles className="size-3.5 text-primary shrink-0" />
-            <span className="text-2xs text-muted-foreground">
-              <strong className="text-foreground">Modelos do Setor:</strong> Carregue um preset pré-configurado
-            </span>
-          </div>
-          <select
-            onChange={(e) => {
-              const selectedKey = e.target.value;
-              if (selectedKey && KANBAN_PRESETS_CATALOG[selectedKey]) {
-                setStages(KANBAN_PRESETS_CATALOG[selectedKey].stages);
-                toast.success(`Preset "${KANBAN_PRESETS_CATALOG[selectedKey].title}" carregado!`);
-              }
-            }}
-            defaultValue=""
-            className="h-9 px-3 rounded-lg text-xs font-semibold bg-background border border-border/60 text-foreground focus:outline-none cursor-pointer"
-          >
-            <option value="" disabled>Carregar modelo...</option>
-            {Object.values(KANBAN_PRESETS_CATALOG).map((p) => (
-              <option key={p.presetKey} value={p.presetKey}>
-                {p.title}
-              </option>
-            ))}
-          </select>
+        <div className="px-6 py-3 border-b border-border/40 bg-muted/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <span className="text-xs font-medium text-muted-foreground">
+            Modelos do Setor
+          </span>
+          {(() => {
+            const allNichePresets = listAllNicheKanbanPresets();
+            return (
+              <select
+                aria-label="Carregar modelo por setor"
+                onChange={(e) => {
+                  const selectedKey = e.target.value;
+                  const nichePreset = allNichePresets.find((p) => p.nicheId === selectedKey);
+                  if (nichePreset) {
+                    setStages(
+                      nichePreset.stages.map((st, idx) => ({
+                        stage_key: st.stage_key,
+                        title: st.title,
+                        purpose: st.purpose,
+                        color: st.color,
+                        sort_order: idx,
+                        is_visible: true,
+                        wip_limit: undefined,
+                        phase_rules: {},
+                        automations: {},
+                      }))
+                    );
+                    toast.success(`Modelo "${nichePreset.label}" carregado`);
+                    return;
+                  }
+                  if (selectedKey && KANBAN_PRESETS_CATALOG[selectedKey]) {
+                    setStages(KANBAN_PRESETS_CATALOG[selectedKey].stages);
+                    toast.success(`Modelo "${KANBAN_PRESETS_CATALOG[selectedKey].title}" carregado`);
+                  }
+                }}
+                defaultValue=""
+                className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg text-xs font-medium bg-background border border-border/70 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+              >
+                <option value="" disabled>Carregar modelo...</option>
+                {allNichePresets.map((p) => (
+                  <option key={p.nicheId} value={p.nicheId}>
+                    {p.label} ({p.stages.length} fases)
+                  </option>
+                ))}
+              </select>
+            );
+          })()}
         </div>
 
         <div className="p-5 max-h-96 sm:max-h-128 overflow-y-auto no-scrollbar space-y-3">
-          {stages.map((stage, idx) => (
-            <div
-              key={stage.stage_key}
-              className={cn(
-                "p-3 rounded-lg border border-border/70 bg-card flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 transition-colors duration-200",
-                !stage.is_visible && "opacity-50 bg-muted/40"
-              )}
-            >
-              {/* Lado Esquerdo: Indicador de Cor & Título */}
-              <div className="flex items-center gap-3 flex-1 min-w-0">
-                {/* Seletor Rápido de Cor */}
-                <div className="flex items-center gap-1 shrink-0">
-                  <span
-                    className="size-3.5 rounded-full border border-black/10 shrink-0"
-                    style={{ backgroundColor: stage.color }}
-                  />
-                  <select
-                    value={stage.color}
-                    onChange={(e) => handleColorChange(idx, e.target.value)}
-                    className="opacity-0 absolute size-4 cursor-pointer"
-                    title="Mudar cor do indicador"
-                  >
-                    {COLOR_PRESETS.map((c) => (
-                      <option key={c.value} value={c.value}>
-                        {c.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+          <div className="divide-y divide-border/60 rounded-xl border border-border/60 bg-background">
+            {stages.map((stage, idx) => {
+              const rulesCount = stage.phase_rules
+                ? Object.values(stage.phase_rules).filter(Boolean).length
+                : 0;
+              const autoCount =
+                (stage.automations
+                  ? [
+                      stage.automations.notify_assignees,
+                      stage.automations.notify_whatsapp,
+                      stage.automations.spawn_next_recurrence,
+                      Boolean(stage.automations.sync_crm_lead_status),
+                    ].filter(Boolean).length
+                  : 0) +
+                (stage.conversion_event_name ? 1 : 0) +
+                (stage.auto_cadence_workflow_id ? 1 : 0);
+              const isExpanded = expandedStageKey === stage.stage_key;
 
-                {/* Input de Nome da Coluna */}
-                <Input
-                  value={stage.title}
-                  onChange={(e) => handleTitleChange(idx, e.target.value)}
-                  className="h-11 min-h-11 text-base sm:text-xs font-semibold rounded-lg bg-background border-border/60 flex-1 min-w-28"
-                  placeholder="Nome da coluna"
-                />
-              </div>
-
-              {/* Lado Direito: Propósito Semântico & Ações de Reordenação */}
-              <div className="flex items-center gap-2 shrink-0 justify-between sm:justify-end">
-                {/* Propósito */}
-                <select
-                  value={stage.purpose}
-                  onChange={(e) => handlePurposeChange(idx, e.target.value as KanbanPurpose)}
-                  className="h-8 px-2 rounded-lg text-2xs font-semibold bg-muted/50 border border-border/60 text-foreground focus:outline-none cursor-pointer"
-                  title="Propósito da Etapa"
-                >
-                  {PURPOSE_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-
-                {/* SLA (minutos) */}
-                <div className="flex items-center gap-1 bg-muted/40 px-2 py-1 rounded-lg border border-border/40" title="SLA máximo em minutos">
-                  <Clock className="size-3 text-muted-foreground shrink-0" />
-                  <input
-                    type="number"
-                    min={1}
-                    value={stage.sla_minutes || ""}
-                    onChange={(e) => handleSlaChange(idx, e.target.value ? Number(e.target.value) : undefined)}
-                    placeholder="SLA min"
-                    className="w-16 h-6 text-2xs font-mono bg-transparent text-foreground placeholder:text-muted-foreground/50 focus:outline-none"
-                  />
-                </div>
-
-                {/* Botões de Mover Ordem */}
-                <div className="flex items-center gap-1">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    disabled={idx === 0}
-                    onClick={() => handleMove(idx, "up")}
-                    className="size-7 rounded-md text-muted-foreground hover:text-foreground cursor-pointer min-h-11 sm:min-h-0 min-w-11 sm:min-w-0"
-                    title="Mover para a esquerda"
-                  >
-                    <ArrowUp className="size-3.5" />
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    disabled={idx === stages.length - 1}
-                    onClick={() => handleMove(idx, "down")}
-                    className="size-7 rounded-md text-muted-foreground hover:text-foreground cursor-pointer min-h-11 sm:min-h-0 min-w-11 sm:min-w-0"
-                    title="Mover para a direita"
-                  >
-                    <ArrowDown className="size-3.5" />
-                  </Button>
-                </div>
-
-                {/* Alternar Visibilidade */}
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  onClick={() => handleToggleVisible(idx)}
+              return (
+                <div
+                  key={stage.stage_key}
                   className={cn(
-                    "size-7 rounded-md cursor-pointer min-h-11 sm:min-h-0 min-w-11 sm:min-w-0",
-                    stage.is_visible
-                      ? "text-muted-foreground hover:text-foreground"
-                      : "text-rose-500 hover:text-rose-600"
+                    "p-3 space-y-3 transition-colors duration-200",
+                    stage.is_visible === false && "opacity-50 bg-muted/30"
                   )}
-                  title={stage.is_visible ? "Ocultar coluna" : "Mostrar coluna"}
                 >
-                  {stage.is_visible ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}
-                </Button>
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+                    {/* Lado Esquerdo: Indicador de Cor & Título */}
+                    <div className="flex items-center gap-3 flex-1 min-w-0">
+                      <div className="relative flex items-center shrink-0">
+                        <span
+                          className="size-4 rounded-full border border-border shrink-0 waesy-dyn-bg"
+                          style={{ "--dyn-bg": stage.color } as React.CSSProperties}
+                        />
+                        <select
+                          aria-label={`Cor da fase ${stage.title}`}
+                          value={stage.color}
+                          onChange={(e) => handleColorChange(idx, e.target.value)}
+                          className="opacity-0 absolute inset-0 size-4 cursor-pointer"
+                          title="Mudar cor do indicador"
+                        >
+                          {COLOR_PRESETS.map((c) => (
+                            <option key={c.value} value={c.value}>
+                              {c.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
 
-                {/* Excluir Coluna */}
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  onClick={() => handleRemoveStage(idx)}
-                  className="size-7 rounded-md cursor-pointer text-muted-foreground hover:text-destructive min-h-11 sm:min-h-0 min-w-11 sm:min-w-0"
-                  title="Excluir coluna"
-                >
-                  <Trash2 className="size-3.5" />
-                </Button>
-              </div>
-            </div>
-          ))}
+                      <Input
+                        value={stage.title}
+                        onChange={(e) => handleTitleChange(idx, e.target.value)}
+                        className="h-11 min-h-11 sm:h-9 sm:min-h-0 text-sm sm:text-xs font-semibold rounded-lg bg-background border-border/60 flex-1 min-w-28"
+                        placeholder="Nome da fase"
+                      />
+                    </div>
 
-          {/* Botão Adicionar Nova Coluna */}
+                    {/* Lado Direito: Propósito, SLA, WIP & Ações */}
+                    <div className="flex flex-wrap items-center gap-2 shrink-0 justify-between sm:justify-end">
+                      <select
+                        aria-label={`Propósito de ${stage.title}`}
+                        value={stage.purpose}
+                        onChange={(e) => handlePurposeChange(idx, e.target.value as KanbanPurpose)}
+                        className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-2 rounded-lg text-2xs font-semibold bg-muted/50 border border-border/60 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                        title="Propósito da fase"
+                      >
+                        {PURPOSE_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+
+                      {/* SLA (minutos) */}
+                      <div className="flex items-center gap-1 bg-muted/40 px-2 h-11 sm:h-8 rounded-lg border border-border/40" title="SLA máximo em minutos">
+                        <Clock className="size-3 text-muted-foreground shrink-0" />
+                        <input
+                          type="number"
+                          min={1}
+                          aria-label={`SLA em minutos para ${stage.title}`}
+                          value={stage.sla_minutes || ""}
+                          onChange={(e) => handleSlaChange(idx, e.target.value ? Number(e.target.value) : undefined)}
+                          placeholder="SLA min"
+                          className="w-14 h-6 text-2xs font-mono bg-transparent text-foreground placeholder:text-muted-foreground/60 focus:outline-none"
+                        />
+                      </div>
+
+                      {/* WIP Limit (somente Pipe de Tarefas) */}
+                      {isTasksPipe && (
+                        <div className="flex items-center gap-1 bg-muted/40 px-2 h-11 sm:h-8 rounded-lg border border-border/40" title="Limite máximo simultâneo (WIP)">
+                          <Gauge className="size-3 text-muted-foreground shrink-0" />
+                          <input
+                            type="number"
+                            min={1}
+                            max={500}
+                            aria-label={`Limite WIP para ${stage.title}`}
+                            value={stage.wip_limit || ""}
+                            onChange={(e) =>
+                              handleWipLimitChange(idx, e.target.value ? Number(e.target.value) : undefined)
+                            }
+                            placeholder="WIP"
+                            className="w-12 h-6 text-2xs font-mono bg-transparent text-foreground placeholder:text-muted-foreground/60 focus:outline-none"
+                          />
+                        </div>
+                      )}
+
+                      <div className="flex items-center gap-1">
+                        <Button
+                          type="button"
+                          variant={rulesCount + autoCount > 0 ? "secondary" : "ghost"}
+                          size="sm"
+                          onClick={() =>
+                            setExpandedStageKey((cur) => (cur === stage.stage_key ? null : stage.stage_key))
+                          }
+                          className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-2 rounded-lg text-2xs font-semibold gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          title="Conversão Meta/Google, cadência automática e regras"
+                        >
+                          <ShieldCheck className="size-3 text-primary" />
+                          <span className="font-mono">{rulesCount + autoCount}</span>
+                          {isExpanded ? <ChevronUp className="size-3" /> : <ChevronDown className="size-3" />}
+                        </Button>
+
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="iconSm"
+                          disabled={idx === 0}
+                          onClick={() => handleMove(idx, "up")}
+                          className="size-11 min-h-11 min-w-11 sm:size-8 sm:min-h-0 sm:min-w-0 rounded-lg border border-transparent hover:border-border/70 text-muted-foreground hover:text-foreground cursor-pointer"
+                          title="Mover para a esquerda"
+                          aria-label="Mover fase para a esquerda"
+                        >
+                          <ArrowUp className="size-4" />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="iconSm"
+                          disabled={idx === stages.length - 1}
+                          onClick={() => handleMove(idx, "down")}
+                          className="size-11 min-h-11 min-w-11 sm:size-8 sm:min-h-0 sm:min-w-0 rounded-lg border border-transparent hover:border-border/70 text-muted-foreground hover:text-foreground cursor-pointer"
+                          title="Mover para a direita"
+                          aria-label="Mover fase para a direita"
+                        >
+                          <ArrowDown className="size-4" />
+                        </Button>
+
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="iconSm"
+                          onClick={() => handleToggleVisible(idx)}
+                          className={cn(
+                            "size-11 min-h-11 min-w-11 sm:size-8 sm:min-h-0 sm:min-w-0 rounded-lg border border-transparent hover:border-border/70 cursor-pointer",
+                            stage.is_visible
+                              ? "text-muted-foreground hover:text-foreground"
+                              : "text-destructive hover:text-destructive"
+                          )}
+                          title={stage.is_visible ? "Ocultar fase" : "Mostrar fase"}
+                          aria-label={stage.is_visible ? "Ocultar fase" : "Mostrar fase"}
+                        >
+                          {stage.is_visible ? <Eye className="size-4" /> : <EyeOff className="size-4" />}
+                        </Button>
+
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="iconSm"
+                          onClick={() => handleRemoveStage(idx)}
+                          className="size-11 min-h-11 min-w-11 sm:size-8 sm:min-h-0 sm:min-w-0 rounded-lg border border-transparent hover:border-border/70 cursor-pointer text-muted-foreground hover:text-destructive"
+                          title="Excluir fase"
+                          aria-label="Excluir fase"
+                        >
+                          <Trash2 className="size-4" />
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Painel Expandido de Conversão Meta/Google, Cadência Automática & Regras */}
+                  {isExpanded && (
+                    <div className="pt-3 border-t border-border/50 space-y-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div className="space-y-1">
+                          <span className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground block">
+                            Conversão Meta CAPI / Google
+                          </span>
+                          <select
+                            aria-label={`Evento de conversão para ${stage.title}`}
+                            value={stage.conversion_event_name || ""}
+                            onChange={(e) =>
+                              handleStageConversionConfig(idx, {
+                                conversion_event_name: e.target.value || null,
+                              })
+                            }
+                            className="w-full h-11 min-h-11 sm:h-9 sm:min-h-0 px-2 rounded-lg text-xs bg-muted/40 border border-border/60 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                          >
+                            {CONVERSION_EVENT_OPTIONS.map((opt) => (
+                              <option key={opt.value || "auto"} value={opt.value}>
+                                {opt.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="space-y-1">
+                          <span className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground block">
+                            Cadência WhatsApp Automática
+                          </span>
+                          <select
+                            aria-label={`Cadência automática para ${stage.title}`}
+                            value={stage.auto_cadence_workflow_id || ""}
+                            onChange={(e) =>
+                              handleStageConversionConfig(idx, {
+                                auto_cadence_workflow_id: e.target.value || null,
+                              })
+                            }
+                            className="w-full h-11 min-h-11 sm:h-9 sm:min-h-0 px-2 rounded-lg text-xs bg-muted/40 border border-border/60 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                          >
+                            <option value="">Usar apenas gatilho padrão</option>
+                            {cadenceWorkflows.map((wf) => (
+                              <option key={wf.id} value={wf.id}>
+                                {wf.title} ({wf.status === "active" ? "Ativo" : "Rascunho"})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+
+                      {isTasksPipe && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-border/40">
+                          {/* Regras Obrigatórias */}
+                          <div className="space-y-2">
+                            <span className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground block">
+                              Regras de Entrada na Fase
+                            </span>
+                            <div className="space-y-1">
+                              {PHASE_RULE_TOGGLES.map((rule) => {
+                                const checked = Boolean(stage.phase_rules?.[rule.key]);
+                                return (
+                                  <label
+                                    key={rule.key}
+                                    className="flex items-center gap-2 py-1 text-xs text-foreground cursor-pointer select-none"
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      onChange={() => handleToggleRule(idx, rule.key)}
+                                      className="size-4 rounded border-border accent-primary cursor-pointer"
+                                    />
+                                    <span>{rule.label}</span>
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          {/* Automações */}
+                          <div className="space-y-2">
+                            <span className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground block">
+                              Automações ao Mover
+                            </span>
+                            <div className="space-y-1">
+                              <label className="flex items-center gap-2 py-1 text-xs text-foreground cursor-pointer select-none">
+                                <input
+                                  type="checkbox"
+                                  checked={Boolean(stage.automations?.notify_assignees)}
+                                  onChange={(e) =>
+                                    handleAutomationChange(idx, { notify_assignees: e.target.checked })
+                                  }
+                                  className="size-4 rounded border-border accent-primary cursor-pointer"
+                                />
+                                <span>Notificar responsáveis</span>
+                              </label>
+                              <label className="flex items-center gap-2 py-1 text-xs text-foreground cursor-pointer select-none">
+                                <input
+                                  type="checkbox"
+                                  checked={Boolean(stage.automations?.notify_whatsapp)}
+                                  onChange={(e) =>
+                                    handleAutomationChange(idx, { notify_whatsapp: e.target.checked })
+                                  }
+                                  className="size-4 rounded border-border accent-primary cursor-pointer"
+                                />
+                                <span>Enviar aviso WhatsApp</span>
+                              </label>
+                              <label className="flex items-center gap-2 py-1 text-xs text-foreground cursor-pointer select-none">
+                                <input
+                                  type="checkbox"
+                                  checked={Boolean(stage.automations?.spawn_next_recurrence)}
+                                  onChange={(e) =>
+                                    handleAutomationChange(idx, {
+                                      spawn_next_recurrence: e.target.checked,
+                                    })
+                                  }
+                                  className="size-4 rounded border-border accent-primary cursor-pointer"
+                                />
+                                <span>Gerar próxima recorrência</span>
+                              </label>
+                              <div className="pt-2 space-y-1">
+                                <span className="text-3xs font-medium text-muted-foreground block">
+                                  Sincronizar Lead CRM vinculado
+                                </span>
+                                <select
+                                  aria-label="Sincronizar status do Lead CRM"
+                                  value={stage.automations?.sync_crm_lead_status || ""}
+                                  onChange={(e) =>
+                                    handleAutomationChange(idx, {
+                                      sync_crm_lead_status: (e.target.value || null) as any,
+                                    })
+                                  }
+                                  className="w-full h-11 min-h-11 sm:h-8 sm:min-h-0 px-2 rounded-lg text-xs bg-muted/40 border border-border/60 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                >
+                                  <option value="">Não alterar CRM</option>
+                                  <option value="in_progress">Em Atendimento</option>
+                                  <option value="proposal_sent">Proposta Enviada</option>
+                                  <option value="won">Negócio Ganho</option>
+                                </select>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
           <Button
             type="button"
             variant="outline"
             onClick={handleAddStage}
             className="w-full h-11 min-h-11 rounded-lg border-dashed border-border/70 hover:border-primary text-xs font-semibold gap-2 cursor-pointer text-muted-foreground hover:text-foreground"
           >
-            <Plus className="size-3.5" />
-            <span>Adicionar Nova Coluna</span>
+            <Plus className="size-4" />
+            <span>Adicionar Nova Fase</span>
           </Button>
         </div>
 
@@ -357,7 +671,7 @@ export function KanbanColumnCustomizerModal({
             size="sm"
             onClick={handleReset}
             disabled={isSaving}
-            className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold text-muted-foreground hover:text-foreground gap-2 cursor-pointer shadow-none focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold text-muted-foreground hover:text-foreground gap-2 cursor-pointer shadow-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <RotateCcw className="size-3" />
             <span>Restaurar Padrão</span>
@@ -370,7 +684,7 @@ export function KanbanColumnCustomizerModal({
               size="sm"
               onClick={() => onOpenChange(false)}
               disabled={isSaving}
-              className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               Cancelar
             </Button>
@@ -379,9 +693,9 @@ export function KanbanColumnCustomizerModal({
               size="sm"
               onClick={handleSave}
               disabled={isSaving}
-              className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold bg-primary text-primary-foreground gap-2 cursor-pointer shadow-xs focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold bg-primary text-primary-foreground gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <Check className="size-3.5" />
+              <Check className="size-4" />
               <span>{isSaving ? "Salvando..." : "Salvar Alterações"}</span>
             </Button>
           </div>

@@ -5,6 +5,7 @@
  * Consumido de forma 100% simétrica por `OmniEditor` (preview) e `OmniPageRenderer` (produção).
  */
 
+import type React from "react";
 import type { OmniBlockInstance, OmniPageDocument } from "@/types/omni-builder";
 
 export interface BuilderRuntimeDatasets {
@@ -21,6 +22,11 @@ export interface BuilderRuntimeDatasets {
   hotpages?: any[];
   newsArticles?: any[];
   sponsors?: any[];
+  reviews?: any[];
+  cmsCollections?: any[];
+  navigationMenus?: any[];
+  cmsItems?: any[];
+  activeCmsCollection?: any;
 }
 
 function normalizeToken(value: unknown): string {
@@ -90,12 +96,21 @@ export function isBlockVisibleForCity(
  */
 export function getBlockDeviceVisibilityClass(
   block: Pick<OmniBlockInstance, "config" | "styling">,
+  forcedViewport?: "desktop" | "tablet" | "mobile" | "native_app" | null,
 ): string {
   const deviceVisibility = block?.styling?.deviceVisibility;
   const hideOnMobile = Boolean(block?.config?.hideOnMobile) || deviceVisibility === "desktop_only";
   const hideOnDesktop = Boolean(block?.config?.hideOnDesktop) || deviceVisibility === "mobile_only";
 
   if (hideOnMobile && hideOnDesktop) return "hidden";
+  if (forcedViewport === "mobile" || forcedViewport === "native_app") {
+    if (hideOnMobile) return "hidden";
+    if (hideOnDesktop) return "block";
+  }
+  if (forcedViewport === "desktop" || forcedViewport === "tablet") {
+    if (hideOnDesktop) return "hidden";
+    if (hideOnMobile) return "block";
+  }
   if (hideOnMobile) return "hidden md:block";
   if (hideOnDesktop) return "md:hidden";
   return "";
@@ -107,7 +122,12 @@ export function getBlockDeviceVisibilityClass(
  * preservando integralmente os tokens CSS nativos do Light/Dark Mode.
  */
 export function shouldApplyCustomDocumentTheme(
-  theme?: (OmniPageDocument["theme"] & { customThemeEnabled?: boolean }) | null,
+  theme?: (Partial<OmniPageDocument["theme"]> & {
+    customThemeEnabled?: boolean;
+    headingFont?: string;
+    bodyFont?: string;
+    surfaceStyle?: string;
+  }) | null,
 ): boolean {
   if (!theme) return false;
   if (typeof theme.customThemeEnabled === "boolean") {
@@ -115,11 +135,264 @@ export function shouldApplyCustomDocumentTheme(
   }
   const bg = (theme.backgroundColor || "").trim().toLowerCase();
   const fg = (theme.textColor || "").trim().toLowerCase();
+  const primary = (theme.primaryColor || "").trim().toLowerCase();
   // design-lint-ignore DL-01 reason:"Comparação de tokens para detecção de tema padrão" expiry:"2027-12-31"
-  const isDefaultBg = !bg || bg === "#ffffff" || bg === "#fff";
+  const isDefaultBg = !bg || bg === "#ffffff" || bg === "#fff" || bg === "var(--background)";
   // design-lint-ignore DL-01 reason:"Comparação de tokens para detecção de tema padrão" expiry:"2027-12-31"
-  const isDefaultFg = !fg || fg === "#09090b" || fg === "#000000";
-  return !isDefaultBg || !isDefaultFg;
+  const isDefaultFg = !fg || fg === "#09090b" || fg === "#000000" || fg === "var(--foreground)";
+  // design-lint-ignore DL-01 reason:"Comparação de tokens para detecção de tema padrão" expiry:"2027-12-31"
+  const isDefaultPrimary = !primary || primary === "#09090b" || primary === "#000000" || primary === "var(--primary)";
+  return !isDefaultBg || !isDefaultFg || !isDefaultPrimary;
+}
+
+/**
+ * Determina se uma cor hexadecimal possui luminância relativa escura (W3C WCAG 2.2).
+ */
+export function isHexColorDark(color?: string | null): boolean {
+  if (!color || !color.trim().startsWith("#")) return true;
+  let hex = color.trim().slice(1);
+  if (hex.length === 3) {
+    hex = hex
+      .split("")
+      .map((c) => `${c}${c}`)
+      .join("");
+  }
+  if (hex.length !== 6) return true;
+  const r = Number.parseInt(hex.slice(0, 2), 16) / 255;
+  const g = Number.parseInt(hex.slice(2, 4), 16) / 255;
+  const b = Number.parseInt(hex.slice(4, 6), 16) / 255;
+  if ([r, g, b].some((n) => Number.isNaN(n))) return true;
+  const toLinear = (c: number) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const lum = 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
+  return lum <= 0.42;
+}
+
+/**
+ * Calcula se uma cor hexadecimal requer texto claro ou escuro (luminância relativa W3C).
+ * Permite personalização irrestrita de cores de marca sem perda de legibilidade WCAG AA.
+ */
+export function pickContrastForeground(color?: string | null): string {
+  // design-lint-ignore DL-01 reason:"Fallback padrão de alto contraste WCAG" expiry:"2027-12-31"
+  const fallbackDark = "#09090b";
+  // design-lint-ignore DL-01 reason:"Fallback padrão de alto contraste WCAG" expiry:"2027-12-31"
+  const fallbackLight = "#ffffff";
+  return !isHexColorDark(color) ? fallbackDark : fallbackLight;
+}
+
+export type CanvasIsolationScheme = "light" | "dark";
+
+export function getDocumentThemeIsolationScheme(
+  theme?: (Partial<OmniPageDocument["theme"]> & {
+    customThemeEnabled?: boolean;
+    headingFont?: string;
+    bodyFont?: string;
+    surfaceStyle?: string;
+  }) | null,
+  options?: { forceIsolate?: boolean },
+): CanvasIsolationScheme | undefined {
+  const applyCustom = Boolean(options?.forceIsolate) || shouldApplyCustomDocumentTheme(theme);
+  if (!applyCustom) return undefined;
+  // design-lint-ignore DL-01 reason:"Detecção de luminância do fundo isolado" expiry:"2027-12-31"
+  const bg = theme?.backgroundColor && theme.backgroundColor !== "var(--background)" ? theme.backgroundColor : "#ffffff";
+  return isHexColorDark(bg) ? "dark" : "light";
+}
+
+/**
+ * Gera os estilos inline e as variáveis CSS escopadas (`--background`, `--color-background`,
+ * `--foreground`, `--color-foreground`, `--primary`, `--color-primary`, `--card`, `--muted-foreground`, etc.)
+ * para isolar completamente o canvas do editor e o site publicado do tema do sistema operacional/Waesy.
+ */
+export function getDocumentThemeCanvasStyle(
+  theme?: (Partial<OmniPageDocument["theme"]> & {
+    customThemeEnabled?: boolean;
+    headingFont?: string;
+    bodyFont?: string;
+    surfaceStyle?: string;
+  }) | null,
+  options?: { forceIsolate?: boolean; settings?: Record<string, any> | null },
+): React.CSSProperties {
+  const applyCustom = Boolean(options?.forceIsolate) || shouldApplyCustomDocumentTheme(theme);
+  const fontFamily = theme?.bodyFont || theme?.fontFamily;
+  const buttonStyler = options?.settings?.buttonStyler as
+    | { shape?: string; uppercase?: boolean; borderWidthPx?: number }
+    | undefined;
+  const btnRadiusToken =
+    buttonStyler?.shape === "pill"
+      ? "9999px"
+      : buttonStyler?.shape === "sharp"
+        ? "0px"
+        : buttonStyler?.shape === "rounded" || theme?.borderRadius === "2xl"
+          ? "16px"
+          : "12px";
+  const radiusTokenMap: Record<string, string> = {
+    none: "0px",
+    sm: "0.375rem",
+    md: "0.5rem",
+    lg: "0.75rem",
+    xl: "1rem",
+    "2xl": "1.5rem",
+    full: "9999px",
+  };
+  const stylerVars: Record<string, string> = {};
+  if (buttonStyler) {
+    stylerVars["--builder-btn-radius"] = btnRadiusToken;
+    stylerVars["--builder-btn-transform"] = buttonStyler.uppercase ? "uppercase" : "none";
+  }
+  if (theme?.headingFont) {
+    stylerVars["--builder-heading-font"] = theme.headingFont;
+  }
+  if (theme?.borderRadius && radiusTokenMap[theme.borderRadius]) {
+    stylerVars["--radius"] = radiusTokenMap[theme.borderRadius];
+  }
+
+  if (!applyCustom) {
+    if ((fontFamily && fontFamily !== "Inter, sans-serif") || Object.keys(stylerVars).length > 0) {
+      return {
+        ...(fontFamily ? { fontFamily, "--font-sans": fontFamily } : {}),
+        ...stylerVars,
+      } as React.CSSProperties;
+    }
+    return {};
+  }
+
+  // design-lint-ignore DL-01 reason:"Isolamento de canvas do site editado contra o tema do sistema" expiry:"2027-12-31"
+  const bg = theme?.backgroundColor && theme.backgroundColor !== "var(--background)" ? theme.backgroundColor : "#ffffff";
+  // design-lint-ignore DL-01 reason:"Isolamento de canvas do site editado contra o tema do sistema" expiry:"2027-12-31"
+  const fg = theme?.textColor && theme.textColor !== "var(--foreground)" ? theme.textColor : "#09090b";
+  // design-lint-ignore DL-01 reason:"Isolamento de canvas do site editado contra o tema do sistema" expiry:"2027-12-31"
+  const primary = theme?.primaryColor && theme.primaryColor !== "var(--primary)" ? theme.primaryColor : "#09090b";
+  const primaryFg = pickContrastForeground(primary);
+  const isBgDark = isHexColorDark(bg);
+  const headingFont = theme?.headingFont;
+
+  const cardSurface = `color-mix(in srgb, ${bg} 94%, ${fg} 6%)`;
+  const popoverSurface = `color-mix(in srgb, ${bg} 96%, ${fg} 4%)`;
+  const mutedSurface = `color-mix(in srgb, ${bg} 88%, ${fg} 12%)`;
+  const hoverSurface = `color-mix(in srgb, ${bg} 84%, ${fg} 16%)`;
+  const activeSurface = `color-mix(in srgb, ${bg} 78%, ${fg} 22%)`;
+  const secondarySurface = `color-mix(in srgb, ${bg} 90%, ${primary} 10%)`;
+  const accentSurface = `color-mix(in srgb, ${primary} 14%, ${bg} 86%)`;
+  const mutedFg = `color-mix(in srgb, ${fg} 68%, ${bg} 32%)`;
+  const tertiaryFg = `color-mix(in srgb, ${fg} 52%, ${bg} 48%)`;
+  const borderToken = `color-mix(in srgb, ${fg} 16%, ${bg} 84%)`;
+  const borderStrongToken = `color-mix(in srgb, ${fg} 32%, ${bg} 68%)`;
+
+  return {
+    backgroundColor: bg,
+    color: fg,
+    colorScheme: isBgDark ? "dark" : "light",
+    ...(fontFamily ? { fontFamily, "--font-sans": fontFamily, "--font-master": fontFamily, "--p-body-font": fontFamily } : {}),
+    ...(headingFont ? { "--font-display": headingFont, "--font-editorial": headingFont, "--p-heading-font": headingFont } : {}),
+    ...stylerVars,
+    "--background": bg,
+    "--color-background": bg,
+    "--canvas": bg,
+    "--color-canvas": bg,
+    "--surface-canvas": bg,
+    "--foreground": fg,
+    "--color-foreground": fg,
+    "--text-primary": fg,
+    "--color-text-primary": fg,
+    "--text-secondary": mutedFg,
+    "--color-text-secondary": mutedFg,
+    "--text-tertiary": tertiaryFg,
+    "--color-text-tertiary": tertiaryFg,
+    "--text-muted": mutedFg,
+    "--color-text-muted": mutedFg,
+    "--text-inverse": primaryFg,
+    "--color-text-inverse": primaryFg,
+    "--card": cardSurface,
+    "--color-card": cardSurface,
+    "--card-bg": cardSurface,
+    "--surface": cardSurface,
+    "--color-surface": cardSurface,
+    "--surface-card": cardSurface,
+    "--color-surface-card": cardSurface,
+    "--surface-raised": bg,
+    "--color-surface-raised": bg,
+    "--surface-subtle": mutedSurface,
+    "--color-surface-subtle": mutedSurface,
+    "--surface-muted": mutedSurface,
+    "--color-surface-muted": mutedSurface,
+    "--surface-hover": hoverSurface,
+    "--color-surface-hover": hoverSurface,
+    "--surface-active": activeSurface,
+    "--color-surface-active": activeSurface,
+    "--card-foreground": fg,
+    "--color-card-foreground": fg,
+    "--popover": popoverSurface,
+    "--color-popover": popoverSurface,
+    "--popover-foreground": fg,
+    "--color-popover-foreground": fg,
+    "--primary": primary,
+    "--color-primary": primary,
+    "--primary-foreground": primaryFg,
+    "--color-primary-foreground": primaryFg,
+    "--secondary": secondarySurface,
+    "--color-secondary": secondarySurface,
+    "--secondary-foreground": fg,
+    "--color-secondary-foreground": fg,
+    "--accent": accentSurface,
+    "--color-accent": accentSurface,
+    "--accent-foreground": fg,
+    "--color-accent-foreground": fg,
+    "--accent-soft": accentSurface,
+    "--color-accent-soft": accentSurface,
+    "--muted": mutedSurface,
+    "--color-muted": mutedSurface,
+    "--muted-foreground": mutedFg,
+    "--color-muted-foreground": mutedFg,
+    "--border": borderToken,
+    "--color-border": borderToken,
+    "--border-subtle": borderToken,
+    "--color-border-subtle": borderToken,
+    "--border-default": borderToken,
+    "--color-border-default": borderToken,
+    "--border-control": borderToken,
+    "--color-border-control": borderToken,
+    "--border-strong": borderStrongToken,
+    "--color-border-strong": borderStrongToken,
+    "--border-focus": primary,
+    "--color-border-focus": primary,
+    "--input": borderToken,
+    "--color-input": borderToken,
+    "--input-bg": bg,
+    "--input-border": borderToken,
+    "--ring": primary,
+    "--color-ring": primary,
+    "--button-primary-bg": primary,
+    "--button-primary-text": primaryFg,
+    "--button-secondary-bg": cardSurface,
+    "--button-secondary-border": borderToken,
+    "--button-secondary-text": fg,
+    "--p-bg": bg,
+    "--p-surface": cardSurface,
+    "--p-subtle": mutedSurface,
+    "--p-ink": fg,
+    "--p-muted": mutedFg,
+    "--p-border": borderToken,
+    "--p-brand": primary,
+    "--p-brand-fg": primaryFg,
+    "--p-brand-soft": accentSurface,
+  } as React.CSSProperties;
+}
+
+export function getDocumentThemeContainerProps(
+  theme?: (Partial<OmniPageDocument["theme"]> & {
+    customThemeEnabled?: boolean;
+    headingFont?: string;
+    bodyFont?: string;
+    surfaceStyle?: string;
+  }) | null,
+  options?: { forceIsolate?: boolean; settings?: Record<string, any> | null },
+): {
+  style: React.CSSProperties;
+  isolationScheme?: CanvasIsolationScheme;
+} {
+  return {
+    style: getDocumentThemeCanvasStyle(theme, options),
+    isolationScheme: getDocumentThemeIsolationScheme(theme, options),
+  };
 }
 
 function extractNumericPrice(item: Record<string, any>): number {
@@ -292,6 +565,8 @@ export function resolveBlockBoundData(
 
   const hasExplicitFilter = Boolean(
     binding?.entity ||
+      binding?.cmsCollectionSlug ||
+      block.type === "cms_collection_grid" ||
       binding?.categoryFilter ||
       binding?.nicheFilter ||
       binding?.cityFilter ||
@@ -299,6 +574,7 @@ export function resolveBlockBoundData(
       binding?.sort ||
       binding?.limit ||
       binding?.tenantScope ||
+      cfg.collectionSlug ||
       cfg.categoryFilter ||
       cfg.nicheFilter ||
       cfg.cityFilter ||
@@ -336,7 +612,28 @@ export function resolveBlockBoundData(
     }
   };
 
-  if (targetEntity === "products") {
+  if (targetEntity === "cms_collection" || block.type === "cms_collection_grid") {
+    const requestedSlug = binding?.cmsCollectionSlug || cfg.collectionSlug || cfg.cmsCollectionSlug || "";
+    const allCols = Array.isArray(datasets.cmsCollections) ? datasets.cmsCollections : [];
+    const matchedCol = requestedSlug
+      ? allCols.find((c: any) => c.slug === requestedSlug || c.id === requestedSlug)
+      : allCols[0];
+    if (matchedCol) {
+      next.activeCmsCollection = matchedCol;
+      const flatItems = (Array.isArray(matchedCol.items) ? matchedCol.items : [])
+        .filter((it: any) => !it?.status || it.status === "published")
+        .map((it: any) => ({
+          ...it,
+          ...(it.data && typeof it.data === "object" ? it.data : {}),
+          id: it.id,
+          title: it.title || it.data?.title || it.data?.titulo || "Item",
+          city: it.city_filter || it.data?.city || "",
+        }));
+      next.cmsItems = filterAndSortItems(flatItems, filterOpts);
+    } else {
+      next.cmsItems = [];
+    }
+  } else if (targetEntity === "products") {
     applyTo("products");
   } else if (targetEntity === "stores") {
     applyTo("stores");
@@ -344,6 +641,8 @@ export function resolveBlockBoundData(
     applyTo("classifieds");
   } else if (targetEntity === "posts") {
     applyTo("posts");
+  } else if (targetEntity === "reviews") {
+    applyTo("reviews");
   } else if (targetEntity === "events") {
     applyTo("events");
   } else if (targetEntity === "jobs") {
@@ -368,6 +667,8 @@ export function resolveBlockBoundData(
       applyTo("banners");
     } else if (block.type.includes("news")) {
       applyTo("newsArticles");
+    } else if (block.type.includes("testimonial") || block.type.includes("reputation")) {
+      applyTo("reviews");
     } else if (block.type === "vitrine_ecosystem_rail") {
       const entityType = cfg.entityType || "events";
       if (entityType === "events" || entityType === "jobs" || entityType === "stores" || entityType === "hotpages") {

@@ -132,6 +132,8 @@ export const listConfiguredSecrets = createServerFn({ method: "GET" }).handler(a
 });
 
 export const getAICapabilityBindings = createServerFn({ method: "GET" }).handler(async () => {
+ const identity = await getIdentity();
+ if (!identity?.id) throw new Error("Não autenticado");
  const supabase = getServerClient();
 
  const { data, error } = await supabase
@@ -545,7 +547,7 @@ export async function internalTestSecretKeyConnection(
 
     if (provider === "steel") {
       const res = await fetch("https://api.steel.dev/v1/sessions", {
-        headers: { "x-steel-api-key": keyToTest },
+        headers: { "Steel-Api-Key": keyToTest },
         signal: AbortSignal.timeout(8000),
       });
       if (res.ok || res.status === 200) {

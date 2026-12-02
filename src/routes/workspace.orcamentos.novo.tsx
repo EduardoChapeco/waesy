@@ -1,12 +1,19 @@
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { PLATFORM_LOCATION } from "@/lib/brand.config";
-import { ArrowLeft, Loader2, Plus, Trash2, User, Plane, Building2, MapPin, Calendar, DollarSign, FileSpreadsheet, CheckCircle2, ShieldCheck, Luggage, Clock, Car, Compass, ArrowRight, FileCheck2, Image as ImageIcon, FileText, Boxes, Wrench, Package, MessageCircle } from "lucide-react";
+import { ArrowLeft, Loader2, Plus, Trash2, User, Plane, Building2, MapPin, Calendar, DollarSign, FileSpreadsheet, CheckCircle2, ShieldCheck, Luggage, Clock, Car, Compass, ArrowRight, FileCheck2, Image as ImageIcon, FileText, Boxes, Wrench, Package, MessageCircle, Database, Copy, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { NativeBackButton } from "@/components/ui/native-back-button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { WaesyDocumentEditor } from "@/components/studio/WaesyDocumentEditor";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -16,100 +23,190 @@ import { ImageUpload } from "@/components/ui/image-upload";
 import { useQuery } from "@tanstack/react-query";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { createTravelProposal, updateTravelProposal, type FlightSegmentDTO, type HotelOptionDTO, type ItineraryDayDTO, type PricingBreakdownDTO } from "@/services/travel-proposal.functions";
+import {
+  createTravelProposal,
+  updateTravelProposal,
+  listStoreCatalogItemsForProposal,
+  type FlightSegmentDTO,
+  type HotelOptionDTO,
+  type ItineraryDayDTO,
+  type PricingBreakdownDTO,
+  type TourOptionDTO,
+  type TransferDTO,
+} from "@/services/travel-proposal.functions";
+import {
+  normalizeHotelsList,
+  normalizeToursList,
+  normalizeTransfersList,
+  type ProposalWebPageDTO,
+} from "@/lib/tourism/proposal-normalization";
+import {
+  formatFlightStopsSummary,
+  resolveFlightStopsCount,
+  syncFlightConnectionDetails,
+} from "@/lib/tourism/flight-connections";
 import { createQuote, type QuoteItemInput } from "@/services/quotes.functions";
 import { getStoreSettings } from "@/services/store.functions";
-import { listCustomers } from "@/services/crm.functions";
+import { listCustomers, getLeadById } from "@/services/crm.functions";
 import { listAdminProducts } from "@/services/admin-catalog.functions";
-import { getNicheSemantics } from "@/lib/niche-semantics";
+import {
+  formatDynamicFieldLabel,
+  getNicheContractBlueprint,
+  normalizeCustomFieldMap,
+  type UnifiedBridgeCatalogContext,
+} from "@/lib/niches/unified-field-bridge";
+import { getUnifiedNicheSpec } from "@/lib/niches/niche-ssot";
+import { normalizeProposalNicheId } from "@/lib/tourism/proposal-theme-palettes";
 import { formatMoney } from "@/lib/money";
 import { formatPhone } from "@/lib/document-validator";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { MasterCatalogSearchDialog } from "@/components/admin/catalog/master-catalog-search-dialog";
 import { ServiceSearchDialog } from "@/components/admin/services/service-search-dialog";
-import { CANONICAL_DESTINATIONS, type CanonicalDestination } from "@/lib/destinations-catalog";
+import { CANONICAL_DESTINATIONS, type CanonicalDestination } from "@/lib/tourism/destinations-catalog";
 
 export const Route = createFileRoute("/workspace/orcamentos/novo")({
  head: () => ({ meta: [{ title: "Novo Orçamento Comercial | Workspace Waesy" }] }),
+ validateSearch: (
+ search: Record<string, unknown>,
+ ): {
+ leadId?: string;
+ dealId?: string;
+ customerId?: string;
+ mode?: "commercial" | "travelos";
+ sourceListingId?: string;
+ } => ({
+ leadId: typeof search.leadId === "string" && search.leadId.trim() ? search.leadId.trim() : undefined,
+ dealId: typeof search.dealId === "string" && search.dealId.trim() ? search.dealId.trim() : undefined,
+ customerId: typeof search.customerId === "string" && search.customerId.trim() ? search.customerId.trim() : undefined,
+ mode: search.mode === "travelos" ? "travelos" : search.mode === "commercial" ? "commercial" : undefined,
+ sourceListingId:
+ typeof search.sourceListingId === "string" && search.sourceListingId.trim()
+ ? search.sourceListingId.trim()
+ : undefined,
+ }),
  loader: async () => {
-   try {
+ try {
  const store = await getStoreSettings().catch(() => null);
  return { store };
-   } catch (err) {
-     console.error("[loader:workspace.orcamentos.novo] Unhandled loader error:", err);
-     return { store: null };
-   }
+ } catch (err) {
+ console.error("[loader:workspace.orcamentos.novo] Unhandled loader error:", err);
+ return { store: null };
+ }
  },
  component: NovoOrcamentoRouterPage,
 });
 
 function NovoOrcamentoRouterPage() {
  const { store } = ((Route.useLoaderData?.() as any) || {});
- const semantics = getNicheSemantics(store);
- const isTourism =
- semantics.nicheId === "tourism" ||
- (store?.segment || store?.type || "").toLowerCase().includes("turis") ||
- (store?.segment || store?.type || "").toLowerCase().includes("viag");
+ const search = Route.useSearch();
+ const storeNicheHint =
+ (store as any)?.niche_id ||
+ (store as any)?.niche ||
+ (store as any)?.segment ||
+ (store as any)?.settings?.niche ||
+ "general_deal";
+ const blueprint = getNicheContractBlueprint(storeNicheHint);
+ const isTourism = blueprint.isTourism;
 
- const [activeMode, setActiveMode] = useState<"commercial" | "travelos">("commercial");
+ const [activeMode, setActiveMode] = useState<"commercial" | "travelos">(
+ search.mode === "travelos" && isTourism ? "travelos" : "commercial",
+ );
 
- return (
- <div className="space-y-6 w-full px-0 sm:px-0">
- {isTourism && (
- <div className="w-full flex flex-col sm:flex-row items-start sm:items-center justify-between p-4 rounded-lg bg-card border border-border/70 gap-3 shadow-xs">
- <div className="flex items-center gap-3">
- <div className="size-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
- <Compass className="size-4" />
- </div>
- <div>
- <p className="text-xs font-bold text-foreground">Modo de Orçamento / Proposta</p>
- <p className="text-xs text-muted-foreground/75 text-muted-foreground">Escolha o formato comercial ideal para este atendimento</p>
- </div>
- </div>
- <div className="flex items-center gap-2 p-1 rounded-lg bg-muted/60 border border-border/50 text-xs w-full sm:w-auto justify-center">
- <button
- type="button"
- onClick={() => setActiveMode("commercial")}
- className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
- "px-4 py-2 rounded-lg font-bold text-xs transition-colors duration-200 cursor-pointer",
- activeMode === "commercial"
- ? "bg-background text-foreground shadow-xs"
- : "text-muted-foreground hover:text-foreground",
- )}
- >
- Orçamento de Produtos / Serviços
- </button>
- <button
- type="button"
- onClick={() => setActiveMode("travelos")}
- className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
- "px-4 py-2 rounded-lg font-bold text-xs transition-colors duration-200 cursor-pointer flex items-center gap-2",
- activeMode === "travelos"
- ? "bg-primary text-primary-foreground shadow-xs"
- : "text-muted-foreground hover:text-foreground",
- )}
- >
- <Plane className="size-3.5" />
- <span>Roteiro Completo</span>
- </button>
- </div>
- </div>
- )}
+  return (
+    <div className="space-y-6 w-full px-0 sm:px-0">
+      {isTourism && (
+        <div className="w-full flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-4 border-b border-border/60">
+          <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+            <Compass className="size-4 text-primary shrink-0" />
+            <span>Formato da Proposta</span>
+          </div>
+          <div className="flex items-center gap-1 p-1 rounded-xl bg-muted/60 border border-border/60 text-xs w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={() => setActiveMode("commercial")}
+              className={cn(
+                "flex-1 sm:flex-initial focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "px-4 py-2 rounded-lg font-semibold text-xs transition-colors duration-200 cursor-pointer min-h-11 sm:min-h-9",
+                activeMode === "commercial"
+                  ? "bg-background text-foreground"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              Produtos e Serviços
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveMode("travelos")}
+              className={cn(
+                "flex-1 sm:flex-initial focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "px-4 py-2 rounded-lg font-semibold text-xs transition-colors duration-200 cursor-pointer flex items-center justify-center gap-2 min-h-11 sm:min-h-9",
+                activeMode === "travelos"
+                  ? "bg-primary text-primary-foreground"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <Plane className="size-3.5" />
+              <span>Roteiro de Viagem</span>
+            </button>
+          </div>
+        </div>
+      )}
 
  {activeMode === "travelos" ? (
- <NovoOrcamentoTravelosPage />
+ <NovoOrcamentoTravelosPage
+ leadId={search.leadId}
+ dealId={search.dealId}
+ prefillListingId={search.sourceListingId}
+ />
  ) : (
- <NovoOrcamentoComercialUniversalPage store={store} />
+ <NovoOrcamentoComercialUniversalPage
+ store={store}
+ leadId={search.leadId}
+ dealId={search.dealId}
+ prefillCustomerId={search.customerId}
+ prefillListingId={search.sourceListingId}
+ />
  )}
  </div>
  );
 }
 
-function NovoOrcamentoTravelosPage() {
+function NovoOrcamentoTravelosPage({
+ leadId,
+ dealId,
+ prefillListingId,
+}: {
+ leadId?: string;
+ dealId?: string;
+ prefillListingId?: string;
+}) {
  const navigate = useNavigate();
  const [activeTab, setActiveTab] = useState<"geral" | "voos" | "hospedagem" | "roteiro" | "financeiro">("geral");
  const [isSubmitting, setIsSubmitting] = useState(false);
+ const [linkedListingId, setLinkedListingId] = useState<string | undefined>(prefillListingId);
+ const [linkedListingOrigin, setLinkedListingOrigin] = useState<"product" | "classified" | "experience" | undefined>(undefined);
+ const [transfers, setTransfers] = useState<TransferDTO[]>([]);
+ const [tours, setTours] = useState<TourOptionDTO[]>([]);
+ const [importedWebPageConfig, setImportedWebPageConfig] = useState<ProposalWebPageDTO | null>(null);
+ const [customFieldEntries, setCustomFieldEntries] = useState<Array<{ key: string; value: string }>>([]);
+ const [newTravelCustomKey, setNewTravelCustomKey] = useState("");
+ const [newTravelCustomVal, setNewTravelCustomVal] = useState("");
+ const [isCmsCatalogOpen, setIsCmsCatalogOpen] = useState(false);
+ const [cmsCatalogSearch, setCmsCatalogSearch] = useState("");
+
+ const { data: hydratedLead } = useQuery({
+ queryKey: ["orcamento-novo-lead", leadId],
+ queryFn: () => getLeadById({ data: { leadId: leadId! } }),
+ enabled: Boolean(leadId),
+ staleTime: 60_000,
+ });
+
+ const { data: cmsCatalogItems = [], isLoading: isLoadingCmsCatalog } = useQuery({
+ queryKey: ["orcamento-novo-cms-catalog"],
+ queryFn: () => listStoreCatalogItemsForProposal(),
+ staleTime: 60_000,
+ });
 
  // 1. Dados Principais da Proposta / Cliente
  const [proposalData, setProposalData] = useState({
@@ -167,6 +264,177 @@ function NovoOrcamentoTravelosPage() {
  const [excludesText, setExcludesText] = useState(
  "• Despesas de caráter pessoal e passeios opcionais não citados\n• Taxas turísticas governamentais locais pagas no destino"
  );
+
+ const applyCmsCatalogToTravelos = (item: UnifiedBridgeCatalogContext) => {
+   setLinkedListingId(item.id);
+   setLinkedListingOrigin(item.origin);
+   if (item.originCity) setOriginCity(item.originCity);
+   if (item.priceCents > 0) setCostPerPersonCents(item.priceCents);
+
+   setProposalData((prev) => ({
+     ...prev,
+     title: item.title || prev.title,
+     subtitle: item.description ? item.description.slice(0, 140) : prev.subtitle,
+     destinationCity: item.destination || prev.destinationCity,
+     coverImageUrl: item.heroImageUrl || prev.coverImageUrl,
+     travelStartDate: item.departureDate ? String(item.departureDate).split("T")[0] : prev.travelStartDate,
+     travelEndDate: item.returnDate ? String(item.returnDate).split("T")[0] : prev.travelEndDate,
+   }));
+
+   if (Array.isArray(item.includes) && item.includes.length > 0) {
+     setIncludesText(item.includes.map((inc: string) => `• ${inc}`).join("\n"));
+   }
+   if (Array.isArray(item.excludes) && item.excludes.length > 0) {
+     setExcludesText(item.excludes.map((exc: string) => `• ${exc}`).join("\n"));
+   }
+   if (Array.isArray(item.itinerary) && item.itinerary.length > 0) {
+     setItinerary(
+       item.itinerary.map((d: any, idx: number) => {
+         const singleImg = d.image_url || d.imageUrl || undefined;
+         const dayImages = Array.isArray(d.images) && d.images.length > 0
+           ? d.images.filter(Boolean)
+           : singleImg
+             ? [singleImg]
+             : [];
+         return {
+           id: crypto.randomUUID(),
+           day_number: Number(d.day) || idx + 1,
+           title: d.title || `Dia ${idx + 1}`,
+           description: d.description || "",
+           location: d.location || undefined,
+           image_url: singleImg || dayImages[0],
+           images: dayImages,
+           media: Array.isArray(d.media) ? d.media : undefined,
+           video_url: d.videoUrl || d.video_url || undefined,
+           included_meals: Array.isArray(d.included_meals)
+             ? d.included_meals
+             : Array.isArray(d.meals)
+               ? d.meals
+               : d.meals
+                 ? [String(d.meals)]
+                 : [],
+         };
+       }),
+     );
+   }
+   const sourceHotels =
+     Array.isArray(item.hotels) && item.hotels.length > 0
+       ? item.hotels
+       : Array.isArray(item.lodgings)
+         ? item.lodgings
+         : [];
+   if (sourceHotels.length > 0) {
+     setHotels(
+       normalizeHotelsList(
+         sourceHotels.map((h: any) => ({
+           id: h.id || crypto.randomUUID(),
+           hotel_name: h.hotel_name || h.hotelName || h.name || "Hospedagem",
+           destination: h.destination || h.city || h.location || item.destination || "",
+           room_type: h.room_type || h.roomType || "Suíte Standard",
+           board_basis: h.board_basis || h.boardBasis || h.meal_plan || "breakfast",
+           checkin_date: h.checkin_date || h.check_in || undefined,
+           checkout_date: h.checkout_date || h.check_out || undefined,
+           nights_count: Number(h.nights_count || 3),
+           image_url: h.image_url || h.featured_image_url || undefined,
+           images: Array.isArray(h.images) ? h.images : Array.isArray(h.photos) ? h.photos : undefined,
+           media: Array.isArray(h.media) ? h.media : undefined,
+         })),
+       ) as HotelOptionDTO[],
+     );
+   }
+   if (Array.isArray(item.transfers) && item.transfers.length > 0) {
+     setTransfers(normalizeTransfersList(item.transfers) as TransferDTO[]);
+   }
+   if (Array.isArray(item.tours) && item.tours.length > 0) {
+     setTours(normalizeToursList(item.tours) as TourOptionDTO[]);
+   }
+   if (item.webPageConfig) {
+     setImportedWebPageConfig(item.webPageConfig);
+   }
+   if (Array.isArray(item.flights) && item.flights.length > 0) {
+     setFlights(
+       item.flights.map((f: any) => {
+         const conns = Array.isArray(f.connection_airports) ? f.connection_airports : undefined;
+         const stops = resolveFlightStopsCount(f);
+         const wait = f.connection_wait || f.layover_duration || undefined;
+         const totalDur = f.total_duration || f.duration || undefined;
+         return {
+           id: f.id || crypto.randomUUID(),
+           type: f.type === "return" || f.leg === "volta" ? "return" : "outbound",
+           leg: f.leg || (f.type === "return" ? "volta" : "ida"),
+           airline_name: f.airline_name || f.airline || "Companhia Aérea",
+           flight_number: f.flight_number || undefined,
+           origin_iata: f.origin_iata || originIata,
+           origin_city: f.origin_city || item.originCity || originCity,
+           destination_iata: f.destination_iata || destinationIata,
+           destination_city: f.destination_city || item.destination || "",
+           departure_time: f.departure_time || undefined,
+           arrival_time: f.arrival_time || undefined,
+           baggage_included: f.baggage_included || "1x 23kg",
+           cabin_class: (f as any).cabin_class || "Econômica",
+           stops,
+           stops_count: stops,
+           ...(conns && conns.length > 0 ? { connection_airports: conns } : {}),
+           ...(wait ? { connection_wait: wait, layover_duration: wait } : {}),
+           ...(totalDur ? { total_duration: totalDur, duration: totalDur } : {}),
+         };
+       }),
+     );
+   }
+
+   const mergedEntriesMap = normalizeCustomFieldMap({
+     ...Object.fromEntries(customFieldEntries.filter((e) => e.key).map((e) => [e.key, e.value])),
+     ...item.rawAttributes,
+     ...(item.nicheId ? { proposal_niche: normalizeProposalNicheId(item.nicheId) } : {}),
+     ...(item.boardingRequirements ? { boarding_requirements: item.boardingRequirements } : {}),
+     ...(item.cancellationPolicy ? { cancellation_policy: item.cancellationPolicy } : {}),
+     ...(item.transportType ? { transport_type: item.transportType } : {}),
+   });
+   setCustomFieldEntries(
+     Object.entries(mergedEntriesMap).map(([key, val]) => ({
+       key,
+       value: String(val),
+     })),
+   );
+   setIsCmsCatalogOpen(false);
+   toast.success(`"${item.title}" importado do Catálogo CMS!`);
+ };
+
+ useEffect(() => {
+   const lead = (hydratedLead as any)?.lead;
+   if (!lead) return;
+   const leadCf = normalizeCustomFieldMap(lead.custom_fields || {});
+   setProposalData((prev) => ({
+     ...prev,
+     title: prev.title || lead.title || (lead.destination ? `Pacote ${lead.destination}` : prev.title),
+     clientName: prev.clientName || lead.full_name || "",
+     clientWhatsapp: prev.clientWhatsapp || lead.phone || "",
+     clientEmail: prev.clientEmail || lead.email || "",
+     destinationCity: prev.destinationCity || lead.destination || lead.destination_of_interest || "",
+     adultsCount: lead.pax_count ? Math.max(1, Number(lead.pax_count)) : prev.adultsCount,
+   }));
+   if (lead.estimated_value_cents && costPerPersonCents === 0) {
+     const pax = Math.max(1, Number(lead.pax_count || proposalData.adultsCount || 1));
+     setCostPerPersonCents(Math.round(Number(lead.estimated_value_cents) / pax));
+   }
+   if (lead.source_listing_id) setLinkedListingId(lead.source_listing_id);
+   if (Object.keys(leadCf).length > 0) {
+     setCustomFieldEntries((prev) => {
+       if (prev.length > 0) return prev;
+       return Object.entries(leadCf).map(([key, val]) => ({ key, value: String(val) }));
+     });
+   }
+ }, [hydratedLead]);
+
+ useEffect(() => {
+   if (!prefillListingId || !Array.isArray(cmsCatalogItems) || cmsCatalogItems.length === 0) return;
+   const match = (cmsCatalogItems as UnifiedBridgeCatalogContext[]).find(
+     (it) => it.id === prefillListingId,
+   );
+   if (match && !proposalData.title) {
+     applyCmsCatalogToTravelos(match);
+   }
+ }, [prefillListingId, cmsCatalogItems]);
 
  // Seleção Inteligente de Destino Canônico
  const handleSelectCanonicalDestination = (dest: CanonicalDestination) => {
@@ -318,13 +586,29 @@ function NovoOrcamentoTravelosPage() {
 
  setIsSubmitting(true);
  try {
+ const compiledCustomFields = normalizeCustomFieldMap({
+ ...(originCity ? { origin_city: originCity } : {}),
+ ...(originIata ? { origin_iata: originIata } : {}),
+ ...(destinationIata ? { destination_iata: destinationIata } : {}),
+ ...(roomDistribution ? { room_distribution: roomDistribution } : {}),
+ ...(dealId ? { deal_id: dealId } : {}),
+ ...Object.fromEntries(customFieldEntries.filter((e) => e.key.trim() && e.value.trim()).map((e) => [e.key.trim(), e.value.trim()])),
+ });
+
  // 1. Cria a proposta/orçamento no banco
  const res = await createTravelProposal({
  data: {
+ leadId: leadId || undefined,
+ sourceListingId: linkedListingId || undefined,
+ sourceListingOrigin: linkedListingOrigin || undefined,
+ customFields: compiledCustomFields,
  clientName: proposalData.clientName,
  clientWhatsapp: proposalData.clientWhatsapp,
+ clientEmail: proposalData.clientEmail || undefined,
  title: proposalData.title,
  destinationCity: proposalData.destinationCity || "Destino Especial",
+ createWebPage: openStudio || Boolean(importedWebPageConfig),
+ webPageConfig: importedWebPageConfig || undefined,
  },
  });
 
@@ -351,7 +635,21 @@ function NovoOrcamentoTravelosPage() {
  children_count: proposalData.childrenCount,
  flights,
  hotels,
+ transfers,
+ tours,
  itinerary,
+ rooms: [
+   {
+     id: "room-1",
+     roomNumber: 1,
+     roomType: roomDistribution || "Casal",
+     adults: proposalData.adultsCount,
+     children: proposalData.childrenCount,
+     childrenAges: [],
+     price_cents: totalPriceCents,
+     price_per_person_cents: Math.round(totalPriceCents / Math.max(1, totalPax)),
+   },
+ ],
  includes: includesText.split("\n").filter((l) => l.trim().length > 0),
  excludes: excludesText.split("\n").filter((l) => l.trim().length > 0),
  pricing: {
@@ -361,6 +659,7 @@ function NovoOrcamentoTravelosPage() {
  other_taxes_cents: 0,
  discount_cents: discountCents,
  total_price_cents: totalPriceCents,
+ custom_fields: compiledCustomFields,
  installments_options: [
  {
  installments_count: maxInstallments,
@@ -382,19 +681,16 @@ function NovoOrcamentoTravelosPage() {
  },
  });
 
- toast.success("Orçamento Travelos criado com sucesso!");
+ toast.success(
+ openStudio
+ ? "Proposta visual criada! Abrindo Studio..."
+ : "Rascunho da proposta salvo! Abrindo visualização...",
+ );
 
- if (openStudio) {
  navigate({
  to: "/workspace/turismo/propostas/$id",
  params: { id: res.id },
  });
- } else {
- navigate({
- to: "/workspace/orcamentos/$id",
- params: { id: res.id },
- });
- }
  } catch (err: any) {
  toast.error(err.message || "Erro ao salvar proposta.");
  } finally {
@@ -412,22 +708,26 @@ function NovoOrcamentoTravelosPage() {
  <ArrowLeft className="size-4" />
  </Link>
  </Button>
- <div>
- <div className="flex items-center gap-2">
- <Badge variant="outline" className="text-xs px-2 py-1 rounded-lg border-primary/30 text-primary bg-primary/10 font-bold">
-  Orçamento Comercial Enterprise
- </Badge>
- <span className="text-xs text-muted-foreground font-mono">
- Total: {formatMoney(totalPriceCents)}
- </span>
- </div>
- <h1 className="text-xl sm:text-2xl font-black text-foreground tracking-tight">
- Novo Orçamento e Roteiro sob Medida
+ <div className="space-y-1">
+ <h1 className="text-xl sm:text-2xl font-semibold text-foreground tracking-tight">
+ Novo Orçamento
  </h1>
+ <p className="text-xs text-muted-foreground font-mono tabular-nums">
+ Total: {formatMoney(totalPriceCents)}
+ </p>
  </div>
  </div>
 
- <div className="flex items-center gap-2">
+ <div className="flex flex-wrap items-center gap-2">
+ <Button
+ type="button"
+ onClick={() => setIsCmsCatalogOpen(true)}
+ variant="outline"
+ className="h-11 min-h-11 rounded-lg text-xs font-bold gap-2 cursor-pointer"
+ >
+ <Database className="size-3.5 text-primary" />
+ <span>Importar do Catálogo</span>
+ </Button>
  <Button
  onClick={() => handleSaveProposal(false)}
  disabled={isSubmitting}
@@ -450,7 +750,7 @@ function NovoOrcamentoTravelosPage() {
 
  {/* Abas do Construtor Travelos */}
  <Tabs value={activeTab} onValueChange={(v: any) => setActiveTab(v)} className="w-full space-y-6">
- <TabsList className="flex items-center gap-2 w-full overflow-x-auto no-scrollbar p-1 bg-muted/60 rounded-lg h-12">
+ <TabsList className="waesy-tab-strip items-center justify-start gap-2 w-full max-w-full min-w-0 p-1 bg-muted/60 rounded-lg h-12">
  <TabsTrigger value="geral" className="rounded-lg font-bold text-xs gap-2 whitespace-nowrap shrink-0 px-4 h-10">
  <User className="size-3.5" />
  <span>1. Cliente e Destino</span>
@@ -674,6 +974,80 @@ function NovoOrcamentoTravelosPage() {
  />
  </div>
  </div>
+
+ {/* Campos Personalizados & Regras CMS */}
+ <div className="pt-4 border-t border-border/60 space-y-3">
+ <div className="flex items-center justify-between">
+ <Label className="text-xs font-bold text-foreground">Campos Personalizados & Regras CMS</Label>
+ <Badge variant="outline" className="text-xs font-mono">{customFieldEntries.length}</Badge>
+ </div>
+ {customFieldEntries.length > 0 && (
+ <div className="space-y-2">
+ {customFieldEntries.map((entry, idx) => (
+ <div key={`${entry.key}-${idx}`} className="flex items-center gap-2">
+ <Input
+ value={entry.key}
+ onChange={(e) => {
+ const val = e.target.value;
+ setCustomFieldEntries((prev) => prev.map((it, i) => (i === idx ? { ...it, key: val } : it)));
+ }}
+ placeholder="Campo"
+ className="h-9 text-xs font-mono flex-1"
+ />
+ <Input
+ value={entry.value}
+ onChange={(e) => {
+ const val = e.target.value;
+ setCustomFieldEntries((prev) => prev.map((it, i) => (i === idx ? { ...it, value: val } : it)));
+ }}
+ placeholder="Valor"
+ className="h-9 text-xs flex-1"
+ />
+ <Button
+ type="button"
+ variant="ghost"
+ size="icon"
+ onClick={() => setCustomFieldEntries((prev) => prev.filter((_, i) => i !== idx))}
+ className="size-11 min-h-11 min-w-11 text-muted-foreground hover:text-destructive shrink-0"
+ >
+ <Trash2 className="size-3.5" />
+ </Button>
+ </div>
+ ))}
+ </div>
+ )}
+ <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+ <Input
+ value={newTravelCustomKey}
+ onChange={(e) => setNewTravelCustomKey(e.target.value)}
+ placeholder="Novo campo (ex: Embarque / Visto)"
+ className="h-11 text-xs flex-1"
+ />
+ <Input
+ value={newTravelCustomVal}
+ onChange={(e) => setNewTravelCustomVal(e.target.value)}
+ placeholder="Valor"
+ className="h-11 text-xs flex-1"
+ />
+ <Button
+ type="button"
+ variant="outline"
+ onClick={() => {
+ if (!newTravelCustomKey.trim() || !newTravelCustomVal.trim()) return;
+ setCustomFieldEntries((prev) => [
+ ...prev,
+ { key: newTravelCustomKey.trim(), value: newTravelCustomVal.trim() },
+ ]);
+ setNewTravelCustomKey("");
+ setNewTravelCustomVal("");
+ }}
+ className="h-11 min-h-11 px-4 text-xs font-bold rounded-lg shrink-0"
+ >
+ <Plus className="size-3.5 mr-1" />
+ Adicionar
+ </Button>
+ </div>
+ </div>
  </div>
  </div>
  </div>
@@ -827,6 +1201,107 @@ function NovoOrcamentoTravelosPage() {
  <SelectItem value="Primeira Classe">Primeira Classe</SelectItem>
  </SelectContent>
  </Select>
+ </div>
+ </div>
+
+ <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-1">
+ <div className="space-y-1">
+ <Label className="text-xs text-muted-foreground/75 font-bold">Paradas / Conexões</Label>
+ <Select
+   value={String(Math.min(2, resolveFlightStopsCount(flight)))}
+   onValueChange={(val) => {
+     const nextStops = Math.max(0, Number(val) || 0);
+     setFlights((prev) =>
+       prev.map((f) =>
+         f.id === flight.id
+           ? {
+               ...f,
+               stops_count: nextStops,
+               stops: nextStops,
+               ...(nextStops === 0
+                 ? { connection_airports: [], connection_details: [], connection_wait: "", layover_duration: "" }
+                 : {}),
+             }
+           : f,
+       ),
+     );
+   }}
+ >
+   <SelectTrigger className="h-9 rounded-lg text-xs">
+     <SelectValue />
+   </SelectTrigger>
+   <SelectContent>
+     <SelectItem value="0">Voo Direto</SelectItem>
+     <SelectItem value="1">1 Parada / Conexão</SelectItem>
+     <SelectItem value="2">2+ Paradas</SelectItem>
+   </SelectContent>
+ </Select>
+ </div>
+ <div className="space-y-1">
+ <Label className="text-xs text-muted-foreground/75 font-bold">Conexões (IATA)</Label>
+ <Input
+   value={Array.isArray(flight.connection_airports) ? flight.connection_airports.join(", ") : ""}
+   onChange={(e) => {
+     const parsed = e.target.value
+       .split(/[,;/\s]+/)
+       .map((c) => c.trim().toUpperCase().replace(/[^A-Z0-9]/g, ""))
+       .filter((c) => c.length === 3);
+     setFlights((prev) =>
+       prev.map((f) => {
+         if (f.id !== flight.id) return f;
+         const nextStops = parsed.length > 0 ? Math.max(parsed.length, resolveFlightStopsCount(f)) : resolveFlightStopsCount(f);
+         return {
+           ...f,
+           connection_airports: parsed,
+           connection_details: syncFlightConnectionDetails(parsed, f.connection_details, f.connection_wait || f.layover_duration),
+           stops_count: nextStops,
+           stops: nextStops,
+         };
+       }),
+     );
+   }}
+   placeholder="Ex: GRU ou VCP, REC"
+   className="h-9 rounded-lg text-xs font-mono uppercase"
+ />
+ </div>
+ <div className="space-y-1">
+ <Label className="text-xs text-muted-foreground/75 font-bold">Tempo de Conexão</Label>
+ <Input
+   value={flight.connection_wait || flight.layover_duration || ""}
+   onChange={(e) => {
+     const wait = e.target.value;
+     setFlights((prev) =>
+       prev.map((f) =>
+         f.id === flight.id
+           ? {
+               ...f,
+               connection_wait: wait,
+               layover_duration: wait,
+               connection_details: Array.isArray(f.connection_details) && f.connection_details.length > 0
+                 ? f.connection_details.map((d, dIdx) => (dIdx === 0 ? { ...d, layover_duration: wait } : d))
+                 : f.connection_details,
+             }
+           : f,
+       ),
+     );
+   }}
+   placeholder="Ex: 1h 45m"
+   className="h-9 rounded-lg text-xs"
+ />
+ </div>
+ <div className="space-y-1">
+ <Label className="text-xs text-muted-foreground/75 font-bold">Duração Total</Label>
+ <Input
+   value={flight.total_duration || flight.duration || ""}
+   onChange={(e) => {
+     const dur = e.target.value;
+     setFlights((prev) =>
+       prev.map((f) => (f.id === flight.id ? { ...f, total_duration: dur, duration: dur } : f)),
+     );
+   }}
+   placeholder="Ex: 6h 40m"
+   className="h-9 rounded-lg text-xs"
+ />
  </div>
  </div>
  </div>
@@ -1006,8 +1481,32 @@ function NovoOrcamentoTravelosPage() {
  <Label className="text-xs text-muted-foreground/75 font-bold">Foto de Destaque da Atração</Label>
  <ImageUpload
  value={day.image_url}
- onChange={(url) => setItinerary((prev) => prev.map((d) => (d.id === day.id ? { ...d, image_url: url } : d)))}
- onRemove={() => setItinerary((prev) => prev.map((d) => (d.id === day.id ? { ...d, image_url: "" } : d)))}
+ onChange={(url) =>
+   setItinerary((prev) =>
+     prev.map((d) =>
+       d.id === day.id
+         ? {
+             ...d,
+             image_url: url,
+             images: Array.from(new Set([url, ...(Array.isArray(d.images) ? d.images.filter(Boolean) : [])])),
+           }
+         : d,
+     ),
+   )
+ }
+ onRemove={() =>
+   setItinerary((prev) =>
+     prev.map((d) =>
+       d.id === day.id
+         ? {
+             ...d,
+             image_url: "",
+             images: Array.isArray(d.images) ? d.images.filter((img) => img !== day.image_url) : [],
+           }
+         : d,
+     ),
+   )
+ }
  bucket="cms-media"
  aspectPreset="widescreen"
  />
@@ -1204,7 +1703,7 @@ function NovoOrcamentoTravelosPage() {
  const childrenLabel = proposalData.childrenCount > 0 ? ` + ${proposalData.childrenCount} criança${proposalData.childrenCount > 1 ? 's' : ''}` : '';
  const paxLine = `${adultsLabel}${childrenLabel} (${totalPax} PAX)`;
  const flightLines = flights.length > 0
- ? flights.map(f => `    ${f.type === 'outbound' ? 'Ida' : f.type === 'return' ? 'Volta' : 'Conexão'}: ${f.origin_iata} → ${f.destination_iata} | ${f.airline_name} | ${f.departure_time} – ${f.arrival_time}${f.baggage_included ? ` | Bagagem: ${f.baggage_included}` : ''}`).join('\n')
+ ? flights.map(f => `    ${f.type === 'outbound' ? 'Ida' : f.type === 'return' ? 'Volta' : 'Conexão'}: ${f.origin_iata} → ${f.destination_iata} | ${f.airline_name} | ${f.departure_time} – ${f.arrival_time} | ${formatFlightStopsSummary(f)}${f.baggage_included ? ` | Bagagem: ${f.baggage_included}` : ''}`).join('\n')
  : '   Voos a confirmar';
  const hotelLines = hotels.length > 0
  ? hotels.map(h => `    ${h.hotel_name} (${h.stars ? ''.repeat(h.stars) : ''}) | ${h.nights_count || 1} noite${(h.nights_count || 1) > 1 ? 's' : ''} | ${h.board_basis === 'all_inclusive' ? 'All-Inclusive' : h.board_basis === 'breakfast' ? 'Café da Manhã' : h.board_basis === 'half_board' ? 'Meia Pensão' : 'Hospedagem'}`).join('\n')
@@ -1281,13 +1780,77 @@ function NovoOrcamentoTravelosPage() {
  }}
  className="h-10 px-4 rounded-lg text-xs font-bold flex items-center gap-2 bg-muted hover:bg-muted/80 text-foreground border border-border/60 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring min-h-11 sm:min-h-0"
  >
- <span></span>
  <span>Copiar Resumo</span>
  </button>
  </div>
  </div>
  </TabsContent>
  </Tabs>
+
+ <Dialog open={isCmsCatalogOpen} onOpenChange={setIsCmsCatalogOpen}>
+ <DialogContent className="max-w-2xl p-0 overflow-hidden bg-card border-border/80">
+ <DialogHeader className="p-5 pb-3 border-b border-border/60">
+ <DialogTitle className="text-base font-bold flex items-center gap-2">
+ <Database className="size-4 text-primary" />
+ <span>Importar Pacote ou Roteiro</span>
+ </DialogTitle>
+ <DialogDescription className="text-xs text-muted-foreground">
+ Selecionar um item preenche destino, voos, hospedagem, roteiro, regras e campos personalizados.
+ </DialogDescription>
+ <Input
+ value={cmsCatalogSearch}
+ onChange={(e) => setCmsCatalogSearch(e.target.value)}
+ placeholder="Buscar pacote ou anúncio..."
+ className="mt-2 h-11 text-xs rounded-lg"
+ />
+ </DialogHeader>
+ <ScrollArea className="max-h-96 p-4">
+ {isLoadingCmsCatalog ? (
+ <div className="py-10 flex justify-center">
+ <Loader2 className="size-5 animate-spin motion-reduce:animate-none text-primary" />
+ </div>
+ ) : (
+ <div className="space-y-2">
+ {(cmsCatalogItems as UnifiedBridgeCatalogContext[])
+ .filter((it) => {
+ if (!cmsCatalogSearch.trim()) return true;
+ const q = cmsCatalogSearch.toLowerCase();
+ return (
+ it.title.toLowerCase().includes(q) ||
+ (it.destination && it.destination.toLowerCase().includes(q))
+ );
+ })
+ .map((item) => (
+ <div
+ key={`${item.origin}-${item.id}`}
+ className="p-3 rounded-lg border border-border/70 bg-muted/20 flex items-center justify-between gap-3"
+ >
+ <div className="min-w-0 flex-1 space-y-1">
+ <div className="flex items-center gap-2">
+ <p className="text-xs font-bold text-foreground truncate">{item.title}</p>
+ <Badge variant="outline" className="text-2xs shrink-0">
+ {item.origin === "experience" ? "Excursão" : item.origin === "classified" ? "Anúncio" : "Produto CMS"}
+ </Badge>
+ </div>
+ <p className="text-2xs text-muted-foreground truncate">
+ {[item.destination, getUnifiedNicheSpec(item.nicheId).label, formatMoney(item.priceCents)].filter(Boolean).join(" • ")}
+ </p>
+ </div>
+ <Button
+ type="button"
+ size="sm"
+ onClick={() => applyCmsCatalogToTravelos(item)}
+ className="h-11 min-h-11 px-4 text-xs font-bold rounded-lg shrink-0"
+ >
+ Importar
+ </Button>
+ </div>
+ ))}
+ </div>
+ )}
+ </ScrollArea>
+ </DialogContent>
+ </Dialog>
  </div>
  );
 }
@@ -1305,20 +1868,79 @@ interface QuoteLineItem {
  image_url?: string;
 }
 
-function NovoOrcamentoComercialUniversalPage({ store }: { store?: any }) {
+function NovoOrcamentoComercialUniversalPage({
+ store,
+ leadId,
+ dealId,
+ prefillCustomerId,
+ prefillListingId,
+}: {
+ store?: any;
+ leadId?: string;
+ dealId?: string;
+ prefillCustomerId?: string;
+ prefillListingId?: string;
+}) {
  const navigate = useNavigate();
  const [isSubmitting, setIsSubmitting] = useState(false);
 
- // Cliente & Vínculo CRM
- const [customerId, setCustomerId] = useState<string | null>(null);
+ // Vínculo Omnichannel (Lead CRM, Anúncio CMS, Nicho e Campos Dinâmicos)
+ const storeNicheHint =
+ store?.niche_id || store?.niche || store?.segment || store?.settings?.niche || "general_deal";
+ const [linkedNicheId, setLinkedNicheId] = useState<string>(storeNicheHint);
+ const [linkedListingId, setLinkedListingId] = useState<string | undefined>(prefillListingId);
+ const [linkedListingOrigin, setLinkedListingOrigin] = useState<"product" | "classified" | "experience" | undefined>(undefined);
+ const [transfers, setTransfers] = useState<TransferDTO[]>([]);
+ const [tours, setTours] = useState<TourOptionDTO[]>([]);
+ const [importedWebPageConfig, setImportedWebPageConfig] = useState<ProposalWebPageDTO | null>(null);
+ const [customFieldEntries, setCustomFieldEntries] = useState<Array<{ id: string; key: string; value: string }>>([]);
+ const [newCustomKey, setNewCustomKey] = useState("");
+ const [newCustomVal, setNewCustomVal] = useState("");
+ const [isCmsBridgeOpen, setIsCmsBridgeOpen] = useState(false);
+ const [cmsBridgeSearch, setCmsBridgeSearch] = useState("");
+
+ // Cliente & Vínculo
+ const [customerId, setCustomerId] = useState<string | null>(prefillCustomerId || null);
  const [selectedCustomer, setSelectedCustomer] = useState<any | null>(null);
  const [clientSearch, setClientSearch] = useState("");
  const [isClientDropdownOpen, setIsClientDropdownOpen] = useState(false);
+ const clientSearchRef = useRef<HTMLDivElement | null>(null);
  const [customerData, setCustomerData] = useState({
  name: "",
  email: "",
  phone: "",
  document: "",
+ });
+
+ useEffect(() => {
+ if (!isClientDropdownOpen) return;
+ const handleClickOutside = (event: MouseEvent) => {
+ if (clientSearchRef.current && !clientSearchRef.current.contains(event.target as Node)) {
+ setIsClientDropdownOpen(false);
+ }
+ };
+ const handleEscape = (event: KeyboardEvent) => {
+ if (event.key === "Escape") setIsClientDropdownOpen(false);
+ };
+ document.addEventListener("mousedown", handleClickOutside);
+ document.addEventListener("keydown", handleEscape);
+ return () => {
+ document.removeEventListener("mousedown", handleClickOutside);
+ document.removeEventListener("keydown", handleEscape);
+ };
+ }, [isClientDropdownOpen]);
+
+ const { data: hydratedLead } = useQuery({
+ queryKey: ["orcamento-universal-lead", leadId],
+ queryFn: () => getLeadById({ data: { leadId: leadId! } }),
+ enabled: Boolean(leadId),
+ staleTime: 60_000,
+ });
+
+ const { data: cmsBridgeItems = [], isLoading: isLoadingCmsBridge } = useQuery({
+ queryKey: ["orcamento-universal-cms-bridge"],
+ queryFn: () => listStoreCatalogItemsForProposal(),
+ staleTime: 60_000,
  });
 
  // Busca de clientes no CRM em tempo real
@@ -1328,6 +1950,101 @@ function NovoOrcamentoComercialUniversalPage({ store }: { store?: any }) {
  enabled: clientSearch.trim().length >= 1,
  staleTime: 30_000,
  });
+
+ const handleSelectCmsBridgeItem = (cmsItem: UnifiedBridgeCatalogContext) => {
+   setLinkedListingId(cmsItem.id);
+   setLinkedListingOrigin(cmsItem.origin === "product" ? "product" : "classified");
+   if (cmsItem.nicheId) setLinkedNicheId(cmsItem.nicheId);
+
+   const specsSummary = cmsItem.specsRows
+     .slice(0, 4)
+     .map((s) => `${s.label}: ${s.value}`)
+     .join(" | ");
+
+   const rawAttrs = (cmsItem.rawAttributes || {}) as Record<string, unknown>;
+   const nextItem: QuoteLineItem = {
+     id: crypto.randomUUID(),
+     item_type: cmsItem.origin === "product" ? "product_variant" : "manual_item",
+     name: cmsItem.title,
+     description: specsSummary || cmsItem.description?.slice(0, 140) || "",
+     sku: typeof rawAttrs.sku === "string" ? rawAttrs.sku : "",
+     unit_price_cents: cmsItem.priceCents || 0,
+     quantity: 1,
+     discount_cents: 0,
+     image_url: cmsItem.heroImageUrl || undefined,
+   };
+
+   setItems((prev) => {
+     const firstEmpty = prev.length === 1 && !prev[0].name.trim() && prev[0].unit_price_cents === 0;
+     return firstEmpty ? [nextItem] : [...prev, nextItem];
+   });
+
+   const mergedMap = normalizeCustomFieldMap({
+     ...Object.fromEntries(customFieldEntries.filter((e) => e.key.trim()).map((e) => [e.key.trim(), e.value])),
+     ...rawAttrs,
+     ...Object.fromEntries(cmsItem.specsRows.map((s) => [s.label, s.value])),
+     ...(cmsItem.destination ? { destination: cmsItem.destination } : {}),
+     ...(cmsItem.originCity ? { origin_city: cmsItem.originCity } : {}),
+   });
+   setCustomFieldEntries(
+     Object.entries(mergedMap).map(([key, value]) => ({
+       id: crypto.randomUUID(),
+       key,
+       value: String(value),
+     })),
+   );
+   setIsCmsBridgeOpen(false);
+   toast.success(`"${cmsItem.title}" adicionado ao orçamento!`);
+ };
+
+ useEffect(() => {
+   const lead = (hydratedLead as any)?.lead;
+   if (!lead) return;
+   const leadCf = normalizeCustomFieldMap(lead.custom_fields || {});
+   setCustomerData((prev) => ({
+     name: prev.name || lead.full_name || "",
+     email: prev.email || lead.email || "",
+     phone: prev.phone || lead.phone || "",
+     document: prev.document || String(leadCf.cpf || leadCf.document || ""),
+   }));
+   if (lead.source_listing_id) setLinkedListingId(lead.source_listing_id);
+   if (lead.niche_id) setLinkedNicheId(lead.niche_id);
+   if (Object.keys(leadCf).length > 0) {
+     setCustomFieldEntries((prev) => {
+       if (prev.length > 0) return prev;
+       return Object.entries(leadCf).map(([key, value]) => ({
+         id: crypto.randomUUID(),
+         key,
+         value: String(value),
+       }));
+     });
+   }
+   if (lead.title || lead.destination || lead.estimated_value_cents) {
+     setItems((prev) => {
+       if (prev.length === 1 && !prev[0].name.trim() && prev[0].unit_price_cents === 0) {
+         return [
+           {
+             ...prev[0],
+             name: lead.title || lead.destination || "Proposta / Atendimento",
+             description: lead.notes || "",
+             unit_price_cents: Number(lead.estimated_value_cents || 0),
+           },
+         ];
+       }
+       return prev;
+     });
+   }
+ }, [hydratedLead]);
+
+ useEffect(() => {
+   if (!prefillListingId || !Array.isArray(cmsBridgeItems) || cmsBridgeItems.length === 0) return;
+   const match = (cmsBridgeItems as UnifiedBridgeCatalogContext[]).find(
+     (it) => it.id === prefillListingId,
+   );
+   if (match && items.length === 1 && !items[0].name.trim()) {
+     handleSelectCmsBridgeItem(match);
+   }
+ }, [prefillListingId, cmsBridgeItems]);
 
  // Catálogo de Produtos da Loja
  const { data: catalogProducts = [], isLoading: isLoadingCatalog } = useQuery({
@@ -1401,13 +2118,13 @@ function NovoOrcamentoComercialUniversalPage({ store }: { store?: any }) {
  });
  setIsClientDropdownOpen(false);
  setClientSearch("");
- toast.success(`Cliente ${c.full_name || c.legal_name} vinculado ao orçamento!`);
+ toast.success(`Cliente ${c.full_name || c.legal_name} selecionado.`);
  };
 
  const handleUnlinkCustomer = () => {
  setCustomerId(null);
  setSelectedCustomer(null);
- toast.info("Cliente desvinculado do CRM. Dados manuais mantidos.");
+ toast.info("Vínculo removido. Os dados digitados foram mantidos.");
  };
 
  const handleOpenCatalogForNewItem = () => {
@@ -1529,6 +2246,17 @@ function NovoOrcamentoComercialUniversalPage({ store }: { store?: any }) {
  ]);
  };
 
+ const handleDuplicateItem = (item: QuoteLineItem) => {
+ setItems((prev) => [
+ ...prev,
+ {
+ ...item,
+ id: crypto.randomUUID(),
+ },
+ ]);
+ toast.success("Item duplicado.");
+ };
+
  const handleRemoveItem = (id: string) => {
  if (items.length <= 1) {
  toast.error("O orçamento precisa de ao menos 1 item.");
@@ -1571,8 +2299,19 @@ function NovoOrcamentoComercialUniversalPage({ store }: { store?: any }) {
  const validUntilDate = new Date();
  validUntilDate.setDate(validUntilDate.getDate() + validUntilDays);
 
+ const compiledCustomFields = normalizeCustomFieldMap({
+ ...(customerData.document.trim() ? { customer_document: customerData.document.trim() } : {}),
+ ...(dealId ? { deal_id: dealId } : {}),
+ ...Object.fromEntries(customFieldEntries.filter((e) => e.key.trim() && e.value.trim()).map((e) => [e.key.trim(), e.value.trim()])),
+ });
+
  const payload = {
  customer_id: customerId || undefined,
+ lead_id: leadId || undefined,
+ source_listing_id: linkedListingId || undefined,
+ source_listing_origin: linkedListingOrigin || undefined,
+ niche_id: linkedNicheId || undefined,
+ custom_fields: Object.keys(compiledCustomFields).length > 0 ? compiledCustomFields : undefined,
  guest_name: customerData.name.trim(),
  guest_email: customerData.email.trim() || undefined,
  guest_phone: customerData.phone.trim() || undefined,
@@ -1606,52 +2345,30 @@ function NovoOrcamentoComercialUniversalPage({ store }: { store?: any }) {
  return (
  <div className="space-y-6 w-full pb-16 animate-in fade-in duration-200">
  <PageHeader /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
- eyebrow="Vendas & Propostas Comerciais"
- title="Novo Orçamento Comercial"
- actions={
- <div className="flex items-center gap-2">
- <NativeBackButton fallbackHref="/workspace/orcamentos" />
- <Button
- onClick={handleSubmit}
- disabled={isSubmitting}
- size="sm"
- className="rounded-lg text-xs font-bold bg-primary text-primary-foreground gap-2 cursor-pointer shadow-xs"
- >
- {isSubmitting ? (
- <>
- <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
- <span>Gerando Orçamento...</span>
- </>
- ) : (
- <>
- <CheckCircle2 className="size-3.5" />
- <span>Salvar Orçamento</span>
- </>
- )}
- </Button>
- </div>
- }
+ eyebrow="Propostas Comerciais"
+ title="Novo Orçamento"
+ actions={<NativeBackButton fallbackHref="/workspace/orcamentos" />}
  />
 
  <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
  {/* Coluna Esquerda: Dados do Cliente + Tabela de Itens (8 Cols) */}
  <div className="lg:col-span-8 space-y-6">
- {/* Card 1: Identificação do Cliente & CRM */}
- <div className="p-6 rounded-lg bg-card border border-border/70 space-y-4 shadow-xs">
- <div className="flex items-center justify-between">
- <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-foreground">
+ {/* Card 1: Cliente */}
+ <div className="p-4 sm:p-6 rounded-xl bg-card border border-border/70 space-y-4">
+ <div className="flex items-center justify-between gap-2">
+ <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-foreground">
  <User className="size-4 text-primary" />
- <span>Destinatário / Cliente</span>
+ <span>Cliente</span>
  </div>
  {customerId && (
- <Badge variant="secondary" className="bg-primary/10 text-primary border-primary/20 text-xs font-bold">
-  Cliente Vinculado ao CRM
+ <Badge variant="secondary" className="bg-primary/10 text-primary border-primary/20 text-xs font-semibold">
+ Cliente Selecionado
  </Badge>
  )}
  </div>
 
- {/* Caixa de Busca no CRM */}
- <div className="relative">
+ {/* Busca de Cliente */}
+ <div ref={clientSearchRef} className="relative">
  <div className="relative">
  <Input
  value={clientSearch}
@@ -1662,7 +2379,7 @@ function NovoOrcamentoComercialUniversalPage({ store }: { store?: any }) {
  onFocus={() => {
  if (clientSearch.trim().length >= 1) setIsClientDropdownOpen(true);
  }}
- placeholder=" Buscar cliente no CRM (Nome, CPF/CNPJ, WhatsApp ou E-mail)..."
+ placeholder="Buscar cliente por nome, CPF/CNPJ, WhatsApp ou e-mail..."
  className="h-10 rounded-lg text-xs bg-muted/30 pl-3 pr-8 border-border/70"
  />
  {isLoadingCustomers && (
@@ -1670,15 +2387,15 @@ function NovoOrcamentoComercialUniversalPage({ store }: { store?: any }) {
  )}
  </div>
 
- {/* Dropdown de Resultados CRM */}
+ {/* Dropdown de Resultados */}
  {isClientDropdownOpen && clientSearch.trim().length >= 1 && (
- <div className="absolute left-0 right-0 top-11 z-50 rounded-lg bg-card border border-border/80 shadow-xs overflow-hidden animate-in fade-in-50 zoom-in-95">
- <div className="p-2 border-b border-border/60 bg-muted/40 flex items-center justify-between text-xs text-muted-foreground/75 text-muted-foreground font-bold">
- <span>Resultados da Carteira de Clientes ({crmCustomers.length})</span>
+ <div role="listbox" className="absolute left-0 right-0 top-11 z-50 rounded-xl bg-card border border-border/80 overflow-hidden animate-in fade-in-50 zoom-in-95">
+ <div className="p-2 border-b border-border/60 bg-muted/40 flex items-center justify-between text-xs text-muted-foreground font-semibold">
+ <span>Clientes encontrados ({crmCustomers.length})</span>
  <button
  type="button"
  onClick={() => setIsClientDropdownOpen(false)}
- className="text-xs hover:text-foreground cursor-pointer px-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+ className="text-xs hover:text-foreground cursor-pointer px-2 py-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
  >
  Fechar
  </button>
@@ -1686,7 +2403,7 @@ function NovoOrcamentoComercialUniversalPage({ store }: { store?: any }) {
  <div className="max-h-56 overflow-y-auto no-scrollbar p-1 divide-y divide-border/40">
  {crmCustomers.length === 0 ? (
  <div className="p-4 text-center text-xs text-muted-foreground">
- Nenhum cliente com "{clientSearch}".
+ Nenhum cliente encontrado para "{clientSearch}".
  </div>
  ) : (
  crmCustomers.map((c: any) => (
@@ -1697,13 +2414,11 @@ function NovoOrcamentoComercialUniversalPage({ store }: { store?: any }) {
  className="w-full text-left p-3 rounded-lg hover:bg-muted/60 transition-colors flex items-center justify-between gap-3 cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
  >
  <div className="space-y-1 min-w-0">
- <p className="text-xs font-bold text-foreground group-hover:text-primary transition-colors truncate">
+ <p className="text-xs font-semibold text-foreground group-hover:text-primary transition-colors truncate">
  {c.full_name || c.legal_name}
  </p>
- <p className="text-xs text-muted-foreground/75 text-muted-foreground truncate">
- {c.document && `Doc: ${c.document} • `}
- {c.phone && `Whats: ${c.phone} • `}
- {c.email}
+ <p className="text-xs text-muted-foreground truncate">
+ {[c.document, c.phone, c.email].filter(Boolean).join(" • ")}
  </p>
  </div>
  <Badge variant="outline" className="text-xs shrink-0">
@@ -1719,12 +2434,12 @@ function NovoOrcamentoComercialUniversalPage({ store }: { store?: any }) {
 
  {/* Banner de Cliente Selecionado */}
  {selectedCustomer && (
- <div className="flex items-center justify-between p-3 rounded-lg bg-primary/5 border border-primary/20 text-xs">
- <div className="flex items-center gap-2">
+ <div className="flex items-center justify-between gap-2 p-3 rounded-lg bg-primary/5 border border-primary/20 text-xs">
+ <div className="flex items-center gap-2 min-w-0">
  <ShieldCheck className="size-4 text-primary shrink-0" />
- <span>
- Cliente conectado: <strong>{selectedCustomer.full_name || selectedCustomer.legal_name}</strong>
- {selectedCustomer.document && ` • Doc: ${selectedCustomer.document}`}
+ <span className="truncate">
+ <strong>{selectedCustomer.full_name || selectedCustomer.legal_name}</strong>
+ {selectedCustomer.document && ` • ${selectedCustomer.document}`}
  </span>
  </div>
  <Button
@@ -1732,17 +2447,17 @@ function NovoOrcamentoComercialUniversalPage({ store }: { store?: any }) {
  variant="ghost"
  size="sm"
  onClick={handleUnlinkCustomer}
- className="h-7 text-xs text-muted-foreground hover:text-destructive cursor-pointer min-h-11 sm:min-h-0"
+ className="h-8 text-xs text-muted-foreground hover:text-destructive cursor-pointer min-h-11 sm:min-h-0 shrink-0"
  >
- Desvincular
+ Limpar vínculo
  </Button>
  </div>
  )}
 
- {/* Inputs Individuais */}
- <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
- <div className="space-y-1 sm:col-span-4">
- <Label className="text-xs font-medium">Nome / Razão Social *</Label>
+ {/* Campos do Cliente em Grade 2x2 Equilibrada */}
+ <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+ <div className="space-y-1">
+ <Label className="text-xs font-medium">Nome ou Razão Social *</Label>
  <Input
  value={customerData.name}
  onChange={(e) => setCustomerData((p) => ({ ...p, name: e.target.value }))}
@@ -1751,8 +2466,8 @@ function NovoOrcamentoComercialUniversalPage({ store }: { store?: any }) {
  required
  />
  </div>
- <div className="space-y-1 sm:col-span-3">
- <Label className="text-xs font-medium">CPF / CNPJ</Label>
+ <div className="space-y-1">
+ <Label className="text-xs font-medium">CPF ou CNPJ</Label>
  <Input
  value={customerData.document}
  onChange={(e) => setCustomerData((p) => ({ ...p, document: e.target.value }))}
@@ -1760,7 +2475,16 @@ function NovoOrcamentoComercialUniversalPage({ store }: { store?: any }) {
  className="h-10 rounded-lg text-xs font-mono"
  />
  </div>
- <div className="space-y-1 sm:col-span-3">
+ <div className="space-y-1">
+ <Label className="text-xs font-medium">WhatsApp</Label>
+ <Input
+ value={customerData.phone}
+ onChange={(e) => setCustomerData((p) => ({ ...p, phone: formatPhone(e.target.value) }))}
+ placeholder="(49) 99999-0000"
+ className="h-10 rounded-lg text-xs font-mono"
+ />
+ </div>
+ <div className="space-y-1">
  <Label className="text-xs font-medium">E-mail</Label>
  <Input
  type="email"
@@ -1770,66 +2494,61 @@ function NovoOrcamentoComercialUniversalPage({ store }: { store?: any }) {
  className="h-10 rounded-lg text-xs"
  />
  </div>
- <div className="space-y-1 sm:col-span-2">
- <Label className="text-xs font-medium">WhatsApp</Label>
- <Input
- value={customerData.phone}
- onChange={(e) => setCustomerData((p) => ({ ...p, phone: e.target.value }))}
- placeholder="(49) 99999-0000"
- className="h-10 rounded-lg text-xs font-mono"
- />
- </div>
  </div>
  </div>
 
- {/* Card 2: Itens, Produtos & Serviços do Catálogo */}
- <div className="p-6 rounded-lg bg-card border border-border/70 space-y-4 shadow-xs">
- <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
- <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-foreground">
+ {/* Card 2: Itens do Orçamento */}
+ <div className="p-4 sm:p-6 rounded-xl bg-card border border-border/70 space-y-4">
+ <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+ <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-foreground">
  <Package className="size-4 text-primary" />
- <span>Itens, Produtos & Serviços ({items.length})</span>
+ <span>Itens do Orçamento ({items.length})</span>
  </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              size="sm"
-              onClick={handleOpenCatalogForNewItem}
-              className="rounded-lg text-xs font-bold gap-2 h-8 bg-primary/10 text-primary hover:bg-primary/20 border border-primary/20 cursor-pointer min-h-11 sm:min-h-0"
-            >
-              <Package className="size-3.5" />
-              <span>+ Produto da Loja</span>
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => setIsMasterCatalogOpen(true)}
-              className="rounded-lg text-xs font-bold gap-2 h-8 border-primary/30 text-foreground hover:bg-primary/10 cursor-pointer min-h-11 sm:min-h-0"
-            >
-              <Boxes className="size-3.5 text-primary" />
-              <span>+ Catálogo Mestre</span>
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => setIsServiceCatalogOpen(true)}
-              className="rounded-lg text-xs font-bold gap-2 h-8 border-primary/30 text-foreground hover:bg-primary/10 cursor-pointer min-h-11 sm:min-h-0"
-            >
-              <Wrench className="size-3.5 text-primary" />
-              <span>+ Serviços</span>
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={handleAddItem}
-              className="rounded-lg text-xs font-bold gap-2 h-8 cursor-pointer min-h-11 sm:min-h-0"
-            >
-              <Plus className="size-3.5" />
-              <span>Item Avulso</span>
-            </Button>
-          </div>
+ <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+ <DropdownMenu>
+ <DropdownMenuTrigger asChild>
+ <Button
+ type="button"
+ variant="outline"
+ size="sm"
+ className="rounded-lg text-xs font-semibold gap-2 h-11 sm:h-9 px-3 cursor-pointer flex-1 sm:flex-initial"
+ >
+ <Package className="size-3.5 text-primary" />
+ <span>Importar do Catálogo</span>
+ <ChevronDown className="size-3.5 text-muted-foreground" />
+ </Button>
+ </DropdownMenuTrigger>
+ <DropdownMenuContent align="end" className="w-56">
+ <DropdownMenuItem onClick={handleOpenCatalogForNewItem} className="gap-2 text-xs cursor-pointer">
+ <Package className="size-3.5 text-primary" />
+ <span>Produtos da Loja</span>
+ </DropdownMenuItem>
+ <DropdownMenuItem onClick={() => setIsCmsBridgeOpen(true)} className="gap-2 text-xs cursor-pointer">
+ <Database className="size-3.5 text-primary" />
+ <span>Pacotes e Anúncios</span>
+ </DropdownMenuItem>
+ <DropdownMenuItem onClick={() => setIsMasterCatalogOpen(true)} className="gap-2 text-xs cursor-pointer">
+ <Boxes className="size-3.5 text-primary" />
+ <span>Catálogo Geral</span>
+ </DropdownMenuItem>
+ <DropdownMenuItem onClick={() => setIsServiceCatalogOpen(true)} className="gap-2 text-xs cursor-pointer">
+ <Wrench className="size-3.5 text-primary" />
+ <span>Serviços</span>
+ </DropdownMenuItem>
+ </DropdownMenuContent>
+ </DropdownMenu>
+
+ <Button
+ type="button"
+ variant="outline"
+ size="sm"
+ onClick={handleAddItem}
+ className="rounded-lg text-xs font-semibold gap-2 h-11 sm:h-9 px-3 cursor-pointer flex-1 sm:flex-initial"
+ >
+ <Plus className="size-3.5" />
+ <span>Novo Item</span>
+ </Button>
+ </div>
  </div>
 
  <div className="space-y-3">
@@ -1839,10 +2558,10 @@ function NovoOrcamentoComercialUniversalPage({ store }: { store?: any }) {
  return (
  <div
  key={item.id}
- className="p-4 rounded-lg bg-muted/20 border border-border/70 space-y-3 relative group transition-colors duration-200 hover:border-border"
+ className="p-4 rounded-xl bg-muted/20 border border-border/70 space-y-3 relative group transition-colors duration-200 hover:border-border"
  >
- <div className="flex items-center justify-between gap-2">
- <div className="flex items-center gap-2">
+ <div className="flex flex-wrap items-center justify-between gap-2">
+ <div className="flex flex-wrap items-center gap-2">
  <Badge variant="secondary" className="text-xs font-mono px-2 py-1">
  #{idx + 1}
  </Badge>
@@ -1850,14 +2569,14 @@ function NovoOrcamentoComercialUniversalPage({ store }: { store?: any }) {
  value={item.item_type}
  onValueChange={(val: any) => handleUpdateItem(item.id, { item_type: val })}
  >
- <SelectTrigger className="h-7 text-xs text-muted-foreground/75 rounded-lg w-44 bg-background">
+ <SelectTrigger className="h-9 sm:h-8 text-xs text-muted-foreground rounded-lg w-44 bg-background">
  <SelectValue />
  </SelectTrigger>
  <SelectContent>
- <SelectItem value="product_variant">Produto do Catálogo</SelectItem>
- <SelectItem value="service">Serviço / Atendimento</SelectItem>
- <SelectItem value="rental_equipment">Locação de Equipamento</SelectItem>
- <SelectItem value="manual_item">Item Avulso / Personalizado</SelectItem>
+ <SelectItem value="product_variant">Produto</SelectItem>
+ <SelectItem value="service">Serviço</SelectItem>
+ <SelectItem value="rental_equipment">Locação</SelectItem>
+ <SelectItem value="manual_item">Personalizado</SelectItem>
  </SelectContent>
  </Select>
 
@@ -1866,35 +2585,48 @@ function NovoOrcamentoComercialUniversalPage({ store }: { store?: any }) {
  variant="ghost"
  size="sm"
  onClick={() => handleOpenCatalogForExistingItem(item.id)}
- className="h-7 px-2 text-xs text-muted-foreground/75 font-bold text-primary hover:bg-primary/10 rounded-lg cursor-pointer min-h-11 sm:min-h-0"
+ className="h-8 px-2 text-xs font-semibold text-primary hover:bg-primary/10 rounded-lg cursor-pointer min-h-11 sm:min-h-0"
  >
-  Conectar Catálogo
+ Escolher da Loja
  </Button>
 
  {item.sku && (
  <Badge variant="outline" className="text-xs font-mono">
- SKU: {item.sku}
+ Cód: {item.sku}
  </Badge>
  )}
  </div>
 
+ <div className="flex items-center gap-1">
+ <Button
+ type="button"
+ variant="ghost"
+ size="icon"
+ title="Duplicar item"
+ onClick={() => handleDuplicateItem(item)}
+ className="size-8 text-muted-foreground hover:text-foreground rounded-lg cursor-pointer min-h-11 sm:min-h-0 min-w-11 sm:min-w-0"
+ >
+ <Copy className="size-3.5" />
+ </Button>
  {items.length > 1 && (
  <Button
  type="button"
  variant="ghost"
  size="icon"
+ title="Remover item"
  onClick={() => handleRemoveItem(item.id)}
- className="size-7 text-muted-foreground hover:text-destructive rounded-lg cursor-pointer min-h-11 sm:min-h-0 min-w-11 sm:min-w-0"
+ className="size-8 text-muted-foreground hover:text-destructive rounded-lg cursor-pointer min-h-11 sm:min-h-0 min-w-11 sm:min-w-0"
  >
  <Trash2 className="size-3.5" />
  </Button>
  )}
  </div>
+ </div>
 
- <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
- <div className="sm:col-span-5 space-y-1">
- <Label className="text-xs text-muted-foreground/75 font-medium text-muted-foreground">
- Nome do Item / Descrição *
+ <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+ <div className="sm:col-span-6 space-y-1">
+ <Label className="text-xs font-medium text-muted-foreground">
+ Nome do Item *
  </Label>
  <div className="flex items-center gap-2">
  {item.image_url && (
@@ -1907,15 +2639,15 @@ function NovoOrcamentoComercialUniversalPage({ store }: { store?: any }) {
  <Input
  value={item.name}
  onChange={(e) => handleUpdateItem(item.id, { name: e.target.value })}
- placeholder="Ex: Consultoria Técnica, Vestido de Noiva, Pacote Gramado"
- className="h-9 text-xs rounded-lg bg-background flex-1"
+ placeholder="Ex: Pacote Gramado, Consultoria, Produto..."
+ className="h-10 text-xs rounded-lg bg-background flex-1"
  required
  />
  </div>
  </div>
 
  <div className="sm:col-span-2 space-y-1">
- <Label className="text-xs text-muted-foreground/75 font-medium text-muted-foreground">Qtd</Label>
+ <Label className="text-xs font-medium text-muted-foreground">Qtd</Label>
  <Input
  type="number"
  min={1}
@@ -1923,24 +2655,47 @@ function NovoOrcamentoComercialUniversalPage({ store }: { store?: any }) {
  onChange={(e) =>
  handleUpdateItem(item.id, { quantity: Math.max(1, Number(e.target.value) || 1) })
  }
- className="h-9 text-xs rounded-lg font-mono text-center bg-background"
+ className="h-10 text-xs rounded-lg font-mono text-center bg-background"
  />
  </div>
 
  <div className="sm:col-span-2 space-y-1">
- <Label className="text-xs text-muted-foreground/75 font-medium text-muted-foreground">Valor Un. (R$)</Label>
+ <Label className="text-xs font-medium text-muted-foreground">Valor Un. (R$)</Label>
  <CurrencyField
  value={item.unit_price_cents}
  onChange={(val) => handleUpdateItem(item.id, { unit_price_cents: val })}
- className="h-9 text-xs rounded-lg font-mono bg-background"
+ className="h-10 text-xs rounded-lg font-mono bg-background"
+ />
+ </div>
+
+ <div className="sm:col-span-2 space-y-1">
+ <Label className="text-xs font-medium text-muted-foreground">Total</Label>
+ <div className="h-10 px-3 rounded-lg bg-muted/40 border border-border/60 flex items-center justify-end font-mono font-bold text-xs text-foreground">
+ {formatMoney(Math.max(0, lineTotal))}
+ </div>
+ </div>
+ </div>
+
+ <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+ <div className="sm:col-span-9 space-y-1">
+ <Label className="text-xs font-medium text-muted-foreground">
+ Descrição / Detalhes
+ </Label>
+ <Input
+ value={item.description}
+ onChange={(e) => handleUpdateItem(item.id, { description: e.target.value })}
+ placeholder="Opcional: especificações, prazos ou detalhes do item"
+ className="h-10 text-xs rounded-lg bg-background"
  />
  </div>
 
  <div className="sm:col-span-3 space-y-1">
- <Label className="text-xs text-muted-foreground/75 font-medium text-muted-foreground">Total da Linha</Label>
- <div className="h-9 px-3 rounded-lg bg-muted/40 border border-border/50 flex items-center justify-end font-mono font-bold text-xs text-foreground">
- {formatMoney(Math.max(0, lineTotal))}
- </div>
+ <Label className="text-xs font-medium text-muted-foreground">Desconto (R$)</Label>
+ <CurrencyField
+ value={item.discount_cents}
+ onChange={(val) => handleUpdateItem(item.id, { discount_cents: Math.max(0, val) })}
+ className="h-10 text-xs rounded-lg font-mono bg-background"
+ />
  </div>
  </div>
  </div>
@@ -1949,29 +2704,29 @@ function NovoOrcamentoComercialUniversalPage({ store }: { store?: any }) {
  </div>
  </div>
 
- {/* Card 3: Condições Comerciais & Presets */}
- <div className="p-6 rounded-lg bg-card border border-border/70 space-y-4 shadow-xs">
- <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-foreground">
+ {/* Card 3: Condições e Pagamento */}
+ <div className="p-4 sm:p-6 rounded-xl bg-card border border-border/70 space-y-4">
+ <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-foreground">
  <FileCheck2 className="size-4 text-primary" />
- <span>Condições Comerciais e Termos de Pagamento</span>
+ <span>Condições e Pagamento</span>
  </div>
 
- {/* Presets Rápidos de Condição */}
+ {/* Modelos Rápidos de Condição */}
  <div className="space-y-2">
- <span className="text-xs text-muted-foreground/75 font-bold text-muted-foreground">Modelos de Pagamento Rápidos:</span>
+ <span className="text-xs font-medium text-muted-foreground">Modelos rápidos</span>
  <div className="flex flex-wrap gap-2">
  {[
- { label: " Pix à Vista (5% OFF)", text: "Pagamento à vista via Pix com 5% de desconto. Chave PIX informada após aprovação." },
- { label: " 10x sem Juros", text: "Parcelamento em até 10x sem juros no cartão de crédito." },
- { label: " 50% Entrada + 50% Entrega", text: "50% de entrada na aprovação do pedido e saldo de 50% na conclusão / entrega dos serviços." },
- { label: " Boleto Faturado 30/60/90 Dias", text: "Faturamento corporativo em 3 parcelas (30/60/90 dias) via boleto bancário mediante aprovação cadastral." },
- { label: " 20% Entrada + Saldo Parcelado", text: "Entrada facilitada de 20% no ato da contratação e o saldo restante em até 10x no cartão." },
+ { label: "Pix à Vista (5% OFF)", text: "Pagamento à vista via Pix com 5% de desconto. Chave PIX informada após aprovação." },
+ { label: "10x sem Juros", text: "Parcelamento em até 10x sem juros no cartão de crédito." },
+ { label: "50% Entrada + 50% Entrega", text: "50% de entrada na aprovação do pedido e saldo de 50% na conclusão / entrega dos serviços." },
+ { label: "Boleto 30/60/90 Dias", text: "Faturamento corporativo em 3 parcelas (30/60/90 dias) via boleto bancário mediante aprovação cadastral." },
+ { label: "20% Entrada + Saldo", text: "Entrada facilitada de 20% no ato da contratação e o saldo restante em até 10x no cartão." },
  ].map((preset) => (
  <button
  key={preset.label}
  type="button"
  onClick={() => applyConditionPreset(preset.text)}
- className="text-xs font-medium px-3 py-1 rounded-lg bg-muted/70 hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer transition-colors border border-border/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+ className="text-xs font-medium px-3 py-2 rounded-lg bg-muted/70 hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer transition-colors border border-border/50 min-h-11 sm:min-h-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
  >
  {preset.label}
  </button>
@@ -1979,111 +2734,199 @@ function NovoOrcamentoComercialUniversalPage({ store }: { store?: any }) {
  </div>
  </div>
 
- <div className="space-y-3">
+ <div className="space-y-4">
  <div className="space-y-1">
  <Label className="text-xs font-medium">Condições de Pagamento e Entrega</Label>
- <Textarea
+ <WaesyDocumentEditor
  value={conditions}
- onChange={(e) => setConditions(e.target.value)}
+ onChange={setConditions}
+ minHeightClass="min-h-48"
  placeholder="Ex: Pagamento 50% de entrada e 50% na entrega. Prazo de execução: 15 dias úteis."
- className="rounded-lg text-xs min-h-20"
+ variables={[
+   { key: "{{cliente_nome}}", label: "Cliente" },
+   { key: "{{valor_total}}", label: "Valor Total" },
+   { key: "{{validade}}", label: "Validade" },
+   { key: "{{condicoes_pagamento}}", label: "Condições" },
+   { key: "{{empresa_nome}}", label: "Empresa" },
+ ]}
  />
  </div>
 
  <div className="space-y-1">
- <Label className="text-xs font-medium">Observações Internas (Uso Exclusivo da Equipe)</Label>
+ <Label className="text-xs font-medium">Anotações Internas</Label>
  <Textarea
  value={internalNotes}
  onChange={(e) => setInternalNotes(e.target.value)}
- placeholder="Ex: Negociação aprovada pelo gerente com 5% de margem extra."
+ placeholder="Visível apenas para a equipe interna (ex: margem aprovada, observações de atendimento)."
  className="rounded-lg text-xs min-h-12"
  />
  </div>
+
+ {/* Informações Adicionais */}
+ <div className="pt-4 border-t border-border/60 space-y-3">
+ <div className="flex items-center justify-between gap-2">
+ <Label className="text-xs font-semibold text-foreground">Informações Adicionais</Label>
+ {customFieldEntries.length > 0 && (
+ <Badge variant="outline" className="text-xs font-mono">
+ {customFieldEntries.length}
+ </Badge>
+ )}
+ </div>
+ {customFieldEntries.length > 0 && (
+ <div className="space-y-2">
+ {customFieldEntries.map((entry, idx) => (
+ <div key={entry.id} className="flex items-center gap-2">
+ <Input
+ value={entry.key}
+ onChange={(e) => {
+ const val = e.target.value;
+ setCustomFieldEntries((prev) => prev.map((it, i) => (i === idx ? { ...it, key: val } : it)));
+ }}
+ placeholder="Campo"
+ className="h-10 text-xs flex-1 rounded-lg"
+ />
+ <Input
+ value={entry.value}
+ onChange={(e) => {
+ const val = e.target.value;
+ setCustomFieldEntries((prev) => prev.map((it, i) => (i === idx ? { ...it, value: val } : it)));
+ }}
+ placeholder="Valor"
+ className="h-10 text-xs flex-1 rounded-lg"
+ />
+ <Button
+ type="button"
+ variant="ghost"
+ size="icon"
+ onClick={() => setCustomFieldEntries((prev) => prev.filter((_, i) => i !== idx))}
+ className="size-11 min-h-11 min-w-11 sm:size-10 sm:min-h-10 sm:min-w-10 text-muted-foreground hover:text-destructive shrink-0 rounded-lg"
+ >
+ <Trash2 className="size-3.5" />
+ </Button>
+ </div>
+ ))}
+ </div>
+ )}
+ <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+ <Input
+ value={newCustomKey}
+ onChange={(e) => setNewCustomKey(e.target.value)}
+ placeholder="Nome do campo (ex: Check-in, Destino, Placa)"
+ className="h-11 sm:h-10 text-xs flex-1 rounded-lg"
+ />
+ <Input
+ value={newCustomVal}
+ onChange={(e) => setNewCustomVal(e.target.value)}
+ placeholder="Informação"
+ className="h-11 sm:h-10 text-xs flex-1 rounded-lg"
+ />
+ <Button
+ type="button"
+ variant="outline"
+ onClick={() => {
+ if (!newCustomKey.trim() || !newCustomVal.trim()) return;
+ setCustomFieldEntries((prev) => [
+ ...prev,
+ { id: crypto.randomUUID(), key: newCustomKey.trim(), value: newCustomVal.trim() },
+ ]);
+ setNewCustomKey("");
+ setNewCustomVal("");
+ }}
+ className="h-11 min-h-11 sm:h-10 sm:min-h-10 px-4 text-xs font-semibold rounded-lg shrink-0"
+ >
+ <Plus className="size-3.5 mr-1" /> Adicionar
+ </Button>
+ </div>
+ </div>
  </div>
  </div>
  </div>
 
- {/* Coluna Direita: Resumo Financeiro & Validade (4 Cols Sticky) */}
+ {/* Coluna Direita: Resumo do Orçamento (4 Cols Sticky) */}
  <div className="lg:col-span-4 space-y-4 lg:sticky lg:top-20">
- <div className="p-6 rounded-lg bg-card border border-border/70 space-y-4 shadow-xs">
- <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+ <div className="p-4 sm:p-6 rounded-xl bg-card border border-border/70 space-y-4">
+ <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
  <DollarSign className="size-4 text-primary" />
- <span>Balanço da Proposta</span>
+ <span>Resumo do Orçamento</span>
  </h3>
 
- <div className="space-y-2 pt-2 border-t border-border/60 text-xs">
+ <div className="space-y-2 pt-3 border-t border-border/60 text-xs">
  <div className="flex justify-between text-muted-foreground">
- <span>Subtotal dos Itens:</span>
- <span className="font-mono font-bold text-foreground">{formatMoney(subtotalCents)}</span>
+ <span>Subtotal ({items.filter((i) => i.name.trim()).length} {items.filter((i) => i.name.trim()).length === 1 ? "item" : "itens"})</span>
+ <span className="font-mono font-semibold text-foreground">{formatMoney(subtotalCents)}</span>
  </div>
 
  {totalDiscountCents > 0 && (
  <div className="flex justify-between text-destructive">
- <span>Descontos Aplicados:</span>
- <span className="font-mono font-bold">-{formatMoney(totalDiscountCents)}</span>
+ <span>Descontos</span>
+ <span className="font-mono font-semibold">-{formatMoney(totalDiscountCents)}</span>
  </div>
  )}
 
- <div className="flex justify-between text-base font-black pt-3 border-t border-border/80 text-foreground">
- <span>Valor Total:</span>
+ <div className="flex justify-between items-baseline text-base font-bold pt-3 border-t border-border/80 text-foreground">
+ <span>Valor Total</span>
  <span className="text-primary font-mono">{formatMoney(totalCents)}</span>
  </div>
  </div>
 
  <div className="pt-3 border-t border-border/60 space-y-2">
- <Label className="text-xs font-bold">Validade da Proposta (Dias)</Label>
+ <div className="flex items-center justify-between gap-2">
+ <Label className="text-xs font-medium">Validade (dias)</Label>
+ <span className="text-xs text-muted-foreground font-mono">
+ Até {new Date(Date.now() + Math.max(1, validUntilDays) * 86_400_000).toLocaleDateString("pt-BR")}
+ </span>
+ </div>
  <Input
  type="number"
  min={1}
  max={90}
  value={validUntilDays}
- onChange={(e) => setValidUntilDays(Number(e.target.value) || 7)}
+ onChange={(e) => setValidUntilDays(Math.max(1, Number(e.target.value) || 7))}
  className="h-10 rounded-lg text-xs font-mono"
  />
- <p className="text-xs text-muted-foreground/75 text-muted-foreground leading-tight">
- Após este período, a proposta será marcada como expirada automaticamente.
- </p>
  </div>
 
  <Button
  type="submit"
  disabled={isSubmitting}
- className="w-full h-11 rounded-lg font-bold text-xs bg-primary text-primary-foreground gap-2 mt-4 cursor-pointer shadow-xs"
+ className="w-full h-11 rounded-lg font-semibold text-xs bg-primary text-primary-foreground gap-2 mt-2 cursor-pointer"
  >
  {isSubmitting ? (
  <>
  <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
- <span>Processando...</span>
+ <span>Salvando...</span>
  </>
  ) : (
  <>
  <CheckCircle2 className="size-4" />
- <span>Salvar e Emitir Orçamento</span>
+ <span>Salvar Orçamento</span>
  </>
  )}
  </Button>
 
- {/* WhatsApp Share Rapido */}
+ {/* Envio Rápido via WhatsApp */}
  {customerData.phone && totalCents > 0 && (
- <button
+ <Button
  type="button"
- className="w-full h-11 mt-2 rounded-lg font-bold text-xs bg-emerald-600 hover:bg-emerald-700 text-foreground flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+ variant="outline"
+ className="w-full h-11 rounded-lg font-semibold text-xs gap-2 cursor-pointer"
  onClick={() => {
    let msg = `*Orçamento Comercial*\n\n`;
-   items.forEach(item => {
-     msg += `• ${item.quantity}x ${item.name || 'Item'}\n`;
+   items.forEach((item) => {
+     if (!item.name.trim()) return;
+     msg += `• ${item.quantity}x ${item.name}\n`;
      if (item.description) msg += `  _${item.description}_\n`;
    });
    msg += `\n*Total: ${formatMoney(totalCents)}*\n`;
-   
-   
-   const phone = customerData.phone.replace(/\D/g, '');
-   window.open(`https://wa.me/55${phone}?text=${encodeURIComponent(msg)}`, '_blank');
+   msg += `Validade: ${validUntilDays} dias\n`;
+
+   const phone = customerData.phone.replace(/\D/g, "");
+   window.open(`https://wa.me/55${phone}?text=${encodeURIComponent(msg)}`, "_blank");
  }}
  >
- <MessageCircle className="size-4" />
+ <MessageCircle className="size-4 text-primary" />
  <span>Enviar via WhatsApp</span>
- </button>
+ </Button>
  )}
  </div>
  </div>
@@ -2238,6 +3081,81 @@ function NovoOrcamentoComercialUniversalPage({ store }: { store?: any }) {
       onOpenChange={setIsServiceCatalogOpen}
       onSelectService={handleSelectOnDemandService}
     />
+
+    <Dialog open={isCmsBridgeOpen} onOpenChange={setIsCmsBridgeOpen}>
+      <DialogContent className="max-w-2xl p-0 overflow-hidden bg-card border-border/80">
+        <DialogHeader className="p-5 pb-3 border-b border-border/60">
+          <DialogTitle className="text-base font-bold flex items-center gap-2">
+            <Database className="size-4 text-primary" />
+            <span>Importar Pacote ou Anúncio</span>
+          </DialogTitle>
+          <DialogDescription className="text-xs text-muted-foreground">
+            Selecione um item publicado para preencher título, descrição, valor e detalhes automaticamente.
+          </DialogDescription>
+          <Input
+            value={cmsBridgeSearch}
+            onChange={(e) => setCmsBridgeSearch(e.target.value)}
+            placeholder="Buscar anúncio ou produto..."
+            className="mt-2 h-11 text-xs rounded-lg"
+          />
+        </DialogHeader>
+        <ScrollArea className="max-h-96 p-4">
+          {isLoadingCmsBridge ? (
+            <div className="py-10 flex justify-center">
+              <Loader2 className="size-5 animate-spin motion-reduce:animate-none text-primary" />
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {(cmsBridgeItems as UnifiedBridgeCatalogContext[])
+                .filter((it) => {
+                  if (!cmsBridgeSearch.trim()) return true;
+                  const q = cmsBridgeSearch.toLowerCase();
+                  const skuVal = (it.rawAttributes as Record<string, unknown> | undefined)?.sku;
+                  return (
+                    it.title.toLowerCase().includes(q) ||
+                    getUnifiedNicheSpec(it.nicheId).label.toLowerCase().includes(q) ||
+                    (typeof skuVal === "string" && skuVal.toLowerCase().includes(q))
+                  );
+                })
+                .map((item) => (
+                  <div
+                    key={`${item.origin}-${item.id}`}
+                    className="p-3 rounded-lg border border-border/70 bg-muted/20 flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex items-center gap-2">
+                        <p className="text-xs font-bold text-foreground truncate">{item.title}</p>
+                        <Badge variant="outline" className="text-2xs shrink-0">
+                          {getUnifiedNicheSpec(item.nicheId).label}
+                        </Badge>
+                      </div>
+                      <p className="text-2xs text-muted-foreground truncate">
+                        {[
+                          typeof (item.rawAttributes as Record<string, unknown> | undefined)?.sku === "string"
+                            ? String((item.rawAttributes as Record<string, unknown>).sku)
+                            : "",
+                          item.specsRows.slice(0, 2).map((s) => `${s.label}: ${s.value}`).join(" • "),
+                          formatMoney(item.priceCents),
+                        ]
+                          .filter(Boolean)
+                          .join(" • ")}
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => handleSelectCmsBridgeItem(item)}
+                      className="h-11 min-h-11 px-4 text-xs font-bold rounded-lg shrink-0"
+                    >
+                      Inserir
+                    </Button>
+                  </div>
+                ))}
+            </div>
+          )}
+        </ScrollArea>
+      </DialogContent>
+    </Dialog>
   </div>
   );
 }

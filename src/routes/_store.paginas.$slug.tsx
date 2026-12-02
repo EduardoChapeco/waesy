@@ -1,22 +1,28 @@
 import { createFileRoute, notFound, Link, isRedirect, isNotFound } from "@tanstack/react-router";
 import { getPublicExperienceDocumentBySlug } from "@/services/builder.functions";
+import { getNavigationMenus } from "@/services/cms.functions";
+import { getPublicCmsCollectionsForStore } from "@/services/cms-collections.functions";
 import { ExperienceRenderer } from "@/components/commerce/experience-renderer";
 import { OmniPageRenderer } from "@/components/builder/OmniPageRenderer";
+import { StoreAnalyticsInjector } from "@/components/analytics/StoreAnalyticsInjector";
+import { PublicFooter } from "@/components/commerce/public-footer";
 import { Surface } from "@/components/ui/surface";
 import { AlertCircle, Loader2, FileQuestion } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { generateOmniPageSeo } from "@/lib/builder/omni-page-seo";
+import { getDocumentThemeContainerProps } from "@/lib/builder/block-data-resolver";
 
 export const Route = createFileRoute("/_store/paginas/$slug")({
   loader: async ({ params }) => {
     try {
-      const [res, catalogRes] = await Promise.all([
+      const [res, catalogRes, navigationMenus] = await Promise.all([
         getPublicExperienceDocumentBySlug({
           data: { slug: params.slug },
         }),
         import("@/services/catalog.functions")
           .then((m) => m.listPublishedProducts({ data: { limit: 20 } }))
           .catch(() => ({ status: "error", data: [] })),
+        getNavigationMenus().catch(() => []),
       ]);
 
       if (res.status === "not_found" || res.status === "unconfigured") {
@@ -26,6 +32,16 @@ export const Route = createFileRoute("/_store/paginas/$slug")({
       if (res.status !== "ok") {
         throw new Error("Erro ao carregar a página.");
       }
+
+      const effectiveStoreId =
+        (res.data as any)?.document?.store_id ||
+        (res.data as any)?.storeData?.id ||
+        null;
+      const cmsCollections = effectiveStoreId
+        ? await getPublicCmsCollectionsForStore({
+            data: { storeId: String(effectiveStoreId) },
+          }).catch(() => [])
+        : [];
 
       const storeProducts =
         Array.isArray((res.data as any)?.products) && (res.data as any).products.length > 0 ? (res.data as any).products : null;
@@ -46,6 +62,7 @@ export const Route = createFileRoute("/_store/paginas/$slug")({
       const stores = Array.isArray((res.data as any)?.stores) ? (res.data as any).stores : [];
       const banners = Array.isArray((res.data as any)?.banners) ? (res.data as any).banners : [];
       const hotpages = Array.isArray((res.data as any)?.hotpages) ? (res.data as any).hotpages : [];
+      const reviews = Array.isArray((res.data as any)?.reviews) ? (res.data as any).reviews : [];
 
       return {
         document: res.data.document,
@@ -63,6 +80,9 @@ export const Route = createFileRoute("/_store/paginas/$slug")({
         stores,
         banners,
         hotpages,
+        reviews,
+        navigationMenus: Array.isArray(navigationMenus) ? navigationMenus : [],
+        cmsCollections: Array.isArray(cmsCollections) ? cmsCollections : [],
       };
     } catch (err) {
       if (isNotFound(err) || isRedirect(err)) {
@@ -85,6 +105,9 @@ export const Route = createFileRoute("/_store/paginas/$slug")({
         stores: [],
         banners: [],
         hotpages: [],
+        reviews: [],
+        navigationMenus: [],
+        cmsCollections: [],
       };
     }
   },
@@ -152,6 +175,9 @@ function PublicPage() {
     stores,
     banners,
     hotpages,
+    reviews,
+    navigationMenus,
+    cmsCollections,
   } =
     (Route.useLoaderData?.() as any) || {};
 
@@ -172,16 +198,61 @@ function PublicPage() {
     );
   }
 
+  // Public route strictly serves published or canonical pages (unpublished drafts are excluded)
+  const copilotPublishedHtml =
+    typeof document?.settings?.copilot_published_html === "string"
+      ? document.settings.copilot_published_html.trim()
+      : "";
+
+  if (copilotPublishedHtml) {
+    const resolvedOwnerStoreId = document?.store_id || storeData?.id || null;
+    return (
+      <main className="w-full min-h-dvh bg-background">
+        {resolvedOwnerStoreId && <StoreAnalyticsInjector storeId={String(resolvedOwnerStoreId)} pageContext="storefront" />}
+        <iframe
+          title={document?.title || "Página Publicada"}
+          srcDoc={copilotPublishedHtml}
+          sandbox="allow-scripts allow-forms allow-popups"
+          className="w-full min-h-dvh border-0 bg-background block"
+        />
+      </main>
+    );
+  }
+
   const omniDoc =
-    document?.settings?.omni_page_published || document?.settings?.omni_page || document?.settings?.omni_page_draft || null;
+    document?.settings?.omni_page_published || document?.settings?.omni_page || null;
+
+  const safeMenus = Array.isArray(navigationMenus) ? navigationMenus : [];
+  const safeCmsCollections = Array.isArray(cmsCollections) ? cmsCollections : [];
+  const hasFooterBlock = Boolean(
+    omniDoc?.blocks?.some(
+      (b: any) =>
+        b?.type === "site_footer" ||
+        b?.type === "news_promethee_footer",
+    ),
+  );
+  const footerMenuRecord = safeMenus.find(
+    (m: any) => m?.location === "footer_menu" || m?.handle === "footer_menu",
+  );
+  const footerMenuItems = Array.isArray(footerMenuRecord?.items) ? footerMenuRecord.items : [];
 
   if (
     omniDoc?.blocks &&
     Array.isArray(omniDoc.blocks) &&
     omniDoc.blocks.length > 0
   ) {
+    const { style: omniContainerStyle, isolationScheme } = getDocumentThemeContainerProps(
+      omniDoc.theme,
+      { settings: omniDoc.settings },
+    );
+    const resolvedOwnerStoreId = document?.store_id || storeData?.id || null;
     return (
-      <main className="w-full flex flex-col gap-0 min-h-dvh bg-background">
+      <main
+        data-builder-canvas-isolated={isolationScheme}
+        style={omniContainerStyle}
+        className="w-full flex flex-col gap-0 min-h-dvh bg-background text-foreground"
+      >
+        {resolvedOwnerStoreId && <StoreAnalyticsInjector storeId={String(resolvedOwnerStoreId)} pageContext="storefront" />}
         <OmniPageRenderer
           document={omniDoc}
           products={products}
@@ -197,13 +268,30 @@ function PublicPage() {
           stores={stores}
           banners={banners}
           hotpages={hotpages}
+          reviews={reviews}
+          navigationMenus={safeMenus}
+          cmsCollections={safeCmsCollections}
         />
+        {!hasFooterBlock && footerMenuItems.length > 0 ? (
+          <PublicFooter menuItems={footerMenuItems} store={storeData} />
+        ) : null}
       </main>
     );
   }
 
+  const legacyTheme = (document as any)?.theme_config || (document as any)?.settings?.theme || null;
+  const legacyContainer = getDocumentThemeContainerProps(legacyTheme, {
+    forceIsolate: Boolean(
+      legacyTheme?.backgroundColor || legacyTheme?.primaryColor || legacyTheme?.textColor,
+    ),
+  });
+
   return (
-    <main className="w-full flex flex-col gap-0 min-h-dvh bg-background">
+    <main
+      data-builder-canvas-isolated={legacyContainer.isolationScheme}
+      style={legacyContainer.style}
+      className="w-full flex flex-col gap-0 min-h-dvh bg-background text-foreground"
+    >
       <ExperienceRenderer nodes={tree} />
     </main>
   );

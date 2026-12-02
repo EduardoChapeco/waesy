@@ -1,59 +1,12 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getServerClient } from "@/lib/supabase";
-import { getServerIdentity } from "@/lib/server-access";
+import { requirePlatformAdmin } from "@/lib/server-access";
 import { z } from "zod";
 import crypto from "node:crypto";
 import { DEFAULT_BRAND_NAME } from "@/lib/brand";
+import { TOKEN_HEX } from "@/lib/design-tokens";
 import { encryptSecret, decryptSecret } from "@/lib/crypto-vault.server";
 import { getOrSetMicroCache, invalidateMicroCache } from "@/lib/cache/micro-cache";
-
-/**
- * Validates that the current user is a Platform Admin (Master).
- * Master functions bypass standard tenant isolation for global oversight.
- */
-async function requirePlatformAdmin() {
- const identity = await getServerIdentity();
- if (!identity.id) {
- throw new Error("Não autenticado. Por favor, faça login.");
- }
-
- if (identity.role === "platform_admin") {
- return identity;
- }
-
- const db = getServerClient();
- const { data: p } = await db
- .from("profiles")
- .select("role")
- .eq("id", identity.id)
- .maybeSingle();
-
- if (p?.role === "platform_admin") {
- return { ...identity, role: "platform_admin" };
- }
-
- const { data: userData } = await db.auth.admin.getUserById(identity.id).catch(() => ({ data: { user: null } }));
- const email = userData?.user?.email?.toLowerCase();
- const MASTER_EMAILS = [
- "contato@usewaesy.com",
- "admin@usewaesy.com",
- "meuwaesy@gmail.com",
- "meuwider@gmail.com",
- "excelenciatour.smo@gmail.com",
- "admin@jah.com",
- ];
-
- if (email && MASTER_EMAILS.includes(email)) {
- const { error: promotionError } = await db.from("profiles").update({ role: "platform_admin" }).eq("id", identity.id);
- if (promotionError) {
- console.error("[master] Falha ao persistir promoção para platform_admin:", promotionError);
- throw new Error("Não foi possível confirmar a autorização administrativa.");
- }
- return { ...identity, role: "platform_admin" };
- }
-
- throw new Error("Acesso negado. Apenas administradores globais master podem realizar esta ação.");
-}
 
 // ============================================================
 // 1. MÉTRICAS GLOBAIS DA PLATAFORMA
@@ -197,10 +150,10 @@ export const getPlatformStoresList = createServerFn({ method: "GET" }).handler(a
  await requirePlatformAdmin();
  const db = getServerClient();
  const [storesRes, membersRes, instancesRes] = await Promise.all([
-   db
-     .from("stores")
-     .select("id, name, slug, is_active, is_platform_root, created_at, settings, plan_tier")
-     .order("created_at", { ascending: false }),
+    db
+      .from("stores")
+      .select("id, name, slug, is_active, is_platform_root, approval_status, approval_notes, created_at, settings, plan_tier, subscription_tier, subscription_status, trial_ends_at, billing_cycle, vertical_sku, primary_niche_id, enabled_niches, enabled_modules, quota_overrides")
+      .order("created_at", { ascending: false }),
    db
      .from("workspace_members")
      .select("store_id, role")
@@ -932,17 +885,21 @@ export const adminTriggerPasswordReset = createServerFn({ method: "POST" })
  * Ausência de raiz retorna null para que o chamador use defaults ou inicialização explícita.
  */
 export async function resolvePlatformRootStore(db: any) {
-  // 1. Tenta buscar por is_platform_root=true ou slugs canônicos
-  const { data: store } = await db
-    .from("stores")
-    .select("id, name, address, city, state, settings, is_platform_root, slug")
-    .or("is_platform_root.eq.true,slug.eq.waesy,slug.eq.waesy-matriz,slug.eq.matriz")
-    .limit(1)
-    .maybeSingle();
+  return getOrSetMicroCache(
+    "platform_root_store",
+    async () => {
+      // 1. Tenta buscar por is_platform_root=true ou slugs canônicos
+      const { data: store } = await db
+        .from("stores")
+        .select("id, name, address, city, state, settings, is_platform_root, slug")
+        .or("is_platform_root.eq.true,slug.eq.waesy,slug.eq.waesy-matriz,slug.eq.matriz")
+        .limit(1)
+        .maybeSingle();
 
-  if (store) return store;
-
-  return null;
+      return store || null;
+    },
+    60_000,
+  );
 }
 
 /**
@@ -985,10 +942,13 @@ export const getPublicBrandSettings = createServerFn({ method: "GET" }).handler(
         state: brandRow.state || null,
         seo_title: brandRow.seo_title || "Waesy",
         seo_description: brandRow.seo_description || "Plataforma Comunitária de Comércio Local, Serviços, Turismo e Comunidade",
-        primary_color: brandRow.primary_color || "#09090b",
-        accent_color: brandRow.accent_color || "#0066FF",
-        secondary_color: brandRow.secondary_color || "#0052CC",
+        primary_color: brandRow.primary_color || TOKEN_HEX.neutral950,
+        accent_color: brandRow.accent_color || TOKEN_HEX.accentDefault,
+        secondary_color: brandRow.secondary_color || TOKEN_HEX.accentHover,
         theme_style: brandRow.theme_style || "azure_minimal",
+        root_experience_mode: brandRow.root_experience_mode || "landing_vendas",
+        require_company_approval: Boolean(brandRow.require_company_approval),
+        require_user_approval: Boolean(brandRow.require_user_approval),
       };
     }
 
@@ -1019,9 +979,9 @@ export const getPublicBrandSettings = createServerFn({ method: "GET" }).handler(
       state: store?.state || null,
       seo_title: store?.seo_title || "Waesy",
       seo_description: store?.seo_description || "Plataforma Comunitária de Comércio Local, Serviços, Turismo e Comunidade",
-      primary_color: settings.primary_color || settings.primaryColor || "#09090b",
-      accent_color: settings.accent_color || settings.accentColor || "#0066FF",
-      secondary_color: settings.secondary_color || settings.secondaryColor || "#0052CC",
+      primary_color: settings.primary_color || settings.primaryColor || TOKEN_HEX.neutral950,
+      accent_color: settings.accent_color || settings.accentColor || TOKEN_HEX.accentDefault,
+      secondary_color: settings.secondary_color || settings.secondaryColor || TOKEN_HEX.accentHover,
       theme_style: settings.theme_style || "azure_minimal",
     };
   }, 60_000);
@@ -1068,9 +1028,9 @@ export const getPlatformBrandSettings = createServerFn({ method: "GET" }).handle
       state: brandRow.state || store?.state || null,
       seo_title: brandRow.seo_title || "Waesy",
       seo_description: brandRow.seo_description || "Plataforma Comunitária de Comércio Local, Serviços, Turismo e Comunidade",
-      primary_color: brandRow.primary_color || "#09090b",
-      accent_color: brandRow.accent_color || "#0066FF",
-      secondary_color: brandRow.secondary_color || "#0052CC",
+      primary_color: brandRow.primary_color || TOKEN_HEX.neutral950,
+      accent_color: brandRow.accent_color || TOKEN_HEX.accentDefault,
+      secondary_color: brandRow.secondary_color || TOKEN_HEX.accentHover,
       theme_style: brandRow.theme_style || "azure_minimal",
     };
   }
@@ -1101,9 +1061,9 @@ export const getPlatformBrandSettings = createServerFn({ method: "GET" }).handle
     state: store?.state || null,
     seo_title: store?.seo_title || "Waesy",
     seo_description: store?.seo_description || "Plataforma Comunitária de Comércio Local, Serviços, Turismo e Comunidade",
-    primary_color: settings.primary_color || settings.primaryColor || "#09090b",
-    accent_color: settings.accent_color || settings.accentColor || "#0066FF",
-    secondary_color: settings.secondary_color || settings.secondaryColor || "#0052CC",
+    primary_color: settings.primary_color || settings.primaryColor || TOKEN_HEX.neutral950,
+    accent_color: settings.accent_color || settings.accentColor || TOKEN_HEX.accentDefault,
+    secondary_color: settings.secondary_color || settings.secondaryColor || TOKEN_HEX.accentHover,
     theme_style: settings.theme_style || "azure_minimal",
   };
 });
@@ -1112,21 +1072,32 @@ export const getPlatformBrandSettings = createServerFn({ method: "GET" }).handle
  * Atualiza configurações globais de identidade visual da plataforma.
  * Requer role platform_admin. Persiste tanto em platform_brand_settings quanto na loja matriz.
  */
+const brandAssetUrlSchema = z
+  .string()
+  .trim()
+  .refine(
+    (val) => val === "" || val.startsWith("/") || /^https?:\/\//i.test(val),
+    "URL de asset inválida (use https://... ou caminho relativo /...)",
+  )
+  .transform((val) => (val === "" ? null : val))
+  .nullable()
+  .optional();
+
 export const updatePlatformBrandSettings = createServerFn({ method: "POST" })
   .validator(
     z.object({
-      logo_url: z.string().url().nullable().optional(),
-      favicon_url: z.string().url().nullable().optional(),
+      logo_url: brandAssetUrlSchema,
+      favicon_url: brandAssetUrlSchema,
       show_name: z.boolean().optional(),
       show_logo: z.boolean().optional(),
       platform_name: z.string().min(1).max(64).optional(),
-      support_email: z.string().email().nullable().optional(),
+      support_email: z.union([z.string().email(), z.literal("")]).transform((v) => (v === "" ? null : v)).nullable().optional(),
       support_whatsapp: z.string().nullable().optional(),
       support_hours: z.string().nullable().optional(),
-      login_split_image_url: z.string().url().nullable().optional(),
-      login_bg_desktop_url: z.string().url().nullable().optional(),
-      login_bg_tablet_url: z.string().url().nullable().optional(),
-      login_bg_mobile_url: z.string().url().nullable().optional(),
+      login_split_image_url: brandAssetUrlSchema,
+      login_bg_desktop_url: brandAssetUrlSchema,
+      login_bg_tablet_url: brandAssetUrlSchema,
+      login_bg_mobile_url: brandAssetUrlSchema,
       social_instagram: z.string().nullable().optional(),
       social_facebook: z.string().nullable().optional(),
       social_linkedin: z.string().nullable().optional(),
@@ -1171,17 +1142,23 @@ export const updatePlatformBrandSettings = createServerFn({ method: "POST" })
     };
 
     if (existingBrand?.id) {
-      await db
+      const { error: updateBrandErr } = await db
         .from("platform_brand_settings")
         .update(brandPayload)
         .eq("id", existingBrand.id);
+      if (updateBrandErr) {
+        throw new Error(`Falha ao atualizar platform_brand_settings: ${updateBrandErr.message}`);
+      }
     } else {
-      await db
+      const { error: insertBrandErr } = await db
         .from("platform_brand_settings")
         .insert({
           platform_name: input.platform_name || "Waesy",
           ...brandPayload,
         });
+      if (insertBrandErr) {
+        throw new Error(`Falha ao gravar platform_brand_settings: ${insertBrandErr.message}`);
+      }
     }
 
     // 2. Sincronizar com a loja matriz stores para retrocompatibilidade
@@ -1232,6 +1209,7 @@ export const updatePlatformBrandSettings = createServerFn({ method: "POST" })
 
     const updatePayload: Record<string, any> = { settings: updatedSettings, is_platform_root: true };
     if (input.platform_name) updatePayload.name = input.platform_name;
+    if (input.logo_url !== undefined) updatePayload.logo_url = input.logo_url;
 
     await db
       .from("stores")
@@ -1239,6 +1217,7 @@ export const updatePlatformBrandSettings = createServerFn({ method: "POST" })
       .eq("id", store.id);
 
     invalidateMicroCache("public_brand_settings");
+    invalidateMicroCache("platform_root_store");
 
     return { success: true, settings: updatedSettings };
   });
@@ -1332,7 +1311,7 @@ export const getPlatformApiIntegrations = createServerFn({ method: "GET" }).hand
  meta_app_id: integrations.meta_app_id || "",
  meta_app_secret: integrations.meta_app_secret_encrypted || integrations.meta_app_secret ? "••••••••••••••••" : "",
  google_client_id: integrations.google_client_id || "",
- google_client_secret: integrations.google_client_secret ? "••••••••••••••••" : "",
+ google_client_secret: (integrations as any).google_client_secret_encrypted || integrations.google_client_secret ? "••••••••••••••••" : "",
  active_services: integrations.active_services || {
  maps: integrations.mapbox_token ? "active" : "unconfigured",
  payments: integrations.stripe_public_key ? "active" : "unconfigured",
@@ -1416,6 +1395,18 @@ export const updatePlatformApiIntegrations = createServerFn({ method: "POST" })
        ? encryptSecret(existingMetaAppSecret)
        : "";
 
+ const submittedGoogleClientSecret = input.google_client_secret && !input.google_client_secret.includes("••••")
+   ? input.google_client_secret.trim()
+   : "";
+ const existingGoogleSecret = existingIntegrations.google_client_secret_encrypted || existingIntegrations.google_client_secret || "";
+ const googleClientSecretEncrypted = submittedGoogleClientSecret
+   ? encryptSecret(submittedGoogleClientSecret)
+   : existingGoogleSecret && existingIntegrations.google_client_secret_encrypted
+     ? existingIntegrations.google_client_secret_encrypted
+     : existingGoogleSecret && !String(existingGoogleSecret).includes("••••")
+       ? encryptSecret(existingGoogleSecret)
+       : "";
+
  const updatedIntegrations = {
  ...existingIntegrations,
  mapbox_token: cleanValue(input.mapbox_token, existingIntegrations.mapbox_token),
@@ -1442,7 +1433,8 @@ export const updatePlatformApiIntegrations = createServerFn({ method: "POST" })
  meta_app_secret: "",
  meta_app_secret_encrypted: metaAppSecretEncrypted,
  google_client_id: cleanValue(input.google_client_id, existingIntegrations.google_client_id),
- google_client_secret: cleanValue(input.google_client_secret, existingIntegrations.google_client_secret),
+ google_client_secret: "",
+ google_client_secret_encrypted: googleClientSecretEncrypted,
  abacatepay_api_key: cleanValue(input.abacatepay_api_key, existingIntegrations.abacatepay_api_key),
  mercadopago_access_token: cleanValue(input.mercadopago_access_token, existingIntegrations.mercadopago_access_token),
  paypal_client_id: cleanValue(input.paypal_client_id, existingIntegrations.paypal_client_id),
@@ -1459,9 +1451,20 @@ export const updatePlatformApiIntegrations = createServerFn({ method: "POST" })
  updated_by: admin.id,
  };
 
+ const currentAdConfig = (existingSettings.global_ad_network as Record<string, any>) || {};
+ const syncedAdNetwork = {
+ ...currentAdConfig,
+ ...(updatedIntegrations.meta_app_id ? { meta_app_id: updatedIntegrations.meta_app_id } : {}),
+ ...(metaAppSecretEncrypted ? { meta_app_secret_encrypted: metaAppSecretEncrypted } : {}),
+ ...(updatedIntegrations.google_client_id ? { google_client_id: updatedIntegrations.google_client_id } : {}),
+ ...(googleClientSecretEncrypted ? { google_client_secret_encrypted: googleClientSecretEncrypted } : {}),
+ updated_at: new Date().toISOString(),
+ };
+
  const updatedSettings = {
  ...existingSettings,
  integrations: updatedIntegrations,
+ global_ad_network: syncedAdNetwork,
  };
 
  const { error: updateErr } = await db
@@ -1626,6 +1629,8 @@ export const updateLogisticsPresentationSettings = createServerFn({ method: "POS
  if (error) {
  throw new Error("Erro ao salvar apresentação de logística: " + error.message);
  }
+
+ invalidateMicroCache("platform_root_store");
 
  return { success: true };
  });

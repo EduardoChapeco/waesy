@@ -4,29 +4,122 @@ import { createServerFn } from "@tanstack/react-start";
 import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
 import { z } from "zod";
 
+export interface LogAuditOptions {
+  description?: string;
+  route?: string;
+  ipAddress?: string | null;
+  userAgent?: string | null;
+}
+
+function buildDescriptiveAuditMessage(
+  action: string,
+  entityType: string,
+  entityId: string | null,
+  payloadSnapshot: any,
+): string {
+  const act = String(action || "").toUpperCase();
+  const ent = String(entityType || "registro").replace(/_/g, " ");
+  const title =
+    payloadSnapshot?.title ||
+    payloadSnapshot?.name ||
+    payloadSnapshot?.slug ||
+    payloadSnapshot?.quote_number ||
+    payloadSnapshot?.client_name ||
+    "";
+  const targetLabel = title ? `"${String(title).slice(0, 80)}"` : entityId ? `#${entityId.slice(0, 8)}` : "";
+
+  if (act.includes("PUBLISH")) return `Publicou ${ent} ${targetLabel}`.trim();
+  if (act.includes("CREATE") || act === "INSERT") return `Criou ${ent} ${targetLabel}`.trim();
+  if (act.includes("DELETE") || act.includes("ARCHIVE")) return `Removeu/arquivou ${ent} ${targetLabel}`.trim();
+  if (act.includes("UPDATE") || act.includes("SAVE")) return `Atualizou ${ent} ${targetLabel}`.trim();
+  return `Executou ${action} em ${ent} ${targetLabel}`.trim();
+}
+
 /**
- * Logs an immutable audit action into the `audit_logs` table.
- * Used for financial, HR, and RMA operations.
+ * Logs an immutable audit action into the `audit_logs` table with full IP, user, device and descriptive telemetry.
+ * Used for builders, documents, classifieds, financial, HR, and RMA operations.
  */
 export async function logAuditAction(
- identity: ServerIdentity,
- action: string,
- entityType: string,
- entityId: string | null = null,
- payloadSnapshot: any = {},
+  identity: ServerIdentity,
+  action: string,
+  entityType: string,
+  entityId: string | null = null,
+  payloadSnapshot: any = {},
+  options?: LogAuditOptions,
 ) {
- if (!identity.store_id || !identity.id) return;
+  if (!identity.id) return;
+  const isPlatformAdmin =
+    identity.is_platform_admin === true ||
+    String(identity.role || "").toLowerCase() === "platform_admin" ||
+    String(identity.role || "").toLowerCase() === "super_admin";
+  if (!identity.store_id && !isPlatformAdmin) return;
 
- const supabase = getServerClient();
+  const supabase = getServerClient();
 
- await supabase.from("audit_logs").insert({
- store_id: identity.store_id,
- user_id: identity.id,
- action,
- entity_type: entityType,
- entity_id: entityId,
- payload_snapshot: payloadSnapshot,
- });
+  let ipAddress = options?.ipAddress || null;
+  let userAgent = options?.userAgent || null;
+  let deviceName: string | null = null;
+  let geoCity: string | null = null;
+
+  try {
+    const { getRequestHeader } = await import("@tanstack/start-server-core");
+    const { captureRequestTelemetry } = await import("@/lib/network-telemetry.server");
+    const h = new Headers();
+    const headerKeys = [
+      "cf-connecting-ip",
+      "true-client-ip",
+      "x-real-ip",
+      "x-forwarded-for",
+      "x-client-ip",
+      "user-agent",
+      "cf-ipcity",
+      "cf-region",
+      "cf-ipcountry",
+      "cf-iptype",
+    ];
+    for (const k of headerKeys) {
+      const val = getRequestHeader(k);
+      if (val) h.set(k, val);
+    }
+    if ([...h.keys()].length > 0) {
+      const telemetry = captureRequestTelemetry({ headers: h } as unknown as Request);
+      if (!ipAddress) ipAddress = telemetry.ip;
+      if (!userAgent) userAgent = telemetry.userAgent;
+      deviceName = telemetry.deviceName;
+      geoCity = telemetry.geo?.city && telemetry.geo.state
+        ? `${telemetry.geo.city}, ${telemetry.geo.state}`
+        : telemetry.geo?.city || null;
+    }
+  } catch {
+    // Execução fora de contexto HTTP (ex: worker/teste unitário): prossegue sem bloquear
+  }
+
+  const description =
+    options?.description?.trim() ||
+    buildDescriptiveAuditMessage(action, entityType, entityId, payloadSnapshot);
+
+  const actorName =
+    (identity as any)?.full_name ||
+    (identity as any)?.name ||
+    (identity as any)?.email ||
+    null;
+
+  await supabase.from("audit_logs").insert({
+    store_id: identity.store_id,
+    user_id: identity.id,
+    action,
+    entity_type: entityType,
+    entity_id: entityId,
+    payload_snapshot: payloadSnapshot,
+    ip_address: ipAddress,
+    user_agent: userAgent,
+    device_name: deviceName,
+    geo_city: geoCity,
+    actor_name: actorName,
+    actor_role: identity.role || null,
+    description,
+    route: options?.route || null,
+  });
 }
 
 /**

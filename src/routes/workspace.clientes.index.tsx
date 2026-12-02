@@ -13,10 +13,11 @@ import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { EmptyState } from "@/components/state/states";
+import { EmptyState, ErrorState } from "@/components/state/states";
 import { listCustomers, archiveCustomer } from "@/services/crm.functions";
 import { listTeamMembers } from "@/services/admin-team.functions";
-import { getStoreSettings } from "@/services/store.functions";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
+import { checkStoreWhatsAppStatus } from "@/services/whatsapp-messaging.functions";
 import { formatMoney } from "@/lib/money";
 import { NewClientWizard } from "@/components/crm/NewClientWizard";
 import { UniversalCrmSpreadsheetImporterModal } from "@/components/crm/UniversalCrmSpreadsheetImporterModal";
@@ -24,22 +25,31 @@ import { CustomerDrawer360 } from "@/components/workspace/CustomerDrawer360";
 import { useNicheTranslation } from "@/hooks/use-niche-translation";
 
 export const Route = createFileRoute("/workspace/clientes/")({
+ staleTime: 60_000,
+ gcTime: 300_000,
  head: () => ({ meta: [{ title: "Clientes | Workspace Waesy" }] }),
- loader: async () => {
+ loader: async ({ context }) => {
    try {
- const [customers, teamRes, store] = await Promise.all([
- listCustomers().catch(() => []),
+ let loadError: string | null = null;
+ const [customers, teamRes, store, whatsAppStatus] = await Promise.all([
+ listCustomers().catch((err: any) => {
+   loadError = err?.message || "Falha ao carregar carteira de clientes.";
+   return [];
+ }),
  listTeamMembers().catch(() => []),
- getStoreSettings().catch(() => null),
+ ensureWorkspaceStoreSettings((context as any)?.queryClient),
+ checkStoreWhatsAppStatus().catch(() => ({ isConfigured: false })),
  ]);
  return {
  customers: customers || [],
  team: teamRes || [],
  store: store || null,
+ whatsAppStatus: whatsAppStatus || { isConfigured: false },
+ loadError,
  };
-   } catch (err) {
+   } catch (err: any) {
      console.error("[loader:workspace.clientes.index] Unhandled loader error:", err);
-     return { customers: [], team: [], store: null };
+     return { customers: [], team: [], store: null, loadError: err?.message || "Erro ao carregar carteira de clientes." };
    }
  },
  component: CarteiraClientesPage,
@@ -51,6 +61,8 @@ function CarteiraClientesPage() {
   const customers = loaderData?.customers || [];
   const team = loaderData?.team || [];
   const store = loaderData?.store || null;
+  const whatsAppStatus = loaderData?.whatsAppStatus || { isConfigured: false };
+  const loadError: string | null = loaderData?.loadError || null;
   const router = useRouter();
   const { t, nicheId } = useNicheTranslation(store);
 
@@ -128,10 +140,37 @@ function CarteiraClientesPage() {
 
  const openWhatsApp = (phone?: string | null, name?: string) => {
  if (!phone) {
+ if (whatsAppStatus?.isConfigured && name) {
+   if (typeof window !== "undefined") {
+     window.open(`/workspace/atendimento/chat?search=${encodeURIComponent(name)}`, "_blank", "noopener,noreferrer");
+   } else {
+     router.navigate({
+       to: "/workspace/atendimento/chat",
+       search: { search: name },
+     });
+   }
+   return;
+ }
  toast.error("Contato não possui telefone/WhatsApp cadastrado.");
  return;
  }
  const cleanPhone = phone.replace(/\D/g, "");
+ if (whatsAppStatus?.isConfigured) {
+   const term = cleanPhone || name || "";
+   if (typeof window !== "undefined") {
+     window.open(
+       `/workspace/atendimento/chat${term ? `?search=${encodeURIComponent(term)}` : ""}`,
+       "_blank",
+       "noopener,noreferrer",
+     );
+   } else {
+     router.navigate({
+       to: "/workspace/atendimento/chat",
+       search: { search: term },
+     });
+   }
+   return;
+ }
  const formatted = cleanPhone.startsWith("55") ? cleanPhone : `55${cleanPhone}`;
  const message = encodeURIComponent(`Olá ${name || ""}! Entramos em contato da equipe.`);
  window.open(`https://wa.me/${formatted}?text=${message}`, "_blank");
@@ -247,7 +286,6 @@ function CarteiraClientesPage() {
           },
         ]}
         onMetricsClick={() => setIsMetricsOpen(true)}
-        metricsBadge={totalCount > 0 ? `${totalCount} ${isTourism ? "Passageiros" : "Clientes"}` : undefined}
         secondaryAction={{
           label: "Importar Planilha / Crédito Operadora",
           icon: FileText,
@@ -305,7 +343,14 @@ function CarteiraClientesPage() {
 
 
       {/* ── 5. Carteira de Clientes com Alternância Polimórfica (UniversalViewManager Marco M2) ── */}
-      <UniversalViewManager<any>
+      {loadError ? (
+        <ErrorState
+          title="Erro ao carregar carteira de clientes"
+          description={loadError}
+          onRetry={() => router.invalidate()}
+        />
+      ) : (
+        <UniversalViewManager<any>
         currentView={viewMode}
         onViewChange={setViewMode}
         data={filteredCustomers}
@@ -474,7 +519,7 @@ function CarteiraClientesPage() {
  <Link
  to="/workspace/clientes/$id"
  params={{ id: c.id }}
- className="px-3 py-2 rounded-lg text-xs font-semibold bg-muted/60 text-foreground hover:bg-muted transition-colors hover:no-underline"
+ className="inline-flex h-11 min-h-11 items-center whitespace-nowrap px-3 rounded-lg text-xs font-semibold bg-muted/60 text-foreground hover:bg-muted transition-colors hover:no-underline"
  >
  Ficha do Cliente
  </Link>
@@ -493,7 +538,7 @@ function CarteiraClientesPage() {
  ...(c.phone
  ? [
  {
- label: "Conversar no WhatsApp",
+ label: whatsAppStatus?.isConfigured ? "Conversar no App" : "Conversar no WhatsApp",
  icon: MessageCircle,
  onClick: () => openWhatsApp(c.phone, c.fullName),
  },
@@ -615,10 +660,10 @@ function CarteiraClientesPage() {
                       variant="ghost"
                       size="sm"
                       onClick={() => setSelectedDrawerCustomer(c)}
-                      className="h-11 min-h-11 sm:h-8 px-2 text-xs font-bold text-primary gap-1 cursor-pointer"
+                      className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-3 sm:px-2 rounded-lg text-xs font-semibold text-primary gap-1 cursor-pointer"
                     >
                       <ShieldCheck className="size-3.5" />
-                      <span>Ficha 360°</span>
+                      <span>Perfil do Cliente</span>
                     </Button>
 
                     <div className="flex items-center gap-1">
@@ -689,9 +734,9 @@ function CarteiraClientesPage() {
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => setSelectedDrawerCustomer(c)}
-                                className="h-11 min-h-11 sm:h-8 px-2 text-xs font-semibold text-primary"
+                                className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-2 rounded-lg text-xs font-semibold text-primary"
                               >
-                                Ficha 360°
+                                Perfil do Cliente
                               </Button>
                               {c.phone && (
                                 <Button
@@ -715,11 +760,13 @@ function CarteiraClientesPage() {
           );
         }}
       />
+      )}
  {/* ── 6. Wizard Multi-Etapa de Novo Cliente ── */}
  <NewClientWizard
  isOpen={isWizardOpen}
  onClose={() => setIsWizardOpen(false)}
  onSuccess={() => router.invalidate()}
+ store={store}
  teamMembers={team.map((m: any) => ({
  id: m.id || m.profile_id,
  fullName: m.profiles?.full_name || m.full_name || "Membro da Equipe",

@@ -28,28 +28,37 @@ if (fs.existsSync(secretsPath)) {
   }
 }
 
-const targetSupabaseUrl = secrets.VITE_SUPABASE_URL || secrets.SUPABASE_URL || process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || "https://jfuebqmltksyznovhlwa.supabase.co";
+const targetSupabaseUrl = secrets.VITE_SUPABASE_URL || secrets.SUPABASE_URL || process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || "https://wlxapubsesiwtxzbuygt.supabase.co";
 const targetAnonKey = secrets.VITE_SUPABASE_ANON_KEY || secrets.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || "";
 const targetServiceRoleKey = secrets.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || "";
 const targetVaultMasterKey = secrets.VAULT_MASTER_KEY || process.env.VAULT_MASTER_KEY || targetServiceRoleKey;
-const targetSiteUrl = secrets.VITE_SITE_URL || process.env.VITE_SITE_URL || "https://usewaesy.pages.dev";
-const targetEvolutionUrl = secrets.EVOLUTION_API_URL || process.env.EVOLUTION_API_URL || "https://feb-genre-kathy-indicator.trycloudflare.com";
-const targetEvolutionKey = secrets.EVOLUTION_API_KEY || process.env.EVOLUTION_API_KEY || "WaesyApiKey_Master_2026_WhatsApp";
-const targetWorkerToken = secrets.WHATSAPP_WORKER_TOKEN || process.env.WHATSAPP_WORKER_TOKEN || "WaesyWorkerToken_Master_2026";
+const targetSiteUrl = secrets.VITE_SITE_URL || process.env.VITE_SITE_URL || "https://waesy.com.br";
+const targetEvolutionUrl = secrets.EVOLUTION_API_URL || process.env.EVOLUTION_API_URL || "";
+const targetEvolutionKey = secrets.EVOLUTION_API_KEY || process.env.EVOLUTION_API_KEY || "";
+const targetWorkerToken = secrets.WHATSAPP_WORKER_TOKEN || process.env.WHATSAPP_WORKER_TOKEN || "";
+const targetOffloadUrl = secrets.SUPABASE_OFFLOAD_URL || process.env.SUPABASE_OFFLOAD_URL || "";
+const targetOffloadAnonKey = "";
+const targetOffloadServiceKey = secrets.SUPABASE_OFFLOAD_SERVICE_ROLE_KEY || process.env.SUPABASE_OFFLOAD_SERVICE_ROLE_KEY || "";
+const archiveEnabled = (secrets.SUPABASE_ARCHIVE_ENABLED || process.env.SUPABASE_ARCHIVE_ENABLED || "0") === "1";
+const targetArchiveUrl = archiveEnabled ? (secrets.SUPABASE_ARCHIVE_URL || process.env.SUPABASE_ARCHIVE_URL || "") : "";
+const targetArchiveServiceKey = archiveEnabled ? (secrets.SUPABASE_ARCHIVE_SERVICE_ROLE_KEY || process.env.SUPABASE_ARCHIVE_SERVICE_ROLE_KEY || "") : "";
+const targetRouteMining = secrets.SUPABASE_ROUTE_MINING || process.env.SUPABASE_ROUTE_MINING || "0";
+const targetTopologyMode = secrets.SUPABASE_TOPOLOGY_MODE || process.env.SUPABASE_TOPOLOGY_MODE || (targetOffloadServiceKey || targetArchiveServiceKey ? "auto" : "single");
 
+// Segurança (Zero-Trust): nunca embutir segredos (service_role, vault, tokens de API) no bundle do worker.
+// Em produção e preview, os segredos são injetados exclusivamente pelo ambiente do Cloudflare Pages (`env`).
 const fallbackEnv = {
   VITE_SUPABASE_URL: targetSupabaseUrl,
   SUPABASE_URL: targetSupabaseUrl,
   VITE_SUPABASE_ANON_KEY: targetAnonKey,
   SUPABASE_ANON_KEY: targetAnonKey,
   VITE_SUPABASE_PUBLISHABLE_KEY: secrets.VITE_SUPABASE_PUBLISHABLE_KEY || targetAnonKey,
-  SUPABASE_SERVICE_ROLE_KEY: targetServiceRoleKey,
-  SUPABASE_PROJECT_REF: secrets.SUPABASE_PROJECT_REF || "jfuebqmltksyznovhlwa",
-  VAULT_MASTER_KEY: targetVaultMasterKey,
+  SUPABASE_PROJECT_REF: secrets.SUPABASE_PROJECT_REF || secrets.SUPABASE_PRIMARY_REF || "wlxapubsesiwtxzbuygt",
+  SUPABASE_OFFLOAD_URL: targetOffloadUrl,
+  SUPABASE_ARCHIVE_URL: targetArchiveUrl,
+  SUPABASE_ROUTE_MINING: targetRouteMining,
+  SUPABASE_TOPOLOGY_MODE: targetTopologyMode,
   VITE_SITE_URL: targetSiteUrl,
-  EVOLUTION_API_URL: targetEvolutionUrl,
-  EVOLUTION_API_KEY: targetEvolutionKey,
-  WHATSAPP_WORKER_TOKEN: targetWorkerToken,
   VITE_APP_URL: targetSiteUrl,
 };
 
@@ -85,6 +94,7 @@ try {
     bundle: true,
     minify: true,
     treeShaking: true,
+    charset: "utf8",
     legalComments: "none",
     drop: ["console", "debugger"],
     target: "es2022",
@@ -105,7 +115,68 @@ if (typeof globalThis.process === "undefined") {
 }
 globalThis.__env__ = Object.assign({}, __fallbackEnv__, globalThis.__env__ || {});
 `;
-  const bundledCode = fs.readFileSync(bundledFile, "utf-8");
+  const rawBundledCode = fs.readFileSync(bundledFile, "utf-8");
+
+  // 1.5b Prune unused Phosphor icon weight maps ("duotone", "light", "thin") from SSR bundle
+  function stripUnusedPhosphorWeights(src) {
+    const marker = 'new Map([["bold",';
+    let out = "";
+    let pos = 0;
+    while (true) {
+      const idx = src.indexOf(marker, pos);
+      if (idx === -1) {
+        out += src.slice(pos);
+        break;
+      }
+      out += src.slice(pos, idx);
+      let i = idx + "new Map([".length;
+      const entries = [];
+      while (i < src.length && src[i] !== "]") {
+        if (src[i] === ",") i++;
+        if (src[i] !== "[") break;
+        const entryStart = i;
+        let depth = 0;
+        let inStr = false;
+        let quote = "";
+        for (; i < src.length; i++) {
+          const ch = src[i];
+          if (inStr) {
+            if (ch === "\\") i++;
+            else if (ch === quote) inStr = false;
+          } else {
+            if (ch === '"' || ch === "'" || ch === "`") {
+              inStr = true;
+              quote = ch;
+            } else if (ch === "[" || ch === "(" || ch === "{") {
+              depth++;
+            } else if (ch === "]" || ch === ")" || ch === "}") {
+              depth--;
+              if (depth === 0) {
+                i++;
+                break;
+              }
+            }
+          }
+        }
+        entries.push(src.slice(entryStart, i));
+      }
+      if (src.slice(i, i + 2) === "])") {
+        const kept = entries.filter(
+          (e) => e.startsWith('["bold",') || e.startsWith('["fill",') || e.startsWith('["regular",')
+        );
+        if (kept.length === 3 && entries.length === 6) {
+          out += `new Map([${kept.join(",")}])`;
+          pos = i + 2;
+          continue;
+        }
+      }
+      out += marker;
+      pos = idx + marker.length;
+    }
+    return out;
+  }
+
+  const bundledCode = stripUnusedPhosphorWeights(rawBundledCode);
   fs.writeFileSync(bundledFile, envHeader + bundledCode);
 
   const workerDir = path.join(process.cwd(), "dist/_worker.js");
@@ -119,6 +190,30 @@ globalThis.__env__ = Object.assign({}, __fallbackEnv__, globalThis.__env__ || {}
     fs.unlinkSync(bundledFile);
   }
   console.log("Successfully created ultra-optimized dist/_worker.js/index.js with Supabase env for Cloudflare Pages.");
+
+  // 1.6 Garante paridade de CSS referenciado pelo Worker SSR em dist/assets/
+  const workerFinalCode = fs.readFileSync(workerIndexFile, "utf-8");
+  const distAssetsDir = path.join(process.cwd(), "dist/assets");
+  const nitroSsrAssetsDir = path.join(process.cwd(), "node_modules/.nitro/vite/services/ssr/assets");
+  if (fs.existsSync(distAssetsDir)) {
+    const cssRefs = new Set([...workerFinalCode.matchAll(/\/assets\/(styles-[a-zA-Z0-9_-]+\.css)/g)].map((m) => m[1]));
+    for (const cssFile of cssRefs) {
+      const targetCss = path.join(distAssetsDir, cssFile);
+      if (!fs.existsSync(targetCss)) {
+        const nitroCss = path.join(nitroSsrAssetsDir, cssFile);
+        if (fs.existsSync(nitroCss)) {
+          fs.copyFileSync(nitroCss, targetCss);
+          console.log(`Copied missing SSR CSS asset into dist/assets/: ${cssFile}`);
+        } else {
+          const fallbackCss = fs.readdirSync(distAssetsDir).find((f) => f.startsWith("styles-") && f.endsWith(".css"));
+          if (fallbackCss) {
+            fs.copyFileSync(path.join(distAssetsDir, fallbackCss), targetCss);
+            console.log(`Aliased dist/assets/${fallbackCss} -> ${cssFile}`);
+          }
+        }
+      }
+    }
+  }
 } catch (esbuildErr) {
   console.warn("Notice during esbuild worker bundling:", esbuildErr.message);
 }

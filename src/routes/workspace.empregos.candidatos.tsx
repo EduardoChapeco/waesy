@@ -597,8 +597,13 @@ function WorkspaceCandidatesPage() {
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
-                    <Button asChild variant="outline" size="sm" className="h-11 sm:h-11 min-h-11 sm:h-9 px-3 rounded-lg text-xs font-semibold">
-                      <Link to={"/u/" + candidate.username} target="_blank">
+                    <Button asChild variant="outline" size="sm" className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg text-xs font-semibold">
+                      <Link
+                        to="/u/$username"
+                        params={{ username: candidate.username }}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
                         <ExternalLink className="size-3 mr-1" /> Perfil
                       </Link>
                     </Button>

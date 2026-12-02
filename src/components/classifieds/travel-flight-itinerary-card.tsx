@@ -13,7 +13,17 @@ import {
   Info,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { getAirportByIata } from "@/lib/data/airports-catalog";
+import { FlightRouteMap } from "@/components/tourism/shared/FlightRouteMap";
+import {
+  CURATED_AIRPORT_COORDINATES,
+} from "@/lib/tourism/flight-route-geometry";
+import {
+  computeLayoverDurationText,
+  resolveConnectionLayoverText,
+  resolveFlightStopsCount,
+  syncFlightConnectionDetails,
+  type FlightConnectionDetail,
+} from "@/lib/tourism/flight-connections";
 
 export interface FlightLegItem {
   from_iata: string;
@@ -59,37 +69,17 @@ export interface FlightDirectionSegment {
   arrival_time?: string;
   total_duration?: string;
   stops_count?: number;
+  connection_wait?: string;
+  layover_duration?: string;
   connection_airports?: string[];
+  connection_details?: FlightConnectionDetail[];
   legs?: FlightLegItem[];
   baggage?: BaggageAllowanceConfig;
 }
 
-const KNOWN_AIRPORT_NAMES: Record<string, { city: string; name: string }> = {
-  XAP: { city: "Chapecó", name: "Aeroporto Serafin Enoss Bertaso" },
-  GRU: { city: "São Paulo", name: "Aeroporto Internacional de Guarulhos" },
-  CGH: { city: "São Paulo", name: "Aeroporto de Congonhas" },
-  VCP: { city: "Campinas", name: "Aeroporto Internacional de Viracopos" },
-  FLN: { city: "Florianópolis", name: "Aeroporto Internacional Hercílio Luz" },
-  NVT: { city: "Navegantes", name: "Aeroporto Internacional Ministro Victor Konder" },
-  POA: { city: "Porto Alegre", name: "Aeroporto Internacional Salgado Filho" },
-  CWB: { city: "Curitiba", name: "Aeroporto Internacional Afonso Pena" },
-  GIG: { city: "Rio de Janeiro", name: "Aeroporto Internacional Tom Jobim (Galeão)" },
-  SDU: { city: "Rio de Janeiro", name: "Aeroporto Santos Dumont" },
-  BSB: { city: "Brasília", name: "Aeroporto Internacional Presidente Juscelino Kubitschek" },
-  CNF: { city: "Belo Horizonte", name: "Aeroporto Internacional de Confins" },
-  SSA: { city: "Salvador", name: "Aeroporto Internacional Deputado Luís Eduardo Magalhães" },
-  BPS: { city: "Porto Seguro", name: "Aeroporto Internacional de Porto Seguro" },
-  REC: { city: "Recife", name: "Aeroporto Internacional dos Guararapes" },
-  MCZ: { city: "Maceió", name: "Aeroporto Internacional Zumbi dos Palmares" },
-  FOR: { city: "Fortaleza", name: "Aeroporto Internacional Pinto Martins" },
-  NAT: { city: "Natal", name: "Aeroporto Internacional de Natal" },
-  IGU: { city: "Foz do Iguaçu", name: "Aeroporto Internacional das Cataratas" },
-  CXJ: { city: "Caxias do Sul", name: "Aeroporto Regional Hugo Cantergiani" },
-};
-
 function resolveAirportMeta(iata: string, fallbackCity?: string, fallbackName?: string) {
   const code = (iata || "").trim().toUpperCase();
-  const known = KNOWN_AIRPORT_NAMES[code] || getAirportByIata(code);
+  const known = CURATED_AIRPORT_COORDINATES[code];
   return {
     code: code || "AER",
     city: fallbackCity || known?.city || code,
@@ -106,14 +96,37 @@ function formatFlightDuration(dur?: string): string {
 
 function buildSynthesizedLegs(segment: FlightDirectionSegment): FlightLegItem[] {
   if (Array.isArray(segment.legs) && segment.legs.length > 0) {
-    return segment.legs;
+    return segment.legs.map((leg, idx) => {
+      const nextLeg = segment.legs![idx + 1];
+      const isLast = idx === segment.legs!.length - 1;
+      const resolvedWait =
+        leg.layover_duration_after ||
+        resolveConnectionLayoverText(idx, segment) ||
+        (nextLeg ? computeLayoverDurationText(leg.arrival_time, nextLeg.departure_time) : undefined);
+      return {
+        ...leg,
+        layover_duration_after:
+          !isLast && resolvedWait
+            ? (resolvedWait.toLowerCase().includes("conex") ? resolvedWait : `Conexão de ${resolvedWait} em`)
+            : leg.layover_duration_after,
+      };
+    });
   }
 
   const conns = (segment.connection_airports || [])
     .map((c) => c.trim().toUpperCase())
     .filter(Boolean);
+  const resolvedStops = resolveFlightStopsCount(segment);
+  const fallbackWait = (segment.connection_wait || segment.layover_duration || "").trim();
 
   if (conns.length === 0) {
+    const fallbackDurationText =
+      segment.total_duration ||
+      (resolvedStops > 0
+        ? fallbackWait
+          ? `${resolvedStops} ${resolvedStops === 1 ? "conexão" : "conexões"} · Espera ${fallbackWait}`
+          : `${resolvedStops} ${resolvedStops === 1 ? "conexão" : "conexões"}`
+        : "Voo direto");
     return [
       {
         from_iata: segment.departure_iata,
@@ -124,7 +137,7 @@ function buildSynthesizedLegs(segment: FlightDirectionSegment): FlightLegItem[] 
         to_city: segment.arrival_city,
         to_airport_name: segment.arrival_airport,
         arrival_time: segment.arrival_time || "11:15",
-        duration_text: segment.total_duration || "Voo direto",
+        duration_text: fallbackDurationText,
         airline: segment.airline,
         flight_number: segment.flight_number,
         cabin_class: segment.cabin_class || "Econômica",
@@ -145,19 +158,27 @@ function buildSynthesizedLegs(segment: FlightDirectionSegment): FlightLegItem[] 
     const toCode = stopsChain[i + 1];
     const isFirst = i === 0;
     const isLast = i === stopsChain.length - 2;
+    const waitForStop = !isLast ? resolveConnectionLayoverText(i, segment) : undefined;
+    const detailCity = !isLast ? segment.connection_details?.[i]?.city : undefined;
+    const detailNotes = !isLast ? segment.connection_details?.[i]?.notes : undefined;
 
     generated.push({
       from_iata: fromCode,
-      from_city: isFirst ? segment.departure_city : undefined,
+      from_city: isFirst ? segment.departure_city : segment.connection_details?.[i - 1]?.city,
       departure_time: isFirst ? segment.departure_time || "09:50" : "Conexão",
       to_iata: toCode,
-      to_city: isLast ? segment.arrival_city : undefined,
+      to_city: isLast ? segment.arrival_city : detailCity,
       arrival_time: isLast ? segment.arrival_time || "14:15" : "Escala",
-      duration_text: isFirst ? "1º trecho" : `${i + 1}º trecho`,
+      duration_text: `${i + 1}º trecho de ${stopsChain.length - 1}`,
       airline: segment.airline,
       flight_number: segment.flight_number,
       cabin_class: segment.cabin_class || "Econômica",
-      layover_duration_after: !isLast ? "Conexão programada no aeroporto" : undefined,
+      layover_duration_after: !isLast
+        ? waitForStop
+          ? `Conexão de ${waitForStop} em`
+          : "Conexão programada em"
+        : undefined,
+      layover_notes: detailNotes,
     });
   }
 
@@ -170,6 +191,9 @@ export interface TravelFlightItineraryCardProps {
   destinationCity?: string;
   departureDateText?: string;
   returnDateText?: string;
+  showRouteMap?: boolean;
+  routeMapTone?: "light" | "dark";
+  routeMapAccentColor?: string;
 }
 
 export function TravelFlightItineraryCard({
@@ -178,6 +202,9 @@ export function TravelFlightItineraryCard({
   destinationCity,
   departureDateText,
   returnDateText,
+  showRouteMap = true,
+  routeMapTone = "light",
+  routeMapAccentColor,
 }: TravelFlightItineraryCardProps) {
   const [expandedSegments, setExpandedSegments] = useState<Record<number, boolean>>({
     0: true,
@@ -199,15 +226,46 @@ export function TravelFlightItineraryCard({
       flightDetails.arrival_iata ||
       flightDetails.combo_flight_to_iata ||
       "DEST";
-    const rawConns =
-      typeof flightDetails.connections === "string"
-        ? flightDetails.connections
-            .split(/[,;/]+/)
-            .map((s: string) => s.trim())
-            .filter(Boolean)
-        : Array.isArray(flightDetails.connections)
-          ? flightDetails.connections
-          : [];
+    const explicitConnectionsCount = Math.max(
+      typeof flightDetails.connections === "number" ? flightDetails.connections : 0,
+      Number(flightDetails.stops_count ?? flightDetails.connections_count ?? 0) || 0,
+    );
+    const cityIatas =
+      typeof flightDetails.connection_city === "string"
+        ? Array.from(flightDetails.connection_city.matchAll(/\b([A-Z]{3})\b/g), (m: RegExpMatchArray) => m[1])
+        : [];
+    const rawConns: string[] = Array.from(
+      new Set(
+        [
+          ...(Array.isArray(flightDetails.connection_airports) ? flightDetails.connection_airports : []),
+          ...(typeof flightDetails.connections === "string"
+            ? flightDetails.connections.split(/[,;/]+/)
+            : Array.isArray(flightDetails.connections)
+              ? flightDetails.connections
+              : []),
+          ...cityIatas,
+        ]
+          .map((s: any) => String(s || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, ""))
+          .filter((s: string) => s.length === 3 && s !== depIata && s !== arrIata),
+      ),
+    );
+    const waitText =
+      typeof (flightDetails.connection_wait || flightDetails.layover_duration) === "string"
+        ? String(flightDetails.connection_wait || flightDetails.layover_duration).trim() || undefined
+        : undefined;
+    const legacyDetails =
+      rawConns.length > 0
+        ? syncFlightConnectionDetails(
+            rawConns,
+            Array.isArray(flightDetails.connection_details)
+              ? flightDetails.connection_details
+              : rawConns.length === 1 && flightDetails.connection_city
+                ? [{ iata: rawConns[0], city: String(flightDetails.connection_city).trim(), layover_duration: waitText }]
+                : undefined,
+            waitText,
+          )
+        : undefined;
+    const resolvedLegacyStops = Math.max(explicitConnectionsCount, rawConns.length);
 
     const defaultBaggage: BaggageAllowanceConfig = {
       personal_item_count: flightDetails.baggage?.personal_item_count ?? 1,
@@ -233,9 +291,12 @@ export function TravelFlightItineraryCard({
       arrival_iata: arrIata,
       arrival_city: destinationCity,
       arrival_time: flightDetails.arrival_time || "14:15",
-      total_duration: flightDetails.duration_text || "4h 25m",
-      stops_count: rawConns.length,
+      total_duration: flightDetails.duration_text || undefined,
+      stops_count: resolvedLegacyStops,
+      connection_wait: waitText,
+      layover_duration: waitText,
       connection_airports: rawConns,
+      connection_details: legacyDetails,
       legs: Array.isArray(flightDetails.outbound_legs) ? flightDetails.outbound_legs : undefined,
       baggage: defaultBaggage,
     });
@@ -248,6 +309,7 @@ export function TravelFlightItineraryCard({
         flightDetails.return_arrival_time ||
         flightDetails.inbound_legs?.length)
     ) {
+      const reversedConns = [...rawConns].reverse();
       segments.push({
         direction: "volta",
         label: "Voo de Volta",
@@ -265,9 +327,12 @@ export function TravelFlightItineraryCard({
         arrival_iata: depIata,
         arrival_city: originCity,
         arrival_time: flightDetails.return_arrival_time || "20:10",
-        total_duration: flightDetails.return_duration_text || flightDetails.duration_text || "4h 40m",
-        stops_count: rawConns.length,
-        connection_airports: [...rawConns].reverse(),
+        total_duration: flightDetails.return_duration_text || flightDetails.duration_text || undefined,
+        stops_count: resolvedLegacyStops,
+        connection_wait: waitText,
+        layover_duration: waitText,
+        connection_airports: reversedConns,
+        connection_details: legacyDetails ? [...legacyDetails].reverse() : undefined,
         legs: Array.isArray(flightDetails.inbound_legs) ? flightDetails.inbound_legs : undefined,
         baggage: defaultBaggage,
       });
@@ -328,7 +393,18 @@ export function TravelFlightItineraryCard({
         )}
       </div>
 
-      {/* Mapa Visual Geodésico da Rota (Aeroportos e Escalas) */}
+      {/* Mapa Visual Geodésico Interativo da Rota (Aeroportos e Conexões) */}
+      {showRouteMap && segments.length > 0 && (
+        <div className="p-4 border-b border-border/40 bg-muted/10">
+          <FlightRouteMap
+            segments={segments}
+            tone={routeMapTone}
+            accentColor={routeMapAccentColor}
+          />
+        </div>
+      )}
+
+      {/* Trilha Linear Rápida da Rota */}
       {allRouteAirports.length >= 2 && (
         <div className="px-4 py-3 bg-muted/15 border-b border-border/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
@@ -367,7 +443,8 @@ export function TravelFlightItineraryCard({
         {segments.map((seg, segIdx) => {
           const isExpanded = Boolean(expandedSegments[segIdx]);
           const legs = buildSynthesizedLegs(seg);
-          const stopsCount = Math.max(0, legs.length - 1);
+          const stopsCount = resolveFlightStopsCount({ ...seg, legs });
+          const segmentWaitSummary = resolveConnectionLayoverText(0, seg);
           const depMeta = resolveAirportMeta(
             seg.departure_iata,
             seg.departure_city,
@@ -461,8 +538,15 @@ export function TravelFlightItineraryCard({
                       ? "Voo direto"
                       : `${stopsCount} ${stopsCount === 1 ? "parada" : "paradas"}${
                           seg.connection_airports?.length
-                            ? ` (${seg.connection_airports.join(", ")})`
-                            : ""
+                            ? ` (${seg.connection_airports
+                                .map((code, cIdx) => {
+                                  const w = resolveConnectionLayoverText(cIdx, seg);
+                                  return w ? `${code} · ${w}` : code;
+                                })
+                                .join(", ")})`
+                            : segmentWaitSummary
+                              ? ` (${segmentWaitSummary})`
+                              : ""
                         }`}
                   </span>
                 </div>
@@ -514,7 +598,9 @@ export function TravelFlightItineraryCard({
                             {leg.duration_text && (
                               <span className="inline-flex items-center gap-1 font-medium">
                                 <Clock className="size-3.5 text-primary" />
-                                Tempo de viagem: {leg.duration_text}
+                                {/trecho|conex/i.test(leg.duration_text)
+                                  ? leg.duration_text
+                                  : `Tempo de viagem: ${leg.duration_text}`}
                               </span>
                             )}
                             {leg.airline && <span>• {leg.airline}</span>}
@@ -553,6 +639,22 @@ export function TravelFlightItineraryCard({
                             </div>
                             <span className="text-xs font-medium">
                               {leg.layover_notes || "Troca de aeronave"}
+                            </span>
+                          </div>
+                        )}
+
+                        {/* Barra de Conexão quando paradas > 0 sem aeroportos intermediários detalhados */}
+                        {!hasLayoverAfter && stopsCount > 0 && legs.length === 1 && (
+                          <div className="ml-2 p-3 rounded-lg bg-warning/10 border border-warning/30 flex flex-wrap items-center justify-between gap-2 text-xs text-warning-strong">
+                            <div className="flex items-center gap-2 font-semibold">
+                              <Clock className="size-4 shrink-0" />
+                              <span>
+                                {stopsCount} {stopsCount === 1 ? "parada / conexão" : "paradas / conexões"}
+                                {segmentWaitSummary ? ` • Tempo de conexão: ${segmentWaitSummary}` : ""}
+                              </span>
+                            </div>
+                            <span className="text-xs font-medium">
+                              {segmentWaitSummary ? "Escala operacional" : "Aeroporto e espera conforme cia aérea"}
                             </span>
                           </div>
                         )}

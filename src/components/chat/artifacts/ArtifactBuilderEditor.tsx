@@ -1,6 +1,7 @@
-import React, { useState } from "react";
+import React, { useId, useState } from "react";
 import {
   FileCode,
+  FileText,
   Save,
   ExternalLink,
   Eye,
@@ -12,7 +13,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
+import { exportElementAsPdf } from "@/lib/pdf-export";
 import { updateBuilderDocumentFn } from "@/services/builder-copilot-bridge";
+import { toast } from "sonner";
 
 export interface ArtifactBuilderEditorProps {
   documentId?: string;
@@ -48,7 +51,23 @@ export function ArtifactBuilderEditor({
   const [mode, setMode] = useState<"preview" | "edit">("preview");
   const [saved, setSaved] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const uid = useId();
+  const previewStageId = `builder-preview-stage-${uid.replace(/[^a-zA-Z0-9_-]/g, "")}`;
+
+  const handleExportPdf = async () => {
+    try {
+      setIsExportingPdf(true);
+      const slug = (title || "documento-waesy").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 32);
+      await exportElementAsPdf(previewStageId, `${slug}.pdf`, "p");
+      toast.success("Documento exportado em PDF!");
+    } catch (err: any) {
+      toast.error(err?.message || "Falha ao exportar PDF do documento.");
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
 
   const handleSave = async () => {
     try {
@@ -56,17 +75,13 @@ export function ArtifactBuilderEditor({
       setErrorMsg(null);
       setIsSaving(true);
       if (documentId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(documentId)) {
-        try {
-          await updateBuilderDocumentFn({
-            data: {
-              documentId,
-              title,
-              contentSchema: parsed,
-            },
-          });
-        } catch {
-          // Fallback resiliente caso offline ou em mock
-        }
+        await updateBuilderDocumentFn({
+          data: {
+            documentId,
+            title,
+            contentSchema: parsed,
+          },
+        });
       }
       if (onSave) {
         onSave(parsed);
@@ -74,9 +89,14 @@ export function ArtifactBuilderEditor({
       setIsSaving(false);
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
-    } catch {
+    } catch (err: any) {
       setIsSaving(false);
-      setErrorMsg("Formato com erro: verifique a estrutura antes de salvar.");
+      setSaved(false);
+      setErrorMsg(
+        err instanceof SyntaxError
+          ? "Formato JSON inválido: verifique a estrutura antes de salvar."
+          : err?.message || "Não foi possível salvar alterações no servidor."
+      );
     }
   };
 
@@ -155,19 +175,75 @@ export function ArtifactBuilderEditor({
           />
         </div>
       ) : (
-        <div className="rounded-md border border-border/40 bg-muted/20 p-3 max-h-60 overflow-y-auto text-xs space-y-2">
+        <div
+          id={previewStageId}
+          className="rounded-xl border border-border bg-card p-4 max-h-80 overflow-y-auto text-xs divide-y divide-border/50"
+        >
           {initialContent.sections && Array.isArray(initialContent.sections) ? (
-            initialContent.sections.map((sec: any, idx: number) => (
-              <div key={idx} className="space-y-1 border-b border-border/30 pb-2 last:border-b-0">
-                <h5 className="font-bold text-foreground text-xs">{sec.heading || `Seção ${idx + 1}`}</h5>
-                {sec.paragraphs?.map((p: string, pIdx: number) => (
-                  <p key={pIdx} className="text-2xs text-muted-foreground leading-relaxed">{p}</p>
-                ))}
-              </div>
-            ))
+            initialContent.sections.map((sec: any, idx: number) => {
+              const sectionHeading =
+                sec.headline || sec.title || sec.heading || `Seção ${idx + 1}`;
+              const sectionSub = sec.subheadline || sec.subtitle;
+              const ctaText =
+                sec.ctaLabel || sec.content?.ctaPrimaryText;
+              const nestedItems =
+                Array.isArray(sec.items) ? sec.items : Array.isArray(sec.content?.items) ? sec.content.items : null;
+
+              return (
+                <div
+                  key={sec.id || idx}
+                  className="py-3 first:pt-0 last:pb-0 space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <h5 className="font-semibold text-foreground text-xs">{sectionHeading}</h5>
+                    {sec.type && (
+                      <Badge variant="secondary" className="text-3xs">
+                        {String(sec.type)}
+                      </Badge>
+                    )}
+                  </div>
+                  {sectionSub && (
+                    <p className="text-2xs text-muted-foreground leading-relaxed">
+                      {sectionSub}
+                    </p>
+                  )}
+                  {sec.content && typeof sec.content === "string" && (
+                    <p className="text-2xs text-muted-foreground leading-relaxed">
+                      {sec.content}
+                    </p>
+                  )}
+                  {sec.paragraphs?.map((p: string, pIdx: number) => (
+                    <p key={pIdx} className="text-2xs text-muted-foreground leading-relaxed">
+                      {p}
+                    </p>
+                  ))}
+                  {nestedItems && nestedItems.length > 0 && (
+                    <div className="grid grid-cols-1 gap-2 pt-1">
+                      {nestedItems.slice(0, 4).map((it: any, iIdx: number) => (
+                        <div key={iIdx} className="rounded-lg bg-surface-subtle px-3 py-2 text-2xs">
+                          <p className="font-medium text-foreground">
+                            {typeof it === "string" ? it : it.title || it.label || `Item ${iIdx + 1}`}
+                          </p>
+                          {it?.description && (
+                            <p className="text-muted-foreground mt-1">{it.description}</p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {ctaText && (
+                    <div className="pt-1">
+                      <span className="inline-flex items-center px-3 py-1 rounded-lg bg-foreground text-background text-2xs font-medium">
+                        {ctaText}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              );
+            })
           ) : initialContent.copyFeed ? (
             <div className="space-y-2">
-              <span className="text-2xs font-bold text-primary block uppercase">Legenda do Feed:</span>
+              <span className="text-2xs font-semibold text-primary block uppercase">Legenda do Feed:</span>
               <p className="text-2xs text-foreground whitespace-pre-wrap">{initialContent.copyFeed}</p>
               {initialContent.hashtags && (
                 <div className="flex flex-wrap gap-1">
@@ -212,6 +288,20 @@ export function ArtifactBuilderEditor({
             </>
           )}
         </Button>
+
+        {mode === "preview" && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={isExportingPdf}
+            onClick={() => void handleExportPdf()}
+            className="w-full sm:w-auto h-11 min-h-11 px-4 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 cursor-pointer flex items-center justify-center gap-2"
+          >
+            <FileText className="size-4" />
+            <span>{isExportingPdf ? "Gerando PDF..." : "Exportar PDF"}</span>
+          </Button>
+        )}
 
         <Button
           type="button"

@@ -9,9 +9,60 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
-import { getServerIdentity, requireAdmin } from "@/lib/server-access";
+import { getServerIdentity, requireAdmin, assertStoreAccess, STAFF_ROLES } from "@/lib/server-access";
 import { logSystemError } from "@/lib/logger";
-import { OmniAppBlueprint, OmniAppId, InstalledOmniAppDTO, OmniAppIdSchema } from "@/types/omni-apps";
+import { TOKEN_HEX } from "@/lib/design-tokens";
+import { OmniAppBlueprint, OmniAppId, InstalledOmniAppDTO, OmniAppIdSchema, OmniAppPageBlueprint } from "@/types/omni-apps";
+import { OmniPageDocumentSchema, type OmniPageDocument } from "@/types/omni-builder";
+
+/**
+ * Constrói snapshot 100% compatível com `OmniPageDocumentSchema` para que o
+ * `OmniEditor` renderize imediatamente os blocos reais do app instalado,
+ * eliminando o fallback para "Página vazia".
+ */
+export function buildCanonicalOmniAppPageSnapshot(
+  appId: OmniAppId,
+  blueprint: OmniAppBlueprint,
+  pageBlueprint: OmniAppPageBlueprint,
+  storeId?: string,
+  documentId?: string,
+): OmniPageDocument {
+  const rawDoc = {
+    ...(documentId ? { id: documentId } : {}),
+    schemaVersion: 1,
+    page_id: `page_${appId}_${pageBlueprint.slug.replace(/[^a-z0-9_-]/gi, "_")}`,
+    store_id: storeId,
+    slug: pageBlueprint.slug,
+    title: pageBlueprint.title,
+    description: pageBlueprint.seo?.description || blueprint.tagline,
+    niche: blueprint.category,
+    theme: {
+      primaryColor: TOKEN_HEX.neutral950,
+      backgroundColor: TOKEN_HEX.white,
+      textColor: TOKEN_HEX.neutral950,
+      fontFamily: "Inter, sans-serif",
+      borderRadius: "xl",
+    },
+    blocks: pageBlueprint.initialBlocks.map((b, idx) => ({
+      id: `blk_${appId}_${pageBlueprint.slug}_${idx + 1}`,
+      type: b.type,
+      title: b.type,
+      is_visible: true,
+      isHidden: false,
+      config: {
+        title: (b.props as any)?.title || pageBlueprint.title,
+        ...(b.props || {}),
+      },
+      props: { ...(b.props || {}) },
+    })),
+    settings: {
+      installed_app_id: appId,
+      blueprint_version: blueprint.version,
+      seo: pageBlueprint.seo,
+    },
+  };
+  return OmniPageDocumentSchema.parse(rawDoc);
+}
 
 // ── CATÁLOGO CANÔNICO DOS 7 BLUEPRINTS DE APPS NATIVOS ──
 
@@ -163,6 +214,46 @@ export const OMNI_APP_BLUEPRINTS: Record<OmniAppId, OmniAppBlueprint> = {
       { id: "contact", label: "Contato", icon: "MessageCircle", targetSlug: "contato" },
     ],
     dataRequirements: { entity: "products", tableManagement: true },
+  },
+
+  tourism: {
+    id: "tourism",
+    name: "Turismo, Pacotes & Corporativo",
+    tagline: "Experiência padrão CVC/Decolar com cotação via API, pacotes e portal do viajante",
+    description: "Provisiona catálogo turístico completo, dock de canais (Pacotes, Aéreo, Hotéis, Ônibus, Aluguel, Corporativo), cotação direta na API e área do viajante.",
+    iconName: "Plane",
+    category: "services",
+    version: "2.0.0",
+    defaultChannel: "storefront_pwa",
+    pages: [
+      {
+        slug: "turismo",
+        title: "Viagens & Pacotes",
+        pageType: "showcase",
+        isHome: true,
+        initialBlocks: [
+          { type: "tourism_quote_hero", props: { showOverlay: true } },
+          { type: "tourism_services_grid", props: { columns: 4 } },
+          { type: "tourism_destinations_carousel", props: { title: "Destinos em Destaque" } },
+        ],
+        seo: { title: "Pacotes de Viagens e Turismo", description: "Explore roteiros, passagens aéreas, hotéis e atendimento corporativo.", allowIndexing: true },
+      },
+      {
+        slug: "minhas-viagens",
+        title: "Minhas Viagens & Vouchers",
+        pageType: "dashboard",
+        requiredRoles: ["member"],
+        initialBlocks: [
+          { type: "customer_travel_portal", props: { headline: "Minhas Viagens & Vouchers" } },
+        ],
+        seo: { title: "Portal do Viajante", description: "Acompanhe reservas, vouchers e embarques.", allowIndexing: false },
+      },
+    ],
+    navItems: [
+      { id: "home", label: "Viagens", icon: "Compass", targetSlug: "turismo" },
+      { id: "trips", label: "Minhas Viagens", icon: "Briefcase", targetSlug: "minhas-viagens" },
+    ],
+    dataRequirements: { entity: "services", bookingCalendar: true },
   },
 
   events: {
@@ -353,7 +444,7 @@ export const OMNI_APP_BLUEPRINTS: Record<OmniAppId, OmniAppBlueprint> = {
 
   biolink: {
     id: "biolink",
-    name: "BioLink Pro (Hopp Parity)",
+    name: "BioLink Oficial",
     tagline: "Página móvel de links ultra-rápida com 7 modos de layout e Pix",
     description: "Provisiona hub de links otimizado para browsers de Instagram/TikTok, com botões táteis, carrossel de fotos, grade 2x2 e cartão Pix para pagamentos instantâneos.",
     iconName: "Link2",
@@ -426,6 +517,9 @@ export const listOmniAppBlueprints = createServerFn({ method: "GET" })
       if (!storeId) {
         return { blueprints, installed: [] };
       }
+      if (identity) {
+        assertStoreAccess(identity, STAFF_ROLES, storeId);
+      }
 
       const db = getServerClient();
       const { data: storeDocs, error: docError } = await db
@@ -437,19 +531,32 @@ export const listOmniAppBlueprints = createServerFn({ method: "GET" })
         logSystemError({ operation: "listOmniAppBlueprints:fetchDocs", error: docError });
       }
 
-      // Identifica quais apps foram provisionados com base nos settings ou slugs
+      // Identifica apps instalados por `settings.installed_app_id` ou pelo slug exclusivo da página principal (`isHome`),
+      // eliminando falsos positivos em slugs compartilhados (`pedidos`, `produto`, `carrinho`).
       const installed: InstalledOmniAppDTO[] = [];
-      const slugsPresent = new Set((storeDocs || []).map((d) => d.slug));
+      const docsList = Array.isArray(storeDocs) ? storeDocs : [];
+      const slugsPresent = new Set(docsList.map((d) => String(d.slug || "").toLowerCase()));
+      const appIdsPresent = new Set(
+        docsList
+          .map((d) => String((d.settings as Record<string, any> | null)?.installed_app_id || "").toLowerCase())
+          .filter(Boolean),
+      );
 
       for (const bp of blueprints) {
-        const isInstalled = bp.pages.some((p) => slugsPresent.has(p.slug));
+        const homePage = bp.pages.find((p) => p.isHome) || bp.pages[0];
+        const homeSlug = String(homePage?.slug || "").toLowerCase();
+        const isInstalled =
+          appIdsPresent.has(bp.id.toLowerCase()) ||
+          (homeSlug.length > 0 && slugsPresent.has(homeSlug));
         if (isInstalled) {
           installed.push({
             appId: bp.id,
             storeId,
             installedAt: new Date().toISOString(),
             isActive: true,
-            provisionedPageSlugs: bp.pages.map((p) => p.slug).filter((s) => slugsPresent.has(s)),
+            provisionedPageSlugs: bp.pages
+              .map((p) => p.slug)
+              .filter((s) => slugsPresent.has(s.toLowerCase())),
           });
         }
       }
@@ -475,8 +582,10 @@ export const installOmniApp = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<{
     status: "ok";
     appId: OmniAppId;
+    alreadyInstalled: boolean;
+    createdCount: number;
     provisionedCount: number;
-    pages: { id: string; slug: string; title: string }[];
+    pages: { id: string; slug: string; title: string; isHome?: boolean; snapshot?: OmniPageDocument }[];
   }> => {
     try {
       await requireAdmin();
@@ -486,6 +595,7 @@ export const installOmniApp = createServerFn({ method: "POST" })
       if (!storeId) {
         throw new Error("Loja ativa não identificada para instalação do Omni App.");
       }
+      assertStoreAccess(identity, STAFF_ROLES, storeId);
 
       const blueprint = OMNI_APP_BLUEPRINTS[data.appId];
       if (!blueprint) {
@@ -493,60 +603,116 @@ export const installOmniApp = createServerFn({ method: "POST" })
       }
 
       const db = getServerClient();
-      const provisionedPages: { id: string; slug: string; title: string }[] = [];
+      const provisionedPages: {
+        id: string;
+        slug: string;
+        title: string;
+        isHome?: boolean;
+        snapshot?: OmniPageDocument;
+      }[] = [];
+      let createdCount = 0;
+      let repairedCount = 0;
+
+      const resolvedDocType =
+        data.appId === "biolink"
+          ? "biolink"
+          : blueprint.defaultChannel === "storefront_pwa"
+            ? "storefront"
+            : "landing_page";
 
       for (const pageBlueprint of blueprint.pages) {
         // Verifica se a página já existe para evitar duplicações destrutivas
         const { data: existingDoc } = await db
           .from("experience_documents")
-          .select("id, slug")
+          .select("id, slug, title, settings")
           .eq("store_id", storeId)
           .eq("slug", pageBlueprint.slug)
           .maybeSingle();
 
         if (existingDoc) {
-          provisionedPages.push({ id: existingDoc.id, slug: existingDoc.slug, title: pageBlueprint.title });
+          const canonicalSnapshot = buildCanonicalOmniAppPageSnapshot(
+            data.appId,
+            blueprint,
+            pageBlueprint,
+            storeId,
+            existingDoc.id,
+          );
+          const existingDraft =
+            (existingDoc.settings as any)?.omni_page_draft ||
+            (existingDoc.settings as any)?.omni_page;
+          const existingValid = OmniPageDocumentSchema.safeParse(existingDraft);
+          let resolvedSnapshot: OmniPageDocument =
+            existingValid.success && existingValid.data.blocks.length > 0
+              ? { ...existingValid.data, id: existingDoc.id, store_id: storeId }
+              : canonicalSnapshot;
+
+          // Repara páginas antigas provisionadas com snapshot legado inválido/vazio
+          if (!existingValid.success || existingValid.data.blocks.length === 0) {
+            repairedCount += 1;
+            await db
+              .from("experience_documents")
+              .update({
+                settings: {
+                  ...((existingDoc.settings as Record<string, unknown>) || {}),
+                  installed_app_id: data.appId,
+                  blueprint_version: blueprint.version,
+                  omni_page_draft: canonicalSnapshot,
+                  omni_page: canonicalSnapshot,
+                  seo: pageBlueprint.seo,
+                },
+              })
+              .eq("id", existingDoc.id)
+              .eq("store_id", storeId);
+
+            const { data: latestVersion } = await db
+              .from("experience_versions")
+              .select("version_number")
+              .eq("document_id", existingDoc.id)
+              .order("version_number", { ascending: false })
+              .limit(1)
+              .maybeSingle();
+
+            await db.from("experience_versions").insert({
+              document_id: existingDoc.id,
+              version_number: Number(latestVersion?.version_number || 1) + 1,
+              status: "draft",
+              document_snapshot: canonicalSnapshot,
+              created_by: identity.id,
+            });
+            resolvedSnapshot = canonicalSnapshot;
+          }
+
+          provisionedPages.push({
+            id: existingDoc.id,
+            slug: existingDoc.slug,
+            title: existingDoc.title || pageBlueprint.title,
+            isHome: Boolean(pageBlueprint.isHome),
+            snapshot: resolvedSnapshot,
+          });
           continue;
         }
 
-        // Constrói snapshot canônico da página
-        const initialSnapshot = {
-          schema_version: "2.0.0",
-          title: pageBlueprint.title,
-          slug: pageBlueprint.slug,
-          document_type: blueprint.defaultChannel === "storefront_pwa" ? "storefront" : "page",
-          blocks: pageBlueprint.initialBlocks.map((b, idx) => ({
-            id: `blk_${data.appId}_${idx + 1}`,
-            type: b.type,
-            title: b.type,
-            is_visible: true,
-            props: b.props,
-            styles: {
-              padding_top: 24,
-              padding_bottom: 24,
-              background_color: "transparent",
-            },
-          })),
-          global_styles: {
-            max_width_px: 1400,
-            primary_color: "var(--primary)",
-            theme_mode: "system",
-          },
-        };
+        const initialSnapshot = buildCanonicalOmniAppPageSnapshot(
+          data.appId,
+          blueprint,
+          pageBlueprint,
+          storeId,
+        );
 
-        // Insere na tabela soberana experience_documents
+        // Insere na tabela soberana experience_documents com snapshot validado
         const { data: newDoc, error: insertDocErr } = await db
           .from("experience_documents")
           .insert({
             store_id: storeId,
             title: pageBlueprint.title,
             slug: pageBlueprint.slug,
-            document_type: blueprint.defaultChannel === "storefront_pwa" ? "storefront" : "page",
+            document_type: resolvedDocType,
             is_active: true,
             settings: {
               installed_app_id: data.appId,
               blueprint_version: blueprint.version,
               omni_page_draft: initialSnapshot,
+              omni_page: initialSnapshot,
               seo: pageBlueprint.seo,
             },
           })
@@ -557,23 +723,40 @@ export const installOmniApp = createServerFn({ method: "POST" })
           throw insertDocErr || new Error(`Falha ao provisionar página ${pageBlueprint.slug}`);
         }
 
-        // Cria versão inicial draft em experience_versions
+        createdCount += 1;
+        const boundSnapshot: OmniPageDocument = {
+          ...initialSnapshot,
+          id: newDoc.id,
+        };
+
+        // Cria versão inicial draft em experience_versions com snapshot canônico vinculado ao ID real
         await db.from("experience_versions").insert({
           document_id: newDoc.id,
           version_number: 1,
           status: "draft",
-          document_snapshot: initialSnapshot,
+          document_snapshot: boundSnapshot,
           created_by: identity.id,
         });
 
-        provisionedPages.push({ id: newDoc.id, slug: newDoc.slug, title: newDoc.title });
+        provisionedPages.push({
+          id: newDoc.id,
+          slug: newDoc.slug,
+          title: newDoc.title,
+          isHome: Boolean(pageBlueprint.isHome),
+          snapshot: boundSnapshot,
+        });
       }
+
+      // Garante a página principal (`isHome: true`) sempre em `pages[0]`
+      const orderedPages = [...provisionedPages].sort((a, b) => Number(Boolean(b.isHome)) - Number(Boolean(a.isHome)));
 
       return {
         status: "ok",
         appId: data.appId,
-        provisionedCount: provisionedPages.length,
-        pages: provisionedPages,
+        alreadyInstalled: createdCount === 0 && repairedCount === 0,
+        createdCount,
+        provisionedCount: orderedPages.length,
+        pages: orderedPages,
       };
     } catch (err: any) {
       logSystemError({ operation: "installOmniApp", error: err });

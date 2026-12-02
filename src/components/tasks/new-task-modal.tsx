@@ -1,15 +1,52 @@
-import React, { useState } from "react";
-import { Plus, X, Calendar, Star, AlertCircle, CheckSquare, Trash2, Tag, Repeat, Clock, Link as LinkIcon, Briefcase } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import {
+  X,
+  Calendar,
+  Star,
+  CheckSquare,
+  Trash2,
+  Tag,
+  Repeat,
+  Clock,
+  Briefcase,
+  Users,
+  ArrowUp,
+  ArrowDown,
+  ShieldAlert,
+  Layers,
+} from "lucide-react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetFooter } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import type { TaskPriority, TaskContextType } from "./task-types";
-import { CONTEXT_TYPE_LABELS, PRIORITY_LABELS } from "./task-types";
+import type { KanbanStageDTO } from "@/services/kanban-config.functions";
+import type {
+  TaskAttachmentItem,
+  TaskContextType,
+  TaskLinkItem,
+  TaskLinkedDocument,
+  TaskPriority,
+  TaskQuickDocument,
+  TaskWorkspaceResources,
+} from "./task-types";
+import { CONTEXT_TYPE_LABELS } from "./task-types";
 import { createWorkspaceTask } from "@/services/tasks.functions";
+import {
+  resolveCanonicalStatusForPhase,
+  resolveTagTokenClasses,
+} from "@/lib/tasks/pipe-engine";
+import {
+  TaskMediaAttachmentsPanel,
+  TaskReferenceLinksPanel,
+} from "./task-media-and-links";
+import { TaskDocumentsPanel } from "./task-documents-panel";
+import {
+  SAC_FUNCTION_ROLES,
+  buildCompositeTraceHash,
+  type SacFunctionRoleKey,
+} from "@/lib/entity-trace-hash";
 
 interface NewTaskModalProps {
   open: boolean;
@@ -17,18 +54,33 @@ interface NewTaskModalProps {
   storeId: string;
   onTaskCreated: () => void;
   defaultMyDay?: boolean;
+  initialDueDate?: string;
+  initialStageKey?: string;
+  stages?: KanbanStageDTO[];
+  resources?: TaskWorkspaceResources;
+  initialCustomerName?: string;
+  initialCustomerAvatarUrl?: string | null;
+  initialCustomerId?: string | null;
+  initialEntityCode?: string;
+  initialContextType?: TaskContextType;
 }
 
 const COMMON_TAGS = [
-  "Compras", "Fornecedor", "Operação", "Financeiro",
-  "Cliente", "Pós-Venda", "Urgente", "Reunião",
+  "Compras",
+  "Fornecedor",
+  "Operação",
+  "Financeiro",
+  "Cliente",
+  "Pós-Venda",
+  "Urgente",
+  "Reunião",
 ];
 
 const PRIORITY_CONFIG: Record<TaskPriority, { label: string; ring: string; dot: string }> = {
-  urgent: { label: "Urgente", ring: "ring-rose-500 bg-rose-500/10 text-rose-700 dark:text-rose-400", dot: "bg-rose-500" },
-  high:   { label: "Alta",    ring: "ring-warning bg-warning/10 text-warning-strong ", dot: "bg-warning" },
-  medium: { label: "Normal",  ring: "ring-sky-500 bg-sky-500/10 text-sky-700 dark:text-sky-400", dot: "bg-sky-500" },
-  low:    { label: "Baixa",   ring: "ring-slate-400 bg-muted text-muted-foreground", dot: "bg-slate-400" },
+  urgent: { label: "Urgente", ring: "ring-destructive bg-destructive/10 text-destructive border-destructive/40", dot: "bg-destructive" },
+  high: { label: "Alta", ring: "ring-warning bg-warning/10 text-warning-strong border-warning/40", dot: "bg-warning" },
+  medium: { label: "Normal", ring: "ring-info bg-info/10 text-info border-info/40", dot: "bg-info" },
+  low: { label: "Baixa", ring: "ring-border bg-muted text-muted-foreground border-border", dot: "bg-muted-foreground" },
 };
 
 export function NewTaskModal({
@@ -37,13 +89,29 @@ export function NewTaskModal({
   storeId,
   onTaskCreated,
   defaultMyDay = false,
+  initialDueDate = "",
+  initialStageKey = "todo",
+  stages = [],
+  resources,
+  initialCustomerName = "",
+  initialCustomerAvatarUrl = null,
+  initialCustomerId = null,
+  initialEntityCode = "",
+  initialContextType = "general",
 }: NewTaskModalProps) {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [priority, setPriority] = useState<TaskPriority>("medium");
-  const [dueDate, setDueDate] = useState("");
-  const [contextType, setContextType] = useState<TaskContextType>("general");
-  const [contextLabel, setContextLabel] = useState("");
+  const [stageKey, setStageKey] = useState<string>(initialStageKey || "todo");
+  const [dueDateTime, setDueDateTime] = useState(initialDueDate ? `${initialDueDate}T18:00` : "");
+  const [expiresAt, setExpiresAt] = useState("");
+  const [assigneeIds, setAssigneeIds] = useState<string[]>([]);
+  const [crmLeadId, setCrmLeadId] = useState<string>("");
+  const [customerId, setCustomerId] = useState<string>(initialCustomerId || "");
+  const [contextType, setContextType] = useState<TaskContextType>(initialContextType);
+  const [contextLabel, setContextLabel] = useState(initialEntityCode);
+  const [customerName, setCustomerName] = useState(initialCustomerName);
+  const [assignedSector, setAssignedSector] = useState<SacFunctionRoleKey>("customer_success");
   const [recurrence, setRecurrence] = useState<"none" | "daily" | "weekly" | "monthly" | "weekdays">("none");
   const [estimatedMinutes, setEstimatedMinutes] = useState<number>(0);
   const [tags, setTags] = useState<string[]>([]);
@@ -51,19 +119,53 @@ export function NewTaskModal({
   const [isMyDay, setIsMyDay] = useState(defaultMyDay);
   const [checklists, setChecklists] = useState<string[]>([]);
   const [newChecklistInput, setNewChecklistInput] = useState("");
+  const [attachments, setAttachments] = useState<TaskAttachmentItem[]>([]);
+  const [links, setLinks] = useState<TaskLinkItem[]>([]);
+  const [linkedDocuments, setLinkedDocuments] = useState<TaskLinkedDocument[]>([]);
+  const [quickDocuments, setQuickDocuments] = useState<TaskQuickDocument[]>([]);
   const [submitting, setSubmitting] = useState(false);
+
+  const visibleStages = stages.length > 0
+    ? stages.filter((s) => s.is_visible !== false)
+    : [
+        { stage_key: "todo", title: "A Fazer", purpose: "inbox" as const, color: "var(--muted-foreground)", sort_order: 0, is_visible: true },
+        { stage_key: "in_progress", title: "Em Andamento", purpose: "in_progress" as const, color: "var(--primary)", sort_order: 1, is_visible: true },
+        { stage_key: "review", title: "Em Revisão", purpose: "review" as const, color: "var(--warning)", sort_order: 2, is_visible: true },
+        { stage_key: "done", title: "Concluído", purpose: "won" as const, color: "var(--success)", sort_order: 3, is_visible: true },
+      ];
+
+  useEffect(() => {
+    if (open) {
+      setIsMyDay(defaultMyDay);
+      if (initialDueDate) {
+        setDueDateTime(initialDueDate.includes("T") ? initialDueDate.slice(0, 16) : `${initialDueDate}T18:00`);
+      }
+      if (initialStageKey) setStageKey(initialStageKey);
+    }
+  }, [open, defaultMyDay, initialDueDate, initialStageKey]);
 
   const reset = () => {
     setTitle("");
     setDescription("");
     setPriority("medium");
-    setDueDate("");
-    setContextType("general");
-    setContextLabel("");
+    setStageKey(initialStageKey || "todo");
+    setDueDateTime("");
+    setExpiresAt("");
+    setAssigneeIds([]);
+    setCrmLeadId("");
+    setCustomerId(initialCustomerId || "");
+    setContextType(initialContextType);
+    setContextLabel(initialEntityCode);
+    setCustomerName(initialCustomerName);
+    setAssignedSector("customer_success");
     setRecurrence("none");
     setEstimatedMinutes(0);
     setTags([]);
     setChecklists([]);
+    setAttachments([]);
+    setLinks([]);
+    setLinkedDocuments([]);
+    setQuickDocuments([]);
     setTagInput("");
     setNewChecklistInput("");
     setIsMyDay(defaultMyDay);
@@ -76,8 +178,25 @@ export function NewTaskModal({
     setNewChecklistInput("");
   };
 
+  const handleMoveChecklist = (index: number, dir: "up" | "down") => {
+    const target = dir === "up" ? index - 1 : index + 1;
+    if (target < 0 || target >= checklists.length) return;
+    setChecklists((prev) => {
+      const next = [...prev];
+      const [moved] = next.splice(index, 1);
+      next.splice(target, 0, moved);
+      return next;
+    });
+  };
+
   const handleRemoveChecklist = (index: number) => {
     setChecklists((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const handleToggleAssignee = (memberId: string) => {
+    setAssigneeIds((prev) =>
+      prev.includes(memberId) ? prev.filter((id) => id !== memberId) : [...prev, memberId],
+    );
   };
 
   const handleAddTag = (tag: string) => {
@@ -91,8 +210,8 @@ export function NewTaskModal({
     setTags((prev) => prev.filter((t) => t !== tagToRemove));
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     if (!title.trim()) {
       toast.error("Informe o título da tarefa");
       return;
@@ -100,25 +219,62 @@ export function NewTaskModal({
 
     try {
       setSubmitting(true);
+      const selectedStage = visibleStages.find((s) => s.stage_key === stageKey);
+      const resolvedStatus = resolveCanonicalStatusForPhase(stageKey, selectedStage?.purpose);
+      const traceHash =
+        customerName.trim() || contextLabel.trim()
+          ? buildCompositeTraceHash({
+              customerId: customerId || initialCustomerId || customerName.trim(),
+              entityType: contextType === "group_tour" ? "trip" : (contextType as any),
+              entityIdOrCode: contextLabel.trim() || null,
+            })
+          : null;
+      const autoTags = Array.from(
+        new Set([...tags, ...(traceHash ? [traceHash.split(" · ")[0]] : [])]),
+      );
+
       await createWorkspaceTask({
         data: {
           store_id: storeId,
           title: title.trim(),
           description: description.trim() || undefined,
           priority,
-          status: "todo",
-          due_date: dueDate ? new Date(dueDate).toISOString() : null,
+          status: resolvedStatus,
+          kanban_column_id: stageKey,
+          due_date: dueDateTime ? new Date(dueDateTime).toISOString() : null,
+          expires_at: expiresAt ? new Date(`${expiresAt}T23:59:59`).toISOString() : null,
+          assigned_to_profile_id: assigneeIds[0] || null,
+          assignee_ids: assigneeIds,
+          crm_lead_id: crmLeadId || null,
+          customer_id: customerId || null,
           context_type: contextType,
-          context_label: contextLabel.trim() || undefined,
-          tags,
+          context_id: crmLeadId || customerId || initialCustomerId || undefined,
+          context_label:
+            [customerName.trim(), contextLabel.trim(), traceHash].filter(Boolean).join(" · ") || undefined,
+          tags: autoTags,
           is_my_day: isMyDay,
           recurrence,
           estimated_minutes: estimatedMinutes,
           checklists: checklists.length > 0 ? checklists : undefined,
+          attachments: attachments.length > 0 ? attachments : undefined,
+          custom_fields: {
+            customer_id: customerId || initialCustomerId || null,
+            customer_name: customerName.trim() || null,
+            customer_avatar_url: initialCustomerAvatarUrl || null,
+            crm_lead_id: crmLeadId || null,
+            entity_code: contextLabel.trim() || null,
+            trace_hash: traceHash,
+            assigned_sector: assignedSector,
+            attachments,
+            links,
+            linked_documents: linkedDocuments,
+            quick_documents: quickDocuments,
+            quick_doc_html: quickDocuments[0]?.html || "",
+          },
         },
       });
 
-      toast.success("Tarefa criada com sucesso!");
+      toast.success("Tarefa criada com sucesso");
       reset();
       onOpenChange(false);
       onTaskCreated();
@@ -129,333 +285,582 @@ export function NewTaskModal({
     }
   };
 
+  const staffList = resources?.staff || [];
+
   return (
     <Sheet open={open} onOpenChange={(v) => { if (!v) reset(); onOpenChange(v); }}>
       <SheetContent
         side="right"
-        size="wide"
+        size="2xl"
         className="border-l p-0 flex flex-col bg-card overscroll-contain max-sm:inset-0 max-sm:h-dvh max-sm:rounded-none"
       >
-        {/* Header */}
-        <SheetHeader className="px-6 py-5 border-b border-border/60 bg-muted/20 shrink-0">
-          <div className="flex items-center justify-between">
-            <div>
-              <SheetTitle className="text-base font-bold text-foreground">
-                Nova Tarefa
-              </SheetTitle>
-              <p className="text-xs text-muted-foreground mt-1">
-                Organize com tags, checklists, prazo e recorrência
-              </p>
-            </div>
-            {/* Meu Dia Toggle — silencioso no header */}
-            <button
+        {/* Header com folga pr-16 e safe-area (zero colisão com botão <X>) */}
+        <SheetHeader className="pl-6 pr-16 pt-5 pt-safe-modal pb-4 border-b border-border/60 bg-background shrink-0 space-y-0">
+          <div className="flex items-center justify-between gap-3">
+            <SheetTitle className="text-base font-semibold text-foreground truncate">
+              Nova Tarefa
+            </SheetTitle>
+
+            <Button
               type="button"
+              variant="outline"
+              size="sm"
               onClick={() => setIsMyDay((v) => !v)}
+              aria-pressed={isMyDay}
               title={isMyDay ? "Remover de Meu Dia" : "Adicionar ao Meu Dia"}
-              className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
-                "flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold border transition-colors duration-200 cursor-pointer",
+              className={cn(
+                "shrink-0 text-xs font-semibold",
                 isMyDay
-                  ? "bg-warning/15 border-warning/40 text-warning-strong "
-                  : "bg-muted/30 border-border/60 text-muted-foreground hover:bg-muted"
+                  ? "bg-warning/15 border-warning/40 text-warning-strong hover:bg-warning/20"
+                  : "text-muted-foreground hover:text-foreground",
               )}
             >
               <Star className={cn("size-3.5", isMyDay && "fill-warning text-warning-strong")} />
-              Meu Dia
-            </button>
+              <span>Meu Dia</span>
+            </Button>
           </div>
         </SheetHeader>
 
-        {/* Form com Scroll */}
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto no-scrollbar px-6 py-5 space-y-5">
-
-          {/* Título */}
-          <div className="space-y-2">
-            <label className="text-xs font-semibold text-foreground">Título *</label>
-            <Input
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="Ex: Confirmar passagens para excursão de outubro..."
-              className="h-11 rounded-lg text-sm font-medium"
-              autoFocus
-            />
-          </div>
-
-          {/* Prioridade — botões visuais */}
-          <div className="space-y-2">
-            <label className="text-xs font-semibold text-foreground">Prioridade</label>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {(["urgent", "high", "medium", "low"] as TaskPriority[]).map((p) => {
-                const cfg = PRIORITY_CONFIG[p];
-                return (
-                  <button
-                    key={p}
-                    type="button"
-                    onClick={() => setPriority(p)}
-                    className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
-                      "h-9 rounded-lg border text-xs font-semibold transition-colors duration-200 cursor-pointer flex items-center justify-center gap-2 min-h-11 sm:min-h-0",
-                      priority === p
-                        ? `ring-1 ${cfg.ring}`
-                        : "border-border/60 bg-background text-muted-foreground hover:bg-muted/50"
-                    )}
-                  >
-                    <span className={cn("size-1.5 rounded-full", priority === p ? cfg.dot : "bg-current opacity-40")} />
-                    {cfg.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Vencimento + Estimativa */}
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-2">
-              <label className="text-xs font-semibold text-foreground flex items-center gap-2">
-                <Calendar className="size-3.5 text-muted-foreground" /> Vencimento
-              </label>
-              <Input
-                type="date"
-                value={dueDate}
-                onChange={(e) => setDueDate(e.target.value)}
-                className="h-10 rounded-lg text-xs font-mono"
-              />
-            </div>
-
-            <div className="space-y-2">
-              <label className="text-xs font-semibold text-foreground flex items-center gap-2">
-                <Clock className="size-3.5 text-muted-foreground" /> Estimativa (min)
-              </label>
-              <Input
-                type="number"
-                min="0"
-                step="5"
-                value={estimatedMinutes || ""}
-                onChange={(e) => setEstimatedMinutes(parseInt(e.target.value, 10) || 0)}
-                placeholder="Ex: 30"
-                className="h-10 rounded-lg text-xs font-mono"
-              />
-            </div>
-          </div>
-
-          {/* Recorrência */}
-          <div className="space-y-2">
-            <label className="text-xs font-semibold text-foreground flex items-center gap-2">
-              <Repeat className="size-3.5 text-muted-foreground" /> Recorrência
-            </label>
-            <select
-              value={recurrence}
-              onChange={(e) => setRecurrence(e.target.value as any)}
-              className="w-full h-10 px-3 rounded-lg border border-input bg-background text-xs font-medium text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-            >
-              <option value="none">Sem recorrência (Tarefa única)</option>
-              <option value="daily">Diária — Todos os dias</option>
-              <option value="weekdays">Dias úteis — Segunda a Sexta</option>
-              <option value="weekly">Semanal</option>
-              <option value="monthly">Mensal</option>
-            </select>
-          </div>
-
-          {/* Vínculo de Negócio */}
-          <div className="p-4 rounded-lg border border-border/60 bg-muted/20 space-y-3">
-            <div className="flex items-center gap-2">
-              <Briefcase className="size-4 text-primary" />
-              <span className="text-xs font-bold text-foreground">Vínculo Comercial</span>
-              <span className="text-2xs text-muted-foreground ml-auto">Opcional</span>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {/* Dossiê em 2 Colunas (Sem Containeritis DL-31) */}
+        <form
+          onSubmit={handleSubmit}
+          className="flex-1 min-h-0 overflow-y-auto no-scrollbar grid grid-cols-1 lg:grid-cols-12"
+        >
+          {/* Coluna Esquerda: Conteúdo Principal, Checklist, Mídias, Links e Documentos */}
+          <div className="lg:col-span-7 px-6 py-5 space-y-6 lg:border-r lg:border-border/60">
+            <div className="space-y-3">
               <div className="space-y-1">
-                <label className="text-2xs font-semibold text-muted-foreground">Tipo</label>
-                <select
-                  value={contextType}
-                  onChange={(e) => setContextType(e.target.value as TaskContextType)}
-                  className="w-full h-9 px-3 rounded-lg border border-input bg-background text-xs font-medium text-foreground focus:outline-none"
+                <label htmlFor="new-task-title" className="text-xs font-semibold text-foreground">
+                  Título *
+                </label>
+                <Input
+                  id="new-task-title"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="Ex: Emitir voucher aéreo e validar seguro viagem"
+                  className="h-11 min-h-11 rounded-lg text-sm font-medium"
+                  autoFocus
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="new-task-desc" className="text-xs font-semibold text-foreground">
+                  Descrição e Instruções
+                </label>
+                <Textarea
+                  id="new-task-desc"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="Escopo, critérios de aceite ou observações para a equipe..."
+                  className="min-h-24 rounded-lg text-xs resize-y"
+                />
+              </div>
+            </div>
+
+            {/* Checklist Reordenável */}
+            <div className="space-y-3 pt-4 border-t border-border/50">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-foreground flex items-center gap-2">
+                  <CheckSquare className="size-4 text-primary" />
+                  <span>Checklist de Subtarefas</span>
+                </span>
+                {checklists.length > 0 && (
+                  <span className="text-xs font-mono text-muted-foreground tabular-nums">
+                    {checklists.length} {checklists.length === 1 ? "item" : "itens"}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex gap-2">
+                <Input
+                  value={newChecklistInput}
+                  onChange={(e) => setNewChecklistInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleAddChecklist();
+                    }
+                  }}
+                  placeholder="Digite uma subtarefa e pressione Enter..."
+                  className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs"
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleAddChecklist()}
+                  disabled={!newChecklistInput.trim()}
+                  className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg text-xs shrink-0 cursor-pointer"
                 >
-                  {(Object.entries(CONTEXT_TYPE_LABELS) as [TaskContextType, string][]).map(([val, label]) => (
-                    <option key={val} value={val}>{label}</option>
+                  Adicionar
+                </Button>
+              </div>
+
+              {checklists.length > 0 && (
+                <div className="divide-y divide-border/50 border border-border/60 rounded-xl bg-background">
+                  {checklists.map((item, idx) => (
+                    <div key={`${item}-${idx}`} className="flex items-center justify-between gap-2 px-3 py-2 text-xs">
+                      <div className="flex items-center gap-2 min-w-0 flex-1">
+                        <span className="size-5 rounded bg-muted flex items-center justify-center font-mono text-2xs text-muted-foreground shrink-0">
+                          {idx + 1}
+                        </span>
+                        <span className="truncate text-foreground">{item}</span>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() => handleMoveChecklist(idx, "up")}
+                          aria-label="Mover item para cima"
+                          className="size-11 min-h-11 min-w-11 sm:size-7 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center rounded text-muted-foreground hover:text-foreground disabled:opacity-30 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <ArrowUp className="size-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === checklists.length - 1}
+                          onClick={() => handleMoveChecklist(idx, "down")}
+                          aria-label="Mover item para baixo"
+                          className="size-11 min-h-11 min-w-11 sm:size-7 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center rounded text-muted-foreground hover:text-foreground disabled:opacity-30 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <ArrowDown className="size-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveChecklist(idx)}
+                          aria-label={`Remover ${item}`}
+                          className="size-11 min-h-11 min-w-11 sm:size-7 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center rounded text-muted-foreground hover:text-destructive cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <Trash2 className="size-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Mídias & Anexos (Upload Multi-Arquivo com Preview Inline) */}
+            <div className="pt-4 border-t border-border/50">
+              <TaskMediaAttachmentsPanel
+                storeId={storeId}
+                attachments={attachments}
+                onChange={setAttachments}
+                disabled={submitting}
+                compact
+              />
+            </div>
+
+            {/* Links de Referência */}
+            <div className="pt-4 border-t border-border/50">
+              <TaskReferenceLinksPanel
+                links={links}
+                onChange={setLinks}
+                disabled={submitting}
+              />
+            </div>
+
+            {/* Documentos Vinculados & Documento Rápido */}
+            <div className="pt-4 border-t border-border/50">
+              <TaskDocumentsPanel
+                linkedDocuments={linkedDocuments}
+                quickDocuments={quickDocuments}
+                availableDocuments={resources?.documents || []}
+                onChangeLinked={setLinkedDocuments}
+                onChangeQuickDocs={setQuickDocuments}
+                disabled={submitting}
+              />
+            </div>
+          </div>
+
+          {/* Coluna Direita: Metadados Planos (Fase, Responsáveis, Prazos, Validade, CRM, Tags) */}
+          <div className="lg:col-span-5 px-6 py-5 divide-y divide-border/50 bg-muted/10">
+            {/* Fase do Pipe & Prioridade */}
+            <div className="pb-4 space-y-4">
+              <div className="space-y-1">
+                <label htmlFor="new-task-phase" className="text-xs font-semibold text-foreground flex items-center gap-2">
+                  <Layers className="size-3.5 text-muted-foreground" />
+                  <span>Fase Inicial do Pipe</span>
+                </label>
+                <select
+                  id="new-task-phase"
+                  value={stageKey}
+                  onChange={(e) => setStageKey(e.target.value)}
+                  className="w-full h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg border border-input bg-background text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {visibleStages.map((st) => (
+                    <option key={st.stage_key} value={st.stage_key}>
+                      {st.title}
+                    </option>
                   ))}
                 </select>
               </div>
 
-              <div className="space-y-1">
-                <label className="text-2xs font-semibold text-muted-foreground">Referência</label>
-                <Input
-                  value={contextLabel}
-                  onChange={(e) => setContextLabel(e.target.value)}
-                  placeholder={
-                    contextType === "group_tour" ? "Ex: Gramado Outubro" :
-                    contextType === "order" ? "Ex: Pedido #1234" :
-                    contextType === "lead" ? "Ex: João Silva" :
-                    "Identificador opcional..."
-                  }
-                  className="h-9 rounded-lg text-xs"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Descrição */}
-          <div className="space-y-2">
-            <label className="text-xs font-semibold text-foreground">Detalhes e Instruções</label>
-            <Textarea
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Observações, links de referência, procedimentos padrão..."
-              className="min-h-20 rounded-lg text-xs resize-none"
-            />
-          </div>
-
-          {/* Tags */}
-          <div className="space-y-2">
-            <label className="text-xs font-semibold text-foreground flex items-center gap-2">
-              <Tag className="size-3.5 text-muted-foreground" /> Etiquetas
-            </label>
-            <div className="flex gap-2">
-              <Input
-                value={tagInput}
-                onChange={(e) => setTagInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    handleAddTag(tagInput);
-                  }
-                }}
-                placeholder="Digite e pressione Enter..."
-                className="h-9 rounded-lg text-xs"
-              />
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => handleAddTag(tagInput)}
-                className="h-9 px-3 rounded-lg text-xs shrink-0 cursor-pointer min-h-11 sm:min-h-0"
-              >
-                +Tag
-              </Button>
-            </div>
-
-            {/* Sugestões rápidas */}
-            <div className="flex flex-wrap gap-2">
-              {COMMON_TAGS.map((ct) => (
-                <button
-                  key={ct}
-                  type="button"
-                  onClick={() => handleAddTag(ct)}
-                  className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
-                    "text-2xs px-3 py-1 rounded-full border transition-colors cursor-pointer",
-                    tags.includes(ct)
-                      ? "bg-primary text-primary-foreground border-primary font-medium"
-                      : "bg-muted/30 text-muted-foreground border-border/60 hover:bg-muted"
-                  )}
-                >
-                  {ct}
-                </button>
-              ))}
-            </div>
-
-            {/* Tags selecionadas */}
-            {tags.length > 0 && (
-              <div className="flex flex-wrap gap-2 pt-1">
-                {tags.map((tag) => (
-                  <Badge
-                    key={tag}
-                    variant="secondary"
-                    className="text-xs py-1 pl-3 pr-2 flex items-center gap-1 rounded-md"
-                  >
-                    <span>{tag}</span>
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveTag(tag)}
-                      className="size-3.5 flex items-center justify-center hover:text-destructive cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring min-h-11 sm:min-h-0 min-w-11 sm:min-w-0"
-                    >
-                      <X className="size-3" />
-                    </button>
-                  </Badge>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Etapas / Checklist */}
-          <div className="space-y-2 pt-1">
-            <label className="text-xs font-semibold text-foreground flex items-center gap-2">
-              <CheckSquare className="size-3.5 text-muted-foreground" /> Etapas do Processo
-            </label>
-
-            <div className="flex gap-2">
-              <Input
-                value={newChecklistInput}
-                onChange={(e) => setNewChecklistInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    handleAddChecklist();
-                  }
-                }}
-                placeholder="Ex: Verificar disponibilidade de vagas..."
-                className="h-9 rounded-lg text-xs"
-              />
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => handleAddChecklist()}
-                className="h-9 px-3 rounded-lg text-xs cursor-pointer shrink-0 min-h-11 sm:min-h-0"
-              >
-                +Etapa
-              </Button>
-            </div>
-
-            {checklists.length > 0 && (
               <div className="space-y-2">
-                {checklists.map((item, idx) => (
-                  <div
-                    key={idx}
-                    className="flex items-center justify-between p-3 rounded-lg bg-muted/30 border border-border/60 text-xs text-foreground"
+                <span className="text-xs font-semibold text-foreground block">Prioridade</span>
+                <div className="grid grid-cols-2 gap-2">
+                  {(["urgent", "high", "medium", "low"] as TaskPriority[]).map((p) => {
+                    const cfg = PRIORITY_CONFIG[p];
+                    return (
+                      <button
+                        key={p}
+                        type="button"
+                        onClick={() => setPriority(p)}
+                        className={cn(
+                          "h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg border text-xs font-semibold transition-colors cursor-pointer flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          priority === p
+                            ? `ring-1 ${cfg.ring}`
+                            : "border-border bg-background text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        <span className={cn("size-2 rounded-full", priority === p ? cfg.dot : "bg-current opacity-40")} />
+                        <span>{cfg.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* Múltiplos Responsáveis */}
+            <div className="py-4 space-y-2">
+              <span className="text-xs font-semibold text-foreground flex items-center gap-2">
+                <Users className="size-3.5 text-muted-foreground" />
+                <span>Responsáveis ({assigneeIds.length})</span>
+              </span>
+              {staffList.length === 0 ? (
+                <p className="text-2xs text-muted-foreground">
+                  Nenhum membro adicional cadastrado neste workspace.
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {staffList.map((member) => {
+                    const active = assigneeIds.includes(member.id);
+                    return (
+                      <Button
+                        key={member.id}
+                        type="button"
+                        variant={active ? "secondary" : "outline"}
+                        size="sm"
+                        onClick={() => handleToggleAssignee(member.id)}
+                        aria-pressed={active}
+                        className={cn(
+                          "px-3 rounded-lg text-xs font-medium gap-2",
+                          active && "border-primary text-primary bg-primary/10 hover:bg-primary/15",
+                        )}
+                      >
+                        <span className="size-5 rounded-full bg-muted/80 text-foreground text-3xs font-bold inline-flex items-center justify-center shrink-0 overflow-hidden">
+                          {member.avatar_url ? (
+                            <img src={member.avatar_url} alt={member.full_name} className="size-full object-cover" />
+                          ) : (
+                            member.full_name.slice(0, 1).toUpperCase()
+                          )}
+                        </span>
+                        <span className="truncate max-w-32">{member.full_name.split(" ")[0]}</span>
+                      </Button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Datas: Entrega com Hora + Validade/Expiração + Recorrência + Estimativa */}
+            <div className="py-4 space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label htmlFor="new-task-due" className="text-xs font-semibold text-foreground flex items-center gap-1">
+                    <Calendar className="size-3.5 text-muted-foreground" />
+                    <span>Entrega (Data e Hora)</span>
+                  </label>
+                  <Input
+                    id="new-task-due"
+                    type="datetime-local"
+                    value={dueDateTime}
+                    onChange={(e) => setDueDateTime(e.target.value)}
+                    className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-mono"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label htmlFor="new-task-exp" className="text-xs font-semibold text-foreground flex items-center gap-1">
+                    <ShieldAlert className="size-3.5 text-muted-foreground" />
+                    <span>Validade / Expiração</span>
+                  </label>
+                  <Input
+                    id="new-task-exp"
+                    type="date"
+                    value={expiresAt}
+                    onChange={(e) => setExpiresAt(e.target.value)}
+                    className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label htmlFor="new-task-rec" className="text-xs font-semibold text-foreground flex items-center gap-1">
+                    <Repeat className="size-3.5 text-muted-foreground" />
+                    <span>Recorrência</span>
+                  </label>
+                  <select
+                    id="new-task-rec"
+                    value={recurrence}
+                    onChange={(e) => setRecurrence(e.target.value as any)}
+                    className="w-full h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg border border-input bg-background text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="size-5 rounded bg-muted flex items-center justify-center font-mono text-2xs text-muted-foreground shrink-0">
-                        {idx + 1}
-                      </span>
-                      <span className="truncate">{item}</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveChecklist(idx)}
-                      className="size-6 flex items-center justify-center text-muted-foreground hover:text-rose-600 rounded cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring min-h-11 sm:min-h-0 min-w-11 sm:min-w-0"
-                    >
-                      <Trash2 className="size-3.5" />
-                    </button>
-                  </div>
+                    <option value="none">Única</option>
+                    <option value="daily">Diária</option>
+                    <option value="weekdays">Dias úteis</option>
+                    <option value="weekly">Semanal</option>
+                    <option value="monthly">Mensal</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label htmlFor="new-task-est" className="text-xs font-semibold text-foreground flex items-center gap-1">
+                    <Clock className="size-3.5 text-muted-foreground" />
+                    <span>Estimativa (min)</span>
+                  </label>
+                  <Input
+                    id="new-task-est"
+                    type="number"
+                    min={0}
+                    step={5}
+                    value={estimatedMinutes || ""}
+                    onChange={(e) => setEstimatedMinutes(parseInt(e.target.value, 10) || 0)}
+                    placeholder="Ex: 30"
+                    className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-mono"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Vínculo CRM / Cliente / Operação Multi-Nicho */}
+            <div className="py-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-foreground flex items-center gap-2">
+                  <Briefcase className="size-3.5 text-muted-foreground" />
+                  <span>Vínculo Operacional</span>
+                </span>
+                <span className="text-2xs text-muted-foreground font-mono">
+                  {customerName.trim() || contextLabel.trim()
+                    ? buildCompositeTraceHash({
+                        customerId: customerId || initialCustomerId || customerName.trim(),
+                        entityType: contextType === "group_tour" ? "trip" : (contextType as any),
+                        entityIdOrCode: contextLabel.trim() || null,
+                      })
+                    : "#WZY-SYNC"}
+                </span>
+              </div>
+
+              {(resources?.leads?.length || 0) > 0 && (
+                <div className="space-y-1">
+                  <label htmlFor="new-task-lead" className="text-2xs font-medium text-muted-foreground">
+                    Lead / Oportunidade CRM
+                  </label>
+                  <select
+                    id="new-task-lead"
+                    value={crmLeadId}
+                    onChange={(e) => {
+                      const id = e.target.value;
+                      setCrmLeadId(id);
+                      const found = resources?.leads?.find((l) => l.id === id);
+                      if (found) {
+                        setContextType("lead");
+                        if (!customerName.trim()) setCustomerName(found.full_name);
+                      }
+                    }}
+                    className="w-full h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg border border-input bg-background text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <option value="">Sem lead vinculado</option>
+                    {resources?.leads?.map((lead) => (
+                      <option key={lead.id} value={lead.id}>
+                        {lead.full_name}
+                        {lead.destination ? ` · ${lead.destination}` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {(resources?.customers?.length || 0) > 0 && (
+                <div className="space-y-1">
+                  <label htmlFor="new-task-cust" className="text-2xs font-medium text-muted-foreground">
+                    Cliente Cadastrado
+                  </label>
+                  <select
+                    id="new-task-cust"
+                    value={customerId}
+                    onChange={(e) => {
+                      const id = e.target.value;
+                      setCustomerId(id);
+                      const found = resources?.customers?.find((c) => c.id === id);
+                      if (found) setCustomerName(found.full_name);
+                    }}
+                    className="w-full h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg border border-input bg-background text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <option value="">Selecionar cliente...</option>
+                    {resources?.customers?.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.full_name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-2xs font-medium text-muted-foreground">Nome do Cliente</label>
+                  <Input
+                    value={customerName}
+                    onChange={(e) => setCustomerName(e.target.value)}
+                    placeholder="Opcional"
+                    className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-2xs font-medium text-muted-foreground">Setor</label>
+                  <select
+                    value={assignedSector}
+                    onChange={(e) => setAssignedSector(e.target.value as SacFunctionRoleKey)}
+                    className="w-full h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg border border-input bg-background text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {SAC_FUNCTION_ROLES.map((r) => (
+                      <option key={r.key} value={r.key}>
+                        {r.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-2xs font-medium text-muted-foreground">Contexto</label>
+                  <select
+                    value={contextType}
+                    onChange={(e) => setContextType(e.target.value as TaskContextType)}
+                    className="w-full h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg border border-input bg-background text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {(Object.entries(CONTEXT_TYPE_LABELS) as [TaskContextType, string][]).map(([val, label]) => (
+                      <option key={val} value={val}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-2xs font-medium text-muted-foreground">Código / Referência</label>
+                  <Input
+                    value={contextLabel}
+                    onChange={(e) => setContextLabel(e.target.value)}
+                    placeholder="PNR, PED, CTR..."
+                    className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-mono"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Tags Coloridas por Token */}
+            <div className="pt-4 space-y-2">
+              <span className="text-xs font-semibold text-foreground flex items-center gap-2">
+                <Tag className="size-3.5 text-muted-foreground" />
+                <span>Etiquetas</span>
+              </span>
+              <div className="flex gap-2">
+                <Input
+                  value={tagInput}
+                  onChange={(e) => setTagInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleAddTag(tagInput);
+                    }
+                  }}
+                  placeholder="Nova etiqueta..."
+                  className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs"
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleAddTag(tagInput)}
+                  disabled={!tagInput.trim()}
+                  className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg text-xs shrink-0 cursor-pointer"
+                >
+                  +Tag
+                </Button>
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {COMMON_TAGS.map((ct) => (
+                  <button
+                    key={ct}
+                    type="button"
+                    onClick={() => (tags.includes(ct) ? handleRemoveTag(ct) : handleAddTag(ct))}
+                    className={cn(
+                      "h-11 min-h-11 sm:h-8 sm:min-h-0 px-2 rounded-md text-2xs font-medium border cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      tags.includes(ct)
+                        ? resolveTagTokenClasses(ct)
+                        : "bg-background text-muted-foreground border-border/70 hover:text-foreground",
+                    )}
+                  >
+                    {ct}
+                  </button>
                 ))}
               </div>
-            )}
+              {tags.length > 0 && (
+                <div className="flex flex-wrap gap-1 pt-1">
+                  {tags.map((tag) => (
+                    <span
+                      key={tag}
+                      className={cn(
+                        "inline-flex items-center gap-1 px-2 py-1 rounded-md border text-2xs font-medium",
+                        resolveTagTokenClasses(tag),
+                      )}
+                    >
+                      <span>{tag}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveTag(tag)}
+                        aria-label={`Remover tag ${tag}`}
+                        className="hover:opacity-70 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+                      >
+                        <X className="size-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </form>
 
-        {/* Footer de Ações */}
-        <SheetFooter className="px-6 py-4 border-t border-border/60 bg-muted/20 flex flex-row items-center justify-between gap-3 shrink-0">
-          <div className="text-2xs text-muted-foreground">
-            {checklists.length > 0 && (
-              <span>{checklists.length} etapa{checklists.length !== 1 ? "s" : ""} • </span>
-            )}
-            {tags.length > 0 && (
-              <span>{tags.length} tag{tags.length !== 1 ? "s" : ""}</span>
+        {/* Footer Fixo */}
+        <SheetFooter className="px-6 py-4 pb-safe border-t border-border/60 bg-background flex flex-row items-center justify-between gap-3 shrink-0">
+          <div className="text-2xs text-muted-foreground font-mono tabular-nums flex flex-wrap gap-2">
+            {checklists.length > 0 && <span>{checklists.length} subtarefa(s)</span>}
+            {attachments.length > 0 && <span>· {attachments.length} anexo(s)</span>}
+            {links.length > 0 && <span>· {links.length} link(s)</span>}
+            {linkedDocuments.length + quickDocuments.length > 0 && (
+              <span>· {linkedDocuments.length + quickDocuments.length} doc(s)</span>
             )}
           </div>
           <div className="flex items-center gap-2">
             <Button
               type="button"
               variant="ghost"
-              onClick={() => { reset(); onOpenChange(false); }}
+              onClick={() => {
+                reset();
+                onOpenChange(false);
+              }}
               disabled={submitting}
-              className="h-10 px-4 rounded-lg text-xs cursor-pointer min-h-11 sm:min-h-0"
+              className="h-11 min-h-11 sm:h-10 sm:min-h-0 px-4 rounded-lg text-xs cursor-pointer"
             >
               Cancelar
             </Button>
             <Button
               type="button"
-              onClick={handleSubmit}
+              onClick={() => void handleSubmit()}
               disabled={submitting || !title.trim()}
-              className="h-10 px-6 rounded-lg text-sm font-semibold cursor-pointer shadow-overlay min-h-11 sm:min-h-0"
+              className="h-11 min-h-11 sm:h-10 sm:min-h-0 px-6 rounded-lg text-xs sm:text-sm font-semibold cursor-pointer"
             >
               {submitting ? "Criando..." : "Criar Tarefa"}
             </Button>

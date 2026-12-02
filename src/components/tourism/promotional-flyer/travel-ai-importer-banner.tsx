@@ -21,8 +21,8 @@ export function TravelAiImporterBanner({ onExtracted, className = "" }: TravelAi
   const [lastExtractedTitle, setLastExtractedTitle] = useState<string | null>(null);
 
   const processFile = async (file: File) => {
-    if (file.size > 15 * 1024 * 1024) {
-      toast.error("O arquivo deve ter no máximo 15MB.");
+    if (file.size > 9 * 1024 * 1024) {
+      toast.error("O arquivo deve ter no máximo 9MB.");
       return;
     }
 
@@ -30,32 +30,37 @@ export function TravelAiImporterBanner({ onExtracted, className = "" }: TravelAi
     try {
       const reader = new FileReader();
       reader.onload = async (e) => {
-        const dataUrl = e.target?.result as string;
-        const base64 = dataUrl.split(",")[1];
-        const mime = file.type || "image/jpeg";
+        try {
+          const dataUrl = e.target?.result as string;
+          const base64 = dataUrl.split(",")[1];
+          const mime = file.type || (file.name.toLowerCase().endsWith(".pdf") ? "application/pdf" : "image/jpeg");
 
-        toast.loading("Analisando folder/print com IA...", { id: "ai-parse" });
-        const res = await parseTravelMediaAI({
-          data: {
-            fileBase64: base64,
-            fileMime: mime,
-            fileName: file.name,
-          },
-        });
+          toast.loading("Analisando folder/print com IA...", { id: "ai-parse" });
+          const res = await parseTravelMediaAI({
+            data: {
+              fileBase64: base64,
+              fileMime: mime,
+              fileName: file.name,
+            },
+          });
 
-        if (res.success && res.data) {
-          toast.success(`Dados extraídos: ${res.data.destination_city || res.data.title}!`, { id: "ai-parse" });
-          setLastExtractedTitle(res.data.title);
-          onExtracted(res.data);
-        } else {
-          toast.error("Não foi possível identificar informações no material.", { id: "ai-parse" });
+          if (res.success && res.data) {
+            toast.success(`Dados extraídos: ${res.data.destination_city || res.data.title}!`, { id: "ai-parse" });
+            setLastExtractedTitle(res.data.title);
+            onExtracted(res.data);
+          } else {
+            toast.error("Não foi possível identificar informações no material.", { id: "ai-parse" });
+          }
+        } catch (innerErr: any) {
+          toast.error(innerErr?.message || "Erro na leitura inteligente do documento.", { id: "ai-parse" });
+        } finally {
+          setIsAnalyzing(false);
         }
-        setIsAnalyzing(false);
       };
       reader.readAsDataURL(file);
     } catch (err: any) {
       console.error("[TravelAiImporterBanner] Erro ao processar:", err);
-      toast.error("Erro na leitura inteligente do documento.", { id: "ai-parse" });
+      toast.error(err?.message || "Erro na leitura inteligente do documento.", { id: "ai-parse" });
       setIsAnalyzing(false);
     }
   };

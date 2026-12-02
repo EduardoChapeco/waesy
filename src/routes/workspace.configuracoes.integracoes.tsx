@@ -1,9 +1,19 @@
 import { createFileRoute, useRouter, Link } from "@tanstack/react-router";
-import { useState } from "react";
-import { Save, CheckCircle2, Trash2, Key, BarChart, Calendar, MessageCircle, MapPin, Layers, ShieldCheck, Store, FileText, Truck, RefreshCw, ExternalLink, AlertCircle, Check, Zap, CreditCard, Globe2, Terminal, Bot, Cpu, Plane } from "lucide-react";
+import { useState, useEffect } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Save, CheckCircle2, Trash2, Key, BarChart, Calendar, MessageCircle, MapPin, Layers, ShieldCheck, Store, FileText, Truck, RefreshCw, ExternalLink, AlertCircle, Check, Zap, CreditCard, Globe2, Terminal, Bot, Cpu, Plane, Mail, Plus, Users } from "lucide-react";
 import { toast } from "sonner";
+import { listTeamMembers } from "@/services/admin-team.functions";
+import {
+  getCorporateEmailHostingOverview,
+  saveCorporateEmailHostingConfig,
+  createCorporateEmailMailbox,
+  assignCorporateEmailMailbox,
+  deleteCorporateEmailMailbox,
+} from "@/services/chat.functions";
 
 import { PageHeader } from "@/components/commerce/page-header";
+import { ErrorState } from "@/components/state/states";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,20 +32,28 @@ import { Linkedin, Loader2 } from "lucide-react";
 import { listWorkspaceWhatsAppInstances, saveWorkspaceWhatsAppInstance, toggleWorkspaceWhatsAppInstance, type WhatsAppChannelInstanceDTO } from "@/services/whatsapp-channel-instances.functions";
 import { WhatsAppQrConnectModal } from "@/components/chat/whatsapp-qr-connect-modal";
 import { WhatsAppTeamSectorsDrawer } from "@/components/chat/whatsapp-team-sectors-drawer";
-import { QrCode } from "lucide-react";
+import { QrCode, KeyRound } from "lucide-react";
 import { testCurrentInfotravelConnection } from "@/services/infotravel";
+import {
+  TRAVEL_GDS_PROVIDER_CATALOG,
+  listTravelGdsIntegrationsFn,
+  type TravelGdsIntegrationStatusItem,
+} from "@/services/travel-gds-workbench.functions";
+import { TravelGdsConnectorsPanel } from "@/components/settings/travel-gds-connectors-panel";
+import { MarketingByokVaultPanel } from "@/components/marketing/MarketingByokVaultPanel";
 
 export const Route = createFileRoute("/workspace/configuracoes/integracoes")({
   head: () => ({ meta: [{ title: "Integrações | Workspace Waesy" }] }),
   loader: async () => {
     try {
-      const [integrations, secrets, marketplaceConnectors, gmbStatus, linkedInStatus, whatsappInstances] = await Promise.all([
-        listIntegrationSettings().catch(() => []),
-        listConfiguredSecrets().catch(() => []),
-        listMarketplaceConnectors().catch(() => []),
-        getGmbStatus().catch(() => null),
-        getWorkspaceLinkedInStatus().catch(() => null),
-        listWorkspaceWhatsAppInstances().catch(() => []),
+      const [integrations, secrets, marketplaceConnectors, gmbStatus, linkedInStatus, whatsappInstances, travelGdsData] = await Promise.all([
+        listIntegrationSettings(),
+        listConfiguredSecrets(),
+        listMarketplaceConnectors(),
+        getGmbStatus(),
+        getWorkspaceLinkedInStatus(),
+        listWorkspaceWhatsAppInstances(),
+        listTravelGdsIntegrationsFn().catch(() => ({ storeId: "", items: [], isAnyApiConfigured: false })),
       ]);
       return {
         integrations: integrations || [],
@@ -44,10 +62,21 @@ export const Route = createFileRoute("/workspace/configuracoes/integracoes")({
         gmbStatus: gmbStatus || null,
         linkedInStatus: linkedInStatus || null,
         whatsappInstances: whatsappInstances || [],
+        travelGdsItems: travelGdsData?.items || [],
+        loadError: null as string | null,
       };
-    } catch (err) {
+    } catch (err: any) {
       console.error("[loader:workspace.configuracoes.integracoes] Erro no loader:", err);
-      return { integrations: [], secrets: [], marketplaceConnectors: [], gmbStatus: null, linkedInStatus: null, whatsappInstances: [] };
+      return {
+        integrations: [],
+        secrets: [],
+        marketplaceConnectors: [],
+        gmbStatus: null,
+        linkedInStatus: null,
+        whatsappInstances: [],
+        travelGdsItems: [],
+        loadError: err?.message || "Não foi possível carregar o Hub de Integrações.",
+      };
     }
   },
   component: UnifiedIntegrationsHubPage,
@@ -138,19 +167,19 @@ function IntegrationCard({
   };
 
   return (
-    <Card className="bg-card rounded-lg border border-border/70 shadow-none flex flex-col justify-between">
+    <Card className="bg-card rounded-lg border border-border shadow-none flex flex-col justify-between">
       <div>
         <CardHeader className="pb-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <div className="p-3 bg-primary/10 rounded-lg text-primary shrink-0">
+              <div className="p-3 bg-muted border border-border rounded-lg text-primary shrink-0">
                 <Icon className="size-5" />
               </div>
               <div>
                 <CardTitle className="text-base flex items-center gap-2">
                   {title}
                   {existingSetting?.is_active ? (
-                    <Badge variant="outline" className="text-xs border-success/40 bg-success/10 text-success">
+                    <Badge variant="outline" className="text-xs border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">
                       Ativo
                     </Badge>
                   ) : (
@@ -341,7 +370,7 @@ function SecretVaultCard({
         <CardHeader className="pb-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <div className="p-3 bg-primary/10 rounded-lg text-primary shrink-0">
+              <div className="p-3 bg-muted border border-border rounded-lg text-primary shrink-0">
                 <Icon className="size-5" />
               </div>
               <div>
@@ -349,7 +378,7 @@ function SecretVaultCard({
                   {title}
                   {existingSecret ? (
                     <Badge variant="default" className="text-xs">
-                      BYOK Ativo
+                      Chave Ativa
                     </Badge>
                   ) : (
                     <Badge variant="outline" className="text-xs text-muted-foreground">
@@ -365,13 +394,13 @@ function SecretVaultCard({
         </CardHeader>
 
         <CardContent className="space-y-3 pt-1">
-          <div className="text-xs text-muted-foreground bg-muted/40 p-3 rounded-lg border border-border/50 flex items-center justify-between">
-            <span>Recursos / Modelos:</span>
+          <div className="text-xs text-muted-foreground bg-muted p-3 rounded-lg border border-border flex items-center justify-between">
+            <span>Modelos Suportados:</span>
             <span className="font-semibold text-foreground">{modelsLabel}</span>
           </div>
 
           {existingSecret && (
-            <div className="bg-primary/10 text-primary p-3 rounded-lg text-xs flex items-center justify-between border border-primary/20">
+            <div className="bg-muted text-foreground p-3 rounded-lg text-xs flex items-center justify-between border border-border">
               <div className="flex items-center gap-2">
                 <CheckCircle2 className="size-4 shrink-0 text-primary" />
                 <span className="font-medium">Chave Pessoal Salva:</span>
@@ -534,6 +563,570 @@ function WhatsAppInstancesPanel({
   </Card>;
 }
 
+const EMAIL_SECTORS_CATALOG = [
+  { id: "geral", label: "Geral / Triagem" },
+  { id: "vendas", label: "Comercial & Cotações" },
+  { id: "operadora", label: "Operadoras, PNR & Cia Aérea" },
+  { id: "financeiro", label: "Financeiro, Faturas & Boletos" },
+  { id: "suporte", label: "Pós-Venda & SAC" },
+  { id: "logistica", label: "Logística & Embarque" },
+];
+
+function CorporateEmailHostingPanel() {
+  const queryClient = useQueryClient();
+  const { data: overview, isLoading } = useQuery({
+    queryKey: ["corporate-email-hosting-overview"],
+    queryFn: () => getCorporateEmailHostingOverview({ data: {} }),
+  });
+  const { data: teamMembers = [] } = useQuery({
+    queryKey: ["workspace-team-members-email"],
+    queryFn: () => listTeamMembers(),
+  });
+
+  const [showServerConfig, setShowServerConfig] = useState(false);
+  const [isSavingConfig, setIsSavingConfig] = useState(false);
+  const [configForm, setConfigForm] = useState({
+    provider: "cloudwebly_cpanel" as "cloudwebly_cpanel" | "custom_cpanel" | "custom_imap_smtp" | "imap_smtp",
+    planStatus: "active" as "active" | "trial" | "external",
+    primaryDomain: "",
+    cpanelHost: "",
+    cpanelPort: 2083,
+    cpanelUsername: "",
+    cpanelApiToken: "",
+    imapHost: "",
+    imapPort: 993,
+    smtpHost: "",
+    smtpPort: 465,
+    autoLinkByCustomerEmail: true,
+    autoLinkByPnrAndTicket: true,
+  });
+
+  useEffect(() => {
+    if (overview?.hostingConfig) {
+      const cfg = overview.hostingConfig;
+      setConfigForm((prev) => ({
+        ...prev,
+        provider: cfg.provider || "cloudwebly_cpanel",
+        planStatus: cfg.planStatus || "active",
+        primaryDomain: cfg.primaryDomain || "",
+        cpanelHost: cfg.cpanelHost || "",
+        cpanelPort: cfg.cpanelPort || 2083,
+        cpanelUsername: cfg.cpanelUsername || "",
+        imapHost: cfg.imapHost || "",
+        imapPort: cfg.imapPort || 993,
+        smtpHost: cfg.smtpHost || "",
+        smtpPort: cfg.smtpPort || 465,
+        autoLinkByCustomerEmail: cfg.autoLinkByCustomerEmail ?? true,
+        autoLinkByPnrAndTicket: cfg.autoLinkByPnrAndTicket ?? true,
+      }));
+    }
+  }, [overview?.hostingConfig]);
+
+  const [newMailboxForm, setNewMailboxForm] = useState({
+    localPart: "",
+    displayName: "",
+    password: "",
+    quotaMb: "1024",
+    departmentSlug: "geral",
+    assignedProfileId: "",
+  });
+  const [isCreatingMailbox, setIsCreatingMailbox] = useState(false);
+
+  const handleSaveConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!configForm.primaryDomain.trim()) {
+      toast.error("Informe o domínio principal (ex: suaempresa.com.br).");
+      return;
+    }
+    setIsSavingConfig(true);
+    try {
+      await saveCorporateEmailHostingConfig({
+        data: {
+          provider: configForm.provider,
+          planStatus: configForm.planStatus,
+          primaryDomain: configForm.primaryDomain.trim(),
+          cpanelHost: configForm.cpanelHost.trim() || undefined,
+          cpanelPort: Number(configForm.cpanelPort) || 2083,
+          cpanelUsername: configForm.cpanelUsername.trim() || undefined,
+          cpanelApiToken: configForm.cpanelApiToken.trim() || undefined,
+          imapHost: configForm.imapHost.trim() || undefined,
+          imapPort: Number(configForm.imapPort) || 993,
+          smtpHost: configForm.smtpHost.trim() || undefined,
+          smtpPort: Number(configForm.smtpPort) || 465,
+          autoLinkByCustomerEmail: configForm.autoLinkByCustomerEmail,
+          autoLinkByPnrAndTicket: configForm.autoLinkByPnrAndTicket,
+        },
+      });
+      await queryClient.invalidateQueries({ queryKey: ["corporate-email-hosting-overview"] });
+      setShowServerConfig(false);
+      toast.success("Hospedagem e servidor de e-mail Cloudwebly / cPanel salvos!");
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao salvar configuração de hospedagem.");
+    } finally {
+      setIsSavingConfig(false);
+    }
+  };
+
+  const handleCreateMailbox = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newMailboxForm.localPart.trim()) {
+      toast.error("Informe o prefixo da caixa de e-mail (ex: atendimento, financeiro, reservas).");
+      return;
+    }
+    const domain = (configForm.primaryDomain || overview?.hostingConfig?.primaryDomain || "seudominio.com.br").trim();
+    const selectedMember = (teamMembers || []).find(
+      (m: any) => String(m.id || m.user_id) === newMailboxForm.assignedProfileId,
+    );
+    setIsCreatingMailbox(true);
+    try {
+      const res: any = await createCorporateEmailMailbox({
+        data: {
+          localPart: newMailboxForm.localPart.trim(),
+          domain,
+          password: newMailboxForm.password || undefined,
+          displayName: newMailboxForm.displayName.trim() || newMailboxForm.localPart.trim(),
+          quotaMb: Number(newMailboxForm.quotaMb) || 1024,
+          departmentSlug: newMailboxForm.departmentSlug,
+          assignedProfileId: newMailboxForm.assignedProfileId || null,
+          assignedProfileName: selectedMember?.full_name || selectedMember?.name || null,
+          autoAssignTicket: true,
+        },
+      });
+      await queryClient.invalidateQueries({ queryKey: ["corporate-email-hosting-overview"] });
+      setNewMailboxForm({
+        localPart: "",
+        displayName: "",
+        password: "",
+        quotaMb: "1024",
+        departmentSlug: "geral",
+        assignedProfileId: "",
+      });
+      toast.success(
+        res?.cpanelProvisioned
+          ? "Caixa de e-mail criada no cPanel/Cloudwebly e vinculada ao setor!"
+          : "Caixa de e-mail corporativa registrada e vinculada ao atendimento!",
+      );
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao criar caixa de e-mail.");
+    } finally {
+      setIsCreatingMailbox(false);
+    }
+  };
+
+  const handleUpdateAssignment = async (
+    mailboxId: string,
+    departmentSlug: string,
+    assignedProfileId: string | null,
+  ) => {
+    const selectedMember = (teamMembers || []).find(
+      (m: any) => String(m.id || m.user_id) === String(assignedProfileId || ""),
+    );
+    try {
+      await assignCorporateEmailMailbox({
+        data: {
+          mailboxId,
+          departmentSlug,
+          assignedProfileId: assignedProfileId || null,
+          assignedProfileName: selectedMember?.full_name || selectedMember?.name || null,
+        },
+      });
+      await queryClient.invalidateQueries({ queryKey: ["corporate-email-hosting-overview"] });
+      toast.success("Vínculo de setor e colaborador atualizado!");
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao vincular caixa de e-mail.");
+    }
+  };
+
+  const handleDeleteMailbox = async (mailboxId: string, email: string) => {
+    try {
+      await deleteCorporateEmailMailbox({
+        data: { mailboxId, deleteOnCpanel: true },
+      });
+      await queryClient.invalidateQueries({ queryKey: ["corporate-email-hosting-overview"] });
+      toast.success(`Caixa ${email} removida com sucesso.`);
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao remover caixa de e-mail.");
+    }
+  };
+
+  const activeDomain =
+    configForm.primaryDomain || overview?.hostingConfig?.primaryDomain || "suaempresa.com.br";
+  const mailboxes = overview?.mailboxes || [];
+
+  return (
+    <Card className="lg:col-span-2 border-primary/30 bg-card">
+      <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-border/60 pb-4">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2 flex-wrap">
+            <CardTitle className="text-sm font-bold flex items-center gap-2">
+              <Mail className="size-4 text-primary" />
+              <span>E-mail Corporativo & Hospedagem Cloudwebly / cPanel</span>
+            </CardTitle>
+            <Badge variant="outline" className="text-2xs bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30">
+              Plano Hospedagem Ativo
+            </Badge>
+            <Badge variant="secondary" className="text-2xs font-mono">
+              @{activeDomain}
+            </Badge>
+          </div>
+          <CardDescription className="text-xs">
+            Crie contas de e-mail próprias (@{activeDomain}) via API cPanel/Cloudwebly, exclua caixas, vincule a usuários e setores igual ao WhatsApp e rastreie e-mails vinculados ao cliente, PNR, Cia Aérea e Tickets no Atendimento Integrado.
+          </CardDescription>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setShowServerConfig((v) => !v)}
+            className="gap-1"
+          >
+            <Globe2 className="size-3.5 text-primary" />
+            <span>{showServerConfig ? "Ocultar Servidor cPanel" : "Configurar Cloudwebly / cPanel"}</span>
+          </Button>
+          <Button asChild size="sm" className="gap-1">
+            <Link to="/workspace/atendimento/chat" target="_blank" rel="noopener noreferrer">
+              <MessageCircle className="size-3.5" />
+              <span>Abrir Chat</span>
+            </Link>
+          </Button>
+        </div>
+      </CardHeader>
+
+      <CardContent className="space-y-5 pt-4">
+        {/* PAINEL RECOLHÍVEL: CONEXÃO CLOUDWEBLY / CPANEL UAPI & IMAP/SMTP */}
+        {showServerConfig && (
+          <form
+            onSubmit={handleSaveConfig}
+            className="rounded-xl border border-primary/30 bg-primary/5 p-4 space-y-3"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold uppercase tracking-wider text-primary flex items-center gap-2">
+                <Terminal className="size-3.5" />
+                <span>Conexão Direta Cloudwebly / cPanel UAPI + SMTP/IMAP</span>
+              </span>
+              <span className="text-2xs text-muted-foreground">
+                Provisionamento automático via UAPI Email::add_pop / delete_pop
+              </span>
+            </div>
+
+            <div className="grid sm:grid-cols-3 gap-3">
+              <div>
+                <Label className="text-2xs font-semibold">Provedor de Hospedagem</Label>
+                <select
+                  value={configForm.provider}
+                  onChange={(e) => setConfigForm((p) => ({ ...p, provider: e.target.value as any }))}
+                  className="w-full h-9 rounded-md border border-border/80 bg-background px-2 text-xs font-semibold"
+                >
+                  <option value="cloudwebly_cpanel">Cloudwebly (cPanel Integrado)</option>
+                  <option value="custom_cpanel">cPanel / WHM Dedicado</option>
+                  <option value="custom_imap_smtp">IMAP / SMTP Externo</option>
+                </select>
+              </div>
+              <div>
+                <Label className="text-2xs font-semibold">Domínio Principal do Site/E-mail</Label>
+                <Input
+                  value={configForm.primaryDomain}
+                  onChange={(e) => setConfigForm((p) => ({ ...p, primaryDomain: e.target.value }))}
+                  placeholder="Ex: excelenciatour.com.br"
+                  className="h-9 text-xs font-mono"
+                />
+              </div>
+              <div>
+                <Label className="text-2xs font-semibold">Host do Servidor cPanel (Porta 2083)</Label>
+                <Input
+                  value={configForm.cpanelHost}
+                  onChange={(e) => setConfigForm((p) => ({ ...p, cpanelHost: e.target.value }))}
+                  placeholder="Ex: br1.cloudwebly.com"
+                  className="h-9 text-xs font-mono"
+                />
+              </div>
+              <div>
+                <Label className="text-2xs font-semibold">Usuário cPanel</Label>
+                <Input
+                  value={configForm.cpanelUsername}
+                  onChange={(e) => setConfigForm((p) => ({ ...p, cpanelUsername: e.target.value }))}
+                  placeholder="Ex: excelenc"
+                  className="h-9 text-xs font-mono"
+                />
+              </div>
+              <div>
+                <Label className="text-2xs font-semibold">cPanel API Token (UAPI)</Label>
+                <Input
+                  type="password"
+                  value={configForm.cpanelApiToken}
+                  onChange={(e) => setConfigForm((p) => ({ ...p, cpanelApiToken: e.target.value }))}
+                  placeholder="Token gerado em Manage API Tokens no cPanel"
+                  className="h-9 text-xs font-mono"
+                />
+              </div>
+              <div>
+                <Label className="text-2xs font-semibold">Host SMTP / IMAP</Label>
+                <Input
+                  value={configForm.smtpHost}
+                  onChange={(e) =>
+                    setConfigForm((p) => ({ ...p, smtpHost: e.target.value, imapHost: e.target.value }))
+                  }
+                  placeholder="Ex: mail.excelenciatour.com.br"
+                  className="h-9 text-xs font-mono"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/50">
+              <div className="flex flex-wrap items-center gap-4 text-xs">
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={configForm.autoLinkByCustomerEmail}
+                    onChange={(e) =>
+                      setConfigForm((p) => ({ ...p, autoLinkByCustomerEmail: e.target.checked }))
+                    }
+                    className="rounded border-border"
+                  />
+                  <span>Vincular automaticamente pelo e-mail/nome do cliente</span>
+                </label>
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={configForm.autoLinkByPnrAndTicket}
+                    onChange={(e) =>
+                      setConfigForm((p) => ({ ...p, autoLinkByPnrAndTicket: e.target.checked }))
+                    }
+                    className="rounded border-border"
+                  />
+                  <span>Correlacionar tags [CID], [TRD], [PNR] e Localizador Cia Aérea</span>
+                </label>
+              </div>
+
+              <Button
+                type="submit"
+                size="sm"
+                disabled={isSavingConfig}
+              >
+                {isSavingConfig ? "Salvando..." : "Salvar Conexão Cloudwebly / cPanel"}
+              </Button>
+            </div>
+          </form>
+        )}
+
+        {/* LISTA DE CAIXAS DE E-MAIL ATIVAS & VINCULAÇÃO A SETORES E USUÁRIOS */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+              Caixas de E-mail Corporativas Ativas ({mailboxes.length})
+            </span>
+            <span className="text-2xs text-muted-foreground">
+              Roteamento automático por Setor e Atendente Responsável (igual ao WhatsApp)
+            </span>
+          </div>
+
+          {isLoading ? (
+            <div className="p-4 text-center text-xs text-muted-foreground">
+              Carregando caixas de e-mail...
+            </div>
+          ) : mailboxes.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
+              Nenhuma caixa de e-mail criada ainda. Crie abaixo sua primeira conta @{activeDomain} (ex: atendimento@{activeDomain}, operadora@{activeDomain}, financeiro@{activeDomain}).
+            </div>
+          ) : (
+            <div className="grid gap-2">
+              {mailboxes.map((mb: any) => (
+                <div
+                  key={mb.id}
+                  className="rounded-lg border border-border/80 bg-muted/15 p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-mono font-bold text-xs text-foreground">
+                        {mb.email}
+                      </span>
+                      <Badge variant="secondary" className="text-2xs">
+                        Ativo
+                      </Badge>
+                      <Badge variant="outline" className="text-2xs font-mono">
+                        {mb.quotaMb || 1024} MB
+                      </Badge>
+                      <Badge
+                        variant="outline"
+                        className="text-2xs bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/30"
+                      >
+                        Auto-Link Cliente / PNR / Ticket
+                      </Badge>
+                    </div>
+                    <p className="text-2xs text-muted-foreground">
+                      Exibição: <strong>{mb.displayName}</strong> • Mensagens enviadas pelo Painel de Atendimento deste setor usam esta caixa e vinculam respostas automaticamente ao cliente.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <div className="flex items-center gap-1">
+                      <span className="text-2xs font-semibold text-muted-foreground">Setor:</span>
+                      <select
+                        value={mb.departmentSlug || "geral"}
+                        onChange={(e) =>
+                          handleUpdateAssignment(mb.id, e.target.value, mb.assignedProfileId)
+                        }
+                        aria-label={`Setor da caixa ${mb.email}`}
+                        className="px-2 py-1 rounded-md border border-border/80 bg-background text-2xs font-semibold text-foreground"
+                      >
+                        {EMAIL_SECTORS_CATALOG.map((sec) => (
+                          <option key={sec.id} value={sec.id}>
+                            {sec.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="flex items-center gap-1">
+                      <span className="text-2xs font-semibold text-muted-foreground">Usuário:</span>
+                      <select
+                        value={mb.assignedProfileId || ""}
+                        onChange={(e) =>
+                          handleUpdateAssignment(
+                            mb.id,
+                            mb.departmentSlug || "geral",
+                            e.target.value || null,
+                          )
+                        }
+                        aria-label={`Usuário responsável pela caixa ${mb.email}`}
+                        className="px-2 py-1 rounded-md border border-border/80 bg-background text-2xs font-semibold text-foreground"
+                      >
+                        <option value="">Equipe do Setor (Compartilhado)</option>
+                        {(teamMembers || []).map((m: any) => (
+                          <option key={m.id || m.user_id} value={String(m.id || m.user_id)}>
+                            {m.full_name || m.name || m.email || "Colaborador"}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      size="sm"
+                      onClick={() => handleDeleteMailbox(mb.id, mb.email)}
+                      title="Apagar caixa de e-mail"
+                    >
+                      <Trash2 className="size-3" />
+                      <span>Apagar</span>
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* FORMULÁRIO: CRIAR NOVA CONTA DE E-MAIL PRÓPRIA E VINCULAR A SETOR/USUÁRIO */}
+        <form
+          onSubmit={handleCreateMailbox}
+          className="rounded-xl border border-border/70 bg-muted/20 p-3 space-y-3"
+        >
+          <span className="text-xs font-bold text-foreground flex items-center gap-1">
+            <Plus className="size-3.5 text-primary" />
+            <span>Criar Nova Conta de E-mail Própria (@{activeDomain})</span>
+          </span>
+
+          <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-2">
+            <div>
+              <Label className="text-2xs font-semibold">Endereço (Prefixo)</Label>
+              <div className="flex items-center">
+                <Input
+                  value={newMailboxForm.localPart}
+                  onChange={(e) =>
+                    setNewMailboxForm((p) => ({
+                      ...p,
+                      localPart: e.target.value.toLowerCase().replace(/[^a-z0-9._-]/g, ""),
+                    }))
+                  }
+                  placeholder="ex: operadora"
+                  className="h-9 text-xs font-mono rounded-r-none"
+                />
+                <span className="h-9 px-2 inline-flex items-center rounded-r-md border border-l-0 border-border bg-muted text-2xs font-mono text-muted-foreground truncate max-w-32">
+                  @{activeDomain}
+                </span>
+              </div>
+            </div>
+
+            <div>
+              <Label className="text-2xs font-semibold">Nome de Exibição</Label>
+              <Input
+                value={newMailboxForm.displayName}
+                onChange={(e) => setNewMailboxForm((p) => ({ ...p, displayName: e.target.value }))}
+                placeholder="Ex: Operações & Emissão PNR"
+                className="h-9 text-xs"
+              />
+            </div>
+
+            <div>
+              <Label className="text-2xs font-semibold">Senha da Caixa (cPanel)</Label>
+              <Input
+                type="password"
+                value={newMailboxForm.password}
+                onChange={(e) => setNewMailboxForm((p) => ({ ...p, password: e.target.value }))}
+                placeholder="Senha forte para IMAP/Webmail"
+                className="h-9 text-xs"
+              />
+            </div>
+
+            <div>
+              <Label className="text-2xs font-semibold">Vincular ao Setor / Fila</Label>
+              <select
+                value={newMailboxForm.departmentSlug}
+                onChange={(e) =>
+                  setNewMailboxForm((p) => ({ ...p, departmentSlug: e.target.value }))
+                }
+                className="w-full h-9 rounded-md border border-border/80 bg-background px-2 text-xs font-semibold"
+              >
+                {EMAIL_SECTORS_CATALOG.map((sec) => (
+                  <option key={sec.id} value={sec.id}>
+                    {sec.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <Label className="text-2xs font-semibold">Vincular a Usuário (Opcional)</Label>
+              <select
+                value={newMailboxForm.assignedProfileId}
+                onChange={(e) =>
+                  setNewMailboxForm((p) => ({ ...p, assignedProfileId: e.target.value }))
+                }
+                className="w-full h-9 rounded-md border border-border/80 bg-background px-2 text-xs font-semibold"
+              >
+                <option value="">Compartilhado no Setor</option>
+                {(teamMembers || []).map((m: any) => (
+                  <option key={m.id || m.user_id} value={String(m.id || m.user_id)}>
+                    {m.full_name || m.name || m.email || "Colaborador"}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between pt-1">
+            <span className="text-2xs text-muted-foreground">
+              Ao criar, a caixa fica disponível no Perfil do Cliente do Chat para envio e acompanhamento de e-mails vinculados ao cliente, PNR ou Ticket.
+            </span>
+            <Button
+              type="submit"
+              size="sm"
+              disabled={isCreatingMailbox}
+              className="shrink-0 gap-1"
+            >
+              <Plus className="size-3.5" />
+              <span>{isCreatingMailbox ? "Criando..." : "Criar Caixa de E-mail"}</span>
+            </Button>
+          </div>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
+
 // ============================================================
 // PÁGINA CENTRAL DE INTEGRAÇÕES UNIFICADA
 // ============================================================
@@ -546,6 +1139,8 @@ function UnifiedIntegrationsHubPage() {
     gmbStatus = null,
     linkedInStatus = null,
     whatsappInstances = [],
+    travelGdsItems = [],
+    loadError = null,
   } = (Route.useLoaderData?.() as any) || {};
 
   const [isConnectingLinkedIn, setIsConnectingLinkedIn] = useState(false);
@@ -822,6 +1417,18 @@ function UnifiedIntegrationsHubPage() {
     });
   };
 
+  if (loadError) {
+    return (
+      <div className="p-6 max-w-4xl mx-auto">
+        <ErrorState
+          title="Erro ao carregar Hub de Integrações"
+          description={loadError}
+          onRetry={() => router.invalidate()}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="w-full px-0 sm:px-0 space-y-6 pb-20 animate-in fade-in duration-200">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -829,7 +1436,7 @@ function UnifiedIntegrationsHubPage() {
           <PageHeader title="Integrações" />
         </div>
 
-        <Button asChild variant="outline" size="sm" className="h-9 px-4 gap-2 rounded-lg text-xs font-semibold">
+        <Button asChild variant="outline" size="sm" className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-4 gap-2 rounded-lg text-xs font-semibold">
           <Link to="/workspace/integracoes/marketplaces">
             <Store className="size-4 text-primary" />
             Marketplaces
@@ -840,88 +1447,113 @@ function UnifiedIntegrationsHubPage() {
 
       {/* TABS NAVEGAÇÃO DO HUB */}
       <Tabs defaultValue="payments_gateways" className="w-full space-y-6">
-        <TabsList className="flex flex-wrap items-center h-auto p-2 gap-2 bg-muted/60 rounded-lg border border-border/70">
-          <TabsTrigger value="payments_gateways" className="h-9 text-xs font-semibold rounded-lg gap-2 data-[state=active]:bg-background data-[state=active]:shadow-xs">
-            <CreditCard className="size-3.5 text-emerald-500" />
+        <TabsList className="flex flex-wrap items-center h-auto p-2 gap-2 bg-muted rounded-lg border border-border">
+          <TabsTrigger value="payments_gateways" className="h-11 min-h-11 text-xs font-semibold rounded-lg gap-2 data-[state=active]:bg-background data-[state=active]:border data-[state=active]:border-border">
+            <CreditCard className="size-4 text-emerald-600 dark:text-emerald-400" />
             Pagamentos
           </TabsTrigger>
 
-          <TabsTrigger value="travel_gds" className="h-9 text-xs font-semibold rounded-lg gap-2 data-[state=active]:bg-background data-[state=active]:shadow-xs">
-            <Plane className="size-3.5 text-sky-500" />
+          <TabsTrigger value="travel_gds" className="h-11 min-h-11 text-xs font-semibold rounded-lg gap-2 data-[state=active]:bg-background data-[state=active]:border data-[state=active]:border-border">
+            <Plane className="size-4 text-sky-600 dark:text-sky-400" />
             GDS Turismo
           </TabsTrigger>
 
-          <TabsTrigger value="ai_vault" className="h-9 text-xs font-semibold rounded-lg gap-2 data-[state=active]:bg-background data-[state=active]:shadow-xs">
-            <Bot className="size-3.5 text-primary" />
-            Cofre IA (BYOK)
+          <TabsTrigger value="ai_vault" className="h-11 min-h-11 text-xs font-semibold rounded-lg gap-2 data-[state=active]:bg-background data-[state=active]:border data-[state=active]:border-border">
+            <Bot className="size-4 text-primary" />
+            Cofre IA
           </TabsTrigger>
 
-          <TabsTrigger value="marketplaces" className="h-9 text-xs font-semibold rounded-lg gap-2 data-[state=active]:bg-background data-[state=active]:shadow-xs">
-            <Store className="size-3.5 text-emerald-500" />
+          <TabsTrigger value="marketplaces" className="h-11 min-h-11 text-xs font-semibold rounded-lg gap-2 data-[state=active]:bg-background data-[state=active]:border data-[state=active]:border-border">
+            <Store className="size-4 text-emerald-600 dark:text-emerald-400" />
             Marketplaces
           </TabsTrigger>
 
-          <TabsTrigger value="erp_fiscal" className="h-9 text-xs font-semibold rounded-lg gap-2 data-[state=active]:bg-background data-[state=active]:shadow-xs">
-            <FileText className="size-3.5 text-blue-500" />
+          <TabsTrigger value="erp_fiscal" className="h-11 min-h-11 text-xs font-semibold rounded-lg gap-2 data-[state=active]:bg-background data-[state=active]:border data-[state=active]:border-border">
+            <FileText className="size-4 text-sky-600 dark:text-sky-400" />
             Fiscal
           </TabsTrigger>
 
-          <TabsTrigger value="logistics" className="h-9 text-xs font-semibold rounded-lg gap-2 data-[state=active]:bg-background data-[state=active]:shadow-xs">
-            <Truck className="size-3.5 text-warning-strong" />
+          <TabsTrigger value="logistics" className="h-11 min-h-11 text-xs font-semibold rounded-lg gap-2 data-[state=active]:bg-background data-[state=active]:border data-[state=active]:border-border">
+            <Truck className="size-4 text-warning-strong" />
             Logística
           </TabsTrigger>
 
-          <TabsTrigger value="messaging" className="h-9 text-xs font-semibold rounded-lg gap-2 data-[state=active]:bg-background data-[state=active]:shadow-xs">
-            <MessageCircle className="size-3.5 text-purple-500" />
-            Mensageria
+          <TabsTrigger value="messaging" className="h-11 min-h-11 text-xs font-semibold rounded-lg gap-2 data-[state=active]:bg-background data-[state=active]:border data-[state=active]:border-border">
+            <MessageCircle className="size-4 text-violet-600 dark:text-violet-400" />
+            Mensageria & WhatsApp
           </TabsTrigger>
 
-          <TabsTrigger value="growth_pixels" className="h-9 text-xs font-semibold rounded-lg gap-2 data-[state=active]:bg-background data-[state=active]:shadow-xs">
-            <BarChart className="size-3.5 text-pink-500" />
+          <TabsTrigger value="email_hosting" className="h-11 min-h-11 text-xs font-semibold rounded-lg gap-2 data-[state=active]:bg-background data-[state=active]:border data-[state=active]:border-border">
+            <Mail className="size-4 text-primary" />
+            E-mail & Cloudwebly
+          </TabsTrigger>
+
+          <TabsTrigger value="growth_pixels" className="h-11 min-h-11 text-xs font-semibold rounded-lg gap-2 data-[state=active]:bg-background data-[state=active]:border data-[state=active]:border-border">
+            <BarChart className="size-4 text-rose-600 dark:text-rose-400" />
             Pixels
           </TabsTrigger>
 
-          <TabsTrigger value="maps" className="h-9 text-xs font-semibold rounded-lg gap-2 data-[state=active]:bg-background data-[state=active]:shadow-xs">
-            <MapPin className="size-3.5 text-teal-500" />
+          <TabsTrigger value="maps" className="h-11 min-h-11 text-xs font-semibold rounded-lg gap-2 data-[state=active]:bg-background data-[state=active]:border data-[state=active]:border-border">
+            <MapPin className="size-4 text-teal-600 dark:text-teal-400" />
             Mapas
           </TabsTrigger>
         </TabsList>
 
-        {/* GDS InfoTravel: credencial cifrada e contrato de endpoints explícito */}
-        <TabsContent value="travel_gds" className="space-y-4 outline-none">
-          <div className="rounded-lg border border-sky-500/20 bg-sky-500/5 p-4 text-xs text-muted-foreground">
-            <p className="font-semibold text-foreground">InfoTravel / GDS</p>
-            <p className="mt-1">Informe o endpoint homologado pelo provider. O token, usuário e senha são cifrados no servidor; URLs e caminhos de ação ficam somente como metadata operacional.</p>
+        {/* GDS InfoTravel & Wooba: credenciais cifradas AES-256-GCM */}
+        <TabsContent value="travel_gds" className="space-y-6 outline-none">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-3 border-b border-border/60">
+            <div className="space-y-1">
+              <h3 className="text-sm font-semibold text-foreground">Extensões Chrome e Minerador Local</h3>
+              <p className="text-xs text-muted-foreground">
+                Baixe a extensão Waesy Sync (Infotravel), o minerador Playwright ou a extensão WhatsApp.
+              </p>
+            </div>
+            <a
+              href="/workspace/extensoes"
+              className="inline-flex items-center justify-center h-11 min-h-11 px-4 rounded-lg border border-border bg-background text-xs font-semibold text-foreground hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring shrink-0"
+            >
+              Abrir Central de Extensões
+            </a>
           </div>
-          <div className="grid lg:grid-cols-2 gap-6">
-            <IntegrationCard
-              provider="infotravel"
-              title="InfoTravel GDS"
-              description="Busca de hotéis, voos, transfers, atividades, importação e sincronização de reservas."
-              icon={Plane}
-              existingSetting={settings.find((s: any) => s.provider === "infotravel")}
-              onSave={handleSaveIntegration}
-              onDelete={handleDeleteIntegration}
-              onTestConnection={handleTestInfotravel}
-              fields={[
-                { key: "base_url", label: "Base URL do endpoint InfoTravel", placeholder: "https://api.provider.com", required: true },
-                { key: "auth", label: "Autenticação (api_key | bearer | basic | body)", placeholder: "bearer", required: true },
-                { key: "api_key", label: "API Key", type: "password", placeholder: "Chave privada do provider", required: false },
-                { key: "token", label: "Bearer Token", type: "password", placeholder: "Token privado do provider", required: false },
-                { key: "username", label: "Usuário", placeholder: "Usuário da integração", required: false },
-                { key: "password", label: "Senha", type: "password", placeholder: "Senha da integração", required: false },
-                { key: "api_key_header", label: "Header da API Key", placeholder: "x-api-key", required: false },
-                { key: "search_hotels_path", label: "Path — hotéis", placeholder: "/hotels/search", required: false },
-                { key: "search_flights_path", label: "Path — voos", placeholder: "/flights/search", required: false },
-                { key: "search_transfers_path", label: "Path — transfers", placeholder: "/transfers/search", required: false },
-                { key: "search_activities_path", label: "Path — atividades", placeholder: "/activities/search", required: false },
-                { key: "import_booking_path", label: "Path — importar reserva", placeholder: "/bookings/import", required: false },
-                { key: "create_booking_path", label: "Path — criar reserva", placeholder: "/bookings/create", required: false },
-                { key: "run_periodic_sync_path", label: "Path — sincronizar", placeholder: "/bookings/sync", required: false },
-                { key: "test_connection_path", label: "Path — testar conexão", placeholder: "/health", required: false },
-              ]}
-            />
-          </div>
+          <TravelGdsConnectorsPanel
+            initialItems={travelGdsItems as TravelGdsIntegrationStatusItem[]}
+            onRefresh={() => router.invalidate()}
+          />
+          <details className="border-t border-border/60 pt-4 group">
+            <summary className="list-none cursor-pointer flex items-center justify-between py-2 text-xs font-semibold text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md">
+              <span>Rotas Customizadas Edge InfoTravel (Avançado)</span>
+              <span className="text-2xs uppercase tracking-wide">Opcional</span>
+            </summary>
+            <div className="pt-4 grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <IntegrationCard
+                provider="infotravel"
+                title="Rotas Edge InfoTravel"
+                description="Sobrescrita opcional de endpoints HTTP para operadoras com rotas não-padrão."
+                icon={Plane}
+                existingSetting={settings.find((s: any) => s.provider === "infotravel")}
+                onSave={handleSaveIntegration}
+                onDelete={handleDeleteIntegration}
+                onTestConnection={handleTestInfotravel}
+                fields={[
+                  { key: "base_url", label: "Base URL do endpoint InfoTravel", placeholder: "https://api.provider.com", required: true },
+                  { key: "auth", label: "Autenticação (infotravel_v1 | bearer | api_key)", placeholder: "infotravel_v1", required: true },
+                  { key: "api_key", label: "API Key", type: "password", placeholder: "Chave privada do provider", required: false },
+                  { key: "token", label: "Bearer Token", type: "password", placeholder: "Token privado do provider", required: false },
+                  { key: "username", label: "Usuário", placeholder: "Usuário da integração", required: false },
+                  { key: "password", label: "Senha", type: "password", placeholder: "Senha da integração", required: false },
+                  { key: "api_key_header", label: "Header da API Key", placeholder: "x-api-key", required: false },
+                  { key: "search_hotels_path", label: "Path — hotéis", placeholder: "/api/v1/avail/hotel", required: false },
+                  { key: "search_flights_path", label: "Path — voos", placeholder: "/api/v1/avail/flight", required: false },
+                  { key: "search_transfers_path", label: "Path — transfers", placeholder: "/api/v1/avail/transfer", required: false },
+                  { key: "search_activities_path", label: "Path — atividades", placeholder: "/api/v1/avail/activity", required: false },
+                  { key: "import_booking_path", label: "Path — importar reserva", placeholder: "/api/v1/booking/{id}", required: false },
+                  { key: "create_booking_path", label: "Path — criar reserva", placeholder: "/api/v1/booking", required: false },
+                  { key: "run_periodic_sync_path", label: "Path — sincronizar", placeholder: "/api/v1/booking/search", required: false },
+                  { key: "test_connection_path", label: "Path — testar conexão", placeholder: "/api/v1/company", required: false },
+                ]}
+              />
+            </div>
+          </details>
         </TabsContent>
 
         {/* 0. ABA GATEWAYS & MEIOS DE PAGAMENTO */}
@@ -1096,12 +1728,12 @@ function UnifiedIntegrationsHubPage() {
         {/* 1. ABA COFRE DE IA & BYOK */}
         <TabsContent value="ai_vault" className="space-y-4 outline-none">
           <div className="flex flex-wrap items-center justify-between gap-3 pb-1">
-            <Badge variant="outline" className="text-xs border-primary/30 text-primary">
-              Pool Ativo (Gemini / Groq / OpenAI)
+            <Badge variant="outline" className="text-xs border-border bg-muted text-foreground">
+              Pool de IA Ativo
             </Badge>
-            <Button asChild variant="outline" size="sm" className="h-8 px-3 text-xs rounded-lg font-medium cursor-pointer gap-2 border-primary/30 text-primary hover:bg-primary/10 min-h-11 sm:min-h-0">
+            <Button asChild variant="outline" size="sm" className="h-11 min-h-11 px-3 text-xs rounded-lg font-medium cursor-pointer gap-2 border-border text-foreground hover:bg-muted">
               <Link to="/workspace/configuracoes/inteligencia-artificial">
-                <Bot className="size-3.5 text-primary" />
+                <Bot className="size-4 text-primary" />
                 Modelos de IA
                 <ExternalLink className="size-3 text-muted-foreground" />
               </Link>
@@ -1209,14 +1841,17 @@ function UnifiedIntegrationsHubPage() {
 
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {[
+              { id: "ifood", name: "iFood Merchant", desc: "Delivery gastronômico e mercado local", color: "bg-red-500/10 text-red-600 border-red-500/30" },
+              { id: "99food", name: "99Food", desc: "Integração para restaurantes parceiros", color: "bg-warning/10 text-warning-strong border-warning/30" },
+              { id: "tridelivery", name: "TriDelivery", desc: "Pedidos e cardápio integrados no TriDelivery", color: "bg-warning/10 text-warning-strong border-warning/30" },
+              { id: "amoofertas", name: "Amo Ofertas", desc: "Pedidos e vitrine regional Amo Ofertas", color: "bg-emerald-500/10 text-emerald-700 border-emerald-500/30" },
+              { id: "amodelivery", name: "Amo Delivery", desc: "Integração direta de pedidos Amo Delivery", color: "bg-emerald-500/10 text-emerald-700 border-emerald-500/30" },
+              { id: "rappi", name: "Rappi", desc: "Entregas sob demanda e conveniência", color: "bg-rose-500/10 text-rose-600 border-rose-500/30" },
+              { id: "aiqfome", name: "aiqfome", desc: "App de delivery de restaurantes e cidades do interior", color: "bg-purple-500/10 text-purple-600 border-purple-500/30" },
               { id: "mercadolivre", name: "Mercado Livre", desc: "Maior e-commerce da América Latina", color: "bg-warning/10 text-warning-strong border-warning/30" },
               { id: "shopee", name: "Shopee", desc: "Vendas ágeis e frete com cupons", color: "bg-orange-500/10 text-orange-600 border-orange-500/30" },
-              { id: "ifood", name: "iFood Merchant", desc: "Delivery gastronômico e mercado local", color: "bg-red-500/10 text-red-600 border-red-500/30" },
               { id: "magalu", name: "Magazine Luiza", desc: "Marketplace integrado ao ecossistema Magalu", color: "bg-blue-500/10 text-blue-600 border-blue-500/30" },
               { id: "amazon", name: "Amazon Brasil", desc: "Catálogo unificado e alcance nacional", color: "bg-warning/10 text-warning-strong border-warning/30" },
-              { id: "shein", name: "Shein Marketplace", desc: "Moda e vestuário de alta rotação", color: "bg-purple-500/10 text-purple-600 border-purple-500/30" },
-              { id: "rappi", name: "Rappi", desc: "Entregas sob demanda e conveniência", color: "bg-rose-500/10 text-rose-600 border-rose-500/30" },
-              { id: "99food", name: "99Food", desc: "Integração para restaurantes parceiros", color: "bg-warning/10 text-warning-strong border-warning/30" },
             ].map((mkt) => {
               const conn = marketplaceConnectors.find((c: MarketplaceConnectorDTO) => c.platform === mkt.id);
               const isConnected = conn && conn.status === "connected";
@@ -1434,6 +2069,7 @@ function UnifiedIntegrationsHubPage() {
         <TabsContent value="messaging" className="space-y-4 outline-none">
           <div className="grid lg:grid-cols-2 gap-6">
             <WhatsAppInstancesPanel initialInstances={whatsappInstances} onChanged={() => router.invalidate()} />
+            <CorporateEmailHostingPanel />
             <IntegrationCard
               provider="whatsapp_cloud_api"
               title="WhatsApp Cloud API (Oficial Meta)"
@@ -1521,26 +2157,34 @@ function UnifiedIntegrationsHubPage() {
           </div>
         </TabsContent>
 
+        {/* 5B. ABA E-MAIL CORPORATIVO & HOSPEDAGEM CLOUDWEBLY / CPANEL */}
+        <TabsContent value="email_hosting" className="space-y-4 outline-none">
+          <div className="grid lg:grid-cols-2 gap-6">
+            <CorporateEmailHostingPanel />
+          </div>
+        </TabsContent>
+
         {/* 6. ABA PIXELS & GROWTH */}
         <TabsContent value="growth_pixels" className="space-y-4 outline-none">
+          <MarketingByokVaultPanel onSaved={() => router.invalidate()} />
           <div className="grid lg:grid-cols-2 gap-6">
             {/* Google Ads & Meta Ads MCP 1-Click OAuth 2.0 Card */}
             <Card className="bg-card rounded-lg border border-border/70 shadow-none flex flex-col justify-between lg:col-span-2">
               <CardHeader className="pb-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
-                    <div className="p-3 bg-primary/10 rounded-lg text-primary shrink-0">
+                    <div className="p-3 bg-muted border border-border rounded-lg text-foreground shrink-0">
                       <Zap className="size-5" />
                     </div>
                     <div>
                       <CardTitle className="text-base flex items-center gap-2">
-                        Google Ads & Meta Ads (Facebook / Instagram) — Protocolo MCP
+                        Meta Ads e Google Ads
                         <Badge variant="secondary" className="text-xs">
-                          OAuth 2.0 + GAQL + CAPI
+                          OAuth 2.0
                         </Badge>
                       </CardTitle>
                       <CardDescription className="text-xs mt-1">
-                        Conexão rápida em 1 clique com autodescoberta de Contas (`act_...` / Customer ID), Pixels, sincronização de gasto real e Skill de Diagnóstico IA.
+                        Conexão rápida em 1 clique com descoberta automática de contas, pixels e métricas de gasto real.
                       </CardDescription>
                     </div>
                   </div>
@@ -1565,7 +2209,7 @@ function UnifiedIntegrationsHubPage() {
                       }}
                       className="h-11 min-h-11 rounded-lg text-xs font-bold px-4 focus-visible:ring-2"
                     >
-                      Conectar Meta Ads (1-Clique)
+                      Conectar Meta Ads
                     </Button>
                     <Button
                       type="button"
@@ -1587,11 +2231,11 @@ function UnifiedIntegrationsHubPage() {
                       }}
                       className="h-11 min-h-11 rounded-lg text-xs font-bold px-4 focus-visible:ring-2"
                     >
-                      Conectar Google Ads (1-Clique)
+                      Conectar Google Ads
                     </Button>
                     <Button asChild size="sm" variant="outline" className="h-11 min-h-11 rounded-lg text-xs font-semibold px-4 focus-visible:ring-2">
                       <Link to="/workspace/marketing/anuncios">
-                        Abrir Painel MCP de Anúncios
+                        Abrir Painel de Anúncios
                       </Link>
                     </Button>
                   </div>
@@ -1600,19 +2244,19 @@ function UnifiedIntegrationsHubPage() {
             </Card>
 
             {/* LinkedIn Company Page Integration Card */}
-            <Card className="bg-card rounded-lg border border-border/70 shadow-none flex flex-col justify-between">
+            <Card className="bg-card rounded-lg border border-border shadow-none flex flex-col justify-between">
               <div>
                 <CardHeader className="pb-3">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-3">
-                      <div className="p-3 bg-primary/10 rounded-lg text-primary shrink-0">
+                      <div className="p-3 bg-muted border border-border rounded-lg text-foreground shrink-0">
                         <Linkedin className="size-5 fill-current" />
                       </div>
                       <div>
                         <CardTitle className="text-base flex items-center gap-2">
                           LinkedIn Company Page
                           {linkedInStatus?.isConnected ? (
-                            <Badge variant="outline" className="text-xs bg-emerald-600 hover:bg-emerald-600">
+                            <Badge variant="outline" className="text-xs bg-emerald-50 dark:bg-emerald-950 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200">
                               Conectado Ativo
                             </Badge>
                           ) : (
@@ -1670,7 +2314,7 @@ function UnifiedIntegrationsHubPage() {
                         type="button"
                         onClick={handleConnectLinkedIn}
                         disabled={isConnectingLinkedIn}
-                        className="w-full h-11 min-h-11 rounded-lg text-xs font-bold gap-2 bg-primary hover:bg-primary/90 text-primary-foreground shadow-xs cursor-pointer"
+                        className="w-full h-11 min-h-11 rounded-lg text-xs font-bold gap-2 bg-primary hover:bg-primary/90 text-primary-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         {isConnectingLinkedIn ? (
                           <>

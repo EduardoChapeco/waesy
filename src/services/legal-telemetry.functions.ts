@@ -1,7 +1,8 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getRequestHeader } from "@tanstack/start-server-core";
 import { getServerClient } from "@/lib/supabase";
-import { getServerIdentity } from "@/lib/server-access";
+import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
+import { STAFF_ROLES } from "@/lib/identity-core";
 import { z } from "zod";
 import crypto from "node:crypto";
 import {
@@ -141,71 +142,94 @@ export const recordLeadOrCustomerConsent = createServerFn({ method: "POST" })
     }
 
     // 5. Persistência via RPC SECURITY DEFINER (funciona mesmo para cliente não-autenticado em /m/consent/$leadId)
-    await (db.rpc as any)("record_public_lead_consent", {
+    let persistedViaRpc = false;
+    const rpcRes = await (db.rpc as any)("record_public_lead_consent", {
       _lead_id: data.leadId || null,
       _customer_id: data.customerId || null,
       _consent_record: newRecord,
-    }).then(() => null, () => null);
+    });
+    if (!rpcRes?.error) {
+      persistedViaRpc = true;
+    }
 
-    // 5.1 Sincronização direta adicional em leads_crm (quando autenticado como staff)
+    // 5.1 Sincronização direta adicional em leads_crm (quando autenticado como staff ou fallback quando RPC indisponível)
+    let persistedDirect = false;
     if (data.leadId) {
-      const { data: leadRow } = await db
+      const { data: leadRow, error: leadReadErr } = await db
         .from("leads_crm")
         .select("custom_fields")
         .eq("id", data.leadId)
         .maybeSingle();
 
-      const existingCustom = (leadRow?.custom_fields as Record<string, any>) || {};
-      const currentList: ConsentRecordItem[] = Array.isArray(existingCustom.consent_records)
-        ? existingCustom.consent_records
-        : [];
+      if (!leadReadErr && leadRow) {
+        const existingCustom = (leadRow.custom_fields as Record<string, any>) || {};
+        const currentList: ConsentRecordItem[] = Array.isArray(existingCustom.consent_records)
+          ? existingCustom.consent_records
+          : [];
 
-      // Remove versão anterior do mesmo policy_type para manter a mais recente como ativa
-      const updatedList = [
-        newRecord,
-        ...currentList.filter((item) => item.policy_type !== data.policyType),
-      ];
+        // Remove versão anterior do mesmo policy_type para manter a mais recente como ativa
+        const updatedList = [
+          newRecord,
+          ...currentList.filter((item) => item.policy_type !== data.policyType),
+        ];
 
-      await db
-        .from("leads_crm")
-        .update({
-          custom_fields: {
-            ...existingCustom,
-            consent_records: updatedList,
-            last_consent_at: acceptedAt,
-          },
-        })
-        .eq("id", data.leadId);
+        const { error: leadUpdateErr } = await db
+          .from("leads_crm")
+          .update({
+            custom_fields: {
+              ...existingCustom,
+              consent_records: updatedList,
+              last_consent_at: acceptedAt,
+            },
+          })
+          .eq("id", data.leadId);
+        if (!leadUpdateErr) {
+          persistedDirect = true;
+        } else if (!persistedViaRpc) {
+          throw new Error(`Não foi possível persistir consentimento no lead: ${leadUpdateErr.message}`);
+        }
+      }
     }
 
     // 6. Atualização atômica em customers_crm (se customerId existir)
     if (data.customerId) {
-      const { data: custRow } = await db
+      const { data: custRow, error: custReadErr } = await db
         .from("customers_crm")
         .select("custom_fields")
         .eq("id", data.customerId)
         .maybeSingle();
 
-      const existingCustom = (custRow?.custom_fields as Record<string, any>) || {};
-      const currentList: ConsentRecordItem[] = Array.isArray(existingCustom.consent_records)
-        ? existingCustom.consent_records
-        : [];
+      if (!custReadErr && custRow) {
+        const existingCustom = (custRow.custom_fields as Record<string, any>) || {};
+        const currentList: ConsentRecordItem[] = Array.isArray(existingCustom.consent_records)
+          ? existingCustom.consent_records
+          : [];
 
-      const updatedList = [
-        newRecord,
-        ...currentList.filter((item) => item.policy_type !== data.policyType),
-      ];
+        const updatedList = [
+          newRecord,
+          ...currentList.filter((item) => item.policy_type !== data.policyType),
+        ];
 
-      await db
-        .from("customers_crm")
-        .update({
-          custom_fields: {
-            ...existingCustom,
-            consent_records: updatedList,
-            last_consent_at: acceptedAt,
-          },
-        })
-        .eq("id", data.customerId);
+        const { error: custUpdateErr } = await db
+          .from("customers_crm")
+          .update({
+            custom_fields: {
+              ...existingCustom,
+              consent_records: updatedList,
+              last_consent_at: acceptedAt,
+            },
+          })
+          .eq("id", data.customerId);
+        if (!custUpdateErr) {
+          persistedDirect = true;
+        } else if (!persistedViaRpc && !persistedDirect) {
+          throw new Error(`Não foi possível persistir consentimento no cliente: ${custUpdateErr.message}`);
+        }
+      }
+    }
+
+    if ((data.leadId || data.customerId) && !persistedViaRpc && !persistedDirect) {
+      throw new Error("Não foi possível confirmar a gravação do consentimento LGPD no banco de dados.");
     }
 
     return {
@@ -226,17 +250,23 @@ export const revokeConsentAction = createServerFn({ method: "POST" })
     })
   )
   .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    if (!identity?.id) throw new Error("Autenticação obrigatória para revogar consentimento LGPD.");
     const db = getServerClient();
     const revokedAt = new Date().toISOString();
+    let updatedAny = false;
 
     if (data.leadId) {
-      const { data: leadRow } = await db
+      const { data: leadRow, error: readErr } = await db
         .from("leads_crm")
-        .select("custom_fields")
+        .select("store_id, custom_fields")
         .eq("id", data.leadId)
         .maybeSingle();
 
-      const existingCustom = (leadRow?.custom_fields as Record<string, any>) || {};
+      if (readErr || !leadRow) throw new Error("Lead não encontrado para revogação de consentimento.");
+      assertStoreAccess(identity, STAFF_ROLES, leadRow.store_id);
+
+      const existingCustom = (leadRow.custom_fields as Record<string, any>) || {};
       const currentList: ConsentRecordItem[] = Array.isArray(existingCustom.consent_records)
         ? existingCustom.consent_records
         : [];
@@ -253,7 +283,7 @@ export const revokeConsentAction = createServerFn({ method: "POST" })
         return item;
       });
 
-      await db
+      const { error: updateErr } = await db
         .from("leads_crm")
         .update({
           custom_fields: {
@@ -261,17 +291,23 @@ export const revokeConsentAction = createServerFn({ method: "POST" })
             consent_records: updatedList,
           },
         })
-        .eq("id", data.leadId);
+        .eq("id", data.leadId)
+        .eq("store_id", leadRow.store_id);
+      if (updateErr) throw new Error(`Falha ao revogar consentimento no lead: ${updateErr.message}`);
+      updatedAny = true;
     }
 
     if (data.customerId) {
-      const { data: custRow } = await db
+      const { data: custRow, error: readErr } = await db
         .from("customers_crm")
-        .select("custom_fields")
+        .select("store_id, custom_fields")
         .eq("id", data.customerId)
         .maybeSingle();
 
-      const existingCustom = (custRow?.custom_fields as Record<string, any>) || {};
+      if (readErr || !custRow) throw new Error("Cliente não encontrado para revogação de consentimento.");
+      assertStoreAccess(identity, STAFF_ROLES, custRow.store_id);
+
+      const existingCustom = (custRow.custom_fields as Record<string, any>) || {};
       const currentList: ConsentRecordItem[] = Array.isArray(existingCustom.consent_records)
         ? existingCustom.consent_records
         : [];
@@ -288,7 +324,7 @@ export const revokeConsentAction = createServerFn({ method: "POST" })
         return item;
       });
 
-      await db
+      const { error: updateErr } = await db
         .from("customers_crm")
         .update({
           custom_fields: {
@@ -296,7 +332,14 @@ export const revokeConsentAction = createServerFn({ method: "POST" })
             consent_records: updatedList,
           },
         })
-        .eq("id", data.customerId);
+        .eq("id", data.customerId)
+        .eq("store_id", custRow.store_id);
+      if (updateErr) throw new Error(`Falha ao revogar consentimento no cliente: ${updateErr.message}`);
+      updatedAny = true;
+    }
+
+    if (!updatedAny) {
+      throw new Error("Informe um lead ou cliente válido para revogar o consentimento.");
     }
 
     return { success: true, revokedAt };
@@ -433,17 +476,20 @@ export const bindPolicyTemplateToLead = createServerFn({ method: "POST" })
     })
   )
   .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    if (!identity?.id) throw new Error("Autenticação obrigatória para vincular termo LGPD.");
     const db = getServerClient();
 
     const { data: leadRow, error } = await db
       .from("leads_crm")
-      .select("custom_fields")
+      .select("store_id, custom_fields")
       .eq("id", data.leadId)
       .maybeSingle();
 
     if (error || !leadRow) {
       throw new Error("Lead não encontrado para vincular termo.");
     }
+    assertStoreAccess(identity, STAFF_ROLES, leadRow.store_id);
 
     const existingCustom = (leadRow.custom_fields as Record<string, any>) || {};
     const currentBound: string[] = Array.isArray(existingCustom.bound_policy_keys)
@@ -478,7 +524,7 @@ export const bindPolicyTemplateToLead = createServerFn({ method: "POST" })
       ? currentConsents
       : [...currentConsents, pendingRecord];
 
-    await db
+    const { error: leadUpdateErr } = await db
       .from("leads_crm")
       .update({
         custom_fields: {
@@ -488,13 +534,19 @@ export const bindPolicyTemplateToLead = createServerFn({ method: "POST" })
         },
         updated_at: new Date().toISOString(),
       })
-      .eq("id", data.leadId);
+      .eq("id", data.leadId)
+      .eq("store_id", leadRow.store_id);
+
+    if (leadUpdateErr) {
+      throw new Error(`Falha ao vincular termo no lead: ${leadUpdateErr.message}`);
+    }
 
     if (data.customerId) {
       const { data: custRow } = await db
         .from("customers_crm")
         .select("custom_fields")
         .eq("id", data.customerId)
+        .eq("store_id", leadRow.store_id)
         .maybeSingle();
       if (custRow) {
         const custCustom = (custRow.custom_fields as Record<string, any>) || {};
@@ -502,7 +554,7 @@ export const bindPolicyTemplateToLead = createServerFn({ method: "POST" })
           ? custCustom.consent_records
           : [];
         if (!custConsents.some((c) => c.policy_type === data.policyKey)) {
-          await db
+          const { error: custUpdateErr } = await db
             .from("customers_crm")
             .update({
               custom_fields: {
@@ -511,7 +563,11 @@ export const bindPolicyTemplateToLead = createServerFn({ method: "POST" })
                 consent_records: [...custConsents, pendingRecord],
               },
             })
-            .eq("id", data.customerId);
+            .eq("id", data.customerId)
+            .eq("store_id", leadRow.store_id);
+          if (custUpdateErr) {
+            throw new Error(`Falha ao sincronizar termo no cliente: ${custUpdateErr.message}`);
+          }
         }
       }
     }

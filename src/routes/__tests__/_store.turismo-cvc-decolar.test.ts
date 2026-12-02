@@ -10,7 +10,7 @@ describe("Vitrine Turismo: Redesign iFood/Decolar + CVC + VOLL Corporativo", () 
     expect(ids).toContain("hospedagens");
     expect(ids).toContain("cruzeiros");
     expect(ids).toContain("aluguel");
-    expect(ids).toContain("seguros");
+    expect(ids).toContain("seguro");
     expect(ids).toContain("passeios");
     expect(ids).toContain("onibus");
     expect(ids).toContain("corporativo");
@@ -20,8 +20,8 @@ describe("Vitrine Turismo: Redesign iFood/Decolar + CVC + VOLL Corporativo", () 
     const corp = CANONICAL_CVC_MENU_ITEMS.find((item) => item.id === "corporativo");
     const pacotes = CANONICAL_CVC_MENU_ITEMS.find((item) => item.id === "pacotes");
 
-    expect(corp?.badge).toBe("Empresas");
-    expect(pacotes?.badge).toBe("Mais Buscado");
+    expect(corp?.subtitle).toContain("Empresas");
+    expect(pacotes?.badge).toBe("Destaque");
   });
 
   it("deve auto-injetar a superfície canônica 'turismo' em ensureCanonicalSurfaces para o Admin Master", () => {

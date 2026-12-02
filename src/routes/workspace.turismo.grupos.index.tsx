@@ -10,21 +10,20 @@ import { CrudActionsMenu } from "@/components/ui/crud-actions-menu";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { WorkspaceDashboardSheet, type MetricCardItem } from "@/components/workspace/workspace-dashboard-sheet";
 import { toast } from "sonner";
-import { listAgencyGroupTours, deleteGroupTour, type GroupTourDTO } from "@/services/group-tours.functions";
-import { getStoreSettings } from "@/services/store.functions";
+import { listAgencyGroupTours, duplicateGroupTour, deleteGroupTour, type GroupTourDTO } from "@/services/group-tours.functions";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { listVehicleLayouts } from "@/services/vehicle-layouts.functions";
 import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 import { NewGroupTourWizard } from "@/components/tourism/group-tours/NewGroupTourWizard";
-import { NewGroupTourSheet } from "@/components/tourism/groups/new-group-tour-sheet";
 import { formatMoney } from "@/lib/money";
 
 export const Route = createFileRoute("/workspace/turismo/grupos/")({
   head: () => ({
     meta: [{ title: "Excursões | Workspace Waesy" }],
   }),
-  loader: async () => {
+  loader: async ({ context }) => {
     try {
-    const store = await getStoreSettings().catch(() => null);
+    const store = await ensureWorkspaceStoreSettings((context as any)?.queryClient);
     const storeId = store?.id || "";
     const [tours, layouts] = await Promise.all([
       listAgencyGroupTours().catch(() => []),
@@ -58,6 +57,15 @@ export default function WorkspaceGroupToursIndexPage() {
         },
       }),
     initialData: initialTours,
+  });
+
+  const duplicateMutation = useMutation({
+    mutationFn: (id: string) => duplicateGroupTour({ data: { id } }),
+    onSuccess: () => {
+      toast.success("Excursão duplicada com sucesso!");
+      queryClient.invalidateQueries({ queryKey: ["agency-group-tours"] });
+    },
+    onError: (err: any) => toast.error(err?.message || "Erro ao duplicar excursão."),
   });
 
   const deleteMutation = useMutation({
@@ -114,8 +122,8 @@ export default function WorkspaceGroupToursIndexPage() {
   }, [toursList, selectedStatus, search]);
 
   const defaultDepartureCity = store?.city
-    ? `${store.city}, ${store.state || "SC"}`
-    : "São Miguel do Oeste, SC";
+    ? (store.state ? `${store.city}, ${store.state}` : store.city)
+    : "";
 
   const metricsItems: MetricCardItem[] = [
     {
@@ -165,7 +173,6 @@ export default function WorkspaceGroupToursIndexPage() {
           onSearchChange={setSearch}
           onOpenDashboard={() => setIsDashboardOpen(true)}
           dashboardLabel="Métricas da Frota"
-          metricsBadge={`${metrics.averageOccupancyPct}% ocupação`}
           primaryAction={{
             label: "Nova Excursão (Studio)",
             icon: Plus,
@@ -325,6 +332,9 @@ export default function WorkspaceGroupToursIndexPage() {
                       <CrudActionsMenu
                         entityName="Excursão"
                         editUrl={`/workspace/turismo/grupos/${t.id}`}
+                        onDuplicate={async () => {
+                          await duplicateMutation.mutateAsync(t.id);
+                        }}
                         onDelete={async () => {
                           await deleteMutation.mutateAsync(t.id);
                         }}

@@ -133,15 +133,15 @@ export default function TemplateVoucherEmbarqueA4({
         )}
 
         {/* ── 4. HOSPEDAGEM ── */}
-        {v.accommodation && v.accommodation.length > 0 && (
+        {((v.hotels && v.hotels.length > 0) || (v.accommodation && v.accommodation.length > 0)) && (
           <Section title="Hospedagem Confirmada">
             <div className="space-y-3">
-              {v.accommodation.map((a: any, i: number) => (
+              {(v.hotels && v.hotels.length > 0 ? v.hotels : v.accommodation).map((a: any, i: number) => (
                 <div key={i} className="p-4 rounded-lg bg-muted/20 border border-border/80 space-y-2">
                   <div className="flex items-center justify-between text-xs font-bold">
                     <span className="flex items-center gap-2 text-sm font-bold text-foreground">
                       <Hotel className="size-4 text-emerald-600" />
-                      {a.name || "Hotel Confirmado"}
+                      {a.name || a.hotelName || "Hotel Confirmado"}
                     </span>
                     <span className="text-emerald-600 flex items-center gap-1 font-semibold">
                       <CheckCircle2 className="size-3.5" /> Reserva Ativa
@@ -154,16 +154,67 @@ export default function TemplateVoucherEmbarqueA4({
                     </div>
                     <div>
                       <span className="text-muted-foreground block">Check-in:</span>
-                      <span className="font-mono font-semibold text-foreground">{a.checkin || "—"}</span>
+                      <span className="font-mono font-semibold text-foreground">{a.checkin || a.checkIn || "—"}</span>
                     </div>
                     <div>
                       <span className="text-muted-foreground block">Check-out:</span>
-                      <span className="font-mono font-semibold text-foreground">{a.checkout || "—"}</span>
+                      <span className="font-mono font-semibold text-foreground">{a.checkout || a.checkOut || "—"}</span>
                     </div>
                   </div>
                 </div>
               ))}
             </div>
+          </Section>
+        )}
+
+        {/* ── 4.1 TRANSFERS & PASSEIOS ── */}
+        {((v.transfers && v.transfers.length > 0) || (v.tours && v.tours.length > 0)) && (
+          <Section title="Transfers e Passeios">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              {(v.transfers || []).map((t: any, i: number) => (
+                <div key={`tr-${i}`} className="p-3 rounded-lg bg-muted/20 border border-border/80 space-y-1">
+                  <span className="font-bold text-foreground block">{t.type || t.name || "Transfer"}</span>
+                  <span className="text-muted-foreground block">{[t.origin, t.destination].filter(Boolean).join(" → ")}</span>
+                  {(t.date || t.pickup_time) && (
+                    <span className="font-mono text-primary block">{[t.date, t.pickup_time].filter(Boolean).join(" · ")}</span>
+                  )}
+                </div>
+              ))}
+              {(v.tours || []).map((tour: any, i: number) => (
+                <div key={`tour-${i}`} className="p-3 rounded-lg bg-muted/20 border border-border/80 space-y-1">
+                  <span className="font-bold text-foreground block">{tour.title}</span>
+                  {(tour.location || tour.date) && (
+                    <span className="text-muted-foreground block">{[tour.location, tour.date, tour.duration].filter(Boolean).join(" · ")}</span>
+                  )}
+                </div>
+              ))}
+            </div>
+          </Section>
+        )}
+
+        {/* ── 4.2 ROTEIRO DIA A DIA ── */}
+        {v.itinerary && v.itinerary.length > 0 && (
+          <Section title="Roteiro Dia a Dia do Circuito">
+            <div className="space-y-2 text-xs">
+              {v.itinerary.map((day: any, i: number) => (
+                <div key={i} className="p-3 rounded-lg bg-muted/20 border border-border/80 space-y-1">
+                  <div className="flex items-center justify-between gap-2 font-bold text-foreground">
+                    <span>Dia {day.day_number || day.day || i + 1}: {day.title}</span>
+                    {(day.city || day.date) && (
+                      <span className="font-mono text-muted-foreground">{[day.city || day.location, day.date].filter(Boolean).join(" · ")}</span>
+                    )}
+                  </div>
+                  {day.description && <p className="text-muted-foreground whitespace-pre-line">{day.description}</p>}
+                  {day.hotel_name && <p className="text-primary font-medium">Pernoite: {day.hotel_name}</p>}
+                </div>
+              ))}
+            </div>
+          </Section>
+        )}
+
+        {v.observations && (
+          <Section title="Observações Gerais">
+            <p className="text-xs text-muted-foreground whitespace-pre-line">{v.observations}</p>
           </Section>
         )}
       </div>

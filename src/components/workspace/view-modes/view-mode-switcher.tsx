@@ -111,8 +111,8 @@ export function ViewModeSwitcher({
       role="radiogroup"
       aria-label="Modo de visualização"
       className={cn(
-        "inline-flex items-center p-1 rounded-xl bg-muted/40 border border-border/60 select-none shrink-0 gap-1",
-        size === "sm" ? "min-h-11 sm:min-h-9" : "min-h-11",
+        "inline-flex items-center p-1 rounded-lg bg-muted/50 border border-border/70 select-none shrink-0 gap-1",
+        size === "sm" ? "h-11 min-h-11 sm:h-9 sm:min-h-9" : "h-11 min-h-11",
         className
       )}
     >
@@ -130,14 +130,12 @@ export function ViewModeSwitcher({
             title={mode.tooltip}
             onClick={() => onChange(mode.id)}
             className={cn(
-              "flex items-center justify-center gap-2 px-3 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap",
+              "flex items-center justify-center gap-2 px-3 rounded-md text-xs font-medium cursor-pointer whitespace-nowrap h-full",
               "transition-colors duration-150 motion-reduce:transition-none",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
-              // Mobile touch target >= 44x44px (min-h-11, min-w-11)
-              "min-h-11 min-w-11 sm:min-w-0",
-              size === "sm" ? "sm:min-h-8 sm:h-8 sm:px-2" : "sm:h-9 sm:px-3",
+              "min-w-11 sm:min-w-0",
               isActive
-                ? "bg-background text-foreground font-bold shadow-xs border border-border/50"
+                ? "bg-background text-foreground font-semibold border border-border/70"
                 : "text-muted-foreground hover:text-foreground hover:bg-muted/40 border border-transparent"
             )}
           >

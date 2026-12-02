@@ -8,48 +8,61 @@ import {
 } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { getUserSession, syncSessionToCookies } from "@/services/auth.functions";
+import {
+  ensureWorkspaceSession,
+  ensureWorkspaceOnboarding,
+  ensureWorkspaceEcosystem,
+  WORKSPACE_SESSION_QUERY_KEY,
+} from "@/lib/workspace-route-cache";
 import { logSystemError } from "@/services/telemetry.functions";
 import { WorkspaceShell } from "@/components/workspace/workspace-shell";
 import { WorkspaceAccessDenied } from "@/components/workspace/workspace-access-denied";
 import { Button } from "@/components/ui/button";
 import { Store, AlertTriangle, ArrowLeft, RefreshCw, LogIn } from "lucide-react";
-import { getSystemOnboardingSteps } from "@/services/system-onboarding.functions";
 import { WelcomeOnboardingModal } from "@/components/workspace/welcome-onboarding-modal";
 import { setClientContextCookies, getClientActiveTenant } from "@/lib/context-auth";
+import { isPlatformAdminSession } from "@/lib/identity-core";
 
 function isPlatformAdminUser(session: any): boolean {
-  if (!session) return false;
-  const email = (session.email || session.user?.email || "").toLowerCase();
-  const MASTER_EMAILS = [
-    "contato@usewaesy.com",
-    "admin@usewaesy.com",
-    "meuwaesy@gmail.com",
-    "meuwider@gmail.com",
-    "excelenciatour.smo@gmail.com",
-    "admin@jah.com",
-  ];
-  return Boolean(
-    session.role === "admin" ||
-    session.role === "superadmin" ||
-    session.role === "platform_admin" ||
-    session.role === "master" ||
-    session.role === "admin_master" ||
-    session.user?.role === "platform_admin" ||
-    session.user?.app_metadata?.role === "admin" ||
-    session.user?.app_metadata?.role === "platform_admin" ||
-    session.user?.app_metadata?.is_master ||
-    session.user?.user_metadata?.is_admin_master ||
-    session.user?.user_metadata?.is_superadmin ||
-    email.endsWith("@usewaesy.com") ||
-    MASTER_EMAILS.includes(email),
-  );
+  return isPlatformAdminSession(session);
+}
+
+function buildFallbackClientSession(browserUser: any) {
+  const userMeta = browserUser?.user_metadata || {};
+  const appMeta = browserUser?.app_metadata || {};
+  const storeId = userMeta.store_id || null;
+  const fallbackIsAdmin = isPlatformAdminSession({ user: browserUser });
+  const resolvedRole = fallbackIsAdmin ? "platform_admin" : (userMeta.role as any) || "owner";
+  return {
+    id: browserUser.id,
+    user: {
+      ...browserUser,
+      role: resolvedRole,
+      app_metadata: appMeta,
+    },
+    email: browserUser.email,
+    role: resolvedRole,
+    isPlatformAdmin: fallbackIsAdmin,
+    isMaster: fallbackIsAdmin,
+    store_id: storeId,
+    memberships: storeId
+      ? [{ store_id: storeId, role: "owner", name: userMeta.store_name || "Unidade Corporativa" }]
+      : [],
+  };
 }
 
 export const Route = createFileRoute("/workspace")({
-  beforeLoad: async () => {
+  staleTime: 120_000,
+  shouldReload: false,
+  beforeLoad: async ({ location, context }) => {
+    const queryClient = (context as any)?.queryClient;
+    const requestedPath =
+      location?.pathname && location.pathname.startsWith("/workspace")
+        ? `${location.pathname}${location.searchStr || ""}`
+        : "/workspace";
     let session: any = null;
     try {
-      session = await getUserSession();
+      session = await ensureWorkspaceSession(queryClient);
     } catch (e) {
       console.warn("[workspace layout] Erro ao carregar sessão:", e);
       session = null;
@@ -67,23 +80,6 @@ export const Route = createFileRoute("/workspace")({
             browserSession = refreshRes.data.session;
           }
         }
-        if (!browserSession?.user) {
-          try {
-            const rawBackup = localStorage.getItem("waesy_auth_backup");
-            if (rawBackup) {
-              const backup = JSON.parse(rawBackup);
-              if (backup?.access_token && backup?.refresh_token) {
-                const restoreRes = await client.auth.setSession({
-                  access_token: backup.access_token,
-                  refresh_token: backup.refresh_token,
-                }).catch(() => null);
-                if (restoreRes?.data?.session) {
-                  browserSession = restoreRes.data.session;
-                }
-              }
-            }
-          } catch {}
-        }
         if (browserSession?.user) {
           if (browserSession.access_token && browserSession.refresh_token) {
             await syncSessionToCookies({
@@ -97,16 +93,10 @@ export const Route = createFileRoute("/workspace")({
           if (retrySession?.user) {
             session = retrySession;
           } else {
-            const userMeta = browserSession.user.user_metadata || {};
-            const storeId = userMeta.store_id || null;
-            session = {
-              id: browserSession.user.id,
-              user: browserSession.user,
-              email: browserSession.user.email,
-              role: (userMeta.role as any) || "owner",
-              store_id: storeId,
-              memberships: storeId ? [{ store_id: storeId, role: "owner", name: "Minha Empresa" }] : [],
-            };
+            session = buildFallbackClientSession(browserSession.user);
+          }
+          if (queryClient && session?.user) {
+            queryClient.setQueryData(WORKSPACE_SESSION_QUERY_KEY, session);
           }
         }
       } catch (browserAuthErr) {
@@ -119,7 +109,6 @@ export const Route = createFileRoute("/workspace")({
         let hasClientAuth = false;
         try {
           hasClientAuth =
-            Boolean(localStorage.getItem("waesy_auth_backup")) ||
             document.cookie.includes("waesy-auth-token") ||
             document.cookie.includes("-auth-token");
         } catch {}
@@ -128,7 +117,7 @@ export const Route = createFileRoute("/workspace")({
           return { session: null, needsClientHydration: true };
         }
 
-        throw redirect({ to: "/entrar", search: { returnUrl: "/workspace" } });
+        throw redirect({ to: "/entrar", search: { returnUrl: requestedPath } });
       }
 
       let hasAnyAuthCookie = false;
@@ -139,7 +128,7 @@ export const Route = createFileRoute("/workspace")({
       } catch {}
 
       if (!hasAnyAuthCookie) {
-        throw redirect({ to: "/entrar", search: { returnUrl: "/workspace" } });
+        throw redirect({ to: "/entrar", search: { returnUrl: requestedPath } });
       }
 
       return { session: null, needsClientHydration: true };
@@ -154,6 +143,11 @@ export const Route = createFileRoute("/workspace")({
       session?.role === "admin" ||
       session?.role === "manager" ||
       session?.role === "seller" ||
+      session?.role === "cashier" ||
+      session?.role === "finance" ||
+      session?.role === "content" ||
+      session?.role === "stock" ||
+      session?.role === "support" ||
       session?.role === "collaborator" ||
       isPlatformAdmin;
 
@@ -161,17 +155,22 @@ export const Route = createFileRoute("/workspace")({
     // Quem não possui loja/empresa não pode ver o workspace nem ferramentas operacionais.
     // É redirecionado imediatamente para o cadastro do seu negócio.
     if (!hasStore && session?.user) {
-      throw redirect({ to: "/criar-negocio" });
+      throw redirect({ to: "/onboarding/empresa" });
     }
 
     return { session };
   },
-  loader: async ({ context }) => {
+  loader: async ({ context, location }) => {
+    const requestedPath =
+      location?.pathname && location.pathname.startsWith("/workspace")
+        ? `${location.pathname}${location.searchStr || ""}`
+        : "/workspace";
     try {
+      const queryClient = (context as any)?.queryClient;
       let session: any = (context as any)?.session;
       if (!session) {
         try {
-          session = await getUserSession();
+          session = await ensureWorkspaceSession(queryClient);
         } catch (e) {
           console.warn("[workspace layout] Erro ao carregar sessão:", e);
           session = null;
@@ -189,23 +188,6 @@ export const Route = createFileRoute("/workspace")({
               browserSession = refreshRes.data.session;
             }
           }
-          if (!browserSession?.user) {
-            try {
-              const rawBackup = localStorage.getItem("waesy_auth_backup");
-              if (rawBackup) {
-                const backup = JSON.parse(rawBackup);
-                if (backup?.access_token && backup?.refresh_token) {
-                  const restoreRes = await client.auth.setSession({
-                    access_token: backup.access_token,
-                    refresh_token: backup.refresh_token,
-                  }).catch(() => null);
-                  if (restoreRes?.data?.session) {
-                    browserSession = restoreRes.data.session;
-                  }
-                }
-              }
-            } catch {}
-          }
           if (browserSession?.user) {
             if (browserSession.access_token && browserSession.refresh_token) {
               await syncSessionToCookies({
@@ -219,16 +201,7 @@ export const Route = createFileRoute("/workspace")({
             if (retrySession?.user) {
               session = retrySession;
             } else {
-              const userMeta = browserSession.user.user_metadata || {};
-              const storeId = userMeta.store_id || null;
-              session = {
-                id: browserSession.user.id,
-                user: browserSession.user,
-                email: browserSession.user.email,
-                role: (userMeta.role as any) || "owner",
-                store_id: storeId,
-                memberships: storeId ? [{ store_id: storeId, role: "owner", name: "Minha Empresa" }] : [],
-              };
+              session = buildFallbackClientSession(browserSession.user);
             }
           }
         } catch (browserAuthErr) {
@@ -241,13 +214,12 @@ export const Route = createFileRoute("/workspace")({
           let hasClientAuth = false;
           try {
             hasClientAuth =
-              Boolean(localStorage.getItem("waesy_auth_backup")) ||
               document.cookie.includes("waesy-auth-token") ||
               document.cookie.includes("-auth-token");
           } catch {}
 
           if (!hasClientAuth) {
-            throw redirect({ to: "/entrar", search: { returnUrl: "/workspace" } });
+            throw redirect({ to: "/entrar", search: { returnUrl: requestedPath } });
           }
         } else {
           let hasAnyAuthCookie = false;
@@ -258,7 +230,7 @@ export const Route = createFileRoute("/workspace")({
           } catch {}
 
           if (!hasAnyAuthCookie) {
-            throw redirect({ to: "/entrar", search: { returnUrl: "/workspace" } });
+            throw redirect({ to: "/entrar", search: { returnUrl: requestedPath } });
           }
         }
       }
@@ -272,24 +244,52 @@ export const Route = createFileRoute("/workspace")({
         session?.role === "admin" ||
         session?.role === "manager" ||
         session?.role === "seller" ||
+        session?.role === "cashier" ||
+        session?.role === "finance" ||
+        session?.role === "content" ||
+        session?.role === "stock" ||
+        session?.role === "support" ||
         session?.role === "collaborator" ||
         isPlatformAdmin ||
         (context as any)?.needsClientHydration;
 
       if (!hasStore && session?.user) {
-        throw redirect({ to: "/criar-negocio" });
+        throw redirect({ to: "/onboarding/empresa" });
       }
 
-      const onboardingData = await getSystemOnboardingSteps().catch(() => ({
-        show: false,
-        steps: [],
-      }));
+      const [onboardingData, ecosystemConfig] = await Promise.all([
+        ensureWorkspaceOnboarding((context as any)?.queryClient),
+        ensureWorkspaceEcosystem((context as any)?.queryClient),
+      ]);
 
-      return { session, onboardingData };
+      // Sincroniza auto-ocultação do supermódulo Ativação quando todas as etapas já atingiram 100%
+      const stepsArr = Array.isArray((onboardingData as any)?.steps) ? (onboardingData as any).steps : [];
+      const allStepsDone =
+        stepsArr.length > 0 && stepsArr.every((s: any) => Boolean(s?.completed || s?.done));
+      if (allStepsDone && session?.memberships && Array.isArray(session.memberships)) {
+        const targetId = session.store_id || session.memberships[0]?.store_id;
+        session = {
+          ...session,
+          memberships: session.memberships.map((m: any) =>
+            m?.store_id === targetId
+              ? {
+                  ...m,
+                  settings: {
+                    ...(m.settings || {}),
+                    onboarding_progress: 100,
+                    onboarding_completed: true,
+                  },
+                }
+              : m,
+          ),
+        };
+      }
+
+      return { session, onboardingData, ecosystemConfig };
     } catch (err) {
       if (isRedirect(err)) throw err;
       console.error("[loader:workspace] Unhandled loader error:", err);
-      return { session: null, onboardingData: { show: false, steps: [] } };
+      return { session: null, onboardingData: { show: false, steps: [] }, ecosystemConfig: null };
     }
   },
   component: WorkspaceLayout,
@@ -371,6 +371,88 @@ function WorkspaceLayout() {
   const [isHydratingAuth, setIsHydratingAuth] = useState(!loaderData?.session?.user);
 
   useEffect(() => {
+    if (loaderData?.session?.user) {
+      setActiveSession(loaderData.session);
+      setIsHydratingAuth(false);
+    }
+  }, [loaderData?.session]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleBrandingUpdate = (event: Event) => {
+      const detail = (event as CustomEvent)?.detail;
+      if (!detail) return;
+      setActiveSession((prev: any) => {
+        if (!prev || !Array.isArray(prev.memberships) || prev.memberships.length === 0) return prev;
+        const targetStoreId = detail.storeId || prev.store_id;
+        const updatedMemberships = prev.memberships.map((m: any) => {
+          if (targetStoreId && m.store_id !== targetStoreId) return m;
+          const nextSettings = {
+            ...(m.settings || {}),
+            ...(detail.logo_url !== undefined ? { logoUrl: detail.logo_url, logo_url: detail.logo_url } : {}),
+            ...(detail.banner_url !== undefined ? { bannerUrl: detail.banner_url, banner_url: detail.banner_url } : {}),
+            ...(detail.faviconUrl !== undefined ? { faviconUrl: detail.faviconUrl, favicon_url: detail.faviconUrl } : {}),
+          };
+          return {
+            ...m,
+            ...(detail.name !== undefined ? { name: detail.name } : {}),
+            ...(detail.logo_url !== undefined ? { logo_url: detail.logo_url } : {}),
+            ...(detail.city !== undefined ? { city: detail.city } : {}),
+            ...(detail.state !== undefined ? { state: detail.state } : {}),
+            settings: nextSettings,
+          };
+        });
+        return { ...prev, memberships: updatedMemberships };
+      });
+    };
+    const handleOnboardingUpdate = (event: Event) => {
+      const detail = (event as CustomEvent)?.detail;
+      if (!detail) return;
+      setActiveSession((prev: any) => {
+        if (!prev || !Array.isArray(prev.memberships) || prev.memberships.length === 0) return prev;
+        const targetStoreId = detail.storeId || prev.store_id;
+        const updatedMemberships = prev.memberships.map((m: any) => {
+          if (targetStoreId && m.store_id !== targetStoreId) return m;
+          const nextSettings = {
+            ...(m.settings || {}),
+            ...(detail.onboardingCompleted !== undefined
+              ? { onboarding_completed: Boolean(detail.onboardingCompleted) }
+              : {}),
+            ...(detail.onboardingDismissed !== undefined
+              ? { onboarding_dismissed: Boolean(detail.onboardingDismissed) }
+              : {}),
+            ...(detail.onboardingProgress !== undefined
+              ? { onboarding_progress: Number(detail.onboardingProgress) }
+              : {}),
+          };
+          return {
+            ...m,
+            settings: nextSettings,
+            ...(m.store
+              ? {
+                  store: {
+                    ...m.store,
+                    settings: {
+                      ...(m.store.settings || {}),
+                      ...nextSettings,
+                    },
+                  },
+                }
+              : {}),
+          };
+        });
+        return { ...prev, memberships: updatedMemberships };
+      });
+    };
+    window.addEventListener("waesy:store-branding-updated", handleBrandingUpdate);
+    window.addEventListener("waesy:store-onboarding-updated", handleOnboardingUpdate);
+    return () => {
+      window.removeEventListener("waesy:store-branding-updated", handleBrandingUpdate);
+      window.removeEventListener("waesy:store-onboarding-updated", handleOnboardingUpdate);
+    };
+  }, []);
+
+  useEffect(() => {
     if (activeSession?.user) {
       setIsHydratingAuth(false);
       return;
@@ -389,24 +471,6 @@ function WorkspaceLayout() {
           if (refreshRes?.data?.session) {
             browserSession = refreshRes.data.session;
           }
-        }
-
-        if (!browserSession?.user && typeof window !== "undefined") {
-          try {
-            const rawBackup = localStorage.getItem("waesy_auth_backup");
-            if (rawBackup) {
-              const backup = JSON.parse(rawBackup);
-              if (backup?.access_token && backup?.refresh_token) {
-                const restoreRes = await client.auth.setSession({
-                  access_token: backup.access_token,
-                  refresh_token: backup.refresh_token,
-                }).catch(() => null);
-                if (restoreRes?.data?.session) {
-                  browserSession = restoreRes.data.session;
-                }
-              }
-            }
-          } catch {}
         }
 
         if (browserSession?.user) {
@@ -428,16 +492,7 @@ function WorkspaceLayout() {
             return;
           }
 
-          const userMeta = browserSession.user.user_metadata || {};
-          const storeId = userMeta.store_id || null;
-          setActiveSession({
-            id: browserSession.user.id,
-            user: browserSession.user,
-            email: browserSession.user.email,
-            role: (userMeta.role as any) || "owner",
-            store_id: storeId,
-            memberships: storeId ? [{ store_id: storeId, role: "owner", name: "Minha Empresa" }] : [],
-          });
+          setActiveSession(buildFallbackClientSession(browserSession.user));
           setIsHydratingAuth(false);
           return;
         }
@@ -464,25 +519,43 @@ function WorkspaceLayout() {
 
   const session = activeSession;
   const onboardingData = loaderData?.onboardingData;
-  const routerState = useRouterState();
-  const pathname = routerState.location.pathname;
-  const isBuilder = pathname.startsWith("/workspace/builder/");
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const routerSearchStr = useRouterState({ select: (s) => s.location.searchStr });
+  const rawSearchStr =
+    routerSearchStr ||
+    (typeof window !== "undefined" ? window.location.search : "");
+  const routeSearchParams = new URLSearchParams(rawSearchStr);
+  const isBuilderEditorRoute =
+    pathname.startsWith("/workspace/builder/") && pathname !== "/workspace/builder/";
+  const isBuilderStudioDoc =
+    (pathname === "/workspace/builder" || pathname === "/workspace/builder/") &&
+    Boolean(routeSearchParams.get("doc"));
+  const isBuilder = isBuilderEditorRoute || isBuilderStudioDoc;
   const isStudio = pathname.startsWith("/workspace/estudio") || pathname.startsWith("/workspace/marketing/studio");
   const isProposalStudio =
     pathname.startsWith("/workspace/turismo/propostas/") &&
     pathname !== "/workspace/turismo/propostas";
-  const isContractEditor = pathname.includes("/contratos/") && pathname.endsWith("/editor");
+  const viewModeParam = routeSearchParams.get("view");
+  const isEmbeddedRequested = viewModeParam === "embedded" || viewModeParam === "sidebar";
   const isStandaloneRequested =
-    typeof window !== "undefined" &&
-    (new URLSearchParams(window.location.search).get("view") === "standalone" ||
-      new URLSearchParams(window.location.search).get("fullscreen") === "true");
+    viewModeParam === "standalone" || routeSearchParams.get("fullscreen") === "true";
+  const isChatFullPage =
+    pathname === "/workspace/atendimento/chat" ||
+    pathname.startsWith("/workspace/atendimento/chat/");
+  const isNativeFullPageChatOrCopilot =
+    (isChatFullPage || pathname.startsWith("/workspace/copilot")) &&
+    !isEmbeddedRequested;
   const isStandaloneVerticalApp =
-    isStandaloneRequested &&
-    (pathname.startsWith("/workspace/atendimento") ||
-      pathname.startsWith("/workspace/copilot") ||
-      pathname.startsWith("/workspace/pdv") ||
-      pathname.startsWith("/workspace/pedidos/gestor"));
-  const isImmersiveEditor = isBuilder || isStudio || isProposalStudio || isContractEditor || isStandaloneVerticalApp;
+    isNativeFullPageChatOrCopilot ||
+    (isStandaloneRequested &&
+      (pathname.startsWith("/workspace/pdv") ||
+        pathname.startsWith("/workspace/pedidos/gestor")));
+  const isAppStudio =
+    (pathname === "/workspace/configuracoes/pwa" ||
+      pathname.startsWith("/workspace/configuracoes/pwa/")) &&
+    !isEmbeddedRequested;
+  const isImmersiveEditor =
+    isBuilder || isStudio || isProposalStudio || isAppStudio || isStandaloneVerticalApp;
 
   const isPlatformAdmin = isPlatformAdminUser(session);
 
@@ -516,7 +589,19 @@ function WorkspaceLayout() {
     isPlatformAdmin ? "owner" : activeMembership?.role || session?.role || "collaborator"
   ).toLowerCase();
 
-  // Fullscreen Immersion Mode para o Construtor Visual (Wix/Framer), Estúdio e Studio de Propostas (Canva/Figma)
+  // Aguarda hidratação client antes de avaliar papéis ou montar editores imersivos
+  if (isHydratingAuth || !session?.user) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background">
+        <div className="flex flex-col items-center gap-3">
+          <div className="size-8 rounded-full border-2 border-primary border-t-transparent animate-spin motion-reduce:animate-none" />
+          <p className="text-xs text-muted-foreground font-medium">Validando credenciais do Workspace...</p>
+        </div>
+      </div>
+    );
+  }
+
+  // Fullscreen Immersion Mode para o Construtor Visual (Wix/Framer), Estúdio, App Studio e Studio de Propostas
   if (isImmersiveEditor) {
     const IMMERSION_ALLOWED_ROLES = [
       "owner",
@@ -539,6 +624,13 @@ function WorkspaceLayout() {
         </div>
       );
     }
+    if (isStandaloneVerticalApp) {
+      return (
+        <div className="h-dvh w-full overflow-hidden flex flex-col bg-background text-foreground">
+          <Outlet />
+        </div>
+      );
+    }
     return <Outlet />;
   }
 
@@ -550,27 +642,61 @@ function WorkspaceLayout() {
     session?.role === "admin" ||
     session?.role === "manager" ||
     session?.role === "seller" ||
+    session?.role === "cashier" ||
+    session?.role === "finance" ||
+    session?.role === "content" ||
+    session?.role === "stock" ||
+    session?.role === "support" ||
     session?.role === "collaborator" ||
     isPlatformAdmin;
-
-  if (isHydratingAuth || !session?.user) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
-        <div className="flex flex-col items-center gap-3">
-          <div className="size-8 rounded-full border-2 border-primary border-t-transparent animate-spin motion-reduce:animate-none" />
-          <p className="text-xs text-muted-foreground font-medium">Validando credenciais do Workspace...</p>
-        </div>
-      </div>
-    );
-  }
 
   if (!hasStore) {
     return null;
   }
 
+  const profileApproval = String(session?.profile?.approval_status || "approved");
+  const membershipApproval = String(activeMembership?.approval_status || "approved");
+  const isBlockedByMasterGovernance =
+    !isPlatformAdmin &&
+    (profileApproval !== "approved" ||
+      (Boolean(activeMembership) &&
+        !activeMembership?.is_platform_root &&
+        (activeMembership?.is_active === false || membershipApproval !== "approved")));
+
+  if (isBlockedByMasterGovernance) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center p-4">
+        <div className="max-w-md w-full rounded-xl border border-border bg-card p-6 space-y-4">
+          <div className="flex items-center gap-3">
+            <AlertTriangle className="size-6 text-warning shrink-0" />
+            <h1 className="text-base font-bold text-foreground">
+              Acesso em Análise Master
+            </h1>
+          </div>
+          <p className="text-sm text-muted-foreground leading-relaxed">
+            {profileApproval !== "approved"
+              ? `Sua conta está com status "${profileApproval}" e aguarda liberação do Admin Master Global.`
+              : `A empresa "${activeMembership?.name || "selecionada"}" está com aprovação "${membershipApproval}" ou inativa pelo Admin Master.`}
+          </p>
+          <div className="flex flex-wrap gap-2 pt-2">
+            <Button asChild variant="outline" className="h-11 min-h-11">
+              <Link to="/workspace/configuracoes/sessoes">Minhas Sessões</Link>
+            </Button>
+            <Button asChild variant="outline" className="h-11 min-h-11">
+              <Link to="/auth/portal-selector">Voltar ao Portal</Link>
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <>
-      <WorkspaceShell session={session}>
+      <WorkspaceShell
+        session={session}
+        disabledModuleKeys={loaderData?.ecosystemConfig?.disabledModuleKeys || []}
+      >
         <Outlet />
       </WorkspaceShell>
 

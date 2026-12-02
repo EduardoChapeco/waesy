@@ -223,8 +223,11 @@ export function FileUploadList({
             <img src={u} alt="" className="h-12 w-12 rounded object-cover" />
             <Button
               type="button"
+              variant="destructive"
+              size="iconSm"
+              aria-label="Remover imagem"
               onClick={() => onChange(images.filter((_, x) => x !== i))}
-              className="absolute -right-1 -top-1 rounded-full bg-destructive px-1 ds-meta text-destructive-foreground hover:bg-destructive/80 transition-colors"
+              className="absolute -right-1 -top-1 rounded-lg bg-destructive text-destructive-foreground hover:bg-destructive/80"
             >
               ×
             </Button>

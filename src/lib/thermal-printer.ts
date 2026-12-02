@@ -5,6 +5,7 @@
 
 import { formatMoney } from "./money";
 import { formatDateTime } from "./datetime";
+import { escapeHtml } from "./sanitize";
 
 export interface ThermalReceiptItem {
   title: string;
@@ -231,8 +232,8 @@ export function printThermalReceipt(
             font-family: 'Courier New', Courier, monospace;
             font-size: ${paperWidth === "80mm" ? "12px" : "10px"};
             line-height: 1.25;
-            color: #000;
-            background: #fff;
+            color: black;
+            background: white;
             width: ${mmWidth};
             max-width: ${mmWidth};
           }
@@ -309,15 +310,6 @@ function printViaHiddenIframe(receiptText: string, paperWidth: "80mm" | "58mm"):
       document.body.removeChild(iframe);
     }, 1000);
   }, 300);
-}
-
-function escapeHtml(str: string): string {
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#039;");
 }
 
 // ---------------------------------------------------------------------------

@@ -2,6 +2,7 @@ import * as React from "react";
 import { useState, useRef } from "react";
 import { ChevronLeft, ChevronRight, Play, Maximize2 } from "lucide-react";
 import { MediaLightboxModal } from "@/components/community/media-lightbox-modal";
+import { isVideoUrl } from "@/lib/media-utils";
 import type { MuralFeedItem } from "@/services/social.functions";
 
 interface MediaCarouselProps {
@@ -10,19 +11,6 @@ interface MediaCarouselProps {
   aspectRatio?: "4/5" | "square" | "16/9";
   className?: string;
   onMediaClick?: (index: number) => void;
-}
-
-function isVideoUrl(url?: string | null): boolean {
-  if (!url) return false;
-  const clean = url.split("?")[0].toLowerCase();
-  return (
-    clean.endsWith(".mp4") ||
-    clean.endsWith(".webm") ||
-    clean.endsWith(".mov") ||
-    clean.endsWith(".quicktime") ||
-    clean.endsWith(".m4v") ||
-    clean.includes("video")
-  );
 }
 
 export function MediaCarousel({
@@ -104,8 +92,8 @@ export function MediaCarousel({
                     muted
                     loop
                   />
-                  <div className="absolute inset-0 flex items-center justify-center bg-foreground/20 group-hover:bg-foreground/30 transition-colors pointer-events-none">
-                    <div className="size-12 rounded-full bg-background/80 backdrop-blur-md flex items-center justify-center text-foreground ">
+                  <div className="absolute inset-0 flex items-center justify-center bg-neutral-950/30 group-hover:bg-neutral-950/40 transition-colors pointer-events-none">
+                    <div className="size-12 rounded-full bg-card border border-border flex items-center justify-center text-foreground">
                       <Play className="size-6 ml-1 fill-foreground" />
                     </div>
                   </div>
@@ -124,7 +112,7 @@ export function MediaCarousel({
 
               {/* Botão sutil de expandir para fullscreen */}
               <div
-                className="absolute top-3 right-3 size-11 min-h-11 min-w-11 rounded-full bg-background/70 backdrop-blur-md text-foreground flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity shadow-xs pointer-events-none"
+                className="absolute top-3 right-3 size-11 min-h-11 min-w-11 rounded-full bg-card border border-border text-foreground flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none"
                 aria-hidden="true"
               >
                 <Maximize2 className="size-4" />
