@@ -19,9 +19,12 @@ import {
   normalizeHotelsList,
   normalizeToursList,
   normalizeTransfersList,
+  resolveFlightSegmentDirection,
   resolveTransferDisplayTitle,
   resolveTransferKindBadge,
+  sanitizeRichTextToPlain,
 } from "@/lib/tourism/proposal-normalization";
+import { resolveFlightStopsCount } from "@/lib/tourism/flight-connections";
 
 interface ProposalCanvasRendererProps {
   proposal: TravelProposalDTO;
@@ -43,6 +46,9 @@ function normalizeTemplateId(id: string): string {
     "group-catalog": "group-catalog",
     bento: "bento-grid",
     "bento-grid": "bento-grid",
+    "magazine-split": "magazine-split",
+    "resort-luxury": "resort-luxury",
+    "minimal-invoice": "minimal-invoice",
   };
   return MAP[id] ?? id;
 }
@@ -112,26 +118,37 @@ function normalizeProposalForCanvas(proposal: TravelProposalDTO): Record<string,
     );
   }
 
-  const normalizedFlights = (proposal.flights || []).map((f: any) => ({
-    ...f,
-    airline: f.airline || f.airline_name || "Companhia Aérea",
-    airline_name: f.airline_name || f.airline || "Companhia Aérea",
-    origin: f.origin_iata || f.origin || f.origin_city || "---",
-    origin_iata: f.origin_iata || f.origin || "---",
-    destination: f.destination_iata || f.destination || f.destination_city || "---",
-    destination_iata: f.destination_iata || f.destination || "---",
-    date: f.date || f.departure_date || proposal.travel_start_date || "",
-    stops: f.stops ?? f.stops_count ?? (Array.isArray(f.connection_airports) ? f.connection_airports.length : 0),
-    stops_count: f.stops_count ?? f.stops ?? (Array.isArray(f.connection_airports) ? f.connection_airports.length : 0),
-    connection_airports: Array.isArray(f.connection_airports) ? f.connection_airports : undefined,
-    legs: Array.isArray(f.legs) ? f.legs : undefined,
-    baggage_rules:
-      f.baggage_rules ||
-      (typeof f.baggage_included === "string"
-        ? f.baggage_included
-        : f.baggage || "Bagagem inclusa"),
-    price: Number(f.price || 0),
-  }));
+  const normalizedFlights = (proposal.flights || []).map((f: any, idx: number, allFlights: any[]) => {
+    const resolvedDir = resolveFlightSegmentDirection(f, idx, allFlights);
+    const resolvedStops = resolveFlightStopsCount(f);
+    const waitText = f.connection_wait || f.layover_duration || undefined;
+    const totalDur = f.total_duration || f.duration || undefined;
+    return {
+      ...f,
+      type: resolvedDir === "volta" ? "return" : "outbound",
+      leg: resolvedDir,
+      airline: f.airline || f.airline_name || "Companhia Aérea",
+      airline_name: f.airline_name || f.airline || "Companhia Aérea",
+      origin: f.origin_iata || f.origin || f.origin_city || "---",
+      origin_iata: f.origin_iata || f.origin || "---",
+      destination: f.destination_iata || f.destination || f.destination_city || "---",
+      destination_iata: f.destination_iata || f.destination || "---",
+      date: f.date || f.departure_date || proposal.travel_start_date || "",
+      stops: resolvedStops,
+      stops_count: resolvedStops,
+      connection_airports: Array.isArray(f.connection_airports) ? f.connection_airports : undefined,
+      connection_details: Array.isArray(f.connection_details) ? f.connection_details : undefined,
+      ...(waitText ? { connection_wait: waitText, layover_duration: waitText } : {}),
+      ...(totalDur ? { total_duration: totalDur, duration: totalDur } : {}),
+      legs: Array.isArray(f.legs) ? f.legs : undefined,
+      baggage_rules:
+        f.baggage_rules ||
+        (typeof f.baggage_included === "string"
+          ? f.baggage_included
+          : f.baggage || "Bagagem inclusa"),
+      price: Number(f.price || 0),
+    };
+  });
 
   const normalizedHotels = normalizeHotelsList(proposal.hotels || []).map((h: any) => {
     const mediaList = normalizeEntityMediaList({
@@ -215,7 +232,12 @@ function normalizeProposalForCanvas(proposal: TravelProposalDTO): Record<string,
       description: displayTitle,
       route: displayTitle,
       route_name: displayTitle,
-      type: t.type === "shared" || t.type === "Regular" || t.is_private === false ? "shared" : "private",
+      type:
+        t.is_private === true ||
+        t.type === "private" ||
+        /\b(?:privativ[oa]?|privad[oa]?|exclusiv[oa]?|particular|vip)\b/i.test(String(t.type || ""))
+          ? "private"
+          : "shared",
       kind_label: kindLabel,
       vehicle:
         t.vehicle ||
@@ -310,7 +332,7 @@ function normalizeProposalForCanvas(proposal: TravelProposalDTO): Record<string,
   );
   const cleanTerms = formatProposalPaymentTermsForDisplay(
     sanitizeLegacyProposalSummaryNotes(
-      raw.terms || pricing.payment_terms || proposal.special_notes || "",
+      sanitizeRichTextToPlain(raw.terms || pricing.payment_terms || "") || proposal.special_notes || "",
     ),
   );
   const extractedGateway =
@@ -332,12 +354,39 @@ function normalizeProposalForCanvas(proposal: TravelProposalDTO): Record<string,
 
   const rawGalleryStr =
     typeof rawCustomFields.destination_gallery_urls === "string"
-      ? rawCustomFields.destination_gallery_urls
+      ? rawCustomFields.destination_gallery_urls.trim()
       : "";
-  const destinationGallery = rawGalleryStr
-    .split(/[\n,|]+/)
-    .map((u) => u.trim())
-    .filter((u) => u.startsWith("http://") || u.startsWith("https://"));
+  const destinationGallery: string[] = (() => {
+    if (!rawGalleryStr) return [];
+    if (rawGalleryStr.startsWith("[")) {
+      try {
+        const parsed = JSON.parse(rawGalleryStr);
+        if (Array.isArray(parsed)) {
+          return parsed
+            .map((u) => String(u ?? "").trim())
+            .filter(
+              (u) =>
+                u.startsWith("https://") ||
+                u.startsWith("http://") ||
+                u.startsWith("/") ||
+                u.startsWith("data:"),
+            );
+        }
+      } catch {
+        // Fallback para CSV / quebras de linha
+      }
+    }
+    return rawGalleryStr
+      .split(/[\n,|]+/)
+      .map((u) => u.trim())
+      .filter(
+        (u) =>
+          u.startsWith("https://") ||
+          u.startsWith("http://") ||
+          u.startsWith("/") ||
+          u.startsWith("data:"),
+      );
+  })();
 
   return {
     ...proposal,
@@ -383,6 +432,11 @@ function normalizeProposalForCanvas(proposal: TravelProposalDTO): Record<string,
     tours: normalizedTours,
     cruises: Array.isArray(proposal.cruises) ? proposal.cruises : Array.isArray(raw.cruises) ? raw.cruises : [],
     rooms: Array.isArray(proposal.rooms) ? proposal.rooms : [],
+    pets: Array.isArray(rawCustomFields.pets)
+      ? rawCustomFields.pets
+      : Array.isArray(normalizedCustomFields.pets)
+        ? normalizedCustomFields.pets
+        : [],
     options: Array.isArray(proposal.options) ? proposal.options : [],
     custom_payments: customPayments,
     custom_fields: normalizedCustomFields,
@@ -399,6 +453,7 @@ function normalizeProposalForCanvas(proposal: TravelProposalDTO): Record<string,
         : typeof normalizedCustomFields.cancellation_policy === "string"
           ? normalizedCustomFields.cancellation_policy
           : undefined,
+    policies_config: proposal.web_page?.policies_config || raw.policies_config || undefined,
   };
 }
 

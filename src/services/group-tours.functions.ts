@@ -8,6 +8,7 @@ import { z } from "zod";
 import { getServerClient, getAnonServerClient } from "@/lib/supabase";
 import { getServerIdentity, requireStaff } from "@/lib/server-access";
 import { parseExperienceMetaDescription } from "@/lib/tourism/travel-blueprint";
+import { calcDepositAndBalancePlan } from "@/lib/pricing/price-calculator";
 import {
   normalizeEntityMediaList,
   normalizeHotelsList,
@@ -73,6 +74,9 @@ export interface GroupTourDTO {
  cover_image_url?: string | null;
  boarding_points?: Array<{ city: string; time: string; location: string }> | null;
  payment_conditions?: string | null;
+ apply_deposit_rule?: boolean;
+ deposit_percent?: number;
+ full_payment_before_departure?: boolean;
  vehicle_layout_id?: string | null;
  vehicle_layout_name?: string | null;
  hotels?: any[];
@@ -147,6 +151,9 @@ export const createGroupTour = createServerFn({ method: "POST" })
         )
         .default([]),
       paymentConditions: z.string().optional(),
+      applyDepositRule: z.boolean().optional().default(false),
+      depositPercent: z.number().min(0).max(100).optional().default(0),
+      fullPaymentBeforeDeparture: z.boolean().optional().default(false),
       busCompanyName: z.string().optional(),
       busPlate: z.string().optional(),
       driverName: z.string().optional(),
@@ -168,41 +175,23 @@ export const createGroupTour = createServerFn({ method: "POST" })
   )
   .handler(async ({ data: input }): Promise<{ success: boolean; id: string }> => {
     const supabase = getServerClient();
-    const identity = await getServerIdentity();
+    const identity = await requireStaff();
 
-    if (!identity?.id) {
-      throw new Error("Não autorizado.");
-    }
-
-    // Resolução defensiva do store_id
+    // Resolução estrita do store_id (nunca atribuir platform_root a usuário sem vínculo)
     let effectiveStoreId = identity.store_id || null;
     if (!effectiveStoreId && identity.memberships && identity.memberships.length > 0) {
       effectiveStoreId = identity.memberships[0].store_id || null;
     }
     if (!effectiveStoreId) {
-      try {
-        const { data: userStore } = await supabase
-          .from("stores")
-          .select("id")
-          .or(`owner_id.eq.${identity.id},is_platform_root.eq.true`)
-          .limit(1)
-          .maybeSingle();
-        if (userStore) {
-          effectiveStoreId = userStore.id;
-        }
-      } catch (err) { console.warn("[group-tours] userStore lookup error:", err); }
+      throw new Error("Loja autenticada obrigatória para criar excursão em grupo.");
     }
 
-    // Helper de conversão segura de data
+    // Helper de conversão estrita de data (sem substituir silenciosamente por now())
     const parseSafeIsoDate = (val: string | undefined): string => {
-      if (!val) return new Date().toISOString();
-      try {
-        const d = new Date(val);
-        if (isNaN(d.getTime())) return new Date().toISOString();
-        return d.toISOString();
-      } catch {
-        return new Date().toISOString();
-      }
+      if (!val) throw new Error("Data de partida/retorno obrigatória para criar a excursão.");
+      const d = new Date(val);
+      if (isNaN(d.getTime())) throw new Error(`Data inválida informada: "${val}".`);
+      return d.toISOString();
     };
 
     const depIso = parseSafeIsoDate(input.departureDate);
@@ -291,6 +280,9 @@ export const createGroupTour = createServerFn({ method: "POST" })
       vehicle_layout_name: input.vehicleLayoutName || null,
       boarding_points: input.boardingPoints || [],
       payment_conditions: input.paymentConditions || null,
+      apply_deposit_rule: Boolean(input.applyDepositRule),
+      deposit_percent: input.applyDepositRule ? Number(input.depositPercent || 0) : 0,
+      full_payment_before_departure: Boolean(input.applyDepositRule && input.fullPaymentBeforeDeparture),
       bus_company_name: input.busCompanyName || null,
       bus_plate: input.busPlate || null,
       driver_name: input.driverName || null,
@@ -499,6 +491,9 @@ export const getGroupTourById = createServerFn({ method: "GET" })
  cover_image_url: row.cover_image_url || meta.cover_image_url || row.image_url || null,
  boarding_points: Array.isArray(row.boarding_points) && row.boarding_points.length > 0 ? row.boarding_points : (meta.boarding_points || []),
  payment_conditions: row.payment_conditions || meta.payment_conditions || null,
+ apply_deposit_rule: Boolean(meta.apply_deposit_rule),
+ deposit_percent: Number(meta.deposit_percent || 0),
+ full_payment_before_departure: Boolean(meta.full_payment_before_departure),
  vehicle_layout_id: row.vehicle_layout_id || meta.vehicle_layout_id || null,
  vehicle_layout_name: row.vehicle_layout_name || meta.vehicle_layout_name || null,
  hotels: hotelsList,
@@ -668,6 +663,9 @@ export const listAgencyGroupTours = createServerFn({ method: "GET" })
  cover_image_url: row.cover_image_url || meta.cover_image_url || row.image_url || null,
  boarding_points: Array.isArray(row.boarding_points) && row.boarding_points.length > 0 ? row.boarding_points : (meta.boarding_points || []),
  payment_conditions: row.payment_conditions || meta.payment_conditions || null,
+ apply_deposit_rule: Boolean(meta.apply_deposit_rule),
+ deposit_percent: Number(meta.deposit_percent || 0),
+ full_payment_before_departure: Boolean(meta.full_payment_before_departure),
  vehicle_layout_id: row.vehicle_layout_id || meta.vehicle_layout_id || null,
  vehicle_layout_name: row.vehicle_layout_name || meta.vehicle_layout_name || null,
  hotels: hotelsList,
@@ -1011,16 +1009,17 @@ export const autoPairSharedRooms = createServerFn({ method: "POST" })
       data,
     }): Promise<{ success: boolean; pairedCount: number; roomsCreated: number }> => {
       const supabase = getServerClient();
-      const identity = await getServerIdentity();
-      if (!identity?.id) throw new Error("Não autorizado.");
+      const identity = await requireStaff();
+      if (!identity?.store_id) throw new Error("Loja autenticada obrigatória.");
 
       const { data: tour, error } = await supabase
         .from("tourism_experiences")
-        .select("id, rooms, seats")
+        .select("id, store_id, rooms, seats")
         .eq("id", data.tourId)
+        .eq("store_id", identity.store_id)
         .single();
 
-      if (error || !tour) throw new Error("Excursão não encontrada.");
+      if (error || !tour) throw new Error("Excursão não encontrada ou acesso negado.");
 
       const currentRooms = (Array.isArray(tour.rooms) ? tour.rooms : []) as HotelRoomAllocationDTO[];
       const currentSeats = (Array.isArray(tour.seats) ? tour.seats : []) as BusSeatDTO[];
@@ -1112,6 +1111,7 @@ export const bookGroupTourSchema = z.object({
   selectedSeats: z.array(z.number().int()).default([]),
   delegateCompanionForms: z.boolean().default(false),
   paymentMethod: z.enum(["pix", "credit_card", "carne", "whatsapp"]).default("pix"),
+  paymentMode: z.enum(["deposit", "full"]).optional().default("full"),
   notes: z.string().max(500).optional(),
 });
 
@@ -1122,11 +1122,14 @@ export const bookGroupTourReservation = createServerFn({ method: "POST" })
     reservationCode: string;
     tripId?: string | null;
     totalCents: number;
+    depositCents: number;
+    balanceCents: number;
+    fullPaymentBeforeDeparture: boolean;
     companionTokens: string[];
     message: string;
   }> => {
     const supabase = getServerClient();
-    const { tourId, primaryContact, adultsCount, childrenCount, childrenAges, roomPreference, selectedSeats, delegateCompanionForms, paymentMethod, notes } = data;
+    const { tourId, primaryContact, adultsCount, childrenCount, childrenAges, roomPreference, selectedSeats, delegateCompanionForms, paymentMethod, paymentMode, notes } = data;
 
     const { data: tour, error } = await supabase
       .from("tourism_experiences")
@@ -1148,9 +1151,30 @@ export const bookGroupTourReservation = createServerFn({ method: "POST" })
     }
 
     const totalPax = adultsCount + childrenCount;
+    const currentAvailableSeats = Number(tour.available_seats ?? tour.total_seats ?? 0);
+    if (currentAvailableSeats < totalPax) {
+      throw new Error(`Apenas ${currentAvailableSeats} vaga(s) disponível(is) para esta excursão.`);
+    }
+    const payingChildren = childrenAges.length > 0 ? childrenAges.filter((age) => age >= 5).length : childrenCount;
+    const payingPax = adultsCount + payingChildren;
     const basePriceCents = Number(tour.price_cents) || 0;
-    const singleSupplementCents = roomPreference === "single" ? Number(meta.single_supplement_cents) || 0 : 0;
-    const totalCents = basePriceCents * totalPax + singleSupplementCents;
+    const singleSupplementCents =
+      adultsCount === 1 && childrenCount === 0 && roomPreference === "single"
+        ? Number(meta.single_supplement_cents) || 0
+        : 0;
+    const totalCents = basePriceCents * payingPax + singleSupplementCents;
+
+    const applyDepositRule = Boolean(meta.apply_deposit_rule);
+    const metaDepositPercent = Number(meta.deposit_percent || 0);
+    const fullPaymentBeforeDeparture = Boolean(meta.full_payment_before_departure);
+    const effectiveDepositRule = applyDepositRule && metaDepositPercent > 0 && paymentMode === "deposit";
+    const paymentPlanCalc = calcDepositAndBalancePlan({
+      totalCents,
+      depositPercent: effectiveDepositRule ? metaDepositPercent : 0,
+      applyDepositRule: effectiveDepositRule,
+      fullPaymentBeforeDeparture,
+      departureDate: (tour as any).departure_date || meta.departure_date || null,
+    });
 
     // Atualiza poltronas no mapa 2D
     const currentSeats = (Array.isArray(tour.seats) ? tour.seats : []) as BusSeatDTO[];
@@ -1258,6 +1282,11 @@ export const bookGroupTourReservation = createServerFn({ method: "POST" })
             selected_seats: selectedSeats,
             children_ages: childrenAges,
             payment_method: paymentMethod,
+            payment_mode: effectiveDepositRule ? "deposit" : "full",
+            deposit_cents: paymentPlanCalc.depositCents,
+            balance_cents: paymentPlanCalc.balanceCents,
+            full_payment_before_departure: fullPaymentBeforeDeparture,
+            settlement_deadline_iso: paymentPlanCalc.settlementDeadlineIso,
           },
         })
         .select("id")
@@ -1447,8 +1476,8 @@ export const bookGroupTourReservation = createServerFn({ method: "POST" })
           await supabase.from("financial_transactions").insert({
             store_id: tour.store_id,
             type: "revenue",
-            status: paymentMethod === "pix" ? "confirmed" : "pending",
-            amount_cents: totalCents,
+            status: "pending",
+            amount_cents: effectiveDepositRule ? paymentPlanCalc.depositCents : totalCents,
             description: `Excursão: ${tour.title || "Reserva"} (${primaryContact.name} - ${reservationCode})`,
             metadata: {
               source_domain: "TOURISM_EXCURSION",
@@ -1456,6 +1485,12 @@ export const bookGroupTourReservation = createServerFn({ method: "POST" })
               trip_id: createdTripId,
               reservation_code: reservationCode,
               payment_method: paymentMethod,
+              payment_mode: effectiveDepositRule ? "deposit" : "full",
+              total_cents: totalCents,
+              deposit_cents: paymentPlanCalc.depositCents,
+              balance_cents: paymentPlanCalc.balanceCents,
+              full_payment_before_departure: fullPaymentBeforeDeparture,
+              settlement_deadline_iso: paymentPlanCalc.settlementDeadlineIso,
               lead_id: crmLeadId || null,
             },
             created_at: new Date().toISOString(),
@@ -1484,6 +1519,9 @@ export const bookGroupTourReservation = createServerFn({ method: "POST" })
       reservationCode,
       tripId: createdTripId,
       totalCents,
+      depositCents: paymentPlanCalc.depositCents,
+      balanceCents: paymentPlanCalc.balanceCents,
+      fullPaymentBeforeDeparture,
       companionTokens,
       message: "Reserva confirmada com sucesso! Vagas garantidas na excursão " + tour.title + ".",
     };
@@ -1514,6 +1552,9 @@ export const UpdateGroupTourContentSchema = z.object({
   pricingTiers: z.array(z.any()).optional().nullable(),
   extraOptions: z.array(z.any()).optional().nullable(),
   paymentConditions: z.string().optional().nullable(),
+  applyDepositRule: z.boolean().optional(),
+  depositPercent: z.number().min(0).max(100).optional(),
+  fullPaymentBeforeDeparture: z.boolean().optional(),
   webPageConfig: z.any().optional().nullable(),
   status: z.enum(["open", "confirmed", "closed", "completed", "cancelled"]).optional().nullable(),
 });
@@ -1526,7 +1567,7 @@ export const updateGroupTourContent = createServerFn({ method: "POST" })
 
     const { data: existing, error: fetchErr } = await supabase
       .from("tourism_experiences")
-      .select("id, store_id, author_profile_id")
+      .select("id, store_id, author_profile_id, description")
       .eq("id", data.id)
       .maybeSingle();
 
@@ -1611,6 +1652,27 @@ export const updateGroupTourContent = createServerFn({ method: "POST" })
     }
     if (data.paymentConditions !== undefined) {
       patch.payment_conditions = data.paymentConditions;
+    }
+    if (
+      data.applyDepositRule !== undefined ||
+      data.depositPercent !== undefined ||
+      data.fullPaymentBeforeDeparture !== undefined
+    ) {
+      const { meta: existingMeta } = parseExperienceMetaDescription((existing as any).description);
+      const nextApply = data.applyDepositRule !== undefined ? Boolean(data.applyDepositRule) : Boolean(existingMeta.apply_deposit_rule);
+      const nextMeta = {
+        ...existingMeta,
+        apply_deposit_rule: nextApply,
+        deposit_percent: nextApply
+          ? Number(data.depositPercent !== undefined ? data.depositPercent : existingMeta.deposit_percent || 0)
+          : 0,
+        full_payment_before_departure:
+          nextApply &&
+          (data.fullPaymentBeforeDeparture !== undefined
+            ? Boolean(data.fullPaymentBeforeDeparture)
+            : Boolean(existingMeta.full_payment_before_departure)),
+      };
+      patch.description = JSON.stringify(nextMeta);
     }
     if (data.webPageConfig !== undefined) {
       patch.web_page_config = data.webPageConfig;

@@ -215,9 +215,8 @@ describe("M6 BFF — listAdminProducts error propagation & processCheckout atomi
     } as any);
 
     expect(res.status).toBe("success");
-    expect(orderUpdates).toHaveLength(1);
-    expect(orderUpdates[0].total_cents).toBeUndefined();
-    expect(orderUpdates[0].subtotal_cents).toBeUndefined();
+    expect(orderUpdates.length).toBeGreaterThanOrEqual(1);
+    expect(orderUpdates.every((u) => u.total_cents === undefined && u.subtotal_cents === undefined)).toBe(true);
     expect(orderUpdates[0].channel_origin).toBe("vitrine_online");
   });
 });

@@ -42,24 +42,20 @@ export function ContractSignersListCard({
         return (
           <div
             key={idx}
-            role="button"
-            tabIndex={0}
-            onClick={() => onSelectSigner(idx)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                onSelectSigner(idx);
-              }
-            }}
+            data-signer-selected={isSelected ? "true" : "false"}
             className={cn(
-              "rounded-lg p-3 space-y-3 transition-colors border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "rounded-lg p-3 space-y-3 transition-colors border",
               isSelected
-                ? "border-primary/60 bg-primary/5"
-                : "border-border/70 bg-muted/20",
+                ? "border-primary/50 bg-primary/5"
+                : "border-border/60 bg-muted/20",
             )}
           >
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
+              <button
+                type="button"
+                onClick={() => onSelectSigner(idx)}
+                className="flex items-center gap-2 min-w-0 flex-1 text-left min-h-11 sm:min-h-8 rounded-md px-1 -ml-1 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+              >
                 <span
                   className="size-3 rounded-full shrink-0 waesy-dyn-bg"
                   style={{ "--dyn-bg": signer.colorCode } as React.CSSProperties}
@@ -67,8 +63,8 @@ export function ContractSignersListCard({
                 <span className="text-xs font-semibold text-foreground truncate">
                   {signer.name || `Signatário ${idx + 1}`}
                 </span>
-              </div>
-              <div className="flex items-center gap-1">
+              </button>
+              <div className="flex items-center gap-1 shrink-0">
                 {!isLocked && (
                   <label className="inline-flex items-center gap-1 px-2 h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-md text-xs text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer">
                     {isProcessingOcr === idx ? (
@@ -79,7 +75,7 @@ export function ContractSignersListCard({
                     <span>RG/CNH</span>
                     <input
                       type="file"
-                      accept="image/*"
+                      accept="image/*,application/pdf,.pdf"
                       className="sr-only"
                       onChange={(e) => {
                         onSignerOcr(idx, e.target.files?.[0]);
@@ -92,11 +88,8 @@ export function ContractSignersListCard({
                   <button
                     type="button"
                     aria-label="Remover signatário"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onRemoveSigner(idx);
-                    }}
-                    className="p-2 text-muted-foreground hover:text-destructive rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    onClick={() => onRemoveSigner(idx)}
+                    className="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 flex items-center justify-center text-muted-foreground hover:text-destructive rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
                   >
                     <Trash2 className="size-3.5" />
                   </button>
@@ -110,22 +103,22 @@ export function ContractSignersListCard({
                 placeholder="Nome completo"
                 value={signer.name}
                 onChange={(e) => onUpdateSigner(idx, { name: e.target.value })}
-                className="h-9 text-xs bg-background"
+                className="h-11 sm:h-9 text-xs bg-background"
               />
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <Input
                   disabled={isLocked}
                   placeholder="WhatsApp (DDD)"
                   value={signer.phone}
                   onChange={(e) => onUpdateSigner(idx, { phone: formatPhone(e.target.value) })}
-                  className="h-9 text-xs bg-background"
+                  className="h-11 sm:h-9 text-xs bg-background"
                 />
                 <Input
                   disabled={isLocked}
                   placeholder="E-mail"
                   value={signer.email}
                   onChange={(e) => onUpdateSigner(idx, { email: e.target.value })}
-                  className="h-9 text-xs bg-background"
+                  className="h-11 sm:h-9 text-xs bg-background"
                 />
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -134,14 +127,14 @@ export function ContractSignersListCard({
                   placeholder="CPF (opc.)"
                   value={signer.cpf}
                   onChange={(e) => onUpdateSigner(idx, { cpf: maskCpfProgressive(e.target.value) })}
-                  className="h-9 text-xs bg-background"
+                  className="h-11 sm:h-9 text-xs bg-background"
                 />
                 <Select
                   disabled={isLocked}
                   value={signer.dispatchChannel}
                   onValueChange={(v: any) => onUpdateSigner(idx, { dispatchChannel: v })}
                 >
-                  <SelectTrigger className="h-9 text-xs bg-background">
+                  <SelectTrigger className="h-11 sm:h-9 text-xs bg-background">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>

@@ -1744,7 +1744,7 @@ function AdminMasterIntegracoesPage() {
  <h3 className="text-sm font-bold text-foreground">Meta Webhooks</h3>
  </div>
  <p className="text-xs text-muted-foreground mt-1 max-w-2xl">
- Credenciais globais do aplicativo Meta da Waesy. Utilizadas para validar a assinatura criptográfica HMAC-SHA256 (<code>x-hub-signature-256</code>) dos webhooks de Lead Ads em <code>/api/webhooks/meta-ads</code> e autenticar chamadas a nível de app na Graph API v19.0+. Armazenadas com criptografia AES-256-GCM.
+ Credenciais globais do aplicativo Meta da Waesy. Utilizadas para validar a assinatura criptográfica HMAC-SHA256 (<code>x-hub-signature-256</code>) dos webhooks de Lead Ads em <code>/api/webhooks/meta-ads</code> e autenticar chamadas a nível de app na Graph API v22.0+. Armazenadas com criptografia AES-256-GCM e sincronizadas automaticamente com a Rede de Anúncios Global.
  </p>
  </div>
  <Badge variant="outline" className="font-mono text-2xs uppercase tracking-wider shrink-0 border-border text-foreground bg-muted">

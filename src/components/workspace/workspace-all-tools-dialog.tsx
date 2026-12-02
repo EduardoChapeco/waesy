@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { CampaignDraftCard } from "@/components/adtech/campaign-draft-card";
 import { orchestrateCampaignIntent } from "@/services/mcp-orchestrator.functions";
 import type { DynamicRenderableBlock } from "@/types/ad-tech-mcp";
-import { Search, Briefcase, X, Package, Tags, Boxes, ClipboardList, ShoppingBag, Store, Truck, Users, Sliders, Calendar, MessageSquare, Flame, Newspaper, DollarSign, Wallet, Ticket, BarChart3, Building2, ExternalLink, ShieldCheck, Zap, ArrowRight, Settings, HelpCircle, FileSpreadsheet, Globe, Coins, Scale, Receipt, Eye, Megaphone, Share2, Star, Bell, Plane, Bus, FileText, FileSignature, Lock, ChefHat, Armchair, UtensilsCrossed, CreditCard, Percent, Layers, Award, Target, CheckCircle2, Mic, MicOff, Send, Loader2, Heart, Trophy, Clock, Gift, RefreshCcw, AlertTriangle, ShoppingCart, Link2, Wrench, Smartphone } from "lucide-react";
+import { Search, Briefcase, X, Package, Tags, Boxes, ClipboardList, ShoppingBag, Store, Truck, Users, Sliders, Calendar, MessageSquare, Mail, Flame, Newspaper, DollarSign, Wallet, Ticket, BarChart3, Building2, ExternalLink, ShieldCheck, Zap, ArrowRight, Settings, HelpCircle, FileSpreadsheet, Globe, Coins, Scale, Receipt, Eye, Megaphone, Share2, Star, Bell, Plane, Bus, FileText, FileSignature, Lock, ChefHat, Armchair, UtensilsCrossed, CreditCard, Percent, Layers, Award, Target, CheckCircle2, Mic, MicOff, Send, Loader2, Heart, Trophy, Clock, Gift, RefreshCcw, AlertTriangle, ShoppingCart, Link2, Wrench, Smartphone } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -240,6 +240,7 @@ const SECTOR_TOOL_GROUPS: SectorGroup[] = [
     tools: [
       { title: "Painel", path: "/workspace/atendimento", icon: BarChart3 },
       { title: "Chat", path: "/workspace/atendimento/chat", icon: MessageSquare },
+      { title: "E-mail", path: "/workspace/atendimento/email", icon: Mail },
       { title: "WhatsApp", path: "/workspace/atendimento/whatsapp", icon: Smartphone },
       { title: "Filas", path: "/workspace/atendimento/filas", icon: Layers },
       { title: "Atendentes", path: "/workspace/atendimento/atendentes", icon: Users },
@@ -338,6 +339,7 @@ const SECTOR_TOOL_GROUPS: SectorGroup[] = [
       { title: "Reacomodação", path: "/workspace/turismo/reacomodacao", icon: RefreshCcw },
       { title: "Incidentes", path: "/workspace/turismo/incidentes", icon: AlertTriangle },
       { title: "Fornecedores", path: "/workspace/turismo/fornecedores", icon: Users },
+      { title: "Extensões", path: "/workspace/extensoes", icon: Layers },
       { title: "Frota", path: "/workspace/turismo/frota", icon: Bus },
       { title: "Vistos", path: "/workspace/turismo/vistos", icon: Globe },
       { title: "Aéreos", path: "/workspace/turismo/aereos", icon: Plane },
@@ -384,7 +386,6 @@ const SECTOR_TOOL_GROUPS: SectorGroup[] = [
       { title: "Ponto", path: "/workspace/rh/ponto", icon: Clock },
       { title: "Comissões", path: "/workspace/financeiro/comissoes", icon: Percent },
       { title: "Trabalhista", path: "/workspace/rh/compliance", icon: ShieldCheck },
-      { title: "Sessões", path: "/workspace/configuracoes/sessoes", icon: ShieldCheck },
       { title: "Vagas", path: "/workspace/empregos", icon: Briefcase },
       { title: "Candidatos", path: "/workspace/empregos/candidatos", icon: Briefcase, badge: "RH" },
     ],
@@ -419,9 +420,11 @@ const SECTOR_TOOL_GROUPS: SectorGroup[] = [
       { title: "Chaves", path: "/workspace/configuracoes/ai", icon: Zap },
       { title: "Modelos", path: "/workspace/configuracoes/inteligencia-artificial", icon: Sliders },
       { title: "Integrações", path: "/workspace/configuracoes/integracoes", icon: Globe },
+      { title: "Extensões", path: "/workspace/extensoes", icon: Layers },
       { title: "Parceiros", path: "/workspace/configuracoes/parceiros", icon: Users },
       { title: "Aplicativo", path: "/workspace/configuracoes/pwa", icon: Globe },
       { title: "Privacidade", path: "/workspace/configuracoes/privacidade-loja", icon: ShieldCheck },
+      { title: "Sessões e Acessos", path: "/workspace/configuracoes/sessoes", icon: ShieldCheck },
       { title: "Conformidade", path: "/workspace/configuracoes/conformidade", icon: ShieldCheck },
       { title: "Qualidade", path: "/workspace/qualidade", icon: ShieldCheck },
       { title: "Fretes", path: "/workspace/configuracoes/fretes/cotacoes", icon: Truck },

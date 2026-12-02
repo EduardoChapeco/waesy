@@ -11,8 +11,16 @@ import {
   normalizeTransferItem,
   resolveTransferKind,
 } from "./proposal-normalization";
+import {
+  computeLayoverDurationText,
+  resolveFlightStopsCount,
+  syncFlightConnectionDetails,
+  type FlightConnectionDetail,
+} from "./flight-connections";
 
 export interface NormalizedExtractedFlight {
+  leg?: string;
+  type?: "outbound" | "return" | "round_trip";
   airline?: string;
   airline_name?: string;
   flight_number?: string;
@@ -30,7 +38,24 @@ export interface NormalizedExtractedFlight {
   stops_count?: number;
   cabin_class?: string;
   duration?: string;
+  total_duration?: string;
   connection_wait?: string;
+  layover_duration?: string;
+  connection_airports?: string[];
+  connection_details?: FlightConnectionDetail[];
+  legs?: Array<{
+    from_iata?: string;
+    from_city?: string;
+    departure_time?: string;
+    to_iata?: string;
+    to_city?: string;
+    arrival_time?: string;
+    duration_text?: string;
+    airline?: string;
+    flight_number?: string;
+    layover_duration_after?: string;
+    layover_notes?: string;
+  }>;
 }
 
 export interface NormalizedExtractedHotel {
@@ -125,8 +150,22 @@ export interface NormalizedQuoteExtractionEnvelope {
   cancellation_rules?: string | null;
   notes?: string | null;
   raw_itinerary_lines?: string[];
+  itinerary_days?: NormalizedExtractedItineraryDay[];
   confidence_by_field: QuoteFieldConfidenceMap;
   review_flags: string[];
+}
+
+export interface NormalizedExtractedItineraryDay {
+  day_number: number;
+  date?: string | null;
+  city?: string | null;
+  title: string;
+  description: string;
+  hotel_name?: string | null;
+  overnight_city?: string | null;
+  included_meals?: string[];
+  transfers?: string[];
+  activities?: string[];
 }
 
 export function parseMoneyToCents(
@@ -202,12 +241,12 @@ function normalizeDateToken(raw: unknown): string | undefined {
 function inferVehicleFromText(text: string): string {
   const lower = text.toLowerCase();
   if (/\b4x4\b|hilux|jardineira|buggy/.test(lower)) return "Veículo 4x4";
-  if (/privativ|vip|exclusiv/.test(lower)) return "Veículo Privativo";
+  if (/\b(?:privativ[oa]?|privad[oa]?|exclusiv[oa]?|particular|vip)\b/.test(lower)) return "Veículo Privativo";
   if (/van\b/.test(lower)) return "Van Executiva";
   if (/leito\s*dd|double\s*decker/.test(lower)) return "Ônibus Leito DD";
   if (/[oô]nibus|semi-leito/.test(lower)) return "Ônibus Executivo";
   if (/sedan|executivo/.test(lower)) return "Carro Executivo";
-  if (/regular|compartilhado/.test(lower)) return "Transfer Regular";
+  if (/regular|compartilhado|coletivo|shuttle/.test(lower)) return "Transfer Regular";
   return "Transfer Regular";
 }
 
@@ -285,6 +324,12 @@ function splitTransferAndCombinedTours(rawItem: unknown, idx: number): {
       : undefined) ||
     inferVehicleFromText(transferPart);
 
+  const transferEvidenceText = `${transferPart} ${obj.vehicle_type || ""} ${obj.vehicle || ""} ${obj.type || ""} ${obj.notes || ""}`;
+  const hasExplicitPrivate = /\b(?:privativ[oa]?|privad[oa]?|exclusiv[oa]?|particular|vip)\b/i.test(transferEvidenceText);
+  const hasExplicitRegular = /\b(?:regular|compartilhad[oa]?|coletiv[oa]?|shuttle)\b/i.test(transferEvidenceText);
+  // Padrão B2B de operadoras é Regular (is_private: false). Só assume privativo se o documento indicar explicitamente.
+  const resolvedIsPrivate = hasExplicitRegular && !hasExplicitPrivate ? false : hasExplicitPrivate;
+
   const normalizedTr = normalizeTransferItem(
     {
       ...obj,
@@ -297,10 +342,7 @@ function splitTransferAndCombinedTours(rawItem: unknown, idx: number): {
       vehicle,
       vehicle_type: vehicle,
       date: cleanDate,
-      is_private:
-        typeof obj.is_private === "boolean"
-          ? obj.is_private
-          : /privativ|vip|exclusiv/i.test(`${transferPart} ${vehicle}`),
+      is_private: resolvedIsPrivate,
       included: typeof obj.included === "boolean" ? obj.included : true,
       price_cents: priceCents,
     },
@@ -347,32 +389,106 @@ export function normalizeExtractedQuoteResult(rawJson: Record<string, any>): Nor
   const rawFlights = Array.isArray(safe.flights) ? safe.flights : [];
   const flights: NormalizedExtractedFlight[] = rawFlights
     .filter((f: any) => f && typeof f === "object")
-    .map((f: any) => ({
-      airline: f.airline || f.airline_name || undefined,
-      airline_name: f.airline_name || f.airline || undefined,
-      flight_number: f.flight_number ? String(f.flight_number).trim() : undefined,
-      origin_iata: f.origin_iata ? String(f.origin_iata).toUpperCase().trim() : undefined,
-      origin_city: f.origin_city ? String(f.origin_city).trim() : undefined,
-      destination_iata: f.destination_iata ? String(f.destination_iata).toUpperCase().trim() : undefined,
-      destination_city: f.destination_city ? String(f.destination_city).trim() : undefined,
-      departure_time: f.departure_time ? String(f.departure_time).trim() : undefined,
-      arrival_time: f.arrival_time ? String(f.arrival_time).trim() : undefined,
-      date: normalizeDateToken(f.date || f.departure_date),
-      departure_date: normalizeDateToken(f.departure_date || f.date),
-      baggage: f.baggage || f.baggage_included || undefined,
-      baggage_included: f.baggage_included || f.baggage || undefined,
-      connections_count:
-        typeof (f.connections_count ?? f.stops_count) === "number"
-          ? Math.max(0, Math.round(f.connections_count ?? f.stops_count))
-          : 0,
-      stops_count:
-        typeof (f.stops_count ?? f.connections_count) === "number"
-          ? Math.max(0, Math.round(f.stops_count ?? f.connections_count))
-          : 0,
-      cabin_class: f.cabin_class ? String(f.cabin_class).trim() : undefined,
-      duration: f.duration ? String(f.duration).trim() : undefined,
-      connection_wait: f.connection_wait ? String(f.connection_wait).trim() : undefined,
-    }));
+    .map((f: any, idx: number) => {
+      const originIata = f.origin_iata ? String(f.origin_iata).toUpperCase().trim() : undefined;
+      const destIata = f.destination_iata ? String(f.destination_iata).toUpperCase().trim() : undefined;
+      const rawLegs = Array.isArray(f.legs) ? f.legs.filter((l: any) => l && typeof l === "object") : undefined;
+      const normalizedLegs = rawLegs?.map((l: any, legIdx: number) => {
+        const nextLeg = rawLegs[legIdx + 1];
+        const computedLayover =
+          !l.layover_duration_after && nextLeg
+            ? computeLayoverDurationText(l.arrival_time, nextLeg.departure_time)
+            : undefined;
+        return {
+          ...l,
+          ...(computedLayover ? { layover_duration_after: computedLayover } : {}),
+        };
+      });
+
+      const rawConnAirports: string[] = Array.isArray(f.connection_airports)
+        ? f.connection_airports
+        : typeof f.connection_airports === "string"
+          ? f.connection_airports.split(/[,;/\s]+/)
+          : [];
+      const fromLegsConns =
+        normalizedLegs && normalizedLegs.length > 1
+          ? normalizedLegs.slice(0, -1).map((l: any) => String(l.to_iata || "").trim().toUpperCase())
+          : [];
+      const fromDetailsConns = Array.isArray(f.connection_details)
+        ? f.connection_details.map((d: any) => String(d?.iata || "").trim().toUpperCase())
+        : [];
+      const connectionAirports = Array.from(
+        new Set(
+          [...rawConnAirports, ...fromDetailsConns, ...fromLegsConns]
+            .map((c) => String(c || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, ""))
+            .filter((c) => c.length === 3 && c !== originIata && c !== destIata),
+        ),
+      );
+
+      const explicitWait = String(f.connection_wait || f.layover_duration || "").trim() || undefined;
+      const legWait = normalizedLegs?.find((l: any) => l.layover_duration_after)?.layover_duration_after;
+      const rawDetails: FlightConnectionDetail[] = Array.isArray(f.connection_details)
+        ? f.connection_details
+        : normalizedLegs && normalizedLegs.length > 1
+          ? normalizedLegs.slice(0, -1).map((l: any) => ({
+              iata: String(l.to_iata || "").trim().toUpperCase(),
+              city: l.to_city ? String(l.to_city).trim() : undefined,
+              layover_duration: l.layover_duration_after ? String(l.layover_duration_after).trim() : undefined,
+            }))
+          : [];
+      const connectionDetails =
+        connectionAirports.length > 0
+          ? syncFlightConnectionDetails(connectionAirports, rawDetails, explicitWait || legWait)
+          : undefined;
+      const resolvedWait =
+        explicitWait ||
+        connectionDetails?.find((d) => d.layover_duration)?.layover_duration ||
+        (legWait ? String(legWait).trim() : undefined);
+
+      const resolvedStops = resolveFlightStopsCount({
+        stops_count: f.stops_count ?? f.connections_count ?? f.stops,
+        connection_airports: connectionAirports,
+        connection_details: connectionDetails,
+        legs: normalizedLegs,
+      });
+
+      const resolvedType =
+        f.type === "return" || f.leg === "volta"
+          ? "return"
+          : f.type === "outbound" || f.leg === "ida"
+            ? "outbound"
+            : idx === 0
+              ? "outbound"
+              : "return";
+
+      return {
+        leg: f.leg || (resolvedType === "return" ? "volta" : "ida"),
+        type: resolvedType,
+        airline: f.airline || f.airline_name || undefined,
+        airline_name: f.airline_name || f.airline || undefined,
+        flight_number: f.flight_number ? String(f.flight_number).trim() : undefined,
+        origin_iata: originIata,
+        origin_city: f.origin_city ? String(f.origin_city).trim() : undefined,
+        destination_iata: destIata,
+        destination_city: f.destination_city ? String(f.destination_city).trim() : undefined,
+        departure_time: f.departure_time ? String(f.departure_time).trim() : undefined,
+        arrival_time: f.arrival_time ? String(f.arrival_time).trim() : undefined,
+        date: normalizeDateToken(f.date || f.departure_date),
+        departure_date: normalizeDateToken(f.departure_date || f.date),
+        baggage: f.baggage || f.baggage_included || undefined,
+        baggage_included: f.baggage_included || f.baggage || undefined,
+        connections_count: resolvedStops,
+        stops_count: resolvedStops,
+        cabin_class: f.cabin_class ? String(f.cabin_class).trim() : undefined,
+        duration: (f.total_duration || f.duration) ? String(f.total_duration || f.duration).trim() : undefined,
+        total_duration: (f.total_duration || f.duration) ? String(f.total_duration || f.duration).trim() : undefined,
+        connection_wait: resolvedWait,
+        layover_duration: resolvedWait,
+        ...(connectionAirports.length > 0 ? { connection_airports: connectionAirports } : {}),
+        ...(connectionDetails && connectionDetails.length > 0 ? { connection_details: connectionDetails } : {}),
+        ...(normalizedLegs && normalizedLegs.length > 0 ? { legs: normalizedLegs } : {}),
+      };
+    });
 
   // Transfers & tours combinados
   const rawTransfers = Array.isArray(safe.transfers) ? safe.transfers : [];
@@ -571,6 +687,22 @@ export function normalizeExtractedQuoteResult(rawJson: Record<string, any>): Nor
     raw_itinerary_lines: Array.isArray(safe.raw_itinerary_lines)
       ? safe.raw_itinerary_lines.map((l: any) => String(l || "").trim()).filter(Boolean)
       : undefined,
+    itinerary_days: Array.isArray(safe.itinerary_days)
+      ? safe.itinerary_days
+          .filter((d: any) => d && typeof d === "object" && (d.title || d.description))
+          .map((d: any, idx: number) => ({
+            day_number: Number(d.day_number ?? d.day) || idx + 1,
+            date: d.date ? String(d.date).trim() : null,
+            city: d.city ? String(d.city).trim() : (d.location ? String(d.location).trim() : null),
+            title: String(d.title || `Dia ${Number(d.day_number ?? d.day) || idx + 1}`).trim(),
+            description: String(d.description || d.title || "").trim(),
+            hotel_name: d.hotel_name ? String(d.hotel_name).trim() : null,
+            overnight_city: d.overnight_city ? String(d.overnight_city).trim() : (d.city ? String(d.city).trim() : null),
+            included_meals: Array.isArray(d.included_meals) ? d.included_meals.map((m: any) => String(m).trim()).filter(Boolean) : [],
+            transfers: Array.isArray(d.transfers) ? d.transfers.map((t: any) => String(t).trim()).filter(Boolean) : [],
+            activities: Array.isArray(d.activities) ? d.activities.map((a: any) => String(a).trim()).filter(Boolean) : [],
+          }))
+      : undefined,
     confidence_by_field: confidence,
     review_flags: reviewFlags,
   };
@@ -587,6 +719,7 @@ export interface DeterministicItineraryDayInput {
   transfers?: Array<{ name?: string; title?: string; route_name?: string; route?: string; date?: string; kind?: string }>;
   tours?: Array<{ title?: string; description?: string; date?: string; duration?: string }>;
   rawItineraryLines?: string[];
+  structuredItineraryDays?: NormalizedExtractedItineraryDay[];
 }
 
 function addDaysIso(isoDate: string, daysToAdd: number): string {
@@ -620,6 +753,10 @@ export function buildDeterministicProposalItinerary(input: DeterministicItinerar
   title: string;
   description: string;
   location?: string;
+  hotel_name?: string;
+  overnight_city?: string;
+  transfers?: string[];
+  activities?: string[];
   included_meals?: string[];
 }> {
   const dest = (input.destination || "Destino").trim();
@@ -628,20 +765,54 @@ export function buildDeterministicProposalItinerary(input: DeterministicItinerar
   const transfers = Array.isArray(input.transfers) ? input.transfers : [];
   const flights = Array.isArray(input.flights) ? input.flights : [];
   const rawLines = Array.isArray(input.rawItineraryLines) ? input.rawItineraryLines.filter(Boolean) : [];
+  const structuredDays = Array.isArray(input.structuredItineraryDays) ? input.structuredItineraryDays.filter(Boolean) : [];
+
+  // 0. Prioridade máxima: roteiro dia a dia estruturado extraído pelo OCR
+  if (structuredDays.length >= 1) {
+    return structuredDays.map((d, idx) => {
+      const dayNumber = Number(d.day_number) || idx + 1;
+      const dayDate = d.date || (input.startDate ? addDaysIso(input.startDate, idx) : undefined);
+      const city = (d.city || d.overnight_city || dest).trim();
+      return {
+        id: `day-ocr-${dayNumber}`,
+        day_number: dayNumber,
+        date: dayDate || undefined,
+        title: d.title || `Dia ${dayNumber} • ${city}`,
+        description: d.description || d.title || "",
+        location: city,
+        hotel_name: d.hotel_name || undefined,
+        overnight_city: d.overnight_city || city,
+        transfers: d.transfers && d.transfers.length > 0 ? d.transfers : undefined,
+        activities: d.activities && d.activities.length > 0 ? d.activities : undefined,
+        included_meals: d.included_meals && d.included_meals.length > 0 ? d.included_meals : undefined,
+      };
+    });
+  }
 
   // 1. Se o documento enviado já trouxe linhas explícitas de roteiro ("Dia 1:", etc.)
   if (rawLines.length >= 2) {
     return rawLines.map((line, idx) => {
       const cleaned = line.replace(/^dia\s*\d+\s*[:\-•–]?\s*/i, "").trim();
-      const [firstClause, ...rest] = cleaned.split(/\.\s+/);
+      const colonSplit = cleaned.split(/\s*[:\-–]\s+/);
+      const titleCandidate = colonSplit.length > 1 ? colonSplit[0].trim() : cleaned.split(/\.\s+/)[0]?.trim();
       const dayDate = input.startDate ? addDaysIso(input.startDate, idx) : undefined;
+      const matchedHotel = dayDate
+        ? hotels.find((h) => {
+            const ci = String(h.checkin_date || h.check_in || "").slice(0, 10);
+            const co = String(h.checkout_date || h.check_out || "").slice(0, 10);
+            return ci && co && dayDate >= ci && dayDate <= co;
+          })
+        : undefined;
       return {
         id: `day-ocr-${idx + 1}`,
         day_number: idx + 1,
         date: dayDate || undefined,
-        title: firstClause ? firstClause.slice(0, 72) : `Dia ${idx + 1} • ${dest}`,
-        description: rest.length > 0 ? rest.join(". ") : cleaned,
-        location: dest,
+        title: titleCandidate ? titleCandidate.slice(0, 84) : `Dia ${idx + 1} • ${dest}`,
+        description: cleaned,
+        location: matchedHotel?.city || matchedHotel?.destination || dest,
+        hotel_name: matchedHotel?.hotel_name || undefined,
+        overnight_city: matchedHotel?.city || matchedHotel?.destination || dest,
+        included_meals: idx === 0 ? [] : inferMealsFromBoardBasis(matchedHotel?.board_basis || matchedHotel?.meal_plan),
       };
     });
   }
@@ -764,6 +935,13 @@ export function buildDeterministicProposalItinerary(input: DeterministicItinerar
       );
     }
 
+    const dayTransfers = currentDate
+      ? transfers
+          .filter((t) => String(t.date || "").slice(0, 10) === currentDate)
+          .map((t) => String(t.name || t.title || t.route_name || t.route || "").trim())
+          .filter(Boolean)
+      : [];
+
     days.push({
       id: `day-auto-${dayNumber}`,
       day_number: dayNumber,
@@ -771,6 +949,10 @@ export function buildDeterministicProposalItinerary(input: DeterministicItinerar
       title,
       description: parts.join(" "),
       location: activeLocation,
+      hotel_name: activeHotelName || undefined,
+      overnight_city: activeLocation,
+      transfers: dayTransfers.length > 0 ? dayTransfers : undefined,
+      activities: dayTours.length > 0 ? dayTours.map((t) => String(t.title || "").trim()).filter(Boolean) : undefined,
       included_meals: meals,
     });
   }
@@ -919,11 +1101,15 @@ export function extractOperatorQuoteDeterministically(
     childrenCount = parseInt(chdMatch[1] || chdMatch[2], 10);
   }
 
-  // 9. Hotéis
+  // 9. Hotéis (extrai todos os hotéis distintos do documento)
   const hotels: NormalizedExtractedHotel[] = [];
+  const seenHotelNames = new Set<string>();
   for (const line of lines) {
     if (/(?:hotel|resort|pousada|flat|su[íi]tes?|inn)\b/i.test(line) && !/transfer|traslado|voo|a[ée]reo/i.test(line)) {
       const hotelClean = cleanOperatorPromoPrefix(line).slice(0, 80);
+      const hotelKey = hotelClean.toLowerCase().trim();
+      if (!hotelKey || seenHotelNames.has(hotelKey)) continue;
+      seenHotelNames.add(hotelKey);
       let mealPlan: string | undefined;
       if (/all\s*inclusive/i.test(line)) mealPlan = "All Inclusive";
       else if (/meia\s*pens[ãa]o/i.test(line)) mealPlan = "Meia Pensão";
@@ -954,11 +1140,10 @@ export function extractOperatorQuoteDeterministically(
         checkout_date: travelEnd || null,
         nights_count: nights || null,
       });
-      break;
     }
   }
 
-  // 10. Voos
+  // 10. Voos (código, rotas IATA, horários, paradas, aeroportos de conexão e tempo de conexão)
   const flights: NormalizedExtractedFlight[] = [];
   const flightCodeRegex = /\b(LA|G3|AD|TP|AA|AF|JJ)\s*(\d{3,4})\b/gi;
   let fMatch: RegExpExecArray | null;
@@ -966,14 +1151,113 @@ export function extractOperatorQuoteDeterministically(
   while ((fMatch = flightCodeRegex.exec(clean)) !== null && fIdx < 6) {
     const code = fMatch[1].toUpperCase();
     const airline = code === "LA" ? "LATAM" : code === "G3" ? "GOL" : code === "AD" ? "Azul" : code === "TP" ? "TAP" : code;
+    const matchIndex = fMatch.index;
+    const lineStart = clean.lastIndexOf("\n", matchIndex);
+    const nextLineBreak = clean.indexOf("\n", matchIndex);
+    const afterNextLine = nextLineBreak === -1 ? clean.length : clean.indexOf("\n", nextLineBreak + 1);
+    const nextLinePreview =
+      nextLineBreak !== -1
+        ? clean.slice(nextLineBreak + 1, afterNextLine === -1 ? clean.length : afterNextLine)
+        : "";
+    const nextLineIsAnotherFlight = /\b(?:LA|G3|AD|TP|AA|AF|JJ)\s*\d{3,4}\b/i.test(nextLinePreview);
+    const contextEnd = nextLineIsAnotherFlight
+      ? nextLineBreak
+      : afterNextLine === -1
+        ? clean.length
+        : afterNextLine;
+    const flightContext = clean.slice(lineStart === -1 ? 0 : lineStart + 1, contextEnd === -1 ? clean.length : contextEnd);
+
+    const routeChainMatch = flightContext.match(/\b([A-Z]{3})\s*(?:->|→|\/|-)\s*([A-Z]{3})(?:\s*(?:->|→|\/|-)\s*([A-Z]{3}))?(?:\s*(?:->|→|\/|-)\s*([A-Z]{3}))?\b/);
+    const originIata = routeChainMatch?.[1];
+    const chainTail = routeChainMatch ? [routeChainMatch[2], routeChainMatch[3], routeChainMatch[4]].filter(Boolean) : [];
+    const destIata = chainTail.length > 0 ? chainTail[chainTail.length - 1] : undefined;
+    const chainConns = chainTail.length > 1 ? chainTail.slice(0, -1) : [];
+
+    const connAirportMatches = Array.from(
+      flightContext.matchAll(/(?:conex[aã]o|escala|parada|via)\s*(?:em|no|na)?\s*(?:\(?([A-Z]{3})\)?)/gi),
+    ).map((m) => m[1].toUpperCase());
+    const connectionAirports = Array.from(
+      new Set([...chainConns, ...connAirportMatches].filter((c) => c !== originIata && c !== destIata)),
+    );
+
+    const stopsMatch = flightContext.match(/(\d+)\s*(?:paradas?|conex[õo]es|conex[aã]o|escalas?)/i);
+    const isDirect = /\b(?:voo\s*direto|direto|sem\s*paradas?|non-?stop)\b/i.test(flightContext);
+    const parsedStops = stopsMatch
+      ? parseInt(stopsMatch[1], 10)
+      : isDirect
+        ? 0
+        : connectionAirports.length;
+
+    const waitMatch =
+      flightContext.match(/(?:tempo\s*de\s*conex[aã]o|conex[aã]o\s*(?:de|em\s*[A-Z]{3}\s*[:-]?)|espera\s*(?:de)?|escala\s*(?:de)?)\s*[:\-]?\s*(\d{1,2}\s*h(?:\s*\d{1,2}\s*m(?:in)?)?|\d{1,3}\s*m(?:in)?)/i) ||
+      flightContext.match(/\(\s*(\d{1,2}\s*h(?:\s*\d{1,2}\s*m(?:in)?)?)\s*(?:de\s*)?(?:conex[aã]o|espera)\s*\)/i);
+    const connectionWait = waitMatch ? waitMatch[1].replace(/\s+/g, " ").trim() : undefined;
+
+    const durationMatch = flightContext.match(/(?:dura[çc][aã]o(?:\s*total)?|tempo\s*(?:de\s*)?viagem)\s*[:\-]?\s*(\d{1,2}\s*h(?:\s*\d{1,2}\s*m(?:in)?)?)/i);
+    const totalDuration = durationMatch ? durationMatch[1].replace(/\s+/g, " ").trim() : undefined;
+
+    const timeMatches = Array.from(flightContext.matchAll(/\b([01]\d|2[0-3]):([0-5]\d)\b/g)).map((m) => `${m[1]}:${m[2]}`);
+
     flights.push({
+      leg: fIdx === 0 ? "ida" : "volta",
+      type: fIdx === 0 ? "outbound" : "return",
       airline,
       airline_name: airline,
       flight_number: `${code} ${fMatch[2]}`,
+      ...(originIata ? { origin_iata: originIata } : {}),
+      ...(destIata ? { destination_iata: destIata } : {}),
+      ...(timeMatches[0] ? { departure_time: timeMatches[0] } : {}),
+      ...(timeMatches[1] ? { arrival_time: timeMatches[1] } : {}),
       date: fIdx === 0 ? travelStart : travelEnd,
       departure_date: fIdx === 0 ? travelStart : travelEnd,
+      stops_count: Math.max(parsedStops, connectionAirports.length),
+      connections_count: Math.max(parsedStops, connectionAirports.length),
+      ...(connectionAirports.length > 0 ? { connection_airports: connectionAirports } : {}),
+      ...(connectionWait ? { connection_wait: connectionWait, layover_duration: connectionWait } : {}),
+      ...(totalDuration ? { duration: totalDuration, total_duration: totalDuration } : {}),
     });
     fIdx++;
+  }
+
+  // 10b. Traslados determinísticos (padrão Regular, só marca Privativo quando explícito)
+  const deterministicTransfers: NormalizedExtractedTransfer[] = [];
+  for (const line of lines) {
+    if (
+      /\b(?:transfer|traslado|transporte\s+aeroporto|receptivo)\b/i.test(line) &&
+      !/^(?:incluso|inclui|observa[çc][õo]es)/i.test(line)
+    ) {
+      const { transfer } = splitTransferAndCombinedTours(
+        {
+          name: line,
+          date: travelStart,
+        },
+        deterministicTransfers.length,
+      );
+      if (transfer) {
+        deterministicTransfers.push(transfer);
+      }
+    }
+  }
+
+  // 10c. Roteiro dia a dia determinístico ("Dia 1:", "Dia 2:", etc.)
+  const rawItineraryLines: string[] = [];
+  const itineraryDays: NormalizedExtractedItineraryDay[] = [];
+  for (const line of lines) {
+    const dayMatch = line.match(/^dia\s*(\d{1,2})\s*[:\-•–]?\s*(.+)$/i);
+    if (dayMatch) {
+      const dayNumber = parseInt(dayMatch[1], 10);
+      const body = dayMatch[2].trim();
+      const splitIdx = body.search(/\s*[:\-–]\s+/);
+      const dayTitle = splitIdx > 0 ? body.slice(0, splitIdx).trim() : body.slice(0, 72);
+      rawItineraryLines.push(line);
+      itineraryDays.push({
+        day_number: dayNumber,
+        title: dayTitle || `Dia ${dayNumber}`,
+        description: body,
+        city: destination || null,
+        overnight_city: destination || null,
+      });
+    }
   }
 
   // 11. Valores e Preços
@@ -1049,6 +1333,9 @@ export function extractOperatorQuoteDeterministically(
     children_count: childrenCount || 0,
     hotels,
     flights,
+    ...(deterministicTransfers.length > 0 ? { transfers: deterministicTransfers } : {}),
+    ...(rawItineraryLines.length > 0 ? { raw_itinerary_lines: rawItineraryLines } : {}),
+    ...(itineraryDays.length > 0 ? { itinerary_days: itineraryDays } : {}),
     gross_price_cents: grossPriceCents || null,
     taxes_cents: taxesCents || null,
     operator_net_cents: operatorNetCents || null,

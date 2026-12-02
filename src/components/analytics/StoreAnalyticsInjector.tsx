@@ -140,9 +140,11 @@ export function StoreAnalyticsInjector({
     }
   }, [googleSiteVerification, metaDomainVerification]);
 
-  // ── Meta Pixel (Multi-Pixel com deduplicacao DOM) ──────────────────────────
+  const canTrackPageView = dbPixels?.track_page_view ?? true;
+
+  // ── Meta Pixel (Multi-Pixel com deduplicacao DOM + eventID) ────────────────
   useEffect(() => {
-    if (metaPixelIds.length === 0) return;
+    if (!canTrackPageView || metaPixelIds.length === 0) return;
 
     if (!document.getElementById("waesy-meta-fbevents-base")) {
       const baseScript = document.createElement("script");
@@ -160,6 +162,7 @@ export function StoreAnalyticsInjector({
       document.head.appendChild(baseScript);
     }
 
+    const pageViewEventId = `pv_${storeId || "root"}_${pageContext}_${Date.now()}`;
     for (const rawPxId of metaPixelIds) {
       const pxId = String(rawPxId || "").trim();
       if (!/^[0-9]{5,25}$/.test(pxId)) continue;
@@ -168,11 +171,11 @@ export function StoreAnalyticsInjector({
       script.id = `meta-pixel-${pxId}`;
       script.textContent = `
         fbq('init', ${JSON.stringify(pxId)});
-        fbq('trackSingle', ${JSON.stringify(pxId)}, 'PageView');
+        fbq('trackSingle', ${JSON.stringify(pxId)}, 'PageView', {}, { eventID: ${JSON.stringify(pageViewEventId)} });
       `;
       document.head.appendChild(script);
     }
-  }, [metaPixelIds]);
+  }, [metaPixelIds, canTrackPageView, storeId, pageContext]);
 
   // ── Google Ads & Google Analytics 4 (gtag.js multi-id unificado) ──────────
   useEffect(() => {
@@ -209,6 +212,12 @@ export function StoreAnalyticsInjector({
         window.dataLayer = window.dataLayer || [];
         function gtag(){window.dataLayer.push(arguments);}
         window.gtag = window.gtag || gtag;
+        gtag('consent', 'default', {
+          ad_user_data: 'granted',
+          ad_personalization: 'granted',
+          ad_storage: 'granted',
+          analytics_storage: 'granted'
+        });
         gtag('js', new Date());
         ${allGoogleTags.map((id) => `gtag('config', ${JSON.stringify(id)});`).join("\n        ")}
       `;
@@ -222,15 +231,22 @@ export function StoreAnalyticsInjector({
     if (!canTrackViewContent) return;
     const fire = () => {
       const valueNum = productData.priceCents != null ? Number((productData.priceCents / 100).toFixed(2)) : 0;
-      if (metaPixelIds.length > 0 && typeof window.fbq === "function" && valueNum > 0) {
+      const dedupEventId = productData.id ? `view_content_${productData.id}` : undefined;
+      if (metaPixelIds.length > 0 && typeof window.fbq === "function") {
         for (const pxId of metaPixelIds) {
-          window.fbq("trackSingle", pxId, "ViewContent", {
-            content_ids: [productData.id],
-            content_name: productData.name,
-            content_category: productData.category,
-            value: valueNum,
-            currency: productData.currency || "BRL",
-          });
+          window.fbq(
+            "trackSingle",
+            pxId,
+            "ViewContent",
+            {
+              content_ids: productData.id ? [productData.id] : [],
+              content_name: productData.name,
+              content_category: productData.category,
+              value: valueNum,
+              currency: productData.currency || "BRL",
+            },
+            dedupEventId ? { eventID: dedupEventId } : undefined,
+          );
         }
       }
       if ((ga4Id || googleAdsId) && typeof window.gtag === "function") {

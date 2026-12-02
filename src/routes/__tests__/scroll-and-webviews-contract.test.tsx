@@ -78,4 +78,24 @@ describe("Scroll Global, Sticky Headers e Contratos Web-View", () => {
     expect(propostaSrc).toContain("h-11 sm:h-10 text-base md:text-sm rounded-lg flex-1");
     expect(propostaSrc).toContain("size-11 min-h-11 min-w-11 sm:size-10 sm:min-h-0 sm:min-w-0");
   });
+
+  it("Kanban de Tarefas trava altura na viewport e mantém scroll independente por coluna", () => {
+    const tarefasSrc = readRel("src/routes/workspace.tarefas.tsx");
+    expect(tarefasSrc).toContain('viewMode === "kanban" && "sm:h-full sm:overflow-hidden"');
+    expect(tarefasSrc).toContain("flex-1 min-h-0 flex flex-col");
+
+    const taskKanbanSrc = readRel("src/components/tasks/task-kanban.tsx");
+    expect(taskKanbanSrc).toContain("fitViewport");
+    expect(taskKanbanSrc).not.toContain("h-[calc(100dvh");
+
+    const fullKanbanSrc = readRel("src/components/workspace/kanban/full-viewport-kanban.tsx");
+    expect(fullKanbanSrc).not.toContain("min-h-144");
+    expect(fullKanbanSrc).not.toContain("overflow-y-auto no-scrollbar");
+    expect(fullKanbanSrc).toContain("flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy");
+    expect(fullKanbanSrc).toContain("e.currentTarget.contains(e.relatedTarget as Node)");
+
+    const stageNavSrc = readRel("src/components/workspace/kanban/kanban-stage-navigator.tsx");
+    expect(stageNavSrc).toContain("container.scrollTo(");
+    expect(stageNavSrc).not.toContain("scrollIntoView(");
+  });
 });

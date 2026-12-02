@@ -47,6 +47,8 @@ export interface KanbanStageDTO {
   department?: KanbanDepartment;
   niche?: KanbanNiche;
   synonyms?: string[];
+  conversion_event_name?: string | null;
+  auto_cadence_workflow_id?: string | null;
 }
 
 export interface KanbanPresetDefinition {
@@ -428,6 +430,8 @@ const StageSchema = z.object({
   department: z.enum(["rh", "compras", "operacoes", "comercial", "projetos", "geral"]).optional(),
   niche: z.string().min(1).max(64).optional(),
   synonyms: z.array(z.string()).optional(),
+  conversion_event_name: z.string().max(64).nullable().optional(),
+  auto_cadence_workflow_id: z.string().uuid().nullable().optional(),
 });
 
 /**
@@ -504,6 +508,8 @@ export const listKanbanStages = createServerFn({ method: "GET" })
           niche: r.niche ?? defaultMatch?.niche,
           description: r.description ?? defaultMatch?.description,
           synonyms: defaultMatch?.synonyms,
+          conversion_event_name: r.conversion_event_name ?? null,
+          auto_cadence_workflow_id: r.auto_cadence_workflow_id ?? null,
         };
       });
     } catch (err: any) {
@@ -548,6 +554,8 @@ export const saveKanbanStages = createServerFn({ method: "POST" })
         department: s.department ?? null,
         niche: s.niche ?? null,
         description: s.description ?? null,
+        conversion_event_name: s.conversion_event_name ?? null,
+        auto_cadence_workflow_id: s.auto_cadence_workflow_id ?? null,
         updated_at: new Date().toISOString(),
       }));
 
@@ -556,7 +564,16 @@ export const saveKanbanStages = createServerFn({ method: "POST" })
         .upsert(recordsToUpsert, { onConflict: "store_id,module,stage_key" });
 
       if (error && /column .* does not exist/i.test(error.message || "")) {
-        const legacyRecords = recordsToUpsert.map(({ wip_limit: _w, phase_rules: _r, automations: _a, ...rest }) => rest);
+        const legacyRecords = recordsToUpsert.map(
+          ({
+            wip_limit: _w,
+            phase_rules: _r,
+            automations: _a,
+            conversion_event_name: _ce,
+            auto_cadence_workflow_id: _ac,
+            ...rest
+          }) => rest,
+        );
         const fallbackRes = await db
           .from("kanban_stage_configs")
           .upsert(legacyRecords, { onConflict: "store_id,module,stage_key" });

@@ -713,8 +713,15 @@ export function WaesyDocumentEditor({
         isWordHeader ? "shrink-0 z-20 bg-card px-4 py-2" : "bg-muted/30 p-2",
       )}
     >
-      {/* Linha Principal: Ribbon estilo Word / Google Docs */}
-      <div className="flex flex-wrap items-center gap-1">
+      {/* Linha Principal: Ribbon estilo Word / Google Docs (linha única em desktop) */}
+      <div className={cn(
+        "flex items-center gap-2",
+        isWordHeader ? "flex-nowrap" : "flex-wrap gap-1",
+      )}>
+        <div className={cn(
+          "flex items-center gap-1 min-w-0",
+          isWordHeader ? "flex-1 overflow-x-auto table-container py-1" : "flex-wrap flex-1",
+        )}>
         {toolbarBtn(false, "Desfazer", <Undo2 className="size-4" />, () =>
           editor?.chain().focus().undo().run(),
         )}
@@ -871,7 +878,9 @@ export function WaesyDocumentEditor({
             () => setShowExtraCompactTools((prev) => !prev),
           )}
 
-        <div className="ml-auto flex items-center gap-2">
+        </div>
+
+        <div className="ml-auto flex items-center gap-2 shrink-0">
           {!isCompactToolbar && (
             <select
               aria-label="Espaçamento do documento"
@@ -1212,7 +1221,7 @@ export function WaesyDocumentEditor({
         className={cn("flex flex-col h-full min-h-0 w-full overflow-hidden bg-muted/40", className)}
       >
         {ribbonHeaderNode}
-        <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 md:p-8 flex justify-center items-start">
+        <div className="flex-1 min-h-0 overflow-y-auto pt-6 pb-16 px-4 sm:px-6 md:px-8 flex justify-center items-start">
           {paperSurfaceNode}
         </div>
       </div>

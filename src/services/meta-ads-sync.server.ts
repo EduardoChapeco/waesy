@@ -139,10 +139,14 @@ export async function syncStoreMetaAdsHierarchy(params: {
   let adsSynced = 0;
 
   for (const acc of accounts || []) {
-    const rawToken = (acc as any).access_token_encrypted || (acc as any).access_token || "";
+    const rawToken =
+      (acc as any).oauth_access_token ||
+      (acc as any).access_token_encrypted ||
+      (acc as any).access_token ||
+      "";
     if (!rawToken) continue;
     let accessToken = String(rawToken);
-    if (accessToken.includes(":")) {
+    if (accessToken.includes(":") || accessToken.startsWith("enc:")) {
       try {
         accessToken = decryptSecret(accessToken);
       } catch {
@@ -167,7 +171,7 @@ export async function syncStoreMetaAdsHierarchy(params: {
         "insights.date_preset(last_30d){spend,impressions,clicks,actions}",
       ].join(",");
 
-      const url = `https://graph.facebook.com/v20.0/${encodeURIComponent(actId)}/campaigns?fields=${encodeURIComponent(fields)}&limit=50&access_token=${encodeURIComponent(accessToken)}`;
+      const url = `https://graph.facebook.com/v22.0/${encodeURIComponent(actId)}/campaigns?fields=${encodeURIComponent(fields)}&limit=50&access_token=${encodeURIComponent(accessToken)}`;
       const res = await fetch(url, { signal: AbortSignal.timeout(12000) });
       if (!res.ok) continue;
       const json = (await res.json().catch(() => ({}))) as { data?: Array<Record<string, any>> };

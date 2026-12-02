@@ -215,6 +215,12 @@ export const IngestOperatorSyncBatchSchema = z.object({
       telefone: z.string().optional().default(""),
       hotel: z.string().optional().default(""),
       acomodacao: z.string().optional().default(""),
+      regimeAlimentar: z.string().optional().default(""),
+      vendedor: z.string().optional().default(""),
+      unidade: z.string().optional().default(""),
+      observacoes: z.string().optional().default(""),
+      emergencia24h: z.string().optional().default(""),
+      regrasCancelamento: z.string().optional().default(""),
       formaPagto: z.string().optional().default(""),
       statusPagto: z.string().optional().default("Aprovado"),
       scoreConfianca: z.number().optional().default(75),
@@ -227,10 +233,53 @@ export const IngestOperatorSyncBatchSchema = z.object({
             tipo: z.string().optional().default("ADT"),
             birthDate: z.string().optional().default(""),
             nasc: z.string().optional().default(""),
+            idade: z.union([z.string(), z.number()]).optional().default(""),
             cpf: z.string().optional().default(""),
+            rg: z.string().optional().default(""),
+            passaporte: z.string().optional().default(""),
+            validadeDocumento: z.string().optional().default(""),
+            email: z.string().optional().default(""),
+            telefone: z.string().optional().default(""),
+            nacionalidade: z.string().optional().default(""),
+            quarto: z.string().optional().default(""),
+            assento: z.string().optional().default(""),
             titular: z.boolean().optional().default(false),
           }),
         )
+        .default([]),
+      voos: z.array(z.record(z.any())).optional().default([]),
+      hoteis: z.array(z.record(z.any())).optional().default([]),
+      transfers: z.array(z.record(z.any())).optional().default([]),
+      passeios: z.array(z.record(z.any())).optional().default([]),
+      seguros: z.array(z.record(z.any())).optional().default([]),
+      boletos: z
+        .array(
+          z.object({
+            numeroParcela: z.number().int().positive().optional().default(1),
+            totalParcelas: z.number().int().nonnegative().optional().default(1),
+            vencimento: z.string().optional().default(""),
+            valor: z.union([z.string(), z.number()]).optional().default("0,00"),
+            linhaDigitavel: z.string().optional().default(""),
+            pixCopiaECola: z.string().optional().default(""),
+            pdfUrl: z.string().optional().default(""),
+            linkPagamento: z.string().optional().default(""),
+            status: z.string().optional().default("pending"),
+            bancoEmissor: z.string().optional().default(""),
+            canalPagamento: z.string().optional().default("boleto_bancario"),
+          }),
+        )
+        .optional()
+        .default([]),
+      documentos: z
+        .array(
+          z.object({
+            categoria: z.string().optional().default("operator_confirmation"),
+            titulo: z.string().optional().default("Documento da Reserva"),
+            url: z.string().optional().default(""),
+            codigoConfirmacao: z.string().optional().default(""),
+          }),
+        )
+        .optional()
         .default([]),
     }),
   ),
@@ -249,6 +298,63 @@ export const ingestOperatorSyncBatch = createServerFn({ method: "POST" })
       sourceKind: "csv_import",
       items,
     });
+  });
+
+export const ListImportedOperatorTripsSchema = z
+  .object({
+    limit: z.number().int().min(1).max(100).default(50),
+  })
+  .default({});
+
+export const listImportedOperatorTrips = createServerFn({ method: "GET" })
+  .validator(ListImportedOperatorTripsSchema)
+  .handler(async ({ data }) => {
+    const { limit = 50 } = data ?? {};
+    const identity = await requireStaff();
+    const supabase = getServerClient();
+
+    const { data: trips, error } = await supabase
+      .from("tourism_trips")
+      .select(
+        "id, trip_number, title, destination_city, travel_start_date, travel_end_date, total_cents, status, client_name, operator_name, created_at, updated_at",
+      )
+      .eq("store_id", identity.store_id)
+      .ilike("trip_number", "OP-%")
+      .order("updated_at", { ascending: false })
+      .limit(limit);
+
+    if (error) {
+      throw new Error(`Não foi possível listar viagens importadas: ${error.message}`);
+    }
+
+    const rows = trips || [];
+    if (rows.length === 0) return [];
+
+    const tripIds = rows.map((t: any) => t.id);
+    const [paxRes, bolRes, docRes] = await Promise.all([
+      supabase.from("trip_passengers").select("trip_id").in("trip_id", tripIds),
+      supabase.from("travel_trip_installment_boletos").select("trip_id").in("trip_id", tripIds),
+      supabase.from("travel_trip_official_documents").select("trip_id").in("trip_id", tripIds),
+    ]);
+
+    const countBy = (arr: any[] | null | undefined) => {
+      const m = new Map<string, number>();
+      for (const item of arr || []) {
+        if (item?.trip_id) m.set(item.trip_id, (m.get(item.trip_id) || 0) + 1);
+      }
+      return m;
+    };
+
+    const paxCount = countBy(paxRes.data);
+    const bolCount = countBy(bolRes.data);
+    const docCount = countBy(docRes.data);
+
+    return rows.map((t: any) => ({
+      ...t,
+      passengers_count: paxCount.get(t.id) || 0,
+      boletos_count: bolCount.get(t.id) || 0,
+      documents_count: docCount.get(t.id) || 0,
+    }));
   });
 
 

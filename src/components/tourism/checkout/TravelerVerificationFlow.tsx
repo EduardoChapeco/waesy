@@ -225,15 +225,19 @@ export const TravelerVerificationFlow: React.FC<TravelerVerificationFlowProps> =
               <input
                 id="doc_file_input"
                 type="file"
-                accept="image/*"
+                accept="image/*,application/pdf,.pdf"
                 capture="environment"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
                   if (file) {
+                    if (file.size > 9 * 1024 * 1024) {
+                      toast.error("O arquivo do documento deve ter no máximo 9 MB.");
+                      return;
+                    }
                     const reader = new FileReader();
                     reader.onload = () => setDocumentUrl(reader.result as string);
                     reader.readAsDataURL(file);
-                    toast.success("Foto do documento carregada com sucesso.");
+                    toast.success("Documento carregado com sucesso.");
                   }
                 }}
                 className="hidden"
@@ -245,12 +249,19 @@ export const TravelerVerificationFlow: React.FC<TravelerVerificationFlowProps> =
                 className="w-full h-11 min-h-11 rounded-lg text-xs font-bold gap-2 cursor-pointer border-dashed border-primary/40 text-primary hover:bg-primary/5 focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <Upload className="size-4" />
-                <span>{documentUrl ? "Substituir Foto do Documento" : "Tirar Foto ou Carregar Documento"}</span>
+                <span>{documentUrl ? "Substituir Documento (Foto ou PDF)" : "Tirar Foto ou Enviar Documento/CNH PDF"}</span>
               </Button>
             </div>
             {documentUrl && (
               <div className="relative rounded-lg overflow-hidden border border-border/70 max-h-40 bg-muted/20 flex items-center justify-center p-2">
-                <img src={documentUrl} alt="Documento Carregado" className="max-h-36 object-contain rounded" />
+                {documentUrl.startsWith("data:application/pdf") || documentUrl.toLowerCase().includes(".pdf") ? (
+                  <div className="flex items-center gap-2 py-4 px-3 text-xs font-semibold text-foreground">
+                    <ShieldCheck className="size-4 text-primary shrink-0" />
+                    <span>Documento PDF oficial anexado (pronto para OCR)</span>
+                  </div>
+                ) : (
+                  <img src={documentUrl} alt="Documento Carregado" className="max-h-36 object-contain rounded" />
+                )}
               </div>
             )}
           </div>

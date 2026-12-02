@@ -30,8 +30,13 @@ export function AiAutonomousAgentsConfigPanel() {
     sandbox_allowed_phones: [],
     max_consecutive_turns: 6,
     cooldown_seconds: 10,
+    burst_debounce_ms: 2500,
     humanize_chunks: true,
+    smart_ura_bypass: true,
     voice_replies_enabled: false,
+    voice_reply_policy: "disabled",
+    voice_gender: "female",
+    voice_accent: "neutro",
   });
   const [sandboxPhonesText, setSandboxPhonesText] = useState("");
 
@@ -252,7 +257,87 @@ export function AiAutonomousAgentsConfigPanel() {
             className="h-11"
           />
         </div>
-        <div className="flex flex-col justify-end gap-2">
+        <div className="space-y-1">
+          <label className="text-xs font-semibold text-foreground" htmlFor="ai-burst-debounce">
+            Janela anti-rajada (ms)
+          </label>
+          <Input
+            id="ai-burst-debounce"
+            type="number"
+            min={0}
+            max={15000}
+            step={250}
+            value={config.burst_debounce_ms}
+            onChange={(e) =>
+              setConfig((prev) => ({
+                ...prev,
+                burst_debounce_ms: Math.min(15000, Math.max(0, Number(e.target.value) || 0)),
+              }))
+            }
+            className="h-11"
+          />
+        </div>
+        <div className="space-y-1 sm:col-span-2">
+          <label className="text-xs font-semibold text-foreground" htmlFor="ai-voice-policy">
+            Política de resposta em voz
+          </label>
+          <select
+            id="ai-voice-policy"
+            value={config.voice_reply_policy}
+            onChange={(e) => {
+              const policy = e.target.value as StoreAiAutomationConfig["voice_reply_policy"];
+              setConfig((prev) => ({
+                ...prev,
+                voice_reply_policy: policy,
+                voice_replies_enabled: policy !== "disabled",
+              }));
+            }}
+            className="h-11 w-full rounded-lg border border-input bg-background px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <option value="disabled">Somente texto (áudio manual)</option>
+            <option value="mirror_customer_audio">Espelhar quando cliente enviar áudio</option>
+            <option value="always_short">Sempre em notas de voz curtas</option>
+          </select>
+        </div>
+        <div className="space-y-1">
+          <label className="text-xs font-semibold text-foreground" htmlFor="ai-voice-gender">
+            Timbre e sotaque (Voz IA)
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            <select
+              id="ai-voice-gender"
+              aria-label="Timbre da voz IA"
+              value={config.voice_gender}
+              onChange={(e) =>
+                setConfig((prev) => ({
+                  ...prev,
+                  voice_gender: e.target.value as StoreAiAutomationConfig["voice_gender"],
+                }))
+              }
+              className="h-11 rounded-lg border border-input bg-background px-2 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <option value="female">Feminina</option>
+              <option value="male">Masculina</option>
+            </select>
+            <select
+              aria-label="Sotaque da voz IA"
+              value={config.voice_accent}
+              onChange={(e) =>
+                setConfig((prev) => ({
+                  ...prev,
+                  voice_accent: e.target.value as StoreAiAutomationConfig["voice_accent"],
+                }))
+              }
+              className="h-11 rounded-lg border border-input bg-background px-2 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <option value="neutro">Neutro BR</option>
+              <option value="paulista">Paulista</option>
+              <option value="carioca">Carioca</option>
+              <option value="sulista">Sulista</option>
+            </select>
+          </div>
+        </div>
+        <div className="sm:col-span-3 flex flex-wrap gap-3">
           <label className="flex items-center gap-2 min-h-11 px-3 rounded-lg border border-border cursor-pointer">
             <input
               type="checkbox"
@@ -265,8 +350,28 @@ export function AiAutonomousAgentsConfigPanel() {
           <label className="flex items-center gap-2 min-h-11 px-3 rounded-lg border border-border cursor-pointer">
             <input
               type="checkbox"
+              checked={config.smart_ura_bypass}
+              onChange={(e) => setConfig((prev) => ({ ...prev, smart_ura_bypass: e.target.checked }))}
+              className="size-4 rounded border-input"
+            />
+            <span className="text-xs font-medium text-foreground">Pular URA quando cliente enviar demanda completa</span>
+          </label>
+          <label className="flex items-center gap-2 min-h-11 px-3 rounded-lg border border-border cursor-pointer">
+            <input
+              type="checkbox"
               checked={config.voice_replies_enabled}
-              onChange={(e) => setConfig((prev) => ({ ...prev, voice_replies_enabled: e.target.checked }))}
+              onChange={(e) => {
+                const enabled = e.target.checked;
+                setConfig((prev) => ({
+                  ...prev,
+                  voice_replies_enabled: enabled,
+                  voice_reply_policy: enabled
+                    ? prev.voice_reply_policy === "disabled"
+                      ? "mirror_customer_audio"
+                      : prev.voice_reply_policy
+                    : "disabled",
+                }));
+              }}
               className="size-4 rounded border-input"
             />
             <Volume2 className="size-3.5 text-muted-foreground" />

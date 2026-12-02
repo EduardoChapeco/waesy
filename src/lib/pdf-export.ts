@@ -5,7 +5,6 @@
  * neutralização de escala CSS visual (anti-blur / anti-miniaturização) e
  * suporte a paginação multi-folhas estruturada para documentos editoriais e A4.
  */
-import { sanitizeElementImagesForCanvas } from "@/lib/canvas/cors-safe-image";
 import {
   downloadCanvasAsPng,
   renderElementToCanvasSafe,
@@ -15,21 +14,24 @@ interface TransformBackup {
   element: HTMLElement;
   transform: string;
   transformOrigin: string;
+  transition: string;
 }
 
 /**
- * Neutraliza temporariamente transformações CSS de escala visual (zoom de viewport)
+ * Neutraliza temporariamente transformações e transições CSS de escala visual (zoom de viewport)
  * que degradam a resolução e miniaturizam elementos na captura do html2canvas.
  */
 function neutralizeTransforms(target: HTMLElement): () => void {
   const backups: TransformBackup[] = [];
 
-  // Salva e zera no elemento alvo
+  // Salva e zera transform + transition no elemento alvo (evita capturar no meio de transition-transform 200ms)
   backups.push({
     element: target,
     transform: target.style.transform,
     transformOrigin: target.style.transformOrigin,
+    transition: target.style.transition,
   });
+  target.style.transition = "none";
   target.style.transform = "none";
 
   // Salva e zera em pais diretos caso tenham escala ativa
@@ -40,17 +42,23 @@ function neutralizeTransforms(target: HTMLElement): () => void {
         element: parent,
         transform: parent.style.transform,
         transformOrigin: parent.style.transformOrigin,
+        transition: parent.style.transition,
       });
+      parent.style.transition = "none";
       parent.style.transform = "none";
     }
     parent = parent.parentElement;
   }
+
+  // Força reflow síncrono para garantir geometria 1:1 antes de getBoundingClientRect/html2canvas
+  void target.offsetHeight;
 
   // Retorna função restauradora
   return () => {
     for (const b of backups) {
       b.element.style.transform = b.transform;
       b.element.style.transformOrigin = b.transformOrigin;
+      b.element.style.transition = b.transition;
     }
   };
 }
@@ -117,15 +125,7 @@ export async function exportElementAsImage(
     typeof filenameOrOptions === "object" ? filenameOrOptions.backgroundColor ?? null : null;
   const resolvedBg = resolveCanvasExportBg(element, customBg);
 
-  // Sanitização de imagens externas para Base64 segura contra CORS
-  await sanitizeElementImagesForCanvas(element);
-
-  // Aguarda fontes remotas terminarem carregamento
-  if (document.fonts?.ready) {
-    await document.fonts.ready;
-  }
-
-  // Neutraliza transformações de zoom de tela para renderização na resolução nativa 1:1
+  // Neutraliza transformações e transições de zoom de tela para renderização na resolução nativa 1:1
   const restoreTransforms = neutralizeTransforms(element);
 
   try {
@@ -198,6 +198,11 @@ export function computeSmartPdfPageSlices(
   return slices;
 }
 
+export interface ExportPdfOptions {
+  defaultOrientation?: "p" | "l";
+  backgroundColor?: string | null;
+}
+
 /**
  * Captura um elemento DOM e exporta como Documento PDF em alta resolução.
  * Suporta paginação estruturada automática por folhas (.document-page / .a4-page)
@@ -206,15 +211,20 @@ export function computeSmartPdfPageSlices(
 export async function exportElementAsPdf(
   elementId: string,
   filename: string = "proposta-de-viagem.pdf",
-  defaultOrientation: "p" | "l" = "p"
+  orientationOrOptions?: "p" | "l" | ExportPdfOptions
 ): Promise<Blob> {
+  const defaultOrientation =
+    typeof orientationOrOptions === "string"
+      ? orientationOrOptions
+      : orientationOrOptions?.defaultOrientation;
+  const explicitPdfBg =
+    typeof orientationOrOptions === "object" && orientationOrOptions !== null
+      ? orientationOrOptions.backgroundColor
+      : undefined;
   const element = document.getElementById(elementId);
   if (!element) {
     throw new Error(`Elemento #${elementId} não encontrado na página.`);
   }
-
-  // 🛡️ Sanitização de imagens externas para Base64 segura contra CORS
-  await sanitizeElementImagesForCanvas(element);
 
   // Oculta botões e controles interativos marcados como no-print
   const noPrintElements = element.querySelectorAll(".no-print");
@@ -225,12 +235,7 @@ export async function exportElementAsPdf(
     htmlEl.style.display = "none";
   });
 
-  // Aguarda carregamento de fontes
-  if (document.fonts?.ready) {
-    await document.fonts.ready;
-  }
-
-  // Neutraliza transformações de zoom de tela
+  // Neutraliza transformações e transições de zoom de tela antes de medir blocos e capturar
   const restoreTransforms = neutralizeTransforms(element);
 
   try {
@@ -284,7 +289,7 @@ export async function exportElementAsPdf(
     }
 
     // ── MODO DOCUMENTO CONTÍNUO / LÂMINA ÚNICA COM PAGINAÇÃO INTELIGENTE ──
-    const resolvedPdfBg = resolveCanvasExportBg(element);
+    const resolvedPdfBg = resolveCanvasExportBg(element, explicitPdfBg);
     const elemRect = element.getBoundingClientRect();
     const blockElements = Array.from(
       element.querySelectorAll<HTMLElement>(".break-inside-avoid, section, article"),
@@ -306,7 +311,29 @@ export async function exportElementAsPdf(
     });
 
     const isCanvasLandscape = canvas.width > canvas.height;
-    const orientation = defaultOrientation || (isCanvasLandscape ? "l" : "p");
+    const orientation = defaultOrientation ?? (isCanvasLandscape ? "l" : "p");
+    const aspectRatio = Math.max(canvas.width, canvas.height) / Math.max(1, Math.min(canvas.width, canvas.height));
+
+    // Lâminas 16:9 (widescreen) ou 9:16 (story) de folha única preservam proporção exata sem cortes A4
+    const isSingleSlideFormat =
+      (isCanvasLandscape && aspectRatio >= 1.55 && aspectRatio <= 2.1) ||
+      (!isCanvasLandscape && aspectRatio >= 1.6 && aspectRatio <= 2.1 && canvas.width >= 1800);
+
+    if (isSingleSlideFormat) {
+      const pxToMm = 25.4 / 96;
+      const slideW = Math.max(100, (canvas.width / renderScale) * pxToMm);
+      const slideH = Math.max(100, (canvas.height / renderScale) * pxToMm);
+      const pdf = new jsPDF({
+        orientation: slideW > slideH ? "l" : "p",
+        unit: "mm",
+        format: [slideW, slideH],
+      });
+      const imgData = canvas.toDataURL("image/jpeg", 0.95);
+      pdf.addImage(imgData, "JPEG", 0, 0, slideW, slideH);
+      pdf.save(filename);
+      return pdf.output("blob");
+    }
+
     const pdf = new jsPDF(orientation, "mm", "a4");
 
     const pageWidth = pdf.internal.pageSize.getWidth();

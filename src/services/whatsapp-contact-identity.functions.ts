@@ -9,7 +9,7 @@ import {
   canonicalizeWhatsAppPhoneE164,
 } from "@/lib/whatsapp-canonical-phone";
 
-const providerSchema = z.enum(["whatsapp_cloud_api", "evolution_api", "wasender_api", "render_bridge", "custom_webhook"]);
+const providerSchema = z.enum(["whatsapp_cloud_api", "evolution_api", "wasender_api", "instagram_graph_api", "render_bridge", "custom_webhook"]);
 const contactScopeSchema = z.enum(["lead", "internal_team", "stakeholder", "supplier", "ignored"]);
 const phoneSchema = z.string().trim().min(7).max(32);
 
@@ -117,20 +117,22 @@ export const upsertWhatsAppContactIdentity = createServerFn({ method: "POST" })
         ...(existing?.metadata && typeof existing.metadata === "object" ? existing.metadata : {}),
         contact_scope: resolvedScope,
         suppress_lead_capture: resolvedSuppress,
+        ...(data.displayName ? { name_locked_by_staff: true } : {}),
         ...(data.internalRoleLabel !== undefined ? { internal_role_label: data.internalRoleLabel } : {}),
       },
+      ...(data.displayName ? { name_locked_by_staff: true } : {}),
     };
     let savedIdentity: any = null;
     if (existing) {
       let updRes = await db.from("whatsapp_contact_identities").update(scopedPayload).eq("id", existing.id).eq("store_id", identity.store_id).select().single();
-      if (updRes.error && /contact_scope|suppress_lead_capture|column/i.test(updRes.error.message || "")) {
+      if (updRes.error && /contact_scope|suppress_lead_capture|name_locked_by_staff|column/i.test(updRes.error.message || "")) {
         updRes = await db.from("whatsapp_contact_identities").update({ ...basePayload, metadata: scopedPayload.metadata }).eq("id", existing.id).eq("store_id", identity.store_id).select().single();
       }
       if (updRes.error) throw new Error(`Falha ao atualizar identidade WhatsApp: ${updRes.error.message}`);
       savedIdentity = updRes.data;
     } else {
       let insRes = await db.from("whatsapp_contact_identities").insert(scopedPayload).select().single();
-      if (insRes.error && /contact_scope|suppress_lead_capture|column/i.test(insRes.error.message || "")) {
+      if (insRes.error && /contact_scope|suppress_lead_capture|name_locked_by_staff|column/i.test(insRes.error.message || "")) {
         insRes = await db.from("whatsapp_contact_identities").insert({ ...basePayload, metadata: scopedPayload.metadata }).select().single();
       }
       if (insRes.error) throw new Error(`Falha ao criar identidade WhatsApp: ${insRes.error.message}`);
@@ -229,6 +231,7 @@ export const updateWhatsAppContactScope = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const identity = await getServerIdentity();
     const targetStoreId = data.storeId || identity.store_id;
+    if (!targetStoreId) throw new Error("Loja obrigatória.");
     assertStoreAccess(identity, STAFF_ROLES, targetStoreId);
     const db = getServerClient();
     const nowIso = new Date().toISOString();
@@ -238,16 +241,22 @@ export const updateWhatsAppContactScope = createServerFn({ method: "POST" })
     let resolvedLeadId: string | null = null;
     let threadMeta: Record<string, any> = {};
 
+    let resolvedPhoneFromThread: string | null = null;
     if (data.threadId) {
       const { data: threadRow } = await db
         .from("chat_threads")
-        .select("id, channel_identity_id, lead_id, metadata")
+        .select("id, channel_identity_id, lead_id, primary_phone_e164, entity_id, metadata")
         .eq("id", data.threadId)
         .eq("store_id", targetStoreId)
         .maybeSingle();
       if (threadRow) {
         resolvedIdentityId = resolvedIdentityId || (threadRow as any).channel_identity_id || null;
         resolvedLeadId = (threadRow as any).lead_id || null;
+        resolvedPhoneFromThread =
+          (threadRow as any).primary_phone_e164 ||
+          (typeof (threadRow as any).entity_id === "string" && !(threadRow as any).entity_id.includes("@g.us")
+            ? (threadRow as any).entity_id
+            : null);
         threadMeta =
           threadRow.metadata && typeof threadRow.metadata === "object"
             ? (threadRow.metadata as Record<string, any>)
@@ -255,15 +264,17 @@ export const updateWhatsAppContactScope = createServerFn({ method: "POST" })
       }
     }
 
+    let contactPhoneForSuppression: string | null = resolvedPhoneFromThread;
     if (resolvedIdentityId) {
       const { data: idRow } = await db
         .from("whatsapp_contact_identities")
-        .select("id, lead_id, metadata")
+        .select("id, lead_id, phone_e164, metadata")
         .eq("id", resolvedIdentityId)
         .eq("store_id", targetStoreId)
         .maybeSingle();
       if (idRow) {
         resolvedLeadId = resolvedLeadId || (idRow as any).lead_id || null;
+        if ((idRow as any).phone_e164) contactPhoneForSuppression = String((idRow as any).phone_e164);
         const nextIdMeta = {
           ...(idRow.metadata && typeof idRow.metadata === "object" ? (idRow.metadata as Record<string, any>) : {}),
           contact_scope: data.contactScope,
@@ -295,6 +306,43 @@ export const updateWhatsAppContactScope = createServerFn({ method: "POST" })
             .eq("store_id", targetStoreId);
         }
       }
+    } else if (contactPhoneForSuppression) {
+      // Thread sincronizada sem channel_identity_id: sincroniza identidades correspondentes pelo telefone canônico
+      const { buildCanonicalPhoneVariants } = await import("@/lib/whatsapp-canonical-phone");
+      const phoneVars = buildCanonicalPhoneVariants(contactPhoneForSuppression);
+      if (phoneVars.length > 0) {
+        await db
+          .from("whatsapp_contact_identities")
+          .update({
+            contact_scope: data.contactScope,
+            suppress_lead_capture: suppressed,
+            internal_role_label: data.internalRoleLabel ?? null,
+            muted_at: suppressed ? nowIso : null,
+            ...(data.archiveLinkedLead ? { lead_id: null } : {}),
+            updated_at: nowIso,
+          })
+          .eq("store_id", targetStoreId)
+          .in("phone_e164", phoneVars)
+          .then(() => null, () => null);
+      }
+    }
+
+    // Sincroniza lista store-level redundante (imune a troca de instância/provider/JID)
+    const targetSuppressionPhone = contactPhoneForSuppression;
+    if (targetSuppressionPhone) {
+      const {
+        upsertStoreCommercialIgnorePhone,
+        removeStoreCommercialIgnorePhone,
+      } = await import("@/lib/whatsapp-contact-suppression.server");
+      if (suppressed) {
+        await upsertStoreCommercialIgnorePhone(db, targetStoreId, targetSuppressionPhone, {
+          scope: data.contactScope,
+          label: data.internalRoleLabel ?? null,
+          actorId: identity.id,
+        });
+      } else {
+        await removeStoreCommercialIgnorePhone(db, targetStoreId, targetSuppressionPhone);
+      }
     }
 
     let archivedLeadId: string | null = null;
@@ -304,32 +352,17 @@ export const updateWhatsAppContactScope = createServerFn({ method: "POST" })
       if (resolvedLeadId) targetIdsToArchive.add(resolvedLeadId);
 
       // Também identifica eventuais leads abertos criados por engano para o mesmo telefone do contato interno
-      let contactPhone: string | null = null;
-      if (resolvedIdentityId) {
-        const { data: idPhoneRow } = await db
-          .from("whatsapp_contact_identities")
-          .select("phone_e164")
-          .eq("id", resolvedIdentityId)
-          .eq("store_id", targetStoreId)
-          .maybeSingle();
-        if (idPhoneRow?.phone_e164) contactPhone = String(idPhoneRow.phone_e164);
-      }
-      if (!contactPhone && data.threadId) {
-        const { data: thPhoneRow } = await db
-          .from("chat_threads")
-          .select("primary_phone_e164")
-          .eq("id", data.threadId)
-          .eq("store_id", targetStoreId)
-          .maybeSingle();
-        if (thPhoneRow?.primary_phone_e164) contactPhone = String(thPhoneRow.primary_phone_e164);
-      }
+      const contactPhone = contactPhoneForSuppression;
 
       if (contactPhone) {
         const { buildBrazilPhoneVariants, sanitizePhoneDigits } = await import("@/lib/phone-match");
-        const variants = buildBrazilPhoneVariants(contactPhone);
+        const { buildCanonicalPhoneVariants } = await import("@/lib/whatsapp-canonical-phone");
+        const variants = Array.from(
+          new Set([...buildBrazilPhoneVariants(contactPhone), ...buildCanonicalPhoneVariants(contactPhone)]),
+        );
         const last8 = sanitizePhoneDigits(contactPhone).slice(-8);
         const orClauses = [
-          ...variants.slice(0, 6).map((v) => `phone.eq.${v}`),
+          ...variants.slice(0, 8).map((v) => `phone.eq.${v}`),
           ...(last8.length === 8 ? [`phone.ilike.%${last8.slice(0, 4)}%${last8.slice(4)}%`] : []),
         ];
         if (orClauses.length > 0) {
@@ -339,7 +372,7 @@ export const updateWhatsAppContactScope = createServerFn({ method: "POST" })
             .eq("store_id", targetStoreId)
             .not("status", "in", "(won,lost,archived)")
             .or(orClauses.join(","))
-            .limit(10);
+            .limit(15);
           for (const pl of phoneLeads || []) {
             if (pl?.id) targetIdsToArchive.add(String(pl.id));
           }
@@ -357,17 +390,45 @@ export const updateWhatsAppContactScope = createServerFn({ method: "POST" })
 
       if (targetIdsToArchive.size > 0) {
         const idList = Array.from(targetIdsToArchive);
-        const { error: archErr } = await db
+        const { data: rowsToArchive } = await db
           .from("leads_crm")
-          .update({
-            status: "archived",
-            updated_at: nowIso,
-          })
+          .select("id, status, pipeline_stage, custom_fields")
           .eq("store_id", targetStoreId)
           .in("id", idList);
-        if (!archErr) {
-          archivedLeadId = idList[0];
-          archivedLeadIds.push(...idList);
+        for (const row of (rowsToArchive as any[]) || []) {
+          const prevCf = (row?.custom_fields && typeof row.custom_fields === "object" ? row.custom_fields : {}) as Record<string, any>;
+          const prevStage =
+            prevCf.kanban_stage_key && prevCf.kanban_stage_key !== "archived"
+              ? String(prevCf.kanban_stage_key)
+              : row.pipeline_stage && row.pipeline_stage !== "archived"
+              ? String(row.pipeline_stage)
+              : row.status && row.status !== "archived"
+              ? String(row.status)
+              : "new";
+          const { error: archErr } = await db
+            .from("leads_crm")
+            .update({
+              status: "archived",
+              pipeline_stage: "archived",
+              custom_fields: {
+                ...prevCf,
+                kanban_stage_key: "archived",
+                kanban_stage_purpose: "archived",
+                archived_from_status: prevStage,
+                ignored_as_non_lead: true,
+                contact_scope: data.contactScope,
+                archived_reason: data.internalRoleLabel || data.contactScope,
+                archived_at: nowIso,
+                archived_by: identity.id,
+              },
+              updated_at: nowIso,
+            })
+            .eq("store_id", targetStoreId)
+            .eq("id", row.id);
+          if (!archErr) {
+            if (!archivedLeadId) archivedLeadId = row.id;
+            archivedLeadIds.push(row.id);
+          }
         }
       }
     }
@@ -388,6 +449,19 @@ export const updateWhatsAppContactScope = createServerFn({ method: "POST" })
         })
         .eq("id", data.threadId)
         .eq("store_id", targetStoreId);
+
+      if (suppressed) {
+        await db
+          .from("workspace_tasks")
+          .update({
+            status: "archived",
+            updated_at: nowIso,
+          })
+          .eq("store_id", targetStoreId)
+          .in("status", ["todo", "in_progress", "review"])
+          .contains("custom_fields", { thread_id: data.threadId, off_hours_next_shift: true })
+          .then(() => null, () => null);
+      }
     }
 
     return {

@@ -72,6 +72,9 @@ export function MultimodalOcrUploader({
       return;
     }
 
+    const inferredType =
+      file.type ||
+      (file.name.toLowerCase().endsWith(".pdf") ? "application/pdf" : "image/png");
     const reader = new FileReader();
     reader.onload = () => {
       const resultStr = reader.result as string;
@@ -84,11 +87,14 @@ export function MultimodalOcrUploader({
           id,
           name: file.name || "Imagem Colada",
           size: file.size,
-          type: file.type || "image/png",
+          type: inferredType,
           base64,
-          previewUrl: file.type.startsWith("image/") ? resultStr : undefined,
+          previewUrl: inferredType.startsWith("image/") ? resultStr : undefined,
         },
       ]);
+    };
+    reader.onerror = () => {
+      toast.error(`Não foi possível ler o arquivo "${file.name}".`);
     };
     reader.readAsDataURL(file);
   };

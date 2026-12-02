@@ -13,6 +13,8 @@ import { toast } from "sonner";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { WorkspaceDashboardSheet } from "@/components/workspace/workspace-dashboard-sheet";
 import { KanbanColumnCustomizerModal } from "@/components/workspace/kanban/kanban-column-customizer-modal";
+import { KanbanStageNavigatorBar, useKanbanHorizontalScroll } from "@/components/workspace/kanban/kanban-stage-navigator";
+import { getKanbanColumnDotClass } from "@/lib/niches/kanban-niche-taxonomy";
 import { listKanbanStages, type KanbanStageDTO } from "@/services/kanban-config.functions";
 import { getStoreSettings } from "@/services/store.functions";
 
@@ -64,10 +66,11 @@ function StatusBadge({ status }: { status: string }) {
 }
 
 const KANBAN_COLUMNS = [
-  { id: "draft", title: "Rascunhos e Leads", statuses: ["draft"] },
-  { id: "sent", title: "Enviados", statuses: ["sent"] },
-  { id: "negotiating", title: "Em Negociação", statuses: ["negotiating"] },
-  { id: "won", title: "Ganhos / Fechados", statuses: ["approved", "converted"] },
+  { id: "draft", title: "Rascunhos e Leads", statuses: ["draft"], color: "bg-blue-500" },
+  { id: "sent", title: "Enviados", statuses: ["sent"], color: "bg-indigo-500" },
+  { id: "negotiating", title: "Em Negociação", statuses: ["negotiating"], color: "bg-warning" },
+  { id: "won", title: "Ganhos / Fechados", statuses: ["approved", "converted"], color: "bg-emerald-500" },
+  { id: "rejected", title: "Recusados / Expirados", statuses: ["rejected", "expired"], color: "bg-rose-500" },
 ];
 
 function QuotesListPage() {
@@ -88,17 +91,36 @@ function QuotesListPage() {
         id: s.stage_key,
         title: s.title,
         color: s.color || "var(--primary)",
-        statuses: s.stage_key === "draft" ? ["draft"] : s.stage_key === "sent" ? ["sent"] : s.stage_key === "negotiating" ? ["negotiating"] : s.stage_key === "approved" || s.stage_key === "won" ? ["approved", "converted"] : [s.stage_key],
+        statuses:
+          s.stage_key === "draft"
+            ? ["draft"]
+            : s.stage_key === "sent"
+              ? ["sent"]
+              : s.stage_key === "negotiating"
+                ? ["negotiating"]
+                : s.stage_key === "approved" || s.stage_key === "won"
+                  ? ["approved", "converted"]
+                  : s.stage_key === "rejected" || s.stage_key === "lost" || s.stage_key === "expired"
+                    ? ["rejected", "expired"]
+                    : [s.stage_key],
         is_visible: s.is_visible !== false,
         sla_minutes: s.sla_minutes,
       }));
     }
-    return KANBAN_COLUMNS.map((c) => ({ ...c, is_visible: true, color: "var(--primary)" }));
+    return KANBAN_COLUMNS.map((c) => ({ ...c, is_visible: true }));
   });
 
   const visibleStages = useMemo(() => {
     return stages.filter((s: any) => s.is_visible !== false);
   }, [stages]);
+
+  const {
+    scrollContainerRef,
+    canScrollLeft,
+    canScrollRight,
+    scrollByStep,
+    scrollToColumn,
+  } = useKanbanHorizontalScroll(visibleStages.length);
   const queryClient = useQueryClient();
 
   const { data, isLoading, isError } = useQuery({
@@ -235,15 +257,43 @@ function QuotesListPage() {
       )}
 
       {!isLoading && !isError && quotes.length > 0 && viewMode === "kanban" && (
-        <div className="flex gap-4 items-stretch pb-2 overflow-x-auto scroll-area-carousel no-scrollbar flex-1 min-h-128 select-none">
-          {visibleStages.map((col: any) => {
-            const colQuotes = quotes.filter((q: QuoteSummaryDTO) => col.statuses.includes(q.status));
-            const colTotalCents = colQuotes.reduce((acc: number, q: QuoteSummaryDTO) => acc + q.total_cents, 0);
-            const isDragOver = dragOverColumnId === col.id;
+        <div className="flex flex-col gap-3 flex-1 min-h-0">
+          <KanbanStageNavigatorBar
+            stages={visibleStages.map((col: any, idx: number) => {
+              const allVisibleStatuses = new Set(visibleStages.flatMap((c: any) => c.statuses || []));
+              const count = quotes.filter((q: QuoteSummaryDTO) =>
+                col.statuses.includes(q.status) || (idx === 0 && !allVisibleStatuses.has(q.status)),
+              ).length;
+              return {
+                id: col.id,
+                label: col.title,
+                count,
+                color: getKanbanColumnDotClass(col.color),
+              };
+            })}
+            onSelectStage={(stageId) => scrollToColumn(stageId)}
+            canScrollLeft={canScrollLeft}
+            canScrollRight={canScrollRight}
+            onScrollLeft={() => scrollByStep("left")}
+            onScrollRight={() => scrollByStep("right")}
+          />
+          <div
+            ref={scrollContainerRef}
+            className="flex gap-4 items-stretch pb-4 overflow-x-auto scroll-area-kanban scroll-smooth flex-1 min-h-128 select-none waesy-kanban-strip"
+          >
+            {visibleStages.map((col: any, colIdx: number) => {
+              const allVisibleStatuses = new Set(visibleStages.flatMap((c: any) => c.statuses || []));
+              const colQuotes = quotes.filter(
+                (q: QuoteSummaryDTO) =>
+                  col.statuses.includes(q.status) || (colIdx === 0 && !allVisibleStatuses.has(q.status)),
+              );
+              const colTotalCents = colQuotes.reduce((acc: number, q: QuoteSummaryDTO) => acc + q.total_cents, 0);
+              const isDragOver = dragOverColumnId === col.id;
 
-            return (
-              <div
-                key={col.id}
+              return (
+                <div
+                  key={col.id}
+                  data-kanban-col={col.id}
                 onDragOver={(e) => {
                   e.preventDefault();
                   e.dataTransfer.dropEffect = "move";
@@ -367,6 +417,7 @@ function QuotesListPage() {
               </div>
             );
           })}
+          </div>
         </div>
       )}
 

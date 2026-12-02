@@ -351,9 +351,25 @@ export function CopilotArtifactPanel({
         ) : isTable ? (
           <ArtifactInteractiveTable
             title={artifact.title}
-            headers={data.headers || ["Item", "Valor", "Status"]}
+            headers={data.headers || data.columns || ["Item", "Valor", "Status"]}
             rows={data.dataRows || data.rows || []}
             summary={data.summary}
+            onRowsChange={
+              onSave
+                ? (nextRows) => {
+                    onSave({
+                      ...artifact,
+                      data: {
+                        ...(typeof artifact.data === "object" && artifact.data ? artifact.data : {}),
+                        headers: data.headers || data.columns || ["Item", "Valor", "Status"],
+                        columns: data.columns || data.headers || ["Item", "Valor", "Status"],
+                        rows: nextRows,
+                        dataRows: nextRows,
+                      },
+                    });
+                  }
+                : undefined
+            }
           />
         ) : isBiolink ? (
           <ArtifactBiolinkCluster

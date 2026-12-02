@@ -55,7 +55,7 @@ import { ManagerOverrideDialog } from "@/components/admin/pos/manager-override-d
 import { ProductModifiersModal, type SelectedModifier } from "@/components/pos/product-modifiers-modal";
 import { listPriceTables, type PriceTableDTO } from "@/services/price-tables.functions";
 import { getStoreFloorPlan } from "@/services/reservations.functions";
-import { getStoreSettings } from "@/services/store.functions";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { getNicheSemantics } from "@/lib/niches/niche-semantics";
 import { BarcodeScannerModal, useUSBScanner } from "@/components/scanner/barcode-scanner-modal";
 import { calcWeightedItemPriceCents, parseWeighableEan13 } from "@/lib/pos/weighable-barcode";
@@ -160,6 +160,8 @@ function QuickOpenRegisterInlineCard() {
 }
 
 export const Route = createFileRoute("/workspace/pdv/")({
+ staleTime: 60_000,
+ gcTime: 300_000,
  validateSearch: (search: Record<string, unknown>): { mesa?: string; orderId?: string } => ({
  mesa: typeof search.mesa === "string" ? search.mesa : undefined,
  orderId: typeof search.orderId === "string" ? search.orderId : undefined,
@@ -173,7 +175,7 @@ export const Route = createFileRoute("/workspace/pdv/")({
      const [catalog, priceTables, store] = await Promise.all([
        listAdminProducts().catch(() => []),
        listPriceTables().catch(() => []),
-       getStoreSettings().catch(() => null),
+       ensureWorkspaceStoreSettings((context as any)?.queryClient),
      ]);
 
      return {

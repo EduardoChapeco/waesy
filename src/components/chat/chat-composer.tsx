@@ -41,8 +41,8 @@ interface AttachmentChip {
 }
 
 const MAX_ATTACHMENTS = 4;
-const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
-const ATTACHMENT_ACCEPT = "image/*,.pdf,.csv,.txt,.json";
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+const ATTACHMENT_ACCEPT = "image/*,.pdf,.docx,.csv,.txt,.json";
 
 export interface ChatComposerProps {
   onSendMessage: (
@@ -280,7 +280,7 @@ export function ChatComposer({
     event.target.value = "";
     const accepted = files.filter((f) => f.size <= MAX_ATTACHMENT_BYTES).slice(0, MAX_ATTACHMENTS - attachments.length);
     const rejected = files.length - accepted.length;
-    if (rejected > 0) setAttachError(`Arquivos acima de 5 MB ou além do limite de ${MAX_ATTACHMENTS} foram ignorados.`);
+    if (rejected > 0) setAttachError(`Arquivos acima de 10 MB ou além do limite de ${MAX_ATTACHMENTS} foram ignorados.`);
     else setAttachError(null);
 
     if (onUploadFile) {

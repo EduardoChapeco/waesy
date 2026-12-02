@@ -97,6 +97,9 @@ import {
 import { CopilotScheduledTasksView } from "./copilot-scheduled-tasks-view";
 import { CopilotConnectorsCenter } from "./copilot-connectors-center";
 import { CopilotAnalyticsDashboard } from "./copilot-analytics-dashboard";
+import { CopilotApprovalPanel } from "./copilot-approval-panel";
+import { saveAiChatArtifact } from "@/services/ai-conversations.functions";
+import { toast } from "sonner";
 import {
   CopilotProjectKnowledgePanel,
   type CopilotProjectKnowledgePanelProps,
@@ -582,6 +585,35 @@ export function AIChatShell({
       setShowDesktopContextPanel(true);
     }
   }, [activeArtifact, activeProject]);
+
+  const handlePersistArtifact = async (updated: ChatArtifactData) => {
+    setActiveArtifact(updated);
+    const tid = activeThread?.id;
+    const isUuid = Boolean(tid && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tid) && !tid.startsWith("00000000-"));
+    if (!isUuid || !tid) return;
+    try {
+      const saved = await saveAiChatArtifact({
+        data: {
+          threadId: tid,
+          storeId: storeId || undefined,
+          artifactType: updated.type as any,
+          title: updated.title || "Artefato",
+          version: Number(updated.version || 1),
+          data: (updated.data && typeof updated.data === "object" ? updated.data : {}) as Record<string, any>,
+        },
+      });
+      if ((saved as any)?.version) {
+        setActiveArtifact((prev) =>
+          prev && prev.id === updated.id
+            ? { ...prev, version: Number((saved as any).version), totalVersions: Number((saved as any).version) }
+            : prev,
+        );
+      }
+      toast.success("Alterações salvas no artefato.");
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao persistir versão do artefato.");
+    }
+  };
 
   const handleApplyCanvaTemplate = (tpl: CanvaTemplatePreset) => {
     const format =
@@ -2134,6 +2166,7 @@ export function AIChatShell({
         {viewMode === "skills" ? (
           <div className="flex-1 overflow-y-auto no-scrollbar">
             <CopilotSkillsCenter
+              storeId={storeId || undefined}
               onTestSkillInChat={(promptText) => {
                 setViewMode("chat");
                 setComposerPrefill(promptText);
@@ -2359,6 +2392,12 @@ export function AIChatShell({
                             </div>
                           )}
 
+                          {(msg.fsmPhase === "WAITING_APPROVAL" || msg.structuredPayload?.status === "needs_approval") && (
+                            <div className="w-full max-w-2xl mt-2 mb-1">
+                              <CopilotApprovalPanel currentUserId={_currentUserProfileId || undefined} />
+                            </div>
+                          )}
+
                           {Array.isArray(msg.sources) && msg.sources.length > 0 && (
                             <div className="flex flex-wrap items-center gap-2 mt-2">
                               {msg.sources.slice(0, 4).map((src) => (
@@ -2518,7 +2557,7 @@ export function AIChatShell({
             <ArtifactViewerContent
               artifact={activeArtifact}
               onClose={() => setActiveArtifact(null)}
-              onSave={(updated) => setActiveArtifact(updated)}
+              onSave={(updated) => void handlePersistArtifact(updated)}
               onRequestFix={(promptText) => {
                 void onSendMessage(promptText);
               }}
@@ -2541,7 +2580,7 @@ export function AIChatShell({
             <ArtifactViewerContent
               artifact={activeArtifact}
               onClose={() => setActiveArtifact(null)}
-              onSave={(updated) => setActiveArtifact(updated)}
+              onSave={(updated) => void handlePersistArtifact(updated)}
               onRequestFix={(promptText) => {
                 setActiveArtifact(null);
                 void onSendMessage(promptText);

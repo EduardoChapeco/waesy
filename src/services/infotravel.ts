@@ -957,6 +957,9 @@ export async function authenticateInfotravelV1Token(params: {
   });
 
   if (!res.ok) {
+    if (res.status === 400 || res.status === 401 || res.status === 403) {
+      infotravelV1TokenCache.delete(cacheKey);
+    }
     const errBody = await res.text().catch(() => "");
     let exceptionCode: string | undefined;
     let apiMessage: string | undefined;
@@ -989,7 +992,8 @@ export async function authenticateInfotravelV1Token(params: {
     const detailText = apiMessage || errBody.slice(0, 180) || res.statusText;
     const err = new Error(
       `Falha ao autenticar no InfoTravel (/api/v1/authenticate · HTTP ${res.status}${exceptionCode ? ` · ${exceptionCode}` : ""}): ${detailText}`,
-    ) as Error & { exceptionCode?: string };
+    ) as Error & { exceptionCode?: string; httpStatus?: number };
+    err.httpStatus = res.status;
     if (exceptionCode) err.exceptionCode = exceptionCode;
     throw err;
   }

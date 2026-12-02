@@ -48,7 +48,7 @@ import {
   promoteOpportunityToCrmLeadFn,
   bulkImportInterestsFn,
 } from "@/services/travel-commercial-intelligence.functions";
-import { getStoreSettings } from "@/services/store.functions";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { WorkspaceDashboardSheet, type MetricCardItem } from "@/components/workspace/workspace-dashboard-sheet";
 import { TravelAiImporterBanner } from "@/components/tourism/promotional-flyer/travel-ai-importer-banner";
@@ -71,6 +71,7 @@ import { DestinationTagsPicker } from "@/components/tourism/shared/destination-t
 import { TravelPeriodTagsPicker } from "@/components/tourism/shared/travel-period-tags-picker";
 import { RoomOccupancyBuilder } from "@/components/tourism/shared/room-occupancy-builder";
 import { TravelIntentAiImporter } from "@/components/tourism/shared/travel-intent-ai-importer";
+import { HiddenRawIntentDisclosure } from "@/components/tourism/shared/hidden-raw-intent-disclosure";
 import type {
   StructuredDestinationTag,
   StructuredPeriodSpec,
@@ -122,10 +123,12 @@ function mapUnifiedItemToUiMatch(item: UnifiedRadarOpportunityItem) {
 }
 
 export const Route = createFileRoute("/workspace/turismo/oportunidades")({
+  staleTime: 60_000,
+  gcTime: 300_000,
   head: () => ({
     meta: [{ title: "Radar Comercial & Oportunidades | Workspace Waesy" }],
   }),
-  loader: async () => {
+  loader: async ({ context }) => {
     try {
       const [unifiedRes, interests, contacts, store] = await Promise.all([
         listUnifiedRadarOpportunitiesFn({
@@ -133,7 +136,7 @@ export const Route = createFileRoute("/workspace/turismo/oportunidades")({
         }).catch(() => ({ items: [], totalCount: 0 })),
         listTravelInterestsFn({ data: { limit: 100 } }).catch(() => []),
         listCommercialContactsFn({ data: { limit: 100 } }).catch(() => []),
-        getStoreSettings().catch(() => null),
+        ensureWorkspaceStoreSettings((context as any)?.queryClient),
       ]);
       const matches = (unifiedRes.items || []).map(mapUnifiedItemToUiMatch);
       return { matches, interests, contacts, store };
@@ -1265,9 +1268,14 @@ function NewInterestSheet({ open, onOpenChange, onSuccess }: NewInterestSheetPro
                 setMaxInstallment(String(Math.round(parsed.budget.maxInstallmentCents / 100)));
               }
               setRawMarkdown(parsed.rawMarkdownPreserved);
-              if (!notes) setNotes(parsed.rawMarkdownPreserved);
               toast.success("Campos preenchidos a partir do texto!");
             }}
+          />
+
+          <HiddenRawIntentDisclosure
+            rawText={rawMarkdown}
+            collapsedLabel="Texto original salvo oculto no interesse"
+            onClear={() => setRawMarkdown("")}
           />
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1714,22 +1722,10 @@ function BulkImportSheet({ open, onOpenChange, onSuccess }: BulkImportSheetProps
               <Label htmlFor="raw-text-input" className="text-xs font-semibold text-foreground">
                 Ou cole linhas de contatos diretamente:
               </Label>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() =>
-                  setRawText(
-                    "Mariana Souza, 49999112233, Punta Cana/Caribe, 2026-07, 800, 2, 2, 5;11, Resort all inclusive\nCarlos Eduardo, 49988223344, Cancún, 2026-09, 750, 2, 0, , Lua de mel\nLuciana Prado, 49991556677, Maceió/Nordeste, 2026-10, 500, 2, 1, 8, Férias em família"
-                  )
-                }
-                className="h-11 min-h-11 px-3 text-xs text-primary"
-              >
-                Inserir Exemplo
-              </Button>
             </div>
             <Textarea
               id="raw-text-input"
-              placeholder="Exemplo: Mariana Souza, 49999112233, Punta Cana, 2026-07, 800, 2, 2, 5;11"
+              placeholder="Cole aqui as linhas no formato: Nome, WhatsApp, Destinos, Mês (YYYY-MM), Parcela Máx, Adultos, Crianças, Idades"
               value={rawText}
               onChange={(e) => setRawText(e.target.value)}
               className="min-h-36 font-mono text-xs"

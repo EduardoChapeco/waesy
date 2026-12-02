@@ -28,7 +28,7 @@ import {
 import { analyzeIncomingOfferAgainstPipelineFn } from "@/services/opportunity-radar.functions";
 import { listDestinations } from "@/services/travel-catalog.functions";
 import { PassHubLiveQuoterPanel } from "@/components/tourism/quotes/passhub-live-quoter-panel";
-import { getStoreSettings } from "@/services/store.functions";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 import { UnifiedProposalWorkspace } from "@/components/tourism/unified-proposal-workspace";
 import { TravelAiImporterBanner } from "@/components/tourism/promotional-flyer/travel-ai-importer-banner";
@@ -56,12 +56,12 @@ export const Route = createFileRoute("/workspace/turismo/cotacoes")({
     leadEmail: (search.leadEmail as string) || undefined,
     clientId: (search.clientId as string) || undefined,
   }),
- loader: async () => {
+ loader: async ({ context }) => {
  try {
  const [quotes, destinations, store] = await Promise.all([
  listAgencyTravelQuotes({ data: { status: "all" } }).catch(() => []),
  listDestinations().catch(() => []),
- getStoreSettings().catch(() => null),
+ ensureWorkspaceStoreSettings((context as any)?.queryClient),
  ]);
  return { quotes, destinations, store };
  } catch {
@@ -109,6 +109,7 @@ export default function AgencyQuotesPage() {
 
  // Modais
  const [isNewSheetOpen, setIsNewSheetOpen] = useState(Boolean(searchParams?.leadName || searchParams?.clientId));
+ const [ocrImportedLead, setOcrImportedLead] = useState<any | null>(null);
  const [managingQuote, setManagingQuote] = useState<TravelQuoteRequestDTO | null>(null);
  const { confirm: confirmAction, ConfirmDialog } = useConfirm();
 
@@ -556,8 +557,8 @@ export default function AgencyQuotesPage() {
           onChange={async (e) => {
             const file = e.target.files?.[0];
             if (!file) return;
-            if (file.size > 25 * 1024 * 1024) {
-              toast.error("Arquivo muito grande. O limite máximo para OCR é de 25MB.");
+            if (file.size > 15 * 1024 * 1024) {
+              toast.error("Arquivo muito grande. O limite máximo para OCR direto é de 15MB.");
               e.target.value = "";
               return;
             }
@@ -572,17 +573,38 @@ export default function AgencyQuotesPage() {
                 reader.readAsDataURL(file);
               });
               const base64 = dataUrl.split(",")[1];
+              const resolvedMime =
+                file.type ||
+                (file.name.toLowerCase().endsWith(".pdf") ? "application/pdf" : "image/jpeg");
               setOcrProgressText("Processando IA / OCR...");
               const res = await ingestTravelDocument({
                 data: {
                   fileBase64: base64,
-                  fileMime: file.type,
+                  fileMime: resolvedMime,
                   fileName: file.name,
                   sourceKind: "operator_quote",
                 },
               });
               if (res.success && res.data) {
-                toast.success(`Cotação da ${res.data.operator_name} para ${res.data.destination} extraída e salva para revisão (documento ${res.ingestionId.slice(0, 8)}).`);
+                const q = res.data as Record<string, any>;
+                setOcrImportedLead({
+                  id: res.ingestionId,
+                  fullName: q.client_name || undefined,
+                  email: q.client_email || null,
+                  phone: q.client_phone || null,
+                  destination: q.destination || null,
+                  departureDate: q.travel_start || null,
+                  returnDate: q.travel_end || null,
+                  adultsCount: q.adults_count || 2,
+                  childrenCount: q.children_count || 0,
+                  estimated_value_cents: q.gross_price_cents || 0,
+                  customFields: {
+                    ocr_extracted_quote: q,
+                    source_ingestion_id: res.ingestionId,
+                  },
+                });
+                queryClient.invalidateQueries({ queryKey: ["travel-document-ingestions"] });
+                toast.success(`Cotação da ${q.operator_name || "operadora"} para ${q.destination || "destino"} extraída e pré-carregada no gerador!`);
                 setIsNewSheetOpen(true);
               }
             } catch (err: any) {
@@ -614,15 +636,18 @@ export default function AgencyQuotesPage() {
           </div>
         ) : viewMode === "kanban" ? (
           /* Visualização de Funil Kanban por Estágios */
-          <div className="tab-list flex gap-4 overflow-x-auto pb-4 min-h-144 items-stretch no-scrollbar">
+          <div className="tab-list flex gap-4 overflow-x-auto pb-4 min-h-144 items-stretch scroll-area-kanban waesy-kanban-strip">
             {[
               { id: "new", title: "Novas Solicitações", icon: Clock, textClass: "text-primary" },
               { id: "analyzing", title: "Em Análise e Cotação", icon: ChatCircleDots, textClass: "text-warning-strong" },
               { id: "quoted", title: "Proposta Enviada", icon: FileText, textClass: "text-purple-500" },
               { id: "won", title: "Fechadas / Ganhas", icon: CheckCircle, textClass: "text-emerald-500" },
               { id: "lost", title: "Perdidas", icon: Trash, textClass: "text-destructive" },
-            ].map((col) => {
-              const colQuotes = filteredQuotes.filter((q: any) => q.status === col.id);
+            ].map((col, colIdx, allCols) => {
+              const knownQuoteStatuses = new Set(allCols.map((c) => c.id));
+              const colQuotes = filteredQuotes.filter(
+                (q: any) => q.status === col.id || (colIdx === 0 && !knownQuoteStatuses.has(q.status)),
+              );
               const ColIcon = col.icon;
               const isDragOver = dragOverQuoteCol === col.id;
               return (
@@ -1178,11 +1203,15 @@ export default function AgencyQuotesPage() {
  {/* ── 5. Gerador Canônico Unificado de Cotação & Proposta (Web + HTML2PDF + InfoTravel + Rooming) ── */}
  <UnifiedProposalWorkspace
  open={isNewSheetOpen}
- onOpenChange={setIsNewSheetOpen}
+ onOpenChange={(v) => {
+ setIsNewSheetOpen(v);
+ if (!v) setOcrImportedLead(null);
+ }}
  mode="kanban_lead_quote"
- initialClientName={searchParams?.leadName}
- initialClientPhone={searchParams?.leadPhone}
- initialClientEmail={searchParams?.leadEmail}
+ lead={ocrImportedLead}
+ initialClientName={ocrImportedLead?.fullName || searchParams?.leadName}
+ initialClientPhone={ocrImportedLead?.phone || searchParams?.leadPhone}
+ initialClientEmail={ocrImportedLead?.email || searchParams?.leadEmail}
  onCreated={() => {
  queryClient.invalidateQueries({ queryKey: ["agency-travel-quotes"] });
  queryClient.invalidateQueries({ queryKey: ["agency-proposals"] });

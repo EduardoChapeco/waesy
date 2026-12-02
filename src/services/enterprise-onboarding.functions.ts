@@ -63,6 +63,7 @@ export const registerEnterpriseOnboardingSchema = z.object({
   latitude: z.number().optional(),
   longitude: z.number().optional(),
   selectedPlan: z.enum(["free", "starter", "professional", "pro", "enterprise"]).optional(),
+  attribution: z.record(z.unknown()).optional(),
 });
 
 export type RegisterEnterpriseOnboardingInput = z.infer<
@@ -494,6 +495,28 @@ export const registerEnterpriseOnboardingFn = createServerFn({ method: "POST" })
     } catch {
       // Ignorado
     }
+
+    try {
+      const req = getRequest();
+      const { syncB2bOnboardingFunnelEvent } = await import("./marketing-credentials.server");
+      await syncB2bOnboardingFunnelEvent({
+        db: adminDb,
+        stage: "workspace_created",
+        storeId: store.id,
+        name: data.fullName.trim(),
+        companyName: store.name,
+        whatsapp: cleanPhone || null,
+        email: data.email.trim().toLowerCase(),
+        cnpj: cleanCnpj || null,
+        city: `${data.city.trim()} - ${data.state.trim().toUpperCase()}`,
+        niche: nicheSpec.id,
+        planTier: resolvedTier,
+        onboardingProgress: 15,
+        attribution: (data.attribution as Record<string, any>) || null,
+        clientIpAddress: req?.headers.get("cf-connecting-ip") || req?.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || null,
+        clientUserAgent: req?.headers.get("user-agent") || null,
+      });
+    } catch {}
 
     return {
       success: true,

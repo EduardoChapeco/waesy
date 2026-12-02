@@ -296,7 +296,11 @@ export const CANONICAL_SQUADS: Record<string, AISquadDefinitionDTO> = {
 
 export async function runSquadGraphExecution(
   squadSlug: string,
-  initialInput: { prompt: string; context?: Record<string, any> },
+  initialInput: {
+    prompt: string;
+    context?: Record<string, any>;
+    images?: Array<{ mimeType: string; base64: string }>;
+  },
   authContext?: { userId?: string; storeId?: string }
 ): Promise<SquadRunResultDTO> {
   const startTime = Date.now();
@@ -371,10 +375,12 @@ Por favor, execute seu papel e entregue o resultado estruturado.
 `.trim();
 
         const stepStart = Date.now();
+        const isOcrAgent = agent.slug === "document_ocr_extractor" && Array.isArray(initialInput.images) && initialInput.images.length > 0;
         const gatewayRes = await executeAiCoreGateway({
-          task: "geracao_texto",
+          task: isOcrAgent ? "ocr" : "geracao_texto",
           prompt: agentPrompt,
           systemPrompt: agent.system_instruction,
+          images: isOcrAgent ? initialInput.images : undefined,
           module: `ai-squad:${squadSlug}:${agent.slug}`,
           authContext,
         });

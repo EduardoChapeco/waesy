@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
+import { Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 import {
   Download,
@@ -13,14 +14,24 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  FolderOpen,
+  Users,
+  Receipt,
+  FileText,
+  AlertCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
 import { ExtensionWebStoreModal } from "@/components/extensions/ExtensionWebStoreModal";
 import { TravelGdsConnectorsPanel } from "@/components/settings/travel-gds-connectors-panel";
 import type { ExtensionPackageType } from "@/services/extensions-distributor.functions";
-import { ingestOperatorSyncBatch, listTravelOperatorSyncRuns } from "@/services/travel-operator-sync.functions";
+import {
+  ingestOperatorSyncBatch,
+  listImportedOperatorTrips,
+  listTravelOperatorSyncRuns,
+} from "@/services/travel-operator-sync.functions";
 import { parseOperatorCsvToSyncItems } from "@/lib/travel-operator-sync";
 import {
   getIngestStatusFn,
@@ -29,13 +40,32 @@ import {
   type IngestStatusDTO,
 } from "@/services/whatsapp-group-ingest.functions";
 
+interface ImportedTripRow {
+  id: string;
+  trip_number: string;
+  title: string;
+  destination_city: string;
+  travel_start_date: string | null;
+  travel_end_date: string | null;
+  total_cents: number;
+  status: string;
+  client_name: string;
+  operator_name: string | null;
+  passengers_count: number;
+  boletos_count: number;
+  documents_count: number;
+}
+
 export function InfotravelIntegrationPanel() {
-  const [showTools, setShowTools] = useState(false);
+  const [showTools, setShowTools] = useState(true);
   const [isCollectorActive, setIsCollectorActive] = useState(false);
   const [isCheckingCollector, setIsCheckingCollector] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [totalMinedTrips, setTotalMinedTrips] = useState(0);
   const [totalMinedPax, setTotalMinedPax] = useState(0);
+  const [importedTrips, setImportedTrips] = useState<ImportedTripRow[]>([]);
+  const [isLoadingTrips, setIsLoadingTrips] = useState(true);
+  const [tripsLoadError, setTripsLoadError] = useState<string | null>(null);
   const [downloadingType, setDownloadingType] = useState<string | null>(null);
   const [webStoreType, setWebStoreType] = useState<ExtensionPackageType>("infotravel_extension");
   const [isWebStoreOpen, setIsWebStoreOpen] = useState(false);
@@ -93,16 +123,24 @@ export function InfotravelIntegrationPanel() {
     }
   };
 
-  const loadPersistedSyncStats = async () => {
+  const loadPersistedSyncStats = useCallback(async () => {
+    setIsLoadingTrips(true);
+    setTripsLoadError(null);
     try {
-      const runs = await listTravelOperatorSyncRuns({ data: { limit: 200 } });
-      if (Array.isArray(runs) && runs.length > 0) {
-        setTotalMinedTrips(runs.length);
-      }
-    } catch {
-      // Mantém 0 quando não autenticado ou sem sincronizações
+      const [runs, trips] = await Promise.all([
+        listTravelOperatorSyncRuns({ data: { limit: 200 } }).catch(() => []),
+        listImportedOperatorTrips({ data: { limit: 50 } }),
+      ]);
+      const tripList = Array.isArray(trips) ? (trips as ImportedTripRow[]) : [];
+      setImportedTrips(tripList);
+      setTotalMinedTrips(Math.max(Array.isArray(runs) ? runs.length : 0, tripList.length));
+      setTotalMinedPax(tripList.reduce((acc, t) => acc + (t.passengers_count || 0), 0));
+    } catch (err: any) {
+      setTripsLoadError(err?.message || "Não foi possível carregar as viagens importadas.");
+    } finally {
+      setIsLoadingTrips(false);
     }
-  };
+  }, []);
 
   const loadTokenStatus = async () => {
     try {
@@ -208,7 +246,7 @@ export function InfotravelIntegrationPanel() {
           parsedItems = [json];
         }
       } else if (file.name.endsWith(".csv")) {
-        parsedItems = parseOperatorCsvToSyncItems(text, "orinter");
+        parsedItems = parseOperatorCsvToSyncItems(text, "infotravel");
       }
 
       if (parsedItems.length === 0) {
@@ -216,7 +254,7 @@ export function InfotravelIntegrationPanel() {
         return;
       }
 
-      const detectedOp = parsedItems[0]?.operatorSlug || "orinter";
+      const detectedOp = parsedItems[0]?.operatorSlug || "infotravel";
       const res = await ingestOperatorSyncBatch({
         data: {
           operatorCode: detectedOp,
@@ -228,8 +266,9 @@ export function InfotravelIntegrationPanel() {
       setTotalMinedPax((prev) => prev + res.totalPax);
 
       toast.success(
-        `Lote processado: ${res.newProcessed} reservas e ${res.totalPax} passageiros sincronizados.`
+        `Lote processado: +${res.reconciledTripsCount || 0} novas / ${res.updatedTripsCount || 0} atualizadas, ${res.totalPax} viajantes (${res.reconciledLeadsCount || 0} leads), ${res.boletosUpserted || 0} boletos e ${res.documentsUpserted || 0} documentos.`
       );
+      void loadPersistedSyncStats();
     } catch (err: any) {
       toast.error(err.message || "Falha ao processar o arquivo de reservas.");
     } finally {
@@ -507,6 +546,113 @@ export function InfotravelIntegrationPanel() {
                   onChange={handleFileImport}
                 />
               </label>
+            </div>
+
+            {/* Pastas / Tabelas de Viagens Importadas */}
+            <div className="border-t border-border/50 pt-5 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <FolderOpen className="size-4 text-primary shrink-0" />
+                  <h5 className="text-sm font-semibold text-foreground">Pastas de Viagens Importadas</h5>
+                  <Badge variant="outline" className="text-2xs tabular-nums">
+                    {importedTrips.length}
+                  </Badge>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => void loadPersistedSyncStats()}
+                  disabled={isLoadingTrips}
+                  className="h-11 min-h-11 px-3 text-xs font-semibold gap-2 self-start sm:self-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <RefreshCw className={`size-4 ${isLoadingTrips ? "animate-spin motion-reduce:animate-none" : ""}`} />
+                  <span>Atualizar</span>
+                </Button>
+              </div>
+
+              {tripsLoadError ? (
+                <div className="p-4 rounded-lg border border-destructive/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                  <div className="flex items-center gap-2 text-foreground">
+                    <AlertCircle className="size-4 text-destructive shrink-0" />
+                    <span>{tripsLoadError}</span>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => void loadPersistedSyncStats()}
+                    className="h-11 min-h-11 px-3 text-xs"
+                  >
+                    Tentar Novamente
+                  </Button>
+                </div>
+              ) : isLoadingTrips ? (
+                <div className="space-y-2">
+                  <Skeleton className="h-12 w-full" />
+                  <Skeleton className="h-12 w-full" />
+                </div>
+              ) : importedTrips.length === 0 ? (
+                <div className="p-6 rounded-lg border border-dashed border-border text-center text-xs text-muted-foreground">
+                  Nenhuma viagem sincronizada pela extensão ou CSV até o momento.
+                </div>
+              ) : (
+                <div className="border border-border rounded-lg divide-y divide-border">
+                  {importedTrips.map((trip) => (
+                    <div
+                      key={trip.id}
+                      className="p-3 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs hover:bg-muted/20"
+                    >
+                      <div className="space-y-1 min-w-0">
+                        <div className="font-semibold text-foreground break-words">{trip.title}</div>
+                        <div className="flex flex-wrap items-center gap-2 text-2xs text-muted-foreground">
+                          <span className="font-mono">{trip.trip_number}</span>
+                          <span>·</span>
+                          <span>{trip.destination_city}</span>
+                          <span>·</span>
+                          <span className="text-foreground font-medium">{trip.client_name}</span>
+                          <span>·</span>
+                          <span className="tabular-nums">
+                            {trip.travel_start_date
+                              ? `${trip.travel_start_date}${trip.travel_end_date ? ` → ${trip.travel_end_date}` : ""}`
+                              : "Sem data"}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between lg:justify-end gap-3 shrink-0">
+                        <div className="inline-flex items-center gap-3 tabular-nums text-muted-foreground">
+                          <span className="inline-flex items-center gap-1" title="Viajantes">
+                            <Users className="size-3.5" />
+                            {trip.passengers_count}
+                          </span>
+                          <span className="inline-flex items-center gap-1" title="Boletos">
+                            <Receipt className="size-3.5" />
+                            {trip.boletos_count}
+                          </span>
+                          <span className="inline-flex items-center gap-1" title="Contratos e Documentos">
+                            <FileText className="size-3.5" />
+                            {trip.documents_count}
+                          </span>
+                        </div>
+
+                        <span className="font-semibold text-foreground tabular-nums">
+                          {(trip.total_cents / 100).toLocaleString("pt-BR", {
+                            style: "currency",
+                            currency: "BRL",
+                          })}
+                        </span>
+
+                        <Link
+                          to="/workspace/turismo/viagens/$id"
+                          params={{ id: trip.id }}
+                          className="inline-flex items-center justify-center h-11 min-h-11 px-3 rounded-md border border-border bg-background text-xs font-semibold text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          Abrir Pasta
+                        </Link>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         )}

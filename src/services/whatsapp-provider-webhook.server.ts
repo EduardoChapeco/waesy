@@ -20,6 +20,7 @@ import {
   pickCanonicalKeeperThread,
 } from "@/lib/whatsapp-thread-dedupe";
 import { mergeDuplicateChatThreadsSafe } from "@/services/whatsapp-thread-merge.server";
+import { upsertCanonicalChatThreadSafe } from "@/services/whatsapp-thread-canonical.server";
 import { resolveContactCaptureSuppression } from "@/lib/whatsapp-contact-suppression.server";
 import {
   extractWhatsAppGroupContext,
@@ -31,9 +32,24 @@ import {
 import { isBrokenOrMissingMediaUri } from "@/lib/whatsapp-media-utils";
 import {
   hydrateMediaFromEvolution,
+  markChatMessageMediaHydrationPendingRetry,
   resolveEvolutionCredentialsForInstance,
+  uploadChatMediaToPrivateStorage,
   type EvolutionInstanceRecord,
 } from "@/services/whatsapp-media.server";
+import {
+  chooseCanonicalContactDisplayName,
+  extractEditedMessageEvent,
+  extractQuotedMessageContext,
+  extractReactionEvent,
+  extractStructuredLocation,
+  extractStructuredVCardContacts,
+  fetchEvolutionContactProfileAndLidPhone,
+  isPermanentStorageAvatarUrl,
+  mergeOmnichannelReactionArray,
+  persistRemoteAvatarToStorage,
+  syncContactAvatarAndPropagate,
+} from "@/services/omnichannel-contact-enrichment.server";
 import {
   reconcileEvolutionWebhookIfNeeded,
   runEvolutionDeltaSyncForInstance,
@@ -79,12 +95,22 @@ function hashBody(rawBody: string) { return createHash("sha256").update(rawBody)
 function stableKey(parts: unknown[]) { return createHash("sha256").update(parts.map((part) => JSON.stringify(part)).join("|")).digest("hex"); }
 function secretConfig(value: string | null): Record<string, unknown> { if (!value) return {}; try { return JSON.parse(decryptSecret(value)) as Record<string, unknown>; } catch { return {}; } }
 function eventTime(value: unknown, fallback = new Date().toISOString()): string { const number = Number(value); if (!Number.isFinite(number) || number <= 0) return fallback; return new Date(number < 2_000_000_000 ? number * 1000 : number).toISOString(); }
-function normalizedPhone(value: unknown): string | null { const digits = String(value || "").replace(/\D/g, ""); return digits.length >= 7 ? `+${digits}` : null; }
+function normalizedPhone(value: unknown): string | null {
+  const raw = String(value || "").trim();
+  if (!raw) return null;
+  const canonical = canonicalizeWhatsAppPhoneE164(raw);
+  if (canonical) return canonical;
+  const digits = raw.replace(/\D/g, "");
+  return digits.length >= 7 ? `+${digits}` : null;
+}
 function remotePhone(value: unknown): string | null {
   const text = firstString(value);
   if (!text) return null;
   if (text.includes("@lid") || text.includes("@g.us") || text.includes("@newsletter")) return null;
-  const digits = text.replace(/@.*$/, "").replace(/\D/g, "");
+  const raw = text.replace(/@.*$/, "");
+  const canonical = canonicalizeWhatsAppPhoneE164(raw);
+  if (canonical) return canonical;
+  const digits = raw.replace(/\D/g, "");
   return digits.length >= 7 && digits.length <= 13 ? `+${digits}` : null;
 }
 function messageKey(item: JsonObject): JsonObject { return (item.key || item.message?.key || {}) as JsonObject; }
@@ -141,19 +167,46 @@ export function extractMediaPayload(item: JsonObject): ExtractedMedia {
 export function messageType(item: JsonObject): string {
   const message = unwrapBaileysMessage(item.message || item.data?.message || {});
   const rawType = String(item.messageType || item.type || "").toLowerCase();
+  if (message.reactionMessage || rawType === "reactionmessage" || rawType === "reaction") return "reaction";
   if (rawType.includes("sticker") || message.stickerMessage) return "sticker";
   if (message.imageMessage) return "image";
   if (message.videoMessage) return "video";
   if (message.audioMessage) return "audio";
   if (message.documentMessage) return "document";
-  if (message.locationMessage) return "location";
+  if (message.locationMessage || message.liveLocationMessage) return "location";
   if (message.contactMessage || message.contactsArrayMessage) return "contact";
+  if (message.pollCreationMessage || message.pollCreationMessageV2 || message.pollCreationMessageV3) return "poll";
   return "text";
 }
 export function messageText(item: JsonObject): string {
   const message = unwrapBaileysMessage(item.message || item.data?.message || {});
   const rawType = String(item.messageType || item.type || "").toLowerCase();
   if (rawType.includes("sticker") || message.stickerMessage) return "[Figurinha]";
+
+  const contacts = extractStructuredVCardContacts(message);
+  if (contacts.length > 0) {
+    const formatted = contacts
+      .map((c) => `${c.displayName}${c.phones[0] ? ` (${c.phones[0]})` : ""}`)
+      .join("; ");
+    return `[Contato: ${formatted}]`;
+  }
+
+  const loc = extractStructuredLocation(message);
+  if (loc) {
+    const label = [loc.name, loc.address].filter(Boolean).join(" — ");
+    return label
+      ? `[Localização: ${label} (${loc.latitude.toFixed(5)}, ${loc.longitude.toFixed(5)})]`
+      : `[Localização: ${loc.latitude.toFixed(5)}, ${loc.longitude.toFixed(5)}]`;
+  }
+
+  const poll = message.pollCreationMessage || message.pollCreationMessageV2 || message.pollCreationMessageV3;
+  if (poll?.name) {
+    const opts = Array.isArray(poll.options)
+      ? poll.options.map((o: any) => firstString(o?.optionName)).filter(Boolean).join(" | ")
+      : "";
+    return opts ? `[Enquete: ${poll.name} — ${opts}]` : `[Enquete: ${poll.name}]`;
+  }
+
   const edited = (message.editedMessage as JsonObject) || {};
   const editedMsg = (edited.message as JsonObject) || {};
   const buttons = (message.buttonsResponseMessage as JsonObject) || {};
@@ -205,6 +258,8 @@ export function messageText(item: JsonObject): string {
       return "[Localização]";
     case "contact":
       return "[Contato]";
+    case "poll":
+      return "[Enquete]";
     default:
       return "[Mensagem]";
   }
@@ -259,7 +314,8 @@ function normalizedMessage(provider: UnofficialWhatsAppProvider, body: JsonObjec
     ? groupCtx.groupJid
     : fromMe
       ? firstString(resolvedRemoteJid, key.remoteJidAlt, item.to, item.recipient, body.recipient)
-      : firstString(key.senderPn, resolvedRemoteJid, key.cleanedSenderPn, item.from, item.sender, body.sender);
+      // IMPORTANTE: nunca usar `body.sender` em mensagens inbound — na Evolution API v2, `body.sender` é o JID da própria loja!
+      : firstString(key.senderPn, resolvedRemoteJid, key.cleanedSenderPn, item.from, item.sender);
 
   const rawLidJid =
     extractWhatsAppLidJid(rawRemoteJid) ||
@@ -271,7 +327,7 @@ function normalizedMessage(provider: UnofficialWhatsAppProvider, body: JsonObjec
     ? (fromMe ? null : groupCtx.senderPhone)
     : fromMe
       ? remotePhone(firstString(resolvedRemoteJid, key.remoteJidAlt, item.to, item.recipient, body.recipient))
-      : remotePhone(firstString(key.senderPn, key.cleanedSenderPn, resolvedRemoteJid, item.from, item.sender, body.sender));
+      : remotePhone(firstString(key.senderPn, key.cleanedSenderPn, resolvedRemoteJid, item.from, item.sender));
   const phone = rawPhone ? (canonicalizeWhatsAppPhoneE164(rawPhone) || rawPhone) : null;
 
   const occurredAt = eventTime(item.messageTimestamp || item.timestamp || body.timestamp);
@@ -279,9 +335,14 @@ function normalizedMessage(provider: UnofficialWhatsAppProvider, body: JsonObjec
   const pushName = rawPushName && !isSyntheticSelfLabel(rawPushName) ? rawPushName : null;
   const text = messageText(item);
   const msgType = messageType(item);
+  const unwrapped = unwrapBaileysMessage(item.message || item.data?.message || {});
+  const quotedCtx = extractQuotedMessageContext(unwrapped);
+  const vcardContacts = msgType === "contact" ? extractStructuredVCardContacts(unwrapped) : [];
+  const locationInfo = msgType === "location" ? extractStructuredLocation(unwrapped) : null;
   const media = extractMediaPayload(item);
   const attachments = media.url ? [media.url] : [];
   const referralAttr = !groupCtx.isGroup && !fromMe ? extractWhatsAppReferralAndTokens(item, text) : null;
+  const itemAvatarUrl = firstString(item.profilePicUrl, item.profilePictureUrl, item.senderPhoto, body.profilePicUrl) || null;
 
   return {
     externalMessageId,
@@ -313,6 +374,10 @@ function normalizedMessage(provider: UnofficialWhatsAppProvider, body: JsonObjec
       sender_phone: groupCtx.senderPhone,
       sender_name: pushName,
       sender_jid: groupCtx.senderJid,
+      ...(itemAvatarUrl ? { sender_avatar_url: itemAvatarUrl } : {}),
+      ...(quotedCtx ? { quoted_message: quotedCtx } : {}),
+      ...(vcardContacts.length > 0 ? { contacts: vcardContacts } : {}),
+      ...(locationInfo ? { location: locationInfo } : {}),
       referral: referralAttr,
       message_type: msgType,
       from_me: fromMe,
@@ -471,13 +536,43 @@ export async function persistInboundMessage(
        extractWhatsAppLidJid((body?.data as any)?.key?.remoteJid) ||
        extractWhatsAppLidJid((body as any)?.key?.remoteJid))
     : null;
-  const isLidJid = Boolean(
+  let isLidJid = Boolean(
     !isGroupJid &&
     ((rawLidJid && !message.phone) ||
       (message.externalUserId &&
         (message.externalUserId.endsWith("@lid") || (!message.phone && message.externalUserId.replace(/\D/g, "").length >= 14)) &&
         !message.phone)),
   );
+
+  let lidResolvedAvatarUrl: string | null =
+    typeof message.payload?.sender_avatar_url === "string" ? message.payload.sender_avatar_url : null;
+  let lidVerifiedName: string | null = null;
+  if (isLidJid && provider === "evolution_api") {
+    const evoCreds = resolveEvolutionCredentialsForInstance(instance as EvolutionInstanceRecord);
+    const targetLid = rawLidJid || message.externalUserId || "";
+    if (evoCreds && targetLid) {
+      const lidInfo = await fetchEvolutionContactProfileAndLidPhone({
+        baseUrl: evoCreds.baseUrl,
+        apiKey: evoCreds.apiKey,
+        externalName: evoCreds.externalName,
+        jidOrPhone: targetLid,
+        needLidPhone: true,
+      }).catch(() => null);
+      if (lidInfo) {
+        if (lidInfo.avatarUrl) lidResolvedAvatarUrl = lidInfo.avatarUrl;
+        if (lidInfo.verifiedName) lidVerifiedName = lidInfo.verifiedName;
+        if (lidInfo.resolvedPhoneE164) {
+          message = {
+            ...message,
+            phone: lidInfo.resolvedPhoneE164,
+            pushName: message.pushName || lidInfo.resolvedName,
+          };
+          isLidJid = false;
+        }
+      }
+    }
+  }
+
   if (!message.phone && !isGroupJid && !isLidJid) return { ignored: "without_phone" };
   const storeId = String(instance.store_id);
   const eventKey = stableKey(["message", provider, instance.id, message.externalMessageId]);
@@ -511,150 +606,114 @@ export async function persistInboundMessage(
     displayName: isGroupJid
       ? (resolvedGroupSubject || null)
       : (message.fromMe ? null : message.pushName),
+    verifiedName: lidVerifiedName,
   });
   if (!identity) return { ignored: "identity_not_resolved" };
   const cleanDigits = isGroupJid
     ? ""
     : canonicalizeWhatsAppPhoneDigits(message.phone || (!isLidJid ? message.externalUserId : "")) ||
       (message.phone || message.externalUserId || "").replace(/\D/g, "");
-  const phoneVariants = !isGroupJid && message.phone ? buildCanonicalPhoneVariants(message.phone) : [];
-  const expectedCanonicalKey = computeWhatsAppThreadCanonicalKey({
-    storeId,
-    contextType: "whatsapp",
-    threadType: isGroupJid ? "group" : "store",
-    entityId: isGroupJid ? resolvedGroupJid : (message.phone || message.externalUserId),
-    phone: isGroupJid ? null : message.phone,
-    whatsappJid: isGroupJid ? resolvedGroupJid : message.externalUserId,
-    whatsappLid: rawLidJid,
-    groupJid: resolvedGroupJid,
-    isGroup: isGroupJid,
-  });
-  const lidCanonicalKey = !isGroupJid && rawLidJid
-    ? computeWhatsAppThreadCanonicalKey({
-        storeId,
-        contextType: "whatsapp",
-        threadType: "store",
-        entityId: rawLidJid,
-        whatsappLid: rawLidJid,
-      })
-    : null;
-
-  const threadLookupFilters = Array.from(
-    new Set(
-      isGroupJid
-        ? [
-            ...(expectedCanonicalKey ? [`canonical_key.eq.${expectedCanonicalKey}`] : []),
-            `channel_identity_id.eq.${identity.id}`,
-            ...(resolvedGroupJid
-              ? [
-                  `entity_id.eq.${resolvedGroupJid}`,
-                  `metadata->>whatsapp_jid.eq.${resolvedGroupJid}`,
-                  `metadata->>group_jid.eq.${resolvedGroupJid}`,
-                  `metadata->>remote_jid.eq.${resolvedGroupJid}`,
-                ]
-              : []),
-            ...(resolvedGroupDigits.length >= 10
-              ? [`entity_id.eq.${resolvedGroupDigits}`, `entity_id.eq.+${resolvedGroupDigits}`]
-              : []),
-          ]
-        : [
-            ...(expectedCanonicalKey ? [`canonical_key.eq.${expectedCanonicalKey}`] : []),
-            ...(lidCanonicalKey && lidCanonicalKey !== expectedCanonicalKey
-              ? [`canonical_key.eq.${lidCanonicalKey}`]
-              : []),
-            `channel_identity_id.eq.${identity.id}`,
-            ...phoneVariants.flatMap((v) => [`entity_id.eq.${v}`, `primary_phone_e164.eq.${v}`]),
-            ...(message.externalUserId
-              ? [
-                  `entity_id.eq.${message.externalUserId}`,
-                  `metadata->>whatsapp_jid.eq.${message.externalUserId}`,
-                  `metadata->>whatsapp_lid.eq.${message.externalUserId}`,
-                ]
-              : []),
-            ...(rawLidJid
-              ? [
-                  `entity_id.eq.${rawLidJid}`,
-                  `metadata->>whatsapp_jid.eq.${rawLidJid}`,
-                  `metadata->>whatsapp_lid.eq.${rawLidJid}`,
-                ]
-              : []),
-            ...(cleanDigits.length >= 8 ? [`entity_id.eq.${cleanDigits}`, `entity_id.eq.+${cleanDigits}`] : []),
-          ],
-    ),
-  );
-  const { data: threadCandidates } = await db
-    .from("chat_threads")
-    .select("id, canonical_key, status, created_at, thread_type, entity_id, metadata, guest_name, group_subject, primary_phone_e164, lead_id, attribution, department, assigned_to_profile_id, last_customer_message_at, customer_id")
-    .eq("store_id", storeId)
-    .or(threadLookupFilters.join(","))
-    .order("updated_at", { ascending: false })
-    .limit(15);
-  const validCandidates = ((threadCandidates as any[]) || []).filter((cand) => {
-    if (cand?.status === "archived") return false;
-    if (cand?.metadata && typeof cand.metadata === "object" && (cand.metadata as any).merged_into) {
-      return false;
-    }
-    return isGroupJid
-      ? isGroupThreadRow(cand, resolvedGroupJid)
-      : !isGroupThreadRow(cand) && !isChannelThreadRow(cand);
-  });
-
-  let thread = validCandidates[0] || null;
-  if (validCandidates.length >= 2) {
-    const phoneVariantSet = new Set(phoneVariants.map((v) => v.toLowerCase()));
-    const preferredDmKeeper = !isGroupJid
-      ? validCandidates.find((cand) => {
-          const ck = String(cand.canonical_key || "").toLowerCase();
-          const ph = String(cand.primary_phone_e164 || "").toLowerCase();
-          const ent = String(cand.entity_id || "").toLowerCase();
-          return (
-            (expectedCanonicalKey && ck === expectedCanonicalKey) ||
-            (ph && phoneVariantSet.has(ph)) ||
-            (ent && phoneVariantSet.has(ent))
-          );
-        })
-      : null;
-    const keeper = preferredDmKeeper || pickCanonicalKeeperThread(validCandidates);
-    for (const dup of validCandidates) {
-      if (dup?.id && dup.id !== keeper.id) {
-        await mergeDuplicateChatThreadsSafe(db, String(keeper.id), String(dup.id));
-      }
-    }
-    thread = keeper;
-  }
-  let isNewCreatedThread = false;
   const groupDigitsSeed = isGroupJid && resolvedGroupJid ? resolvedGroupJid.replace(/\D/g, "") : "";
   const syntheticEmail = isGroupJid
     ? `${groupDigitsSeed || "grupo"}@grupo.whatsapp.waesy`
     : `${cleanDigits || "contato"}@whatsapp.waesy`;
-  if (!thread) {
-    isNewCreatedThread = true;
-    const safeIdentityName =
-      identity.display_name &&
-      !isSyntheticSelfLabel(identity.display_name) &&
-      !/^\+?\d{14,}$/.test(identity.display_name.trim())
-        ? identity.display_name
-        : null;
-    const safeGroupIdentityName =
-      safeIdentityName && !isParticipantDisplaySameAsSender(safeIdentityName, message) && !safeIdentityName.startsWith("+120363")
-        ? safeIdentityName
-        : null;
-    const safeGuestName = isGroupJid
-      ? (resolvedGroupSubject || safeGroupIdentityName || "Grupo WhatsApp")
-      : (!message.fromMe && message.pushName && !isSyntheticSelfLabel(message.pushName) && !/^\+?\d{14,}$/.test(message.pushName.trim()))
-        ? message.pushName
-        : (safeIdentityName || message.phone || `Contato WhatsApp #${cleanDigits.slice(-4) || "LID"}`);
-    const initialParticipants =
-      isGroupJid && !message.fromMe && (message.senderPhone || message.pushName || message.senderJid)
-        ? [{
-            phone: message.senderPhone || null,
-            name: message.pushName || message.senderPhone || "Participante",
-            jid: message.senderJid || null,
-            last_seen_at: message.occurredAt,
-          }]
-        : [];
+  const safeIdentityName =
+    identity.display_name &&
+    !isSyntheticSelfLabel(identity.display_name) &&
+    !/^\+?\d{14,}$/.test(identity.display_name.trim())
+      ? identity.display_name
+      : null;
+  const safeGroupIdentityName =
+    safeIdentityName && !isParticipantDisplaySameAsSender(safeIdentityName, message) && !safeIdentityName.startsWith("+120363")
+      ? safeIdentityName
+      : null;
+  const safeGuestName = isGroupJid
+    ? (resolvedGroupSubject || safeGroupIdentityName || "Grupo WhatsApp")
+    : (!message.fromMe && message.pushName && !isSyntheticSelfLabel(message.pushName) && !/^\+?\d{14,}$/.test(message.pushName.trim()))
+      ? message.pushName
+      : (safeIdentityName || message.phone || `Contato WhatsApp #${cleanDigits.slice(-4) || "LID"}`);
+  const initialParticipants =
+    isGroupJid && !message.fromMe && (message.senderPhone || message.pushName || message.senderJid)
+      ? [{
+          phone: message.senderPhone || null,
+          name: message.pushName || message.senderPhone || "Participante",
+          jid: message.senderJid || null,
+          last_seen_at: message.occurredAt,
+        }]
+      : [];
+
+  const canonicalBaseMetadata: Record<string, any> = {
+    is_group: isGroupJid,
+    is_lid: isLidJid,
+    channel_instance_id: instance.id,
+    remote_jid: isGroupJid ? (resolvedGroupJid || message.externalUserId) : message.externalUserId,
+    whatsapp_jid: isGroupJid ? (resolvedGroupJid || message.externalUserId) : message.externalUserId,
+    ...(isGroupJid && resolvedGroupJid ? { group_jid: resolvedGroupJid } : {}),
+    ...(rawLidJid ? { whatsapp_lid: rawLidJid } : {}),
+    ...(isGroupJid && (resolvedGroupSubject || message.groupSubject)
+      ? { group_subject: resolvedGroupSubject || message.groupSubject }
+      : {}),
+    ...(initialParticipants.length > 0 ? { participants: initialParticipants } : {}),
+    ...(!isGroupJid && message.pushName ? { push_name: message.pushName } : {}),
+    ...(message.fromMe ? { handoff_mode: "human_active", ai_auto_reply_enabled: false, last_device_reply_at: message.occurredAt } : {}),
+  };
+
+  const canonicalRes = await upsertCanonicalChatThreadSafe(db, {
+    storeId,
+    channel: "whatsapp",
+    externalChatId: isGroupJid ? (resolvedGroupJid || message.externalUserId) : message.externalUserId,
+    phoneRaw: isGroupJid || isLidJid ? null : message.phone,
+    lid: rawLidJid,
+    contactName: safeGuestName,
+    isGroup: isGroupJid,
+    groupSubject: isGroupJid ? (resolvedGroupSubject || message.groupSubject || null) : null,
+    metadata: canonicalBaseMetadata,
+    selectFields:
+      "id, canonical_key, status, created_at, thread_type, entity_id, metadata, guest_name, group_subject, primary_phone_e164, lead_id, attribution, department, assigned_to_profile_id, last_customer_message_at, first_response_at, customer_id, crm_customer_id",
+    createInsertExtra: {
+      channel_instance_id: instance.id,
+      channel_identity_id: identity.id,
+      guest_name: safeGuestName,
+      guest_email: syntheticEmail,
+      group_subject: isGroupJid ? (message.groupSubject || null) : null,
+      primary_phone_e164: isGroupJid || isLidJid ? null : message.phone,
+      subject: isGroupJid
+        ? (message.groupSubject ? `Grupo ${message.groupSubject}` : "Grupo WhatsApp")
+        : `WhatsApp ${message.phone || safeGuestName}`,
+      entity_id: isGroupJid
+        ? (resolvedGroupJid || message.externalUserId)
+        : (message.phone || message.externalUserId),
+      ...(message.fromMe
+        ? {
+            last_staff_reply_at: message.occurredAt,
+            first_response_at: message.occurredAt,
+            last_message_is_staff: true,
+          }
+        : !isGroupJid
+          ? {
+              last_customer_message_at: message.occurredAt,
+              last_message_is_staff: false,
+            }
+          : { last_message_is_staff: false }),
+      last_message_text: message.text.slice(0, 200),
+      last_message_at: message.occurredAt,
+    },
+  });
+
+  let thread: any = canonicalRes.thread || {
+    id: canonicalRes.thread_id,
+    store_id: storeId,
+    crm_customer_id: canonicalRes.crm_customer_id,
+    canonical_key: canonicalRes.canonical_key,
+    metadata: canonicalBaseMetadata,
+    guest_name: safeGuestName,
+    primary_phone_e164: isGroupJid || isLidJid ? null : message.phone,
+  };
+  let isNewCreatedThread = Boolean(canonicalRes.created);
+
+  if (isNewCreatedThread && thread?.id) {
     let autoMatchedLeadId: string | null = null;
-    let autoMatchedCustomerId: string | null = null;
+    let autoMatchedCustomerId: string | null = canonicalRes.crm_customer_id || null;
     const suppressionForNewThread = !isGroupJid && !isLidJid && message.phone
       ? await resolveContactCaptureSuppression(db, {
           storeId,
@@ -665,26 +724,26 @@ export async function persistInboundMessage(
       : { suppressed: false };
     if (!isGroupJid && !isLidJid && message.phone && !suppressionForNewThread.suppressed) {
       try {
-        const phoneVariants = buildBrazilPhoneVariants(message.phone);
+        const phoneVariants = buildCanonicalPhoneVariants(message.phone);
         if (phoneVariants.length > 0) {
           const { data: matchedLead } = await db
             .from("leads_crm")
-            .select("id, customer_id")
+            .select("id, customer_id, status, custom_fields")
             .eq("store_id", storeId)
+            .not("status", "in", "(archived,ignored,disqualified)")
             .or(phoneVariants.map((v) => `phone.eq.${v}`).join(","))
             .order("created_at", { ascending: false })
             .limit(1)
             .maybeSingle();
-          if (matchedLead?.id) {
+          if (matchedLead?.id && (matchedLead.custom_fields as any)?.ignored_as_non_lead !== true) {
             autoMatchedLeadId = matchedLead.id;
-            autoMatchedCustomerId = matchedLead.customer_id || null;
+            autoMatchedCustomerId = matchedLead.customer_id || autoMatchedCustomerId;
           }
         }
       } catch {
         // Opcional em bases ou mocks legados
       }
     }
-    // Roteamento automático 3 níveis (Empresa -> Setor/Fila em chat_departments -> Atendente Online dentro do turno/capacidade)
     let routedDepartment = "geral";
     let routedAgentProfileId: string | null = null;
     let routingMetadata: Record<string, any> = {};
@@ -715,87 +774,50 @@ export async function persistInboundMessage(
       }
     }
 
-    let created = await db.from("chat_threads").insert({
-      store_id: storeId,
+    const existingThreadMeta =
+      thread.metadata && typeof thread.metadata === "object" ? (thread.metadata as Record<string, any>) : {};
+    const enrichedMeta = {
+      ...existingThreadMeta,
+      ...canonicalBaseMetadata,
+      ...routingMetadata,
+      ...(autoMatchedLeadId ? { active_lead_id: autoMatchedLeadId } : {}),
+      ...(autoMatchedCustomerId ? { crm_customer_id: autoMatchedCustomerId } : {}),
+      ...(suppressionForNewThread.suppressed
+        ? {
+            contact_scope: (suppressionForNewThread as any).contactScope || "internal_team",
+            suppress_lead_capture: true,
+            ...((suppressionForNewThread as any).internalRoleLabel
+              ? { internal_role_label: (suppressionForNewThread as any).internalRoleLabel }
+              : {}),
+          }
+        : {}),
+    };
+    const newThreadPatch: Record<string, any> = {
       channel_instance_id: instance.id,
       channel_identity_id: identity.id,
+      department: routedDepartment,
       ...(autoMatchedLeadId ? { lead_id: autoMatchedLeadId } : {}),
       ...(routedAgentProfileId ? { assigned_to_profile_id: routedAgentProfileId } : {}),
-      guest_name: safeGuestName,
-      guest_email: syntheticEmail,
-      group_subject: isGroupJid ? (message.groupSubject || null) : null,
-      primary_phone_e164: isGroupJid || isLidJid ? null : message.phone,
-      status: "open",
-      subject: isGroupJid
-        ? (message.groupSubject ? `Grupo ${message.groupSubject}` : "Grupo WhatsApp")
-        : `WhatsApp ${message.phone || safeGuestName}`,
-      context_type: "whatsapp",
-      thread_type: isGroupJid ? "group" : "store",
-      entity_id: isGroupJid
-        ? (resolvedGroupJid || message.externalUserId)
-        : (message.phone || message.externalUserId),
-      department: routedDepartment,
-      priority: "normal",
-      ...(message.fromMe ? {} : { last_customer_message_at: message.occurredAt }),
+      ...(message.fromMe
+        ? {
+            last_staff_reply_at: message.occurredAt,
+            first_response_at: message.occurredAt,
+            last_message_is_staff: true,
+          }
+        : !isGroupJid
+          ? {
+              last_customer_message_at: message.occurredAt,
+              last_message_is_staff: false,
+            }
+          : { last_message_is_staff: false }),
       last_message_text: message.text.slice(0, 200),
       last_message_at: message.occurredAt,
-      metadata: {
-        is_group: isGroupJid,
-        is_lid: isLidJid,
-        remote_jid: isGroupJid ? (resolvedGroupJid || message.externalUserId) : message.externalUserId,
-        whatsapp_jid: isGroupJid ? (resolvedGroupJid || message.externalUserId) : message.externalUserId,
-        ...(isGroupJid && resolvedGroupJid ? { group_jid: resolvedGroupJid } : {}),
-        ...(rawLidJid ? { whatsapp_lid: rawLidJid } : {}),
-        ...routingMetadata,
-        ...(autoMatchedLeadId ? { active_lead_id: autoMatchedLeadId } : {}),
-        ...(autoMatchedCustomerId ? { crm_customer_id: autoMatchedCustomerId } : {}),
-        ...(isGroupJid && (resolvedGroupSubject || message.groupSubject)
-          ? { group_subject: resolvedGroupSubject || message.groupSubject }
-          : {}),
-        ...(initialParticipants.length > 0 ? { participants: initialParticipants } : {}),
-        ...(!isGroupJid && message.pushName ? { push_name: message.pushName } : {}),
-        ...(message.fromMe ? { handoff_mode: "human_active", ai_auto_reply_enabled: false, last_device_reply_at: message.occurredAt } : {}),
-      },
-    }).select("id, metadata, guest_name, group_subject, primary_phone_e164, lead_id, attribution, department, assigned_to_profile_id, customer_id").single();
+      metadata: enrichedMeta,
+    };
+    await db.from("chat_threads").update(newThreadPatch).eq("id", thread.id).eq("store_id", storeId);
+    thread = { ...thread, ...newThreadPatch };
 
-    if (created.error && String((created.error as any).code || "") === "23505") {
-      const recoveryOrParts = Array.from(
-        new Set([
-          ...(expectedCanonicalKey ? [`canonical_key.eq.${expectedCanonicalKey}`] : []),
-          ...(lidCanonicalKey ? [`canonical_key.eq.${lidCanonicalKey}`] : []),
-          ...phoneVariants.flatMap((v) => [`primary_phone_e164.eq.${v}`, `entity_id.eq.${v}`]),
-          ...(resolvedGroupJid
-            ? [
-                `entity_id.eq.${resolvedGroupJid}`,
-                `metadata->>whatsapp_jid.eq.${resolvedGroupJid}`,
-                `metadata->>group_jid.eq.${resolvedGroupJid}`,
-              ]
-            : []),
-          ...(message.externalUserId ? [`entity_id.eq.${message.externalUserId}`] : []),
-        ]),
-      );
-      const { data: recoveredThread } = await db
-        .from("chat_threads")
-        .select("id, metadata, guest_name, group_subject, primary_phone_e164, lead_id, attribution, department, assigned_to_profile_id, customer_id")
-        .eq("store_id", storeId)
-        .eq("context_type", "whatsapp")
-        .or(recoveryOrParts.join(","))
-        .order("created_at", { ascending: true })
-        .limit(1)
-        .maybeSingle();
-      if (recoveredThread?.id) {
-        isNewCreatedThread = false;
-        thread = recoveredThread as any;
-      } else {
-        throw created.error;
-      }
-    } else if (created.error) {
-      throw created.error;
-    } else {
-      thread = created.data;
-    }
-
-    if (shouldScheduleNextShiftTask && thread?.id) {
+    if (shouldScheduleNextShiftTask) {
       try {
         const { loadStoreRoutingSnapshot, ensureOffHoursNextShiftTask } = await import(
           "@/services/attendance-routing-engine.server"
@@ -893,7 +915,7 @@ export async function persistInboundMessage(
     if (!candidateChatMessageId) {
       const { data: recentUnlinked } = await db
         .from("chat_messages")
-        .select("id, message, is_encrypted, attachments, created_at")
+        .select("id, message, is_encrypted, crypto_aad_thread_id, attachments, created_at")
         .eq("thread_id", thread.id)
         .eq("is_staff_reply", true)
         .is("external_message_id", null)
@@ -905,7 +927,12 @@ export async function persistInboundMessage(
         let plainText = String(candidate.message || "");
         if (plainText.startsWith("waesy-msg:")) {
           try {
-            plainText = await decryptConversationMessageForThread(storeId, thread.id, plainText);
+            plainText = await decryptConversationMessageForThread(
+              storeId,
+              thread.id,
+              plainText,
+              (candidate as any).crypto_aad_thread_id ?? null,
+            );
           } catch {
             // noop
           }
@@ -959,6 +986,7 @@ export async function persistInboundMessage(
 
     // Mensagem genuinamente enviada pelo aplicativo WhatsApp (celular ou WhatsApp Web)
     const { data: createdDeviceMsg, error: deviceInsertError } = await db.from("chat_messages").insert({
+      store_id: storeId,
       thread_id: thread.id,
       channel_identity_id: identity.id,
       channel: "whatsapp",
@@ -971,7 +999,9 @@ export async function persistInboundMessage(
       external_message_id: message.externalMessageId,
       provider_message_id: message.externalMessageId,
       provider_name: provider,
+      ...(message.externalMessageId ? { idempotency_key: `wpp_in:${storeId}:${provider}:${message.externalMessageId}` } : {}),
       delivery_status: "sent",
+      occurred_at: message.occurredAt,
       sent_at: message.occurredAt,
       attachments: message.attachments,
       payload: {
@@ -1018,6 +1048,9 @@ export async function persistInboundMessage(
     await db.from("chat_threads").update({
       last_message_text: message.text.slice(0, 200),
       last_message_at: message.occurredAt,
+      last_staff_reply_at: message.occurredAt,
+      last_message_is_staff: true,
+      ...(!(thread as any).first_response_at ? { first_response_at: message.occurredAt } : {}),
       updated_at: new Date().toISOString(),
       metadata: {
         ...currentThreadMeta,
@@ -1027,7 +1060,7 @@ export async function persistInboundMessage(
         history_bootstrap_done: true,
         sync_cursor_ms: Math.max(prevCursorMs, occurredMs),
       },
-    }).eq("id", thread.id).eq("store_id", storeId);
+    } as any).eq("id", thread.id).eq("store_id", storeId);
 
     if (event?.id) await db.from("whatsapp_provider_webhook_events").update({ processing_status: "processed", processed_at: new Date().toISOString(), error_message: null }).eq("id", event.id);
     return { threadId: thread.id, messageId: createdDeviceMsg?.id || null, origin: "whatsapp_device" };
@@ -1045,6 +1078,7 @@ export async function persistInboundMessage(
     insertedMessageId = existingMsg.id;
   } else {
     const { data: createdMsg, error: insertError } = await db.from("chat_messages").insert({
+      store_id: storeId,
       thread_id: thread.id,
       channel_identity_id: identity.id,
       channel: "whatsapp",
@@ -1057,7 +1091,9 @@ export async function persistInboundMessage(
       external_message_id: message.externalMessageId,
       provider_message_id: message.externalMessageId,
       provider_name: provider,
+      ...(message.externalMessageId ? { idempotency_key: `wpp_in:${storeId}:${provider}:${message.externalMessageId}` } : {}),
       delivery_status: "delivered",
+      occurred_at: message.occurredAt,
       sent_at: message.occurredAt,
       attachments: message.attachments,
       delivered_at: message.occurredAt,
@@ -1098,7 +1134,7 @@ export async function persistInboundMessage(
       (message.media?.type || ["audio", "image", "video", "document", "sticker"].includes(message.messageType)) &&
       isBrokenOrMissingMediaUri(message.media?.url, message.messageType)
     ) {
-      await hydrateMediaFromEvolution({
+      const hydRes = await hydrateMediaFromEvolution({
         db,
         storeId,
         instance: instance as EvolutionInstanceRecord,
@@ -1110,6 +1146,72 @@ export async function persistInboundMessage(
         messageType: message.messageType,
         preferredMime: message.media?.mimetype,
       }).catch(() => null);
+      if (!hydRes) {
+        await markChatMessageMediaHydrationPendingRetry({
+          db,
+          messageId: insertedMessageId,
+          retryCount: 0,
+          errorMessage: "Hidratação inicial Evolution indisponível; agendado retry.",
+        }).catch(() => null);
+      }
+    } else if (
+      insertedMessageId &&
+      provider === "wasender_api" &&
+      message.media?.url &&
+      /^https:\/\//i.test(message.media.url)
+    ) {
+      const binRes = await fetch(message.media.url, { signal: AbortSignal.timeout(12000) }).catch(() => null);
+      if (binRes && binRes.ok) {
+        const mime = String(binRes.headers.get("content-type") || message.media.mimetype || "").split(";")[0].trim() || null;
+        const uploaded = await uploadChatMediaToPrivateStorage({
+          db,
+          storeId,
+          threadId: thread.id,
+          messageId: insertedMessageId,
+          externalMessageId: message.externalMessageId,
+          messageType: message.messageType,
+          mimetype: mime,
+          buffer: new Uint8Array(await binRes.arrayBuffer()),
+          fileName: message.media.fileName,
+        }).catch(() => null);
+        if (uploaded?.signedUrl) {
+          await db
+            .from("chat_messages")
+            .update({
+              attachments: [uploaded.signedUrl],
+              media_hydration_status: "hydrated",
+              media_last_error: null,
+              media_next_retry_at: null,
+              payload: {
+                ...message.payload,
+                media: {
+                  ...message.media,
+                  url: uploaded.signedUrl,
+                  mimetype: mime || message.media.mimetype,
+                  storage_bucket: uploaded.storageBucket,
+                  storage_path: uploaded.storagePath,
+                  byte_size: uploaded.byteSize,
+                  hydrated_at: new Date().toISOString(),
+                },
+              },
+            })
+            .eq("id", insertedMessageId);
+        } else {
+          await markChatMessageMediaHydrationPendingRetry({
+            db,
+            messageId: insertedMessageId,
+            retryCount: 0,
+            errorMessage: "Upload storage WaSender falhou; agendado retry.",
+          }).catch(() => null);
+        }
+      } else {
+        await markChatMessageMediaHydrationPendingRetry({
+          db,
+          messageId: insertedMessageId,
+          retryCount: 0,
+          errorMessage: "Download mídia WaSender falhou; agendado retry.",
+        }).catch(() => null);
+      }
     }
 
     let audioTranscriptText: string | null = null;
@@ -1124,6 +1226,24 @@ export async function persistInboundMessage(
       if (transcription && typeof (transcription as any).transcript === "string" && (transcription as any).transcript.trim()) {
         audioTranscriptText = String((transcription as any).transcript).trim();
       }
+    } else if (insertedMessageId && (message.messageType === "image" || message.messageType === "document")) {
+      const { extractMediaAndChatToLeadAndKnowledge } = await import("@/services/whatsapp-media-intelligence.server");
+      const mediaExtraction = await extractMediaAndChatToLeadAndKnowledge({
+        db,
+        storeId,
+        threadId: thread.id,
+        messageId: insertedMessageId,
+        leadId: (thread as any).lead_id || null,
+        mediaUrl: message.media?.url || null,
+        caption: message.media?.caption || message.text || null,
+      }).catch(() => null);
+      if (mediaExtraction?.ok && mediaExtraction.summary) {
+        message.payload = {
+          ...message.payload,
+          vision_summary: mediaExtraction.summary,
+          extracted_media_fields: mediaExtraction.extractedFields,
+        };
+      }
     }
     if (audioTranscriptText) {
       message.text = audioTranscriptText;
@@ -1132,12 +1252,24 @@ export async function persistInboundMessage(
   }
   if (insertedMessageId) {
     const existingMeta = ((thread.metadata && typeof thread.metadata === "object" ? thread.metadata : {}) as Record<string, any>);
-    const hasManualOverride = Boolean(existingMeta?.customer_profile_override?.full_name);
+    const hasManualOverride = Boolean(existingMeta?.customer_profile_override?.full_name || identity?.name_locked_by_staff);
+
+    const curatedDmName = !isGroupJid
+      ? chooseCanonicalContactDisplayName({
+          manualLockedName: existingMeta?.customer_profile_override?.full_name,
+          nameLockedByStaff: Boolean(identity?.name_locked_by_staff),
+          existingDisplayName: thread.guest_name,
+          incomingVerifiedName: lidVerifiedName,
+          incomingPushName: message.pushName,
+          fallbackLabel: message.phone || thread.guest_name,
+          digitsHint: cleanDigits,
+        })
+      : null;
 
     const shouldHealGuestName = !hasManualOverride && Boolean(
       isGroupJid
         ? (resolvedGroupSubject && (!thread.guest_name || thread.guest_name === "Grupo WhatsApp" || /^\+?\d+$/.test(String(thread.guest_name).trim()) || isParticipantDisplaySameAsSender(thread.guest_name, message)))
-        : (message.pushName && !isSyntheticSelfLabel(message.pushName) && !/^\+?\d{14,}$/.test(message.pushName.trim()) && (isSyntheticSelfLabel(thread.guest_name) || thread.guest_name === message.phone || thread.guest_name === cleanDigits || /^\+?\d{10,}$/.test(String(thread.guest_name || "").trim()) || String(thread.guest_name || "").startsWith("Contato WhatsApp")))
+        : (curatedDmName && curatedDmName !== thread.guest_name && (isSyntheticSelfLabel(thread.guest_name) || thread.guest_name === message.phone || thread.guest_name === cleanDigits || /^\+?\d{10,}$/.test(String(thread.guest_name || "").trim()) || String(thread.guest_name || "").startsWith("Contato WhatsApp") || String(thread.guest_name || "").startsWith("Contato Meta")))
     );
 
     let nextParticipants = Array.isArray(existingMeta.participants) ? [...existingMeta.participants] : [];
@@ -1153,6 +1285,34 @@ export async function persistInboundMessage(
       nextParticipants = nextParticipants.slice(0, 40);
     }
 
+    let resolvedPermanentAvatarUrl: string | null =
+      isPermanentStorageAvatarUrl(existingMeta.avatar_url) ? existingMeta.avatar_url : null;
+    if (!resolvedPermanentAvatarUrl && !existingMeta?.customer_profile_override?.avatar_url) {
+      const evoCreds = provider === "evolution_api"
+        ? resolveEvolutionCredentialsForInstance(instance as EvolutionInstanceRecord)
+        : null;
+      const targetJidForAvatar = isGroupJid
+        ? resolvedGroupJid
+        : (message.phone || message.externalUserId);
+      resolvedPermanentAvatarUrl = await syncContactAvatarAndPropagate({
+        db,
+        storeId,
+        identityId: identity?.id || null,
+        threadId: thread.id,
+        crmCustomerId: (thread as any).crm_customer_id || existingMeta.crm_customer_id || null,
+        leadId: (thread as any).lead_id || null,
+        phone: isGroupJid ? null : message.phone,
+        identityKey: isGroupJid
+          ? `grp:${resolvedGroupJid || thread.id}`
+          : (message.phone || message.externalUserId || thread.id),
+        existingAvatarUrl: existingMeta.avatar_url || identity?.avatar_url || null,
+        existingAvatarSyncedAt: existingMeta.avatar_synced_at || identity?.avatar_synced_at || null,
+        remoteAvatarUrl: lidResolvedAvatarUrl,
+        evolutionGateway: evoCreds,
+        jidOrPhoneForFetch: targetJidForAvatar,
+      }).catch(() => null);
+    }
+
     const occurredMs = Date.parse(message.occurredAt) || Date.now();
     const prevCursorMs = Number(existingMeta.sync_cursor_ms || 0);
     const updatedMeta = {
@@ -1160,6 +1320,9 @@ export async function persistInboundMessage(
       is_group: isGroupJid,
       history_bootstrap_done: true,
       sync_cursor_ms: Math.max(prevCursorMs, occurredMs),
+      last_inbound_burst_at: new Date().toISOString(),
+      client_composing_until: null,
+      ...(resolvedPermanentAvatarUrl ? { avatar_url: resolvedPermanentAvatarUrl } : {}),
       ...(isGroupJid && resolvedGroupSubject ? { group_subject: resolvedGroupSubject } : {}),
       ...(nextParticipants.length > 0 ? { participants: nextParticipants } : {}),
       ...(!isGroupJid && message.pushName ? { push_name: message.pushName } : {}),
@@ -1198,17 +1361,36 @@ export async function persistInboundMessage(
     }
 
     await db.from("chat_threads").update({
-      ...(shouldHealGuestName ? { guest_name: isGroupJid ? resolvedGroupSubject : message.pushName } : {}),
+      ...(shouldHealGuestName ? { guest_name: isGroupJid ? resolvedGroupSubject : (curatedDmName || message.pushName) } : {}),
       ...(isGroupJid && resolvedGroupSubject ? { group_subject: resolvedGroupSubject } : {}),
       ...(!isGroupJid && message.phone ? { primary_phone_e164: message.phone } : {}),
       ...existingOverflowPatch,
       metadata: updatedMeta,
-      last_customer_message_at: message.occurredAt,
+      ...(!isGroupJid ? { last_customer_message_at: message.occurredAt } : {}),
+      last_message_is_staff: false,
       last_message_text: message.text.slice(0, 200),
       last_message_at: message.occurredAt,
       updated_at: new Date().toISOString(),
       status: "open",
-    }).eq("id", thread.id).eq("store_id", storeId);
+    } as any).eq("id", thread.id).eq("store_id", storeId);
+
+    // Marca webhook como processado assim que a mensagem e a thread estiverem persistidas,
+    // impedindo eventos presos em 'received' caso automações/IA secundárias oscilem ou excedam o tempo.
+    if (event?.id) {
+      await db
+        .from("whatsapp_provider_webhook_events")
+        .update({ processing_status: "processed", processed_at: new Date().toISOString(), error_message: null })
+        .eq("id", event.id);
+    }
+
+    if (!isGroupJid && (thread as any).lead_id) {
+      await db
+        .from("leads_crm")
+        .update({ last_contacted_at: message.occurredAt, updated_at: new Date().toISOString() })
+        .eq("id", (thread as any).lead_id)
+        .eq("store_id", storeId)
+        .then(() => null, () => null);
+    }
 
     if (!isGroupJid && message.phone && cleanDigits.length >= 8) {
       try {
@@ -1232,19 +1414,27 @@ export async function persistInboundMessage(
       }
     }
 
-    await dispatchWhatsAppInboundFlows({
-      storeId,
-      instanceId: instance.id,
-      provider,
-      threadId: thread.id,
-      identityId: identity.id,
-      phone: message.phone || identityPhoneSeed,
-      text: message.text,
-      eventId: event?.id || null,
-      payload: { ...message.payload, event_type: eventName(body) },
-    });
+    try {
+      await dispatchWhatsAppInboundFlows({
+        storeId,
+        instanceId: instance.id,
+        provider,
+        threadId: thread.id,
+        identityId: identity.id,
+        phone: message.phone || identityPhoneSeed,
+        text: message.text,
+        eventId: event?.id || null,
+        payload: { ...message.payload, event_type: eventName(body) },
+      });
+    } catch (flowErr) {
+      console.warn("[whatsapp-provider-webhook] Erro não-fatal em dispatchWhatsAppInboundFlows:", flowErr);
+    }
+  } else if (event?.id) {
+    await db
+      .from("whatsapp_provider_webhook_events")
+      .update({ processing_status: "processed", processed_at: new Date().toISOString(), error_message: null })
+      .eq("id", event.id);
   }
-  if (event?.id) await db.from("whatsapp_provider_webhook_events").update({ processing_status: "processed", processed_at: new Date().toISOString(), error_message: null }).eq("id", event.id);
   return { threadId: thread.id, messageId: insertedMessageId };
 }
 
@@ -1405,7 +1595,20 @@ async function touchInstanceWebhookHeartbeat(
     ? instance.public_config
     : {}) as Record<string, unknown>;
   const prevAtMs = typeof pub.last_webhook_at === "string" ? Date.parse(pub.last_webhook_at) || 0 : 0;
-  const needsHeal = instance.status !== "connected" && instance.status !== "revoked";
+  const lastSendFailureMs =
+    typeof pub.last_send_failure_at === "string" ? Date.parse(pub.last_send_failure_at) || 0 : 0;
+  const recentSendFailure = lastSendFailureMs > 0 && Date.now() - lastSendFailureMs < 60_000;
+  const normalizedEvt = String(eventNameValue || "").toLowerCase();
+  const isLiveTrafficEvent =
+    normalizedEvt.includes("messages.upsert") ||
+    normalizedEvt.includes("send.message") ||
+    normalizedEvt === "connection.update";
+  const needsHeal =
+    isLiveTrafficEvent &&
+    !recentSendFailure &&
+    instance.status !== "connected" &&
+    instance.status !== "revoked" &&
+    instance.status !== "disconnected";
   const staleHeartbeat = !prevAtMs || Date.now() - prevAtMs > 30_000;
   if (!needsHeal && !staleHeartbeat) return;
 
@@ -1465,21 +1668,24 @@ async function persistMetadataSyncEvents(
           }))
         : null;
 
-      await db
+      const { error: grpDirErr } = await db
         .from("whatsapp_groups_directory")
         .upsert(
           {
             store_id: storeId,
             instance_id: instance.id,
             group_jid: jid,
-            ...(safeName ? { subject: safeName } : {}),
+            subject: safeName || "Grupo WhatsApp",
             ...(avatarUrl && avatarUrl.startsWith("http") ? { avatar_url: avatarUrl } : {}),
             ...(participants ? { member_count: participants.length } : {}),
+            last_synced_at: nowIso,
             updated_at: nowIso,
           },
           { onConflict: "store_id,instance_id,group_jid" },
-        )
-        .then(() => undefined, () => undefined);
+        );
+      if (grpDirErr) {
+        console.warn("[whatsapp-provider-webhook] Falha ao sincronizar whatsapp_groups_directory:", grpDirErr.message);
+      }
 
       const normalizedGroupUpdateJid = normalizeWhatsAppGroupJidCanonical(jid) || jid;
       const { data: groupThreads } = await db
@@ -1543,8 +1749,10 @@ async function persistMetadataSyncEvents(
       const prevMeta = (targetThread.metadata && typeof targetThread.metadata === "object"
         ? targetThread.metadata
         : {}) as JsonObject;
+      const hasManualOverride = Boolean(prevMeta?.customer_profile_override?.full_name);
       const curName = String(targetThread.guest_name || "").trim();
       const shouldRename =
+        !hasManualOverride &&
         Boolean(safeName) &&
         (!curName ||
           isRawLidOrSyntheticName(curName, digits) ||
@@ -1552,10 +1760,25 @@ async function persistMetadataSyncEvents(
           curName.startsWith("WhatsApp ") ||
           curName === "Cliente");
 
+      let effectiveAvatarUrl: string | null = null;
+      if (avatarUrl && avatarUrl.startsWith("http") && !prevMeta?.customer_profile_override?.avatar_url) {
+        effectiveAvatarUrl =
+          (await syncContactAvatarAndPropagate({
+            db,
+            storeId,
+            threadId: targetThread.id,
+            phone: altPhone,
+            identityKey: altPhone || jid || targetThread.id,
+            existingAvatarUrl: typeof prevMeta.avatar_url === "string" ? prevMeta.avatar_url : null,
+            existingAvatarSyncedAt: typeof prevMeta.avatar_synced_at === "string" ? prevMeta.avatar_synced_at : null,
+            remoteAvatarUrl: avatarUrl,
+          }).catch(() => null)) || avatarUrl;
+      }
+
       const patch: Record<string, any> = {
         metadata: {
           ...prevMeta,
-          ...(avatarUrl && avatarUrl.startsWith("http") ? { avatar_url: avatarUrl } : {}),
+          ...(effectiveAvatarUrl ? { avatar_url: effectiveAvatarUrl, avatar_synced_at: nowIso } : {}),
           ...(safeName && !isGroup ? { push_name: safeName } : {}),
           ...(safeName && isGroup ? { group_subject: safeName } : {}),
         },
@@ -1571,6 +1794,128 @@ async function persistMetadataSyncEvents(
   }
 
   return updatedCount;
+}
+
+async function persistPresenceUpdateEvent(
+  db: ReturnType<typeof getServerClient>,
+  instance: JsonObject,
+  body: JsonObject,
+): Promise<boolean> {
+  const storeId = String(instance.store_id);
+  const data = (body.data && typeof body.data === "object" ? body.data : body) as JsonObject;
+  const rawJid = firstString(data.id, data.remoteJid, body.remoteJid);
+  if (!rawJid || rawJid.endsWith("@g.us") || rawJid.endsWith("@broadcast")) return false;
+
+  const presencesObj = (data.presences && typeof data.presences === "object" ? data.presences : null) as JsonObject | null;
+  let state = firstString(data.lastKnownPresence, data.presence, data.status)?.toLowerCase() || "";
+  if (!state && presencesObj) {
+    const firstEntry = Object.values(presencesObj)[0] as JsonObject | undefined;
+    state = firstString(firstEntry?.lastKnownPresence, firstEntry?.presence)?.toLowerCase() || "";
+  }
+  if (!state) return false;
+
+  const isActiveTypingOrRecording = state === "composing" || state === "recording";
+  const phone = remotePhone(rawJid);
+  const canonicalPhone = phone ? (canonicalizeWhatsAppPhoneE164(phone) || phone) : null;
+  const filters = [`metadata->>whatsapp_jid.eq.${rawJid}`, `entity_id.eq.${rawJid}`];
+  if (canonicalPhone) filters.push(`primary_phone_e164.eq.${canonicalPhone}`);
+
+  const { data: thread } = await db
+    .from("chat_threads")
+    .select("id, metadata")
+    .eq("store_id", storeId)
+    .neq("status", "archived")
+    .or(filters.join(","))
+    .limit(1)
+    .maybeSingle();
+
+  if (!thread?.id) return false;
+  const prevMeta = (thread.metadata && typeof thread.metadata === "object" ? thread.metadata : {}) as JsonObject;
+  const ttlMs = state === "recording" ? 8000 : 5000;
+  await db
+    .from("chat_threads")
+    .update({
+      metadata: {
+        ...prevMeta,
+        client_presence: state,
+        client_composing_until: isActiveTypingOrRecording ? new Date(Date.now() + ttlMs).toISOString() : null,
+      },
+    })
+    .eq("id", thread.id)
+    .eq("store_id", storeId);
+  return true;
+}
+
+async function persistReactionOnTargetMessage(
+  db: ReturnType<typeof getServerClient>,
+  storeId: string,
+  reaction: { targetExternalMessageId: string; emoji: string; fromMe: boolean; senderJid: string | null; occurredAt: string },
+) {
+  const { data: targetRows } = await db
+    .from("chat_messages")
+    .select("id, thread_id, payload")
+    .eq("store_id", storeId)
+    .eq("external_message_id", reaction.targetExternalMessageId)
+    .limit(3);
+
+  let updated = 0;
+  const actorKey = reaction.fromMe ? "staff" : (reaction.senderJid || "customer");
+  for (const row of targetRows || []) {
+    const curPayload = (row.payload && typeof row.payload === "object" ? row.payload : {}) as Record<string, any>;
+    const reactions = mergeOmnichannelReactionArray(curPayload.reactions, {
+      actor: actorKey,
+      emoji: reaction.emoji || "",
+      fromMe: reaction.fromMe,
+      at: reaction.occurredAt,
+    });
+    await db
+      .from("chat_messages")
+      .update({
+        payload: {
+          ...curPayload,
+          reactions,
+        },
+      })
+      .eq("id", row.id);
+    updated++;
+  }
+  return { reactionTargetId: reaction.targetExternalMessageId, updated };
+}
+
+async function persistEditedMessageInPlace(
+  db: ReturnType<typeof getServerClient>,
+  storeId: string,
+  editEvt: { targetExternalMessageId: string; editedText: string; editedAt: string },
+) {
+  const { data: targetRows } = await db
+    .from("chat_messages")
+    .select("id, thread_id, message, payload")
+    .eq("store_id", storeId)
+    .eq("external_message_id", editEvt.targetExternalMessageId)
+    .limit(3);
+
+  let updated = 0;
+  for (const row of targetRows || []) {
+    const curPayload = (row.payload && typeof row.payload === "object" ? row.payload : {}) as Record<string, any>;
+    const prevEdits = Array.isArray(curPayload.edit_history) ? [...curPayload.edit_history] : [];
+    if (row.message && row.message !== editEvt.editedText) {
+      prevEdits.push({ previous_text: String(row.message).slice(0, 1000), replaced_at: editEvt.editedAt });
+    }
+    await db
+      .from("chat_messages")
+      .update({
+        message: editEvt.editedText,
+        payload: {
+          ...curPayload,
+          is_edited: true,
+          edited_at: editEvt.editedAt,
+          edit_history: prevEdits.slice(-5),
+        },
+      })
+      .eq("id", row.id);
+    updated++;
+  }
+  return { editedTargetId: editEvt.targetExternalMessageId, updated };
 }
 
 export async function handleUnofficialWhatsAppWebhook(request: Request, provider: UnofficialWhatsAppProvider, instanceKey: string) {
@@ -1744,8 +2089,11 @@ export async function handleUnofficialWhatsAppWebhook(request: Request, provider
     name === "group-participants.update";
   const isChatMetaEvent = name === "chats.upsert" || name === "chats.update";
   const isContactMetaEvent = name === "contacts.upsert" || name === "contacts.update";
-  const isPresenceOrCall = name === "presence.update" || name.startsWith("call");
-  if (isPresenceOrCall) {
+  if (name === "presence.update") {
+    const updatedPresence = await persistPresenceUpdateEvent(db, instance, body).catch(() => false);
+    return json({ ok: true, event: name, updatedPresence, provider, instance: instanceKey });
+  }
+  if (name.startsWith("call")) {
     return json({ ok: true, ignored: name, provider, instance: instanceKey });
   }
   const isDelivery =
@@ -1759,6 +2107,40 @@ export async function handleUnofficialWhatsAppWebhook(request: Request, provider
       name.includes("ack") ||
       name === "message_status" ||
       name.includes("status"));
+
+  const fastAckEnabled =
+    request.headers.get("x-waesy-fast-ack") === "true" ||
+    getEnvVar("WHATSAPP_WEBHOOK_FAST_ACK") === "true";
+
+  if (fastAckEnabled && !isGroupEvent && !isChatMetaEvent && !isContactMetaEvent && !isRevoke) {
+    const rawQueueItems = isDelivery ? statusItems(body) : messageItems(body);
+    let enqueued = 0;
+    for (const item of rawQueueItems) {
+      const k = messageKey(item);
+      const extMsgId = firstString(k.id, item.id, item.messageId);
+      const eventKey = stableKey([provider, instance.id, name, extMsgId || item]);
+      const { error: fastAckErr } = await db.from("whatsapp_provider_webhook_events").upsert(
+        {
+          store_id: instance.store_id,
+          instance_id: instance.id,
+          provider,
+          event_key: eventKey,
+          event_type: isDelivery ? "status" : name || "messages.upsert",
+          external_message_id: extMsgId || null,
+          payload: item,
+          processing_status: "received",
+        },
+        { onConflict: "provider,instance_id,event_key", ignoreDuplicates: true },
+      );
+      if (!fastAckErr) enqueued += 1;
+    }
+    await touchInstanceWebhookHeartbeat(db, instance, name).catch(() => null);
+    return json(
+      { ok: true, fastAck: true, provider, instance: instanceKey, event: name, enqueued },
+      202,
+    );
+  }
+
   const results: unknown[] = [];
   try {
     if (isGroupEvent || isChatMetaEvent || isContactMetaEvent) {
@@ -1793,11 +2175,25 @@ export async function handleUnofficialWhatsAppWebhook(request: Request, provider
               .reverse()
           : rawItems;
       for (const item of itemsToProcess) {
-        const proto = item.message?.protocolMessage || item.protocolMessage;
+        const unwrappedItemMsg = unwrapBaileysMessage(item.message || item.data?.message || {});
+        const proto = item.message?.protocolMessage || item.protocolMessage || unwrappedItemMsg.protocolMessage;
         if (proto && (proto.type === 0 || proto.type === "REVOKE" || String(proto.type).toUpperCase() === "REVOKE")) {
           const protoKeyId = firstString(proto.key?.id, proto.keyId);
           if (protoKeyId) {
             results.push(await persistRevokedMessage(db, provider, instance, body, protoKeyId, eventTime(item.messageTimestamp || item.timestamp || body.timestamp)));
+            continue;
+          }
+        }
+        const reactionEvt = extractReactionEvent(item, unwrappedItemMsg);
+        if (reactionEvt) {
+          results.push(await persistReactionOnTargetMessage(db, String(instance.store_id), reactionEvt));
+          continue;
+        }
+        const editEvt = extractEditedMessageEvent(item, unwrappedItemMsg);
+        if (editEvt) {
+          const editRes = await persistEditedMessageInPlace(db, String(instance.store_id), editEvt);
+          if (editRes.updated > 0) {
+            results.push(editRes);
             continue;
           }
         }
@@ -1958,4 +2354,25 @@ export async function replayPendingWebhookEvents(params: {
   }
 
   return { checked: rows.length, replayed, resolvedDuplicates, expired, failed };
+}
+
+/**
+ * Destrava eventos presos em `processing` há mais de 3 minutos (ex: crash de isolate Cloudflare Worker),
+ * devolvendo para `retryable_error` para reprocessamento idempotente.
+ */
+export async function reapStaleProcessingWebhookEvents(
+  db: ReturnType<typeof getServerClient>,
+  maxAgeMs = 3 * 60_000,
+): Promise<number> {
+  const cutoffIso = new Date(Date.now() - Math.max(30_000, maxAgeMs)).toISOString();
+  const { data } = await db
+    .from("whatsapp_provider_webhook_events")
+    .update({
+      processing_status: "retryable_error",
+      error_message: "Evento destravado pelo reaper (>3m em processing).",
+    })
+    .eq("processing_status", "processing")
+    .lt("created_at", cutoffIso)
+    .select("id");
+  return Array.isArray(data) ? data.length : 0;
 }

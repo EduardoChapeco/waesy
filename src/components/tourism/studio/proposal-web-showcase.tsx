@@ -1,4 +1,8 @@
 import React, { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { slugifyHotelName } from "@/lib/data/hotels-resorts-catalog";
+import { getRelatedRealTravelOffersFn } from "@/services/travel-catalog.functions";
+import { formatTravelPetsSummary, normalizeTravelPetsList } from "@/lib/tourism/pets";
 import {
   Bot,
   Building2,
@@ -18,6 +22,7 @@ import {
   MapPin,
   Maximize2,
   MessageCircle,
+  PawPrint,
   Plane,
   ShieldAlert,
   ShieldCheck,
@@ -36,6 +41,8 @@ import {
   type CommercialPaymentPreference,
 } from "@/components/tourism/shared/ProposalCommercialPanel";
 import { TourismProposalAiDrawer } from "@/components/tourism/shared/TourismProposalAiDrawer";
+import { ProposalCountdownWidget } from "@/components/tourism/shared/ProposalCountdownWidget";
+import { ProposalMediaCarousel } from "@/components/tourism/shared/ProposalMediaCarousel";
 import type { TravelProposalDTO } from "@/services/travel-proposal.functions";
 import {
   aspectPresetToCssValue,
@@ -47,6 +54,7 @@ import {
   normalizeTransfersList,
   resolveExternalVideoEmbedSrc,
   resolveHeroSlotAspectPreset,
+  resolveFlightSegmentDirection,
   resolveTransferDisplayTitle,
   resolveTransferKindBadge,
   type ProposalMediaItem,
@@ -54,10 +62,21 @@ import {
   type ProposalWebPageDTO,
 } from "@/lib/tourism/proposal-normalization";
 import { resolveWebShowcaseTheme } from "@/lib/tourism/proposal-theme-palettes";
+import {
+  parseFlightBaggageConfig,
+  resolveFlightStopsCount,
+} from "@/lib/tourism/flight-connections";
 import { resolveProposalCommercialOffer } from "@/lib/tourism/proposal-payment-calc";
 import { calculateQuoteTotals } from "@/lib/tourism/pricing";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
+import { buildShowcaseSurfaceTokens } from "./showcase/showcase-surface";
+import {
+  TripPoliciesAndPenaltyModal,
+  SectionPolicyInfoButton,
+  PenaltyMiniTimer,
+  type SectionPolicyPayload,
+} from "@/components/turismo/trip-policies-and-penalty-modal";
 
 function formatBrDate(raw?: string | null): string {
   if (!raw) return "";
@@ -228,13 +247,25 @@ export function ProposalWebShowcase({
   const itinerary = useMemo(() => (Array.isArray(proposal.itinerary) ? proposal.itinerary : []), [proposal.itinerary]);
 
   const heroMedia = useMemo(() => {
+    const rawGallery = proposal.custom_fields?.destination_gallery_urls;
+    const parsedGalleryUrls: string[] = (() => {
+      if (Array.isArray(rawGallery)) return rawGallery.map(String).filter(Boolean);
+      if (typeof rawGallery !== "string" || !rawGallery.trim()) return [];
+      const trimmed = rawGallery.trim();
+      if (trimmed.startsWith("[")) {
+        try {
+          const parsed = JSON.parse(trimmed);
+          if (Array.isArray(parsed)) return parsed.map(String).filter(Boolean);
+        } catch {
+          // fallback CSV
+        }
+      }
+      return trimmed.split(/[\n,|]+/).map((u) => u.trim()).filter(Boolean);
+    })();
     const combined = normalizeEntityMediaList({
       media: webConfig.hero_media,
       featured_image_url: proposal.cover_image_url,
-      images:
-        typeof proposal.custom_fields?.destination_gallery_urls === "string"
-          ? String(proposal.custom_fields.destination_gallery_urls).split(/[\n,|]+/)
-          : [],
+      images: parsedGalleryUrls,
     });
     if (combined.length > 0) return combined;
     // Se não houver capa definida, usa fotos reais dos hotéis/passeios se disponíveis (sem estoque fake)
@@ -257,21 +288,45 @@ export function ProposalWebShowcase({
     [proposal],
   );
 
+  const hasMultipleProposalOptions = Array.isArray(proposal.options) && proposal.options.length > 1;
+  const { data: relatedCatalogOffers = [] } = useQuery({
+    queryKey: [
+      "related-real-travel-offers",
+      (proposal as any).store_id || null,
+      proposal.destination_city || null,
+      Math.round((quoteTotals.total || 0) * 100),
+      proposal.title || null,
+    ],
+    queryFn: () =>
+      getRelatedRealTravelOffersFn({
+        data: {
+          storeId: (proposal as any).store_id || null,
+          destination: proposal.destination_city || null,
+          targetPriceCents: quoteTotals.total ? Math.round(quoteTotals.total * 100) : null,
+          excludeTitle: proposal.title || null,
+          limit: 4,
+        },
+      }),
+    enabled: webConfig.show_related_packages !== false && !hasMultipleProposalOptions,
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const [activePolicyModal, setActivePolicyModal] = useState<SectionPolicyPayload | null>(null);
+
   const mappedFlightSegments: FlightDirectionSegment[] = useMemo(
     () =>
       flights.map((seg, idx) => {
-        const direction: "ida" | "volta" | "trecho" =
-          seg.type === "return" || String(seg.leg || "").toLowerCase().includes("volt")
-            ? "volta"
-            : seg.type === "outbound" || String(seg.leg || "").toLowerCase().includes("id") || idx === 0
-              ? "ida"
-              : "volta";
+        const direction = resolveFlightSegmentDirection(seg as any, idx, flights as any[]);
         const conns = Array.isArray((seg as any).connection_airports)
           ? (seg as any).connection_airports
           : undefined;
+        const stopsCount = resolveFlightStopsCount(seg);
+        const waitText = (seg as any).connection_wait || (seg as any).layover_duration || undefined;
+        const totalDuration = (seg as any).total_duration || (seg as any).duration || undefined;
+        const baggageConfig = parseFlightBaggageConfig((seg as any).baggage_included ?? (seg as any).baggage);
         return {
           direction,
-          label: direction === "ida" ? "Voo de Ida" : "Voo de Volta",
+          label: direction === "ida" ? "Voo de Ida" : direction === "volta" ? "Voo de Volta" : `Trecho ${idx + 1}`,
           date_text: formatBrDate(seg.departure_date),
           airline: seg.airline_name || seg.airline || seg.airline_code || undefined,
           flight_number: seg.flight_number || undefined,
@@ -282,9 +337,16 @@ export function ProposalWebShowcase({
           arrival_iata: (seg.destination_iata || seg.destination || "---").slice(0, 3).toUpperCase(),
           arrival_city: seg.destination_city || seg.destination || undefined,
           arrival_time: seg.arrival_time || undefined,
-          stops_count: seg.stops_count ?? seg.stops ?? (conns?.length || 0),
+          total_duration: totalDuration,
+          stops_count: stopsCount,
+          connection_wait: waitText,
+          layover_duration: waitText,
           connection_airports: conns,
+          connection_details: Array.isArray((seg as any).connection_details)
+            ? (seg as any).connection_details
+            : undefined,
           legs: Array.isArray((seg as any).legs) ? (seg as any).legs : undefined,
+          ...(baggageConfig ? { baggage: baggageConfig } : {}),
         };
       }),
     [flights],
@@ -308,6 +370,16 @@ export function ProposalWebShowcase({
     [webConfig.theme_preset, webConfig.accent_color],
   );
   const isDarkTheme = webTheme.isDark;
+  const surface = useMemo(
+    () =>
+      buildShowcaseSurfaceTokens({
+        cardSurfaceStyle: webConfig.card_surface_style,
+        themePreset: webConfig.theme_preset,
+        isDarkTheme,
+        cssVars: webTheme.cssVars,
+      }),
+    [webConfig.card_surface_style, webConfig.theme_preset, isDarkTheme, webTheme.cssVars],
+  );
 
   const commercialOffer = useMemo(
     () =>
@@ -355,6 +427,8 @@ export function ProposalWebShowcase({
       onAskAdvisorClick={handleOpenAiDrawer}
       whatsappHref={whatsappHref}
       isDarkTheme={isDarkTheme}
+      cardSurfaceClassName={surface.cardClassName}
+      cardSurfaceStyle={surface.cardStyle}
     />
   );
 
@@ -520,11 +594,8 @@ export function ProposalWebShowcase({
         return (
           <section
             key={block.id}
-            style={{ fontFamily: webTheme.bodyFont }}
-            className={cn(
-              "rounded-2xl border border-border overflow-hidden",
-              isDarkTheme ? "bg-foreground text-background" : "bg-card text-foreground",
-            )}
+            style={{ fontFamily: webTheme.bodyFont, ...surface.cardStyle }}
+            className={cn(surface.cardClassName, "overflow-hidden")}
           >
             <div className="p-4 sm:p-8 space-y-6">
               {heroLay === "immersive" && heroMedia.length > 0 && renderHeroMediaGallery()}
@@ -539,7 +610,7 @@ export function ProposalWebShowcase({
                           <img
                             src={proposal.agency_logo_url}
                             alt={proposal.agency_name || "Agência"}
-                            className="h-10 w-auto max-w-36 object-contain rounded-lg bg-background p-1 border border-border"
+                            className="h-10 w-auto max-w-36 object-contain rounded-lg bg-background/90 p-1"
                           />
                         )}
                         <div>
@@ -570,16 +641,16 @@ export function ProposalWebShowcase({
 
                       <div className="flex flex-wrap items-center gap-2">
                         {dateRangeText && (
-                          <Badge variant="outline" className="text-xs font-semibold gap-1 px-3 py-1">
+                          <span style={surface.chipStyle} className={surface.chipClassName}>
                             <Calendar className="size-3.5" />
                             <span>{dateRangeText}</span>
-                          </Badge>
+                          </span>
                         )}
                         {paxSummary && (
-                          <Badge variant="outline" className="text-xs font-semibold gap-1 px-3 py-1">
+                          <span style={surface.chipStyle} className={surface.chipClassName}>
                             <Users className="size-3.5" />
                             <span>{paxSummary}</span>
-                          </Badge>
+                          </span>
                         )}
                       </div>
                     </div>
@@ -604,30 +675,24 @@ export function ProposalWebShowcase({
                     </div>
                   </div>
 
-                  <div className="lg:col-span-5 space-y-2">
-                    <MediaItemViewer
-                      item={heroMedia[0]}
-                      altFallback={proposal.title}
-                      defaultAspect="4 / 3"
-                      onOpenLightbox={
-                        heroMedia[0].type === "image" ? () => openHeroLightbox(heroMedia[0]) : undefined
-                      }
-                    />
-                    {heroMedia.length > 1 && (
-                      /* design-lint-ignore DL-30 reason:"Trilho horizontal de miniaturas da capa da proposta" expiry:"2027-12-31" */
-                      <div className="flex gap-2 overflow-x-auto scroll-area-carousel no-scrollbar pt-1">
-                        {heroMedia.slice(1, 5).map((m, mIdx) => (
-                          <button
-                            key={m.id || mIdx}
-                            type="button"
-                            onClick={() => openHeroLightbox(m)}
-                            aria-label={`Ver foto ${mIdx + 2}`}
-                            className="size-14 rounded-lg overflow-hidden border border-border shrink-0 hover:opacity-80 transition-opacity cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                          >
-                            <img src={m.url} alt="" className="size-full object-cover" />
-                          </button>
-                        ))}
-                      </div>
+                  <div className="lg:col-span-5">
+                    {heroMedia.length > 1 ? (
+                      <ProposalMediaCarousel
+                        items={heroMedia}
+                        titleFallback={proposal.title}
+                        onOpenLightbox={(mediaItem) => {
+                          if (mediaItem.type === "image") openHeroLightbox(mediaItem);
+                        }}
+                      />
+                    ) : (
+                      <MediaItemViewer
+                        item={heroMedia[0]}
+                        altFallback={proposal.title}
+                        defaultAspect="4 / 3"
+                        onOpenLightbox={
+                          heroMedia[0].type === "image" ? () => openHeroLightbox(heroMedia[0]) : undefined
+                        }
+                      />
                     )}
                   </div>
                 </div>
@@ -725,25 +790,25 @@ export function ProposalWebShowcase({
       case "summary": {
         return (
           <section key={block.id} className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="p-4 rounded-xl border border-border bg-card space-y-1">
+            <div style={surface.cardStyle} className={cn(surface.cardClassName, "p-4 space-y-1")}>
               <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1">
                 <MapPin className="size-3.5 text-primary" /> Destino
               </span>
               <p className="text-sm font-bold text-foreground break-words">{proposal.destination_city || "A definir"}</p>
             </div>
-            <div className="p-4 rounded-xl border border-border bg-card space-y-1">
+            <div style={surface.cardStyle} className={cn(surface.cardClassName, "p-4 space-y-1")}>
               <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1">
                 <Calendar className="size-3.5 text-primary" /> Período
               </span>
               <p className="text-sm font-bold text-foreground">{dateRangeText || "Datas flexíveis"}</p>
             </div>
-            <div className="p-4 rounded-xl border border-border bg-card space-y-1">
+            <div style={surface.cardStyle} className={cn(surface.cardClassName, "p-4 space-y-1")}>
               <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1">
                 <Users className="size-3.5 text-primary" /> Passageiros
               </span>
               <p className="text-sm font-bold text-foreground">{paxSummary}</p>
             </div>
-            <div className="p-4 rounded-xl border border-border bg-card space-y-1">
+            <div style={surface.cardStyle} className={cn(surface.cardClassName, "p-4 space-y-1")}>
               <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1">
                 <Building2 className="size-3.5 text-primary" /> Hospedagens
               </span>
@@ -755,6 +820,8 @@ export function ProposalWebShowcase({
 
       case "hotels": {
         if (hotels.length === 0) return null;
+        const hotelLayout = block.layout || "grid";
+        const showcasePets = normalizeTravelPetsList((proposal.custom_fields as any)?.pets);
         return (
           <section key={block.id} className="space-y-4">
             <div className="flex items-center justify-between gap-2 pb-2 border-b border-border">
@@ -762,9 +829,36 @@ export function ProposalWebShowcase({
                 <Building2 className="size-5 text-primary" />
                 <span>{block.title || "Hospedagens"}</span>
               </h2>
-              <Badge variant="outline" className="text-xs font-semibold">
-                {hotels.length} unidade(s)
-              </Badge>
+              <div className="flex items-center gap-2">
+                {showcasePets.length > 0 && (
+                  <Badge variant="outline" className="text-xs font-semibold gap-1">
+                    <PawPrint className="size-3.5 text-primary" />
+                    <span>{formatTravelPetsSummary(showcasePets)}</span>
+                  </Badge>
+                )}
+                <Badge variant="outline" className="text-xs font-semibold">
+                  {hotels.length} unidade(s)
+                </Badge>
+                <SectionPolicyInfoButton
+                  label="Tarifas e Políticas"
+                  onClick={() =>
+                    setActivePolicyModal({
+                      category: "hotel",
+                      title: "Tarifas e Políticas de Hospedagem",
+                      subtitle: proposal.destination_city || undefined,
+                      summaryText:
+                        webConfig.policies_config?.hotel_policies ||
+                        webConfig.policies_config?.cancellation_rules ||
+                        String(proposal.custom_fields?.cancellation_policy || proposal.cancellation_policy || ""),
+                      fullText: webConfig.policies_config?.general_policies || null,
+                      penaltyTiers: webConfig.policies_config?.penalty_tiers || null,
+                      totalPackageCents: Math.round((quoteTotals.total || 0) * 100),
+                      departureDate: proposal.travel_start_date || null,
+                      agencyPenaltyPct: webConfig.policies_config?.agency_penalty_pct ?? 30,
+                    })
+                  }
+                />
+              </div>
             </div>
 
             <div className="space-y-4">
@@ -780,11 +874,8 @@ export function ProposalWebShowcase({
                 });
                 const hotelPhotosOnly = hotelMedia.filter((m) => m.type === "image");
 
-                return (
-                  <article
-                    key={hotel.id || hIdx}
-                    className="rounded-2xl border border-border bg-card p-5 space-y-4"
-                  >
+                const renderHotelInfo = () => (
+                  <div className="space-y-4 min-w-0">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="space-y-1">
                         <h3 className="text-lg font-bold text-foreground">{hotel.hotel_name}</h3>
@@ -800,7 +891,7 @@ export function ProposalWebShowcase({
                       </Badge>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 rounded-xl bg-muted/40 border border-border text-xs">
+                    <div className={cn("pt-3 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs", surface.dividerClassName)}>
                       <div>
                         <span className="text-muted-foreground block">Check-in</span>
                         <span className="font-bold text-foreground">
@@ -821,6 +912,19 @@ export function ProposalWebShowcase({
                       </div>
                     </div>
 
+                    {hotel.room_snapshot && (
+                      <div className={cn("pt-3 space-y-2 text-xs", surface.dividerClassName)}>
+                        <div className="flex flex-wrap items-center gap-3 text-muted-foreground">
+                          {hotel.room_snapshot.size_m2 ? <span>{hotel.room_snapshot.size_m2} m²</span> : null}
+                          {hotel.room_snapshot.bedding ? <span>{hotel.room_snapshot.bedding}</span> : null}
+                          {hotel.room_snapshot.max_guests ? <span>Até {hotel.room_snapshot.max_guests} hóspedes</span> : null}
+                        </div>
+                        {hotel.room_snapshot.description && (
+                          <p className="text-muted-foreground leading-relaxed">{hotel.room_snapshot.description}</p>
+                        )}
+                      </div>
+                    )}
+
                     {Array.isArray(hotel.amenities) && hotel.amenities.length > 0 && (
                       <div className="flex flex-wrap gap-2">
                         {hotel.amenities.map((am: string, aIdx: number) => (
@@ -831,46 +935,176 @@ export function ProposalWebShowcase({
                       </div>
                     )}
 
-                    {/* Galeria de Mídias ABAIXO das informações do hotel */}
-                    {hotelMedia.length > 0 && (
-                      <div className="space-y-2 pt-2 border-t border-border">
-                        <span className="text-xs font-bold text-muted-foreground block">
-                          Galeria de Fotos e Vídeos ({hotelMedia.length})
-                        </span>
-                        <div
-                          className={cn(
-                            "grid gap-3",
-                            hotelMedia.length === 1
-                              ? "grid-cols-1"
-                              : hotelMedia.length === 2
-                                ? "grid-cols-1 sm:grid-cols-2"
-                                : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3",
-                          )}
-                        >
-                          {hotelMedia.map((mediaItem, mIdx) => (
-                            <MediaItemViewer
-                              key={mediaItem.id || mIdx}
-                              item={mediaItem}
-                              altFallback={`${hotel.hotel_name} ${mIdx + 1}`}
-                              defaultAspect="4 / 3"
-                              onOpenLightbox={
-                                mediaItem.type === "image"
-                                  ? () =>
-                                      setLightboxMedia({
-                                        items: hotelPhotosOnly,
-                                        index: Math.max(
-                                          0,
-                                          hotelPhotosOnly.findIndex((x) => x.url === mediaItem.url),
-                                        ),
-                                        title: hotel.hotel_name,
-                                      })
-                                  : undefined
-                              }
-                            />
-                          ))}
+                    {(() => {
+                      const resolvedHotelSlug =
+                        hotel.hotel_slug ||
+                        hotel.canonical_slug ||
+                        hotel.slug ||
+                        (hotel.global_hotel_id || hotel.hotel_id
+                          ? slugifyHotelName(String(hotel.hotel_name || ""))
+                          : null);
+                      if (!resolvedHotelSlug) return null;
+                      return (
+                        <div className="pt-1">
+                          <a
+                            href={`/turismo/hoteis/${resolvedHotelSlug}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center justify-center gap-2 h-11 min-h-11 px-4 rounded-xl border border-border bg-background hover:bg-muted text-xs font-semibold text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            <span>Conhecer a hospedagem</span>
+                            <ExternalLink className="size-3.5" />
+                          </a>
                         </div>
+                      );
+                    })()}
+                  </div>
+                );
+
+                const renderHotelMediaBlock = () => {
+                  if (hotelMedia.length === 0) return null;
+                  if (
+                    hotelLayout === "carousel" ||
+                    hotelLayout === "split_media_left" ||
+                    hotelLayout === "split_media_right"
+                  ) {
+                    return (
+                      <ProposalMediaCarousel
+                        items={hotelMedia}
+                        titleFallback={hotel.hotel_name}
+                        onOpenLightbox={(mediaItem) => {
+                          if (mediaItem.type !== "image") return;
+                          setLightboxMedia({
+                            items: hotelPhotosOnly,
+                            index: Math.max(0, hotelPhotosOnly.findIndex((x) => x.url === mediaItem.url)),
+                            title: hotel.hotel_name,
+                          });
+                        }}
+                      />
+                    );
+                  }
+
+                  return (
+                    <div className="space-y-2 pt-2 border-t border-border">
+                      <span className="text-xs font-bold text-muted-foreground block">
+                        Galeria de Fotos e Vídeos ({hotelMedia.length})
+                      </span>
+                      <div
+                        className={cn(
+                          "grid gap-3 grid-flow-dense",
+                          hotelMedia.length === 1
+                            ? "grid-cols-1"
+                            : hotelMedia.length === 2
+                              ? "grid-cols-1 sm:grid-cols-2"
+                              : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3",
+                        )}
+                      >
+                        {hotelMedia.map((mediaItem, mIdx) => {
+                          const isFullFillSpan =
+                            hotelMedia.length > 2 &&
+                            hotelMedia.length % 3 === 1 &&
+                            mIdx === 0;
+                          const isTwoColSpan =
+                            hotelMedia.length > 2 &&
+                            hotelMedia.length % 3 === 2 &&
+                            mIdx === 0;
+                          return (
+                            <div
+                              key={mediaItem.id || mIdx}
+                              className={cn(
+                                isFullFillSpan && "lg:col-span-3 sm:col-span-2",
+                                isTwoColSpan && "lg:col-span-2",
+                              )}
+                            >
+                              <MediaItemViewer
+                                item={mediaItem}
+                                altFallback={`${hotel.hotel_name} ${mIdx + 1}`}
+                                defaultAspect={isFullFillSpan ? "16 / 9" : "4 / 3"}
+                                onOpenLightbox={
+                                  mediaItem.type === "image"
+                                    ? () =>
+                                        setLightboxMedia({
+                                          items: hotelPhotosOnly,
+                                          index: Math.max(
+                                            0,
+                                            hotelPhotosOnly.findIndex((x) => x.url === mediaItem.url),
+                                          ),
+                                          title: hotel.hotel_name,
+                                        })
+                                    : undefined
+                                }
+                              />
+                            </div>
+                          );
+                        })}
                       </div>
-                    )}
+                    </div>
+                  );
+                };
+
+                if (hotelLayout === "list" && hotelMedia.length > 0) {
+                  return (
+                    <article
+                      key={hotel.id || hIdx}
+                      style={surface.cardStyle}
+                      className={cn(surface.cardClassName, "p-4 sm:p-5 flex flex-col sm:flex-row gap-4 items-start")}
+                    >
+                      <div className="w-full sm:w-48 shrink-0">
+                        <MediaItemViewer
+                          item={hotelMedia[0]}
+                          altFallback={hotel.hotel_name}
+                          defaultAspect="4 / 3"
+                          onOpenLightbox={
+                            hotelMedia[0].type === "image"
+                              ? () =>
+                                  setLightboxMedia({
+                                    items: hotelPhotosOnly,
+                                    index: 0,
+                                    title: hotel.hotel_name,
+                                  })
+                              : undefined
+                          }
+                        />
+                      </div>
+                      <div className="flex-1 min-w-0">{renderHotelInfo()}</div>
+                    </article>
+                  );
+                }
+
+                if (hotelLayout === "split_media_left" && hotelMedia.length > 0) {
+                  return (
+                    <article
+                      key={hotel.id || hIdx}
+                      style={surface.cardStyle}
+                      className={cn(surface.cardClassName, "p-5 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start")}
+                    >
+                      <div className="lg:col-span-5">{renderHotelMediaBlock()}</div>
+                      <div className="lg:col-span-7">{renderHotelInfo()}</div>
+                    </article>
+                  );
+                }
+
+                if (hotelLayout === "split_media_right" && hotelMedia.length > 0) {
+                  return (
+                    <article
+                      key={hotel.id || hIdx}
+                      style={surface.cardStyle}
+                      className={cn(surface.cardClassName, "p-5 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start")}
+                    >
+                      <div className="lg:col-span-7">{renderHotelInfo()}</div>
+                      <div className="lg:col-span-5">{renderHotelMediaBlock()}</div>
+                    </article>
+                  );
+                }
+
+                return (
+                  <article
+                    key={hotel.id || hIdx}
+                    style={surface.cardStyle}
+                    className={cn(surface.cardClassName, "p-5 space-y-4")}
+                  >
+                    {renderHotelInfo()}
+                    {renderHotelMediaBlock()}
                   </article>
                 );
               })}
@@ -883,11 +1117,31 @@ export function ProposalWebShowcase({
         if (mappedFlightSegments.length === 0) return null;
         return (
           <section key={block.id} className="space-y-4">
-            <div className="flex items-center justify-between gap-2 pb-2 border-b border-border">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border">
               <h2 className="text-xl font-bold text-foreground flex items-center gap-2">
                 <Plane className="size-5 text-primary" />
                 <span>{block.title || "Malha Aérea"}</span>
               </h2>
+              <SectionPolicyInfoButton
+                label="Tarifas e Políticas Aéreas"
+                onClick={() =>
+                  setActivePolicyModal({
+                    category: "flight",
+                    title: "Regras Tarifárias e Políticas Aéreas",
+                    subtitle: proposal.destination_city || undefined,
+                    summaryText:
+                      webConfig.policies_config?.air_policies ||
+                      webConfig.policies_config?.cancellation_rules ||
+                      String(proposal.custom_fields?.cancellation_policy || proposal.cancellation_policy || ""),
+                    baggageRules: webConfig.policies_config?.baggage_rules || null,
+                    fullText: webConfig.policies_config?.general_policies || null,
+                    penaltyTiers: webConfig.policies_config?.penalty_tiers || null,
+                    totalPackageCents: Math.round((quoteTotals.total || 0) * 100),
+                    departureDate: proposal.travel_start_date || null,
+                    agencyPenaltyPct: webConfig.policies_config?.agency_penalty_pct ?? 30,
+                  })
+                }
+              />
             </div>
             <TravelFlightItineraryCard
               flightDetails={{ segments: mappedFlightSegments }}
@@ -955,9 +1209,30 @@ export function ProposalWebShowcase({
                 <Car className="size-5 text-primary" />
                 <span>{block.title || "Traslados e Receptivo"}</span>
               </h2>
-              <Badge variant="outline" className="text-xs font-semibold">
-                {transfers.length} {transfers.length === 1 ? "Trecho" : "Trechos"}
-              </Badge>
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="outline" className="text-xs font-semibold">
+                  {transfers.length} {transfers.length === 1 ? "Trecho" : "Trechos"}
+                </Badge>
+                <SectionPolicyInfoButton
+                  label="Tarifas e Políticas"
+                  onClick={() =>
+                    setActivePolicyModal({
+                      category: "transfer",
+                      title: "Políticas de Traslados e Receptivo",
+                      subtitle: proposal.destination_city || undefined,
+                      summaryText:
+                        webConfig.policies_config?.transfer_tour_policies ||
+                        webConfig.policies_config?.cancellation_rules ||
+                        String(proposal.custom_fields?.cancellation_policy || proposal.cancellation_policy || ""),
+                      baggageRules: webConfig.policies_config?.baggage_rules || null,
+                      penaltyTiers: webConfig.policies_config?.penalty_tiers || null,
+                      totalPackageCents: Math.round((quoteTotals.total || 0) * 100),
+                      departureDate: proposal.travel_start_date || null,
+                      agencyPenaltyPct: webConfig.policies_config?.agency_penalty_pct ?? 30,
+                    })
+                  }
+                />
+              </div>
             </div>
             <div className="w-full flex flex-col gap-4">
               {transfers.map((tr, tIdx) => {
@@ -968,7 +1243,8 @@ export function ProposalWebShowcase({
                 return (
                   <div
                     key={tr.id || tIdx}
-                    className="w-full p-4 sm:p-5 rounded-2xl border border-border bg-card flex flex-col sm:flex-row sm:items-start justify-between gap-4 transition-colors"
+                    style={surface.cardStyle}
+                    className={cn(surface.cardClassName, "w-full p-4 sm:p-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4 transition-colors")}
                   >
                     <div className="flex-1 space-y-3 min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
@@ -1036,15 +1312,39 @@ export function ProposalWebShowcase({
 
       case "tours": {
         if (tours.length === 0) return null;
+        const toursLayout = block.layout || "grid";
         return (
           <section key={block.id} className="space-y-4">
-            <div className="flex items-center justify-between gap-2 pb-2 border-b border-border">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border">
               <h2 className="text-xl font-bold text-foreground flex items-center gap-2">
                 <Compass className="size-5 text-primary" />
                 <span>{block.title || "Passeios e Experiências"}</span>
               </h2>
+              <SectionPolicyInfoButton
+                label="Tarifas e Políticas"
+                onClick={() =>
+                  setActivePolicyModal({
+                    category: "tour",
+                    title: "Políticas de Passeios e Experiências",
+                    subtitle: proposal.destination_city || undefined,
+                    summaryText:
+                      webConfig.policies_config?.transfer_tour_policies ||
+                      webConfig.policies_config?.cancellation_rules ||
+                      String(proposal.custom_fields?.cancellation_policy || proposal.cancellation_policy || ""),
+                    penaltyTiers: webConfig.policies_config?.penalty_tiers || null,
+                    totalPackageCents: Math.round((quoteTotals.total || 0) * 100),
+                    departureDate: proposal.travel_start_date || null,
+                    agencyPenaltyPct: webConfig.policies_config?.agency_penalty_pct ?? 30,
+                  })
+                }
+              />
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div
+              className={cn(
+                "grid grid-cols-1 gap-4 grid-flow-dense",
+                toursLayout !== "list" && tours.length > 1 && "sm:grid-cols-2",
+              )}
+            >
               {tours.map((tour, tIdx) => {
                 const tourMedia = normalizeEntityMediaList({
                   media: tour.media,
@@ -1053,49 +1353,85 @@ export function ProposalWebShowcase({
                   video_url: tour.video_url,
                 });
                 const tourPhotos = tourMedia.filter((m) => m.type === "image");
+                const isOddFullSpan =
+                  toursLayout !== "list" && tours.length > 2 && tours.length % 2 === 1 && tIdx === 0;
 
                 return (
                   <article
                     key={tour.id || tIdx}
-                    className="rounded-xl border border-border bg-card p-4 space-y-3"
+                    style={surface.cardStyle}
+                    className={cn(
+                      surface.cardClassName,
+                      "p-4 space-y-3",
+                      isOddFullSpan && "sm:col-span-2",
+                      toursLayout === "list" && "flex flex-col sm:flex-row gap-4 items-start space-y-0",
+                    )}
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <h3 className="text-base font-bold text-foreground">{tour.title}</h3>
-                      <Badge variant={tour.included === false ? "outline" : "secondary"} className="text-xs shrink-0">
-                        {tour.included === false ? "Opcional" : "Incluso"}
-                      </Badge>
-                    </div>
-                    {(tour.date || tour.duration) && (
-                      <p className="text-xs text-muted-foreground">
-                        {[tour.date ? formatBrDate(tour.date) : null, tour.duration].filter(Boolean).join(" · ")}
-                      </p>
-                    )}
-                    {tour.description && (
-                      <p className="text-xs text-muted-foreground whitespace-pre-line break-words">
-                        {tour.description}
-                      </p>
-                    )}
-                    {tourMedia.length > 0 && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-                        {tourMedia.map((m, mIdx) => (
-                          <MediaItemViewer
-                            key={m.id || mIdx}
-                            item={m}
-                            altFallback={`${tour.title} ${mIdx + 1}`}
-                            defaultAspect="4 / 3"
-                            onOpenLightbox={
-                              m.type === "image"
-                                ? () =>
-                                    setLightboxMedia({
-                                      items: tourPhotos,
-                                      index: Math.max(0, tourPhotos.findIndex((x) => x.url === m.url)),
-                                      title: tour.title,
-                                    })
-                                : undefined
-                            }
-                          />
-                        ))}
+                    <div className={cn("space-y-2 min-w-0", toursLayout === "list" && "flex-1")}>
+                      <div className="flex items-start justify-between gap-2">
+                        <h3 className="text-base font-bold text-foreground">{tour.title}</h3>
+                        <Badge variant={tour.included === false ? "outline" : "secondary"} className="text-xs shrink-0">
+                          {tour.included === false ? "Opcional" : "Incluso"}
+                        </Badge>
                       </div>
+                      {(tour.date || tour.duration) && (
+                        <p className="text-xs text-muted-foreground">
+                          {[tour.date ? formatBrDate(tour.date) : null, tour.duration].filter(Boolean).join(" · ")}
+                        </p>
+                      )}
+                      {tour.description && (
+                        <p className="text-xs text-muted-foreground whitespace-pre-line break-words">
+                          {tour.description}
+                        </p>
+                      )}
+                    </div>
+                    {tourMedia.length > 0 && (
+                      toursLayout === "carousel" ? (
+                        <ProposalMediaCarousel
+                          items={tourMedia}
+                          titleFallback={tour.title}
+                          onOpenLightbox={(m) => {
+                            if (m.type !== "image") return;
+                            setLightboxMedia({
+                              items: tourPhotos,
+                              index: Math.max(0, tourPhotos.findIndex((x) => x.url === m.url)),
+                              title: tour.title,
+                            });
+                          }}
+                        />
+                      ) : (
+                        <div
+                          className={cn(
+                            "grid gap-2 pt-1",
+                            toursLayout === "list"
+                              ? "w-full sm:w-44 shrink-0 pt-0 grid-cols-1"
+                              : tourMedia.length === 1
+                                ? "grid-cols-1"
+                                : tourMedia.length === 2
+                                  ? "grid-cols-1 sm:grid-cols-2"
+                                  : "grid-cols-1 sm:grid-cols-3",
+                          )}
+                        >
+                          {(toursLayout === "list" ? tourMedia.slice(0, 1) : tourMedia).map((m, mIdx) => (
+                            <MediaItemViewer
+                              key={m.id || mIdx}
+                              item={m}
+                              altFallback={`${tour.title} ${mIdx + 1}`}
+                              defaultAspect="4 / 3"
+                              onOpenLightbox={
+                                m.type === "image"
+                                  ? () =>
+                                      setLightboxMedia({
+                                        items: tourPhotos,
+                                        index: Math.max(0, tourPhotos.findIndex((x) => x.url === m.url)),
+                                        title: tour.title,
+                                      })
+                                  : undefined
+                              }
+                            />
+                          ))}
+                        </div>
+                      )
                     )}
                   </article>
                 );
@@ -1134,7 +1470,8 @@ export function ProposalWebShowcase({
                 return (
                   <article
                     key={day.id || dIdx}
-                    className="rounded-xl border border-border bg-card p-5 space-y-3"
+                    style={surface.cardStyle}
+                    className={cn(surface.cardClassName, "p-5 space-y-3")}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">
@@ -1211,9 +1548,15 @@ export function ProposalWebShowcase({
         const exc = Array.isArray(proposal.excludes) ? proposal.excludes.filter(Boolean) : [];
         if (inc.length === 0 && exc.length === 0) return null;
         return (
-          <section key={block.id} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <section
+            key={block.id}
+            className={cn(
+              "grid grid-cols-1 gap-4",
+              inc.length > 0 && exc.length > 0 && "sm:grid-cols-2",
+            )}
+          >
             {inc.length > 0 && (
-              <div className="p-5 rounded-xl border border-border bg-card space-y-3">
+              <div style={surface.cardStyle} className={cn(surface.cardClassName, "p-5 space-y-3")}>
                 <h2 className="text-base font-bold text-foreground">O que está incluso</h2>
                 <ul className="space-y-2">
                   {inc.map((item, idx) => (
@@ -1226,7 +1569,7 @@ export function ProposalWebShowcase({
               </div>
             )}
             {exc.length > 0 && (
-              <div className="p-5 rounded-xl border border-border bg-card space-y-3">
+              <div style={surface.cardStyle} className={cn(surface.cardClassName, "p-5 space-y-3")}>
                 <h2 className="text-base font-bold text-foreground">Não inclui</h2>
                 <ul className="space-y-2">
                   {exc.map((item, idx) => (
@@ -1245,8 +1588,8 @@ export function ProposalWebShowcase({
       case "pricing": {
         if (!Array.isArray(quoteTotals.roomsBreakdown) || quoteTotals.roomsBreakdown.length === 0) return null;
         return (
-          <section key={block.id} className="p-5 rounded-xl border border-border bg-card space-y-4">
-            <div className="flex items-center justify-between gap-2 pb-2 border-b border-border">
+          <section key={block.id} style={surface.cardStyle} className={cn(surface.cardClassName, "p-5 space-y-4")}>
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-border/50">
               <h2 className="text-lg font-bold text-foreground flex items-center gap-2">
                 <CreditCard className="size-5 text-primary" />
                 <span>{block.title || "Detalhamento de Valores"}</span>
@@ -1255,9 +1598,14 @@ export function ProposalWebShowcase({
                 {formatMoney(totalCents, currency)}
               </span>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div
+              className={cn(
+                "grid grid-cols-1 gap-3",
+                quoteTotals.roomsBreakdown.length > 1 && "sm:grid-cols-2",
+              )}
+            >
               {quoteTotals.roomsBreakdown.map((rm) => (
-                <div key={rm.id} className="p-3 rounded-lg border border-border bg-muted/30 flex items-center justify-between gap-2">
+                <div key={rm.id} style={surface.subtleStyle} className={cn(surface.subtleClassName, "p-3 flex items-center justify-between gap-2")}>
                   <div>
                     <p className="text-xs font-bold text-foreground">{rm.label}</p>
                     <p className="text-xs text-muted-foreground">
@@ -1279,7 +1627,7 @@ export function ProposalWebShowcase({
         const cancel = String(proposal.custom_fields?.cancellation_policy || proposal.cancellation_policy || "").trim();
         if (!boarding && !cancel) return null;
         return (
-          <section key={block.id} className="p-5 rounded-xl border border-border bg-card space-y-4">
+          <section key={block.id} style={surface.cardStyle} className={cn(surface.cardClassName, "p-5 space-y-4")}>
             <h2 className="text-lg font-bold text-foreground flex items-center gap-2">
               <FileText className="size-5 text-primary" />
               <span>{block.title || "Condições Gerais"}</span>
@@ -1304,12 +1652,12 @@ export function ProposalWebShowcase({
         const faqList = (block.faqItems || []).filter((fq) => fq.question?.trim() && fq.answer?.trim());
         if (faqList.length === 0) return null;
         return (
-          <section key={block.id} className="p-5 rounded-xl border border-border bg-card space-y-4">
+          <section key={block.id} style={surface.cardStyle} className={cn(surface.cardClassName, "p-5 space-y-4")}>
             <h2 className="text-lg font-bold text-foreground flex items-center gap-2">
               <HelpCircle className="size-5 text-primary" />
               <span>{block.title || "Dúvidas Frequentes"}</span>
             </h2>
-            <div className="divide-y divide-border">
+            <div className="divide-y divide-border/50">
               {faqList.map((fq, idx) => (
                 <div key={fq.id || idx} className="py-3 first:pt-0 last:pb-0 space-y-1">
                   <h3 className="text-sm font-bold text-foreground break-words">{fq.question}</h3>
@@ -1349,7 +1697,7 @@ export function ProposalWebShowcase({
         if (!block.title && !block.body && customMedia.length === 0) return null;
 
         return (
-          <section key={block.id} className="p-5 rounded-xl border border-border bg-card space-y-4">
+          <section key={block.id} style={surface.cardStyle} className={cn(surface.cardClassName, "p-5 space-y-4")}>
             {block.title && (
               <div className="space-y-1">
                 <h2 className="text-lg font-bold text-foreground flex items-center gap-2">
@@ -1367,36 +1715,140 @@ export function ProposalWebShowcase({
               </p>
             )}
             {customMedia.length > 0 && (
-              <div
-                className={cn(
-                  "grid gap-3",
-                  customMedia.length === 1
-                    ? "grid-cols-1"
-                    : customMedia.length === 2
-                      ? "grid-cols-1 sm:grid-cols-2"
-                      : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3",
-                )}
-              >
-                {customMedia.map((item, idx) => (
-                  <MediaItemViewer
-                    key={item.id || idx}
-                    item={item}
-                    altFallback={block.title || `Mídia ${idx + 1}`}
-                    defaultAspect={item.type === "video" ? "16 / 9" : "4 / 3"}
-                    onOpenLightbox={
-                      item.type === "image"
-                        ? () =>
-                            setLightboxMedia({
-                              items: customPhotos,
-                              index: Math.max(0, customPhotos.findIndex((x) => x.url === item.url)),
-                              title: block.title || "Galeria",
-                            })
-                        : undefined
-                    }
-                  />
-                ))}
-              </div>
+              block.layout === "carousel" ? (
+                <ProposalMediaCarousel
+                  items={customMedia}
+                  titleFallback={block.title || "Galeria"}
+                  onOpenLightbox={(item) => {
+                    if (item.type !== "image") return;
+                    setLightboxMedia({
+                      items: customPhotos,
+                      index: Math.max(0, customPhotos.findIndex((x) => x.url === item.url)),
+                      title: block.title || "Galeria",
+                    });
+                  }}
+                />
+              ) : (
+                <div
+                  className={cn(
+                    "grid gap-3 grid-flow-dense",
+                    customMedia.length === 1
+                      ? "grid-cols-1"
+                      : customMedia.length === 2
+                        ? "grid-cols-1 sm:grid-cols-2"
+                        : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3",
+                  )}
+                >
+                  {customMedia.map((item, idx) => {
+                    const spanFull = customMedia.length > 2 && customMedia.length % 3 === 1 && idx === 0;
+                    const spanTwo = customMedia.length > 2 && customMedia.length % 3 === 2 && idx === 0;
+                    return (
+                      <div
+                        key={item.id || idx}
+                        className={cn(spanFull && "lg:col-span-3 sm:col-span-2", spanTwo && "lg:col-span-2")}
+                      >
+                        <MediaItemViewer
+                          item={item}
+                          altFallback={block.title || `Mídia ${idx + 1}`}
+                          defaultAspect={item.type === "video" || spanFull ? "16 / 9" : "4 / 3"}
+                          onOpenLightbox={
+                            item.type === "image"
+                              ? () =>
+                                  setLightboxMedia({
+                                    items: customPhotos,
+                                    index: Math.max(0, customPhotos.findIndex((x) => x.url === item.url)),
+                                    title: block.title || "Galeria",
+                                  })
+                              : undefined
+                          }
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              )
             )}
+          </section>
+        );
+      }
+
+      case "policies": {
+        const pol = webConfig.policies_config;
+        const hasAny = Boolean(
+          pol?.agency_policies ||
+            pol?.general_policies ||
+            pol?.hotel_policies ||
+            pol?.air_policies ||
+            pol?.transfer_tour_policies ||
+            pol?.cancellation_rules ||
+            pol?.baggage_rules ||
+            pol?.documentation_rules ||
+            pol?.payment_rules ||
+            (Array.isArray(pol?.penalty_tiers) && pol.penalty_tiers.length > 0),
+        );
+        if (!hasAny) return null;
+        const policyItems = [
+          { id: "doc", label: "Políticas da Agência", text: pol?.agency_policies },
+          { id: "gen", label: "Políticas Gerais", text: pol?.general_policies },
+          { id: "hotel", label: "Políticas do Hotel", text: pol?.hotel_policies },
+          { id: "air", label: "Regras Tarifárias Aéreas", text: pol?.air_policies },
+          { id: "trf", label: "Transfers e Passeios", text: pol?.transfer_tour_policies },
+          { id: "cancel", label: "Cancelamento e Remarcação", text: pol?.cancellation_rules },
+          { id: "bag", label: "Bagagem", text: pol?.baggage_rules },
+          { id: "docs", label: "Documentação e Vistos", text: pol?.documentation_rules },
+          { id: "pay", label: "Pagamento e Tarifas", text: pol?.payment_rules },
+        ].filter((p) => Boolean(p.text && p.text.trim()));
+
+        return (
+          <section key={block.id} style={surface.cardStyle} className={cn(surface.cardClassName, "p-5 space-y-4")}>
+            <h2 className="text-lg font-bold text-foreground flex items-center gap-2">
+              <ShieldCheck className="size-5 text-primary" />
+              <span>{block.title || "Políticas da Agência e Regras Gerais"}</span>
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {policyItems.map((item, idx) => {
+                const isOddLast = policyItems.length % 2 === 1 && idx === policyItems.length - 1;
+                return (
+                  <div
+                    key={item.id}
+                    style={surface.subtleStyle}
+                    className={cn(
+                      surface.subtleClassName,
+                      "p-4 space-y-1",
+                      isOddLast && "sm:col-span-2",
+                    )}
+                  >
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">
+                      {item.label}
+                    </h3>
+                    <p className="text-xs text-muted-foreground leading-relaxed whitespace-pre-line break-words">
+                      {item.text}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+            {(Array.isArray(pol?.penalty_tiers) && pol.penalty_tiers.length > 0) ||
+            (pol?.agency_penalty_pct != null && pol.agency_penalty_pct > 0) ? (
+              <PenaltyMiniTimer
+                tiers={pol?.penalty_tiers}
+                agencyPenaltyPct={pol?.agency_penalty_pct ?? 30}
+                totalPackageCents={Math.round((quoteTotals.total || 0) * 100)}
+                onSimulateCancel={() =>
+                  setActivePolicyModal({
+                    category: "general",
+                    title: "Simulador de Multas e Cancelamento",
+                    subtitle: proposal.destination_city || undefined,
+                    summaryText: pol?.cancellation_rules || null,
+                    fullText: pol?.general_policies || null,
+                    penaltyTiers: pol?.penalty_tiers || null,
+                    totalPackageCents: Math.round((quoteTotals.total || 0) * 100),
+                    departureDate: proposal.travel_start_date || null,
+                    agencyPenaltyPct: pol?.agency_penalty_pct ?? 30,
+                  })
+                }
+              />
+            ) : null}
           </section>
         );
       }
@@ -1425,79 +1877,93 @@ export function ProposalWebShowcase({
 
       case "related_packages": {
         if (webConfig.show_related_packages === false) return null;
-        const title = webConfig.related_packages_title || block.title || "Você Também Pode Gostar";
+        const title = webConfig.related_packages_title || block.title || "Outras Experiências Recomendadas";
         const hasMultipleOpts = Array.isArray(proposal.options) && proposal.options.length > 1;
+        if (!hasMultipleOpts && relatedCatalogOffers.length === 0) return null;
 
         return (
-          <section key={block.id} className="p-5 sm:p-6 rounded-2xl border border-border bg-card space-y-4">
+          <section key={block.id} style={surface.cardStyle} className={cn(surface.cardClassName, "p-5 sm:p-6 space-y-4")}>
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-bold text-foreground flex items-center gap-2">
                 <Compass className="size-5 text-primary" />
                 <span>{title}</span>
               </h2>
             </div>
-            <p className="text-xs text-muted-foreground">
-              Explore outros roteiros e experiências selecionadas com consultoria personalizada.
-            </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {hasMultipleOpts && proposal.options ? (
                 proposal.options.slice(0, 4).map((opt, oIdx) => {
                   const optPrice = opt.pricing?.total_price_cents || 0;
                   const optHotel = opt.hotel_name || opt.hotels?.[0]?.hotel_name || "Hospedagem Selecionada";
+                  const optImg = opt.hotels?.[0]?.image_url || opt.hotels?.[0]?.featured_image_url || null;
                   return (
-                    <div key={opt.id || oIdx} className="p-4 rounded-xl border border-border/80 bg-muted/20 space-y-3 flex flex-col justify-between">
+                    <div key={opt.id || oIdx} style={surface.subtleStyle} className={cn(surface.subtleClassName, "overflow-hidden flex flex-col justify-between")}>
+                      {optImg && (
+                        <div className="w-full aspect-video overflow-hidden bg-muted">
+                          <img src={optImg} alt={opt.name || optHotel} className="w-full h-full object-cover" loading="lazy" />
+                        </div>
+                      )}
+                      <div className="p-4 space-y-3 flex-1 flex flex-col justify-between">
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <Badge variant="outline" className="text-xs font-semibold">{opt.badge || `Opção ${oIdx + 1}`}</Badge>
+                            {optPrice > 0 && <span className="text-xs font-bold font-mono text-primary">{formatMoney(optPrice)}</span>}
+                          </div>
+                          <h3 className="text-sm font-bold text-foreground">{opt.name || `Roteiro Alternativo ${oIdx + 1}`}</h3>
+                          <p className="text-xs text-muted-foreground">{optHotel}</p>
+                        </div>
+                        {whatsappHref && (
+                          <Button asChild variant="outline" size="sm" className="h-11 min-h-11 w-full rounded-lg font-semibold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring">
+                            <a href={whatsappHref} target="_blank" rel="noopener noreferrer">
+                              <MessageCircle className="size-4 text-emerald-600" />
+                              <span>Consultar no WhatsApp</span>
+                            </a>
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              ) : (
+                relatedCatalogOffers.map((offer) => (
+                  <div key={offer.id} style={surface.subtleStyle} className={cn(surface.subtleClassName, "overflow-hidden flex flex-col justify-between")}>
+                    {offer.image_url && (
+                      <div className="w-full aspect-video overflow-hidden bg-muted">
+                        <img src={offer.image_url} alt={offer.title} className="w-full h-full object-cover" loading="lazy" />
+                      </div>
+                    )}
+                    <div className="p-4 space-y-3 flex-1 flex flex-col justify-between">
                       <div className="space-y-1">
                         <div className="flex items-center justify-between gap-2">
-                          <Badge variant="outline" className="text-xs font-semibold">{opt.badge || `Opção ${oIdx + 1}`}</Badge>
-                          {optPrice > 0 && <span className="text-xs font-bold font-mono text-primary">{formatMoney(optPrice)}</span>}
+                          <Badge variant="outline" className="text-xs font-semibold">{offer.badge || offer.destination}</Badge>
+                          {offer.price_cents > 0 && (
+                            <span className="text-xs font-bold font-mono text-primary">{formatMoney(offer.price_cents)}</span>
+                          )}
                         </div>
-                        <h3 className="text-sm font-bold text-foreground">{opt.name || `Roteiro Alternativo ${oIdx + 1}`}</h3>
-                        <p className="text-xs text-muted-foreground">{optHotel}</p>
+                        <h3 className="text-sm font-bold text-foreground line-clamp-2">{offer.title}</h3>
+                        {offer.subtitle ? (
+                          <p className="text-xs text-muted-foreground line-clamp-2">{offer.subtitle}</p>
+                        ) : (
+                          <p className="text-xs text-muted-foreground">{offer.destination}</p>
+                        )}
                       </div>
-                      {whatsappHref && (
+                      {offer.href ? (
+                        <Button asChild variant="outline" size="sm" className="h-11 min-h-11 w-full rounded-lg font-semibold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring">
+                          <a href={offer.href} target="_blank" rel="noopener noreferrer">
+                            <ExternalLink className="size-4 text-primary" />
+                            <span>Ver Roteiro</span>
+                          </a>
+                        </Button>
+                      ) : whatsappHref ? (
                         <Button asChild variant="outline" size="sm" className="h-11 min-h-11 w-full rounded-lg font-semibold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring">
                           <a href={whatsappHref} target="_blank" rel="noopener noreferrer">
                             <MessageCircle className="size-4 text-emerald-600" />
                             <span>Consultar no WhatsApp</span>
                           </a>
                         </Button>
-                      )}
+                      ) : null}
                     </div>
-                  );
-                })
-              ) : (
-                <>
-                  <div className="p-4 rounded-xl border border-border/80 bg-muted/20 space-y-3 flex flex-col justify-between">
-                    <div className="space-y-1">
-                      <Badge variant="outline" className="text-xs font-semibold">Destinos em Alta</Badge>
-                      <h3 className="text-sm font-bold text-foreground">Resorts & Praias do Nordeste</h3>
-                      <p className="text-xs text-muted-foreground">Pacotes completos com aéreo saindo da sua região.</p>
-                    </div>
-                    {whatsappHref && (
-                      <Button asChild variant="outline" size="sm" className="h-11 min-h-11 w-full rounded-lg font-semibold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring">
-                        <a href={whatsappHref} target="_blank" rel="noopener noreferrer">
-                          <MessageCircle className="size-4 text-emerald-600" />
-                          <span>Consultar no WhatsApp</span>
-                        </a>
-                      </Button>
-                    )}
                   </div>
-                  <div className="p-4 rounded-xl border border-border/80 bg-muted/20 space-y-3 flex flex-col justify-between">
-                    <div className="space-y-1">
-                      <Badge variant="outline" className="text-xs font-semibold">Cruzeiros & Navegação</Badge>
-                      <h3 className="text-sm font-bold text-foreground">Temporada Brasileira & Internacional</h3>
-                      <p className="text-xs text-muted-foreground">Cabines com pensão completa e entretenimento a bordo.</p>
-                    </div>
-                    {whatsappHref && (
-                      <Button asChild variant="outline" size="sm" className="h-11 min-h-11 w-full rounded-lg font-semibold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring">
-                        <a href={whatsappHref} target="_blank" rel="noopener noreferrer">
-                          <MessageCircle className="size-4 text-emerald-600" />
-                          <span>Ver Disponibilidade</span>
-                        </a>
-                      </Button>
-                    )}
-                  </div>
-                </>
+                ))
               )}
             </div>
           </section>
@@ -1507,7 +1973,7 @@ export function ProposalWebShowcase({
       case "promo_banner": {
         if (!webConfig.promo_banner_url) return null;
         return (
-          <section key={block.id} className="overflow-hidden rounded-2xl border border-border bg-card">
+          <section key={block.id} style={surface.cardStyle} className={cn(surface.cardClassName, "overflow-hidden")}>
             <a
               href={webConfig.promo_banner_link || "#"}
               target={webConfig.promo_banner_link ? "_blank" : undefined}
@@ -1527,7 +1993,7 @@ export function ProposalWebShowcase({
       case "cta": {
         if (!onAcceptClick) return null;
         return (
-          <section key={block.id} className="p-6 rounded-2xl border border-border bg-card flex flex-col sm:flex-row items-center justify-between gap-4">
+          <section key={block.id} style={surface.cardStyle} className={cn(surface.cardClassName, "p-6 flex flex-col sm:flex-row items-center justify-between gap-4")}>
             <div className="space-y-1 text-center sm:text-left">
               <h2 className="text-lg font-bold text-foreground">{block.title || "Pronto para reservar?"}</h2>
               {block.subtitle && <p className="text-xs text-muted-foreground">{block.subtitle}</p>}
@@ -1565,6 +2031,14 @@ export function ProposalWebShowcase({
 
   return (
     <div className="space-y-6 pb-24 sm:pb-8 relative">
+      {/* Timer / Popup / Badge / Header Editável */}
+      <ProposalCountdownWidget
+        config={webConfig.countdown_config}
+        validUntil={proposal.valid_until}
+        onCtaClick={onAcceptClick ? () => onAcceptClick() : undefined}
+        compactPreview={compactPreview}
+      />
+
       {/* Capa / Hero Full-Width (Conforme padrão canônico ClassifiedDetailDesktop) */}
       {heroBlock && renderBlock(heroBlock)}
 
@@ -1655,6 +2129,7 @@ export function ProposalWebShowcase({
           isOpen={isAiDrawerOpen}
           onClose={() => setIsAiDrawerOpen(false)}
           proposal={proposal}
+          currentOptionId={proposal.accepted_option_id || proposal.options?.[0]?.id || undefined}
           customPrompt={webConfig.ai_advisor_prompt}
           agencyPhone={webConfig.whatsapp_phone || proposal.agency_whatsapp || proposal.client_whatsapp}
         />
@@ -1719,6 +2194,14 @@ export function ProposalWebShowcase({
           )}
         </DialogContent>
       </Dialog>
+
+      <TripPoliciesAndPenaltyModal
+        open={Boolean(activePolicyModal)}
+        onOpenChange={(open) => {
+          if (!open) setActivePolicyModal(null);
+        }}
+        policy={activePolicyModal}
+      />
     </div>
   );
 }

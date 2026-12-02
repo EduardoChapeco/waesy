@@ -657,6 +657,49 @@ export const uploadMediaUniversal = createServerFn({ method: "POST" })
       const sha256 = createHash("sha256").update(buffer).digest("hex");
       const dimensions = normalizedType.startsWith("image/") ? inspectImageDimensions(buffer, normalizedType) : { width: null, height: null };
 
+      // Deduplicação por conteúdo (sha256) para ativos de Studio na mesma loja
+      if (studioAsset && identity.store_id) {
+        try {
+          const { data: existingAsset } = await supabase
+            .from("media_assets")
+            .select("id, file_path, public_url, mime_type, file_size, rights_attested_at")
+            .eq("store_id", identity.store_id)
+            .eq("sha256", sha256)
+            .limit(1)
+            .maybeSingle();
+          if (existingAsset?.id && existingAsset.public_url) {
+            const reusedAssetRef = BuilderAssetRefSchema.parse({
+              asset_id: existingAsset.id,
+              provider: "upload",
+              source_asset_id: existingAsset.file_path,
+              source_url: existingAsset.public_url,
+              license_id: "user-rights-attestation",
+              usage_slot: studioAsset.usageSlot,
+              alt_text: studioAsset.altText || null,
+              download_event_status: "not-required",
+              byte_size: existingAsset.file_size || buffer.byteLength,
+              mime_type: existingAsset.mime_type || normalizedType,
+              width: dimensions.width,
+              height: dimensions.height,
+              provenance_state: "user-provided",
+              captured_at: existingAsset.rights_attested_at || new Date().toISOString(),
+              rights_attested_at: existingAsset.rights_attested_at || new Date().toISOString(),
+            });
+            return {
+              success: true,
+              url: existingAsset.public_url,
+              path: existingAsset.file_path,
+              signedUrl: null,
+              bucket,
+              sha256,
+              assetRef: reusedAssetRef,
+            };
+          }
+        } catch {
+          // Segue com upload normal se coluna sha256 ainda não estiver no schema cache
+        }
+      }
+
       let { error: uploadError } = await supabase.storage.from(bucket).upload(uniqueName, buffer, {
         contentType: normalizedType,
         upsert: false,
@@ -685,6 +728,7 @@ export const uploadMediaUniversal = createServerFn({ method: "POST" })
             bucket_name: bucket,
             file_path: uniqueName,
             public_url: url,
+            sha256,
             uploaded_by: identity.id,
             studio_usage_slot: studioAsset.usageSlot,
             rights_attested_at: rightsAttestedAt,

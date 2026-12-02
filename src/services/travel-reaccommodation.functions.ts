@@ -122,6 +122,8 @@ export const updateChangeCaseWorkflow = createServerFn({ method: 'POST' })
         'refund_requested',
         'closed',
       ]),
+      selected_alternative_id: z.string().uuid().optional().nullable(),
+      refund_mode: z.enum(['anac_compulsory_full', 'voluntary_with_penalties']).optional().nullable(),
       internal_notes: z.string().optional().nullable(),
     })
   )
@@ -133,10 +135,10 @@ export const updateChangeCaseWorkflow = createServerFn({ method: 'POST' })
 
     const db = getServerClient();
 
-    // Valida se o caso pertence à loja gerenciada ou ao viajante titular em caso de aceite/recusa
+    // Valida se o caso pertence à loja gerenciada ou ao viajante titular em caso de aceite/recusa/reembolso
     const { data: flightCase, error: fetchErr } = await db
       .from('travel_flight_change_cases')
-      .select('id, store_id, trip_id')
+      .select('id, store_id, trip_id, change_reason')
       .eq('id', data.id)
       .single();
 
@@ -152,7 +154,9 @@ export const updateChangeCaseWorkflow = createServerFn({ method: 'POST' })
 
     if (!isStaff) {
       const isClientDecision =
-        data.workflow_status === 'client_accepted' || data.workflow_status === 'client_rejected';
+        data.workflow_status === 'client_accepted' ||
+        data.workflow_status === 'client_rejected' ||
+        data.workflow_status === 'refund_requested';
       if (!isClientDecision || !flightCase.trip_id) {
         throw new Error("Acesso não autorizado para atualizar caso de reacomodação.");
       }
@@ -173,6 +177,47 @@ export const updateChangeCaseWorkflow = createServerFn({ method: 'POST' })
       }
     }
 
+    if (data.selected_alternative_id && data.workflow_status === 'client_accepted') {
+      await db
+        .from('travel_flight_alternatives')
+        .update({ is_selected: false })
+        .eq('change_case_id', data.id);
+      const { data: chosenAlt } = await db
+        .from('travel_flight_alternatives')
+        .update({ is_selected: true })
+        .eq('id', data.selected_alternative_id)
+        .eq('change_case_id', data.id)
+        .select('*')
+        .maybeSingle();
+
+      if (chosenAlt?.itinerary_id && flightCase.trip_id) {
+        const { data: newSegs } = await db
+          .from('travel_flight_segments')
+          .select('*')
+          .eq('itinerary_id', chosenAlt.itinerary_id)
+          .eq('store_id', flightCase.store_id)
+          .order('segment_order', { ascending: true });
+        if (Array.isArray(newSegs) && newSegs.length > 0) {
+          const mappedFlights = newSegs.map((s: any) => ({
+            airline: s.airline_name || s.airline_code || 'Companhia Aérea',
+            flight_number: s.flight_number || '',
+            origin: s.origin_iata || '',
+            destination: s.destination_iata || '',
+            date: s.departure_at ? String(s.departure_at).slice(0, 10) : null,
+            departure_time: s.departure_at ? String(s.departure_at).slice(11, 16) : null,
+            arrival_time: s.arrival_at ? String(s.arrival_at).slice(11, 16) : null,
+            locator: s.airline_locator || s.gds_locator || null,
+            baggage: s.baggage_allowance || null,
+          }));
+          await db
+            .from('tourism_trips')
+            .update({ flights: mappedFlights, updated_at: new Date().toISOString() })
+            .eq('id', flightCase.trip_id)
+            .eq('store_id', flightCase.store_id);
+        }
+      }
+    }
+
     const { error } = await db
       .from('travel_flight_change_cases')
       .update({
@@ -183,6 +228,27 @@ export const updateChangeCaseWorkflow = createServerFn({ method: 'POST' })
       .eq('id', data.id);
 
     if (error) throw new Error(`Erro ao atualizar caso: ${error.message}`);
+
+    if (flightCase.trip_id) {
+      await db.from('travel_timeline_events').insert({
+        store_id: flightCase.store_id,
+        trip_id: flightCase.trip_id,
+        event_type:
+          data.workflow_status === 'refund_requested'
+            ? 'reaccommodation.refund_requested'
+            : 'reaccommodation.workflow_updated',
+        actor_profile_id: identity.id,
+        correlation_id: data.id,
+        payload: {
+          case_id: data.id,
+          workflow_status: data.workflow_status,
+          selected_alternative_id: data.selected_alternative_id || null,
+          refund_mode: data.refund_mode || null,
+          notes: data.internal_notes || null,
+        },
+      });
+    }
+
     return { success: true };
   });
 

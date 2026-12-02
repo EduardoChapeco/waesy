@@ -42,7 +42,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { listWorkspaceWhatsAppInstances, type WhatsAppChannelInstanceDTO } from "@/services/whatsapp-channel-instances.functions";
-import { createWhatsAppCampaign, launchWhatsAppCampaign, listWhatsAppCampaigns, listWhatsAppFlows, createWhatsAppFlow, publishWhatsAppFlow, updateWhatsAppFlow, pauseWhatsAppCampaign } from "@/services/whatsapp-automation.functions";
+import { createWhatsAppCampaign, launchWhatsAppCampaign, listWhatsAppCampaigns, listWhatsAppFlows, createWhatsAppFlow, publishWhatsAppFlow, updateWhatsAppFlow, pauseWhatsAppCampaign, getAgencyWhatsAppAutoQuoteSettings, updateAgencyWhatsAppAutoQuoteSettings } from "@/services/whatsapp-automation.functions";
 import { listStoreQuickAnswers, createStoreQuickAnswer, deleteStoreQuickAnswer, syncStoreMetaTemplates } from "@/services/chat-operations.functions";
 import { getSignedUploadUrl } from "@/services/storage.functions";
 import {
@@ -85,8 +85,8 @@ export function getWhatsAppAutomationPresetForNiche(
     shortcut: "boas_vindas",
     header: "Atendimento",
     category: "geral",
-    body: "Olá {{nome_cliente}}, como podemos ajudar hoje?",
-    buttons: [{ type: "quick_reply" as const, label: "Falar com Atendente" }],
+    body: "Oi {{nome_cliente}}! Me conta o que você procura para eu já agilizar seu atendimento.",
+    buttons: [{ type: "quick_reply" as const, label: "Falar com Consultor" }],
   };
   return {
     tabLabel: catalog.tabLabel,
@@ -117,8 +117,12 @@ function getFlowTriggerOptionsForNiche(nicheId: UnifiedNicheId) {
   ].includes(nicheId);
   return [
     { value: "whatsapp_inbound", label: "Mensagem / Palavra-chave" },
-    { value: "new_lead", label: "Novo Lead (OmniPage / Meta CTWA)" },
-    { value: "crm_stage_change", label: "Mudança de Etapa no CRM" },
+    { value: "lead_created", label: "Novo Lead (Meta Lead Ads / Form / WhatsApp)" },
+    { value: "funnel_stage_changed", label: "Mudança de Etapa no Kanban CRM" },
+    { value: "quote_followup_24h", label: "Orçamento / Proposta Enviada (Follow-up 24h)" },
+    { value: "cart_abandoned", label: "Carrinho Abandonado (30+ min)" },
+    { value: "lead_won", label: "Lead Convertido / Negócio Ganho" },
+    { value: "lead_lost", label: "Lead Perdido / Reativação" },
     { value: "post_purchase", label: isTourism ? "Pós-Viagem (D+2)" : isAppointment ? "Pós-Atendimento" : "Pós-Compra" },
     {
       value: "pre_boarding_d2",
@@ -166,13 +170,14 @@ export const Route = createFileRoute("/workspace/whatsapp/automacoes")({
   head: () => ({ meta: [{ title: "WhatsApp · Automações | Waesy" }] }),
   loader: async () => {
     const store = await getStoreSettings().catch(() => null);
-    const [flows, campaigns, instances, templates] = await Promise.all([
+    const [flows, campaigns, instances, templates, autoQuoteSettings] = await Promise.all([
       listWhatsAppFlows().catch(() => []),
       listWhatsAppCampaigns().catch(() => []),
       listWorkspaceWhatsAppInstances({ data: { store_id: store?.id } }).catch(() => []),
       listStoreQuickAnswers({ data: { storeId: store?.id } }).catch(() => []),
+      getAgencyWhatsAppAutoQuoteSettings().catch(() => null),
     ]);
-    return { store, flows, campaigns, instances, templates };
+    return { store, flows, campaigns, instances, templates, autoQuoteSettings };
   },
   component: WhatsAppAutomationPage,
 });
@@ -187,6 +192,16 @@ function WhatsAppAutomationPage() {
   const [campaigns, setCampaigns] = useState<any[]>(data.campaigns || []);
   const [instances, setInstances] = useState<WhatsAppChannelInstanceDTO[]>(data.instances || []);
   const [templates, setTemplates] = useState<any[]>(data.templates || []);
+  const [autoQuote, setAutoQuote] = useState({
+    enabled: data.autoQuoteSettings?.enabled ?? false,
+    autoQuoteGds: data.autoQuoteSettings?.autoQuoteGds ?? true,
+    sendCarousel: data.autoQuoteSettings?.sendCarousel ?? true,
+    sendWebProposalLink: data.autoQuoteSettings?.sendWebProposalLink ?? true,
+    templateShortcut: data.autoQuoteSettings?.templateShortcut || "carrossel_pacote_viagem",
+    customMessage: data.autoQuoteSettings?.customMessage || "",
+    gdsProviders: (data.autoQuoteSettings?.gdsProviders || ["infotravel", "wooba"]) as Array<"infotravel" | "wooba">,
+  });
+  const [savingAutoQuote, setSavingAutoQuote] = useState(false);
 
   useEffect(() => {
     setFlows(data.flows || []);
@@ -716,6 +731,10 @@ function WhatsAppAutomationPage() {
             <Megaphone className="mr-2 size-4" />
             Campanhas
           </TabsTrigger>
+          <TabsTrigger value="auto_quote" className="h-11 min-h-11 rounded-lg">
+            <Plane className="mr-2 size-4" />
+            Auto-Cotação
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="flows" className="mt-4 grid gap-4 lg:grid-cols-12">
@@ -850,20 +869,42 @@ function WhatsAppAutomationPage() {
                           </p>
                         </div>
                         {node.type !== "trigger" && (
-                          <Input
-                            className="max-w-xs h-11 sm:h-9 text-xs"
-                            value={node.config?.text || ""}
-                            placeholder="Valor, regra, tag ou delay..."
-                            onChange={(event) =>
-                              setFlowNodes((current) =>
-                                current.map((item) =>
-                                  item.id === node.id
-                                    ? { ...item, config: { ...item.config, text: event.target.value } }
-                                    : item,
-                                ),
-                              )
-                            }
-                          />
+                          <div className="flex flex-wrap items-center gap-2">
+                            <select
+                              aria-label="Atraso da etapa na cadência"
+                              value={String(node.config?.delay || "0m")}
+                              onChange={(event) =>
+                                setFlowNodes((current) =>
+                                  current.map((item) =>
+                                    item.id === node.id
+                                      ? { ...item, config: { ...item.config, delay: event.target.value } }
+                                      : item,
+                                  ),
+                                )
+                              }
+                              className="h-11 sm:h-9 rounded-lg border border-border/70 bg-background px-2 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              <option value="0m">Imediato (D+0)</option>
+                              <option value="1h">Após 1h</option>
+                              <option value="24h">Após 24h (D+1)</option>
+                              <option value="72h">Após 72h (D+3)</option>
+                              <option value="7d">Após 7 dias (D+7)</option>
+                            </select>
+                            <Input
+                              className="max-w-xs h-11 sm:h-9 text-xs"
+                              value={node.config?.text || ""}
+                              placeholder="Mensagem ({{nome_cliente}}, {{link_recuperacao}})..."
+                              onChange={(event) =>
+                                setFlowNodes((current) =>
+                                  current.map((item) =>
+                                    item.id === node.id
+                                      ? { ...item, config: { ...item.config, text: event.target.value } }
+                                      : item,
+                                  ),
+                                )
+                              }
+                            />
+                          </div>
                         )}
                         {node.type !== "trigger" && (
                           <Button
@@ -1514,6 +1555,137 @@ function WhatsAppAutomationPage() {
               </Card>
             ));
           })()}
+        </TabsContent>
+
+        <TabsContent value="auto_quote" className="mt-4">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Cotação Automática e Carrossel WhatsApp</CardTitle>
+              <CardDescription>
+                Ative ou personalize o envio automático via WhatsApp quando um cliente solicitar cotação ou se cadastrar em um roteiro.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-6">
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="flex items-center justify-between gap-4 rounded-lg border border-border p-4">
+                  <div className="space-y-1">
+                    <Label htmlFor="aq-enabled" className="text-sm font-medium">Ativar envio automático no novo lead</Label>
+                    <p className="text-xs text-muted-foreground">Dispara confirmação ou cotação no WhatsApp assim que o formulário for enviado.</p>
+                  </div>
+                  <Switch
+                    id="aq-enabled"
+                    checked={autoQuote.enabled}
+                    onCheckedChange={(checked) => setAutoQuote((prev) => ({ ...prev, enabled: checked }))}
+                  />
+                </div>
+
+                <div className="flex items-center justify-between gap-4 rounded-lg border border-border p-4">
+                  <div className="space-y-1">
+                    <Label htmlFor="aq-gds" className="text-sm font-medium">Cotar automaticamente via InfoTravel / Wooba</Label>
+                    <p className="text-xs text-muted-foreground">Consulta tarifas reais quando o cliente informar destino e datas e houver credencial ativa.</p>
+                  </div>
+                  <Switch
+                    id="aq-gds"
+                    checked={autoQuote.autoQuoteGds}
+                    onCheckedChange={(checked) => setAutoQuote((prev) => ({ ...prev, autoQuoteGds: checked }))}
+                  />
+                </div>
+
+                <div className="flex items-center justify-between gap-4 rounded-lg border border-border p-4">
+                  <div className="space-y-1">
+                    <Label htmlFor="aq-carousel" className="text-sm font-medium">Enviar carrossel com imagens do pacote</Label>
+                    <p className="text-xs text-muted-foreground">Usa as imagens do roteiro geradas no Builder/Editor para montar os cards no WhatsApp.</p>
+                  </div>
+                  <Switch
+                    id="aq-carousel"
+                    checked={autoQuote.sendCarousel}
+                    onCheckedChange={(checked) => setAutoQuote((prev) => ({ ...prev, sendCarousel: checked }))}
+                  />
+                </div>
+
+                <div className="flex items-center justify-between gap-4 rounded-lg border border-border p-4">
+                  <div className="space-y-1">
+                    <Label htmlFor="aq-web" className="text-sm font-medium">Gerar página web da proposta</Label>
+                    <p className="text-xs text-muted-foreground">Cria link interativo (/proposta/:token) para visualização e aprovação online.</p>
+                  </div>
+                  <Switch
+                    id="aq-web"
+                    checked={autoQuote.sendWebProposalLink}
+                    onCheckedChange={(checked) => setAutoQuote((prev) => ({ ...prev, sendWebProposalLink: checked }))}
+                  />
+                </div>
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="aq-template">Template Base</Label>
+                  <Select
+                    value={autoQuote.templateShortcut}
+                    onValueChange={(value) => {
+                      const preset = nicheCatalog.templates.find((t) => t.shortcut === value);
+                      setAutoQuote((prev) => ({
+                        ...prev,
+                        templateShortcut: value,
+                        customMessage: prev.customMessage || preset?.body || "",
+                      }));
+                    }}
+                  >
+                    <SelectTrigger id="aq-template" className="h-11 min-h-11">
+                      <SelectValue placeholder="Selecione um template" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {nicheCatalog.templates.map((tpl) => (
+                        <SelectItem key={tpl.shortcut} value={tpl.shortcut}>
+                          {tpl.header} ({tpl.shortcut})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-2">
+                  <Label>Variáveis disponíveis</Label>
+                  <p className="rounded-lg border border-border bg-muted px-3 py-2 text-xs text-muted-foreground">
+                    {nicheCatalog.flowVariablesHint}
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="aq-message">Mensagem Personalizada (opcional)</Label>
+                <Textarea
+                  id="aq-message"
+                  rows={4}
+                  value={autoQuote.customMessage}
+                  onChange={(e) => setAutoQuote((prev) => ({ ...prev, customMessage: e.target.value }))}
+                  placeholder={nicheCatalog.templates.find((t) => t.shortcut === autoQuote.templateShortcut)?.body || ""}
+                />
+              </div>
+
+              <div className="flex justify-end">
+                <Button
+                  type="button"
+                  disabled={savingAutoQuote}
+                  className="h-11 min-h-11 rounded-lg px-6"
+                  onClick={async () => {
+                    setSavingAutoQuote(true);
+                    try {
+                      const saved = await updateAgencyWhatsAppAutoQuoteSettings({ data: autoQuote });
+                      setAutoQuote(saved);
+                      toast.success("Configuração de auto-cotação salva.");
+                    } catch (err) {
+                      toast.error(err instanceof Error ? err.message : "Erro ao salvar configuração.");
+                    } finally {
+                      setSavingAutoQuote(false);
+                    }
+                  }}
+                >
+                  {savingAutoQuote ? <Loader2 className="mr-2 size-4 animate-spin motion-reduce:animate-none" /> : <Save className="mr-2 size-4" />}
+                  Salvar Configuração
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
         </TabsContent>
       </Tabs>
     </div>

@@ -27,13 +27,24 @@ async function uploadGeneratedImageFallback(
       : "png";
   const path = `tenants/${storeId}/copilot-uploads/generated-${jobId}.${ext}`;
   const db = getServerClient();
+  const contentType = mimeType || "image/png";
   const { error } = await db.storage.from("copilot-uploads").upload(path, buffer, {
-    contentType: mimeType || "image/png",
+    contentType,
     upsert: true,
   });
-  if (error) return undefined;
-  const { data } = db.storage.from("copilot-uploads").getPublicUrl(path);
-  return data?.publicUrl;
+  if (!error) {
+    const { data: signed } = await db.storage
+      .from("copilot-uploads")
+      .createSignedUrl(path, 60 * 60 * 24 * 7);
+    if (signed?.signedUrl) return signed.signedUrl;
+  }
+  const { error: fbErr } = await db.storage.from("store-assets").upload(path, buffer, {
+    contentType,
+    upsert: true,
+  });
+  if (fbErr) return undefined;
+  const { data: pub } = db.storage.from("store-assets").getPublicUrl(path);
+  return pub?.publicUrl;
 }
 
 export async function handleProcessAiMediaJobs(
@@ -194,12 +205,14 @@ export async function handleProcessAiMediaJobs(
           } catch (err: any) {
             const message =
               err instanceof Error ? err.message : "Erro ao processar job de imagem.";
-            await finalizeAiMediaJob({
-              jobId: claimed.id,
-              storeId: claimed.store_id,
-              success: false,
-              errorMessage: message,
-            }).catch(() => {});
+            await Promise.resolve(
+              finalizeAiMediaJob({
+                jobId: claimed.id,
+                storeId: claimed.store_id,
+                success: false,
+                errorMessage: message,
+              }),
+            ).catch(() => {});
             processed.push({
               jobId: claimed.id,
               status: "failed",

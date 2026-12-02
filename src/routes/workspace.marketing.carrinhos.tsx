@@ -128,9 +128,11 @@ function AbandonedCartsPage() {
  {carts.map((c: any) => {
  // Calcular total a partir do snapshot
  const items = Array.isArray(c.snapshot?.items) ? c.snapshot.items : [];
- const totalCents = items.length > 0
+ const totalCents = typeof c.totalCents === "number" && c.totalCents > 0
+ ? c.totalCents
+ : items.length > 0
  ? items.reduce(
- (acc: number, item: any) => acc + Number(item.price_cents ?? item.price_snapshot_cents ?? 0) * Number(item.quantity ?? item.qty ?? 0),
+ (acc: number, item: any) => acc + Number(item.price_cents ?? item.unit_price_cents ?? item.price_snapshot_cents ?? 0) * Number(item.quantity ?? item.qty ?? 0),
  0,
  )
  : null;
@@ -145,6 +147,12 @@ function AbandonedCartsPage() {
  <div className="mt-1 text-xs text-muted-foreground">
  Última atividade: {c.lastActivityAt ? formatDateTime(c.lastActivityAt) : "não registrada"}
  </div>
+ {(c.utmSource || c.utmCampaign) && (
+ <div className="mt-1 flex flex-wrap items-center gap-1">
+ {c.utmSource && <Badge variant="secondary" className="text-2xs font-mono">{c.utmSource}</Badge>}
+ {c.utmCampaign && <Badge variant="outline" className="text-2xs font-mono">{c.utmCampaign}</Badge>}
+ </div>
+ )}
  </TableCell>
  <TableCell className="font-medium">{c.customerName}</TableCell>
  <TableCell>

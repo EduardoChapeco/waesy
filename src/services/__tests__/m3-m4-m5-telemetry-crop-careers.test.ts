@@ -142,7 +142,7 @@ describe("M3, M4 & M5 — Meta CAPI Real, Studio AI Unificada, Crop Zero-Drift e
     expect(sent.dispatched).toBe(true);
     expect(mockFetch).toHaveBeenCalledTimes(1);
     const [url] = mockFetch.mock.calls[0];
-    expect(String(url)).toContain("https://graph.facebook.com/v19.0/9988776655/events");
+    expect(String(url)).toContain("https://graph.facebook.com/v22.0/9988776655/events");
   });
 
   it("M3: generateBrandKitWithAI e generateBrandBriefingWithAI usam executeUnifiedAiCall e rejeitam respostas inválidas sem fallback hardcoded", async () => {

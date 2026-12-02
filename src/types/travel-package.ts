@@ -9,18 +9,26 @@ export interface TravelHighlightCircle {
 export interface TravelItineraryDay {
  id: string;
  day: number;
+ day_number?: number;
  date?: string;
  period?: string;
  title: string;
  description: string;
  location?: string;
+ city?: string;
+ hotel_name?: string;
+ overnight_city?: string;
+ transport?: string;
+ transfers?: string[];
  imageUrl?: string;
  images?: string[];
  media?: ProposalMediaItem[];
  videoUrl?: string;
  video_url?: string;
  included_meals?: string[];
+ meals_included?: Array<"breakfast" | "lunch" | "dinner">;
  highlights?: string[];
+ activities?: string[];
  morning?: string;
  afternoon?: string;
  night?: string;
@@ -37,11 +45,18 @@ export interface ItineraryDay {
   activities?: string[];
   imageLayout?: "grid" | "carousel" | "single" | string;
   meals_included?: Array<"breakfast" | "lunch" | "dinner">;
+  included_meals?: string[];
   transport?: string;
+  transfers?: string[];
   hotel_name?: string;
   city?: string;
+  location?: string;
+  overnight_city?: string;
   meals?: string[];
   overnight?: string;
+  morning?: string;
+  afternoon?: string;
+  night?: string;
 }
 
 export interface TravelNearbyRecommendation {
@@ -78,6 +93,8 @@ export interface PaymentConditions {
  accepts_financing?: boolean;
  allow_online_gateway_payment?: boolean;
  payment_gateway_url?: string;
+ use_store_deposit_rule?: boolean;
+ full_payment_before_departure?: boolean;
  deposit_percent?: number;
  deposit_deadline_days?: number;
  balance_deadline_days?: number;

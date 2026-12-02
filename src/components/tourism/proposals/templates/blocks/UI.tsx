@@ -20,9 +20,9 @@ export function getTransferTitle(t: Record<string, any>, idx = 0): string {
 
 export function getTransferBadgeLabel(type?: string | null, kind?: string | null): string {
   if (kind) return resolveTransferKindBadge(kind);
-  if (type === "shared") return "Regular";
+  if (!type || type === "shared") return "Regular";
   if (type === "in_out") return "Ida e Volta";
-  if (!type || type === "private") return "Privativo";
+  if (type === "private") return "Privativo";
   return type;
 }
 
@@ -756,6 +756,60 @@ export function ProposalCruiseBlock({
           accentColor={theme.brandAccent}
         />
       ))}
+    </div>
+  );
+}
+
+/**
+ * Bloco canônico de Políticas da Agência e Regras Gerais para templates PDF/Imagem.
+ */
+export function ProposalPoliciesCanvasBlock({
+  policies,
+}: {
+  policies?: {
+    agency_policies?: string | null;
+    general_policies?: string | null;
+    cancellation_rules?: string | null;
+    baggage_rules?: string | null;
+    documentation_rules?: string | null;
+    payment_rules?: string | null;
+  } | null;
+}) {
+  if (!policies) return null;
+  const items = [
+    { label: "Políticas da Agência", text: policies.agency_policies },
+    { label: "Políticas Gerais", text: policies.general_policies },
+    { label: "Cancelamento e Remarcação", text: policies.cancellation_rules },
+    { label: "Bagagem", text: policies.baggage_rules },
+    { label: "Documentação e Embarque", text: policies.documentation_rules },
+    { label: "Pagamento e Tarifas", text: policies.payment_rules },
+  ].filter((i) => Boolean(i.text && String(i.text).trim()));
+
+  if (items.length === 0) return null;
+
+  return (
+    <div className="p-surface-card rounded-2xl p-5 space-y-3 break-inside-avoid">
+      <h2 className="text-base font-bold p-heading-font">
+        Políticas da Agência & Regras Gerais
+      </h2>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 grid-flow-dense">
+        {items.map((item, idx) => {
+          const isOddLast = items.length % 2 === 1 && idx === items.length - 1;
+          return (
+            <div
+              key={item.label}
+              className={`p-3 rounded-xl bg-muted/40 space-y-1 ${isOddLast ? "sm:col-span-2" : ""}`}
+            >
+              <span className="text-xs font-bold uppercase tracking-wider p-text-muted block">
+                {item.label}
+              </span>
+              <p className="text-xs leading-relaxed whitespace-pre-line break-words">
+                {item.text}
+              </p>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

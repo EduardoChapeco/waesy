@@ -55,6 +55,7 @@ interface OtaSelfServiceCheckoutModalProps {
   offer: OtaOfferItem | null;
   storeId?: string;
   agencyName?: string;
+  pixKey?: string | null;
   onSuccess?: (booking: { bookingId: string; locator: string; voucherUrl?: string }) => void;
 }
 
@@ -71,6 +72,7 @@ export function OtaSelfServiceCheckoutModal({
   offer,
   storeId,
   agencyName,
+  pixKey,
   onSuccess,
 }: OtaSelfServiceCheckoutModalProps) {
   const [step, setStep] = useState<1 | 2 | 3 | 4 | 5>(1);
@@ -138,41 +140,33 @@ export function OtaSelfServiceCheckoutModal({
     setStep(3);
 
     try {
-      if (storeId) {
-        const check = await infotravelCheckRateFn({
-          data: {
-            agencyId: storeId,
-            booking: {
-              offerId: offer.id,
-              passengers,
-              category: offer.category,
-            },
-          },
-        });
-        const fare = check?.booking?.fares?.[0];
-        const policies = check?.booking?.cancellationPolicies;
-        setRevalidatedFare({
-          priceCents: fare?.priceSale ? Math.round(Number(fare.priceSale) * 100) : offer.priceCents,
-          refundable: policies?.refundable !== false,
-          cancellationSummary: policies?.penalties?.[0]?.description || "Cancelamento conforme regras do fornecedor.",
-        });
-      } else {
-        // Fallback local
-        setRevalidatedFare({
-          priceCents: offer.priceCents,
-          refundable: true,
-          cancellationSummary: "Tarifa confirmada em catálogo de parceiros.",
-        });
+      if (!storeId) {
+        toast.error("Esta oferta requer vínculo com uma agência credenciada para revalidar tarifa em tempo real.");
+        setStep(2);
+        return;
       }
-      setStep(4);
-    } catch {
-      // Se a revalidação falhar temporariamente, permite continuar com a tarifa cotada
+
+      const check = await infotravelCheckRateFn({
+        data: {
+          agencyId: storeId,
+          booking: {
+            offerId: offer.id,
+            passengers,
+            category: offer.category,
+          },
+        },
+      });
+      const fare = check?.booking?.fares?.[0];
+      const policies = check?.booking?.cancellationPolicies;
       setRevalidatedFare({
-        priceCents: offer.priceCents,
-        refundable: true,
-        cancellationSummary: "Tarifa garantida pela agência.",
+        priceCents: fare?.priceSale ? Math.round(Number(fare.priceSale) * 100) : offer.priceCents,
+        refundable: policies?.refundable !== false,
+        cancellationSummary: policies?.penalties?.[0]?.description || "Cancelamento conforme regras do fornecedor.",
       });
       setStep(4);
+    } catch (err: any) {
+      toast.error(err?.message || "Não foi possível revalidar a tarifa em tempo real. Solicite cotação assistida com um consultor.");
+      setStep(2);
     } finally {
       setIsLoading(false);
     }
@@ -236,14 +230,17 @@ export function OtaSelfServiceCheckoutModal({
     }
   };
 
-  const pixCopyPaste = generatePixBrCode({
-    pixKey: "financeiro@waesy.com.br",
-    amountCents: currentPriceCents,
-    merchantName: agencyName || "Agência Waesy",
-    merchantCity: "São Paulo",
-    txId: `OTA${offer.id.slice(0, 10).replace(/[^A-Za-z0-9]/g, "")}`,
-    description: `Reserva ${offer.destination}`,
-  });
+  const resolvedPixKey = pixKey?.trim() || null;
+  const pixCopyPaste = resolvedPixKey
+    ? generatePixBrCode({
+        pixKey: resolvedPixKey,
+        amountCents: currentPriceCents,
+        merchantName: agencyName || "Agência Waesy",
+        merchantCity: "São Paulo",
+        txId: `OTA${offer.id.slice(0, 10).replace(/[^A-Za-z0-9]/g, "")}`,
+        description: `Reserva ${offer.destination}`,
+      })
+    : null;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -468,29 +465,40 @@ export function OtaSelfServiceCheckoutModal({
               </TabsList>
 
               <TabsContent value="pix" className="pt-3 space-y-3">
-                <div className="p-4 rounded-xl border border-emerald-500/30 bg-emerald-500/5 space-y-3 text-center">
-                  <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400 block">
-                    Pagamento Instantâneo via Pix
-                  </span>
-                  <div className="p-3 bg-background rounded-lg border border-border text-left font-mono text-xs truncate flex items-center justify-between gap-2">
-                    <span className="truncate">{pixCopyPaste}</span>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => {
-                        navigator.clipboard.writeText(pixCopyPaste);
-                        toast.success("Código Pix copiado!");
-                      }}
-                      className="h-11 min-h-11 px-3 text-xs font-bold shrink-0 gap-1"
-                    >
-                      <Copy size={14} />
-                      <span>Copiar</span>
-                    </Button>
+                {pixCopyPaste ? (
+                  <div className="p-4 rounded-xl border border-emerald-500/30 bg-emerald-500/5 space-y-3 text-center">
+                    <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400 block">
+                      Pagamento Instantâneo via Pix
+                    </span>
+                    <div className="p-3 bg-background rounded-lg border border-border text-left font-mono text-xs truncate flex items-center justify-between gap-2">
+                      <span className="truncate">{pixCopyPaste}</span>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => {
+                          navigator.clipboard.writeText(pixCopyPaste);
+                          toast.success("Código Pix copiado!");
+                        }}
+                        className="h-11 min-h-11 px-3 text-xs font-bold shrink-0 gap-1"
+                      >
+                        <Copy size={14} />
+                        <span>Copiar</span>
+                      </Button>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      Ao confirmar, a reserva é bloqueada no sistema enquanto o pagamento é conciliado.
+                    </p>
                   </div>
-                  <p className="text-xs text-muted-foreground">
-                    Ao confirmar, a reserva é bloqueada no sistema enquanto o pagamento é conciliado.
-                  </p>
-                </div>
+                ) : (
+                  <div className="p-4 rounded-xl border border-warning/30 bg-warning/5 space-y-2 text-center">
+                    <span className="text-xs font-bold text-warning-strong block">
+                      Pix indisponível nesta agência
+                    </span>
+                    <p className="text-xs text-muted-foreground">
+                      A chave Pix da agência não está configurada. Selecione Cartão de Crédito ou Faturar com Consultor.
+                    </p>
+                  </div>
+                )}
               </TabsContent>
 
               <TabsContent value="card" className="pt-3 space-y-3">

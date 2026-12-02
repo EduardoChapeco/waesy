@@ -27,8 +27,8 @@ describe("Onda 2 — Supermódulos, Auto-Ocultar Ativação, Zero 404/as never, 
     expect(activationPillar?.badge).toBe("60%");
     expect(activationPillar?.items.some((i) => i.path === "/workspace/onboarding")).toBe(true);
 
-    // Supermódulos coesos de Turismo: Comercial + Viagens & Embarques (9 principais + Ativação temporária)
-    expect(beforeComplete.length).toBeLessThanOrEqual(10);
+    // Supermódulos coesos de Turismo: Comercial + Viagens & Embarques (10 principais + Ativação temporária)
+    expect(beforeComplete.length).toBeLessThanOrEqual(11);
     const comercialPillar = beforeComplete.find((p) => p.id === "comercial");
     const operacaoPillar = beforeComplete.find((p) => p.id === "operacao");
     expect(comercialPillar).toBeDefined();
@@ -42,13 +42,13 @@ describe("Onda 2 — Supermódulos, Auto-Ocultar Ativação, Zero 404/as never, 
     expect(chatItem?.externalNewTab).toBe(true);
     expect(copilotItem?.externalNewTab).toBe(true);
 
-    // Após 100% de ativação, supermódulo Ativação some da rail principal (<= 9 supermódulos), mantendo acesso discreto em Configurações
+    // Após 100% de ativação, supermódulo Ativação some da rail principal (<= 10 supermódulos), mantendo acesso discreto em Configurações
     const afterComplete = getMasterSidebarPillars(groups, {
       segment: "tourism",
       settings: { segment: "tourism", onboarding_completed: true },
     });
     expect(afterComplete.some((p) => p.id === "ativacao")).toBe(false);
-    expect(afterComplete.length).toBe(9);
+    expect(afterComplete.length).toBe(10);
     expect(
       afterComplete.find((p) => p.id === "configuracoes")?.items.some((i) => i.path === "/workspace/onboarding"),
     ).toBe(true);

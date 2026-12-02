@@ -105,9 +105,18 @@ export const getOperatorBillingSummaryFn = createServerFn({ method: "GET" })
       const netBase = Number(sheet.net_sale_cents || 0);
       const agencyRev = Number(sheet.agency_revenue_cents || 0);
       const received = Number(sheet.received_cents || 0);
-      const isCashAtCounter =
-        sheet.settlement_method === "comissao_balcao_a_vista" || Boolean(sheet.is_cash_settled);
-      const expectedRec = isCashAtCounter ? 0 : Number(sheet.expected_receipt_cents || agencyRev);
+      const isAgencyCollected =
+        sheet.settlement_method === "comissao_balcao_a_vista" ||
+        sheet.settlement_method === "dinheiro" ||
+        sheet.settlement_method === "pix" ||
+        sheet.settlement_method === "faturado" ||
+        sheet.settlement_method === "deposito_bancario" ||
+        Boolean(sheet.is_cash_settled);
+      const isDirectOperator =
+        sheet.settlement_method === "cartao_operadora" ||
+        sheet.settlement_method === "boleto_financeira_operadora" ||
+        sheet.settlement_method === "credito_operadora";
+      const expectedRec = isAgencyCollected && !isDirectOperator ? 0 : Number(sheet.expected_receipt_cents || agencyRev);
       const pendingRec =
         sheet.receivable_status === "recebido" ? 0 : Math.max(0, expectedRec - received);
 
@@ -119,13 +128,13 @@ export const getOperatorBillingSummaryFn = createServerFn({ method: "GET" })
       bucket.totalReceivedCents += received;
       bucket.pendingReceivableCents += pendingRec;
 
-      if (isCashAtCounter) {
+      if (isAgencyCollected && !isDirectOperator) {
         bucket.cashRetainedAgencyCents += agencyRev;
         bucket.netPayableToOperatorCents += Math.max(0, gross - agencyRev);
       }
 
       if (
-        !isCashAtCounter &&
+        (!isAgencyCollected || isDirectOperator) &&
         sheet.requires_operator_invoice !== false &&
         ["pendente", "solicitar", "solicitada"].includes(String(sheet.invoice_status || "pendente"))
       ) {

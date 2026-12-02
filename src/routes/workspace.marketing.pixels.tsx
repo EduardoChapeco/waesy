@@ -15,6 +15,7 @@ import {
   type StorePixelConfigDTO,
 } from "@/services/pixels.functions";
 import { MarketingSourcesMultiPixelPanel } from "@/components/marketing/MarketingSourcesMultiPixelPanel";
+import { MarketingByokVaultPanel } from "@/components/marketing/MarketingByokVaultPanel";
 import { getStoreMarketingTierStatus, upgradeStoreToWaesyMax } from "@/services/ads.functions";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Lock } from "lucide-react";
@@ -247,6 +248,11 @@ export default function WorkspaceMarketingPixelsPage() {
         storeId={config?.store_id}
         initialSources={marketingSources?.sources || []}
         onRefresh={() => router.invalidate()}
+      />
+
+      <MarketingByokVaultPanel
+        storeId={config?.store_id}
+        onSaved={() => router.invalidate()}
       />
 
       <form onSubmit={handleSave} className="space-y-6">

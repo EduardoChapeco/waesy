@@ -5,8 +5,9 @@
 import type React from "react";
 import { type Proposal } from "@/services/proposals";
 import { formatCurrency, formatDate } from "@/lib/formatters";
-import { buildBaseViewModel } from "@/lib/adapters";
+import { buildBaseViewModel } from "@/lib/tourism/adapters";
 import { resolveProposalCanvasTheme } from "@/lib/tourism/proposal-theme-palettes";
+import { formatFlightStopsSummary, resolveFlightStopsCount } from "@/lib/tourism/flight-connections";
 import {
   getTourMetaLine,
   getTransferBadgeLabel,
@@ -192,11 +193,13 @@ export default function TemplateVerticalPremium({ proposal: p, agency }: Templat
                     <div className="flex-1 flex flex-col items-center">
                       <div className="w-full border-t border-dashed p-border-main" />
                       <span className="-mt-3 p-surface-subtle px-3 py-1 rounded-full border p-border-main text-xs font-bold p-text-muted">
-                        {f.departure_date
-                          ? formatDate(f.departure_date)
-                          : f.date
-                            ? formatDate(f.date)
-                            : "Direto"}
+                        {resolveFlightStopsCount(f) > 0
+                          ? formatFlightStopsSummary(f, { compactDirectLabel: true })
+                          : f.departure_date
+                            ? formatDate(f.departure_date)
+                            : f.date
+                              ? formatDate(f.date)
+                              : "Direto"}
                       </span>
                     </div>
                     <div className="text-center w-1/3">

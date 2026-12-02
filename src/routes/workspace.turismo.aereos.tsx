@@ -10,7 +10,7 @@ import { WorkspaceDashboardSheet, type MetricCardItem } from '@/components/works
 import { WorkspaceCanonicalToolbar } from '@/components/workspace/workspace-canonical-toolbar';
 import { toast } from 'sonner';
 import { useWorkspaceStore } from '@/lib/store-context';
-import { getStoreSettings } from '@/services/store.functions';
+import { ensureWorkspaceStoreSettings } from '@/lib/workspace-route-cache';
 import { listFlightItineraries, createFlightItinerary, updateFlightItinerary, duplicateFlightItinerary, deleteFlightItinerary } from '@/services/travel-flights.functions';
 import { CrudActionsMenu } from '@/components/ui/crud-actions-menu';
 import { listCustomers } from '@/services/crm.functions';
@@ -34,9 +34,9 @@ const CONSOLIDATOR_PRESETS = [
 
 export const Route = createFileRoute('/workspace/turismo/aereos')({
   head: () => ({ meta: [{ title: 'Emissões Aéreas | Workspace Waesy' }] }),
-  loader: async () => {
+  loader: async ({ context }) => {
     try {
-      const store = await getStoreSettings().catch(() => null);
+      const store = await ensureWorkspaceStoreSettings((context as any)?.queryClient);
       return { store };
     } catch (err) {
       console.error("[loader:workspace.turismo.aereos] Unhandled loader error:", err);

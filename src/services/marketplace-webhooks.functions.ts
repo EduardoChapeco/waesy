@@ -1511,58 +1511,73 @@ async function processMercadoLivreQuestion(
     { onConflict: "store_id,platform,external_question_id" }
   );
 
-  // Busca ou cria thread em chat_threads
-  const { data: existingThread } = await supabase
-    .from("chat_threads")
-    .select("id")
-    .eq("store_id", targetStoreId)
-    .eq("context_type", "mercadolivre")
-    .eq("entity_id", rawQuestionId)
-    .maybeSingle();
+  // Busca ou cria thread canonica em chat_threads
+  const { upsertCanonicalChatThreadSafe } = await import(
+    "@/services/whatsapp-thread-canonical.server"
+  );
+  const mlGuestName = enriched.from?.nickname || `Comprador ML #${fromId}`;
+  const nowMlIso = new Date().toISOString();
+  const mlThreadUpdateFields = {
+    guest_name: mlGuestName,
+    guest_email: `ml_${fromId}@mercadolivre.user`,
+    status: qStatus === "answered" ? "closed" : "open",
+    subject: `Dúvida ML: Anúncio ${itemId}`,
+    department: "vendas",
+    priority: "normal",
+    context_type: "mercadolivre",
+    entity_id: rawQuestionId,
+    last_message_text: questionText,
+    last_message_at: nowMlIso,
+    internal_notes: `Canal: Mercado Livre Questions API | Item: ${itemId} | Question ID: ${rawQuestionId}`,
+    updated_at: nowMlIso,
+  };
+  const canonicalMl = await upsertCanonicalChatThreadSafe(supabase, {
+    storeId: targetStoreId,
+    channel: "mercadolivre",
+    externalChatId: rawQuestionId,
+    contactName: mlGuestName,
+    isGroup: false,
+    metadata: {
+      channel: "mercadolivre",
+      question_id: rawQuestionId,
+      item_id: itemId,
+      from_id: fromId,
+    },
+    selectFields: "id",
+    createInsertExtra: {
+      ...mlThreadUpdateFields,
+      created_at: nowMlIso,
+    },
+    postRpcUpdate: ({ created }) =>
+      created
+        ? mlThreadUpdateFields
+        : qStatus === "answered"
+          ? { status: "closed", updated_at: nowMlIso }
+          : null,
+  });
 
-  let threadId: string;
-  if (existingThread) {
-    threadId = existingThread.id;
-  } else {
-    const { data: newThread, error: threadErr } = await supabase
-      .from("chat_threads")
-      .insert({
-        store_id: targetStoreId,
-        guest_name: enriched.from?.nickname || `Comprador ML #${fromId}`,
-        guest_email: `ml_${fromId}@mercadolivre.user`,
-        status: qStatus === "answered" ? "closed" : "open",
-        subject: `Dúvida ML: Anúncio ${itemId}`,
-        department: "vendas",
-        priority: "normal",
-        context_type: "mercadolivre",
-        entity_id: rawQuestionId,
-        last_message_text: questionText,
-        last_message_at: new Date().toISOString(),
-        internal_notes: `Canal: Mercado Livre Questions API | Item: ${itemId} | Question ID: ${rawQuestionId}`,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      })
-      .select("id")
-      .single();
+  const threadId = canonicalMl.thread_id;
+  if (!threadId) {
+    console.warn("[webhooks:mercadolivre:questions] Erro ao criar thread de chat canonica");
+    return null;
+  }
 
-    if (threadErr || !newThread) {
-      console.warn("[webhooks:mercadolivre:questions] Erro ao criar thread de chat:", threadErr);
-      return null;
-    }
-    threadId = newThread.id;
-
+  if (canonicalMl.created) {
     await supabase.from("chat_messages").insert({
+      store_id: targetStoreId,
       thread_id: threadId,
       message: questionText,
       message_type: "text",
       is_staff_reply: false,
+      occurred_at: nowMlIso,
+      idempotency_key: `ml_q:${targetStoreId}:${rawQuestionId}`,
       payload: {
         channel: "mercadolivre",
         question_id: rawQuestionId,
         item_id: itemId,
         from_id: fromId,
       },
-      created_at: new Date().toISOString(),
+      created_at: nowMlIso,
     });
   }
 

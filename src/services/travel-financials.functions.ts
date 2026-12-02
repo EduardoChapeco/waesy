@@ -91,10 +91,14 @@ export const UpsertTravelSaleFinancialSheetSchema = z.object({
   settlement_method: z
     .enum([
       "fatura_abatida",
+      "faturado",
       "comissao_balcao_a_vista",
+      "dinheiro",
       "abatimento_saldo_devedor",
       "deposito_bancario",
       "pix",
+      "cartao_operadora",
+      "boleto_financeira_operadora",
       "credito_operadora",
       "cartao_virtual",
       "misto",

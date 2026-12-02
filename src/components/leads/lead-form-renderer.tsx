@@ -29,6 +29,12 @@ interface LeadFormRendererProps {
   initialName?: string | null;
   initialPhone?: string | null;
   initialEmail?: string | null;
+  prefillContext?: {
+    title?: string | null;
+    destination?: string | null;
+    departureDate?: string | null;
+    returnDate?: string | null;
+  } | null;
 }
 
 export function LeadFormRenderer({
@@ -43,6 +49,7 @@ export function LeadFormRenderer({
   initialName,
   initialPhone,
   initialEmail,
+  prefillContext,
 }: LeadFormRendererProps) {
   const brandScope = useBrandedAppScope();
   // Estados de identificação básica com preenchimento opcional de perfil
@@ -71,18 +78,27 @@ export function LeadFormRenderer({
     isNewRegisteredUser: boolean;
   } | null>(null);
 
-  // Inicializa respostas padrão
+  // Inicializa respostas padrão e pré-preenche contexto da viagem/anúncio quando aplicável
   useEffect(() => {
     const initial: Record<string, any> = {};
     fields.forEach((f) => {
+      const hint = `${f.field_key || ""} ${f.label || ""}`.toLowerCase();
       if (f.field_type === "checkbox") {
         initial[f.field_key] = false;
-      } else if (f.field_type === "select" && f.options && f.options.length > 0) {
-        // não força seleção inicial
+      } else if (prefillContext) {
+        if (prefillContext.destination && /(destino|destination|cidade_destino)/i.test(hint)) {
+          initial[f.field_key] = prefillContext.destination;
+        } else if (prefillContext.title && /(pacote|roteiro|viagem|produto|anuncio|interesse)/i.test(hint)) {
+          initial[f.field_key] = prefillContext.title;
+        } else if (prefillContext.departureDate && /(ida|embarque|departure|check_in|data_inicio)/i.test(hint)) {
+          initial[f.field_key] = prefillContext.departureDate;
+        } else if (prefillContext.returnDate && /(volta|retorno|return|check_out|data_fim)/i.test(hint)) {
+          initial[f.field_key] = prefillContext.returnDate;
+        }
       }
     });
     setAnswers((prev) => ({ ...initial, ...prev }));
-  }, [fields]);
+  }, [fields, prefillContext]);
 
   const handleFieldChange = (key: string, value: any) => {
     setAnswers((prev) => ({ ...prev, [key]: value }));

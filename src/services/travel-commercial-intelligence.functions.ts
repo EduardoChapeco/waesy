@@ -20,6 +20,10 @@ import {
 } from "@/lib/travel/travel-commercial-intelligence";
 import type { TravelOffer } from "@/lib/travel/excelencia-offer-engine";
 import { createLead } from "@/services/crm.functions";
+import {
+  looksLikeRawImportedTranscript,
+  sanitizeExtractedDestinationFragment,
+} from "@/lib/travel/lead-display-sanitizer";
 
 // ============================================================================
 // SCHEMAS DE VALIDAÇÃO
@@ -331,11 +335,21 @@ export const upsertTravelInterestFn = createServerFn({ method: "POST" })
       data.expiresAt ||
       new Date(Date.now() + 180 * 24 * 60 * 60 * 1000).toISOString();
 
+    const cleanDests = (data.destinations || [])
+      .map((d) => sanitizeExtractedDestinationFragment(d))
+      .filter((d): d is string => Boolean(d));
+    const safeTitle =
+      data.title?.trim() && !looksLikeRawImportedTranscript(data.title)
+        ? data.title.trim().slice(0, 120)
+        : cleanDests.length > 0
+          ? `Interesse: ${cleanDests.slice(0, 2).join(" / ")}`
+          : "Interesse de Viagem";
+
     const payload: any = {
       store_id: staff.store_id,
       contact_id: data.contactId,
-      title: data.title.trim(),
-      destinations: data.destinations,
+      title: safeTitle,
+      destinations: cleanDests.length > 0 ? cleanDests : data.destinations,
       destination_tags: data.destinationTags || [],
       destination_categories: data.destinationCategories || [],
       preferred_origins: data.preferredOrigins || [],
@@ -361,22 +375,13 @@ export const upsertTravelInterestFn = createServerFn({ method: "POST" })
       payload.id = data.id;
     }
 
-    let { data: saved, error } = await supabase
-      .from("travel_interests")
-      .upsert(payload)
-      .select()
-      .single();
-
-    if (error && /42703|column .* does not exist|PGRST204/i.test(`${error.code || ""} ${error.message || ""}`)) {
-      for (const col of ["destination_tags", "period_tags", "flexibility_days", "room_occupancies", "raw_intent_markdown", "lead_id"]) {
-        delete payload[col];
-      }
-      ({ data: saved, error } = await supabase
-        .from("travel_interests")
-        .upsert(payload)
-        .select()
-        .single());
-    }
+    const { writeWithMissingColumnFallback } = await import("@/lib/supabase-schema-compat");
+    const saveAttempt = await writeWithMissingColumnFallback(
+      payload,
+      (p) => supabase.from("travel_interests").upsert(p).select().single(),
+    );
+    const saved = saveAttempt.result.data;
+    const error = saveAttempt.result.error;
 
     if (error) {
       console.error("[upsertTravelInterestFn] Error:", error);

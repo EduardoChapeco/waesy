@@ -388,10 +388,13 @@ export async function hydrateMediaFromEvolution(params: HydrateEvolutionMediaPar
       ) as Record<string, unknown>;
 
       if (uploadedStorage) {
-        await db
+        const { error: hydUpdErr } = await db
           .from("chat_messages")
           .update({
             attachments: [uploadedStorage.signedUrl || dataUri],
+            media_hydration_status: "hydrated",
+            media_last_error: null,
+            media_next_retry_at: null,
             payload: {
               ...curPayload,
               media: {
@@ -408,6 +411,28 @@ export async function hydrateMediaFromEvolution(params: HydrateEvolutionMediaPar
             },
           })
           .eq("id", targetRow.id);
+        if (hydUpdErr && /media_hydration_status|column/i.test(String(hydUpdErr.message || ""))) {
+          await db
+            .from("chat_messages")
+            .update({
+              attachments: [uploadedStorage.signedUrl || dataUri],
+              payload: {
+                ...curPayload,
+                media: {
+                  ...curMedia,
+                  type: curMedia.type || messageType || "audio",
+                  url: uploadedStorage.signedUrl || dataUri,
+                  mimetype,
+                  storage_bucket: uploadedStorage.storageBucket,
+                  storage_path: uploadedStorage.storagePath,
+                  byte_size: uploadedStorage.byteSize,
+                  hydrated_at: new Date().toISOString(),
+                  media_size_guard: false,
+                },
+              },
+            })
+            .eq("id", targetRow.id);
+        }
       } else if (canPersistInline) {
         await db
           .from("chat_messages")
@@ -547,10 +572,17 @@ export async function hydrateMetaCloudMediaToStorage(params: {
   if (msgRow?.id) {
     const curPayload = (msgRow.payload && typeof msgRow.payload === "object" ? msgRow.payload : {}) as Record<string, unknown>;
     const curMedia = (curPayload.media && typeof curPayload.media === "object" ? curPayload.media : {}) as Record<string, unknown>;
-    await db
+    const { error: metaHydErr } = await db
       .from("chat_messages")
       .update({
         attachments: [playableUrl],
+        ...(uploaded
+          ? {
+              media_hydration_status: "hydrated",
+              media_last_error: null,
+              media_next_retry_at: null,
+            }
+          : {}),
         payload: {
           ...curPayload,
           media: {
@@ -572,6 +604,33 @@ export async function hydrateMetaCloudMediaToStorage(params: {
         },
       })
       .eq("id", msgRow.id);
+    if (metaHydErr && /media_hydration_status|column/i.test(String(metaHydErr.message || ""))) {
+      await db
+        .from("chat_messages")
+        .update({
+          attachments: [playableUrl],
+          payload: {
+            ...curPayload,
+            media: {
+              ...curMedia,
+              type: curMedia.type || messageType || "document",
+              url: playableUrl,
+              mimetype,
+              external_media_id: mediaId,
+              ...(fileName ? { fileName } : {}),
+              ...(uploaded
+                ? {
+                    storage_bucket: uploaded.storageBucket,
+                    storage_path: uploaded.storagePath,
+                    byte_size: uploaded.byteSize,
+                    hydrated_at: new Date().toISOString(),
+                  }
+                : {}),
+            },
+          },
+        })
+        .eq("id", msgRow.id);
+    }
   }
 
   return {
@@ -581,4 +640,162 @@ export async function hydrateMetaCloudMediaToStorage(params: {
     storagePath: uploaded?.storagePath || null,
     mimetype,
   };
+}
+
+const MAX_MEDIA_HYDRATION_RETRIES = 5;
+
+export async function markChatMessageMediaHydrationPendingRetry(params: {
+  db: any;
+  messageId: string;
+  retryCount?: number;
+  errorMessage?: string | null;
+}): Promise<{ status: "pending_retry" | "failed_permanent" }> {
+  const { db, messageId, retryCount = 0, errorMessage } = params;
+  if (!messageId) return { status: "failed_permanent" };
+  const nextCount = retryCount + 1;
+  const isPermanent = nextCount >= MAX_MEDIA_HYDRATION_RETRIES;
+  const delaySeconds = Math.min(3600, 30 * 2 ** Math.max(0, nextCount - 1));
+  const nextRetryAt = isPermanent ? null : new Date(Date.now() + delaySeconds * 1000).toISOString();
+  const status = isPermanent ? "failed_permanent" : "pending_retry";
+  const cleanError = String(errorMessage || "Falha ao hidratar mídia do provedor").slice(0, 500);
+
+  const { error } = await db
+    .from("chat_messages")
+    .update({
+      media_hydration_status: status,
+      media_retry_count: nextCount,
+      media_next_retry_at: nextRetryAt,
+      media_last_error: cleanError,
+    })
+    .eq("id", messageId);
+
+  if (error && /media_hydration_status|column/i.test(String(error.message || ""))) {
+    const { data: row } = await db.from("chat_messages").select("payload").eq("id", messageId).maybeSingle();
+    const curPayload = (row?.payload && typeof row.payload === "object" ? row.payload : {}) as Record<string, unknown>;
+    await db
+      .from("chat_messages")
+      .update({
+        payload: {
+          ...curPayload,
+          media_hydration_status: status,
+          media_retry_count: nextCount,
+          media_next_retry_at: nextRetryAt,
+          media_last_error: cleanError,
+        },
+      })
+      .eq("id", messageId)
+      .then(() => null, () => null);
+  }
+
+  return { status };
+}
+
+export async function retryPendingWhatsAppMediaHydration(
+  db: any,
+  options?: { limit?: number },
+): Promise<{ checked: number; hydrated: number; rescheduled: number; failedPermanent: number }> {
+  const limit = Math.min(30, Math.max(1, options?.limit || 15));
+  const nowIso = new Date().toISOString();
+  const { data: pendingRows, error } = await db
+    .from("chat_messages")
+    .select(
+      "id, store_id, thread_id, message_type, external_message_id, provider_name, payload, media_retry_count, media_next_retry_at",
+    )
+    .eq("media_hydration_status", "pending_retry")
+    .order("media_next_retry_at", { ascending: true, nullsFirst: true })
+    .limit(limit);
+
+  if (error || !Array.isArray(pendingRows) || pendingRows.length === 0) {
+    return { checked: 0, hydrated: 0, rescheduled: 0, failedPermanent: 0 };
+  }
+
+  let hydrated = 0;
+  let rescheduled = 0;
+  let failedPermanent = 0;
+
+  for (const row of pendingRows) {
+    const nextRetryMs = row.media_next_retry_at ? Date.parse(String(row.media_next_retry_at)) : 0;
+    if (nextRetryMs && nextRetryMs > Date.parse(nowIso)) {
+      continue;
+    }
+    const payload = (row.payload && typeof row.payload === "object" ? row.payload : {}) as Record<string, any>;
+    const mediaMeta = (payload.media && typeof payload.media === "object" ? payload.media : {}) as Record<string, any>;
+    const retryCount = Number(row.media_retry_count || 0);
+    const storeId = String(row.store_id || "").trim();
+    const threadId = String(row.thread_id || "").trim();
+    if (!storeId || !threadId) continue;
+
+    let ok = false;
+    let failureReason = "Mídia indisponível no provedor";
+
+    try {
+      if (mediaMeta.external_media_id) {
+        const { data: cred } = await db
+          .from("whatsapp_channel_instances")
+          .select("secret_payload_encrypted")
+          .eq("store_id", storeId)
+          .eq("provider", "whatsapp_meta_cloud")
+          .eq("is_active", true)
+          .limit(1)
+          .maybeSingle();
+        let accessToken = "";
+        if (cred?.secret_payload_encrypted) {
+          try {
+            const parsed = JSON.parse(decryptSecret(cred.secret_payload_encrypted)) as Record<string, unknown>;
+            accessToken = String(parsed.access_token || parsed.token || "").trim();
+          } catch {
+            accessToken = "";
+          }
+        }
+        if (accessToken) {
+          const res = await hydrateMetaCloudMediaToStorage({
+            db,
+            storeId,
+            accessToken,
+            mediaId: String(mediaMeta.external_media_id),
+            threadId,
+            messageId: String(row.id),
+            externalMessageId: row.external_message_id || null,
+            messageType: row.message_type || null,
+            preferredMime: mediaMeta.mimetype || null,
+            fileName: mediaMeta.fileName || null,
+          });
+          if (res?.storagePath || res?.playableUrl) ok = true;
+        } else {
+          failureReason = "Access token Meta Cloud indisponível para retry";
+        }
+      } else if (row.external_message_id) {
+        const res = await hydrateMediaFromEvolution({
+          db,
+          storeId,
+          channelInstanceId: payload.instance_id || null,
+          threadId,
+          messageId: String(row.id),
+          externalMessageId: String(row.external_message_id),
+          remoteJid: payload.remote_jid || payload.whatsapp_jid || null,
+          fromMe: Boolean(payload.from_me),
+          messageType: row.message_type || null,
+          preferredMime: mediaMeta.mimetype || null,
+        });
+        if (res?.storagePath || res?.dataUri) ok = true;
+      }
+    } catch (err: any) {
+      failureReason = err?.message || failureReason;
+    }
+
+    if (ok) {
+      hydrated += 1;
+    } else {
+      const mark = await markChatMessageMediaHydrationPendingRetry({
+        db,
+        messageId: String(row.id),
+        retryCount,
+        errorMessage: failureReason,
+      });
+      if (mark.status === "failed_permanent") failedPermanent += 1;
+      else rescheduled += 1;
+    }
+  }
+
+  return { checked: pendingRows.length, hydrated, rescheduled, failedPermanent };
 }

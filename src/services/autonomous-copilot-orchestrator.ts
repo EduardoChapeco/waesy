@@ -18,6 +18,7 @@ import { enrichCnpj } from "@/lib/mining/cnpj-enrichment.engine";
 import { runWebTask } from "./web-agent.functions";
 import { executeAutomatedNewsHarvest } from "./mining/automated-harvest";
 import { resolveCityAndState } from "@/lib/mining/geo-resolver";
+import { resolveUnifiedNicheId } from "@/lib/niches/niche-ssot";
 import {
   composeAiArtifactDocument,
   type CanonicalNiche,
@@ -994,7 +995,26 @@ export async function executeAutonomousCopilotTask(
     });
 
     const archetype = (task.archetype || "landing") as ArtifactArchetype;
-    const niche: CanonicalNiche = "gastronomy";
+    let resolvedStoreNicheInput: unknown = task.rawPrompt;
+    if (context.storeId) {
+      const { data: storeRow } = await supabase
+        .from("stores")
+        .select("primary_niche_id, enabled_niches, settings")
+        .eq("id", context.storeId)
+        .maybeSingle();
+      if (storeRow) resolvedStoreNicheInput = storeRow;
+    }
+    const unifiedNiche = resolveUnifiedNicheId(resolvedStoreNicheInput);
+    const niche: CanonicalNiche =
+      unifiedNiche === "tourism"
+        ? "tourism"
+        : unifiedNiche === "healthcare" || unifiedNiche === "dental" || unifiedNiche === "psychology" || unifiedNiche === "aesthetics_clinic"
+          ? "health"
+          : unifiedNiche === "real_estate"
+            ? "real_estate"
+            : /\b(advoc|jur[ií]dic|direito|contrato|escrit[oó]rio)\b/i.test(task.rawPrompt)
+              ? "legal"
+              : "gastronomy";
 
     const { document, rubric } = composeAiArtifactDocument({
       briefing: task.rawPrompt,

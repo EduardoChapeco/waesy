@@ -515,6 +515,12 @@ function WorkspaceConfiguracoesContent({
   const [serviceDepositPercentage, setServiceDepositPercentage] = useState<number>(
     store?.settings?.service_deposit_percentage ?? 30
   );
+  const [serviceFullPaymentBeforeDeparture, setServiceFullPaymentBeforeDeparture] = useState<boolean>(
+    store?.settings?.service_full_payment_before_departure ?? true
+  );
+  const [serviceBalanceDeadlineDays, setServiceBalanceDeadlineDays] = useState<number>(
+    store?.settings?.service_balance_deadline_days ?? 0
+  );
 
   const [customFields, setCustomFields] = useState<any[]>(
  store?.settings?.custom_checkout_fields || [],
@@ -654,6 +660,8 @@ function WorkspaceConfiguracoesContent({
           weighable_pricing_mode: weighablePricingMode,
           service_payment_policy: servicePaymentPolicy,
           service_deposit_percentage: serviceDepositPercentage,
+          service_full_payment_before_departure: serviceFullPaymentBeforeDeparture,
+          service_balance_deadline_days: serviceBalanceDeadlineDays,
         } as any,
       });
 
@@ -1487,9 +1495,15 @@ function WorkspaceConfiguracoesContent({
  <span>Meios de Pagamento</span>
  </h2>
  <p className="text-xs text-muted-foreground mt-1">
- Escolha se sua empresa prefere cobrar via Gateway Integrado da Plataforma ou com Pagamento Direto via Pix.
+ Escolha o modo de cobrança ou gerencie limites globais por canal (Online, App, PDV e Vendedores) na Central Financeira.
  </p>
  </div>
+ <a
+ href="/workspace/financeiro/pagamentos?tab=policy"
+ className="inline-flex items-center justify-center h-11 min-h-11 px-4 rounded-lg border border-primary/40 bg-primary/10 text-primary text-xs font-bold hover:bg-primary/15 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+ >
+ Central Global & Canais
+ </a>
  </div>
 
  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1816,15 +1830,22 @@ function WorkspaceConfiguracoesContent({
 
         {/* ── Módulo de Políticas Financeiras de Serviços & Agendamentos (A08) ── */}
         <Card className="p-6 rounded-lg border-border bg-card space-y-4">
-          <div className="pb-2 border-b border-border/40">
-            <h2 className="text-sm font-bold text-foreground">
-              {isTourism ? "Regras de Sinal e Reserva" : "Regras Financeiras de Agendamento"}
-            </h2>
-            <p className="text-xs text-muted-foreground mt-1">
-              {isTourism
-                ? "Políticas de cobrança de sinal antecipado e quitação para pacotes e excursões."
-                : "Políticas de cobrança e proteção contra faltas (no-show) em serviços."}
-            </p>
+          <div className="pb-2 border-b border-border/40 flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-foreground">
+                {isTourism ? "Regras de Sinal e Reserva" : "Regras Financeiras de Agendamento"}
+              </h2>
+              <p className="text-xs text-muted-foreground mt-1">
+                {isTourism
+                  ? "Política padrão da agência. Aplique apenas nas viagens, pacotes e grupos em que você marcar esta regra."
+                  : "Políticas de cobrança e proteção contra faltas (no-show) em serviços."}
+              </p>
+            </div>
+            {isTourism && (
+              <span className="text-2xs font-semibold px-2 py-1 rounded-full bg-primary/10 text-primary border border-primary/20">
+                Opcional por Viagem / Pacote / Grupo
+              </span>
+            )}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {[
@@ -1849,16 +1870,54 @@ function WorkspaceConfiguracoesContent({
             ))}
           </div>
           {servicePaymentPolicy === "deposit_and_balance" && (
-            <div className="pt-2 flex items-center gap-3">
-              <Label className="text-xs text-muted-foreground whitespace-nowrap">Percentual de Sinal Antecipado (%):</Label>
-              <Input
-                type="number"
-                min={5}
-                max={90}
-                value={serviceDepositPercentage}
-                onChange={(e) => setServiceDepositPercentage(parseInt(e.target.value, 10) || 30)}
-                className="w-24 h-11 min-h-11 text-xs rounded-lg"
-              />
+            <div className="pt-2 space-y-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <Label className="text-xs text-muted-foreground whitespace-nowrap">Percentual de Sinal Antecipado (%):</Label>
+                <Input
+                  type="number"
+                  min={5}
+                  max={90}
+                  value={serviceDepositPercentage}
+                  onChange={(e) => setServiceDepositPercentage(Math.min(90, Math.max(5, parseInt(e.target.value, 10) || 10)))}
+                  className="w-24 h-11 min-h-11 text-xs rounded-lg font-mono"
+                />
+                {isTourism && (
+                  <span className="text-2xs text-muted-foreground font-mono">
+                    Ex. R$ 1.000,00: Entrada {((1000 * serviceDepositPercentage) / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} + Saldo {(1000 - (1000 * serviceDepositPercentage) / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} = R$ 1.000,00
+                  </span>
+                )}
+              </div>
+
+              {isTourism && (
+                <div className="p-3 rounded-lg bg-muted/30 border border-border/50 space-y-3">
+                  <label className="flex items-center gap-2 cursor-pointer select-none min-h-11">
+                    <input
+                      type="checkbox"
+                      checked={serviceFullPaymentBeforeDeparture}
+                      onChange={(e) => setServiceFullPaymentBeforeDeparture(e.target.checked)}
+                      className="size-4 rounded border-border text-primary cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
+                    />
+                    <span className="text-xs font-semibold text-foreground">
+                      Exigir pagamento total (entrada + saldo) até a data do embarque
+                    </span>
+                  </label>
+                  {serviceFullPaymentBeforeDeparture && (
+                    <div className="flex flex-wrap items-center gap-3 pl-6">
+                      <Label className="text-2xs text-muted-foreground whitespace-nowrap">
+                        Dias de antecedência antes do embarque (0 = até o dia do embarque):
+                      </Label>
+                      <Input
+                        type="number"
+                        min={0}
+                        max={180}
+                        value={serviceBalanceDeadlineDays}
+                        onChange={(e) => setServiceBalanceDeadlineDays(Math.max(0, parseInt(e.target.value, 10) || 0))}
+                        className="w-24 h-11 min-h-11 text-xs rounded-lg font-mono"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </Card>

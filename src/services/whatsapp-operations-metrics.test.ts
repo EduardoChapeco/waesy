@@ -20,6 +20,10 @@ function createMockDb(tables: Record<string, any[]>, rpcData: any = null) {
           rows = rows.filter((r) => r[col] === val);
           return chain;
         },
+        neq: (col: string, val: any) => {
+          rows = rows.filter((r) => r[col] !== val);
+          return chain;
+        },
         in: (col: string, vals: any[]) => {
           rows = rows.filter((r) => vals.includes(r[col]));
           return chain;

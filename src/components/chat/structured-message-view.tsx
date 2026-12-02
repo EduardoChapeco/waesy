@@ -168,18 +168,17 @@ function OrderTrackerBlock({ data }: { data: Record<string, any> }) {
     0,
     ORDER_STAGES.findIndex((s) => s.id === currentStage),
   );
-  const pickupCode =
-    data.pickup_code ||
-    data.pickupCode ||
-    (stageIndex >= 1 && stageIndex < 4
-      ? String(data.order_id || "4829")
-          .replace(/\D/g, "")
-          .slice(-4)
-          .padStart(4, "8")
-      : undefined);
-  const lat = Number(data.current_lat ?? data.currentLat ?? -26.7254);
-  const lng = Number(data.current_lng ?? data.currentLng ?? -53.5178);
-  const eta = data.estimated_arrival || data.estimatedArrival || "12-18 min";
+  const pickupCode = data.pickup_code || data.pickupCode || undefined;
+  const rawLat = data.current_lat ?? data.currentLat;
+  const rawLng = data.current_lng ?? data.currentLng;
+  const hasGpsCoords =
+    typeof rawLat === "number" &&
+    typeof rawLng === "number" &&
+    Number.isFinite(rawLat) &&
+    Number.isFinite(rawLng);
+  const lat = hasGpsCoords ? rawLat : 0;
+  const lng = hasGpsCoords ? rawLng : 0;
+  const eta = data.estimated_arrival || data.estimatedArrival || null;
   const storeSlug = data.store_slug || data.storeSlug;
 
   return (
@@ -252,67 +251,73 @@ function OrderTrackerBlock({ data }: { data: Record<string, any> }) {
         </div>
       )}
 
-      <div className="space-y-2">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => setShowMap((prev) => !prev)}
-          className="w-full h-11 min-h-11 rounded-md text-xs font-semibold flex items-center justify-between px-3 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
-        >
-          <span className="flex items-center gap-2">
-            <Navigation className="size-3.5 text-primary" />
-            <span>{showMap ? "Ocultar Mapa" : "Ver Mapa de Entrega"}</span>
-          </span>
-          <span className="flex items-center gap-2 text-muted-foreground font-mono">
-            <span>{eta}</span>
-            {showMap ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
-          </span>
-        </Button>
-
-        {showMap && (
-          <div className="rounded-md border border-border/70 bg-muted/30 p-3 space-y-2 animate-in fade-in duration-150">
-            <div className="flex items-center justify-between text-xs">
-              <span className="inline-flex items-center gap-2 font-semibold text-foreground">
-                <span className="size-2 rounded-full bg-emerald-500 animate-pulse motion-reduce:animate-none" />
-                <span>Rastreamento GPS Ao Vivo</span>
+      {hasGpsCoords && (
+        <div className="space-y-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setShowMap((prev) => !prev)}
+            className="w-full h-11 min-h-11 rounded-md text-xs font-semibold flex items-center justify-between px-3 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
+          >
+            <span className="flex items-center gap-2">
+              <Navigation className="size-3.5 text-primary" />
+              <span>{showMap ? "Ocultar Mapa" : "Ver Mapa de Entrega"}</span>
+            </span>
+            {eta && (
+              <span className="flex items-center gap-2 text-muted-foreground font-mono">
+                <span>{eta}</span>
+                {showMap ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
               </span>
-              <Badge variant="secondary" className="text-xs font-mono">
-                ETA {eta}
-              </Badge>
-            </div>
-            <div className="rounded-md border border-border/60 bg-background/80 p-3 space-y-2 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="flex items-center gap-2 text-muted-foreground">
-                  <Store className="size-3.5 text-primary" />
-                  <span>{data.store_name || "Loja"}</span>
+            )}
+          </Button>
+
+          {showMap && (
+            <div className="rounded-md border border-border/70 bg-muted/30 p-3 space-y-2 animate-in fade-in duration-150">
+              <div className="flex items-center justify-between text-xs">
+                <span className="inline-flex items-center gap-2 font-semibold text-foreground">
+                  <span className="size-2 rounded-full bg-emerald-500 animate-pulse motion-reduce:animate-none" />
+                  <span>Rastreamento GPS Ao Vivo</span>
                 </span>
-                <div className="flex-1 mx-2 h-1 rounded-full bg-primary/20 overflow-hidden">
-                  <div className="w-2/3 h-full bg-primary rounded-full" />
+                {eta && (
+                  <Badge variant="secondary" className="text-xs font-mono">
+                    ETA {eta}
+                  </Badge>
+                )}
+              </div>
+              <div className="rounded-md border border-border/60 bg-background/80 p-3 space-y-2 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="flex items-center gap-2 text-muted-foreground">
+                    <Store className="size-3.5 text-primary" />
+                    <span>{data.store_name || "Loja"}</span>
+                  </span>
+                  <div className="flex-1 mx-2 h-1 rounded-full bg-primary/20 overflow-hidden">
+                    <div className="w-2/3 h-full bg-primary rounded-full" />
+                  </div>
+                  <span className="flex items-center gap-2 text-foreground font-semibold">
+                    <MapPin className="size-3.5 text-emerald-600" />
+                    <span>Você</span>
+                  </span>
                 </div>
-                <span className="flex items-center gap-2 text-foreground font-semibold">
-                  <MapPin className="size-3.5 text-emerald-600" />
-                  <span>Você</span>
-                </span>
-              </div>
-              <div className="flex items-center justify-between pt-1 border-t border-border/40 font-mono text-muted-foreground">
-                <span>
-                  {lat.toFixed(4)}, {lng.toFixed(4)}
-                </span>
-                <a
-                  href={`https://www.google.com/maps?q=${lat},${lng}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-primary font-sans font-semibold hover:underline inline-flex items-center gap-1 focus-visible:ring-2 focus-visible:ring-primary rounded"
-                >
-                  <span>Abrir GPS</span>
-                  <ExternalLink className="size-3" />
-                </a>
+                <div className="flex items-center justify-between pt-1 border-t border-border/40 font-mono text-muted-foreground">
+                  <span>
+                    {lat.toFixed(4)}, {lng.toFixed(4)}
+                  </span>
+                  <a
+                    href={`https://www.google.com/maps?q=${lat},${lng}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-primary font-sans font-semibold hover:underline inline-flex items-center gap-1 focus-visible:ring-2 focus-visible:ring-primary rounded"
+                  >
+                    <span>Abrir GPS</span>
+                    <ExternalLink className="size-3" />
+                  </a>
+                </div>
               </div>
             </div>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      )}
 
       {Boolean(storeSlug) && (
         <div className="pt-1 border-t border-border/50">

@@ -21,18 +21,20 @@ import { getStockLevels, adjustStock, transferStock } from "@/services/stock.fun
 import { listInventoryLocations, type InventoryLocationDTO } from "@/services/marketplace-hub.functions";
 import { StockAuditDialog } from "@/components/admin/stock-audit-dialog";
 import { useNicheTranslation } from "@/hooks/use-niche-translation";
-import { getStoreSettings } from "@/services/store.functions";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { useWindowSizeClass } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/workspace/estoque/")({
+  staleTime: 60_000,
+  gcTime: 300_000,
   head: () => ({ meta: [{ title: "Estoque Operacional | Workspace Waesy" }] }),
-  loader: async () => {
+  loader: async ({ context }) => {
     try {
       const [resStock, resLocations, resStore] = await Promise.all([
         getStockLevels({ data: {} }).catch(() => []),
         listInventoryLocations().catch(() => []),
-        getStoreSettings().catch(() => null),
+        ensureWorkspaceStoreSettings((context as any)?.queryClient),
       ]);
       return {
         stock: Array.isArray(resStock) ? resStock : [],

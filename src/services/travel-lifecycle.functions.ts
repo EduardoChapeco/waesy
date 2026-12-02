@@ -12,6 +12,11 @@ import { getServerClient, getAnonServerClient } from "@/lib/supabase";
 import { getServerIdentity, requireStaff, assertStoreAccess } from "@/lib/server-access";
 import { syncTourismSaleToFinancialSheetServer } from "./travel-commissions-unified.functions";
 import { getNextActiveKey, executeUnifiedAiCall } from "@/services/api-orchestrator.functions";
+import {
+  extractJsonFromAiText,
+  inferMimeTypeFromFileName,
+  normalizeMultimodalMedia,
+} from "@/lib/ai/multimodal-payload";
 import { publishDomainEvent } from "./domain-events.functions";
 import { parseAndValidatePassportMrz, evaluateUsVisaDs160ConsularTies, type VisaDs160EvaluationInput } from "./travel-ecosystem-engines.functions";
 import type { TravelerDossier, ServiceTemplateType, DossierAuditLogEntry } from "@/types/travel-dossier";
@@ -192,6 +197,7 @@ export const convertProposalToTrip = createServerFn({ method: "POST" })
     z.object({
       proposalId: z.string().min(1, "ID de proposta inválido"),
       storeId: z.string().uuid().optional(),
+      allowAdminOverride: z.boolean().optional(),
       leadPassenger: z
         .object({
           name: z.string().optional(),
@@ -258,6 +264,21 @@ export const convertProposalToTrip = createServerFn({ method: "POST" })
       .maybeSingle();
     if (proposalError) throw new Error(`Não foi possível validar a proposta: ${proposalError.message}`);
     if (!proposal) throw new Error("Proposta não encontrada nesta loja.");
+
+    if (data.allowAdminOverride) {
+      const { ensureStaffProposalAcceptanceForAction } = await import(
+        "./travel-proposal-staff-acceptance.server"
+      );
+      await ensureStaffProposalAcceptanceForAction({
+        supabase,
+        storeId: effectiveStoreId,
+        proposalId,
+        actorProfileId: identity.id,
+        proposalRow: proposal as Record<string, any>,
+        leadPassenger: data.leadPassenger ?? null,
+        reason: "staff_direct_trip_conversion",
+      });
+    }
 
     // A RPC atômica convert_accepted_travel_proposal_staff gerencia a reconciliação e reserva.
     // Canonical query contract para retries: .eq("proposal_id", data.proposalId)
@@ -399,7 +420,7 @@ export const getTripAggregate = createServerFn({ method: "GET" })
    const { data: canonicalContract } = await supabase
      .from("contracts")
      .select("id, store_id, title, status, verification_code, metadata, created_at")
-     .eq("category", "tourism")
+     .in("category", ["tourism", "tourism_package"])
      .eq("store_id", trip.store_id)
      .eq("metadata->>proposal_id", proposalLookupId)
      .order("created_at", { ascending: false })
@@ -595,6 +616,11 @@ function normalizePublicVoucherProjection(payload: unknown, token: string): Publ
     hotels: Array.isArray(rawVoucher.hotels) ? rawVoucher.hotels : [],
     transfers: Array.isArray(rawVoucher.transfers) ? rawVoucher.transfers : [],
     tours: Array.isArray(rawVoucher.tours) ? rawVoucher.tours : [],
+    itinerary: Array.isArray(rawVoucher.itinerary)
+      ? rawVoucher.itinerary
+      : Array.isArray(raw.trip?.itinerary)
+        ? raw.trip.itinerary
+        : [],
     insurance: rawVoucher.insurance && typeof rawVoucher.insurance === "object" ? rawVoucher.insurance : {},
     observations: null,
     pdf_url: rawVoucher.pdf_url ?? null,
@@ -654,6 +680,9 @@ export const createManualTrip = createServerFn({ method: "POST" })
       hotelName: z.string().optional().nullable(),
       airlineName: z.string().optional().nullable(),
       flightLocator: z.string().optional().nullable(),
+      operatorName: z.string().optional().nullable(),
+      saleDate: z.string().optional().nullable(),
+      generateContract: z.boolean().optional(),
     })
   )
   .handler(async ({ data }) => {
@@ -708,7 +737,11 @@ export const createManualTrip = createServerFn({ method: "POST" })
         itinerary: [],
         rooms: [],
         includes: [],
-        notes: data.notes || null,
+        notes: [
+          data.operatorName?.trim() ? `Operadora: ${data.operatorName.trim()}` : "",
+          data.saleDate ? `Data da Venda: ${data.saleDate}` : "",
+          data.notes?.trim() || "",
+        ].filter(Boolean).join(" · ") || null,
       })
       .select()
       .single();
@@ -770,12 +803,50 @@ export const createManualTrip = createServerFn({ method: "POST" })
     });
     assertManualWrite(voucherError, "voucher");
 
+    let contractId: string | undefined;
+    if (data.generateContract) {
+      const { data: contractRow, error: contractErr } = await supabase
+        .from("contracts")
+        .insert({
+          store_id: effectiveStoreId,
+          creator_id: identity.id,
+          title: `Contrato de Viagem — ${data.title}`,
+          category: "tourism",
+          status: "draft",
+          current_version: 1,
+          verification_code: `CTR-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+          metadata: {
+            store_id: effectiveStoreId,
+            trip_id: tripId,
+            trip_number: tripNumber,
+            client_name: data.clientName,
+            client_document: data.clientDocument || null,
+            destination: data.destinationCity,
+            total_cents: data.totalCents || 0,
+            sale_date: data.saleDate || null,
+            operator_name: data.operatorName || null,
+          },
+        })
+        .select("id")
+        .single();
+      if (!contractErr && contractRow?.id) {
+        contractId = contractRow.id;
+        await supabase.from("contract_versions").insert({
+          contract_id: contractRow.id,
+          version_number: 1,
+          content_html: `<h1>Contrato de Prestação de Serviços Turísticos</h1><p><strong>Contratante:</strong> ${data.clientName}${data.clientDocument ? ` (CPF/CNPJ: ${data.clientDocument})` : ""}</p><p><strong>Destino:</strong> ${data.destinationCity}</p><p><strong>Período:</strong> ${data.travelStartDate || "A confirmar"} a ${data.travelEndDate || "A confirmar"}</p><p><strong>Passageiros:</strong> ${data.adultsCount} adulto(s)${data.childrenCount ? `, ${data.childrenCount} criança(s)` : ""}</p><p><strong>Valor Total:</strong> R$ ${((data.totalCents || 0) / 100).toFixed(2).replace(".", ",")}</p>`,
+          is_sealed: false,
+        });
+      }
+    }
+
     return {
       success: true,
       trip: newTrip,
       tripId,
       tripNumber,
       voucherToken,
+      contractId,
     };
   });
 
@@ -797,14 +868,28 @@ export interface OperatorParsedVoucherDTO {
   client_name?: string | null;
   client_whatsapp?: string | null;
   client_document?: string | null;
+  contractors?: Array<{
+    name: string;
+    cpf?: string | null;
+    rg?: string | null;
+    birth_date?: string | null;
+    phone?: string | null;
+    email?: string | null;
+    address?: string | null;
+    payment_share_cents?: number | null;
+    payment_method?: string | null;
+  }> | null;
   passengers: Array<{
     name: string;
-    document_type?: string | null; // 'passport' | 'rg' | 'cnh' | 'cpf'
+    document_type?: string | null; // 'passport' | 'rg' | 'cnh' | 'cpf' | null
     document?: string | null;
     document_expiry?: string | null; // YYYY-MM-DD
     birth_date?: string | null;
     nationality?: string | null;
     seat?: string | null;
+    ticket_number?: string | null; // ETK / Bilhete Aéreo
+    age?: number | null;
+    age_category?: string | null; // 'Adulto' | 'Criança' | 'Infantil'
     is_lead?: boolean;
   }>;
   flights: Array<{
@@ -816,8 +901,16 @@ export interface OperatorParsedVoucherDTO {
     departure_time?: string | null;
     arrival_time?: string | null;
     locator?: string | null;
+    gds_locator?: string | null;
+    airline_locator?: string | null;
     baggage?: string | null;
+    baggage_items?: string[] | null;
     class?: string | null;
+    stops_count?: number | null;
+    connection_airports?: string[] | null;
+    connection_wait?: string | null;
+    total_duration?: string | null;
+    fare_rules?: string | null;
   }>;
   hotels: Array<{
     name: string;
@@ -825,11 +918,19 @@ export interface OperatorParsedVoucherDTO {
     address?: string | null;
     checkin?: string | null;
     checkout?: string | null;
+    checkin_time?: string | null;
+    checkout_time?: string | null;
     room_type?: string | null;
     meal_plan?: string | null;
     confirmation?: string | null;
     nights?: number | null;
     phone?: string | null;
+    description?: string | null;
+    amenities?: string[] | null;
+    cancellation_policy?: string | null;
+    child_policy?: string | null;
+    no_show_policy?: string | null;
+    general_policies?: string | null;
   }>;
   transfers: Array<{
     type?: string | null;
@@ -838,8 +939,15 @@ export interface OperatorParsedVoucherDTO {
     date?: string | null;
     pickup_time?: string | null;
     supplier?: string | null;
+    address?: string | null;
     confirmation?: string | null;
     emergency_phone?: string | null;
+    description?: string | null;
+    baggage_rules?: string | null;
+    included?: string[] | null;
+    not_included?: string[] | null;
+    what_to_bring?: string[] | null;
+    observations?: string | null;
   }>;
   tours: Array<{
     title: string;
@@ -847,6 +955,25 @@ export interface OperatorParsedVoucherDTO {
     duration?: string | null;
     location?: string | null;
     meeting_point?: string | null;
+    description?: string | null;
+    availability?: string | null;
+    included?: string[] | null;
+    not_included?: string[] | null;
+    what_to_bring?: string[] | null;
+    options?: string[] | null;
+    observations?: string | null;
+  }>;
+  itinerary_days?: Array<{
+    day_number: number;
+    date?: string | null;
+    city?: string | null;
+    title: string;
+    description: string;
+    hotel_name?: string | null;
+    overnight_city?: string | null;
+    included_meals?: string[];
+    transfers?: string[];
+    activities?: string[];
   }>;
   insurance?: {
     provider?: string | null;
@@ -860,10 +987,29 @@ export interface OperatorParsedVoucherDTO {
     change_fee?: string | null;
     baggage_rules?: string | null;
     observations?: string | null;
+    hotel_policies?: string | null;
+    air_policies?: string | null;
+    transfer_tour_policies?: string | null;
+    general_operator_policies?: string | null;
+    agency_penalty_pct?: number | null;
+    penalty_tiers?: Array<{
+      label: string;
+      scope?: "hotel" | "flight" | "transfer" | "tour" | "package" | "agency" | string | null;
+      starts_at?: string | null;
+      ends_at?: string | null;
+      penalty_type: "free" | "fixed" | "percent" | "full";
+      penalty_cents?: number | null;
+      penalty_pct?: number | null;
+      description?: string | null;
+    }> | null;
   } | null;
   financial_details?: {
     total_amount_cents?: number;
+    fare_cents?: number | null;
+    taxes_cents?: number | null;
+    fees_cents?: number | null;
     currency?: string;
+    payment_type?: "credit_card" | "boleto" | "pix" | "cash" | "mixed" | null;
     payment_method?: string | null;
     installments_count?: number;
     installments?: Array<{
@@ -874,6 +1020,23 @@ export interface OperatorParsedVoucherDTO {
       instructions?: string | null;
     }>;
     receipt_info?: string | null;
+    receipt?: {
+      receipt_number?: string | null;
+      buyer_name?: string | null;
+      buyer_email?: string | null;
+      buyer_phone?: string | null;
+      payment_date?: string | null;
+      payment_time?: string | null;
+      card_brand?: string | null;
+      card_holder?: string | null;
+      card_masked?: string | null;
+      authorization_code?: string | null;
+      approval_code?: string | null;
+      tid?: string | null;
+      installment_cents?: number | null;
+      installments_count?: number | null;
+      total_cents?: number | null;
+    } | null;
   } | null;
   emergency_contacts: Array<{
     name: string;
@@ -907,7 +1070,7 @@ export const parseOperatorVoucherAI = createServerFn({ method: "POST" })
     })
   )
   .handler(async ({ data }): Promise<{ success: boolean; parsed: OperatorParsedVoucherDTO }> => {
-    await requireStaff();
+    const identity = await requireStaff();
 
     // Normalizar lista de arquivos recebidos (lote multi-documentos ou arquivo único)
     const fileList: Array<{
@@ -932,25 +1095,30 @@ export const parseOperatorVoucherAI = createServerFn({ method: "POST" })
       throw new Error("Nenhum arquivo ou texto de voucher foi enviado para análise.");
     }
 
-    const systemInstruction = `Você é o Agente Especialista em OCR e Extração de Documentos de Turismo da Plataforma Waesy (Padrão BigTech).
-Sua missão é ler com precisão cirúrgica comprovantes, vouchers e confirmações de reserva emitidos por OPERADORAS DE TURISMO (CVC, FRT, Orinter, Azul Viagens, LATAM Travel, Schultz, Trend, Abreu, Viagens Promo, Booking, Decolar, etc.), bem como documentos de passageiros (Passaporte, RG, CNH) e faturas/boletos/recibos financeiros.
+    const systemInstruction = `Você é o Agente Especialista em OCR e Extração Integral de Documentos de Turismo da Plataforma Waesy (Padrão BigTech).
+Sua missão é ler com precisão cirúrgica comprovantes, vouchers, confirmações de reserva e recibos emitidos por OPERADORAS DE TURISMO (CVC, FRT, Orinter/Infotera, Azul Viagens, LATAM Travel, Schultz, Trend, Abreu, Viagens Promo, Booking, Decolar, etc.), bem como documentos de passageiros (Passaporte, RG, CNH) e faturas/boletos/recibos financeiros.
 
-DIRETRIZES FUNDAMENTAIS DE EXTRAÇÃO:
-1. Extraia e consolide todos os documentos fornecidos (mesmo que venham de arquivos diferentes, como 1 voucher aéreo + 1 voucher hotel + 1 recibo + passaportes).
-2. Extraia todos os trechos de voos (origem, destino IATA, cia, número, localizador/PNR, horários, franquia de bagagem).
-3. Extraia todas as hospedagens (hotel, cidade, check-in, check-out, tipo de quarto, regime de alimentação, código de reserva do hotel, telefone).
-4. Extraia transfers e passeios (receptivo, trecho, horários de pickup, pontos de encontro).
-5. Extraia seguro viagem (seguradora, apólice, telefone de emergência 24h).
-6. PASSAGEIROS & DOCUMENTOS:
-   - Para cada passageiro, extraia: nome completo, tipo de documento ('passport', 'rg', 'cnh', 'cpf'), número do documento, DATA DE EXPIRAÇÃO/VALIDADE ('document_expiry' no formato estrito YYYY-MM-DD), data de nascimento (YYYY-MM-DD), nacionalidade e assento.
-7. FINANCEIRO & FORMAS DE PAGAMENTO:
-   - Extraia o valor total em centavos (total_amount_cents), moeda, forma de pagamento (ex: 'Cartão 10x sem juros', 'Boleto Faturado Operadora', 'Pix'), quantidade de parcelas e lista de parcelas (com vencimento, valor em centavos, código de barras/linha digitável se houver boleto).
-8. REGRAS TARIFÁRIAS & CANCELAMENTO:
-   - Extraia prazo limite de cancelamento sem multa (cancellation_deadline), multas de cancelamento/no-show, taxas de alteração (change_fee) e regras de bagagem inclusa.
-9. CONTATOS DA OPERADORA:
-   - Extraia contatos comerciais e plantão da operadora para o painel interno da agência (commercial_phone, emergency_phone, support_email, reservation_desk).
-10. CENSURA B2B OBRIGATÓRIA NO VOUCHER DO CLIENTE:
-   - Vouchers de operadoras contêm ramais internos de comissão e faturamento B2B. NUNCA inclua esses contatos da operadora nos 'emergency_contacts' do passageiro. Mantenha apenas o telefone direto do hotel, do receptivo local na cidade ou o plantão 24h de assistência médica.
+DIRETRIZES FUNDAMENTAIS DE EXTRAÇÃO (ZERO ALUCINAÇÃO, ZERO PERDA DE DADOS):
+1. Extraia e consolide TODOS os documentos fornecidos (ex: confirmação de reserva + recibo de pagamento + bilhetes), preservando descrições completas, políticas, inclusões, exclusões e observações.
+2. VOOS: Extraia todos os trechos (origem, destino IATA, cia, número, localizador/PNR, horários, franquia de bagagem real — ex: se constar "SEM BAGAGEM" ou "0x Mala despachada", informe exatamente isso e não invente 23kg! — paradas/conexões, connection_wait / espera entre voos, duração total e fare_rules com as regras tarifárias da cia aérea).
+3. HOSPEDAGENS: Extraia hotel, cidade, endereço completo, check-in, check-out, checkin_time, checkout_time, tipo de quarto, regime de alimentação, código de reserva, telefone comercial, descrição/comodidades (description, amenities), política de cancelamento específica do hotel (cancellation_policy), política de crianças (child_policy), no-show (no_show_policy) e política geral (general_policies).
+4. TRANSFERS & PASSEIOS: Extraia TODOS os transfers (com supplier, endereço, telefone, horários, regras de bagagem, descrição, included, not_included, what_to_bring) E TODOS os passeios/combos em "tours[]" (incluindo combos como "COMBO FLEX" ou "+ 1 Passeio a escolher", listando todas as opções em "options[]", descrição completa, disponibilidade, o que está incluso, o que não está incluso, o que levar e observações).
+4.1. Se o documento contiver roteiro dia a dia ou circuito de vários dias ("Dia 1...", "Dia 2..."), extraia "itinerary_days[]" com { day_number, date, city, title, description, hotel_name, overnight_city, included_meals, transfers, activities }.
+5. SEGURO VIAGEM: Extraia seguradora, apólice, telefone de emergência 24h e cobertura.
+6. PASSAGEIROS & CONTRATANTES/PAGADORES (CRÍTICO — PROIBIDO INVENTAR DADOS):
+   - SEPARE estritamente "contractors[]" (comprador/contratante/pagador financeiro, que pode ou não viajar) de "passengers[]" (quem efetivamente viaja).
+   - Para cada passageiro, extraia nome completo, idade ("age"), faixa etária ("age_category": 'Adulto'/'Criança'/'Infantil') e número de bilhete/ETK ("ticket_number", ex: 'MCFBRFQ-').
+   - NUNCA coloque código de bilhete/ETK em "document" como passaporte, e NUNCA invente datas fictícias como '2030-01-01' ou '1970-01-01'. Só preencha document_type, document, document_expiry e birth_date se constarem EXPLICITAMENTE no documento! Caso contrário, retorne null.
+   - Em voos, se houver Localizador GDS (ex: SWBDQT) ou Localizador da Cia Aérea, extraia em "gds_locator", "airline_locator" e "locator".
+7. FINANCEIRO & RECIBO DE PAGAMENTO ESTRUTURADO:
+   - Extraia total_amount_cents, fare_cents (tarifa), taxes_cents (taxas), fees_cents (impostos), moeda, payment_type ('credit_card' | 'boleto' | 'pix' | 'cash' | 'mixed'), payment_method, installments_count, installments[] (com vencimento, valor, código de barras/linha digitável se houver boleto).
+   - Se houver Recibo de Pagamento à operadora, preencha "receipt" com: receipt_number, buyer_name, buyer_email, buyer_phone, payment_date, payment_time, card_brand, card_holder, card_masked (ex: 250060******0046), authorization_code, approval_code, tid, installment_cents, installments_count, total_cents.
+8. REGRAS TARIFÁRIAS, POLÍTICAS POR CATEGORIA & TIMERS DE MULTA:
+   - Extraia cancellation_deadline (YYYY-MM-DD ou ISO), cancellation_penalty, change_fee, baggage_rules (fiel ao bilhete!), observations.
+   - Preencha as políticas completas por categoria sem resumir demais: hotel_policies, air_policies (inclua Direito de Arrependimento 24h, regras de alteração/cancelamento por faixa tarifária, reembolso e no-show), transfer_tour_policies, general_operator_policies (condições comerciais, churning, locação se houver) e agency_penalty_pct (padrão 30).
+   - Extraia "penalty_tiers[]" com todas as faixas temporais e multas explícitas no documento (ex: gratuito até X dias antes; a partir de 2027-01-17T21:00:00 multa fixa BRL 1.249,50; após prazo valor integral / 100%; no-show 100%).
+9. CONTATOS DA OPERADORA & CENSURA B2B NO VOUCHER DO CLIENTE:
+   - Extraia contatos comerciais da operadora em operator_contacts para o painel interno, mas mantenha em emergency_contacts apenas telefone direto do hotel, receptivo local ou assistência médica 24h.
 
 Retorne ESTRITAMENTE um JSON minificado compatível com este schema (sem markdown \`\`\`json):
 {
@@ -992,7 +1160,11 @@ Retorne ESTRITAMENTE um JSON minificado compatível com este schema (sem markdow
       "arrival_time": "14:20",
       "locator": "ABC123",
       "baggage": "1x 23kg despachada + 1x 10kg mão",
-      "class": "Econômica"
+      "class": "Econômica",
+      "stops_count": 1,
+      "connection_airports": ["GRU"],
+      "connection_wait": "1h 50m",
+      "total_duration": "6h 40m"
     }
   ],
   "hotels": [
@@ -1030,6 +1202,20 @@ Retorne ESTRITAMENTE um JSON minificado compatível com este schema (sem markdow
       "meeting_point": "Recepção do Hotel"
     }
   ],
+  "itinerary_days": [
+    {
+      "day_number": 1,
+      "date": "YYYY-MM-DD",
+      "city": "Cidade",
+      "title": "Chegada e Check-in",
+      "description": "Descrição detalhada do dia",
+      "hotel_name": "Nome do Hotel",
+      "overnight_city": "Cidade",
+      "included_meals": ["Café da manhã"],
+      "transfers": ["Transfer Aeroporto / Hotel"],
+      "activities": ["City Tour"]
+    }
+  ],
   "insurance": {
     "provider": "Assist Card",
     "policy_number": "AC-123456",
@@ -1065,41 +1251,92 @@ Retorne ESTRITAMENTE um JSON minificado compatível com este schema (sem markdow
   "observations": "Orientações gerais de embarque."
 }`;
 
-    const promptText = `Por favor, analise as informações contidas no(s) documento(s) anexado(s) (${fileList.map((f) => f.fileName || "documento").join(", ")}).
-${fileList
-  .filter((f) => f.rawText)
-  .map((f, i) => `\n--- TEXTO BRUTO ANEXO ${i + 1} (${f.fileName || "Voucher"}) ---\n${f.rawText}\n--- FIM ---`)
-  .join("\n")}
-Extraia, consolide e estruture todas as informações no formato JSON especificado.`;
+    const { extractDocumentMechanically } = await import("./mechanical-document-extractor.server");
+    const extractedTextBlocks: string[] = [];
+    const imageFiles: Array<{ mimeType: string; base64: string }> = [];
 
-    const imageFiles = fileList
-      .filter((f) => f.fileBase64 && f.fileMime)
-      .map((f) => ({ mimeType: f.fileMime!, base64: f.fileBase64! }));
+    for (let i = 0; i < fileList.length; i++) {
+      const f = fileList[i];
+      if (f.rawText?.trim()) {
+        extractedTextBlocks.push(`\n--- TEXTO BRUTO ANEXO ${i + 1} (${f.fileName || "Voucher"}) ---\n${f.rawText.trim()}\n--- FIM ---`);
+      }
+      if (!f.fileBase64) continue;
+      const norm = normalizeMultimodalMedia({
+        base64: f.fileBase64,
+        mimeType: inferMimeTypeFromFileName(f.fileName, f.fileMime || "image/jpeg"),
+        filename: f.fileName,
+      });
+      const mime = norm.mimeType;
 
-    const allRawText = fileList.map((f) => f.rawText || "").filter(Boolean).join("\n") || "";
+      if (norm.isPdf && !f.rawText?.trim()) {
+        try {
+          const mech = await extractDocumentMechanically({
+            base64: norm.base64,
+            mimeType: "application/pdf",
+            name: f.fileName,
+          });
+          if (mech && !mech.needsVisionModel && mech.text && mech.text.trim().length >= 40) {
+            extractedTextBlocks.push(`\n--- TEXTO EXTRAÍDO DO PDF ANEXO ${i + 1} (${f.fileName || "Voucher"}) ---\n${mech.text.trim().slice(0, 60000)}\n--- FIM ---`);
+            continue;
+          }
+          if (mech?.imagePages && mech.imagePages.length > 0) {
+            imageFiles.push(...mech.imagePages);
+            continue;
+          }
+          if (mech?.imageBase64) {
+            imageFiles.push({ mimeType: mech.imageMime || "image/jpeg", base64: mech.imageBase64 });
+            continue;
+          }
+        } catch (mechErr) {
+          console.warn("[parseOperatorVoucherAI] Extração mecânica indisponível:", mechErr);
+        }
+      }
+
+      if (norm.base64 && mime) {
+        imageFiles.push({ mimeType: mime, base64: norm.base64 });
+      }
+    }
+
+    const combinedExtractedText = extractedTextBlocks.join("\n").slice(0, 100000);
+    const promptText = `Por favor, analise integralmente as informações contidas no(s) documento(s) anexado(s) (${fileList.map((f) => f.fileName || "documento").join(", ")}).
+${combinedExtractedText}
+Extraia, consolide e estruture TODAS as informações (incluindo políticas por seção, passeios, recibo estruturado e timers de multa) no formato JSON especificado.`;
+
+    const isTextOnlyBatch = imageFiles.length === 0 && extractedTextBlocks.length > 0;
+    const preferGeminiForLargeBatch = !isTextOnlyBatch || combinedExtractedText.length > 16000;
 
     try {
       const aiRes = await executeUnifiedAiCall({
         systemPrompt: systemInstruction,
         userPrompt: promptText,
-        images: imageFiles,
-        preferredProvider: "gemini",
+        images: imageFiles.slice(0, 16),
+        taskType: preferGeminiForLargeBatch ? "ocr" : "fast_json",
+        feature: preferGeminiForLargeBatch ? "operator_voucher_ocr" : "operator_voucher_fast_text",
+        preferredProvider: preferGeminiForLargeBatch ? "gemini" : "groq",
+        storeId: identity.store_id || undefined,
+        ownerId: identity.id,
         responseFormat: "json_object",
+        expectJson: true,
         temperature: 0.1,
       });
 
-      if (aiRes?.parsedJson) {
+      const parsedPayload =
+        aiRes?.parsedJson ??
+        extractJsonFromAiText(aiRes?.text || aiRes?.content || "");
+      if (parsedPayload && typeof parsedPayload === "object") {
         return {
           success: true,
           parsed: {
-            ...aiRes.parsedJson,
+            ...(parsedPayload as OperatorParsedVoucherDTO),
             raw_extracted_text: `Processado com sucesso via IA (${aiRes.provider}).`,
           },
         };
       }
     } catch (aiErr: any) {
       console.warn("[parseOperatorVoucherAI] OCR não concluído; nenhum voucher sintético será retornado:", aiErr?.message);
-      throw new Error("Não foi possível extrair o voucher com segurança. Nenhum dado foi criado.");
+      throw new Error(
+        `Não foi possível extrair o voucher com segurança (${aiErr?.message || "provedor OCR indisponível"}). Nenhum dado foi criado.`,
+      );
     }
 
     throw new Error("A extração do voucher não retornou dados estruturados. Nenhum dado foi criado.");
@@ -1130,6 +1367,16 @@ export const applyParsedVoucherToTrip = createServerFn({ method: "POST" })
       ingestionId: z.string().uuid().optional(),
       idempotencyKey: z.string().min(8).max(240).optional(),
       parsedData: z.record(z.string(), z.any()),
+      attachedDocuments: z
+        .array(
+          z.object({
+            title: z.string().min(1),
+            category: z.string().default("operator_confirmation"),
+            fileUrl: z.string().optional().nullable(),
+            isVisibleToClient: z.boolean().default(true),
+          }),
+        )
+        .optional(),
     })
   )
   .handler(async ({ data }): Promise<{
@@ -1159,10 +1406,30 @@ export const applyParsedVoucherToTrip = createServerFn({ method: "POST" })
     if (error || !result) {
       throw new Error(`Voucher não aplicado: ${error?.message || "resposta vazia"}`);
     }
+
+    const resolvedTripId = String(result.trip_id);
+    if (Array.isArray(data.attachedDocuments) && data.attachedDocuments.length > 0 && resolvedTripId) {
+      for (const docItem of data.attachedDocuments) {
+        if (!docItem.title?.trim()) continue;
+        await supabase.from("travel_trip_official_documents").insert({
+          store_id: identity.store_id,
+          trip_id: resolvedTripId,
+          doc_category: docItem.category || "operator_confirmation",
+          operator_name: parsed.operator_name || "Operadora de Turismo",
+          reservation_code: parsed.general_locator || (result.voucher_code ? String(result.voucher_code) : null),
+          title: docItem.title.trim(),
+          original_pdf_url: docItem.fileUrl || (result.voucher_url ? String(result.voucher_url) : null),
+          ocr_extracted_json: parsed,
+          cancellation_rules_text: parsed.tariff_rules?.cancellation_penalty || null,
+          is_visible_to_client: docItem.isVisibleToClient !== false,
+        });
+      }
+    }
+
     return {
       success: result.success === true,
       replayed: result.replayed === true,
-      tripId: String(result.trip_id),
+      tripId: resolvedTripId,
       tripNumber: result.trip_number ? String(result.trip_number) : null,
       voucherId: result.voucher_id ? String(result.voucher_id) : null,
       voucherToken: String(result.voucher_token || ""),
@@ -1846,15 +2113,31 @@ export const submitTravelerRegistrationForm = createServerFn({ method: "POST" })
       }
     }
 
-    // C. Se não achou, buscar por proposta
+    // C. Se não achou, buscar por proposta (reutilizando converted_trip_id ou viagem já vinculada)
+    let matchedProposalId: string | null = null;
     if (!tripId) {
       const { data: prop } = await supabase
         .from("travel_proposals")
-        .select("id, store_id")
+        .select("id, store_id, converted_trip_id")
         .or(`id.eq.${token.length === 36 ? token : '00000000-0000-0000-0000-000000000000'},public_token.eq.${token}`)
         .maybeSingle();
       if (prop) {
+        matchedProposalId = prop.id;
         storeId = prop.store_id;
+        if ((prop as any).converted_trip_id) {
+          tripId = (prop as any).converted_trip_id;
+        } else {
+          const { data: existingTripForProp } = await supabase
+            .from("tourism_trips")
+            .select("id")
+            .eq("store_id", prop.store_id)
+            .or(`proposal_id.eq.${prop.id},source_proposal_id.eq.${prop.id}`)
+            .limit(1)
+            .maybeSingle();
+          if (existingTripForProp?.id) {
+            tripId = existingTripForProp.id;
+          }
+        }
       }
     }
 
@@ -1867,6 +2150,7 @@ export const submitTravelerRegistrationForm = createServerFn({ method: "POST" })
         .from("tourism_trips")
         .insert({
           store_id: storeId,
+          ...(matchedProposalId ? { proposal_id: matchedProposalId, source_proposal_id: matchedProposalId } : {}),
           title: `Viagem — ${data.fullName}`,
           destination_city: null,
           status: "pending",
@@ -2168,8 +2452,10 @@ export const saveTripFinancialDetails = createServerFn({ method: "POST" })
           bookingStatus: "confirmada",
         });
       }
-    } catch (syncErr) {
-      console.warn("[saveTripFinancialDetails] Aviso ao sincronizar ficha financeira SSOT:", syncErr);
+    } catch (syncErr: any) {
+      throw new Error(
+        `Dados da viagem salvos, mas a sincronização com a ficha financeira SSOT falhou: ${syncErr?.message || "erro desconhecido"}`
+      );
     }
 
     return { success: true, message: "Dados financeiros e boletos atualizados e sincronizados com sucesso!" };
@@ -2253,7 +2539,7 @@ export const getTravelerTripPortalDossier = createServerFn({ method: "GET" })
       supabase.from("travel_trip_installment_boletos").select("*").eq("trip_id", trip.id).eq("store_id", trip.store_id).order("installment_number"),
       supabase.from("travel_trip_official_documents").select("*").eq("trip_id", trip.id).eq("store_id", trip.store_id).order("created_at", { ascending: false }),
       supabase.from("tourism_incident_tickets").select("*").eq("trip_id", trip.id).eq("store_id", trip.store_id).order("created_at", { ascending: false }),
-      supabase.from("travel_flight_change_cases").select("*").eq("trip_id", trip.id).eq("store_id", trip.store_id).order("created_at", { ascending: false }),
+      supabase.from("travel_flight_change_cases").select("*, alternatives:travel_flight_alternatives(*)").eq("trip_id", trip.id).eq("store_id", trip.store_id).order("created_at", { ascending: false }),
       proposalLookupId
         ? supabase.from("travel_contracts").select("*").eq("store_id", trip.store_id).eq("proposal_id", proposalLookupId).order("created_at", { ascending: false }).limit(1).maybeSingle()
         : supabase.from("travel_contracts").select("*").eq("store_id", trip.store_id).eq("trip_id", trip.id).order("created_at", { ascending: false }).limit(1).maybeSingle(),
@@ -2913,6 +3199,92 @@ export const UpdateTripPortalCustomizationSchema = z.object({
     .max(30)
     .optional()
     .nullable(),
+  extraFees: z
+    .array(
+      z.object({
+        id: z.string().optional(),
+        title: z.string().min(1).max(160),
+        amount_cents: z.number().int().nonnegative(),
+        due_date: z.string().optional().nullable(),
+        payer: z.enum(["client", "agency"]).default("client"),
+        status: z.enum(["pending", "paid"]).default("pending"),
+      }),
+    )
+    .max(30)
+    .optional()
+    .nullable(),
+  requiredProcedures: z
+    .array(
+      z.object({
+        id: z.string().optional(),
+        title: z.string().min(1).max(180),
+        deadline: z.string().optional().nullable(),
+        official_url: z.string().optional().nullable(),
+        instructions: z.string().max(1000).optional().nullable(),
+        status: z.enum(["pendente", "em_analise", "concluido"]).default("pendente"),
+        proof_url: z.string().optional().nullable(),
+      }),
+    )
+    .max(30)
+    .optional()
+    .nullable(),
+  tripMeetings: z
+    .array(
+      z.object({
+        id: z.string().optional(),
+        title: z.string().min(1).max(180),
+        scheduled_at: z.string().min(1),
+        consultant_name: z.string().max(120).optional().nullable(),
+        agenda: z.string().max(1000).optional().nullable(),
+        meeting_url_or_address: z.string().max(500).optional().nullable(),
+        confirmed: z.boolean().default(false),
+      }),
+    )
+    .max(20)
+    .optional()
+    .nullable(),
+  curatedTours: z
+    .array(
+      z.object({
+        id: z.string().optional(),
+        title: z.string().min(1).max(180),
+        price_range: z.string().max(80).optional().nullable(),
+        best_time: z.string().max(80).optional().nullable(),
+        description: z.string().max(1000).optional().nullable(),
+      }),
+    )
+    .max(30)
+    .optional()
+    .nullable(),
+  curatedPlaces: z
+    .array(
+      z.object({
+        id: z.string().optional(),
+        name: z.string().min(1).max(180),
+        category: z.string().max(60).default("Restaurante"),
+        price_range: z.string().max(80).optional().nullable(),
+        agency_tip: z.string().max(1000).optional().nullable(),
+        maps_url: z.string().max(500).optional().nullable(),
+        lat: z.number().optional().nullable(),
+        lng: z.number().optional().nullable(),
+      }),
+    )
+    .max(50)
+    .optional()
+    .nullable(),
+  localContacts: z
+    .array(
+      z.object({
+        id: z.string().optional(),
+        role: z.string().min(1).max(80),
+        name: z.string().min(1).max(160),
+        phone: z.string().max(40).optional().nullable(),
+        whatsapp: z.string().max(40).optional().nullable(),
+      }),
+    )
+    .max(30)
+    .optional()
+    .nullable(),
 });
 
 export const updateTripPortalCustomization = createServerFn({ method: "POST" })
@@ -2921,7 +3293,19 @@ export const updateTripPortalCustomization = createServerFn({ method: "POST" })
     const supabase = getServerClient();
     const identity = await requireStaff();
 
-    const { tripId, coverImageUrl, welcomeNote, portalMedia, portalTips } = data;
+    const {
+      tripId,
+      coverImageUrl,
+      welcomeNote,
+      portalMedia,
+      portalTips,
+      extraFees,
+      requiredProcedures,
+      tripMeetings,
+      curatedTours,
+      curatedPlaces,
+      localContacts,
+    } = data;
 
     const { data: existingTrip, error: lookupErr } = await supabase
       .from("tourism_trips")
@@ -2971,6 +3355,92 @@ export const updateTripPortalCustomization = createServerFn({ method: "POST" })
               : [],
           }
         : {}),
+      ...(extraFees !== undefined
+        ? {
+            extra_fees: Array.isArray(extraFees)
+              ? extraFees.map((f, idx) => ({
+                  id: f.id || `ef-${idx + 1}`,
+                  title: f.title.trim(),
+                  amount_cents: f.amount_cents,
+                  due_date: f.due_date || null,
+                  payer: f.payer || "client",
+                  status: f.status || "pending",
+                }))
+              : [],
+          }
+        : {}),
+      ...(requiredProcedures !== undefined
+        ? {
+            required_procedures: Array.isArray(requiredProcedures)
+              ? requiredProcedures.map((p, idx) => ({
+                  id: p.id || `rp-${idx + 1}`,
+                  title: p.title.trim(),
+                  deadline: p.deadline || null,
+                  official_url: p.official_url || null,
+                  instructions: p.instructions || null,
+                  status: p.status || "pendente",
+                  proof_url: p.proof_url || null,
+                }))
+              : [],
+          }
+        : {}),
+      ...(tripMeetings !== undefined
+        ? {
+            trip_meetings: Array.isArray(tripMeetings)
+              ? tripMeetings.map((m, idx) => ({
+                  id: m.id || `tm-${idx + 1}`,
+                  title: m.title.trim(),
+                  scheduled_at: m.scheduled_at,
+                  consultant_name: m.consultant_name || null,
+                  agenda: m.agenda || null,
+                  meeting_url_or_address: m.meeting_url_or_address || null,
+                  confirmed: Boolean(m.confirmed),
+                }))
+              : [],
+          }
+        : {}),
+      ...(curatedTours !== undefined
+        ? {
+            curated_tours: Array.isArray(curatedTours)
+              ? curatedTours.map((ct, idx) => ({
+                  id: ct.id || `ct-${idx + 1}`,
+                  title: ct.title.trim(),
+                  price_range: ct.price_range || null,
+                  best_time: ct.best_time || null,
+                  description: ct.description || null,
+                }))
+              : [],
+          }
+        : {}),
+      ...(curatedPlaces !== undefined
+        ? {
+            curated_places: Array.isArray(curatedPlaces)
+              ? curatedPlaces.map((cp, idx) => ({
+                  id: cp.id || `cp-${idx + 1}`,
+                  name: cp.name.trim(),
+                  category: cp.category || "Restaurante",
+                  price_range: cp.price_range || null,
+                  agency_tip: cp.agency_tip || null,
+                  maps_url: cp.maps_url || null,
+                  lat: cp.lat ?? null,
+                  lng: cp.lng ?? null,
+                }))
+              : [],
+          }
+        : {}),
+      ...(localContacts !== undefined
+        ? {
+            local_contacts: Array.isArray(localContacts)
+              ? localContacts.map((lc, idx) => ({
+                  id: lc.id || `lc-${idx + 1}`,
+                  role: lc.role.trim(),
+                  name: lc.name.trim(),
+                  phone: lc.phone || null,
+                  whatsapp: lc.whatsapp || null,
+                }))
+              : [],
+          }
+        : {}),
       updated_at: new Date().toISOString(),
     };
 
@@ -2993,6 +3463,134 @@ export const updateTripPortalCustomization = createServerFn({ method: "POST" })
     }
 
     return { success: true, tripId };
+  });
+
+export const updateTravelerPortalOperationalItemFn = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      tripId: z.string().uuid(),
+      action: z.enum(["confirm_meeting", "submit_procedure_proof"]),
+      itemId: z.string().min(1),
+      proofUrl: z.string().optional().nullable(),
+    }),
+  )
+  .handler(async ({ data }): Promise<{ success: boolean }> => {
+    const supabase = getServerClient();
+    const identity = await getServerIdentity();
+    if (!identity?.id) {
+      throw new Error("AUTH_REQUIRED: Faça login para atualizar itens da sua viagem.");
+    }
+
+    const { data: trip, error } = await supabase
+      .from("tourism_trips")
+      .select("id, store_id, customer_id, client_email, client_document, client_whatsapp, portal_content")
+      .eq("id", data.tripId)
+      .maybeSingle();
+
+    if (error || !trip) {
+      throw new Error("Viagem não encontrada.");
+    }
+
+    const access = await resolveTripAccessForIdentity(supabase, identity, trip as any);
+    if (!access.authorized) {
+      throw new Error("FORBIDDEN: Acesso negado.");
+    }
+
+    const prevPortal =
+      (trip as any).portal_content && typeof (trip as any).portal_content === "object"
+        ? (trip as any).portal_content
+        : {};
+
+    const nextPortal = { ...prevPortal };
+    if (data.action === "confirm_meeting" && Array.isArray(prevPortal.trip_meetings)) {
+      nextPortal.trip_meetings = prevPortal.trip_meetings.map((m: any) =>
+        m.id === data.itemId ? { ...m, confirmed: true } : m,
+      );
+    } else if (data.action === "submit_procedure_proof" && Array.isArray(prevPortal.required_procedures)) {
+      nextPortal.required_procedures = prevPortal.required_procedures.map((p: any) =>
+        p.id === data.itemId
+          ? { ...p, status: "em_analise", proof_url: data.proofUrl || p.proof_url || null }
+          : p,
+      );
+    }
+
+    const { error: updErr } = await supabase
+      .from("tourism_trips")
+      .update({ portal_content: nextPortal, updated_at: new Date().toISOString() })
+      .eq("id", trip.id)
+      .eq("store_id", trip.store_id);
+
+    if (updErr) {
+      throw new Error(`Erro ao atualizar item operacional: ${updErr.message}`);
+    }
+
+    return { success: true };
+  });
+
+const PackingChecklistItemSchema = z.object({
+  id: z.string().min(1).max(120),
+  label: z.string().min(1).max(200),
+  category: z.enum(["docs", "tech", "clothes", "health", "comfort"]),
+  checked: z.boolean(),
+  isCustom: z.boolean().optional(),
+});
+
+export const getTripPackingChecklist = createServerFn({ method: "GET" })
+  .validator(z.object({ tripId: z.string().uuid("ID de viagem inválido") }))
+  .handler(async ({ data }): Promise<{ items: Array<z.infer<typeof PackingChecklistItemSchema>> }> => {
+    const supabase = getServerClient();
+    const { data: trip, error } = await supabase
+      .from("tourism_trips")
+      .select("id, portal_content")
+      .eq("id", data.tripId)
+      .maybeSingle();
+
+    if (error || !trip) return { items: [] };
+    const portal = (trip as any).portal_content;
+    const rawItems = Array.isArray(portal?.packing_checklist) ? portal.packing_checklist : [];
+    return { items: rawItems };
+  });
+
+export const saveTripPackingChecklist = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      tripId: z.string().uuid("ID de viagem inválido"),
+      items: z.array(PackingChecklistItemSchema).max(150),
+    })
+  )
+  .handler(async ({ data }): Promise<{ success: boolean }> => {
+    const supabase = getServerClient();
+    const { data: trip, error: lookupErr } = await supabase
+      .from("tourism_trips")
+      .select("id, portal_content")
+      .eq("id", data.tripId)
+      .maybeSingle();
+
+    if (lookupErr || !trip) {
+      throw new Error("Viagem não encontrada para salvar checklist.");
+    }
+
+    const prevPortal =
+      (trip as any).portal_content && typeof (trip as any).portal_content === "object"
+        ? (trip as any).portal_content
+        : {};
+
+    const { error: updErr } = await supabase
+      .from("tourism_trips")
+      .update({
+        portal_content: {
+          ...prevPortal,
+          packing_checklist: data.items,
+          packing_updated_at: new Date().toISOString(),
+        },
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", data.tripId);
+
+    if (updErr) {
+      throw new Error(`Erro ao salvar checklist na viagem: ${updErr.message}`);
+    }
+    return { success: true };
   });
 
 export const AddTripOfficialDocumentSchema = z.object({

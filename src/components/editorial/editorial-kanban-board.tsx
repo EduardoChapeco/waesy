@@ -89,8 +89,12 @@ export function EditorialKanbanBoard({
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-3">
-      {EDITORIAL_KANBAN_COLUMNS.map((col) => {
-        const colPosts = posts.filter((p) => (p.editorial_stage || "scheduled") === col.id);
+      {EDITORIAL_KANBAN_COLUMNS.map((col, colIdx) => {
+        const knownEditorialStages = new Set(EDITORIAL_KANBAN_COLUMNS.map((c) => c.id));
+        const colPosts = posts.filter((p) => {
+          const st = p.editorial_stage || "scheduled";
+          return st === col.id || (colIdx === 0 && !knownEditorialStages.has(st));
+        });
         const isOver = dragOverStage === col.id;
 
         return (

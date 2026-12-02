@@ -24,6 +24,7 @@ import {
   resetKanbanStages,
   KANBAN_PRESETS_CATALOG,
 } from "@/services/kanban-config.functions";
+import { listWhatsAppFlows } from "@/services/whatsapp-automation.functions";
 import type { TaskPhaseAutomations, TaskPhaseRules } from "@/lib/tasks/pipe-engine";
 import {
   formatKanbanActionError,
@@ -70,6 +71,16 @@ const PHASE_RULE_TOGGLES: Array<{ key: keyof TaskPhaseRules; label: string }> = 
   { key: "require_comment", label: "Exigir comentário" },
 ];
 
+const CONVERSION_EVENT_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: "", label: "Automático (padrão da etapa)" },
+  { value: "Lead", label: "Meta Lead / GA4 generate_lead" },
+  { value: "QualifiedLead", label: "Meta QualifiedLead / GA4 qualify_lead" },
+  { value: "Schedule", label: "Meta Schedule / Agendamento" },
+  { value: "InitiateCheckout", label: "Meta InitiateCheckout" },
+  { value: "Purchase", label: "Meta Purchase / GA4 purchase" },
+  { value: "SubmitApplication", label: "Meta SubmitApplication" },
+];
+
 export function KanbanColumnCustomizerModal({
   open,
   onOpenChange,
@@ -83,14 +94,26 @@ export function KanbanColumnCustomizerModal({
   const [stages, setStages] = useState<KanbanStageDTO[]>(initialStages);
   const [isSaving, setIsSaving] = useState(false);
   const [expandedStageKey, setExpandedStageKey] = useState<string | null>(null);
+  const [cadenceWorkflows, setCadenceWorkflows] = useState<Array<{ id: string; title: string; status: string }>>([]);
   const isTasksPipe = module === "tasks";
 
   useEffect(() => {
     if (open) {
       setStages(currentStages || propStages || []);
       setExpandedStageKey(null);
+      if (storeId) {
+        listWhatsAppFlows()
+          .then((flows) => {
+            setCadenceWorkflows(
+              Array.isArray(flows)
+                ? flows.map((f: any) => ({ id: String(f.id), title: String(f.title), status: String(f.status || "draft") }))
+                : [],
+            );
+          })
+          .catch(() => setCadenceWorkflows([]));
+      }
     }
-  }, [open, currentStages, propStages]);
+  }, [open, currentStages, propStages, storeId]);
 
   const handleMove = (index: number, direction: "up" | "down") => {
     const targetIndex = direction === "up" ? index - 1 : index + 1;
@@ -180,6 +203,18 @@ export function KanbanColumnCustomizerModal({
     copy[index] = {
       ...copy[index],
       automations: { ...current, ...patch },
+    };
+    setStages(copy);
+  };
+
+  const handleStageConversionConfig = (
+    index: number,
+    patch: { conversion_event_name?: string | null; auto_cadence_workflow_id?: string | null },
+  ) => {
+    const copy = [...stages];
+    copy[index] = {
+      ...copy[index],
+      ...patch,
     };
     setStages(copy);
   };
@@ -294,14 +329,17 @@ export function KanbanColumnCustomizerModal({
               const rulesCount = stage.phase_rules
                 ? Object.values(stage.phase_rules).filter(Boolean).length
                 : 0;
-              const autoCount = stage.automations
-                ? [
-                    stage.automations.notify_assignees,
-                    stage.automations.notify_whatsapp,
-                    stage.automations.spawn_next_recurrence,
-                    Boolean(stage.automations.sync_crm_lead_status),
-                  ].filter(Boolean).length
-                : 0;
+              const autoCount =
+                (stage.automations
+                  ? [
+                      stage.automations.notify_assignees,
+                      stage.automations.notify_whatsapp,
+                      stage.automations.spawn_next_recurrence,
+                      Boolean(stage.automations.sync_crm_lead_status),
+                    ].filter(Boolean).length
+                  : 0) +
+                (stage.conversion_event_name ? 1 : 0) +
+                (stage.auto_cadence_workflow_id ? 1 : 0);
               const isExpanded = expandedStageKey === stage.stage_key;
 
               return (
@@ -393,22 +431,20 @@ export function KanbanColumnCustomizerModal({
                       )}
 
                       <div className="flex items-center gap-1">
-                        {isTasksPipe && (
-                          <Button
-                            type="button"
-                            variant={rulesCount + autoCount > 0 ? "secondary" : "ghost"}
-                            size="sm"
-                            onClick={() =>
-                              setExpandedStageKey((cur) => (cur === stage.stage_key ? null : stage.stage_key))
-                            }
-                            className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-2 rounded-lg text-2xs font-semibold gap-1 cursor-pointer"
-                            title="Regras e automações desta fase"
-                          >
-                            <ShieldCheck className="size-3 text-primary" />
-                            <span className="font-mono">{rulesCount + autoCount}</span>
-                            {isExpanded ? <ChevronUp className="size-3" /> : <ChevronDown className="size-3" />}
-                          </Button>
-                        )}
+                        <Button
+                          type="button"
+                          variant={rulesCount + autoCount > 0 ? "secondary" : "ghost"}
+                          size="sm"
+                          onClick={() =>
+                            setExpandedStageKey((cur) => (cur === stage.stage_key ? null : stage.stage_key))
+                          }
+                          className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-2 rounded-lg text-2xs font-semibold gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          title="Conversão Meta/Google, cadência automática e regras"
+                        >
+                          <ShieldCheck className="size-3 text-primary" />
+                          <span className="font-mono">{rulesCount + autoCount}</span>
+                          {isExpanded ? <ChevronUp className="size-3" /> : <ChevronDown className="size-3" />}
+                        </Button>
 
                         <Button
                           type="button"
@@ -467,98 +503,149 @@ export function KanbanColumnCustomizerModal({
                     </div>
                   </div>
 
-                  {/* Painel Expandido de Regras & Automações do Pipe */}
-                  {isTasksPipe && isExpanded && (
-                    <div className="pt-3 border-t border-border/50 grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      {/* Regras Obrigatórias */}
-                      <div className="space-y-2">
-                        <span className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground block">
-                          Regras de Entrada na Fase
-                        </span>
+                  {/* Painel Expandido de Conversão Meta/Google, Cadência Automática & Regras */}
+                  {isExpanded && (
+                    <div className="pt-3 border-t border-border/50 space-y-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div className="space-y-1">
-                          {PHASE_RULE_TOGGLES.map((rule) => {
-                            const checked = Boolean(stage.phase_rules?.[rule.key]);
-                            return (
-                              <label
-                                key={rule.key}
-                                className="flex items-center gap-2 py-1 text-xs text-foreground cursor-pointer select-none"
-                              >
-                                <input
-                                  type="checkbox"
-                                  checked={checked}
-                                  onChange={() => handleToggleRule(idx, rule.key)}
-                                  className="size-4 rounded border-border accent-primary cursor-pointer"
-                                />
-                                <span>{rule.label}</span>
-                              </label>
-                            );
-                          })}
+                          <span className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground block">
+                            Conversão Meta CAPI / Google
+                          </span>
+                          <select
+                            aria-label={`Evento de conversão para ${stage.title}`}
+                            value={stage.conversion_event_name || ""}
+                            onChange={(e) =>
+                              handleStageConversionConfig(idx, {
+                                conversion_event_name: e.target.value || null,
+                              })
+                            }
+                            className="w-full h-11 min-h-11 sm:h-9 sm:min-h-0 px-2 rounded-lg text-xs bg-muted/40 border border-border/60 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                          >
+                            {CONVERSION_EVENT_OPTIONS.map((opt) => (
+                              <option key={opt.value || "auto"} value={opt.value}>
+                                {opt.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="space-y-1">
+                          <span className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground block">
+                            Cadência WhatsApp Automática
+                          </span>
+                          <select
+                            aria-label={`Cadência automática para ${stage.title}`}
+                            value={stage.auto_cadence_workflow_id || ""}
+                            onChange={(e) =>
+                              handleStageConversionConfig(idx, {
+                                auto_cadence_workflow_id: e.target.value || null,
+                              })
+                            }
+                            className="w-full h-11 min-h-11 sm:h-9 sm:min-h-0 px-2 rounded-lg text-xs bg-muted/40 border border-border/60 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                          >
+                            <option value="">Usar apenas gatilho padrão</option>
+                            {cadenceWorkflows.map((wf) => (
+                              <option key={wf.id} value={wf.id}>
+                                {wf.title} ({wf.status === "active" ? "Ativo" : "Rascunho"})
+                              </option>
+                            ))}
+                          </select>
                         </div>
                       </div>
 
-                      {/* Automações */}
-                      <div className="space-y-2">
-                        <span className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground block">
-                          Automações ao Mover
-                        </span>
-                        <div className="space-y-1">
-                          <label className="flex items-center gap-2 py-1 text-xs text-foreground cursor-pointer select-none">
-                            <input
-                              type="checkbox"
-                              checked={Boolean(stage.automations?.notify_assignees)}
-                              onChange={(e) =>
-                                handleAutomationChange(idx, { notify_assignees: e.target.checked })
-                              }
-                              className="size-4 rounded border-border accent-primary cursor-pointer"
-                            />
-                            <span>Notificar responsáveis</span>
-                          </label>
-                          <label className="flex items-center gap-2 py-1 text-xs text-foreground cursor-pointer select-none">
-                            <input
-                              type="checkbox"
-                              checked={Boolean(stage.automations?.notify_whatsapp)}
-                              onChange={(e) =>
-                                handleAutomationChange(idx, { notify_whatsapp: e.target.checked })
-                              }
-                              className="size-4 rounded border-border accent-primary cursor-pointer"
-                            />
-                            <span>Enviar aviso WhatsApp</span>
-                          </label>
-                          <label className="flex items-center gap-2 py-1 text-xs text-foreground cursor-pointer select-none">
-                            <input
-                              type="checkbox"
-                              checked={Boolean(stage.automations?.spawn_next_recurrence)}
-                              onChange={(e) =>
-                                handleAutomationChange(idx, {
-                                  spawn_next_recurrence: e.target.checked,
-                                })
-                              }
-                              className="size-4 rounded border-border accent-primary cursor-pointer"
-                            />
-                            <span>Gerar próxima recorrência</span>
-                          </label>
-                          <div className="pt-2 space-y-1">
-                            <span className="text-3xs font-medium text-muted-foreground block">
-                              Sincronizar Lead CRM vinculado
+                      {isTasksPipe && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-border/40">
+                          {/* Regras Obrigatórias */}
+                          <div className="space-y-2">
+                            <span className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground block">
+                              Regras de Entrada na Fase
                             </span>
-                            <select
-                              aria-label="Sincronizar status do Lead CRM"
-                              value={stage.automations?.sync_crm_lead_status || ""}
-                              onChange={(e) =>
-                                handleAutomationChange(idx, {
-                                  sync_crm_lead_status: (e.target.value || null) as any,
-                                })
-                              }
-                              className="w-full h-11 min-h-11 sm:h-8 sm:min-h-0 px-2 rounded-lg text-xs bg-muted/40 border border-border/60 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                            >
-                              <option value="">Não alterar CRM</option>
-                              <option value="in_progress">Em Atendimento</option>
-                              <option value="proposal_sent">Proposta Enviada</option>
-                              <option value="won">Negócio Ganho</option>
-                            </select>
+                            <div className="space-y-1">
+                              {PHASE_RULE_TOGGLES.map((rule) => {
+                                const checked = Boolean(stage.phase_rules?.[rule.key]);
+                                return (
+                                  <label
+                                    key={rule.key}
+                                    className="flex items-center gap-2 py-1 text-xs text-foreground cursor-pointer select-none"
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      onChange={() => handleToggleRule(idx, rule.key)}
+                                      className="size-4 rounded border-border accent-primary cursor-pointer"
+                                    />
+                                    <span>{rule.label}</span>
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          {/* Automações */}
+                          <div className="space-y-2">
+                            <span className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground block">
+                              Automações ao Mover
+                            </span>
+                            <div className="space-y-1">
+                              <label className="flex items-center gap-2 py-1 text-xs text-foreground cursor-pointer select-none">
+                                <input
+                                  type="checkbox"
+                                  checked={Boolean(stage.automations?.notify_assignees)}
+                                  onChange={(e) =>
+                                    handleAutomationChange(idx, { notify_assignees: e.target.checked })
+                                  }
+                                  className="size-4 rounded border-border accent-primary cursor-pointer"
+                                />
+                                <span>Notificar responsáveis</span>
+                              </label>
+                              <label className="flex items-center gap-2 py-1 text-xs text-foreground cursor-pointer select-none">
+                                <input
+                                  type="checkbox"
+                                  checked={Boolean(stage.automations?.notify_whatsapp)}
+                                  onChange={(e) =>
+                                    handleAutomationChange(idx, { notify_whatsapp: e.target.checked })
+                                  }
+                                  className="size-4 rounded border-border accent-primary cursor-pointer"
+                                />
+                                <span>Enviar aviso WhatsApp</span>
+                              </label>
+                              <label className="flex items-center gap-2 py-1 text-xs text-foreground cursor-pointer select-none">
+                                <input
+                                  type="checkbox"
+                                  checked={Boolean(stage.automations?.spawn_next_recurrence)}
+                                  onChange={(e) =>
+                                    handleAutomationChange(idx, {
+                                      spawn_next_recurrence: e.target.checked,
+                                    })
+                                  }
+                                  className="size-4 rounded border-border accent-primary cursor-pointer"
+                                />
+                                <span>Gerar próxima recorrência</span>
+                              </label>
+                              <div className="pt-2 space-y-1">
+                                <span className="text-3xs font-medium text-muted-foreground block">
+                                  Sincronizar Lead CRM vinculado
+                                </span>
+                                <select
+                                  aria-label="Sincronizar status do Lead CRM"
+                                  value={stage.automations?.sync_crm_lead_status || ""}
+                                  onChange={(e) =>
+                                    handleAutomationChange(idx, {
+                                      sync_crm_lead_status: (e.target.value || null) as any,
+                                    })
+                                  }
+                                  className="w-full h-11 min-h-11 sm:h-8 sm:min-h-0 px-2 rounded-lg text-xs bg-muted/40 border border-border/60 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                >
+                                  <option value="">Não alterar CRM</option>
+                                  <option value="in_progress">Em Atendimento</option>
+                                  <option value="proposal_sent">Proposta Enviada</option>
+                                  <option value="won">Negócio Ganho</option>
+                                </select>
+                              </div>
+                            </div>
                           </div>
                         </div>
-                      </div>
+                      )}
                     </div>
                   )}
                 </div>

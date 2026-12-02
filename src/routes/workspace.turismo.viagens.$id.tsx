@@ -14,6 +14,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFo
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
 import { getTripAggregate, saveConfirmationItem, saveTripPassenger, deleteTripPassenger, saveTripFinancialDetails, updateTripPortalCustomization, type TripAggregateDTO, type TripConfirmationItemDTO, type TripPassengerDTO } from "@/services/travel-lifecycle.functions";
+import { releaseTripVouchersToTraveler } from "@/services/travel-vouchers.functions";
 import { TripOperationalStructureEditor, TripOfficialDocumentsPanel } from "@/components/tourism/trips/trip-post-sale-editors";
 import { MediaGalleryField } from "@/components/ui/media-gallery-field";
 import { ImageUpload } from "@/components/ui/image-upload";
@@ -26,6 +27,9 @@ import { exportElementAsPdf } from "@/lib/pdf-export";
 import { formatMoney } from "@/lib/money";
 import { FAMOUS_HOTEL_PRESETS } from "@/lib/tourism/hotel-presets";
 import { CancellationPenaltyCalculatorDialog } from "@/components/turismo/cancellation-penalty-calculator-dialog";
+import { TripPaymentReceiptCard } from "@/components/turismo/trip-payment-receipt-card";
+import { PenaltyMiniTimer } from "@/components/turismo/trip-policies-and-penalty-modal";
+import { AgencyPostIssuanceCurationPanel } from "@/components/turismo/agency-post-issuance-curation-panel";
 
 export const Route = createFileRoute("/workspace/turismo/viagens/$id")({
   head: ({ loaderData }: any) => ({
@@ -779,8 +783,20 @@ function WorkspaceTripDetailPage() {
                   </div>
                 )}
               </div>
+
+              <PenaltyMiniTimer
+                tiers={trip.tariff_rules?.penalty_tiers}
+                agencyPenaltyPct={trip.tariff_rules?.agency_penalty_pct ?? 30}
+                totalPackageCents={trip.total_cents || 0}
+              />
             </div>
           )}
+
+          <TripPaymentReceiptCard
+            financialDetails={trip.financial_details}
+            operatorName={trip.operator_name}
+            totalTripCents={trip.total_cents || 0}
+          />
 
           {/* Card de Condições Financeiras & Boletos */}
           {(trip.financial_details || trip.payment_method) && (
@@ -1060,13 +1076,20 @@ function WorkspaceTripDetailPage() {
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => { /* focus-visible:ring-2 */
-                    toast.success(`Vouchers emitidos e atualizados para todos os ${aggregate.passengers.length} viajantes! Disponíveis na Carteira Digital.`);
+                  onClick={async () => {
+                    try {
+                      await releaseTripVouchersToTraveler({ data: { tripId: trip.id } });
+                      const refreshed = await getTripAggregate({ data: { tripId: trip.id } }).catch(() => null);
+                      if (refreshed) setAggregate(refreshed);
+                      toast.success(`Vouchers liberados para todos os ${aggregate.passengers.length} viajantes no Portal Digital.`);
+                    } catch (err: any) {
+                      toast.error(err?.message || "Erro ao liberar vouchers para os viajantes.");
+                    }
                   }}
                   className="rounded-lg text-xs font-bold gap-2 h-11 px-4 cursor-pointer border-primary/30 text-primary hover:bg-primary/5"
                 >
                   <Ticket className="size-3.5" />
-                  <span>Emitir Vouchers para Todos ({aggregate.passengers.length})</span>
+                  <span>Liberar Vouchers para Todos ({aggregate.passengers.length})</span>
                 </Button>
               )}
 
@@ -1462,7 +1485,16 @@ function WorkspaceTripDetailPage() {
               <FileCheck2 className="size-8 mx-auto text-muted-foreground/50" />
               <p>Nenhum contrato digital foi gerado automaticamente.</p>
               <Button asChild className="rounded-lg text-xs font-bold h-11 min-h-11 px-3">
-                <Link to="/workspace/turismo/contratos">Emitir Novo Contrato</Link>
+                <Link
+                  to="/workspace/contratos/novo"
+                  search={{
+                    source: trip.proposal_id ? "proposal" : "blank",
+                    proposalId: trip.proposal_id || undefined,
+                    niche: "tourism",
+                  } as any}
+                >
+                  Emitir Novo Contrato
+                </Link>
               </Button>
             </div>
           )}
@@ -1709,39 +1741,48 @@ function WorkspaceTripDetailPage() {
                   className="hidden"
                   onChange={async (e) => {
                     const file = e.target.files?.[0];
+                    e.target.value = "";
                     if (!file) return;
+                    if (file.size > 15 * 1024 * 1024) {
+                      toast.error("O arquivo de carnê/boleto deve ter no máximo 15 MB.");
+                      return;
+                    }
                     setIsOcrBoletoLoading(true);
                     try {
-                      const reader = new FileReader();
-                      reader.onload = async () => {
-                        const base64 = (reader.result as string).split(",")[1];
-                        const res = await processBoletoOcr({
-                          data: {
-                            fileBase64: base64,
-                            fileMime: file.type,
-                            fileName: file.name,
-                          },
-                        });
-                        const installments = res.data.installments ?? [];
-                        if (res.success && installments.length > 0) {
-                          setFinancialInstallments((prev) => [
-                            ...prev,
-                            ...installments.map((inst, i) => ({
-                              id: crypto.randomUUID(),
-                              ...inst,
-                            })),
-                          ]);
-                          toast.success(`OCR concluído: ${installments.length} parcelas extraídas com sucesso!`);
-                        } else {
-                          toast.warning("Nenhuma parcela foi identificada no arquivo.");
-                        }
-                      };
-                      reader.readAsDataURL(file);
+                      const dataUrl = await new Promise<string>((resolve, reject) => {
+                        const reader = new FileReader();
+                        reader.onload = () => resolve(String(reader.result || ""));
+                        reader.onerror = () => reject(reader.error || new Error("Falha ao ler arquivo local."));
+                        reader.readAsDataURL(file);
+                      });
+                      const base64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl;
+                      const resolvedMime =
+                        file.type ||
+                        (file.name.toLowerCase().endsWith(".pdf") ? "application/pdf" : "image/jpeg");
+                      const res = await processBoletoOcr({
+                        data: {
+                          fileBase64: base64,
+                          fileMime: resolvedMime,
+                          fileName: file.name,
+                        },
+                      });
+                      const installments = res.data.installments ?? [];
+                      if (res.success && installments.length > 0) {
+                        setFinancialInstallments((prev) => [
+                          ...prev,
+                          ...installments.map((inst) => ({
+                            id: crypto.randomUUID(),
+                            ...inst,
+                          })),
+                        ]);
+                        toast.success(`OCR concluído: ${installments.length} parcelas extraídas com sucesso!`);
+                      } else {
+                        toast.warning("Nenhuma parcela foi identificada no arquivo.");
+                      }
                     } catch (err: any) {
                       toast.error(err?.message || "Erro ao processar boleto com IA.");
                     } finally {
                       setIsOcrBoletoLoading(false);
-                      e.target.value = "";
                     }
                   }}
                 />
@@ -2239,6 +2280,15 @@ function WorkspaceTripDetailPage() {
               </div>
             )}
           </div>
+
+          <AgencyPostIssuanceCurationPanel
+            tripId={trip.id}
+            initialPortalContent={initialPortalContent}
+            onSaved={async () => {
+              const updated = await getTripAggregate({ data: { tripId: trip.id } }).catch(() => null);
+              if (updated) setAggregate(updated);
+            }}
+          />
         </div>
       )}
 
@@ -2550,7 +2600,7 @@ function WorkspaceTripDetailPage() {
       <CancellationPenaltyCalculatorDialog
         open={isPenaltyCalculatorOpen}
         onOpenChange={setIsPenaltyCalculatorOpen}
-        defaultTripTotalCents={trip.total_cents || 100000}
+        defaultTripTotalCents={trip.total_cents || 0}
         departureDate={trip.travel_start_date || undefined}
       />
     </div>

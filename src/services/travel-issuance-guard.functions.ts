@@ -11,6 +11,11 @@ import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
 import { parseUniversalDocumentOCR } from "@/services/multimodal-ocr.functions";
 import { formatMoney } from "@/lib/money";
+import {
+  extractJsonFromAiText,
+  normalizeMultimodalMedia,
+  parseSupabaseStorageUrl,
+} from "@/lib/ai/multimodal-payload";
 
 // ─── 1. Comparador Fonético e de Divergência de Grafia (Anti-Erro Aéreo) ────
 
@@ -170,12 +175,15 @@ export const evaluateIssuanceEligibility = createServerFn({ method: "POST" })
 
 // ─── 3. Verificação de Divergência de Nomes e Documentos via IA ─────────────
 
+const isValidMediaSource = (v: string) =>
+  /^https?:\/\//i.test(v) || /^data:[^;]+;base64,/i.test(v);
+
 export const VerifyTravelerDocumentSchema = z.object({
   typedName: z.string().min(2, "Nome digitado obrigatório"),
   typedCpf: z.string().min(11, "CPF digitado obrigatório"),
   typedBirthDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data de nascimento inválida (AAAA-MM-DD)"),
-  documentImageUrl: z.string().url("URL da foto do documento obrigatória"),
-  selfieImageUrl: z.string().url().optional().nullable(),
+  documentImageUrl: z.string().refine(isValidMediaSource, "URL ou base64 do documento obrigatório"),
+  selfieImageUrl: z.string().refine(isValidMediaSource).optional().nullable(),
   productType: z.enum(["flight", "hotel", "bus", "package"]).default("flight"),
 });
 
@@ -193,45 +201,87 @@ export const verifyTravelerDocumentMatch = createServerFn({ method: "POST" })
       correctedName: string;
     };
   }> => {
-    // 1. Carrega imagem real do documento (converte URL https para base64 quando necessário) e extrai via OCR real
+    // 1. Carrega mídia real (HTTP, Storage privado/público ou Data URL) e aplica extração mecânica em PDF
     let base64Image = data.documentImageUrl;
     let mimeType = "image/jpeg";
     if (/^https?:\/\//i.test(data.documentImageUrl)) {
-      const imgResp = await fetch(data.documentImageUrl);
-      if (!imgResp.ok) {
-        throw new Error("Não foi possível baixar a imagem do documento oficial para conferência OCR.");
+      const db = getServerClient();
+      const storageRef = parseSupabaseStorageUrl(data.documentImageUrl);
+      let loadedFromStorage = false;
+      if (storageRef) {
+        const { data: blobData } = await db.storage
+          .from(storageRef.bucket)
+          .download(storageRef.path)
+          .catch(() => ({ data: null }));
+        if (blobData) {
+          const arrayBuf = await blobData.arrayBuffer();
+          mimeType = (blobData.type || "").split(";")[0].trim() || (storageRef.path.toLowerCase().endsWith(".pdf") ? "application/pdf" : "image/jpeg");
+          base64Image = Buffer.from(arrayBuf).toString("base64");
+          loadedFromStorage = true;
+        }
       }
-      mimeType = imgResp.headers.get("content-type") || "image/jpeg";
-      const arrayBuf = await imgResp.arrayBuffer();
-      base64Image = Buffer.from(arrayBuf).toString("base64");
-    } else if (base64Image.startsWith("data:")) {
-      const mimeMatch = base64Image.match(/^data:([^;]+);base64,(.+)$/i);
-      if (mimeMatch) {
-        mimeType = mimeMatch[1];
-        base64Image = mimeMatch[2];
+      if (!loadedFromStorage) {
+        const imgResp = await fetch(data.documentImageUrl, { signal: AbortSignal.timeout(25000) });
+        if (!imgResp.ok) {
+          throw new Error("Não foi possível baixar o arquivo do documento oficial para conferência OCR.");
+        }
+        mimeType = (imgResp.headers.get("content-type") || "image/jpeg").split(";")[0].trim();
+        const arrayBuf = await imgResp.arrayBuffer();
+        base64Image = Buffer.from(arrayBuf).toString("base64");
       }
+    }
+
+    const normalizedMedia = normalizeMultimodalMedia({ mimeType, base64: base64Image });
+    base64Image = normalizedMedia.base64;
+    mimeType = normalizedMedia.mimeType;
+
+    let mechanicalText = "";
+    let effectiveImages: Array<{ mimeType: string; base64: string }> = [
+      { mimeType, base64: base64Image },
+    ];
+    try {
+      const { extractDocumentMechanically } = await import("./mechanical-document-extractor.server");
+      const mech = await extractDocumentMechanically({
+        base64: base64Image,
+        mimeType,
+        name: normalizedMedia.filename,
+      });
+      if (mech?.text && !mech.needsVisionModel && mech.text.trim().length >= 25) {
+        mechanicalText = mech.text.trim();
+        effectiveImages = [];
+      } else if (mech?.imagePages && mech.imagePages.length > 0) {
+        effectiveImages = mech.imagePages;
+      }
+    } catch {
+      // prossegue com envio multimodal direto
     }
 
     const { executeUnifiedAiCall } = await import("./api-orchestrator.functions");
     const aiRes = await executeUnifiedAiCall({
       feature: "traveler_kyc_document_match",
-      taskType: "ocr_extraction",
-      preferredProvider: "gemini",
+      taskType: effectiveImages.length === 0 ? "fast_json" : "ocr",
+      preferredProvider: effectiveImages.length === 0 ? "groq" : "gemini",
       responseFormat: "json_object",
       expectJson: true,
       temperature: 0.0,
-      images: [{ mimeType, base64: base64Image }],
-      systemPrompt: `Extraia ESTRITAMENTE os dados impressos no documento oficial com foto (RG, CNH ou Passaporte).
-NUNCA invente ou presuma dados não visíveis na imagem. Se ilegível, retorne null.
+      images: effectiveImages,
+      systemPrompt: `Extraia ESTRITAMENTE os dados impressos no documento oficial com foto (RG, CNH, CNH Digital PDF ou Passaporte).
+NUNCA invente ou presuma dados não visíveis na imagem/documento. Se ilegível, retorne null.
 JSON: {"full_name": string|null, "cpf": string|null, "birth_date": "YYYY-MM-DD"|null}`,
-      userPrompt: "Leia o nome completo, CPF e data de nascimento diretamente do documento oficial anexado.",
+      userPrompt: mechanicalText
+        ? `Leia o nome completo, CPF e data de nascimento diretamente do texto extraído do documento oficial:\n\n${mechanicalText.slice(0, 15000)}`
+        : "Leia o nome completo, CPF e data de nascimento diretamente do documento oficial anexado.",
     });
 
-    const parsedDoc = (
+    const rawParsed =
       aiRes?.parsedJson && typeof aiRes.parsedJson === "object"
         ? aiRes.parsedJson
-        : JSON.parse(String(aiRes?.content || aiRes?.text || "{}").replace(/```json|```/gi, "").trim())
-    ) as { full_name?: string | null; cpf?: string | null; birth_date?: string | null };
+        : extractJsonFromAiText(String(aiRes?.content || aiRes?.text || ""));
+    const parsedDoc = (rawParsed && typeof rawParsed === "object" ? rawParsed : {}) as {
+      full_name?: string | null;
+      cpf?: string | null;
+      birth_date?: string | null;
+    };
 
     const extractedDocName = typeof parsedDoc?.full_name === "string" ? parsedDoc.full_name.trim() : "";
     if (!extractedDocName) {
@@ -278,9 +328,9 @@ export const SubmitTravelerKycSchema = z.object({
   fullName: z.string().min(2),
   documentType: z.enum(["rg", "cnh", "passport"]),
   documentNumber: z.string().min(5),
-  documentFrontUrl: z.string().url(),
-  documentBackUrl: z.string().url().optional().nullable(),
-  selfieUrl: z.string().url(),
+  documentFrontUrl: z.string().refine(isValidMediaSource, "Documento obrigatório"),
+  documentBackUrl: z.string().refine(isValidMediaSource).optional().nullable(),
+  selfieUrl: z.string().refine(isValidMediaSource, "Selfie obrigatória"),
   latitude: z.number().optional().nullable(),
   longitude: z.number().optional().nullable(),
   locationAccuracyMeters: z.number().optional().nullable(),

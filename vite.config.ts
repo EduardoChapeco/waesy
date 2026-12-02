@@ -96,6 +96,7 @@ const SSR_CLIENT_ONLY_COMPONENTS = [
   { subpath: "components/chat/whatsapp-team-sectors-drawer" },
   { subpath: "components/commercial/lead-commission-calculator-sheet" },
   { subpath: "components/workspace/kanban/kanban-column-customizer-modal" },
+  { subpath: "components/workspace/kanban/ignored-commercial-contacts-drawer" },
   { subpath: "components/dossier/customer-360-printable-dossier" },
   { subpath: "components/admin/product-editor/product-editor-sticky-bar" },
   // Fase 6 (EARS-RES-03): Shims SSR exclusivos de cliente (editores, studios, modais e paineis autenticados)
@@ -157,6 +158,23 @@ const SSR_CLIENT_ONLY_COMPONENTS = [
   { subpath: "components/admin/catalog/variant-matrix-grid" },
   { subpath: "components/chat/chat-composer", barrel: "/components/chat/index.ts", rel: "./chat-composer" },
   { subpath: "components/crm/LeadInspirationMoodboard" },
+  // Redução de bundle SSR para teto < 24.5 MB (modais/painéis autenticados exclusivos de cliente)
+  { subpath: "components/tasks/task-detail-sheet" },
+  { subpath: "components/tasks/new-task-modal" },
+  { subpath: "components/email/CorporateEmailInboxPane", barrel: "/components/email/CorporateEmailWorkspace.tsx", rel: "./CorporateEmailInboxPane" },
+  { subpath: "components/hr/EmployeeFullProfileModal" },
+  { subpath: "components/workspace/CustomerDrawer360" },
+  { subpath: "components/workspace/workspace-quick-chat-dock", barrel: "/components/workspace/workspace-shell.tsx", rel: "./workspace-quick-chat-dock" },
+  { subpath: "components/workspace/dashboard/PolymorphicDashboardRenderer" },
+  { subpath: "components/crm/NewClientWizard" },
+  { subpath: "components/marketing/MarketingByokVaultPanel" },
+  { subpath: "components/marketing/MarketingSourcesMultiPixelPanel" },
+  { subpath: "components/admin/waesy-cloud-integration-panel" },
+  { subpath: "components/tourism/vouchers/voucher-creation-sheet" },
+  { subpath: "components/workspace/PartnerAgreementEditor" },
+  { subpath: "components/tourism/groups/group-tour-content-editor" },
+  { subpath: "components/tourism/travel-quote-modal" },
+  { subpath: "components/classifieds/creator/SpecializedClassifiedEditor" },
 ];
 
 const clientOnlyServerCoreGuard = {

@@ -7,8 +7,7 @@
  */
 
 import { useState, useMemo, useEffect } from "react";
-import { Users, DollarSign, Compass, Car, Home, Scale, ShoppingBag, Briefcase, Search, Star, Plus, Check } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { Users, DollarSign, Compass, Car, Home, Scale, ShoppingBag, Briefcase, Search, Plus, Check } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { CONTRACT_SEMANTIC_GROUPS, type ContractSemanticVariable } from "@/lib/contracts/contract-semantic-dictionary";
@@ -103,36 +102,17 @@ export function ContractVariablePicker({
   };
 
   return (
-    <div className={cn("p-4 rounded-lg bg-card border border-border/70 shadow-xs space-y-4", className)}>
-      {/* Cabeçalho da Barra — Comercial & Direto */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="size-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
-            <Star className="size-4.5" />
-          </div>
-          <div>
-            <h4 className="text-sm font-bold text-foreground flex items-center gap-2">
-              Campos Automáticos
-              <Badge variant="outline" className="text-xs font-semibold py-1 px-2 bg-muted/40">
-                Preenchimento Inteligente
-              </Badge>
-            </h4>
-            <p className="text-xs text-muted-foreground">
-              Toque em qualquer dado para inserir no contrato. O sistema preenche na hora da venda.
-            </p>
-          </div>
-        </div>
-
-        {/* Busca rápida com altura confortável (40px) */}
-        <div className="relative w-full sm:w-64">
-          <Search className="size-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Buscar dado (ex: placa, valor)..."
-            className="h-9.5 pl-9 text-xs sm:text-sm rounded-lg bg-background border-border/70"
-          />
-        </div>
+    <div className={cn("space-y-3", className)}>
+      {/* Busca rápida minimalista */}
+      <div className="relative w-full">
+        <Search className="size-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          value={searchTerm}
+          onChange={(e) => setSearchTerm(e.target.value)}
+          placeholder="Buscar campo (ex: nome, valor)..."
+          aria-label="Buscar campo automático"
+          className="h-11 sm:h-9 pl-8 text-xs rounded-lg bg-muted/30 border-border/60"
+        />
       </div>
 
       {/* Abas dos Nichos */}
@@ -147,16 +127,17 @@ export function ContractVariablePicker({
                 key={group.id}
                 type="button"
                 onClick={() => setActiveNiche(group.id)}
-                className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
-                  "inline-flex items-center gap-2 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors duration-200 whitespace-nowrap cursor-pointer border min-h-11 sm:min-h-9",
+                className={cn(
+                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  "inline-flex items-center gap-2 px-3 py-2 rounded-md text-xs font-medium transition-colors duration-150 whitespace-nowrap cursor-pointer border min-h-11 sm:min-h-8",
                   isActive
-                    ? cn("shadow-xs ring-1 ring-primary/20", colors.bg, colors.text, colors.border)
-                    : "bg-muted/40 text-muted-foreground border-transparent hover:text-foreground hover:bg-muted/70"
+                    ? cn(colors.bg, colors.text, colors.border)
+                    : "bg-transparent text-muted-foreground border-border/50 hover:text-foreground hover:bg-muted/50"
                 )}
               >
                 {NICHE_ICONS[group.id]}
                 <span>{group.name}</span>
-                <span className="text-xs opacity-75">({group.variables.length})</span>
+                <span className="text-2xs opacity-70 tabular-nums">{group.variables.length}</span>
               </button>
             );
           })}
@@ -164,24 +145,23 @@ export function ContractVariablePicker({
             <button
               type="button"
               onClick={() => setShowAllNiches((prev) => !prev)}
-              className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring inline-flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium bg-background border border-border/70 text-muted-foreground hover:text-foreground cursor-pointer min-h-11 sm:min-h-9"
+              className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring inline-flex items-center gap-2 px-3 py-2 rounded-md text-xs font-medium bg-transparent border border-border/50 text-muted-foreground hover:text-foreground cursor-pointer min-h-11 sm:min-h-8"
             >
-              {showAllNiches ? "Apenas do meu setor" : "Ver outros setores"}
+              {showAllNiches ? "Meu setor" : "Todos"}
             </button>
           )}
         </div>
       )}
 
-      {/* Grade de Badges Dinâmicos com Alvos de Toque Confortáveis */}
+      {/* Grade de Chips com Alvos de Toque Confortáveis */}
       <TooltipProvider delayDuration={150}>
-        <div className="flex flex-wrap gap-2 max-h-56 overflow-y-auto pr-1">
+        <div className="flex flex-wrap gap-2 max-h-52 overflow-y-auto pr-1">
           {filteredVariables.length === 0 ? (
-            <div className="w-full py-6 text-center text-xs sm:text-sm text-muted-foreground">
-              Nenhum dado encontrado para &quot;{searchTerm}&quot;.
+            <div className="w-full py-4 text-center text-xs text-muted-foreground">
+              Nenhum campo encontrado para &quot;{searchTerm}&quot;.
             </div>
           ) : (
             filteredVariables.map((variable) => {
-              const colors = NICHE_COLORS[variable.category] || NICHE_COLORS.geral;
               const isJustInserted = lastInserted === variable.token;
 
               return (
@@ -190,28 +170,25 @@ export function ContractVariablePicker({
                     <button
                       type="button"
                       onClick={() => handleSelect(variable)}
-                      className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
-                        "inline-flex items-center gap-2 px-3 py-2 rounded-lg text-xs sm:text-sm font-medium border transition-colors duration-200 cursor-pointer min-h-11",
-                        colors.bg,
-                        colors.text,
-                        colors.border,
-                        colors.hover,
-                        isJustInserted && "ring-2 ring-primary scale-105"
+                      className={cn(
+                        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        "inline-flex items-center gap-2 px-3 py-2 rounded-md text-xs font-medium border border-border/60 bg-muted/30 text-foreground hover:bg-muted/70 transition-colors duration-150 cursor-pointer min-h-11 sm:min-h-8",
+                        isJustInserted && "ring-2 ring-primary bg-primary/10 text-primary border-primary/30"
                       )}
                     >
                       {isJustInserted ? (
-                        <Check className="size-3.5 text-emerald-500 animate-in zoom-in" />
+                        <Check className="size-3 text-emerald-600 shrink-0" />
                       ) : (
-                        <Plus className="size-3.5 opacity-60" />
+                        <Plus className="size-3 text-muted-foreground shrink-0" />
                       )}
-                      <span className="font-semibold">{variable.label}</span>
+                      <span>{variable.label}</span>
                     </button>
                   </TooltipTrigger>
                   <TooltipContent side="top" className="max-w-xs text-xs space-y-2 p-3 rounded-lg">
-                    <p className="font-bold text-sm text-foreground">{variable.label}</p>
+                    <p className="font-semibold text-foreground">{variable.label}</p>
                     <p className="text-muted-foreground leading-relaxed">{variable.description}</p>
-                    <div className="pt-2 border-t border-border/40 text-xs text-primary font-medium">
-                      Exemplo preenchido: <span className="text-foreground font-semibold">&quot;{variable.example}&quot;</span>
+                    <div className="pt-2 border-t border-border/40 text-2xs text-muted-foreground">
+                      Ex.: <span className="text-foreground font-medium">&quot;{variable.example}&quot;</span>
                     </div>
                   </TooltipContent>
                 </Tooltip>

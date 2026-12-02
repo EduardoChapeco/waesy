@@ -38,6 +38,8 @@ const state = vi.hoisted(() => ({
   lastQuoteOrFilter: null as string | null,
   rpcCalls: [] as Array<{ fn: string; args: any }>,
   quoteRows: [] as Record<string, any>[],
+  leadRows: [] as Record<string, any>[],
+  lastLeadUpdate: null as Record<string, any> | null,
 }));
 
 vi.mock("@tanstack/react-start", () => ({
@@ -162,9 +164,24 @@ vi.mock("@/lib/supabase", () => {
         if (table === "travel_proposal_acceptances") {
           return { data: null, error: null };
         }
+        if (table === "leads_crm") {
+          const idFilter = eqFilters.find(([c]) => c === "id")?.[1];
+          const found = idFilter ? state.leadRows.find((r) => r.id === idFilter) : state.leadRows[0];
+          return { data: found || null, error: null };
+        }
         return { data: null, error: null };
       },
       then: (resolve: (val: any) => any) => {
+        if (table === "leads_crm") {
+          if (pendingAction === "update") {
+            state.lastLeadUpdate = pendingPayload;
+            const idFilter = eqFilters.find(([c]) => c === "id")?.[1];
+            state.leadRows = state.leadRows.map((r) => (r.id === idFilter ? { ...r, ...pendingPayload } : r));
+          } else if (pendingAction === "insert" && pendingPayload) {
+            state.leadRows.push(pendingPayload);
+          }
+          return Promise.resolve({ data: state.leadRows, error: null }).then(resolve);
+        }
         if (table === "travel_quotes") {
           if (pendingAction === "update") {
             return Promise.resolve({ data: [{ id: QUOTE_ID }], error: null }).then(resolve);
@@ -714,5 +731,63 @@ describe("Proposals Workspace & Public Route UI Contract Integrity", () => {
     );
     expect(sidebar360Src).not.toContain("/proposta/${q.id}");
     expect(sidebar360Src).toContain("/proposta/${safeToken}");
+  });
+
+  it("não duplica lead nem regride status 'won' ao gerar proposta no UnifiedProposalWorkspace", async () => {
+    const workspaceSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "src/components/tourism/unified-proposal-workspace.tsx"),
+      "utf8",
+    );
+    expect(workspaceSrc).toContain("lead_id: knownLeadId");
+    expect(workspaceSrc).toContain("leadId: resolvedEffectiveLeadId");
+
+    // Simula lead já confirmado ("won") recebendo uma nova proposta sent
+    const wonLeadId = "11111111-1111-4111-8111-111111111999";
+    state.leadRows = [
+      {
+        id: wonLeadId,
+        store_id: STORE_A,
+        full_name: "Samuel Schorr",
+        phone: "+5549991423513",
+        status: "won",
+        pipeline_stage: "won",
+        checklist: [],
+        custom_fields: { kanban_stage_key: "won", kanban_stage_purpose: "won" },
+      },
+    ];
+
+    const initialLeadsCount = state.leadRows.length;
+
+    const quoteRes = await createAgencyTravelQuote({
+      data: {
+        lead_id: wonLeadId,
+        contact_name: "Samuel Schorr",
+        contact_whatsapp: "+5549991423513",
+        destination_city: "Ipojuca",
+        trip_type: "air_package",
+        source: "workspace_unified_proposal",
+      },
+    });
+    expect(quoteRes.leadId).toBe(wonLeadId);
+    expect(state.leadRows.length).toBe(initialLeadsCount);
+
+    await createTravelProposal({
+      data: {
+        quoteId: quoteRes.id,
+        leadId: wonLeadId,
+        title: "Proposta Porto de Galinhas",
+        destinationCity: "Ipojuca",
+        clientName: "Samuel Schorr",
+        clientWhatsapp: "+5549991423513",
+        status: "sent",
+        pricing: { total_price_cents: 645000, total_cents: 645000 },
+      },
+    });
+
+    const updatedWonLead = state.leadRows.find((l: any) => l.id === wonLeadId);
+    expect(updatedWonLead?.status).toBe("won");
+    expect(updatedWonLead?.custom_fields?.kanban_stage_purpose).toBe("won");
+    expect(updatedWonLead?.custom_fields?.proposal_status).toBe("sent");
+    expect(state.leadRows.length).toBe(initialLeadsCount);
   });
 });

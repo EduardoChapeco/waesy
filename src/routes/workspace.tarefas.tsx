@@ -16,14 +16,20 @@ import {
   Settings2,
   BarChart3,
   X,
+  Archive,
 } from "lucide-react";
 
 import { ErrorState } from "@/components/state/states";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SegmentedControl } from "@/design-system/components";
+import { cn } from "@/lib/utils";
+import { MANAGER_ROLES } from "@/lib/identity-core";
 
-import { getStoreSettings } from "@/services/store.functions";
+import {
+  ensureWorkspaceStoreSettings,
+  ensureWorkspaceSession,
+} from "@/lib/workspace-route-cache";
 import {
   listWorkspaceTasks,
   moveTaskToPhase,
@@ -64,16 +70,33 @@ const EMPTY_RESOURCES: TaskWorkspaceResources = {
 };
 
 export const Route = createFileRoute("/workspace/tarefas")({
+  staleTime: 60_000,
+  gcTime: 300_000,
   head: () => ({ meta: [{ title: "Tarefas | Workspace Waesy" }] }),
   validateSearch: (search: Record<string, unknown>): { taskId?: string } => ({
     taskId: typeof search.taskId === "string" ? search.taskId : undefined,
   }),
-  loader: async () => {
+  loader: async ({ context }) => {
     try {
-      const store = await getStoreSettings();
+      const [store, session] = await Promise.all([
+        ensureWorkspaceStoreSettings((context as any)?.queryClient),
+        ensureWorkspaceSession((context as any)?.queryClient).catch(() => null),
+      ]);
       const storeId = store?.id || "";
+      const role = String(session?.role || "").toLowerCase();
+      const canPermanentDelete = Boolean(
+        session?.isPlatformAdmin ||
+          session?.isMaster ||
+          (MANAGER_ROLES as readonly string[]).includes(role) ||
+          (Array.isArray(session?.memberships) &&
+            session.memberships.some(
+              (m: any) =>
+                m.store_id === storeId &&
+                (MANAGER_ROLES as readonly string[]).includes(String(m.role || "").toLowerCase()),
+            )),
+      );
       const [tasks, digest, stages, resources] = await Promise.all([
-        storeId ? listWorkspaceTasks({ data: { store_id: storeId } }) : [],
+        storeId ? listWorkspaceTasks({ data: { store_id: storeId, include_archived: true } }) : [],
         storeId ? getDailyTaskDigest({ data: { store_id: storeId } }) : null,
         storeId ? listKanbanStages({ data: { storeId, module: "tasks" } }) : [],
         storeId
@@ -82,6 +105,7 @@ export const Route = createFileRoute("/workspace/tarefas")({
       ]);
       return {
         store,
+        canPermanentDelete,
         initialTasks: (tasks || []) as WorkspaceTask[],
         initialDigest: digest,
         initialStages: (stages || []) as KanbanStageDTO[],
@@ -92,6 +116,7 @@ export const Route = createFileRoute("/workspace/tarefas")({
       console.error("[loader:workspace.tarefas] Unhandled loader error:", err);
       return {
         store: null,
+        canPermanentDelete: false,
         initialTasks: [] as WorkspaceTask[],
         initialDigest: null,
         initialStages: [] as KanbanStageDTO[],
@@ -106,6 +131,7 @@ export const Route = createFileRoute("/workspace/tarefas")({
 function WorkspaceTasksPage() {
   const {
     store,
+    canPermanentDelete = false,
     initialTasks,
     initialDigest,
     initialStages,
@@ -122,7 +148,19 @@ function WorkspaceTasksPage() {
   const [digest, setDigest] = useState(initialDigest);
   const [isReloading, setIsReloading] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<"my-day" | "all" | "urgent" | "done">("all");
+  useEffect(() => {
+    setTasks(initialTasks || []);
+  }, [initialTasks]);
+
+  useEffect(() => {
+    setStages(initialStages || []);
+  }, [initialStages]);
+
+  useEffect(() => {
+    setDigest(initialDigest);
+  }, [initialDigest]);
+
+  const [activeTab, setActiveTab] = useState<"my-day" | "all" | "urgent" | "done" | "archived">("all");
   const { currentView: viewMode, setViewMode } = useWorkspaceViewMode({
     module: "tarefas",
     defaultMode: "kanban",
@@ -179,7 +217,7 @@ function WorkspaceTasksPage() {
     setIsReloading(true);
     try {
       const [updatedTasks, updatedDigest] = await Promise.all([
-        listWorkspaceTasks({ data: { store_id: storeId } }),
+        listWorkspaceTasks({ data: { store_id: storeId, include_archived: true } }),
         getDailyTaskDigest({ data: { store_id: storeId } }),
       ]);
       const nextList = (updatedTasks || []) as WorkspaceTask[];
@@ -300,9 +338,14 @@ function WorkspaceTasksPage() {
     const q = searchQuery.trim().toLowerCase();
 
     return tasks.filter((t) => {
-      if (activeTab === "my-day" && !t.is_my_day) return false;
-      if (activeTab === "urgent" && t.priority !== "urgent" && t.priority !== "high") return false;
-      if (activeTab === "done" && t.status !== "done") return false;
+      if (activeTab === "archived") {
+        if (t.status !== "archived") return false;
+      } else {
+        if (t.status === "archived") return false;
+        if (activeTab === "my-day" && !t.is_my_day) return false;
+        if (activeTab === "urgent" && t.priority !== "urgent" && t.priority !== "high") return false;
+        if (activeTab === "done" && t.status !== "done") return false;
+      }
 
       if (priorityFilter !== "all" && t.priority !== priorityFilter) return false;
       if (contextFilter !== "all" && t.context_type !== contextFilter) return false;
@@ -364,9 +407,14 @@ function WorkspaceTasksPage() {
     searchQuery,
   ]);
 
+  const activeNonArchivedTasks = useMemo(
+    () => tasks.filter((t) => t.status !== "archived"),
+    [tasks],
+  );
+
   const analytics = useMemo(
-    () => computeTasksAnalyticsMetrics(tasks, resources.staff || []),
-    [tasks, resources.staff],
+    () => computeTasksAnalyticsMetrics(activeNonArchivedTasks, resources.staff || []),
+    [activeNonArchivedTasks, resources.staff],
   );
 
   // Indicadores do Dashboard Sob Demanda (Lead Time, Atrasos, Produtividade)
@@ -389,13 +437,13 @@ function WorkspaceTasksPage() {
       {
         id: "my-day",
         label: "Meu Dia",
-        value: digest?.myDayCount ?? tasks.filter((t) => t.is_my_day && t.status !== "done").length,
+        value: digest?.myDayCount ?? activeNonArchivedTasks.filter((t) => t.is_my_day && t.status !== "done").length,
         icon: Sun,
       },
       {
         id: "pending",
         label: "Abertas",
-        value: digest?.pendingCount ?? tasks.filter((t) => t.status !== "done").length,
+        value: digest?.pendingCount ?? activeNonArchivedTasks.filter((t) => t.status !== "done").length,
         icon: ListTodo,
       },
       {
@@ -403,7 +451,7 @@ function WorkspaceTasksPage() {
         label: "Alta e Urgente",
         value:
           digest?.urgentCount ??
-          tasks.filter((t) => (t.priority === "urgent" || t.priority === "high") && t.status !== "done").length,
+          activeNonArchivedTasks.filter((t) => (t.priority === "urgent" || t.priority === "high") && t.status !== "done").length,
         icon: Flame,
       },
       {
@@ -428,9 +476,14 @@ function WorkspaceTasksPage() {
   }
 
   return (
-    <div className="flex flex-col gap-4 flex-1 min-h-0">
+    <div
+      className={cn(
+        "flex flex-col gap-4 flex-1 min-h-0",
+        viewMode === "kanban" && "sm:h-full sm:overflow-hidden",
+      )}
+    >
       {/* ── 1. Cabeçalho Alinhado & Barra Unificada (Altura Canônica 36px Desktop / 44px Mobile) ── */}
-      <header className="flex flex-col gap-3 w-full min-w-0">
+      <header className="flex flex-col gap-3 w-full min-w-0 shrink-0">
         {/* Linha 1: Abas Segmentadas à Esquerda + Switcher / Utilitários / CTA Primário à Direita */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-border pb-3 min-w-0">
           <div className="waesy-tab-strip items-center gap-3 min-w-0">
@@ -445,8 +498,8 @@ function WorkspaceTasksPage() {
                   label: "Meu Dia",
                   icon: <Sun className="size-3.5" />,
                   badge:
-                    tasks.filter((t) => t.is_my_day && t.status !== "done").length > 0
-                      ? String(tasks.filter((t) => t.is_my_day && t.status !== "done").length)
+                    activeNonArchivedTasks.filter((t) => t.is_my_day && t.status !== "done").length > 0
+                      ? String(activeNonArchivedTasks.filter((t) => t.is_my_day && t.status !== "done").length)
                       : undefined,
                 },
                 {
@@ -454,8 +507,8 @@ function WorkspaceTasksPage() {
                   label: "Todas",
                   icon: <ListTodo className="size-3.5" />,
                   badge:
-                    tasks.filter((t) => t.status !== "done").length > 0
-                      ? String(tasks.filter((t) => t.status !== "done").length)
+                    activeNonArchivedTasks.filter((t) => t.status !== "done").length > 0
+                      ? String(activeNonArchivedTasks.filter((t) => t.status !== "done").length)
                       : undefined,
                 },
                 {
@@ -463,8 +516,8 @@ function WorkspaceTasksPage() {
                   label: "Urgentes",
                   icon: <Flame className="size-3.5" />,
                   badge:
-                    tasks.filter((t) => (t.priority === "urgent" || t.priority === "high") && t.status !== "done").length > 0
-                      ? String(tasks.filter((t) => (t.priority === "urgent" || t.priority === "high") && t.status !== "done").length)
+                    activeNonArchivedTasks.filter((t) => (t.priority === "urgent" || t.priority === "high") && t.status !== "done").length > 0
+                      ? String(activeNonArchivedTasks.filter((t) => (t.priority === "urgent" || t.priority === "high") && t.status !== "done").length)
                       : undefined,
                 },
                 {
@@ -472,8 +525,17 @@ function WorkspaceTasksPage() {
                   label: "Concluídas",
                   icon: <CheckCircle2 className="size-3.5" />,
                   badge:
-                    tasks.filter((t) => t.status === "done").length > 0
-                      ? String(tasks.filter((t) => t.status === "done").length)
+                    activeNonArchivedTasks.filter((t) => t.status === "done").length > 0
+                      ? String(activeNonArchivedTasks.filter((t) => t.status === "done").length)
+                      : undefined,
+                },
+                {
+                  id: "archived",
+                  label: "Arquivadas",
+                  icon: <Archive className="size-3.5" />,
+                  badge:
+                    tasks.filter((t) => t.status === "archived").length > 0
+                      ? String(tasks.filter((t) => t.status === "archived").length)
                       : undefined,
                 },
               ]}
@@ -645,7 +707,12 @@ function WorkspaceTasksPage() {
       </header>
 
       {/* ── 2. Área Principal de Visualização (Kanban Pipe / Lista Planilha / Calendário) ── */}
-      <div className="flex-1 min-h-0">
+      <div
+        className={cn(
+          "flex-1 min-h-0 flex flex-col",
+          viewMode === "kanban" && "sm:overflow-hidden",
+        )}
+      >
         {isReloading && tasks.length === 0 ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <Skeleton className="h-64 rounded-2xl" />
@@ -779,6 +846,7 @@ function WorkspaceTasksPage() {
         stages={stages}
         allTasks={tasks}
         resources={resources}
+        canPermanentDelete={canPermanentDelete}
         onTaskUpdated={reloadTasks}
       />
     </div>

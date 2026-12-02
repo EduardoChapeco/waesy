@@ -20,6 +20,7 @@ import { listActiveStoreFlyers } from "@/services/store-flyers.functions";
 import { getAdsByStoreId } from "@/services/classifieds.functions";
 import { listEntityMembers } from "@/services/association.functions";
 import { CanonicalStoreProfileView } from "@/components/commerce/canonical-store-profile-view";
+import { StoreAnalyticsInjector } from "@/components/analytics/StoreAnalyticsInjector";
 import { UnconfiguredState } from "@/components/state/states";
 
 export const Route = createFileRoute("/_store/loja/$slug")({
@@ -289,6 +290,13 @@ function StoreSlugCanonicalPage() {
 
   return (
     <>
+      {profile?.id && (
+        <StoreAnalyticsInjector
+          storeId={profile.id}
+          storeSettings={profile.settings || null}
+          pageContext="storefront"
+        />
+      )}
       {isOwner && (
         <div className="bg-primary/10 border-b border-primary/20 px-4 py-2">
           <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs">

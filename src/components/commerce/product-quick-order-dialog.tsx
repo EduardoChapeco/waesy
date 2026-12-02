@@ -67,6 +67,7 @@ export function ProductQuickOrderDialog({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
 
     if (!customerName.trim() || customerName.trim().length < 2) {
       toast.error("Por favor, informe seu nome para o comerciante.");

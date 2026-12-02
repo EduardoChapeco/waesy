@@ -177,7 +177,7 @@ describe("Studio V2 Server Functions (Web Page, Roteiro IA, OCR Combinado)", () 
           cta_label: "Reservar Agora",
           is_published: true,
           seo_title: "Proposta Fortaleza + Jeri",
-          seo_description: "Confira todos os detalhes do pacote.",
+          seo_description: `${"Descrição completa do roteiro para compartilhamento com todos os detalhes de hospedagem, voos e passeios. ".repeat(6)}`.trim(),
         },
       });
 
@@ -507,6 +507,21 @@ describe("Studio V2 Server Functions (Web Page, Roteiro IA, OCR Combinado)", () 
         },
       });
       expect(resWithoutStore.success).toBe(true);
+      expect(mocks.executeUnifiedAiCall).toHaveBeenLastCalledWith(
+        expect.objectContaining({ storeId: STORE_ID }),
+      );
+
+      mocks.getServerIdentity.mockResolvedValueOnce({
+        id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        store_id: null,
+        role: "owner",
+      });
+      const resWithoutStoreOrIdentity = await processOperatorQuoteOcr({
+        data: {
+          rawText: "Cotação mínima sem storeId e sem identity.store_id",
+        },
+      });
+      expect(resWithoutStoreOrIdentity.success).toBe(true);
       expect(mocks.executeUnifiedAiCall).toHaveBeenLastCalledWith(
         expect.objectContaining({ storeId: undefined }),
       );

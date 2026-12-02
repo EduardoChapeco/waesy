@@ -104,6 +104,7 @@ export function HelpdeskTriPaneWorkspace({
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(tickets[0]?.id || null);
   const [activeTicket, setActiveTicket] = useState<SupportTicketItem | null>(null);
   const [threadMessages, setThreadMessages] = useState<SupportMessageItem[]>([]);
+  const [linkedEmails, setLinkedEmails] = useState<any[]>([]);
   const [loadingThread, setLoadingThread] = useState(false);
   const [threadError, setThreadError] = useState<string | null>(null);
 
@@ -206,6 +207,7 @@ export function HelpdeskTriPaneWorkspace({
       });
       setActiveTicket(details.ticket);
       setThreadMessages(details.messages);
+      setLinkedEmails(Array.isArray((details as any).linkedEmails) ? (details as any).linkedEmails : []);
 
       setLoadingDossier(true);
       try {
@@ -1214,6 +1216,36 @@ export function HelpdeskTriPaneWorkspace({
                   </Link>
                 </Button>
               </div>
+
+              {linkedEmails.length > 0 && (
+                <div className="pt-2 border-t border-border/60 space-y-2">
+                  <p className="text-3xs font-semibold uppercase tracking-wider text-muted-foreground">
+                    E-mails Vinculados ({linkedEmails.length})
+                  </p>
+                  <div className="space-y-2">
+                    {linkedEmails.map((eml: any) => (
+                      <Link
+                        key={eml.id}
+                        to="/workspace/atendimento/email"
+                        search={{ threadId: eml.id }}
+                        className="block p-2 rounded-lg border border-border/70 bg-muted/20 hover:bg-muted/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-2xs font-mono font-semibold text-primary">
+                            {eml.trace_hash}
+                          </span>
+                          <span className="text-2xs text-muted-foreground truncate">
+                            {eml.from_email}
+                          </span>
+                        </div>
+                        <p className="text-xs font-medium text-foreground truncate mt-1">
+                          {eml.subject}
+                        </p>
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Tarefas Internas Vinculadas */}

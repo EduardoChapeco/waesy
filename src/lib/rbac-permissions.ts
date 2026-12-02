@@ -8,6 +8,7 @@ export type CanonicalWorkspaceRole =
   | "admin"
   | "manager"
   | "finance"
+  | "accounting"
   | "rh"
   | "operations"
   | "seller"
@@ -29,8 +30,12 @@ export const WORKSPACE_ROLE_ALIASES: Record<string, CanonicalWorkspaceRole> = {
   gestor: "manager",
   finance: "finance",
   financeiro: "finance",
-  contador: "finance",
   billing: "finance",
+  accounting: "accounting",
+  contador: "accounting",
+  contabilidade: "accounting",
+  auditor_contabil: "accounting",
+  fiscal: "accounting",
   rh: "rh",
   recruiter: "rh",
   dp: "rh",
@@ -75,7 +80,12 @@ export function isFinanceOrManagerRole(rawRole?: string | null): boolean {
 
 export function isHrOrManagerRole(rawRole?: string | null): boolean {
   const role = normalizeWorkspaceRole(rawRole);
-  return role === "owner" || role === "admin" || role === "manager" || role === "rh" || role === "finance";
+  return role === "owner" || role === "admin" || role === "manager" || role === "rh";
+}
+
+export function isAccountingOrManagerRole(rawRole?: string | null): boolean {
+  const role = normalizeWorkspaceRole(rawRole);
+  return role === "owner" || role === "admin" || role === "manager" || role === "accounting";
 }
 
 export interface RoleCatalogOption {
@@ -88,6 +98,7 @@ export function getAvailableRolesForNiche(nicheId?: string | null): RoleCatalogO
   const base: RoleCatalogOption[] = [
     { key: "manager", name: isTourism ? "Gerente Comercial" : "Gerente / Administrador" },
     { key: "finance", name: "Financeiro / Faturamento" },
+    { key: "accounting", name: "Contabilidade / Fiscal" },
     { key: "rh", name: "RH / Departamento Pessoal" },
     { key: "seller", name: isTourism ? "Agente / Consultor de Viagens" : "Vendedor / Comercial" },
     { key: "operations", name: isTourism ? "Operacional / Embarques" : "Operacional / Atendimento" },
@@ -148,6 +159,11 @@ export function evaluateWorkspacePermission(params: {
       params.moduleKey,
     );
   }
+  if (role === "accounting") {
+    const allowedAccountingModules = new Set(["contabilidade", "fiscal", "dre", "financeiro_read"]);
+    if (!allowedAccountingModules.has(params.moduleKey)) return false;
+    return ["access", "read", "reconcile", "export"].includes(params.actionKey);
+  }
   if (role === "rh") {
     return ["folha_rh", "ponto", "premiacoes_read"].includes(params.moduleKey);
   }
@@ -160,4 +176,42 @@ export function evaluateWorkspacePermission(params: {
     }
   }
   return false;
+}
+
+export type CanonicalSector =
+  | "executive"
+  | "sales"
+  | "operations"
+  | "support"
+  | "finance"
+  | "accounting"
+  | "hr"
+  | "stock"
+  | "marketing"
+  | "legal";
+
+export interface CboSectorProfile {
+  cboCode: string;
+  title: string;
+  sector: CanonicalSector;
+  defaultRole: CanonicalWorkspaceRole;
+  allowedModules: string[];
+}
+
+export const CANONICAL_CBO_SECTOR_PROFILES: CboSectorProfile[] = [
+  { cboCode: "3548-15", title: "Agente de Viagem", sector: "sales", defaultRole: "seller", allowedModules: ["crm", "propostas", "minhas_vendas", "atendimento", "comissoes"] },
+  { cboCode: "5211-10", title: "Vendedor de Comércio Varejista", sector: "sales", defaultRole: "seller", allowedModules: ["crm", "pedidos", "minhas_vendas", "atendimento", "comissoes"] },
+  { cboCode: "4223-10", title: "Operador de Atendimento Omnichannel", sector: "support", defaultRole: "support", allowedModules: ["atendimento", "crm_read", "tickets"] },
+  { cboCode: "2524-05", title: "Analista de Recursos Humanos", sector: "hr", defaultRole: "rh", allowedModules: ["folha_rh", "ponto", "compliance_rh", "premiacoes_read"] },
+  { cboCode: "2525-15", title: "Analista Financeiro", sector: "finance", defaultRole: "finance", allowedModules: ["financeiro", "contas_pagar", "recebiveis", "faturas", "comissoes"] },
+  { cboCode: "2522-10", title: "Contador", sector: "accounting", defaultRole: "accounting", allowedModules: ["contabilidade", "fiscal", "dre", "financeiro_read"] },
+  { cboCode: "4141-05", title: "Almoxarife / Estoquista", sector: "stock", defaultRole: "stock", allowedModules: ["estoque", "catalogo", "expedicao"] },
+  { cboCode: "2531-15", title: "Publicitário / Marketing", sector: "marketing", defaultRole: "content", allowedModules: ["vitrine", "email_marketing", "studio", "anuncios"] },
+  { cboCode: "2410-05", title: "Advogado / Jurídico", sector: "legal", defaultRole: "manager", allowedModules: ["contratos", "ndas", "juridico", "compliance"] },
+];
+
+export function resolveSectorPresetByCbo(cboCode?: string | null): CboSectorProfile | null {
+  const normalized = String(cboCode || "").trim();
+  if (!normalized) return null;
+  return CANONICAL_CBO_SECTOR_PROFILES.find((p) => p.cboCode === normalized) || null;
 }

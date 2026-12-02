@@ -295,6 +295,16 @@ export const processPosMultiPayment = createServerFn({ method: "POST" })
  if (orderErr || !order) {
  throw new Error("Pedido não encontrado no workspace.");
  }
+ if (order.status === "paid") {
+ const { data: existingPayments } = await supabase
+ .from("pos_multi_payments")
+ .select("*")
+ .eq("store_id", identity.store_id)
+ .eq("order_id", data.orderId);
+ if (existingPayments && existingPayments.length > 0) {
+ return { success: true, payments: existingPayments, alreadyPaid: true };
+ }
+ }
 
  // 2. Inserir desdobramento em pos_multi_payments
  const multiPaymentsRows = data.payments.map((p) => ({

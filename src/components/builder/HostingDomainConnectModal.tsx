@@ -361,47 +361,41 @@ export const HostingDomainConnectContent: React.FC<
                 2. Apontamento DNS
               </span>
 
-              <div className="rounded-xl border border-border/70 overflow-hidden">
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 px-4 py-2 bg-muted/40 text-xs font-medium text-muted-foreground border-b border-border/50">
-                  <span className="sm:col-span-2">Tipo</span>
-                  <span className="sm:col-span-3">Nome</span>
-                  <span className="sm:col-span-5">Destino</span>
-                  <span className="sm:col-span-2 sm:text-right">Ação</span>
-                </div>
-                <div className="divide-y divide-border/40">
-                  {effectiveRecords.map((rec, idx) => (
-                    <div
-                      key={`${rec.type}-${rec.name}-${idx}`}
-                      className="grid grid-cols-1 sm:grid-cols-12 gap-2 px-4 py-3 items-center text-xs"
-                    >
-                      <span className="sm:col-span-2 font-mono font-semibold text-foreground">
-                        {rec.type}
-                      </span>
-                      <span className="sm:col-span-3 font-mono text-foreground truncate" title={rec.name}>
-                        {rec.name}
-                      </span>
-                      <span className="sm:col-span-5 font-mono text-muted-foreground truncate" title={rec.value}>
-                        {rec.value}
-                      </span>
-                      <div className="sm:col-span-2 flex justify-end">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => void copyValue(`${rec.type}-${idx}`, rec.value)}
-                          className="h-11 sm:h-9 px-3 text-xs font-medium gap-2 cursor-pointer focus-visible:ring-2"
-                        >
-                          {copiedKey === `${rec.type}-${idx}` ? (
-                            <Check className="size-3.5 text-emerald-500" />
-                          ) : (
-                            <Copy className="size-3.5" />
-                          )}
-                          <span>{copiedKey === `${rec.type}-${idx}` ? "Copiado" : "Copiar"}</span>
-                        </Button>
+              <div className="rounded-xl border border-border/70 bg-background divide-y divide-border/50 overflow-hidden">
+                {effectiveRecords.map((rec, idx) => (
+                  <div
+                    key={`${rec.type}-${rec.name}-${idx}`}
+                    className="p-3 space-y-2 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Badge variant="outline" className="font-mono font-semibold text-xs shrink-0">
+                          {rec.type}
+                        </Badge>
+                        <span className="font-mono font-semibold text-foreground break-all" title={rec.name}>
+                          {rec.name}
+                        </span>
                       </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => void copyValue(`${rec.type}-${idx}`, rec.value)}
+                        className="h-11 sm:h-9 px-3 text-xs font-medium gap-2 shrink-0 cursor-pointer focus-visible:ring-2"
+                      >
+                        {copiedKey === `${rec.type}-${idx}` ? (
+                          <Check className="size-3.5 text-emerald-500" />
+                        ) : (
+                          <Copy className="size-3.5" />
+                        )}
+                        <span>{copiedKey === `${rec.type}-${idx}` ? "Copiado" : "Copiar"}</span>
+                      </Button>
                     </div>
-                  ))}
-                </div>
+                    <div className="rounded-lg bg-muted/40 border border-border/50 px-3 py-2 font-mono text-muted-foreground break-all">
+                      {rec.value}
+                    </div>
+                  </div>
+                ))}
               </div>
 
               <details className="rounded-xl border border-border/60 px-4 py-3 text-xs text-muted-foreground">

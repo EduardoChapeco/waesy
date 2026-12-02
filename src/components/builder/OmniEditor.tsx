@@ -2109,7 +2109,7 @@ export const BlockContentFields: React.FC<BlockContentFieldsProps> = ({
                 current[idx] = { ...current[idx], ...patch };
                 onUpdateConfig("testimonials", current);
               };
-              const ratingVal = Number(t.rating) || 5;
+              const ratingVal = Number(t.rating) || 0;
               return (
                 <div key={t.id || idx} className="p-3 rounded-lg border border-border/60 bg-muted/20 space-y-2">
                   <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">

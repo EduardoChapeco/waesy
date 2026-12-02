@@ -66,6 +66,7 @@ export type ProposalWebPageBlockType =
   | "tours"
   | "includes"
   | "conditions"
+  | "policies"
   | "pricing"
   | "video"
   | "custom_text"
@@ -82,11 +83,58 @@ export interface ProposalWebPageFaqItem {
   answer: string;
 }
 
+export type ProposalWebCountdownPlacement =
+  | "inside_price_card"
+  | "top_header_bar"
+  | "floating_corner"
+  | "modal_popup"
+  | "inline_badge";
+
 export interface ProposalWebCountdownConfig {
   enabled: boolean;
   mode?: "proposal_valid_until" | "custom";
   custom_ends_at?: string | null;
   label?: string | null;
+  subtitle?: string | null;
+  placement?: ProposalWebCountdownPlacement;
+  corner_position?: "bottom_left" | "bottom_right";
+  bg_color?: string | null;
+  text_color?: string | null;
+  image_url?: string | null;
+  cta_label?: string | null;
+  auto_open_modal?: boolean;
+}
+
+export interface ProposalWebPolicyConfig {
+  agency_policies?: string | null;
+  general_policies?: string | null;
+  cancellation_rules?: string | null;
+  baggage_rules?: string | null;
+  documentation_rules?: string | null;
+  payment_rules?: string | null;
+  hotel_policies?: string | null;
+  air_policies?: string | null;
+  transfer_tour_policies?: string | null;
+  agency_penalty_pct?: number | null;
+  penalty_tiers?: Array<{
+    label: string;
+    scope?: string | null;
+    starts_at?: string | null;
+    ends_at?: string | null;
+    penalty_type: "free" | "fixed" | "percent" | "full";
+    penalty_cents?: number | null;
+    penalty_pct?: number | null;
+    description?: string | null;
+  }> | null;
+}
+
+export interface ProposalAdvisorKnowledgeDoc {
+  id: string;
+  name: string;
+  url?: string | null;
+  category: "tarifas" | "politicas" | "roteiro" | "geral";
+  extracted_text: string;
+  uploaded_at?: string | null;
 }
 
 export interface ProposalWebAvailabilityConfig {
@@ -117,6 +165,18 @@ export interface ProposalWebTrustBadgesConfig {
   custom_items?: string[];
 }
 
+export type ProposalWebBlockLayout =
+  | "default"
+  | "grid"
+  | "carousel"
+  | "split"
+  | "split_media_left"
+  | "split_media_right"
+  | "media_bottom"
+  | "list"
+  | "bento"
+  | "minimal";
+
 export interface ProposalWebPageBlock {
   id: string;
   type: ProposalWebPageBlockType;
@@ -126,10 +186,12 @@ export interface ProposalWebPageBlock {
   visible: boolean;
   order: number;
   media?: ProposalMediaItem[];
-  layout?: "default" | "grid" | "carousel" | "split" | "minimal";
+  layout?: ProposalWebBlockLayout;
   ctaLabel?: string;
   faqItems?: ProposalWebPageFaqItem[];
 }
+
+export type ProposalCardSurfaceStyle = "borderless" | "tinted_border" | "hairline";
 
 export interface ProposalWebPageDTO {
   id?: string;
@@ -139,6 +201,7 @@ export interface ProposalWebPageDTO {
   headline?: string | null;
   subheadline?: string | null;
   theme_preset?: "editorial" | "modern" | "dark" | "boutique";
+  card_surface_style?: ProposalCardSurfaceStyle;
   accent_color?: string | null;
   hero_layout?: ProposalWebPageHeroLayout;
   hero_media: ProposalMediaItem[];
@@ -166,6 +229,8 @@ export interface ProposalWebPageDTO {
   related_packages_title?: string | null;
   promo_banner_url?: string | null;
   promo_banner_link?: string | null;
+  policies_config?: ProposalWebPolicyConfig;
+  advisor_knowledge_docs?: ProposalAdvisorKnowledgeDoc[];
   updated_at?: string | null;
 }
 
@@ -468,6 +533,96 @@ export function resolveTransferDisplayTitle(t: Record<string, any> | null | unde
   return "Transfer Aeroporto ↔ Hotel";
 }
 
+const EXPLICIT_PRIVATE_TRANSFER_RE =
+  /\b(?:privativ[oa]?|privad[oa]?|exclusiv[oa]?|particular|vip)\b/i;
+const EXPLICIT_REGULAR_TRANSFER_RE =
+  /\b(?:regular|compartilhad[oa]?|coletiv[oa]?|shuttle)\b/i;
+
+/**
+ * Converte texto HTML simples (ex.: `<p></p>` vindo de editores rich-text) em texto limpo,
+ * retornando string vazia quando não houver conteúdo real.
+ */
+export function sanitizeRichTextToPlain(raw?: string | null): string {
+  if (typeof raw !== "string") return "";
+  const decoded = raw
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'");
+  const cleaned = decoded
+    .replace(/<\s*br\s*\/?>/gi, "\n")
+    .replace(/<\/\s*(?:p|div|li|h[1-6])\s*>/gi, "\n")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n[ \t]+/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
+  return cleaned;
+}
+
+/**
+ * Resolve direção canônica de um trecho aéreo (`ida` | `volta` | `trecho`),
+ * evitando falso positivo de `.includes("id")` em palavras como "saída"/"partida"
+ * e detectando retorno quando o 2º+ trecho inverte origem/destino do 1º trecho.
+ */
+export function resolveFlightSegmentDirection(
+  seg: Record<string, any> | null | undefined,
+  idx: number,
+  allSegments: Array<Record<string, any>> = [],
+): "ida" | "volta" | "trecho" {
+  const rawType = String(seg?.type || "").trim().toLowerCase();
+  const rawDir = String(seg?.direction || "").trim().toLowerCase();
+  const legLower = String(seg?.leg || "").trim().toLowerCase();
+
+  if (
+    rawDir === "trecho" ||
+    legLower === "trecho" ||
+    legLower === "interno"
+  ) {
+    return "trecho";
+  }
+
+  if (
+    rawType === "return" ||
+    rawDir === "volta" ||
+    rawDir === "return" ||
+    /\b(?:volt[a]?|retorn[oa]?|return)\b/.test(legLower)
+  ) {
+    return "volta";
+  }
+
+  if (idx > 0 && allSegments.length >= 2) {
+    const first = allSegments[0];
+    const firstOrigin = String(first?.origin_iata || first?.origin || "").trim().toUpperCase().slice(0, 3);
+    const firstDest = String(first?.destination_iata || first?.destination || "").trim().toUpperCase().slice(0, 3);
+    const curOrigin = String(seg?.origin_iata || seg?.origin || "").trim().toUpperCase().slice(0, 3);
+    const curDest = String(seg?.destination_iata || seg?.destination || "").trim().toUpperCase().slice(0, 3);
+
+    if (
+      (firstOrigin && curDest && curDest === firstOrigin) ||
+      (firstDest && curOrigin && curOrigin === firstDest && curDest !== firstDest)
+    ) {
+      return "volta";
+    }
+  }
+
+  if (
+    rawType === "outbound" ||
+    rawDir === "ida" ||
+    rawDir === "outbound" ||
+    /\b(?:ida|outbound)\b/.test(legLower) ||
+    idx === 0
+  ) {
+    return "ida";
+  }
+
+  if (idx === 1 && allSegments.length === 2) return "volta";
+  return allSegments.length === 2 ? "volta" : "trecho";
+}
+
 export function normalizeTransferItem<T extends Record<string, any>>(
   raw: T | string,
   index = 0,
@@ -482,10 +637,13 @@ export function normalizeTransferItem<T extends Record<string, any>>(
     (typeof obj.vehicle_type === "string" && obj.vehicle_type.trim()) ||
     (typeof obj.vehicle === "string" && obj.vehicle.trim()) ||
     (kind === "bus" ? "Ônibus Executivo" : /4x4/i.test(title) ? "Veículo 4x4" : "Transfer Regular");
+  const transferContext = `${title} ${vehicle} ${obj.type || ""} ${obj.notes || ""}`;
+  const hasExplicitPrivateText = EXPLICIT_PRIVATE_TRANSFER_RE.test(transferContext);
+  const hasExplicitRegularText = EXPLICIT_REGULAR_TRANSFER_RE.test(transferContext);
   const isPrivate =
     typeof obj.is_private === "boolean"
       ? obj.is_private
-      : /privativ|exclusiv|vip|executivo/i.test(`${title} ${vehicle} ${obj.type || ""}`);
+      : obj.type === "private" || (hasExplicitPrivateText && !hasExplicitRegularText);
   const rawType = typeof obj.type === "string" ? obj.type.trim() : "";
   const canonicalType =
     !rawType || rawType.toLowerCase() === "in_out"
@@ -1092,11 +1250,13 @@ export function buildDefaultWebPageConfig(proposal: {
     },
   ];
 
+  const cleanSubtitle = sanitizeRichTextToPlain(proposal.subtitle) || null;
   return {
     proposal_id: proposal.id,
     headline: proposal.title || null,
-    subheadline: proposal.subtitle || null,
+    subheadline: cleanSubtitle,
     theme_preset: "editorial",
+    card_surface_style: "borderless",
     hero_layout: "split",
     hero_media: rawHeroMedia,
     blocks,
@@ -1104,7 +1264,7 @@ export function buildDefaultWebPageConfig(proposal: {
     cta_label: "Aprovar Proposta",
     is_published: true,
     seo_title: proposal.title || null,
-    seo_description: proposal.subtitle || null,
+    seo_description: cleanSubtitle ? cleanSubtitle.slice(0, 400) : null,
     countdown_config: { enabled: false, mode: "proposal_valid_until" },
     availability_config: { enabled: false, spots_remaining: null },
     payment_display_config: {
@@ -1252,7 +1412,7 @@ export function mapQuoteBundleToTravelProposal(bundle: any): any {
     adults_count: adultsCount,
     children_count: childrenCount,
     children_ages: Array.isArray(comp.children_ages) ? comp.children_ages : [],
-    canvas_format: "editorial-flat",
+    canvas_format: "a4-portrait",
     template_theme: "editorial-flat",
     destination_city: String(
       primaryAttrs.destination_city ||
@@ -1275,5 +1435,94 @@ export function mapQuoteBundleToTravelProposal(bundle: any): any {
     status: "sent",
     created_at: bundle?.created_at || new Date().toISOString(),
     updated_at: bundle?.updated_at || new Date().toISOString(),
+  };
+}
+
+/**
+ * Constrói e sanitiza o payload canônico para `upsertProposalWebPage`
+ * (clamping numérico, defaults seguros e normalização de campos nulos).
+ */
+export function buildWebPageUpsertPayload(
+  proposalId: string,
+  webCfg: ProposalWebPageDTO,
+  publishProposal = false,
+) {
+  const safeNum = (val: unknown, min: number, max: number, integer = false): number | null => {
+    if (val === null || val === undefined || val === "") return null;
+    const n = Number(val);
+    if (!Number.isFinite(n)) return null;
+    const clamped = Math.max(min, Math.min(max, n));
+    return integer ? Math.round(clamped) : clamped;
+  };
+
+  return {
+    proposalId,
+    slug: webCfg.slug || null,
+    headline: webCfg.headline || null,
+    subheadline: webCfg.subheadline || null,
+    theme_preset: webCfg.theme_preset || "editorial",
+    accent_color: webCfg.accent_color || null,
+    hero_layout: webCfg.hero_layout || "split",
+    hero_media: Array.isArray(webCfg.hero_media) ? webCfg.hero_media : [],
+    blocks: Array.isArray(webCfg.blocks) ? webCfg.blocks : [],
+    show_option_tabs: Boolean(webCfg.show_option_tabs),
+    cta_label: webCfg.cta_label || "Aprovar Proposta",
+    is_published: webCfg.is_published !== false,
+    publishProposal,
+    seo_title: webCfg.seo_title || null,
+    seo_description: webCfg.seo_description || null,
+    countdown_config: webCfg.countdown_config
+      ? {
+          enabled: Boolean(webCfg.countdown_config.enabled),
+          mode:
+            webCfg.countdown_config.mode === "custom"
+              ? ("custom" as const)
+              : ("proposal_valid_until" as const),
+          custom_ends_at: webCfg.countdown_config.custom_ends_at || null,
+          label: webCfg.countdown_config.label || null,
+          subtitle: webCfg.countdown_config.subtitle || null,
+          placement: webCfg.countdown_config.placement || "inside_price_card",
+          corner_position: webCfg.countdown_config.corner_position || "bottom_left",
+          bg_color: webCfg.countdown_config.bg_color || null,
+          text_color: webCfg.countdown_config.text_color || null,
+          image_url: webCfg.countdown_config.image_url || null,
+          cta_label: webCfg.countdown_config.cta_label || null,
+          auto_open_modal: Boolean(webCfg.countdown_config.auto_open_modal),
+        }
+      : undefined,
+    availability_config: webCfg.availability_config
+      ? {
+          enabled: Boolean(webCfg.availability_config.enabled),
+          spots_remaining: safeNum(webCfg.availability_config.spots_remaining, 0, 9999, true),
+          label: webCfg.availability_config.label || null,
+        }
+      : undefined,
+    payment_display_config: webCfg.payment_display_config
+      ? {
+          ...webCfg.payment_display_config,
+          pix_discount_percent: safeNum(webCfg.payment_display_config.pix_discount_percent, 0, 100),
+          max_installments: safeNum(webCfg.payment_display_config.max_installments, 1, 36, true),
+          boleto_due_days: safeNum(webCfg.payment_display_config.boleto_due_days, 1, 90, true),
+        }
+      : undefined,
+    trust_badges_config: webCfg.trust_badges_config || undefined,
+    show_flight_route_map: webCfg.show_flight_route_map !== false,
+    sticky_card_enabled: webCfg.sticky_card_enabled !== false,
+    ai_advisor_enabled: webCfg.ai_advisor_enabled !== false,
+    ai_advisor_prompt: webCfg.ai_advisor_prompt || null,
+    whatsapp_button_enabled: webCfg.whatsapp_button_enabled !== false,
+    whatsapp_phone: webCfg.whatsapp_phone || null,
+    allow_online_gateway_payment: Boolean(webCfg.allow_online_gateway_payment),
+    payment_gateway_url: webCfg.payment_gateway_url || null,
+    show_simulation_disclaimer: webCfg.show_simulation_disclaimer !== false,
+    simulation_disclaimer_text: webCfg.simulation_disclaimer_text || null,
+    show_related_packages: webCfg.show_related_packages !== false,
+    related_packages_title: webCfg.related_packages_title || null,
+    promo_banner_url: webCfg.promo_banner_url || null,
+    promo_banner_link: webCfg.promo_banner_link || null,
+    policies_config: webCfg.policies_config || undefined,
+    advisor_knowledge_docs: Array.isArray(webCfg.advisor_knowledge_docs)
+      ? webCfg.advisor_knowledge_docs.slice(0, 12)
+      : undefined,
   };
 }

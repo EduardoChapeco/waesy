@@ -604,6 +604,20 @@ export async function _getOnboardingStatus(): Promise<OnboardingOverview> {
        })
        .eq("id", storeId);
      await clearIdentityCache().catch(() => {});
+     const { syncB2bOnboardingFunnelEvent } = await import("./marketing-credentials.server");
+     await syncB2bOnboardingFunnelEvent({
+       db,
+       stage: progressPercentage >= 100 ? "onboarding_completed" : "onboarding_in_progress",
+       storeId,
+       companyName: storeName,
+       whatsapp: storeData.phone || null,
+       email: storeData.email || null,
+       cnpj: storeData.cnpj || null,
+       city: storeData.city ? `${storeData.city}${storeData.state ? ` - ${storeData.state}` : ""}` : null,
+       niche: storeCategory,
+       planTier: String(storeSettings.subscription_tier || storeSettings.plan_tier || "free"),
+       onboardingProgress: progressPercentage,
+     });
    } catch {
      // Não bloqueia resposta de leitura caso store update não esteja disponível em mock/read-only
    }

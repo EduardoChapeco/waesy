@@ -511,6 +511,13 @@ export const convertInvoiceToContract = createServerFn({ method: "POST" })
     if (invErr || !invoice) {
       throw new Error("Fatura comercial não encontrada.");
     }
+    if ((invoice as any).contract_id) {
+      return {
+        success: true,
+        contractId: String((invoice as any).contract_id),
+        alreadyConverted: true,
+      };
+    }
 
     const customer = (invoice.customer_snapshot as Record<string, any>) || {};
     const issuer = (invoice.issuer_snapshot as Record<string, any>) || {};

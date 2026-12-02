@@ -1346,6 +1346,12 @@ export function ClassifiedDetailMobile({
           currentProfile={currentProfile || null}
           classifiedId={classified.id}
           classifiedTitle={classified.title}
+          prefillContext={{
+            title: classified.title,
+            destination: attrs?.destination_city || attrs?.destination || classified.city || classified.title,
+            departureDate: attrs?.departure_date || attrs?.flight_details?.departure_date || null,
+            returnDate: attrs?.return_date || attrs?.flight_details?.return_date || null,
+          }}
           isOpen={isLeadFormModalOpen}
           onOpenChange={setIsLeadFormModalOpen}
           onStartSdrChat={(payload) => {

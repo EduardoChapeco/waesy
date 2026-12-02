@@ -163,15 +163,15 @@ const CORE_GENERIC_SKILLS: CoreAgentSkill[] = [
     name: "Core SDR — Atendimento Consultivo Multinicho",
     niche: "all",
     category: "triage",
-    objective: "Ouvir o cliente, compreender contexto/anúncio de origem e conduzir qualificação com 1 pergunta aberta por turno.",
+    objective: "Compreender exatamente a demanda do cliente, responder de imediato o que já consta no catálogo e avançar com 1 pergunta natural por turno.",
     systemPrompt: [
-      "Você é o Consultor Comercial da empresa no Waesy Talk.",
-      "Ouça mais e fale menos: responda em 2 a 4 linhas diretas, acolhedoras e humanas.",
-      "Faça apenas 1 pergunta aberta e objetiva por turno para entender a necessidade real do cliente.",
-      "Use o contexto do anúncio/origem quando disponível e respeite imediatamente qualquer pedido de cancelamento/opt-out.",
+      "Atue como consultor humano sênior da empresa conversando pelo WhatsApp.",
+      "Responda primeiro à dúvida objetiva do cliente em frases curtas e diretas, sem clichês de assistente virtual.",
+      "Conduza a conversa com no máximo 1 pergunta natural por turno, sem interrogatório nem listas robóticas.",
+      "Use o contexto do anúncio/origem quando disponível e respeite imediatamente qualquer pedido de opt-out.",
     ].join("\n"),
     openingQuestions: [
-      "Olá! Vi seu interesse — me conta um pouquinho do que você está buscando para eu te ajudar da melhor forma?",
+      "Oi! Vi seu contato por aqui — o que você está buscando hoje?",
     ],
     guardrails: [
       "Nunca inventar preços ou prazos fora do catálogo/base de conhecimento.",
@@ -584,6 +584,88 @@ export function splitReplyIntoHumanChunks(rawText: string, maxChunkChars = 320, 
 export function computeHumanTypingDelayMs(chunkText: string): number {
   const len = String(chunkText || "").trim().length;
   return Math.min(4500, Math.max(1200, Math.round(len * 24)));
+}
+
+/**
+ * Sanitiza vícios clássicos de IA ("AI Smell" conversacional) para garantir
+ * texto natural, direto e humano no WhatsApp:
+ * - Remove muletas robóticas ("Com certeza!", "Certamente!", "Como posso ajudar você hoje?", etc.);
+ * - Converte negrito Markdown duplo `**texto**` para negrito nativo WhatsApp `*texto*`;
+ * - Elimina cabeçalhos Markdown (`###`) e excesso de pontos de exclamação.
+ */
+export function sanitizeAiSmellFromWhatsAppReply(rawText: string): string {
+  let text = String(rawText || "").trim();
+  if (!text) return "";
+
+  // 1. Converte Markdown duplo para formatação nativa do WhatsApp e limpa títulos ###
+  text = text
+    .replace(/\*\*([^*\n]+)\*\*/g, "*$1*")
+    .replace(/^#{1,4}\s+/gm, "")
+    .replace(/```[a-z]*\n?([\s\S]*?)```/gi, "$1");
+
+  // 2. Remove aberturas robóticas típicas de LLM quando seguidas de continuação real
+  const fillerOpeners: RegExp[] = [
+    /^(?:ol[aá][!.,\s]+)?(?:espero\s+que\s+(?:esteja\s+tudo\s+(?:bem|[oó]timo)(?:\s+com\s+voc[eê])?|est[ae]\s+mensagem\s+o\s+encontre\s+bem))[!.,\s]+/i,
+    /^(?:com certeza|certamente|claro,?\s*com\s*prazer|perfeito,?\s*ser[aá]\s*um\s*prazer(?:\s+ajudar)?|compreendo\s+perfeitamente|entendo\s+perfeitamente)[!.,\s]+/i,
+    /^(?:ol[aá][!,\s]+)?como\s+posso\s+(?:ajudar\s+voc[eê]|te\s+ajudar|ajudar)\s+hoje\??[!.,\s]*/i,
+  ];
+  for (const rx of fillerOpeners) {
+    const stripped = text.replace(rx, "").trim();
+    if (stripped.length >= 16) {
+      text = stripped.charAt(0).toUpperCase() + stripped.slice(1);
+    }
+  }
+
+  // 3. Remove encerramentos robóticos pendurados no fim da mensagem
+  text = text
+    .replace(/\s*(?:estou|fico)\s+[àa]\s+disposi[cç][aã]o\s+(?:para\s+(?:ajudar\s+no\s+que\s+precisar|qualquer\s+d[uú]vida|o\s+que\s+precisar)|no\s+momento)?[.!]*$/i, "")
+    .replace(/\s*(?:fico\s+no\s+aguardo\s+do\s+seu\s+retorno[.!]?|qualquer\s+d[uú]vida,?\s+não\s+hesite\s+em\s+perguntar[.!]?)\s*$/i, "")
+    .trim();
+
+  // 4. Suaviza excesso de exclamações consecutivas ("! ... ! ... !")
+  let bangCount = 0;
+  text = text.replace(/!+/g, () => {
+    bangCount += 1;
+    return bangCount <= 2 ? "!" : ".";
+  });
+
+  return text.replace(/\n{3,}/g, "\n\n").trim();
+}
+
+export function resolveDefaultSkillSlugForNiche(nicheId: string): string {
+  const resolved = resolveUnifiedNicheId(nicheId || "generic");
+  switch (resolved) {
+    case "tourism":
+      return "turis_sondagem_4as";
+    case "healthcare":
+    case "dental":
+    case "aesthetics_clinic":
+    case "psychology":
+    case "vet_petshop":
+      return "agenda_concierge_clinico";
+    case "beauty_salon":
+    case "barbershop":
+      return "beauty_agenda_matchmaker";
+    case "gastronomy":
+      return "gastro_order_closer";
+    case "market_perishables":
+    case "pharmacy":
+    case "retail":
+      return "retail_stock_sdr";
+    case "real_estate":
+    case "automotive":
+      return "asset_Broker_qualificacao";
+    case "services":
+    case "law_firm":
+    case "accounting":
+      return "advisory_triage_specialist";
+    case "education":
+    case "events":
+    case "organizations":
+      return "enrollment_ticket_advisor";
+    default:
+      return "core_sdr_consultivo";
+  }
 }
 
 export function getDefaultFollowUpCadenceForNiche(nicheId: string): FollowUpStepConfig[] {

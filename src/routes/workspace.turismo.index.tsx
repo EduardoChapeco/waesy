@@ -26,6 +26,7 @@ import {
   MapPin,
   Check,
   Eye,
+  EyeOff,
   SlidersHorizontal,
   AlertTriangle,
   Luggage,
@@ -82,13 +83,15 @@ import {
   toggleLeadChecklist,
   deleteLead,
   persistLeadMove,
+  ignoreLeadInCommercialFunnel,
+  restoreLead,
   getCustomer360Profile,
   issueLeadContract,
   listCustomers,
   addLeadMeeting,
 } from "@/services/crm.functions";
 import { listStoreTrips, convertProposalToTrip } from "@/services/travel-lifecycle.functions";
-import { getStoreSettings } from "@/services/store.functions";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import {
   listAgencyTravelProposals,
   bundleTravelProposalsIntoSingleLink,
@@ -111,12 +114,15 @@ import { LeadImportModal } from "@/components/commercial/lead-import-modal";
 import { LeadCommissionCalculatorSheet } from "@/components/commercial/lead-commission-calculator-sheet";
 import { LeadFlightGridSheet } from "@/components/commercial/lead-flight-grid-sheet";
 import { KanbanColumnCustomizerModal } from "@/components/workspace/kanban/kanban-column-customizer-modal";
+import { KanbanStageNavigatorBar, useKanbanHorizontalScroll } from "@/components/workspace/kanban/kanban-stage-navigator";
+import { IgnoredCommercialContactsDrawer } from "@/components/workspace/kanban/ignored-commercial-contacts-drawer";
 import { TourismProposalsManager } from "@/components/tourism/proposals/TourismProposalsManager";
 import { Customer360PrintableDossier } from "@/components/dossier/customer-360-printable-dossier";
 import { DestinationTagsPicker } from "@/components/tourism/shared/destination-tags-picker";
 import { TravelPeriodTagsPicker } from "@/components/tourism/shared/travel-period-tags-picker";
 import { RoomOccupancyBuilder } from "@/components/tourism/shared/room-occupancy-builder";
 import { TravelIntentAiImporter } from "@/components/tourism/shared/travel-intent-ai-importer";
+import { HiddenRawIntentDisclosure } from "@/components/tourism/shared/hidden-raw-intent-disclosure";
 import { AdvancedLeadTagsPicker } from "@/components/tourism/crm/advanced-lead-tags-picker";
 import { LeadRemindersManager, type LeadReminderItem } from "@/components/tourism/crm/lead-reminders-manager";
 import type {
@@ -124,6 +130,7 @@ import type {
   StructuredPeriodSpec,
   StructuredRoomOccupancy,
 } from "@/lib/travel/opportunity-matching-engine";
+import { sanitizeConcisePeriodLabel } from "@/lib/travel/lead-display-sanitizer";
 import { EmptyState } from "@/components/state/states";
 import { listKanbanStages, type KanbanStageDTO } from "@/services/kanban-config.functions";
 import {
@@ -132,6 +139,8 @@ import {
   doesLeadBelongToStage,
   resolveKanbanStageSynonym,
   formatKanbanActionError,
+  getKanbanColumnDotClass,
+  partitionLeadsIntoKanbanColumns,
 } from "@/lib/niches/kanban-niche-taxonomy";
 
 export const Route = createFileRoute("/workspace/turismo/")({
@@ -142,9 +151,11 @@ export const Route = createFileRoute("/workspace/turismo/")({
     leadId: typeof search.leadId === "string" ? search.leadId : undefined,
     createProposal: typeof search.createProposal === "string" ? search.createProposal : undefined,
   }),
-  loader: async () => {
+  staleTime: 60_000,
+  gcTime: 300_000,
+  loader: async ({ context }) => {
     try {
-      const store = await getStoreSettings().catch(() => null);
+      const store = await ensureWorkspaceStoreSettings((context as any)?.queryClient);
       const [leadsRes, proposalsRes, tripsRes, departuresRes, sheetsRes, customersRes, teamRes, kanbanStages] = await Promise.all([
         listLeads().catch(() => []),
         listAgencyTravelProposals().catch(() => []),
@@ -197,27 +208,14 @@ interface TourismStageConfig {
 
 const TOURISM_TAXONOMY_TERMINOLOGY = getNicheKanbanTerminology("tourism");
 
-const TOURISM_STAGES: TourismStageConfig[] = getNicheKanbanStages("tourism")
-  .filter((s) => s.stage_key !== "lost")
-  .map((s) => ({
-    id: s.stage_key,
-    title: s.title,
-    dotColor:
-      s.stage_key === "new"
-        ? "bg-blue-500"
-        : s.stage_key === "contact"
-          ? "bg-sky-500"
-          : s.stage_key === "qualified"
-            ? "bg-warning"
-            : s.stage_key === "proposal"
-              ? "bg-indigo-500"
-              : s.stage_key === "negotiation"
-                ? "bg-orange-500"
-                : "bg-emerald-500",
-    description: s.description,
-    purpose: s.purpose,
-    is_visible: s.is_visible,
-  }));
+const TOURISM_STAGES: TourismStageConfig[] = getNicheKanbanStages("tourism").map((s) => ({
+  id: s.stage_key,
+  title: s.title,
+  dotColor: getKanbanColumnDotClass(s.color),
+  description: s.description,
+  purpose: s.purpose,
+  is_visible: s.is_visible,
+}));
 
 export const INTEREST_TYPES = TOURISM_TAXONOMY_TERMINOLOGY.interestTypes;
 
@@ -241,6 +239,8 @@ const initialNewLeadState = {
   email: "",
   phone: "",
   destination: "",
+  originCity: "",
+  originIata: "",
   interestType: "package_flight",
   interestPeriod: "",
   travelStart: "",
@@ -281,7 +281,7 @@ export default function WorkspaceTurismoCockpitPage() {
       return kanbanStages.map((s: any) => ({
         id: s.stage_key,
         title: s.title,
-        dotColor: s.color || "bg-primary",
+        dotColor: getKanbanColumnDotClass(s.color),
         description: s.description || "",
         purpose: s.purpose,
         is_visible: s.is_visible !== false,
@@ -293,6 +293,15 @@ export default function WorkspaceTurismoCockpitPage() {
   const visibleStages = useMemo(() => {
     return stages.filter((s: any) => s.is_visible !== false);
   }, [stages]);
+
+  const [isIgnoredDrawerOpen, setIsIgnoredDrawerOpen] = useState(false);
+  const {
+    scrollContainerRef,
+    canScrollLeft,
+    canScrollRight,
+    scrollByStep,
+    scrollToColumn,
+  } = useKanbanHorizontalScroll(visibleStages.length);
 
   const [dragOverStageId, setDragOverStageId] = useState<string | null>(null);
 
@@ -433,7 +442,7 @@ export default function WorkspaceTurismoCockpitPage() {
   // Conversão Direta de Proposta em Viagem Confirmada (Dossiê + Embarque + Financeiro)
   const handleConvertProposalToTrip = async (proposalId: string) => {
     try {
-      const res = await convertProposalToTrip({ data: { proposalId } });
+      const res = await convertProposalToTrip({ data: { proposalId, allowAdminOverride: true } });
       toast.success(`Viagem ${res.tripNumber} gerada com dossiê, embarque e ficha financeira!`);
       queryClient.invalidateQueries({ queryKey: ["tourism-trips-list"] });
       queryClient.invalidateQueries({ queryKey: ["tourism-departures-list"] });
@@ -556,6 +565,7 @@ export default function WorkspaceTurismoCockpitPage() {
           leadId,
           toStatus: nextStatus,
           reorderedIds: [],
+          module: "turismo",
         },
       });
       const resolvedStage = resolveKanbanStageSynonym(
@@ -564,7 +574,15 @@ export default function WorkspaceTurismoCockpitPage() {
         "tourism",
       );
       const stageName = stages.find((s: any) => s.id === nextStatus)?.title || resolvedStage.title || nextStatus;
-      toast.success(`Oportunidade movida para "${stageName}"`);
+      toast.success(`Oportunidade movida para "${stageName}"`, {
+        action: {
+          label: "Ver coluna",
+          onClick: () => {
+            setMobileActiveStage(nextStatus);
+            scrollToColumn(nextStatus);
+          },
+        },
+      });
 
       if (nextStatus === "won" || resolvedStage.purpose === "won") {
         const linkedProposal = proposals.find(
@@ -586,6 +604,53 @@ export default function WorkspaceTurismoCockpitPage() {
     } catch (err: any) {
       queryClient.setQueryData(["tourism-cockpit-leads"], prevLeads);
       toast.error(formatKanbanActionError(err, "Não foi possível mover a oportunidade para esta etapa."));
+    }
+  };
+
+  // Ocultar Contato no Funil Comercial (Não é Lead / Equipe Interna) sem afetar o WhatsApp
+  const handleIgnoreLead = async (
+    leadId: string,
+    scope: "ignored" | "internal_team" | "supplier" = "ignored",
+  ) => {
+    const prevLeads = queryClient.getQueryData<any[]>(["tourism-cockpit-leads"]) || leads;
+    const targetLead = (Array.isArray(leads) ? leads : []).find((l: any) => l.id === leadId);
+    queryClient.setQueryData<any[]>(["tourism-cockpit-leads"], (old) =>
+      Array.isArray(old) ? old.filter((l) => l.id !== leadId) : old,
+    );
+    if (selectedLead?.id === leadId) setSelectedLead(null);
+
+    try {
+      await ignoreLeadInCommercialFunnel({
+        data: {
+          leadId,
+          scope,
+          reason: scope === "internal_team" ? "Equipe interna" : "Ignorado no funil comercial",
+          suppressContactCapture: true,
+        },
+      });
+      toast.success(
+        scope === "internal_team"
+          ? `${targetLead?.full_name || "Contato"} marcado como equipe e ocultado do funil.`
+          : `${targetLead?.full_name || "Contato"} ocultado do funil comercial.`,
+        {
+          action: {
+            label: "Desfazer",
+            onClick: () => {
+              void restoreLead({ data: { leadId } }).then(() => {
+                void refetchLeads();
+                queryClient.invalidateQueries({ queryKey: ["tourism-cockpit-leads"] });
+                queryClient.invalidateQueries({ queryKey: ["ignored-commercial-contacts"] });
+              });
+            },
+          },
+        },
+      );
+      await refetchLeads();
+      queryClient.invalidateQueries({ queryKey: ["tourism-cockpit-leads"] });
+      queryClient.invalidateQueries({ queryKey: ["ignored-commercial-contacts"] });
+    } catch (err: any) {
+      queryClient.setQueryData(["tourism-cockpit-leads"], prevLeads);
+      toast.error(err?.message || "Não foi possível ocultar o contato do funil.");
     }
   };
 
@@ -663,6 +728,8 @@ export default function WorkspaceTurismoCockpitPage() {
           phone: newLeadForm.phone.trim() || null,
           destination: destText,
           destinationTags: newLeadDestTags,
+          originCity: newLeadForm.originCity.trim() || null,
+          originIata: newLeadForm.originIata.trim() || null,
           interestType: newLeadForm.interestType || null,
           interestPeriod: newLeadPeriodSpec.displayLabel || newLeadForm.interestPeriod.trim() || null,
           periodTags: newLeadPeriodSpec.seasonTags,
@@ -741,6 +808,7 @@ export default function WorkspaceTurismoCockpitPage() {
         : Array.isArray(cf.room_occupancies)
           ? cf.room_occupancies
           : undefined,
+      pets: Array.isArray(cf.pets) ? cf.pets : undefined,
       notes: lead.notes || "",
       customFields: cf,
       sourceListingId: lead.source_listing_id || cf.source_listing_id || "",
@@ -981,44 +1049,44 @@ export default function WorkspaceTurismoCockpitPage() {
     });
   }, [leads, search, ownerFilter, sourceFilter, temperatureFilter]);
 
-  // Agrupamento por Estágio com suporte a Sinônimos de Nicho, Sondagem e Briefing e Colunas Customizadas
-  const leadsByStage = useMemo(() => {
-    const map: Record<string, any[]> = {};
-    const stageDescriptors = visibleStages.map((s: any) => ({
+  // Agrupamento por Estágio Canônico com Particionamento Exato (Zero Leads Invisíveis / Zero Vazamento de Arquivados)
+  const kanbanPartition = useMemo(() => {
+    const visibleStageDescriptors = visibleStages.map((s: any) => ({
       stage_key: s.id,
       title: s.title,
       purpose: s.purpose,
+      is_visible: s.is_visible !== false,
     }));
-    visibleStages.forEach((s: any) => {
-      map[s.id] = [];
-    });
-    if (!map["new"]) map["new"] = [];
-    if (!map["won"]) map["won"] = [];
-
-    filteredLeads.forEach((l: any) => {
-      const matchedStage = visibleStages.find((s: any) =>
-        doesLeadBelongToStage(l, s.id, stageDescriptors, "tourism"),
-      );
-      if (matchedStage) {
-        map[matchedStage.id].push(l);
-        return;
-      }
-      if (l.status === "won" || l.status === "converted" || l.status === "done") {
-        map["won"].push(l);
-        return;
-      }
-      if (l.status === "lost") {
-        if (!map["lost"]) map["lost"] = [];
-        map["lost"].push(l);
-        return;
-      }
-      const fallbackStage = visibleStages[0]?.id || "new";
-      if (!map[fallbackStage]) map[fallbackStage] = [];
-      map[fallbackStage].push(l);
-    });
-
-    return map;
+    return partitionLeadsIntoKanbanColumns(filteredLeads, visibleStageDescriptors, "tourism");
   }, [filteredLeads, visibleStages]);
+
+  const renderedStages = useMemo(() => {
+    if (kanbanPartition.hiddenStageLeads.length === 0) return visibleStages;
+    return [
+      ...visibleStages,
+      {
+        id: "__hidden_stages__",
+        title: "Etapas Ocultas",
+        dotColor: "bg-muted-foreground",
+        description: "Oportunidades alocadas em colunas ocultas na configuração",
+        purpose: "in_progress",
+        is_visible: true,
+      },
+    ];
+  }, [visibleStages, kanbanPartition.hiddenStageLeads.length]);
+
+  const leadsByStage = useMemo(() => {
+    const map: Record<string, any[]> = { ...kanbanPartition.byStageKey };
+    if (!map["new"]) map["new"] = [];
+    if (!map["won"]) {
+      const wonStage = stages.find((s: any) => s.id === "won" || s.purpose === "won");
+      map["won"] = wonStage ? map[wonStage.id] || [] : [];
+    }
+    if (kanbanPartition.hiddenStageLeads.length > 0) {
+      map["__hidden_stages__"] = kanbanPartition.hiddenStageLeads;
+    }
+    return map;
+  }, [kanbanPartition, stages]);
 
   // Data Base de Hoje
   const today = useMemo(() => {
@@ -1184,7 +1252,7 @@ export default function WorkspaceTurismoCockpitPage() {
       {/* ── BARRA OPERACIONAL CANÔNICA (SILENCIOSA, ULTRAMINIMALISTA E ALTA DENSIDADE) ── */}
       <WorkspaceCanonicalToolbar
         tabs={[
-          { id: "kanban", label: "Kanban", icon: Kanban, count: filteredLeads.length },
+          { id: "kanban", label: "Kanban", icon: Kanban, count: kanbanPartition.activeCount },
           { id: "comissoes", label: "Vendas & Comissões", icon: DollarSign, count: sheets.length },
           { id: "dashboard", label: "Painel & Alertas", icon: Compass },
           { id: "propostas", label: "Propostas", icon: FileText, count: proposals.length },
@@ -1269,6 +1337,12 @@ export default function WorkspaceTurismoCockpitPage() {
             label: "Importar Leads",
             icon: Upload,
             onClick: () => setIsImportModalOpen(true),
+            variant: "outline",
+          },
+          {
+            label: "Ignorados & Equipe",
+            icon: EyeOff,
+            onClick: () => setIsIgnoredDrawerOpen(true),
             variant: "outline",
           },
         ]}
@@ -1719,51 +1793,47 @@ export default function WorkspaceTurismoCockpitPage() {
       {/* 1. FUNIL DE VENDAS (FULL-CANVAS KANBAN WIDESCREEN) */}
       {activeViewTab === "kanban" && (
         <div className="flex-1 flex flex-col min-h-0 gap-3">
-          {/* Seletor de Fase Mobile Nativo (< 600px) */}
-          <div className="waesy-tab-strip tab-list flex sm:hidden items-center gap-2 p-1 rounded-xl bg-muted/60 border border-border/50">
-            {visibleStages.map((stage: any) => {
-              const count = (leadsByStage[stage.id] || []).length;
-              const isSelected = mobileActiveStage === stage.id;
-              return (
-                <button
-                  key={stage.id}
-                  type="button"
-                  onClick={() => setMobileActiveStage(stage.id)}
-                  className={cn(
-                    "h-11 min-h-11 px-3 rounded-lg text-xs font-semibold flex items-center gap-2 shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    isSelected
-                      ? "bg-card text-foreground font-bold shadow-2xs"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  <span className={cn("size-2 rounded-full shrink-0", stage.dotColor)} />
-                  <span>{stage.title}</span>
-                  <span className="font-mono tabular-nums text-2xs px-2 py-1 rounded bg-muted">
-                    {count}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+          {/* Barra Canônica de Navegação Rápida de Etapas (Desktop + Mobile) */}
+          <KanbanStageNavigatorBar
+            stages={renderedStages.map((stage: any) => ({
+              id: stage.id,
+              label: stage.title,
+              count: (leadsByStage[stage.id] || []).length,
+              color: stage.dotColor,
+            }))}
+            activeStageId={mobileActiveStage}
+            onSelectStage={(stageId) => {
+              setMobileActiveStage(stageId);
+              scrollToColumn(stageId);
+            }}
+            canScrollLeft={canScrollLeft}
+            canScrollRight={canScrollRight}
+            onScrollLeft={() => scrollByStep("left")}
+            onScrollRight={() => scrollByStep("right")}
+          />
 
           {/* Trilho Horizontal Widescreen Desktop + Coluna Ativa Mobile */}
           {/* design-lint-ignore DL-27 reason:"Trilho horizontal canonico com rolagem suave para colunas do funil de atendimento" expiry:"2027-12-31" */}
           {/* design-lint-ignore DL-30 reason:"Trilho horizontal canonico com rolagem suave para colunas do funil de atendimento" expiry:"2027-12-31" */}
-          <div className="flex gap-4 overflow-x-auto scroll-area-carousel pb-4 pt-1 items-stretch snap-x snap-mandatory scroll-smooth w-full flex-1 min-h-0 select-none waesy-kanban-strip">
-            {visibleStages.map((stage: any, stageIndex: number) => {
+          <div
+            ref={scrollContainerRef}
+            className="flex gap-4 overflow-x-auto scroll-area-kanban pb-4 pt-1 items-stretch snap-x snap-mandatory scroll-smooth w-full flex-1 min-h-0 select-none waesy-kanban-strip"
+          >
+            {renderedStages.map((stage: any, stageIndex: number) => {
               const stageLeads = leadsByStage[stage.id] || [];
               const stageTotalCents = stageLeads.reduce(
                 (sum: number, l: any) => sum + (l.estimated_value_cents || 0),
                 0
               );
-              const prevStage = stageIndex > 0 ? visibleStages[stageIndex - 1] : null;
-              const nextStage = stageIndex < visibleStages.length - 1 ? visibleStages[stageIndex + 1] : null;
+              const prevStage = stageIndex > 0 ? renderedStages[stageIndex - 1] : null;
+              const nextStage = stageIndex < renderedStages.length - 1 ? renderedStages[stageIndex + 1] : null;
               const isMobileHidden = mobileActiveStage !== stage.id;
               const isDragOver = dragOverStageId === stage.id;
 
               return (
                 <div
                   key={stage.id}
+                  data-kanban-col={stage.id}
                   onDragOver={(e) => {
                     e.preventDefault();
                     e.dataTransfer.dropEffect = "move";
@@ -1841,6 +1911,7 @@ export default function WorkspaceTurismoCockpitPage() {
                           onOpenFlightGrid={setFlightLead}
                           onStageChange={(leadId, newStage) => handleMoveStage(leadId, newStage)}
                           onPromote={handlePromoteToCustomer}
+                          onIgnoreLead={handleIgnoreLead}
                           onDelete={handleDeleteLead}
                           prevStageId={prevStage?.id}
                           nextStageId={nextStage?.id}
@@ -1946,6 +2017,7 @@ export default function WorkspaceTurismoCockpitPage() {
               }}
               onToggleChecklist={(itemId) => handleToggleChecklist(itemId)}
               onIssueContract={handleIssueContract}
+              onIgnoreLead={handleIgnoreLead}
               customer360Data={customer360Data}
               activeOnboardingForm={activeOnboardingForm}
             />
@@ -2041,11 +2113,13 @@ export default function WorkspaceTurismoCockpitPage() {
                         name: parsed.contact.fullName || prev.name,
                         phone: parsed.contact.whatsapp || prev.phone,
                         email: parsed.contact.email || prev.email,
+                        originCity: parsed.contact.originCity || prev.originCity,
+                        originIata: parsed.contact.originIata || prev.originIata,
                         destination:
                           parsed.destinations.length > 0
                             ? parsed.destinations.map((d) => d.label).join(", ")
                             : prev.destination,
-                        interestPeriod: parsed.period.displayLabel || prev.interestPeriod,
+                        interestPeriod: sanitizeConcisePeriodLabel(parsed.period.displayLabel) || prev.interestPeriod,
                         travelStart: parsed.period.startDate || prev.travelStart,
                         travelEnd: parsed.period.endDate || prev.travelEnd,
                         paxAdults: parsed.adultsCount,
@@ -2053,10 +2127,15 @@ export default function WorkspaceTurismoCockpitPage() {
                         paxInfants: parsed.childrenAges.filter((a) => a <= 1).length,
                         paxAgesStr: parsed.childrenAges.join(", "),
                         estimatedValueCents: parsed.budget.maxTotalBudgetCents || prev.estimatedValueCents,
-                        notes: prev.notes || parsed.rawMarkdownPreserved,
                       }));
                       toast.success("Dados da intenção do lead extraídos para revisão!");
                     }}
+                  />
+
+                  <HiddenRawIntentDisclosure
+                    rawText={newLeadRawMarkdown}
+                    collapsedLabel="Texto original salvo oculto no card"
+                    onClear={() => setNewLeadRawMarkdown("")}
                   />
 
                   <DestinationTagsPicker
@@ -2265,8 +2344,9 @@ export default function WorkspaceTurismoCockpitPage() {
             setStages(newStages.map((s: any) => ({
               id: s.stage_key,
               title: s.title,
-              dotColor: s.color || "var(--primary)",
+              dotColor: getKanbanColumnDotClass(s.color),
               description: s.description || "",
+              purpose: s.purpose || (s.stage_key === "won" ? "won" : s.stage_key === "lost" ? "lost" : "in_progress"),
               is_visible: s.is_visible !== false,
               sla_minutes: s.sla_minutes,
             })));
@@ -2274,6 +2354,15 @@ export default function WorkspaceTurismoCockpitPage() {
           }}
         />
       )}
+
+      <IgnoredCommercialContactsDrawer
+        open={isIgnoredDrawerOpen}
+        onOpenChange={setIsIgnoredDrawerOpen}
+        onRestoredOrCleaned={() => {
+          void refetchLeads();
+          queryClient.invalidateQueries({ queryKey: ["tourism-cockpit-leads"] });
+        }}
+      />
 
       {calculatorLead && (
         <LeadCommissionCalculatorSheet

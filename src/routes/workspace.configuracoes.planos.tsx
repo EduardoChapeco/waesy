@@ -6,15 +6,17 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { ErrorState, EmptyState } from "@/components/state/states";
-import { getStoreSettings } from "@/services/store.functions";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { getStorePlanOverview } from "@/services/store-modules.functions";
 import { formatMoney } from "@/lib/money";
 
 export const Route = createFileRoute("/workspace/configuracoes/planos")({
+  staleTime: 60_000,
+  gcTime: 300_000,
   head: () => ({ meta: [{ title: "Plano e Módulos | Workspace Waesy" }] }),
-  loader: async () => {
+  loader: async ({ context }) => {
     try {
-      const storeSettings = await getStoreSettings();
+      const storeSettings = await ensureWorkspaceStoreSettings((context as any)?.queryClient);
       const storeId = (storeSettings as any)?.id || (storeSettings as any)?.store?.id;
       if (!storeId) {
         return { overview: null, error: "Loja ativa não encontrada." };
@@ -76,11 +78,12 @@ function WorkspaceConfiguracoesPlanosPage() {
   const staffUnlimited = store.isExempt || usage.maxStaffUsers >= 999;
   const waUnlimited = store.isExempt || usage.maxWhatsAppInstances >= 999;
   const catalogUnlimited = store.isExempt || (usage.maxCatalogItems ?? 99999) >= 50000;
-  const staffPct = staffUnlimited ? 25 : Math.min(100, Math.round((usage.staffCount / Math.max(1, usage.maxStaffUsers)) * 100));
-  const waPct = waUnlimited ? 25 : Math.min(100, Math.round((usage.whatsAppInstancesCount / Math.max(1, usage.maxWhatsAppInstances)) * 100));
+  const staffPct = staffUnlimited ? 0 : Math.min(100, Math.round((usage.staffCount / Math.max(1, usage.maxStaffUsers)) * 100));
+  const waPct = waUnlimited ? 0 : Math.min(100, Math.round((usage.whatsAppInstancesCount / Math.max(1, usage.maxWhatsAppInstances)) * 100));
   const catalogPct = catalogUnlimited
-    ? 15
+    ? 0
     : Math.min(100, Math.round(((usage.catalogItemsCount || 0) / Math.max(1, usage.maxCatalogItems || 100)) * 100));
+  const activeSystemName = verticalPlan?.name || store.planName || plan.name;
 
   return (
     <div className="space-y-8 w-full px-0 sm:px-4 md:px-0 pb-20">
@@ -96,22 +99,25 @@ function WorkspaceConfiguracoesPlanosPage() {
         }
       />
 
-      {/* Resumo de Uso & Cotas Atuais */}
+      {/* Resumo de Assinatura & Cotas Atuais */}
       <section className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="rounded-lg border border-border bg-card p-5 space-y-3">
+        <div className="rounded-lg border border-border bg-card p-5 flex flex-col justify-between gap-3">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Sistema & Plano</span>
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Sistema Ativo</span>
             <Badge variant="secondary" className="font-mono text-2xs uppercase">
-              {store.isExempt ? "Enterprise (SSOT)" : store.planName || plan.name}
+              {store.isExempt ? "Licença Master" : plan.name}
             </Badge>
           </div>
-          <div className="text-2xl font-bold font-mono text-foreground">
-            {formatMoney(monthlyTotalCents)}
-            <span className="text-xs font-normal text-muted-foreground">/mês</span>
+          <div className="space-y-1">
+            <p className="text-sm font-bold text-foreground break-words">{activeSystemName}</p>
+            <div className="text-2xl font-bold font-mono text-foreground">
+              {formatMoney(monthlyTotalCents)}
+              <span className="text-xs font-normal text-muted-foreground">/mês</span>
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
             <Badge variant="outline" className="text-3xs font-mono uppercase">
-              {store.subscriptionStatus || "active"}
+              {store.isExempt ? "Isento" : store.subscriptionStatus || "active"}
             </Badge>
             {store.trialEndsAt && store.subscriptionStatus === "trialing" && (
               <span>Trial até {formatBrDate(store.trialEndsAt)}</span>
@@ -119,57 +125,57 @@ function WorkspaceConfiguracoesPlanosPage() {
           </div>
         </div>
 
-        <div className="rounded-lg border border-border bg-card p-5 space-y-3">
+        <div className="rounded-lg border border-border bg-card p-5 flex flex-col justify-between gap-3">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
               <Users className="size-3.5" />
-              <span>Membros da Equipe</span>
+              <span>Equipe</span>
             </span>
             <span className="text-xs font-mono font-bold text-foreground">
               {usage.staffCount} / {staffUnlimited ? "Ilimitado" : usage.maxStaffUsers}
             </span>
           </div>
-          <Progress value={staffPct} className="h-2" />
+          {!staffUnlimited && <Progress value={staffPct} className="h-2" />}
           <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>Colaboradores com acesso ativo</span>
-            <Link to="/workspace/configuracoes/equipe" className="font-semibold text-primary inline-flex items-center gap-1 hover:underline">
-              <span>Equipe</span>
+            <span>Colaboradores ativos</span>
+            <Link to="/workspace/configuracoes/equipe" className="font-semibold text-primary inline-flex items-center gap-1 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded">
+              <span>Gerenciar</span>
               <ArrowRight className="size-3" />
             </Link>
           </div>
         </div>
 
-        <div className="rounded-lg border border-border bg-card p-5 space-y-3">
+        <div className="rounded-lg border border-border bg-card p-5 flex flex-col justify-between gap-3">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
               <Smartphone className="size-3.5" />
-              <span>Instâncias WhatsApp</span>
+              <span>WhatsApp</span>
             </span>
             <span className="text-xs font-mono font-bold text-foreground">
-              {usage.whatsAppInstancesCount} / {waUnlimited ? "Ilimitadas" : usage.maxWhatsAppInstances}
+              {usage.whatsAppInstancesCount} / {waUnlimited ? "Ilimitado" : usage.maxWhatsAppInstances}
             </span>
           </div>
-          <Progress value={waPct} className="h-2" />
+          {!waUnlimited && <Progress value={waPct} className="h-2" />}
           <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>Canais conectados na Evolution / Meta</span>
-            <Link to="/workspace/atendimento/whatsapp" className="font-semibold text-primary inline-flex items-center gap-1 hover:underline">
+            <span>Canais conectados</span>
+            <Link to="/workspace/atendimento/whatsapp" className="font-semibold text-primary inline-flex items-center gap-1 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded">
               <span>Canais</span>
               <ArrowRight className="size-3" />
             </Link>
           </div>
         </div>
 
-        <div className="rounded-lg border border-border bg-card p-5 space-y-3">
+        <div className="rounded-lg border border-border bg-card p-5 flex flex-col justify-between gap-3">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
               <Package className="size-3.5" />
-              <span>Catálogo & Créditos IA</span>
+              <span>Catálogo & IA</span>
             </span>
             <span className="text-xs font-mono font-bold text-foreground">
               {usage.catalogItemsCount ?? 0} / {catalogUnlimited ? "Ilimitado" : usage.maxCatalogItems ?? 300}
             </span>
           </div>
-          <Progress value={catalogPct} className="h-2" />
+          {!catalogUnlimited && <Progress value={catalogPct} className="h-2" />}
           <div className="flex items-center justify-between text-xs text-muted-foreground">
             <span className="inline-flex items-center gap-1">
               <Bot className="size-3" />
@@ -179,13 +185,13 @@ function WorkspaceConfiguracoesPlanosPage() {
         </div>
       </section>
 
-      {/* Sistemas Verticais Dedicados (Venda Avulsa ou Combo) */}
-      {availableVerticalPlans.length > 0 && (
+      {/* Sistema da Vertical & Expansão (Isolado por Vertical) */}
+      {availableVerticalPlans.length > 0 ? (
         <section className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <Layers className="size-4 text-primary" />
-              <h2 className="text-base font-bold text-foreground">Sistemas Verticais Standalone</h2>
+              <h2 className="text-base font-bold text-foreground">Sistema da Vertical</h2>
             </div>
             <div className="flex items-center gap-2">
               <Button
@@ -207,9 +213,9 @@ function WorkspaceConfiguracoesPlanosPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          <div className={`grid grid-cols-1 ${availableVerticalPlans.length > 1 ? "md:grid-cols-2" : ""} gap-4`}>
             {availableVerticalPlans.map((vp: any) => {
-              const isCurrentSku = store.verticalSku === vp.sku && (store.billingCycle || "monthly") === billingCycle;
+              const isCurrentVertical = store.verticalSku === vp.sku || verticalPlan?.sku === vp.sku;
               const displayPriceCents =
                 billingCycle === "annual"
                   ? Math.round((vp.annualPriceCents || vp.monthlyPriceCents * 12) / 12)
@@ -218,116 +224,136 @@ function WorkspaceConfiguracoesPlanosPage() {
                 <div
                   key={vp.sku}
                   className={`rounded-lg border p-5 flex flex-col justify-between gap-4 bg-card ${
-                    isCurrentSku ? "border-primary ring-1 ring-primary/30" : "border-border"
+                    isCurrentVertical ? "border-primary ring-1 ring-primary/30" : "border-border"
+                  }`}
+                >
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-sm font-bold text-foreground">{vp.name}</h3>
+                      {isCurrentVertical ? (
+                        <Badge variant="secondary" className="text-3xs font-mono uppercase">
+                          Plano Atual
+                        </Badge>
+                      ) : (
+                        <Badge variant="outline" className="text-3xs font-mono uppercase">
+                          Expansão Multi-Vertical
+                        </Badge>
+                      )}
+                    </div>
+                    <p className="text-xs text-muted-foreground">{vp.tagline}</p>
+                    <div className="text-2xl font-bold font-mono text-foreground pt-1">
+                      {formatMoney(displayPriceCents)}
+                      <span className="text-xs font-normal text-muted-foreground">/mês</span>
+                    </div>
+                    <ul className="space-y-2 text-xs text-muted-foreground pt-1">
+                      <li className="flex items-center gap-2">
+                        <Check className="size-3.5 text-primary shrink-0" />
+                        <span>
+                          {vp.limits.maxTeamMembers >= 999
+                            ? "Equipe ilimitada"
+                            : `Até ${vp.limits.maxTeamMembers} colaboradores`}
+                        </span>
+                      </li>
+                      <li className="flex items-center gap-2">
+                        <Check className="size-3.5 text-primary shrink-0" />
+                        <span>{vp.limits.maxWhatsappInstances} instâncias WhatsApp</span>
+                      </li>
+                      <li className="flex items-center gap-2">
+                        <Check className="size-3.5 text-primary shrink-0" />
+                        <span>
+                          {vp.limits.maxCatalogItems >= 50000
+                            ? "Catálogo ilimitado"
+                            : `Até ${vp.limits.maxCatalogItems} itens no catálogo`}
+                        </span>
+                      </li>
+                    </ul>
+                  </div>
+
+                  <div className="pt-3 border-t border-border/60 flex items-center justify-between text-xs">
+                    {isCurrentVertical ? (
+                      <span className="font-semibold text-primary inline-flex items-center gap-2">
+                        <Check className="size-3.5" />
+                        {store.isExempt ? "Ativo via Licença Master" : "Sistema contratado"}
+                      </span>
+                    ) : (
+                      <span className="text-muted-foreground">
+                        Upgrade gerenciado pelo Admin Master
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      ) : (
+        <section className="space-y-4">
+          <div className="flex items-center gap-2">
+            <Layers className="size-4 text-primary" />
+            <h2 className="text-base font-bold text-foreground">Níveis de Licenciamento</h2>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+            {availablePlans.map((tierDef) => {
+              const isCurrent = tierDef.tier === store.tier;
+              return (
+                <div
+                  key={tierDef.tier}
+                  className={`rounded-lg border p-5 flex flex-col justify-between gap-4 bg-card ${
+                    isCurrent ? "border-primary ring-1 ring-primary/30" : "border-border"
                   }`}
                 >
                   <div className="space-y-2">
                     <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-sm font-bold text-foreground">{vp.name}</h3>
-                      {isCurrentSku ? (
+                      <h3 className="text-sm font-bold text-foreground">{tierDef.name}</h3>
+                      {isCurrent && (
                         <Badge variant="secondary" className="text-3xs font-mono uppercase">
-                          Ativo
+                          Atual
                         </Badge>
-                      ) : !vp.isStandalone ? (
-                        <Badge variant="outline" className="text-3xs font-mono uppercase">
-                          Combo Full
-                        </Badge>
-                      ) : null}
+                      )}
                     </div>
-                    <p className="text-xs text-muted-foreground">{vp.tagline}</p>
-                    <div className="text-xl font-bold font-mono text-foreground pt-1">
-                      {formatMoney(displayPriceCents)}
+                    <div className="text-xl font-bold font-mono text-foreground">
+                      {formatMoney(tierDef.monthlyPriceCents)}
                       <span className="text-xs font-normal text-muted-foreground">/mês</span>
                     </div>
-                    <p className="text-2xs font-mono text-muted-foreground">
-                      {vp.limits.maxTeamMembers >= 999 ? "Equipe ilimitada" : `Até ${vp.limits.maxTeamMembers} colaboradores`} •{" "}
-                      {vp.limits.maxWhatsappInstances} WhatsApp • {vp.limits.maxCatalogItems} itens
-                    </p>
+                    <ul className="space-y-2 text-xs text-muted-foreground pt-2">
+                      <li className="flex items-center gap-2">
+                        <Check className="size-3.5 text-primary shrink-0" />
+                        <span>
+                          {tierDef.maxStaffUsers >= 999
+                            ? "Usuários ilimitados"
+                            : `Até ${tierDef.maxStaffUsers} colaborador(es)`}
+                        </span>
+                      </li>
+                      <li className="flex items-center gap-2">
+                        <Check className="size-3.5 text-primary shrink-0" />
+                        <span>
+                          {tierDef.maxWhatsAppInstances >= 999
+                            ? "Instâncias ilimitadas"
+                            : `Até ${tierDef.maxWhatsAppInstances} instância(s) WhatsApp`}
+                        </span>
+                      </li>
+                      <li className="flex items-center gap-2">
+                        <Check className="size-3.5 text-primary shrink-0" />
+                        <span>{tierDef.includedModules.length} módulo(s) incluso(s)</span>
+                      </li>
+                    </ul>
                   </div>
 
-                  <Badge
-                    variant={isCurrentSku ? "default" : "outline"}
-                    className="h-11 min-h-11 w-full justify-center text-xs font-bold gap-2"
-                  >
-                    <span>
-                      {store.isExempt
-                        ? "Licença Master Ativa"
-                        : isCurrentSku
-                        ? "Sistema Contratado"
-                        : "Gerenciado pelo Admin Master"}
-                    </span>
-                  </Badge>
+                  <div className="pt-3 border-t border-border/60 text-xs">
+                    {isCurrent ? (
+                      <span className="font-semibold text-primary">
+                        {store.isExempt ? "Ativo via Licença Master" : "Plano contratado"}
+                      </span>
+                    ) : (
+                      <span className="text-muted-foreground">Disponível via Admin Master</span>
+                    )}
+                  </div>
                 </div>
               );
             })}
           </div>
         </section>
       )}
-
-      {/* Tiers Disponíveis */}
-      <section className="space-y-4">
-        <div className="flex items-center gap-2">
-          <Layers className="size-4 text-primary" />
-          <h2 className="text-base font-bold text-foreground">Níveis de Licenciamento</h2>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-          {availablePlans.map((tierDef) => {
-            const isCurrent = tierDef.tier === store.tier;
-            return (
-              <div
-                key={tierDef.tier}
-                className={`rounded-lg border p-5 flex flex-col justify-between gap-4 bg-card ${
-                  isCurrent ? "border-primary ring-1 ring-primary/30" : "border-border"
-                }`}
-              >
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-sm font-bold text-foreground">{tierDef.name}</h3>
-                    {isCurrent && (
-                      <Badge variant="secondary" className="text-3xs font-mono uppercase">
-                        Atual
-                      </Badge>
-                    )}
-                  </div>
-                  <div className="text-xl font-bold font-mono text-foreground">
-                    {formatMoney(tierDef.monthlyPriceCents)}
-                    <span className="text-xs font-normal text-muted-foreground">/mês</span>
-                  </div>
-                  <ul className="space-y-2 text-xs text-muted-foreground pt-2">
-                    <li className="flex items-center gap-2">
-                      <Check className="size-3.5 text-primary shrink-0" />
-                      <span>
-                        {tierDef.maxStaffUsers >= 999
-                          ? "Usuários ilimitados"
-                          : `Até ${tierDef.maxStaffUsers} colaborador(es)`}
-                      </span>
-                    </li>
-                    <li className="flex items-center gap-2">
-                      <Check className="size-3.5 text-primary shrink-0" />
-                      <span>
-                        {tierDef.maxWhatsAppInstances >= 999
-                          ? "Instâncias ilimitadas"
-                          : `Até ${tierDef.maxWhatsAppInstances} instância(s) WhatsApp`}
-                      </span>
-                    </li>
-                    <li className="flex items-center gap-2">
-                      <Check className="size-3.5 text-primary shrink-0" />
-                      <span>{tierDef.includedModules.length} módulo(s) incluso(s)</span>
-                    </li>
-                  </ul>
-                </div>
-
-                <Badge
-                  variant={isCurrent ? "default" : "outline"}
-                  className="h-11 min-h-11 w-full justify-center text-xs font-bold gap-2"
-                >
-                  <span>{store.isExempt ? "Licença Master Ativa" : isCurrent ? "Plano Contratado" : "Disponível via Admin Master"}</span>
-                </Badge>
-              </div>
-            );
-          })}
-        </div>
-      </section>
 
       {/* Módulos Comerciais & Add-ons */}
       <section className="space-y-4">

@@ -1,5 +1,6 @@
 import { CANONICAL_DESTINATIONS } from "@/lib/tourism/destinations-catalog";
 import type { AirportRecord } from "@/types/airports";
+import { sanitizeConcisePeriodLabel } from "@/lib/travel/lead-display-sanitizer";
 
 type MatchingAirportMeta = Pick<
   AirportRecord,
@@ -333,7 +334,7 @@ export interface UnifiedMatchOptions {
 // TABELA DE GATEWAYS REGIONAIS & SINONIMOS CANONICOS
 // ============================================================================
 
-interface DestinationClusterRule {
+export interface DestinationClusterRule {
   slug: string;
   aliases: string[];
   ownIatas: string[];
@@ -342,7 +343,7 @@ interface DestinationClusterRule {
   country?: string;
 }
 
-const DESTINATION_CLUSTER_RULES: DestinationClusterRule[] = [
+export const DESTINATION_CLUSTER_RULES: DestinationClusterRule[] = [
   {
     slug: "gramado",
     aliases: ["gramado", "canela", "serra gaucha", "bento goncalves", "nova petropolis"],
@@ -1172,6 +1173,18 @@ export function normalizePeriodSpec(params: {
           ? 3
           : 0;
 
+  const safePeriodLabel =
+    sanitizeConcisePeriodLabel(ps.displayLabel) ||
+    (startDate
+      ? `${startDate}${endDate ? ` a ${endDate}` : ""}`
+      : targetMonths.length > 0
+        ? targetMonths.join(", ")
+        : seasonTags.length > 0
+          ? seasonTags.join(", ")
+          : explicitAnytime
+            ? "Datas flexíveis"
+            : sanitizeConcisePeriodLabel(params.interestPeriodText) || undefined);
+
   return {
     mode,
     startDate,
@@ -1180,18 +1193,7 @@ export function normalizePeriodSpec(params: {
     targetMonths,
     seasonTags,
     flexibleAnytime: explicitAnytime,
-    displayLabel:
-      ps.displayLabel ||
-      params.interestPeriodText ||
-      (startDate
-        ? `${startDate}${endDate ? ` a ${endDate}` : ""}`
-        : targetMonths.length > 0
-          ? targetMonths.join(", ")
-          : seasonTags.length > 0
-            ? seasonTags.join(", ")
-            : explicitAnytime
-              ? "Datas flexiveis"
-              : undefined),
+    displayLabel: safePeriodLabel,
   };
 }
 

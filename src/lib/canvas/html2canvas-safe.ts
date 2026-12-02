@@ -1,7 +1,40 @@
 import type { Options as Html2CanvasOptions } from "html2canvas";
-import { sanitizeElementImagesForCanvas } from "@/lib/canvas/cors-safe-image";
+import {
+  applyCorsSafeImageMapToClone,
+  collectCorsSafeImageMap,
+  forceLoadElementImages,
+} from "@/lib/canvas/cors-safe-image";
 
-const UNSUPPORTED_COLOR_FN_RE = /\b(oklch|oklab|color-mix|lch|lab)\s*\(/i;
+const UNSUPPORTED_COLOR_FN_RE = /(?<![a-zA-Z0-9_-])(oklch|oklab|color-mix|lch|lab|color)\s*\(/i;
+const sanitizedStylesheetCache = new Map<string, string>();
+
+function isGoogleFontsHref(href: string): boolean {
+  return /fonts\.googleapis\.com|fonts\.gstatic\.com/i.test(href);
+}
+
+function convertCssColorFunctionToRgb(inner: string): string | null {
+  // Suporta `color(srgb r g b / a)` e `color(display-p3 r g b / a)`
+  const [coordsPart, alphaPart] = inner.split("/");
+  const tokens = coordsPart.trim().split(/\s+/).filter(Boolean);
+  if (tokens.length < 4) return null;
+  const space = tokens[0].toLowerCase();
+  if (space !== "srgb" && space !== "srgb-linear" && space !== "display-p3") return null;
+  const parseChannel = (tok: string) => {
+    const trimmed = tok.trim();
+    if (trimmed.endsWith("%")) {
+      return Math.max(0, Math.min(1, (Number.parseFloat(trimmed.slice(0, -1)) || 0) / 100));
+    }
+    return Math.max(0, Math.min(1, Number.parseFloat(trimmed) || 0));
+  };
+  const rVal = parseChannel(tokens[1]);
+  const gVal = parseChannel(tokens[2]);
+  const bVal = parseChannel(tokens[3]);
+  const r = space === "srgb-linear" ? linearSrgbChannelToSrgb(rVal) : clampByte(rVal * 255);
+  const g = space === "srgb-linear" ? linearSrgbChannelToSrgb(gVal) : clampByte(gVal * 255);
+  const b = space === "srgb-linear" ? linearSrgbChannelToSrgb(bVal) : clampByte(bVal * 255);
+  const alpha = parseAlphaToken(alphaPart);
+  return alpha < 0.999 ? `rgba(${r}, ${g}, ${b}, ${Number(alpha.toFixed(3))})` : `rgb(${r}, ${g}, ${b})`;
+}
 
 const COLOR_STYLE_PROPERTIES = [
   "color",
@@ -276,8 +309,12 @@ export function normalizeCssColorsForHtml2Canvas(
   let i = 0;
 
   while (i < input.length) {
+    const prevChar = i > 0 ? input[i - 1] : "";
     const rest = input.slice(i);
-    const match = rest.match(/^(oklch|oklab|color-mix|lch|lab)\s*\(/i);
+    const match =
+      /[a-zA-Z0-9_-]/.test(prevChar)
+        ? null
+        : rest.match(/^(oklch|oklab|color-mix|lch|lab|color)\s*\(/i);
     if (!match) {
       result += input[i];
       i++;
@@ -313,6 +350,10 @@ export function normalizeCssColorsForHtml2Canvas(
       resolved =
         tryResolveColorViaBrowserCanvas(fullCall) ||
         convertOklchOrOklabExpression(fnName, inner);
+    } else if (fnName === "color") {
+      resolved =
+        tryResolveColorViaBrowserCanvas(fullCall) ||
+        convertCssColorFunctionToRgb(inner);
     } else {
       resolved = tryResolveColorViaBrowserCanvas(fullCall);
     }
@@ -325,14 +366,98 @@ export function normalizeCssColorsForHtml2Canvas(
 }
 
 /**
- * Copia cores computadas já normalizadas em `rgb(...)` do DOM vivo para o clone
+ * Extrai e sanitiza folhas de estilo externas (`<link rel="stylesheet">`) do documento vivo,
+ * eliminando funções de cor Tailwind CSS v4 (`oklch`/`oklab`/`color-mix`) antes de injetar no clone.
+ */
+export async function collectSanitizedExternalStylesheets(
+  doc?: Document | null,
+): Promise<string[]> {
+  if (!doc || typeof window === "undefined") return [];
+  const results: string[] = [];
+  const processedHrefs = new Set<string>();
+
+  // 1. Tenta ler regras já carregadas em `document.styleSheets` (rápido e síncrono)
+  const sheets = Array.from(doc.styleSheets || []);
+  for (const sheet of sheets) {
+    const href = sheet.href || "";
+    if (!href || isGoogleFontsHref(href)) continue;
+    if (processedHrefs.has(href)) continue;
+
+    const cached = sanitizedStylesheetCache.get(href);
+    if (cached !== undefined) {
+      if (cached) results.push(cached);
+      processedHrefs.add(href);
+      continue;
+    }
+
+    try {
+      const rules = Array.from(sheet.cssRules || []);
+      if (rules.length > 0) {
+        const rawCss = rules.map((r) => r.cssText).join("\n");
+        const sanitized = normalizeCssColorsForHtml2Canvas(rawCss, "rgb(15, 23, 42)");
+        sanitizedStylesheetCache.set(href, sanitized);
+        results.push(sanitized);
+        processedHrefs.add(href);
+      }
+    } catch {
+      // SecurityError em folha cross-origin — tentará fetch se same-origin abaixo
+    }
+  }
+
+  // 2. Fallback via fetch para `<link rel="stylesheet">` same-origin que não expôs cssRules
+  const links = Array.from(doc.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]'));
+  for (const link of links) {
+    const href = link.href || link.getAttribute("href") || "";
+    if (!href || isGoogleFontsHref(href) || processedHrefs.has(href)) continue;
+
+    const cached = sanitizedStylesheetCache.get(href);
+    if (cached !== undefined) {
+      if (cached) results.push(cached);
+      processedHrefs.add(href);
+      continue;
+    }
+
+    let isSameOrigin = false;
+    try {
+      isSameOrigin = new URL(href, window.location.origin).origin === window.location.origin;
+    } catch {
+      isSameOrigin = false;
+    }
+    if (!isSameOrigin) continue;
+
+    try {
+      const res = await fetch(href, { mode: "same-origin" });
+      if (res.ok) {
+        const rawCss = await res.text();
+        const sanitized = normalizeCssColorsForHtml2Canvas(rawCss, "rgb(15, 23, 42)");
+        sanitizedStylesheetCache.set(href, sanitized);
+        results.push(sanitized);
+        processedHrefs.add(href);
+      }
+    } catch {
+      // Ignore network errors — cores computadas inline ainda protegem o clone
+    }
+  }
+
+  return results;
+}
+
+export interface SanitizeCloneOptions {
+  preCollectedCss?: string[];
+  corsImageMap?: ReadonlyMap<string, string | null>;
+}
+
+/**
+ * Copia cores computadas já normalizadas em `rgb(...)` do DOM vivo para o clone,
+ * substitui `<link rel="stylesheet">` não sanitizados por `<style>` seguros
  * e sanitiza tags `<style>` dentro do documento clonado para impedir crash do `html2canvas`
- * com CSS Tailwind CSS v4 (`oklch`/`oklab`/`color-mix`).
+ * com CSS Tailwind CSS v4 (`oklch`/`oklab`/`color-mix`/`color(...)`).
  */
 export function sanitizeCloneStylesForHtml2Canvas(
   clonedDoc: Document,
   clonedElement: HTMLElement,
-  liveElement?: HTMLElement
+  liveElement?: HTMLElement,
+  options: SanitizeCloneOptions = {},
 ): void {
   // 1. Sanitizar declarações inline em `<style>` no documento clonado
   const styleTags = clonedDoc.querySelectorAll("style");
@@ -343,7 +468,57 @@ export function sanitizeCloneStylesForHtml2Canvas(
     }
   });
 
-  // 2. Mapear elementos ao vivo -> elementos clonados para congelar cores computadas em RGB
+  // 2. Substituir `<link rel="stylesheet">` (exceto Google Fonts) por `<style>` sanitizado
+  // Em produção Vite/Tailwind v4, os estilos vêm em `<link rel="stylesheet">`, que o html2canvas
+  // parseia diretamente e falha em `oklch`/`oklab`/`color-mix` se o `<link>` permanecer no clone.
+  const externalCssChunks: string[] = [...(options.preCollectedCss || [])];
+  if (externalCssChunks.length === 0) {
+    const sourceDoc = liveElement?.ownerDocument || clonedDoc;
+    const sheets = Array.from(sourceDoc?.styleSheets || []);
+    for (const sheet of sheets) {
+      const href = sheet.href || "";
+      if (!href || isGoogleFontsHref(href)) continue;
+      try {
+        const rules = Array.from(sheet.cssRules || []);
+        if (rules.length > 0) {
+          const rawCss = rules.map((r) => r.cssText).join("\n");
+          externalCssChunks.push(normalizeCssColorsForHtml2Canvas(rawCss, "rgb(15, 23, 42)"));
+        }
+      } catch {
+        // Ignora SecurityError
+      }
+    }
+  }
+
+  const linkTags = Array.from(
+    clonedDoc.querySelectorAll?.('link[rel="stylesheet"]') || [],
+  ) as HTMLLinkElement[];
+  let removedAnyLink = false;
+  for (const link of linkTags) {
+    const href = link.href || link.getAttribute?.("href") || "";
+    if (href && isGoogleFontsHref(href)) continue;
+    if (typeof link.remove === "function") {
+      link.remove();
+      removedAnyLink = true;
+    } else if (link.parentNode) {
+      link.parentNode.removeChild(link);
+      removedAnyLink = true;
+    }
+  }
+
+  if ((removedAnyLink || externalCssChunks.length > 0) && externalCssChunks.length > 0 && clonedDoc.head && typeof clonedDoc.createElement === "function") {
+    const injectedStyle = clonedDoc.createElement("style");
+    injectedStyle.setAttribute("data-html2canvas-sanitized", "true");
+    injectedStyle.textContent = externalCssChunks.join("\n");
+    clonedDoc.head.appendChild(injectedStyle);
+  }
+
+  // 3. Aplicar Data URIs CORS-safe no clone (sem mutar DOM React vivo)
+  if (options.corsImageMap) {
+    applyCorsSafeImageMapToClone(clonedElement, options.corsImageMap);
+  }
+
+  // 4. Mapear elementos ao vivo -> elementos clonados para congelar cores computadas em RGB
   const liveNodes = liveElement
     ? [liveElement, ...Array.from(liveElement.querySelectorAll<HTMLElement>("*"))]
     : [];
@@ -357,8 +532,13 @@ export function sanitizeCloneStylesForHtml2Canvas(
 
   const normalizeContainer = (node: HTMLElement, referenceNode?: HTMLElement) => {
     const view = referenceNode && liveView ? liveView : cloneView;
-    if (!view) return;
-    const computed = view.getComputedStyle(referenceNode || node);
+    if (!view || !node.style) return;
+    let computed: CSSStyleDeclaration;
+    try {
+      computed = view.getComputedStyle(referenceNode || node);
+    } catch {
+      return;
+    }
 
     for (const prop of COLOR_STYLE_PROPERTIES) {
       const value = computed[prop];
@@ -369,8 +549,14 @@ export function sanitizeCloneStylesForHtml2Canvas(
           prop === "backgroundColor" ? "transparent" : "rgb(15, 23, 42)"
         );
         node.style[prop] = normalized;
-      } else if (prop === "color" || prop === "backgroundColor") {
-        // Congela cores computadas principais para resistir a links CSS externos não parseáveis no clone
+      } else if (
+        prop === "color" ||
+        prop === "backgroundColor" ||
+        prop === "borderTopColor" ||
+        prop === "borderRightColor" ||
+        prop === "borderBottomColor" ||
+        prop === "borderLeftColor"
+      ) {
         if (value !== "rgba(0, 0, 0, 0)" || prop === "color") {
           node.style[prop] = value;
         }
@@ -393,9 +579,12 @@ export function sanitizeCloneStylesForHtml2Canvas(
     normalizeContainer(clonedDoc.body, liveElement?.ownerDocument?.body);
   }
 
-  // Garante visibilidade do elemento clonado mesmo se oculto em modo editorial offscreen
-  if (clonedElement.style.opacity === "0" || cloneView?.getComputedStyle(clonedElement).opacity === "0") {
-    clonedElement.style.opacity = "1";
+  // Garante visibilidade e escala 1:1 no elemento clonado mesmo se oculto em modo offscreen
+  if (clonedElement.style) {
+    if (clonedElement.style.opacity === "0" || cloneView?.getComputedStyle?.(clonedElement)?.opacity === "0") {
+      clonedElement.style.opacity = "1";
+    }
+    clonedElement.style.transition = "none";
   }
 
   for (let idx = 0; idx < cloneNodes.length; idx++) {
@@ -412,7 +601,7 @@ export function sanitizeCloneStylesForHtml2Canvas(
  */
 export function buildSafeHtml2CanvasConfig(
   liveElement: HTMLElement,
-  options: SafeHtml2CanvasOptions = {}
+  options: SafeHtml2CanvasOptions & SanitizeCloneOptions = {}
 ): Partial<Html2CanvasOptions> {
   const userOnClone = options.onclone;
   return {
@@ -432,8 +621,12 @@ export function buildSafeHtml2CanvasConfig(
       options.backgroundColor === undefined ? "#ffffff" : options.backgroundColor,
     logging: false,
     imageTimeout: options.imageTimeout ?? 15000,
+    ignoreElements: (el: Element) => el.tagName === "IFRAME",
     onclone: (clonedDoc: Document, clonedEl: HTMLElement) => {
-      sanitizeCloneStylesForHtml2Canvas(clonedDoc, clonedEl, liveElement);
+      sanitizeCloneStylesForHtml2Canvas(clonedDoc, clonedEl, liveElement, {
+        preCollectedCss: options.preCollectedCss,
+        corsImageMap: options.corsImageMap,
+      });
       if (userOnClone) {
         userOnClone(clonedDoc, clonedEl);
       }
@@ -443,21 +636,53 @@ export function buildSafeHtml2CanvasConfig(
 
 /**
  * Captura um elemento DOM para `<canvas>` com conversão prévia CORS de mídias
- * e neutralização completa de cores `oklch` / `oklab` / `color-mix`.
+ * e neutralização completa de cores `oklch` / `oklab` / `color-mix` / `color(...)`
+ * tanto em `<style>` quanto em `<link rel="stylesheet">`.
  */
 export async function renderElementToCanvasSafe(
   element: HTMLElement,
   options: SafeHtml2CanvasOptions = {}
 ): Promise<HTMLCanvasElement> {
-  await sanitizeElementImagesForCanvas(element);
+  await forceLoadElementImages(element);
+
+  const [corsImageMap, preCollectedCss] = await Promise.all([
+    collectCorsSafeImageMap(element),
+    collectSanitizedExternalStylesheets(element.ownerDocument),
+  ]);
 
   if (typeof document !== "undefined" && document.fonts?.ready) {
-    await document.fonts.ready;
+    await Promise.race([
+      document.fonts.ready,
+      new Promise<void>((resolve) => setTimeout(resolve, 2500)),
+    ]);
   }
 
   const html2canvas = (await import("html2canvas")).default;
-  const config = buildSafeHtml2CanvasConfig(element, options);
-  return html2canvas(element, config);
+  const config = buildSafeHtml2CanvasConfig(element, {
+    ...options,
+    preCollectedCss,
+    corsImageMap,
+  });
+
+  try {
+    const canvas = await html2canvas(element, config);
+    if (!canvas || canvas.width <= 0 || canvas.height <= 0) {
+      throw new Error("Canvas gerado vazio durante a renderização.");
+    }
+    return canvas;
+  } catch (firstErr) {
+    console.warn("[renderElementToCanvasSafe] Primeira tentativa falhou, aplicando retry defensivo:", firstErr);
+    const retryCanvas = await html2canvas(element, {
+      ...config,
+      scale: Math.min(2, Number(config.scale || 2)),
+      ignoreElements: (el: Element) =>
+        el.tagName === "IFRAME" || el.tagName === "VIDEO" || el.classList?.contains("no-print"),
+    });
+    if (!retryCanvas || retryCanvas.width <= 0 || retryCanvas.height <= 0) {
+      throw firstErr;
+    }
+    return retryCanvas;
+  }
 }
 
 /**

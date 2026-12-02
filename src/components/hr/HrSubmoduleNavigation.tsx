@@ -1,10 +1,10 @@
 import React from "react";
 import { Link, useLocation } from "@tanstack/react-router";
-import { Users, Clock, Wallet, ShieldCheck, Building2 } from "lucide-react";
+import { Users, Clock, Wallet, ShieldCheck, KeyRound } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export interface HrSubmoduleNavigationProps {
-  activeModule?: "hub" | "ponto" | "folha" | "compliance";
+  activeModule?: "hub" | "ponto" | "folha" | "compliance" | "equipe";
   className?: string;
   totalEmployees?: number;
   openIssuesCount?: number;
@@ -57,13 +57,19 @@ export function HrSubmoduleNavigation({
       badge: openIssuesCount !== undefined && openIssuesCount > 0 ? `${openIssuesCount}` : undefined,
       badgeVariant: "destructive" as const,
     },
+    {
+      id: "equipe",
+      label: "Acessos & Permissões",
+      href: "/workspace/configuracoes/equipe",
+      icon: KeyRound,
+    },
   ];
 
   return (
     <nav
       aria-label="Submódulos de Gente & Gestão (RH/DP)"
       className={cn(
-        "tab-strip flex items-center gap-2 overflow-x-auto pb-1 border-b border-border/80 scrollbar-none",
+        "tab-strip w-full flex items-center gap-2 overflow-x-auto pb-3 border-b border-border/60 scrollbar-none",
         className
       )}
     >

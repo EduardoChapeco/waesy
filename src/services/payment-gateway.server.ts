@@ -58,7 +58,9 @@ export async function createGatewayPayment(input: CreateGatewayPaymentInput): Pr
     }
     if (!asaasApiKey) throw new Error("Gateway Asaas Master não configurado.");
 
-    const isSandbox = asaasApiKey.startsWith("$aact_");
+    const isSandbox =
+      process.env.ASAAS_ENV?.trim().toLowerCase() === "sandbox" ||
+      asaasApiKey.includes("_hmlg_");
     const baseUrl = isSandbox ? "https://sandbox.asaas.com/api/v3" : "https://api.asaas.com/api/v3";
 
     // Criar ou localizar cliente
@@ -109,6 +111,7 @@ export async function createGatewayPayment(input: CreateGatewayPaymentInput): Pr
       headers: {
         access_token: asaasApiKey,
         "Content-Type": "application/json",
+        "Idempotency-Key": input.idempotencyKey,
       },
       body: JSON.stringify(asaasBody),
     });
@@ -228,6 +231,10 @@ export async function createGatewayPayment(input: CreateGatewayPaymentInput): Pr
       status: paypalStatus === "COMPLETED" ? "paid" : "pending",
       payload: orderJson,
     };
+  }
+
+  if (selectedProvider === "stripe") {
+    throw new Error("Gateway Stripe não está habilitado neste ambiente. Configure Asaas, Mercado Pago ou PayPal.");
   }
 
   // 3. MERCADO PAGO (Default)

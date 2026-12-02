@@ -57,16 +57,47 @@ export const Route = createFileRoute("/_store/turismo/hoteis/$slug")({
                 "@type": "Hotel",
                 name: h.name,
                 description: h.description || "",
+                ...(h.cover_photo_url ? { image: h.cover_photo_url } : {}),
+                ...(h.phone ? { telephone: h.phone } : {}),
+                ...(h.website ? { url: h.website } : {}),
                 address: {
                   "@type": "PostalAddress",
+                  ...(h.address ? { streetAddress: h.address } : {}),
                   addressLocality: h.city,
                   addressRegion: h.state,
                   addressCountry: h.country,
                 },
-                starRating: {
-                  "@type": "Rating",
-                  ratingValue: h.stars || 4,
-                },
+                ...(h.location_lat != null && h.location_lng != null
+                  ? {
+                      geo: {
+                        "@type": "GeoCoordinates",
+                        latitude: h.location_lat,
+                        longitude: h.location_lng,
+                      },
+                    }
+                  : {}),
+                ...(h.stars
+                  ? {
+                      starRating: {
+                        "@type": "Rating",
+                        ratingValue: h.stars,
+                      },
+                    }
+                  : {}),
+                ...(Array.isArray(h.reviews) && h.reviews.length > 0
+                  ? {
+                      aggregateRating: {
+                        "@type": "AggregateRating",
+                        ratingValue: Number(
+                          (
+                            h.reviews.reduce((acc, r) => acc + Number(r.hotel_rating || 0), 0) /
+                            h.reviews.length
+                          ).toFixed(1),
+                        ),
+                        reviewCount: h.reviews.length,
+                      },
+                    }
+                  : {}),
               }),
             },
           ]
@@ -90,6 +121,7 @@ function PublicHotelDetailPage() {
   const [selectedPhotoIndex, setSelectedPhotoIndex] = useState(0);
   const [activeTab, setActiveTab] = useState("visao_geral");
   const [isQuoteModalOpen, setIsQuoteModalOpen] = useState(false);
+  const [selectedRoomForQuote, setSelectedRoomForQuote] = useState<string | null>(null);
 
   if (!hotel) {
     return (
@@ -245,15 +277,22 @@ function PublicHotelDetailPage() {
             <TabsTrigger value="visao_geral" className="h-9 px-4 text-xs font-bold rounded-md shrink-0 whitespace-nowrap">
               Visão Geral
             </TabsTrigger>
-            <TabsTrigger value="quartos" className="h-9 px-4 text-xs font-bold rounded-md shrink-0 whitespace-nowrap">
-              Acomodações ({hotel.room_categories?.length || 0})
-            </TabsTrigger>
+            {hotel.room_categories && hotel.room_categories.length > 0 && (
+              <TabsTrigger value="quartos" className="h-9 px-4 text-xs font-bold rounded-md shrink-0 whitespace-nowrap">
+                Acomodações ({hotel.room_categories.length})
+              </TabsTrigger>
+            )}
             <TabsTrigger value="lazer" className="h-9 px-4 text-xs font-bold rounded-md shrink-0 whitespace-nowrap">
-              Estrutura & Lazer
+              Estrutura & Funcionamento
             </TabsTrigger>
             <TabsTrigger value="politicas" className="h-9 px-4 text-xs font-bold rounded-md shrink-0 whitespace-nowrap">
               Políticas & Regras
             </TabsTrigger>
+            {hotel.reviews && hotel.reviews.length > 0 && (
+              <TabsTrigger value="avaliacoes" className="h-9 px-4 text-xs font-bold rounded-md shrink-0 whitespace-nowrap">
+                Avaliações ({hotel.reviews.length})
+              </TabsTrigger>
+            )}
             {videoMedias.length > 0 && (
               <TabsTrigger value="videos" className="h-9 px-4 text-xs font-bold rounded-md flex items-center gap-2 shrink-0 whitespace-nowrap">
                 <VideoIcon className="size-3.5 shrink-0" />
@@ -307,59 +346,151 @@ function PublicHotelDetailPage() {
                 </div>
               </div>
             )}
-          </TabsContent>
 
-          {/* Aba 2: Quartos & Acomodações */}
-          <TabsContent value="quartos" className="space-y-4 m-0">
-            {hotel.room_categories && hotel.room_categories.length > 0 ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {hotel.room_categories.map((room) => (
-                  <div
-                    key={room.id}
-                    className="flex flex-col justify-between rounded-lg border border-border/80 bg-card overflow-hidden"
-                  >
-                    {room.cover_photo_url && (
-                      <div className="relative aspect-video w-full overflow-hidden bg-muted">
-                        <img src={room.cover_photo_url} alt={room.name} className="h-full w-full object-cover" />
+            {/* Horários de Funcionamento */}
+            {hotel.operating_hours && Object.keys(hotel.operating_hours).length > 0 && (
+              <div className="space-y-3 rounded-lg border border-border/70 bg-card p-5">
+                <h2 className="text-base font-bold text-foreground flex items-center gap-2">
+                  <Clock className="size-4 text-primary" />
+                  Funcionamento
+                </h2>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  {Object.entries(hotel.operating_hours).map(([key, val]) => (
+                    <div key={key} className="flex items-center justify-between gap-2 rounded-lg bg-muted/40 px-3 py-2">
+                      <span className="font-semibold text-foreground">{key}</span>
+                      <span className="text-muted-foreground">{String(val)}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Seções Customizáveis */}
+            {Array.isArray(hotel.custom_sections) && hotel.custom_sections.length > 0 && (
+              <div className="space-y-4">
+                {hotel.custom_sections.map((sec) => (
+                  <div key={sec.id} className="space-y-3 rounded-lg border border-border/70 bg-card p-5">
+                    <h2 className="text-base font-bold text-foreground">{sec.title}</h2>
+                    {sec.subtitle && <p className="text-xs font-medium text-muted-foreground">{sec.subtitle}</p>}
+                    {sec.content_text && (
+                      <p className="text-sm text-muted-foreground leading-relaxed whitespace-pre-line">
+                        {sec.content_text}
+                      </p>
+                    )}
+                    {Array.isArray(sec.items) && sec.items.length > 0 && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                        {sec.items.map((item, idx) => (
+                          <div key={item.id || idx} className="rounded-lg bg-muted/40 p-3 space-y-1">
+                            <p className="text-xs font-bold text-foreground">{item.title}</p>
+                            {item.description && (
+                              <p className="text-xs text-muted-foreground">{item.description}</p>
+                            )}
+                          </div>
+                        ))}
                       </div>
                     )}
-                    <div className="p-4 space-y-3 flex-1 flex flex-col justify-between">
-                      <div className="space-y-2">
-                        <h3 className="text-base font-bold text-foreground leading-snug break-words">
-                          {room.name}
-                        </h3>
-                        {room.description && (
-                          <p className="text-xs text-muted-foreground line-clamp-3">
-                            {room.description}
-                          </p>
-                        )}
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-2 text-xs text-muted-foreground pt-2 border-t border-border/60">
-                        <span className="flex items-center gap-1">
-                          <BedDouble className="size-3.5 text-primary" />
-                          {room.bedding || "Cama de Casal"}
-                        </span>
-                        {room.size_m2 && (
-                          <span className="flex items-center gap-1">
-                            <Maximize2 className="size-3.5 text-primary" />
-                            {room.size_m2} m²
-                          </span>
-                        )}
-                        <span className="flex items-center gap-1">
-                          <Users className="size-3.5 text-primary" />
-                          Até {room.max_guests} pessoas
-                        </span>
-                        {room.amenities && room.amenities.length > 0 && (
-                          <span className="flex items-center gap-1 truncate">
-                            <Coffee className="size-3.5 text-primary" />
-                            {room.amenities.length} comodidades
-                          </span>
-                        )}
-                      </div>
-                    </div>
                   </div>
                 ))}
+              </div>
+            )}
+          </TabsContent>
+
+          {/* Aba 2: Quartos & Acomodações (Padrão Zarpo / Booking) */}
+          <TabsContent value="quartos" className="space-y-4 m-0">
+            {hotel.room_categories && hotel.room_categories.length > 0 ? (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {hotel.room_categories.map((room) => {
+                  const roomPhotos = Array.from(
+                    new Set([
+                      ...(room.cover_photo_url ? [room.cover_photo_url] : []),
+                      ...(Array.isArray(room.photos) ? room.photos : []),
+                    ]),
+                  ).filter(Boolean);
+                  return (
+                    <div
+                      key={room.id}
+                      className="flex flex-col justify-between rounded-lg border border-border/80 bg-card overflow-hidden"
+                    >
+                      {roomPhotos.length > 0 && (
+                        <div className="space-y-2">
+                          <div className="relative aspect-video w-full overflow-hidden bg-muted">
+                            <img src={roomPhotos[0]} alt={room.name} className="h-full w-full object-cover" />
+                          </div>
+                          {roomPhotos.length > 1 && (
+                            <div className="flex gap-2 px-4 overflow-x-auto carousel snap-x pb-1">
+                              {roomPhotos.slice(1, 5).map((photoUrl, pIdx) => (
+                                <img
+                                  key={`${room.id}-ph-${pIdx}`}
+                                  src={photoUrl}
+                                  alt={`${room.name} foto ${pIdx + 2}`}
+                                  className="h-14 w-20 rounded-md object-cover shrink-0 bg-muted"
+                                />
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                      <div className="p-4 space-y-4 flex-1 flex flex-col justify-between">
+                        <div className="space-y-2">
+                          <h3 className="text-base font-bold text-foreground leading-snug break-words">
+                            {room.name}
+                          </h3>
+                          {room.description && (
+                            <p className="text-xs text-muted-foreground leading-relaxed whitespace-pre-line">
+                              {room.description}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="space-y-3">
+                          <div className="grid grid-cols-2 gap-2 text-xs text-muted-foreground pt-3 border-t border-border/60">
+                            <span className="flex items-center gap-1">
+                              <BedDouble className="size-3.5 text-primary shrink-0" />
+                              <span>{room.bedding || "Cama de Casal"}</span>
+                            </span>
+                            {room.size_m2 ? (
+                              <span className="flex items-center gap-1">
+                                <Maximize2 className="size-3.5 text-primary shrink-0" />
+                                <span>{room.size_m2} m²</span>
+                              </span>
+                            ) : null}
+                            <span className="flex items-center gap-1">
+                              <Users className="size-3.5 text-primary shrink-0" />
+                              <span>Até {room.max_guests} hóspedes</span>
+                            </span>
+                          </div>
+
+                          {Array.isArray(room.amenities) && room.amenities.length > 0 && (
+                            <div className="space-y-2 pt-2 border-t border-border/60">
+                              <p className="text-xs font-semibold text-foreground">O que o quarto oferece</p>
+                              <div className="flex flex-wrap gap-2">
+                                {room.amenities.map((am, aIdx) => (
+                                  <Badge key={`${room.id}-am-${aIdx}`} variant="secondary" className="text-xs">
+                                    {am}
+                                  </Badge>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          <div className="pt-2">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              onClick={() => {
+                                setSelectedRoomForQuote(room.name);
+                                setIsQuoteModalOpen(true);
+                              }}
+                              className="h-11 min-h-11 w-full rounded-lg text-xs font-bold cursor-pointer"
+                            >
+                              Cotar este quarto
+                            </Button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             ) : (
               <div className="rounded-lg border border-border/70 bg-card p-8 text-center text-muted-foreground space-y-2">
@@ -461,6 +592,36 @@ function PublicHotelDetailPage() {
               </div>
             </TabsContent>
           )}
+
+          {hotel.reviews && hotel.reviews.length > 0 && (
+            <TabsContent value="avaliacoes" className="space-y-4 m-0">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {hotel.reviews.map((rev) => (
+                  <div key={rev.id} className="rounded-lg border border-border/80 bg-card p-4 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-foreground">
+                        {rev.author_name || "Hóspede Verificado"}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <Badge variant="outline" className="text-xs uppercase">
+                          {rev.source}
+                        </Badge>
+                        {rev.hotel_rating != null && (
+                          <span className="inline-flex items-center gap-1 text-xs font-bold text-foreground">
+                            <Star className="size-3.5 fill-warning text-warning" />
+                            {Number(rev.hotel_rating).toFixed(1)}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <p className="text-xs text-muted-foreground leading-relaxed whitespace-pre-line">
+                      {rev.comment}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </TabsContent>
+          )}
         </Tabs>
 
         {/* Pacotes e Agências Locais que Vendem Este Hotel */}
@@ -527,8 +688,15 @@ function PublicHotelDetailPage() {
       {/* Modal de Cotação */}
       <TravelQuoteModal
         open={isQuoteModalOpen}
-        onClose={() => setIsQuoteModalOpen(false)}
-        initialDestination={`${hotel.name} — ${hotel.city}, ${hotel.state}`}
+        onClose={() => {
+          setIsQuoteModalOpen(false);
+          setSelectedRoomForQuote(null);
+        }}
+        initialDestination={
+          selectedRoomForQuote
+            ? `${hotel.name} — Quarto: ${selectedRoomForQuote} (${hotel.city}, ${hotel.state})`
+            : `${hotel.name} — ${hotel.city}, ${hotel.state}`
+        }
       />
     </div>
   );

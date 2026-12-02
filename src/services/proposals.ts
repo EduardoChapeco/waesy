@@ -19,6 +19,26 @@ export type Flight = {
   departure_date?: string;
   airline_name?: string;
   stops_count?: number;
+  connection_airports?: string[];
+  connection_wait?: string;
+  layover_duration?: string;
+  total_duration?: string;
+  duration?: string;
+  connection_details?: Array<{
+    iata: string;
+    city?: string;
+    layover_duration?: string;
+    notes?: string;
+  }>;
+  legs?: Array<{
+    from_iata?: string;
+    to_iata?: string;
+    departure_time?: string;
+    arrival_time?: string;
+    duration_text?: string;
+    layover_duration_after?: string;
+    layover_notes?: string;
+  }>;
   price: number;
 };
 

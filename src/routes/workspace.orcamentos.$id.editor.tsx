@@ -26,6 +26,8 @@ import {
   type QuoteItemInput,
 } from "@/services/quotes.functions";
 import { compileContractFromQuote } from "@/services/contract-compiler.functions";
+import { DocumentExportMenu } from "@/components/documents/DocumentExportMenu";
+import { sanitizeProposalFilename } from "@/lib/tourism/proposal-export";
 import { formatMoney } from "@/lib/money";
 
 export const Route = createFileRoute("/workspace/orcamentos/$id/editor")({
@@ -65,10 +67,42 @@ function QuoteFullPageStudioEditor() {
   const [validUntil, setValidUntil] = useState<string>(
     quote?.valid_until ? String(quote.valid_until).slice(0, 10) : "",
   );
+  const initialItems: EditableItemRow[] = useMemo(() => {
+    if (Array.isArray(quote?.items) && quote.items.length > 0) {
+      return quote.items.map((item: any, idx: number) => ({
+        localId: item.id || `row-${idx}`,
+        item_type: item.item_type || "manual_item",
+        name: item.name || "",
+        description: item.description || "",
+        quantity: Math.max(1, Number(item.quantity || 1)),
+        unit_price_cents: Math.max(0, Number(item.unit_price_cents || 0)),
+        discount_cents: Math.max(0, Number(item.discount_cents || 0)),
+      }));
+    }
+    return [
+      {
+        localId: "row-0",
+        item_type: "manual_item",
+        name: "Serviço / Item Principal",
+        description: "",
+        quantity: 1,
+        unit_price_cents: 0,
+        discount_cents: 0,
+      },
+    ];
+  }, [quote?.id]);
+
+  const initialItemDiscountCents = useMemo(
+    () => initialItems.reduce((sum, item) => sum + Math.max(0, item.discount_cents), 0),
+    [initialItems],
+  );
+
   const [installmentsText, setInstallmentsText] = useState<string>(
     String((quote?.custom_fields as any)?.payment_terms || "À vista ou parcelado em até 6x"),
   );
-  const [extraDiscountCents, setExtraDiscountCents] = useState<number>(0);
+  const [extraDiscountCents, setExtraDiscountCents] = useState<number>(() =>
+    Math.max(0, Number(quote?.discount_cents || 0) - initialItemDiscountCents),
+  );
   const [documentHtml, setDocumentHtml] = useState<string>(
     typeof quote?.conditions === "string" && !quote.conditions.trim().startsWith("{")
       ? quote.conditions
@@ -81,29 +115,7 @@ function QuoteFullPageStudioEditor() {
     headerText: quote?.quote_number ? `Orçamento ${quote.quote_number}` : "Orçamento Comercial",
     footerText: "Válido conforme condições comerciais descritas",
   });
-  const [items, setItems] = useState<EditableItemRow[]>(() =>
-    Array.isArray(quote?.items) && quote.items.length > 0
-      ? quote.items.map((item: any, idx: number) => ({
-          localId: item.id || `row-${idx}`,
-          item_type: item.item_type || "manual_item",
-          name: item.name || "",
-          description: item.description || "",
-          quantity: Math.max(1, Number(item.quantity || 1)),
-          unit_price_cents: Math.max(0, Number(item.unit_price_cents || 0)),
-          discount_cents: Math.max(0, Number(item.discount_cents || 0)),
-        }))
-      : [
-          {
-            localId: "row-0",
-            item_type: "manual_item",
-            name: "Serviço / Item Principal",
-            description: "",
-            quantity: 1,
-            unit_price_cents: 0,
-            discount_cents: 0,
-          },
-        ],
-  );
+  const [items, setItems] = useState<EditableItemRow[]>(initialItems);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isConverting, setIsConverting] = useState(false);
@@ -130,6 +142,32 @@ function QuoteFullPageStudioEditor() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   });
+
+  const quoteMarkdown = useMemo(() => {
+    const rowsMd = items
+      .filter((r) => r.name.trim().length > 0)
+      .map((r) => {
+        const lineTotal = Math.max(0, r.unit_price_cents * Math.max(1, r.quantity) - r.discount_cents);
+        return `| ${r.name.trim()} | ${r.quantity} | ${formatMoney(r.unit_price_cents)} | ${formatMoney(r.discount_cents)} | ${formatMoney(lineTotal)} |`;
+      })
+      .join("\n");
+    return [
+      `# ${title || quote?.quote_number || "Orçamento"}`,
+      guestName ? `**Cliente:** ${guestName}` : "",
+      guestPhone ? `**WhatsApp:** ${guestPhone}` : "",
+      validUntil ? `**Válido até:** ${validUntil}` : "",
+      installmentsText ? `**Parcelamento:** ${installmentsText}` : "",
+      "\n## Itens do Orçamento",
+      "| Item | Qtd | Unitário | Desconto | Total |",
+      "| :--- | ---: | ---: | ---: | ---: |",
+      rowsMd,
+      `\n**Subtotal:** ${formatMoney(totals.subtotal)}`,
+      totals.totalDiscount > 0 ? `**Descontos:** - ${formatMoney(totals.totalDiscount)}` : "",
+      `**Total:** ${formatMoney(totals.total)}`,
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }, [title, quote?.quote_number, guestName, guestPhone, validUntil, installmentsText, items, totals]);
 
   if (!quote?.id) {
     return (
@@ -400,6 +438,23 @@ function QuoteFullPageStudioEditor() {
             )}
             <span className="hidden sm:inline">Converter em Contrato</span>
           </Button>
+          <DocumentExportMenu
+            elementId="quote-printable-sheet"
+            filenameBase={sanitizeProposalFilename(title || quote.quote_number || "orcamento", "pdf").replace(/\.pdf$/i, "")}
+            title={title || quote.quote_number || "Orçamento"}
+            subtitle={guestName ? `Cliente: ${guestName}` : undefined}
+            agencyName={quote.store_name || "Estabelecimento"}
+            pageFormat={pageSetup.orientation === "landscape" ? "a4-landscape" : "a4-portrait"}
+            markdownContent={quoteMarkdown}
+            fallbackHtml={documentHtml}
+            onBeforeExport={async () => {
+              if (hasUnsavedChanges) {
+                await handleSave();
+              }
+            }}
+            onCopyPublicLink={handleCopyLink}
+            compact
+          />
         </>
       }
     >
@@ -511,6 +566,76 @@ function QuoteFullPageStudioEditor() {
             minHeightClass="min-h-96"
           />
         </section>
+      </div>
+
+      {/* Folha semântica limpa para captura PDF/PNG/HTML/Word sem inputs nem toolbars */}
+      <div
+        aria-hidden="true"
+        className="fixed -left-full top-0 w-full max-w-3xl pointer-events-none opacity-0"
+      >
+        <div id="quote-printable-sheet" className="bg-background text-foreground p-8 space-y-6">
+          <header className="border-b border-slate-200 pb-4 flex items-start justify-between gap-4">
+            <div>
+              <p className="text-xs uppercase tracking-wider text-slate-500">Orçamento Comercial</p>
+              <h1 className="text-xl font-bold text-slate-900">{title || quote.quote_number}</h1>
+              {guestName ? <p className="text-sm text-slate-700 mt-1">Cliente: {guestName}</p> : null}
+              {guestPhone ? <p className="text-xs text-slate-500">WhatsApp: {guestPhone}</p> : null}
+            </div>
+            <div className="text-right text-xs text-slate-600 space-y-1">
+              {quote.quote_number ? <p className="font-semibold">#{quote.quote_number}</p> : null}
+              {validUntil ? <p>Válido até: {validUntil}</p> : null}
+              {installmentsText ? <p>{installmentsText}</p> : null}
+            </div>
+          </header>
+
+          <table className="w-full text-xs border-collapse">
+            <thead>
+              <tr className="border-b border-slate-300 text-slate-600">
+                <th className="py-2 text-left font-semibold">Item</th>
+                <th className="py-2 text-right font-semibold">Qtd</th>
+                <th className="py-2 text-right font-semibold">Unitário</th>
+                <th className="py-2 text-right font-semibold">Desconto</th>
+                <th className="py-2 text-right font-semibold">Total</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {items.filter((r) => r.name.trim().length > 0).map((row) => {
+                const rowTotal = Math.max(0, row.unit_price_cents * Math.max(1, row.quantity) - row.discount_cents);
+                return (
+                  <tr key={row.localId}>
+                    <td className="py-2 pr-3 font-medium text-slate-900">{row.name}</td>
+                    <td className="py-2 text-right tabular-nums">{row.quantity}</td>
+                    <td className="py-2 text-right tabular-nums">{formatMoney(row.unit_price_cents)}</td>
+                    <td className="py-2 text-right tabular-nums">{formatMoney(row.discount_cents)}</td>
+                    <td className="py-2 text-right font-semibold tabular-nums">{formatMoney(rowTotal)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+
+          <div className="border-t border-slate-200 pt-3 flex flex-col items-end text-xs space-y-1 tabular-nums">
+            <div className="flex gap-6 text-slate-600">
+              <span>Subtotal</span>
+              <span>{formatMoney(totals.subtotal)}</span>
+            </div>
+            {totals.totalDiscount > 0 ? (
+              <div className="flex gap-6 text-emerald-700">
+                <span>Descontos</span>
+                <span>- {formatMoney(totals.totalDiscount)}</span>
+              </div>
+            ) : null}
+            <div className="flex gap-6 text-sm font-bold text-slate-900 pt-1">
+              <span>Total</span>
+              <span>{formatMoney(totals.total)}</span>
+            </div>
+          </div>
+
+          <section
+            className="prose prose-sm max-w-none border-t border-slate-200 pt-4 text-xs text-slate-700"
+            dangerouslySetInnerHTML={{ __html: documentHtml }}
+          />
+        </div>
       </div>
     </WaesyStudioShell>
   );

@@ -15,6 +15,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   evaluateSondagemChecklist,
   resolveSkillForInboundContext,
+  sanitizeAiSmellFromWhatsAppReply,
   type CoreAgentSkill,
   type SondagemChecklistResult,
 } from "@/lib/ai/niche-agent-engine";
@@ -224,7 +225,7 @@ export async function orchestrateWhatsAppAiReply(params: {
   const threadCustomerId = (threadRes.data as any)?.customer_id || null;
   let leadsQuery = db
     .from("leads_crm")
-    .select("id, full_name, status, pipeline_stage, kanban_stage_key, destination, travel_start, travel_end, pax_adults, pax_children, children_ages, estimated_value_cents, source, sondagem_checklist, structured_dossier, rolling_summary, custom_fields, room_occupancies, customer_id, created_at")
+    .select("id, full_name, status, pipeline_stage, destination, travel_start, travel_end, pax_adults, pax_children, children_ages, estimated_value_cents, source, sondagem_checklist, structured_dossier, rolling_summary, custom_fields, room_occupancies, customer_id, created_at")
     .eq("store_id", storeId);
 
   if (threadLeadId) {
@@ -343,8 +344,21 @@ export async function orchestrateWhatsAppAiReply(params: {
     roomsContextSummary,
     rollingSummary ? `Resumo anterior: ${rollingSummary}` : "",
     ...recentWindow
-      .filter((m) => !m.is_staff_reply && typeof m.message === "string")
-      .map((m) => m.message),
+      .filter((m) => !m.is_staff_reply)
+      .map((m) => {
+        const payload = ((m as any).payload && typeof (m as any).payload === "object" ? (m as any).payload : {}) as Record<string, any>;
+        return [
+          typeof m.message === "string" ? m.message : "",
+          typeof payload.transcript === "string" && payload.transcript.trim()
+            ? `[Transcrição de áudio]: ${payload.transcript.trim()}`
+            : "",
+          typeof payload.vision_summary === "string" && payload.vision_summary.trim()
+            ? `[Resumo de imagem/documento]: ${payload.vision_summary.trim()}`
+            : "",
+        ]
+          .filter(Boolean)
+          .join(" ");
+      }),
     latestMessageText,
   ]
     .filter(Boolean)
@@ -779,22 +793,74 @@ export async function orchestrateWhatsAppAiReply(params: {
     try {
       const { data: classifiedRows } = await db
         .from("classifieds")
-        .select("id, title, price_cents, category, sub_category, deal_type, status")
+        .select("id, title, description, price_cents, category, sub_category, deal_type, city, neighborhood, specs, status")
         .eq("store_id", storeId)
         .in("status", ["active", "published"])
-        .limit(6);
+        .limit(24);
       toolsExecuted.push("search_classifieds");
       if (Array.isArray(classifiedRows) && classifiedRows.length > 0) {
-        const clsLines = classifiedRows.map((c: any) => {
+        const searchSource = `${dossier.demanda_principal || ""} ${latestMessageText}`.toLowerCase();
+        const wantsRent = /\b(alug|loca[cç][aã]o)\b/i.test(searchSource);
+        const wantsBuy = /\b(compr|venda|financia|fgts)\b/i.test(searchSource);
+        const queryTokens = searchSource
+          .replace(/[^\p{L}\p{N}\s]/gu, " ")
+          .split(/\s+/)
+          .filter((t) => t.length >= 3 && !["quero", "procuro", "tem", "para", "com", "valor", "preco", "preço"].includes(t));
+
+        const scored = classifiedRows
+          .map((c: any) => {
+            const hay = `${c.title || ""} ${c.description || ""} ${c.sub_category || ""} ${c.neighborhood || ""} ${c.city || ""} ${JSON.stringify(c.specs || {})}`.toLowerCase();
+            let score = 0;
+            for (const tk of queryTokens) {
+              if (hay.includes(tk)) score += 3;
+            }
+            const dealLower = String(c.deal_type || "").toLowerCase();
+            if (wantsRent && (dealLower.includes("rent") || dealLower.includes("alug") || dealLower.includes("loca"))) score += 5;
+            if (wantsBuy && (dealLower.includes("sale") || dealLower.includes("vend"))) score += 5;
+            return { row: c, score };
+          })
+          .sort((a, b) => b.score - a.score)
+          .slice(0, 6)
+          .map((s) => s.row);
+
+        const clsLines = scored.map((c: any) => {
           const priceStr =
             typeof c.price_cents === "number" && c.price_cents > 0
               ? new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(c.price_cents / 100)
               : "Sob consulta";
           const deal = c.deal_type ? ` [${c.deal_type}]` : "";
-          return `- ${c.title}${deal}: ${priceStr}`;
+          const loc = c.neighborhood || c.city ? ` — ${[c.neighborhood, c.city].filter(Boolean).join("/")}` : "";
+          return `- ${c.title}${deal}${loc}: ${priceStr}`;
         });
-        toolSnippets.push(`Unidades/Anúncios ativos no portfólio:\n${clsLines.join("\n")}`);
+        toolSnippets.push(`Unidades/Anúncios mais compatíveis no portfólio:\n${clsLines.join("\n")}`);
       }
+    } catch {
+      // fallback silencioso
+    }
+  }
+
+  if (
+    (store?.primary_niche_id === "mobility" ||
+      storeSettings.niche === "mobility" ||
+      storeSettings.segment === "mobility" ||
+      (nicheId as string) === "mobility") &&
+    (intent === "quote_request" ||
+      /(corrida|motoboy|moto|carro|frete|entrega|km|tarifa|dispon[ií]vel|chamar)/i.test(normalizedMsg))
+  ) {
+    try {
+      const { data: drivers } = await db
+        .from("driver_profiles")
+        .select("id, vehicle_type, is_online")
+        .eq("store_id", storeId)
+        .eq("is_online", true)
+        .limit(20);
+      toolsExecuted.push("check_mobility_fleet");
+      const onlineList = Array.isArray(drivers) ? drivers : [];
+      const motoCount = onlineList.filter((d: any) => String(d.vehicle_type || "").toLowerCase().includes("moto")).length;
+      const carCount = onlineList.length - motoCount;
+      toolSnippets.push(
+        `Operação Waesy Go (Taxa fixa R$ 0,99 por corrida; piso moto R$ 2,00/km e carro R$ 2,50/km): ${onlineList.length} motorista(s)/entregador(es) online agora (${motoCount} moto, ${carCount} carro). Para simular ou chamar na hora, direcione o cliente para ${store?.slug ? `https://waesy.com.br/app/${store.slug}` : "o aplicativo oficial"}.`,
+      );
     } catch {
       // fallback silencioso
     }
@@ -853,6 +919,7 @@ export async function orchestrateWhatsAppAiReply(params: {
   ) {
     missingProposalAlertTriggered = true;
     await db.from("chat_messages").insert({
+      store_id: storeId,
       thread_id: threadId,
       message: `[ALERTA IA — SEM PROPOSTA NO KANBAN]: Cliente já informou ${sondagem.completedCount}/${sondagem.totalCount} pilares da sondagem e aguarda envio de proposta.`,
       message_type: "system_event",
@@ -941,7 +1008,11 @@ export async function orchestrateWhatsAppAiReply(params: {
     dossier.comandos_detectados.length > 0 ? `Comandos do cliente: ${dossier.comandos_detectados.join(", ")}` : null,
   ].filter(Boolean);
 
+  const isInstagramChannel = String(threadMeta?.channel || "").toLowerCase() === "instagram";
   const orchestratorContext = [
+    isInstagramChannel
+      ? "Canal Atual: Instagram Direct (responda de forma direta e natural como DM; não redirecione para WhatsApp salvo necessidade real de envio de arquivo pesado)."
+      : "Canal Atual: WhatsApp (responda como especialista humano da loja, sem clichês de bot e sem repetir perguntas já respondidas em áudios/imagens).",
     `Skill Ativa: ${skillUsed.name} (${skillUsed.slug})`,
     `Diretriz da Skill: ${skillUsed.systemPrompt}`,
     dossierSummaryParts.length > 0 ? `Ficha Estruturada do Lead: ${dossierSummaryParts.join(" | ")}` : null,
@@ -969,9 +1040,53 @@ export async function orchestrateWhatsAppAiReply(params: {
   });
 
   const rawReplyText = handoffTriggered
-    ? "Entendi a urgência! Já acionei nossa equipe humana de suporte prioritário com todo o resumo do seu atendimento para te ajudar imediatamente."
+    ? "Já acionei nossa equipe de atendimento prioritário com o resumo completo da sua solicitação para te atender agora mesmo."
     : copilotInsight.suggestedReply;
-  const replyText = applyOutputDlpFirewall(rawReplyText);
+  const replyText = sanitizeAiSmellFromWhatsAppReply(applyOutputDlpFirewall(rawReplyText));
+
+  // 7. Auto-sincronização contínua do card do Lead no Kanban CRM conforme avanço da sondagem
+  if (
+    primaryLead?.id &&
+    (sondagem.completedCount > 0 || Boolean(dossier.demanda_principal) || copilotInsight.buyerIntent === "hot")
+  ) {
+    const prevCustom =
+      primaryLead.custom_fields && typeof primaryLead.custom_fields === "object"
+        ? (primaryLead.custom_fields as Record<string, any>)
+        : {};
+    const currentPipeline = String((primaryLead as any).pipeline_stage || primaryLead.status || "").toLowerCase();
+    const earlyIntakeStages = new Set(["", "new", "novo", "novo_lead", "intake", "lead", "triagem"]);
+    const nextPipelineStage =
+      crmProposalStatus === "sent" && (earlyIntakeStages.has(currentPipeline) || currentPipeline === "qualificacao")
+        ? "proposta_enviada"
+        : sondagem.completionPct >= 75 && earlyIntakeStages.has(currentPipeline)
+          ? "qualificacao"
+          : null;
+
+    const leadPatch: Record<string, any> = {
+      sondagem_checklist: sondagem,
+      structured_dossier: dossier,
+      ...(nextPipelineStage ? { pipeline_stage: nextPipelineStage } : {}),
+      custom_fields: {
+        ...prevCustom,
+        ai_sdr_score: copilotInsight.sdrScore,
+        ai_buyer_intent: copilotInsight.buyerIntent,
+        ai_recommended_next_step: copilotInsight.recommendedNextStep,
+        ...(dossier.demanda_principal ? { primary_demand: dossier.demanda_principal } : {}),
+        ...(dossier.modalidade_atendimento ? { fulfillment_mode: dossier.modalidade_atendimento } : {}),
+        ...(dossier.forma_pagamento ? { payment_preference: dossier.forma_pagamento } : {}),
+      },
+      updated_at: new Date().toISOString(),
+    };
+    if (isTourism && dossier.demanda.destinos.length > 0 && !primaryLead.destination) {
+      leadPatch.destination = dossier.demanda.destinos.join(", ");
+    }
+    await db
+      .from("leads_crm")
+      .update(leadPatch)
+      .eq("id", primaryLead.id)
+      .eq("store_id", storeId)
+      .then(() => null, () => null);
+  }
 
   return {
     replyText,

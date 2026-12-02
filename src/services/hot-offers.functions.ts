@@ -2,6 +2,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { requireStaff } from "@/lib/server-access";
+import { writeWithMissingColumnFallback } from "@/lib/supabase-schema-compat";
+import { computeProposalSnapshotHash } from "@/lib/tourism/proposal-security";
 import {
   applyClientOverrideToInheritedProposal,
   assertHotOfferZeroPii,
@@ -790,7 +792,7 @@ export const promoteProposalOrPackageToHotOfferFn = createServerFn({ method: "PO
           adults_count: data.adultsCount,
           children_count: data.childrenCount,
           canvas_format: "story-916" as const,
-          template_theme: "luxury",
+          template_theme: "dark-premium",
           destination_city: data.destinationCity?.trim() || "Destino",
           travel_start_date: data.departureDate || null,
           travel_end_date: data.returnDate || null,
@@ -914,26 +916,40 @@ export const promoteProposalOrPackageToHotOfferFn = createServerFn({ method: "PO
             ? "RELÂMPAGO"
             : "HOT OFERTA";
 
-      const { data: storyRow } = await supabase
-        .from("stories")
-        .insert({
-          store_id: data.storeId,
-          author_profile_id: staff.id,
-          media_url: storyMedia,
-          media_type: "image",
-          caption: `${hotOffer.title} · ${formatBrlFromCents(hotOffer.price_cents)}`,
-          link_url: inAppOfferPath,
-          link_label: "Ver Descrição da Oferta",
-          story_kind: hotOffer.badge_kind === "hot_black" ? "hot_black" : "hot_offer",
-          hot_offer_id: hotOffer.id,
-          source_proposal_id: data.proposalId || null,
-          offer_badge_label: badgeLabel,
-          offer_price_cents: hotOffer.price_cents,
-          flame_style: hotOffer.flame_style,
-          expires_at: hotOffer.expires_at,
-        })
-        .select("id")
-        .maybeSingle();
+      const storyPayload: Record<string, any> = {
+        store_id: data.storeId,
+        author_profile_id: staff.id,
+        media_url: storyMedia,
+        media_type: "image",
+        caption: `${hotOffer.title} · ${formatBrlFromCents(hotOffer.price_cents)}`,
+        link_url: inAppOfferPath,
+        link_cta: "Ver Descrição da Oferta",
+        link_label: "Ver Descrição da Oferta",
+        niche: "turismo",
+        status: "active",
+        story_kind: hotOffer.badge_kind === "hot_black" ? "hot_black" : "hot_offer",
+        hot_offer_id: hotOffer.id,
+        source_proposal_id: data.proposalId || null,
+        offer_badge_label: badgeLabel,
+        offer_price_cents: hotOffer.price_cents,
+        flame_style: hotOffer.flame_style,
+        expires_at: hotOffer.expires_at,
+      };
+      const { result: storyResult } = await writeWithMissingColumnFallback(
+        storyPayload,
+        (strippedPayload) =>
+          supabase
+            .from("stories")
+            .insert(strippedPayload)
+            .select("id")
+            .maybeSingle(),
+      );
+      const { data: storyRow, error: storyErr } = storyResult;
+
+      if (storyErr) {
+        console.error("[hot-offers] Falha ao publicar Hot Story:", storyErr.message);
+        throw new Error(`Oferta salva, mas falhou ao publicar Hot Story: ${storyErr.message}`);
+      }
 
       createdStoryId = storyRow?.id ? String(storyRow.id) : null;
     }
@@ -990,40 +1006,89 @@ export const promoteProposalOrPackageToHotOfferFn = createServerFn({ method: "PO
           : inheritedPayload;
 
       const publicToken = `prop-${Math.random().toString(36).slice(2, 10)}-${Date.now().toString(36)}`;
-      const { data: childPropRow } = await supabase
-        .from("travel_proposals")
-        .insert({
-          store_id: data.storeId,
-          source_offer_id: hotOffer.id,
-          lead_id: updatedPayload.lead_id,
-          agency_name: String(storeRow?.name || "Agência"),
-          public_token: publicToken,
-          title: updatedPayload.title,
-          subtitle: updatedPayload.subtitle,
-          cover_image_url: updatedPayload.cover_image_url,
-          client_name: updatedPayload.client_name,
-          client_whatsapp: updatedPayload.client_whatsapp,
-          client_email: updatedPayload.client_email,
-          adults_count: updatedPayload.adults_count,
-          children_count: updatedPayload.children_count,
-          rooms: updatedPayload.rooms,
-          destination_city: updatedPayload.destination_city,
-          travel_start_date: updatedPayload.travel_start_date,
-          travel_end_date: updatedPayload.travel_end_date,
-          flights: updatedPayload.flights,
-          hotels: updatedPayload.hotels,
-          transfers: updatedPayload.transfers,
-          itinerary: updatedPayload.itinerary,
-          includes: updatedPayload.includes,
-          excludes: updatedPayload.excludes,
-          pricing: updatedPayload.pricing,
-          override_notes: updatedPayload.override_notes,
-          canvas_format: "story",
-          template_theme: "luxury",
-          status: "sent",
-        })
-        .select("id, public_token")
-        .maybeSingle();
+      const validUntilIso =
+        hotOffer.expires_at && Date.parse(hotOffer.expires_at) > Date.now()
+          ? hotOffer.expires_at
+          : new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+      const childSnapshotHash = await computeProposalSnapshotHash({
+        title: updatedPayload.title,
+        subtitle: updatedPayload.subtitle || null,
+        destination_city: updatedPayload.destination_city,
+        client_name: updatedPayload.client_name,
+        travel_start_date: updatedPayload.travel_start_date || null,
+        travel_end_date: updatedPayload.travel_end_date || null,
+        adults_count: updatedPayload.adults_count,
+        children_count: updatedPayload.children_count,
+        canvas_format: "story-916",
+        template_theme: "dark-premium",
+        hero_image_url: updatedPayload.cover_image_url || null,
+        flights: updatedPayload.flights || [],
+        hotels: updatedPayload.hotels || [],
+        itinerary: updatedPayload.itinerary || [],
+        transfers: updatedPayload.transfers || [],
+        tours: [],
+        pricing: updatedPayload.pricing || {},
+        includes: updatedPayload.includes || [],
+        excludes: updatedPayload.excludes || [],
+        valid_until: validUntilIso,
+      });
+
+      const childInsertPayload: Record<string, any> = {
+        store_id: data.storeId,
+        created_by_profile_id: staff.id,
+        source_offer_id: hotOffer.id,
+        lead_id: updatedPayload.lead_id,
+        agency_name: String(storeRow?.name || "Agência"),
+        public_token: publicToken,
+        title: updatedPayload.title,
+        subtitle: updatedPayload.subtitle,
+        hero_image_url: updatedPayload.cover_image_url || null,
+        client_name: updatedPayload.client_name,
+        client_whatsapp: updatedPayload.client_whatsapp,
+        client_email: updatedPayload.client_email,
+        adults_count: updatedPayload.adults_count,
+        children_count: updatedPayload.children_count,
+        children_ages: Array.isArray((updatedPayload as any).children_ages)
+          ? (updatedPayload as any).children_ages
+          : [],
+        rooms: updatedPayload.rooms,
+        destination_city: updatedPayload.destination_city,
+        travel_start_date: updatedPayload.travel_start_date,
+        travel_end_date: updatedPayload.travel_end_date,
+        flights: updatedPayload.flights,
+        hotels: updatedPayload.hotels,
+        transfers: updatedPayload.transfers,
+        tours: [],
+        itinerary: updatedPayload.itinerary,
+        includes: updatedPayload.includes,
+        excludes: updatedPayload.excludes,
+        pricing: updatedPayload.pricing,
+        custom_fields: {
+          source_hot_offer_id: hotOffer.id,
+          ...(sourceProposal?.agency_logo_url ? { agency_logo_url: sourceProposal.agency_logo_url } : {}),
+        },
+        override_notes: updatedPayload.override_notes,
+        canvas_format: "story-916",
+        template_theme: "dark-premium",
+        valid_until: validUntilIso,
+        snapshot_hash: childSnapshotHash,
+        status: "sent",
+      };
+
+      const { result: childInsertRes } = await writeWithMissingColumnFallback(
+        childInsertPayload,
+        (safePayload) =>
+          supabase
+            .from("travel_proposals")
+            .insert(safePayload)
+            .select("id, public_token")
+            .maybeSingle(),
+      );
+      const { data: childPropRow, error: childInsertErr } = childInsertRes;
+
+      if (childInsertErr) {
+        console.error("[hot-offers] Falha ao gerar proposta individual para lead:", childInsertErr.message);
+      }
 
       if (childPropRow?.id) {
         const childProposalId = String(childPropRow.id);

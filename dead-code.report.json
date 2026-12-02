@@ -1,8 +1,8 @@
 {
-  "timestamp": "2026-11-21T13:09:22.638Z",
-  "totalFiles": 3036,
-  "totalImported": 2323,
-  "discoveredUnreferencedCount": 57,
+  "timestamp": "2026-12-02T00:35:04.508Z",
+  "totalFiles": 3215,
+  "totalImported": 2425,
+  "discoveredUnreferencedCount": 62,
   "intentionalUnreferencedCount": 46,
   "intentionalUnreferencedFiles": [
     "src/components/ad-engine/public/listing-empty-state.tsx",
@@ -64,11 +64,14 @@
     "src/lib/strategic-frameworks.ts",
     "src/lib/tourism/formatters.ts"
   ],
-  "unreferencedCount": 11,
+  "unreferencedCount": 16,
   "unreferencedFiles": [
     "src/components/atendimento/ProspectingCsvCampaignPanel.tsx",
+    "src/components/chat/TransferTicketDialog.tsx",
+    "src/components/commerce/business-location-picker.tsx",
     "src/components/commerce/classified-form.tsx",
     "src/components/design-system/ds4-showcase.tsx",
+    "src/components/office/contract-editor-sheet.tsx",
     "src/components/pwa/AppHomeFeed.tsx",
     "src/components/pwa/CategoryGrid.tsx",
     "src/components/pwa/MobileBottomNav.tsx",
@@ -76,7 +79,9 @@
     "src/components/tourism/proposals/ProposalFormFields.tsx",
     "src/components/tourism/studio/StudioFormatPicker.tsx",
     "src/components/tourism/studio/StudioTemplatePicker.tsx",
-    "src/components/tourism/studio/StudioToolbar.tsx"
+    "src/components/tourism/studio/StudioToolbar.tsx",
+    "src/lib/constants/business-segments.ts",
+    "src/lib/constants/system-flags.ts"
   ],
   "duplicateComponentsCount": 0,
   "duplicateComponents": [],

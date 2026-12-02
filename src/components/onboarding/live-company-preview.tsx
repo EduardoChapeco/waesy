@@ -522,7 +522,7 @@ export function LiveCompanyPreview({
 
               <div className="pt-2 border-t border-border/40 flex items-center justify-between gap-2">
                 <span className="text-xs font-mono text-muted-foreground">
-                  {phone || "(49) 99999-9999"}
+                  {phone || "Telefone não informado"}
                 </span>
                 <div className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-xs font-semibold">
                   WhatsApp

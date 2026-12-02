@@ -1,4 +1,4 @@
-import { Package, PackageCheck, Tags, Tag, Store, LayoutDashboard, Settings, Calendar, Users, ShoppingBag, Truck, Boxes, Banknote, FileText, FileSignature, LayoutTemplate, Link2, Image as ImageIcon, ClipboardList, ShieldAlert, Megaphone, Share2, Star, Bell, Flame, Kanban, Newspaper, Plus, Sliders, DollarSign, Ticket, ArrowRightLeft, Building2, ShieldCheck, UtensilsCrossed, ChefHat, Coins, Zap, MessageSquare, Scale, Wrench, MapPin, Palette, Target, LayoutGrid, Navigation, Briefcase, Plane, ShoppingCart, Eye, Receipt, AlertTriangle, RefreshCw, ArrowDownUp, Clock, Car, Smartphone, Layers, HeartPulse, GraduationCap, Dog, CarFront, PenTool, Layers2, FileSpreadsheet, Gift, Globe, Bus, Award, Bot, LifeBuoy, Compass, UserCheck, Lock, HandHeart, Database, Calculator, Wallet, BarChart3, TrendingUp, ListChecks } from "lucide-react";
+import { Package, PackageCheck, Tags, Tag, Store, LayoutDashboard, Settings, Calendar, Users, ShoppingBag, Truck, Boxes, Banknote, FileText, FileSignature, LayoutTemplate, Link2, Image as ImageIcon, ClipboardList, ShieldAlert, Megaphone, Share2, Star, Bell, Flame, Kanban, Newspaper, Plus, Sliders, DollarSign, Ticket, ArrowRightLeft, Building2, ShieldCheck, UtensilsCrossed, ChefHat, Coins, Zap, MessageSquare, Scale, Wrench, MapPin, Palette, Target, LayoutGrid, Navigation, Briefcase, Plane, ShoppingCart, Eye, Receipt, AlertTriangle, RefreshCw, ArrowDownUp, Clock, Car, Smartphone, Layers, HeartPulse, GraduationCap, Dog, CarFront, PenTool, Layers2, FileSpreadsheet, Gift, Globe, Bus, Award, Bot, LifeBuoy, Compass, UserCheck, Lock, HandHeart, Database, Calculator, Wallet, BarChart3, TrendingUp, ListChecks, Mail } from "lucide-react";
 import { resolveUnifiedNicheId } from "./niches/niche-ssot";
 import { resolveStoreWorkspaceCapabilities } from "./architecture/module-plan-governance";
 
@@ -104,7 +104,8 @@ const GROUP_MASTER_INBOX: NavGroup = {
   items: [
     { path: "/workspace/atendimento", label: "Visão Geral", icon: BarChart3 },
     { path: "/workspace/atendimento/chat", label: "Chat", icon: MessageSquare, externalNewTab: true },
-    { path: "/workspace/atendimento/whatsapp", label: "Canais WhatsApp", icon: Smartphone },
+    { path: "/workspace/atendimento/email", label: "E-mail", icon: Mail },
+    { path: "/workspace/atendimento/whatsapp", label: "Canais", icon: Smartphone },
     { path: "/workspace/atendimento/grupos", label: "Grupos", icon: Users },
     { path: "/workspace/atendimento/filas", label: "Filas", icon: Layers },
     { path: "/workspace/atendimento/atendentes", label: "Atendentes", icon: Users },
@@ -410,6 +411,7 @@ const GROUP_TURISMO_OPERATIONS: NavGroup = {
     { path: "/workspace/turismo/reacomodacao", label: "Reacomodação", icon: RefreshCw },
     { path: "/workspace/turismo/corporativo", label: "Viagens Corporativas", icon: Building2 },
     { path: "/workspace/turismo/fornecedores", label: "Fornecedores", icon: Building2 },
+    { path: "/workspace/extensoes", label: "Extensões", icon: Layers },
     { path: "/workspace/turismo/destinos", label: "Destinos", icon: MapPin },
     { path: "/workspace/turismo/hoteis", label: "Hotéis", icon: Building2 },
     { path: "/workspace/turismo/vistos", label: "Vistos", icon: Globe },
@@ -882,7 +884,6 @@ const GROUP_TEAM_RH: NavGroup = {
     { path: "/workspace/configuracoes/equipe", label: "Acessos & Permissões", icon: ShieldCheck },
     { path: "/workspace/financeiro/funcionarios", label: "Salários & Pagamentos", icon: Users },
     { path: "/workspace/financeiro/comissoes", label: "Comissões", icon: Target },
-    { path: "/workspace/configuracoes/sessoes", label: "Sessões Ativas", icon: ShieldCheck },
   ],
 };
 
@@ -961,6 +962,7 @@ const GROUP_SETTINGS: NavGroup = {
     { path: "/workspace/configuracoes", label: "Dados da Empresa", icon: Settings },
     { path: "/workspace/configuracoes/planos", label: "Planos & Módulos", icon: Layers },
     { path: "/workspace/configuracoes/integracoes", label: "Integrações", icon: Link2 },
+    { path: "/workspace/extensoes", label: "Extensões", icon: Layers },
     { path: "/workspace/configuracoes/pwa", label: "Domínios & App", icon: Smartphone },
     { path: "/workspace/configuracoes/privacidade-loja", label: "Privacidade", icon: Lock },
     { path: "/workspace/configuracoes/conformidade", label: "Conformidade Fiscal", icon: ShieldCheck },
@@ -1904,17 +1906,16 @@ export function resolveWorkspaceNavigation(
       .filter((g) => g.items.length > 0);
   }
 
-  // RH / Recrutador: Colaboradores, Vagas e Candidatos
+  // RH / Recrutador: Gente & Gestão (RH/DP) completo + Recrutamento
   if (userRole === "rh" || userRole === "recruiter") {
     return [
       GROUP_OVERVIEW,
+      GROUP_TEAM_RH,
       {
         id: "rh-module",
         label: "Recrutamento",
         icon: Briefcase,
         items: [
-          { path: "/workspace/configuracoes/equipe", label: "Colaboradores", icon: Users },
-          { path: "/workspace/rh/folha", label: "Folha de Pagamento", icon: Wallet },
           { path: "/workspace/empregos/candidatos", label: "Candidaturas", icon: Briefcase },
           { path: "/workspace/clientes", label: "Banco de Talentos", icon: Users },
         ],
@@ -2091,6 +2092,7 @@ export const CANONICAL_SUPERMODULE_IDS = [
   "clientes",
   "atendimento",
   "financeiro",
+  "rh",
   "vitrine",
   "inteligencia",
   "configuracoes",
@@ -2202,6 +2204,14 @@ const MASTER_PILLAR_DEFINITIONS: MasterPillarDefinition[] = [
     ],
   },
   {
+    id: "rh",
+    label: "Gente & RH",
+    shortLabel: "RH/DP",
+    description: "Colaboradores, ponto eletrônico, folha, compliance, acessos e comissões",
+    icon: UserCheck,
+    groupIds: ["team-rh", "rh-module"],
+  },
+  {
     id: "vitrine",
     label: "Vitrine & Marca",
     shortLabel: "Vitrine",
@@ -2221,9 +2231,9 @@ const MASTER_PILLAR_DEFINITIONS: MasterPillarDefinition[] = [
     id: "configuracoes",
     label: "Configurações",
     shortLabel: "Ajustes",
-    description: "Empresa, Planos, Equipe & RH, Integrações, Domínios e Privacidade",
+    description: "Empresa, Planos, Integrações, Domínios, Privacidade e Sessões",
     icon: Settings,
-    groupIds: ["settings", "team-rh"],
+    groupIds: ["settings"],
   },
 ];
 
@@ -2237,6 +2247,7 @@ const DEFAULT_SUPERMODULE_ORDER = [
   "clientes",
   "atendimento",
   "financeiro",
+  "rh",
   "vitrine",
   "inteligencia",
   "configuracoes",
@@ -2261,7 +2272,7 @@ const NICHE_MASTER_PILLAR_CONFIG: Record<
       financeiro: { label: "Financeiro & Docs", shortLabel: "Financeiro", description: "Caixa, contratos de viagem, comissões, faturas e fiscal", icon: DollarSign },
       vitrine: { label: "Vitrine & Marca", shortLabel: "Vitrine", description: "App Oficial, OmniBuilder, Bio Link, Brand Kit, pacotes e anúncios", icon: Megaphone },
       inteligencia: { label: "IA & Copilot", shortLabel: "Copilot", description: "Copilot, Squads & Skills, Radar Turístico, SimLab e Créditos IA", icon: Bot },
-      configuracoes: { label: "Configurações", shortLabel: "Ajustes", description: "Dados da agência, planos, equipe, integrações e domínio", icon: Settings },
+      configuracoes: { label: "Configurações", shortLabel: "Ajustes", description: "Dados da agência, planos, integrações, domínio e sessões", icon: Settings },
     },
   },
 

@@ -1,12 +1,33 @@
+import {
+  computeConversationVitality,
+  formatHumanElapsedDuration,
+  isThreadExemptFromVitality,
+  type ConversationVitalityAiSummary,
+  type ConversationVitalityOwner,
+  type ConversationVitalityResult,
+  type ConversationVitalityState,
+} from "./conversation-vitality";
+
 export type ThreadSlaStatus = "ok" | "at_risk" | "breached";
 
 export interface ThreadSlaEvaluationInput {
   status?: string | null;
+  threadType?: string | null;
+  contextType?: string | null;
+  entityId?: string | null;
+  isGroup?: boolean | null;
+  isChannel?: boolean | null;
+  contactScope?: string | null;
+  suppressLeadCapture?: boolean | null;
+  isMergedDuplicate?: boolean | null;
+  metadata?: Record<string, any> | null;
+  totalMessages?: number | null;
   lastCustomerMessageAt?: string | null;
   lastStaffReplyAt?: string | null;
   lastMessageAt?: string | null;
   isLastReplyStaff?: boolean | null;
   departmentSlaMinutes?: number | null;
+  vitalityAi?: ConversationVitalityAiSummary | null;
   nowMs?: number;
 }
 
@@ -16,75 +37,49 @@ export interface ThreadSlaEvaluation {
   slaMinutes: number;
   slaStatus: ThreadSlaStatus;
   isForgottenToday: boolean;
-}
-
-function toValidMs(iso: string | null | undefined): number {
-  if (!iso) return 0;
-  const parsed = Date.parse(String(iso));
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  vitality: ConversationVitalityResult;
 }
 
 /**
- * Avalia estritamente se a conversa aguarda resposta humana do atendente,
- * calculando minutos em fila, risco/estouro de SLA do setor e sinalizador "Esquecidos hoje".
+ * Avalia vitalidade comercial real da conversa delegando para computeConversationVitality.
+ * - Exclui automaticamente grupos, canais, contatos internos/ignorados, duplicatas mescladas e conversas vazias.
+ * - Separa "Cliente aguardando nossa resposta" de "Lead esfriando / sem retorno" quando a equipe já respondeu.
  */
 export function computeThreadSlaStatus(input: ThreadSlaEvaluationInput): ThreadSlaEvaluation {
-  const nowMs = typeof input.nowMs === "number" && Number.isFinite(input.nowMs) ? input.nowMs : Date.now();
-  const slaMinutes =
-    typeof input.departmentSlaMinutes === "number" &&
-    Number.isFinite(input.departmentSlaMinutes) &&
-    input.departmentSlaMinutes > 0
-      ? Math.round(input.departmentSlaMinutes)
-      : 15;
+  const metadata = input.metadata && typeof input.metadata === "object" ? input.metadata : undefined;
+  const vitality = computeConversationVitality({
+    status: input.status,
+    threadType: input.threadType,
+    contextType: input.contextType,
+    entityId: input.entityId,
+    isGroup: input.isGroup,
+    isChannel: input.isChannel,
+    contactScope: input.contactScope ?? (metadata?.contact_scope as string | undefined),
+    suppressLeadCapture: input.suppressLeadCapture ?? Boolean(metadata?.suppress_lead_capture),
+    isMergedDuplicate: input.isMergedDuplicate ?? Boolean(metadata?.merged_into),
+    totalMessages: input.totalMessages,
+    lastCustomerMessageAt: input.lastCustomerMessageAt,
+    lastStaffReplyAt: input.lastStaffReplyAt,
+    lastMessageAt: input.lastMessageAt,
+    isLastReplyStaff: input.isLastReplyStaff,
+    responseTargetMinutes: input.departmentSlaMinutes,
+    vitalityAi: input.vitalityAi ?? (metadata?.vitality_ai as ConversationVitalityAiSummary | undefined) ?? null,
+    nowMs: input.nowMs,
+  });
 
-  const normalizedStatus = String(input.status || "open").toLowerCase();
-  if (normalizedStatus === "closed" || normalizedStatus === "resolved" || normalizedStatus === "archived") {
-    return {
-      waitingForReply: false,
-      waitingMinutes: 0,
-      slaMinutes,
-      slaStatus: "ok",
-      isForgottenToday: false,
-    };
-  }
-
-  let customerMs = toValidMs(input.lastCustomerMessageAt);
-  let staffMs = toValidMs(input.lastStaffReplyAt);
-
-  // Retrocompatibilidade para linhas legadas antes dos timestamps separados
-  if (customerMs === 0 && staffMs === 0) {
-    const lastMsgMs = toValidMs(input.lastMessageAt);
-    if (lastMsgMs > 0) {
-      if (input.isLastReplyStaff) staffMs = lastMsgMs;
-      else customerMs = lastMsgMs;
-    }
-  }
-
-  const waitingForReply = customerMs > 0 && (staffMs === 0 || customerMs > staffMs);
-  const waitingMinutes = waitingForReply ? Math.max(0, Math.round((nowMs - customerMs) / 60_000)) : 0;
-
-  let slaStatus: ThreadSlaStatus = "ok";
-  if (waitingForReply) {
-    if (waitingMinutes >= slaMinutes) {
-      slaStatus = "breached";
-    } else if (waitingMinutes >= Math.ceil(slaMinutes * 0.7)) {
-      slaStatus = "at_risk";
-    }
-  }
-
-  const isWithinLast24Hours = customerMs > 0 && nowMs - customerMs <= 24 * 3600_000;
-  const isForgottenToday = Boolean(
-    waitingForReply &&
-      isWithinLast24Hours &&
-      (slaStatus === "breached" || waitingMinutes >= Math.min(slaMinutes, 60)),
-  );
+  const slaStatus: ThreadSlaStatus = vitality.isTeamForgot
+    ? "breached"
+    : vitality.isTeamDelayed
+      ? "at_risk"
+      : "ok";
 
   return {
-    waitingForReply,
-    waitingMinutes,
-    slaMinutes,
+    waitingForReply: vitality.waitingForTeamReply,
+    waitingMinutes: vitality.waitingMinutes,
+    slaMinutes: vitality.responseTargetMinutes,
     slaStatus,
-    isForgottenToday,
+    isForgottenToday: vitality.isTeamForgot,
+    vitality,
   };
 }
 
@@ -94,8 +89,14 @@ export interface SlaAlertThreadItem {
   phone: string | null;
   department: string;
   waitingMinutes: number;
+  elapsedMinutes: number;
+  elapsedLabel: string;
   slaMinutes: number;
   slaStatus: ThreadSlaStatus;
+  vitalityState: ConversationVitalityState;
+  owner: ConversationVitalityOwner;
+  badgeLabel: string | null;
+  aiReason?: string | null;
   isForgottenToday: boolean;
 }
 
@@ -104,13 +105,24 @@ export interface SlaAlertsSummary {
   atRiskCount: number;
   breachedCount: number;
   forgottenTodayCount: number;
+  teamForgotCount: number;
+  coolingCount: number;
+  noReturnCount: number;
   forgottenLeadsCount: number;
   forgottenThreads: SlaAlertThreadItem[];
+  coolingThreads: SlaAlertThreadItem[];
 }
 
 export function computeSlaAlertsSummary(
   threads: Array<{
     id: string;
+    status?: string | null;
+    thread_type?: string | null;
+    context_type?: string | null;
+    entity_id?: string | null;
+    is_group?: boolean | null;
+    is_channel?: boolean | null;
+    metadata?: Record<string, any> | null;
     customer?: { full_name?: string | null; phone?: string | null } | null;
     department?: string | null;
     waiting_for_reply?: boolean;
@@ -118,6 +130,7 @@ export function computeSlaAlertsSummary(
     sla_minutes?: number;
     sla_status?: ThreadSlaStatus;
     is_forgotten_today?: boolean;
+    vitality?: ConversationVitalityResult | null;
   }>,
   forgottenLeadsCount = 0,
 ): SlaAlertsSummary {
@@ -125,35 +138,89 @@ export function computeSlaAlertsSummary(
   let atRiskCount = 0;
   let breachedCount = 0;
   let forgottenTodayCount = 0;
+  let coolingCount = 0;
+  let noReturnCount = 0;
   const forgottenThreads: SlaAlertThreadItem[] = [];
+  const coolingThreads: SlaAlertThreadItem[] = [];
 
   for (const t of threads) {
-    if (t.waiting_for_reply) waitingCount += 1;
-    if (t.sla_status === "at_risk") atRiskCount += 1;
-    if (t.sla_status === "breached") breachedCount += 1;
-    if (t.is_forgotten_today) {
+    if (
+      isThreadExemptFromVitality({
+        status: t.status,
+        threadType: t.thread_type,
+        contextType: t.context_type,
+        entityId: t.entity_id,
+        isGroup: t.is_group,
+        isChannel: t.is_channel,
+        metadata: t.metadata,
+      })
+    ) {
+      continue;
+    }
+
+    const v = t.vitality || null;
+    const isWaiting = v ? v.waitingForTeamReply : Boolean(t.waiting_for_reply);
+    const isTeamForgot = v ? v.isTeamForgot : Boolean(t.is_forgotten_today || t.sla_status === "breached");
+    const isTeamDelayed = v ? v.isTeamDelayed && !v.isTeamForgot : t.sla_status === "at_risk";
+
+    if (isWaiting) waitingCount += 1;
+    if (isTeamDelayed) atRiskCount += 1;
+    if (isTeamForgot) breachedCount += 1;
+
+    if (isTeamForgot || (isWaiting && t.is_forgotten_today)) {
       forgottenTodayCount += 1;
+      const mins = Number(v?.elapsedMinutes ?? t.waiting_minutes ?? 0);
       forgottenThreads.push({
         id: t.id,
         guestName: String(t.customer?.full_name || "Cliente"),
         phone: t.customer?.phone || null,
         department: String(t.department || "geral"),
-        waitingMinutes: Number(t.waiting_minutes || 0),
-        slaMinutes: Number(t.sla_minutes || 15),
-        slaStatus: t.sla_status || "breached",
+        waitingMinutes: mins,
+        elapsedMinutes: mins,
+        elapsedLabel: v?.elapsedLabel || formatHumanElapsedDuration(mins),
+        slaMinutes: Number(v?.responseTargetMinutes ?? t.sla_minutes ?? 15),
+        slaStatus: "breached",
+        vitalityState: v?.state || "team_forgot",
+        owner: "team",
+        badgeLabel: v?.badgeLabel || `Esquecido · ${formatHumanElapsedDuration(mins)}`,
+        aiReason: v?.aiDiagnosis?.reason || null,
         isForgottenToday: true,
+      });
+    } else if (v && (v.isLeadCooling || v.isClientNoReturn)) {
+      if (v.isClientNoReturn) noReturnCount += 1;
+      else coolingCount += 1;
+      coolingThreads.push({
+        id: t.id,
+        guestName: String(t.customer?.full_name || "Cliente"),
+        phone: t.customer?.phone || null,
+        department: String(t.department || "geral"),
+        waitingMinutes: 0,
+        elapsedMinutes: v.elapsedMinutes,
+        elapsedLabel: v.elapsedLabel,
+        slaMinutes: v.responseTargetMinutes,
+        slaStatus: "ok",
+        vitalityState: v.state,
+        owner: "client",
+        badgeLabel: v.badgeLabel,
+        aiReason: v.aiDiagnosis?.reason || null,
+        isForgottenToday: false,
       });
     }
   }
 
-  forgottenThreads.sort((a, b) => b.waitingMinutes - a.waitingMinutes);
+  forgottenThreads.sort((a, b) => b.elapsedMinutes - a.elapsedMinutes);
+  coolingThreads.sort((a, b) => b.elapsedMinutes - a.elapsedMinutes);
 
   return {
     waitingCount,
     atRiskCount,
     breachedCount,
     forgottenTodayCount,
+    teamForgotCount: breachedCount,
+    coolingCount,
+    noReturnCount,
     forgottenLeadsCount,
-    forgottenThreads: forgottenThreads.slice(0, 15),
+    forgottenThreads: forgottenThreads.slice(0, 20),
+    coolingThreads: coolingThreads.slice(0, 20),
   };
 }

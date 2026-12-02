@@ -628,8 +628,8 @@ export const calculateEarlySettlement = createServerFn({ method: "POST" })
           );
         }
       } else {
-        const discountRate = Number(carne.discount_percent || 5);
-        const disc = Math.round((orig * discountRate) / 100);
+        const discountRate = carne.discount_percent !== null && carne.discount_percent !== undefined ? Number(carne.discount_percent) : 0;
+        const disc = Math.round((orig * Math.max(0, discountRate)) / 100);
         totalDiscountCents += disc;
       }
     });
@@ -923,13 +923,15 @@ export const approveInstallmentPayment = createServerFn({ method: "POST" })
       throw new Error("Apenas o credor ou a equipe da loja pode aprovar a conciliação.");
     }
 
-    // 2. Chamar a Stored Procedure RPC atômica
-    const finalAmount =
-      input.finalAmountCents ||
-      (input.waiveInterest
-        ? inst.original_amount_cents || inst.amount_cents
-        : inst.final_amount_cents || inst.original_amount_cents || inst.amount_cents) -
-        input.discountCents;
+    // 2. Chamar a Stored Procedure RPC atômica (clamped >= 0)
+    const rawFinalAmount =
+      input.finalAmountCents !== undefined
+        ? input.finalAmountCents
+        : (input.waiveInterest
+            ? inst.original_amount_cents || inst.amount_cents
+            : inst.final_amount_cents || inst.original_amount_cents || inst.amount_cents) -
+          input.discountCents;
+    const finalAmount = Math.max(0, Math.round(rawFinalAmount || 0));
 
     const { data: rpcResult, error: rpcErr } = await supabase.rpc(
       "approve_installment_conciliation",
@@ -1170,9 +1172,15 @@ export const sendMassBillingReminders = createServerFn({ method: "POST" })
     let sentCount = 0;
     const notificationsToInsert: any[] = [];
 
+    const authorizedInstallmentIds: string[] = [];
+
     for (const inst of installments) {
       const rec = inst.receivable as any;
       if (!rec || !rec.debtor_id) continue;
+      const isStoreOwner = Boolean(serverIdentity.store_id && rec.store_id === serverIdentity.store_id);
+      const isCreditor = rec.creditor_id === serverIdentity.id;
+      if (!isStoreOwner && !isCreditor) continue;
+      authorizedInstallmentIds.push(inst.id);
 
       let title = "Lembrete de Vencimento";
       let message = "";
@@ -1208,14 +1216,14 @@ export const sendMassBillingReminders = createServerFn({ method: "POST" })
       sentCount++;
     }
 
-    if (notificationsToInsert.length > 0) {
+    if (notificationsToInsert.length > 0 && authorizedInstallmentIds.length > 0) {
       await supabase.from("notifications").insert(notificationsToInsert);
       await supabase
         .from("receivable_installments")
         .update({
           last_reminder_sent_at: new Date().toISOString(),
         })
-        .in("id", input.installmentIds);
+        .in("id", authorizedInstallmentIds);
     }
 
     return { success: true, sentCount };
@@ -1253,6 +1261,11 @@ export const generateInstallmentWhatsAppReminder = createServerFn({ method: "POS
     if (error || !inst) throw new Error("Parcela não encontrada.");
 
     const rec = inst.receivable as any;
+    const isStoreOwner = Boolean(serverIdentity.store_id && rec?.store_id === serverIdentity.store_id);
+    const isCreditor = rec?.creditor_id === serverIdentity.id;
+    if (!isStoreOwner && !isCreditor) {
+      throw new Error("Sem permissão para acessar ou cobrar parcelas de outra loja.");
+    }
     const debtor = rec?.debtor;
     const store = rec?.store;
 
@@ -1553,13 +1566,19 @@ export const getCarnesReportSummary = createServerFn({ method: "GET" })
   });
 
 export const searchCustomersForCarne = createServerFn({ method: "GET" })
-  .validator(z.object({ query: z.string().min(1) }))
+  .validator(z.object({ query: z.string().min(1).max(80) }))
   .handler(async ({ data: input }) => {
+    const identity = await requireStaff();
+    if (!identity?.store_id) {
+      throw new Error("Acesso negado: loja autenticada obrigatória.");
+    }
+    const sanitized = input.query.replace(/[,%()'"]/g, "").trim();
+    if (!sanitized) return [];
     const supabase = getServerClient();
     const { data } = await supabase
       .from("profiles")
-      .select("id, full_name, phone, username, avatar_url, cpf")
-      .or(`full_name.ilike.%${input.query}%,username.ilike.%${input.query}%,phone.ilike.%${input.query}%,cpf.ilike.%${input.query}%`)
+      .select("id, full_name, phone, username, avatar_url")
+      .or(`full_name.ilike.%${sanitized}%,username.ilike.%${sanitized}%,phone.ilike.%${sanitized}%`)
       .limit(10);
     return data || [];
   });

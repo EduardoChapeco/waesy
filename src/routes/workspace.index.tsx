@@ -5,7 +5,7 @@ import { TrendingUp, TrendingDown, Package, ShoppingBag, Truck, Users, AlertTria
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { getUserSession } from "@/services/auth.functions";
+import { ensureWorkspaceSession } from "@/lib/workspace-route-cache";
 import { getDashboardData, type DashboardMetrics } from "@/services/dashboard.functions";
 import { toggleStoreOpenStatus } from "@/services/store.functions";
 import { StoreShareQrModal } from "@/components/workspace/store-share-qr-modal";
@@ -19,16 +19,18 @@ import { getWorkspaceDashboardKpisFn } from "@/services/workspace-dashboard.func
 import { StatTile, SegmentedControl } from "@/design-system/components";
 
 export const Route = createFileRoute("/workspace/")({
+  staleTime: 60_000,
+  gcTime: 300_000,
   head: () => ({ meta: [{ title: "Operação | Workspace Waesy" }] }),
   validateSearch: (search: Record<string, unknown>): { storeId?: string } => ({
     storeId: typeof search.storeId === "string" ? search.storeId : undefined,
   }),
   loaderDeps: ({ search }) => ({ storeId: search?.storeId }),
-  loader: async ({ deps }) => {
+  loader: async ({ deps, context }) => {
     try {
       let session: any = null;
       try {
-        session = await getUserSession();
+        session = await ensureWorkspaceSession((context as any)?.queryClient);
       } catch {
         session = null;
       }
@@ -450,18 +452,18 @@ export default function WorkspaceDashboardPage() {
 
           {activeStore?.slug && (
             <Button asChild size="sm" variant="outline" className="rounded-lg text-xs font-semibold gap-2 border-border/40 hover:bg-muted/50 h-11 min-h-11 shrink-0 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-ring">
-              <Link to="/diretorio/$id" params={{ id: activeStore.slug }} target="_blank">
+              <Link to="/app/$slug" params={{ slug: activeStore.slug }} target="_blank" rel="noopener noreferrer">
                 <Store className="size-3.5 text-primary" />
-                <span>Vitrine Pública</span>
+                <span>Abrir App</span>
                 <ArrowUpRight className="size-3 text-muted-foreground" />
               </Link>
             </Button>
           )}
 
-          <Button asChild size="sm" variant="ghost" className="rounded-lg text-xs font-semibold gap-1 text-muted-foreground hover:text-foreground hover:bg-muted/50 h-11 min-h-11 shrink-0 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-ring">
-            <Link to="/workspace/marketing/vitrine">
+          <Button asChild size="sm" variant="ghost" className="rounded-lg text-xs font-semibold gap-2 text-muted-foreground hover:text-foreground hover:bg-muted/50 h-11 min-h-11 shrink-0 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-ring">
+            <Link to="/workspace/configuracoes/pwa" search={{ tab: undefined }}>
               <Layers className="size-3.5" />
-              <span>Editar Vitrine</span>
+              <span>Editar App</span>
             </Link>
           </Button>
 
@@ -696,17 +698,18 @@ export default function WorkspaceDashboardPage() {
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 pt-1">
-          {/* 1. Vitrine & Marca */}
+          {/* 1. App Oficial & Marca */}
           <Link
-            to="/workspace/marketing/vitrine"
+            to="/workspace/configuracoes/pwa"
+            search={{ tab: undefined }}
             className="p-4 rounded-2xl bg-muted/40 hover:bg-muted transition-colors text-left group flex flex-col justify-between min-h-24 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <div className="size-9 rounded-xl bg-card text-foreground flex items-center justify-center mb-3">
               <Megaphone className="size-4" />
             </div>
             <div>
-              <p className="font-semibold text-xs text-foreground">Vitrine</p>
-              <p className="text-xs text-muted-foreground">Marca e App</p>
+              <p className="font-semibold text-xs text-foreground">App Oficial</p>
+              <p className="text-xs text-muted-foreground">Marca e Catálogo</p>
             </div>
           </Link>
 

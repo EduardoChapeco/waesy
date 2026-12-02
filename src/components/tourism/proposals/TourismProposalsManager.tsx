@@ -44,6 +44,8 @@ import {
   sanitizeProposalFilename,
 } from "@/lib/tourism/proposal-export";
 import { exportElementAsImage, exportElementAsPdf } from "@/lib/pdf-export";
+import { forceLoadElementImages } from "@/lib/canvas/cors-safe-image";
+import { validateProposalForExport } from "@/lib/tourism/proposal-validation";
 import { formatMoney } from "@/lib/money";
 import { useWindowSizeClass } from "@/hooks/use-mobile";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
@@ -190,7 +192,7 @@ export function TourismProposalsManager({
   });
 
   const convertMutation = useMutation({
-    mutationFn: (proposalId: string) => convertProposalToTrip({ data: { proposalId } }),
+    mutationFn: (proposalId: string) => convertProposalToTrip({ data: { proposalId, allowAdminOverride: true } }),
     onSuccess: (res) => {
       toast.success(`Viagem gerada com sucesso! Código: ${res.tripNumber}`);
       queryClient.invalidateQueries({ queryKey: ["tourism-trips"] });
@@ -224,39 +226,33 @@ export function TourismProposalsManager({
 
     const runExport = async () => {
       try {
+        const validation = validateProposalForExport(exportJob.proposal);
+        if (!validation.ok) {
+          toast.warning(`Exportando proposta incompleta: ${validation.errors[0]}`);
+        }
+        await document.fonts?.ready?.catch(() => undefined);
         await new Promise((r) => setTimeout(r, 80));
         await new Promise<void>((resolve) =>
           requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
         );
         const canvasEl = document.getElementById("list-offscreen-export-canvas");
         if (canvasEl) {
-          const imgs = Array.from(canvasEl.querySelectorAll("img"));
-          await Promise.all(
-            imgs.map(
-              (img) =>
-                img.complete
-                  ? Promise.resolve()
-                  : new Promise<void>((res) => {
-                      const timer = setTimeout(res, 2500);
-                      img.onload = () => {
-                        clearTimeout(timer);
-                        res();
-                      };
-                      img.onerror = () => {
-                        clearTimeout(timer);
-                        res();
-                      };
-                    }),
-            ),
-          );
+          await forceLoadElementImages(canvasEl);
         }
         if (cancelled) return;
         const filename = sanitizeProposalFilename(
           exportJob.proposal.title,
           exportJob.format,
         );
+        const isLandscape =
+          exportJob.proposal.canvas_format === "a4-landscape" ||
+          exportJob.proposal.canvas_format === "presentation-169";
         if (exportJob.format === "pdf") {
-          await exportElementAsPdf("list-offscreen-export-canvas", filename);
+          await exportElementAsPdf(
+            "list-offscreen-export-canvas",
+            filename,
+            isLandscape ? "l" : "p",
+          );
           toast.success(`PDF "${filename}" baixado com sucesso.`);
         } else {
           await exportElementAsImage("list-offscreen-export-canvas", filename);

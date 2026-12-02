@@ -225,6 +225,7 @@ function deriveHorariosState(loaderData: any) {
     showAgentNamePrefixInMessages: govPerms.showAgentNamePrefixInMessages ?? true,
     autoConvertIncomingToLead: govPerms.autoConvertIncomingToLead ?? true,
     enableCatalogSalesBot: govPerms.enableCatalogSalesBot ?? true,
+    autoOffHoursTasksEnabled: support.auto_off_hours_tasks_enabled ?? true,
   };
 }
 
@@ -286,6 +287,9 @@ function WorkspaceAtendimentoHorariosPage() {
   const [enableCatalogSalesBot, setEnableCatalogSalesBot] = useState<boolean>(
     initialDerived.enableCatalogSalesBot,
   );
+  const [autoOffHoursTasksEnabled, setAutoOffHoursTasksEnabled] = useState<boolean>(
+    initialDerived.autoOffHoursTasksEnabled,
+  );
   const [isSavingAll, setIsSavingAll] = useState(false);
   const lastSyncedSnapshotRef = useRef<string>(JSON.stringify(initialDerived));
 
@@ -315,6 +319,7 @@ function WorkspaceAtendimentoHorariosPage() {
       showAgentNamePrefixInMessages,
       autoConvertIncomingToLead,
       enableCatalogSalesBot,
+      autoOffHoursTasksEnabled,
     });
     const hasUnsavedEdits = currentSnapshot !== lastSyncedSnapshotRef.current;
     if (hasUnsavedEdits) return;
@@ -336,6 +341,7 @@ function WorkspaceAtendimentoHorariosPage() {
     setShowAgentNamePrefixInMessages(nextDerived.showAgentNamePrefixInMessages);
     setAutoConvertIncomingToLead(nextDerived.autoConvertIncomingToLead);
     setEnableCatalogSalesBot(nextDerived.enableCatalogSalesBot);
+    setAutoOffHoursTasksEnabled(nextDerived.autoOffHoursTasksEnabled);
   }, [loaderData.store, loaderData.departments]);
 
   useEffect(() => {
@@ -387,6 +393,7 @@ function WorkspaceAtendimentoHorariosPage() {
           away_message: awayMessage,
           auto_reply_enabled: autoReplyEnabled,
           auto_routing_enabled: autoRoutingEnabled,
+          auto_off_hours_tasks_enabled: autoOffHoursTasksEnabled,
           company_schedule: normalizedCompanySchedule,
           support_schedules: legacySummary,
           sector_schedules: sectorSchedules,
@@ -424,6 +431,7 @@ function WorkspaceAtendimentoHorariosPage() {
         showAgentNamePrefixInMessages,
         autoConvertIncomingToLead,
         enableCatalogSalesBot,
+        autoOffHoursTasksEnabled,
       });
       toast.success("Horários, ausência e regras salvos com sucesso!");
       void router.invalidate();
@@ -851,6 +859,21 @@ function WorkspaceAtendimentoHorariosPage() {
                 id="gov-bot"
                 checked={enableCatalogSalesBot}
                 onCheckedChange={setEnableCatalogSalesBot}
+              />
+            </div>
+            <div className="py-3 flex items-center justify-between gap-2">
+              <div className="space-y-1 pr-2">
+                <Label htmlFor="gov-offhours-tasks" className="text-xs cursor-pointer">
+                  Gerar tarefa automática de retorno fora do expediente
+                </Label>
+                <p className="text-2xs text-muted-foreground">
+                  Contatos internos, equipe, fornecedores ou ignorados nunca geram tarefas.
+                </p>
+              </div>
+              <Switch
+                id="gov-offhours-tasks"
+                checked={autoOffHoursTasksEnabled}
+                onCheckedChange={setAutoOffHoursTasksEnabled}
               />
             </div>
           </div>

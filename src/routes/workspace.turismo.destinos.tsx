@@ -18,7 +18,7 @@ import { toast } from "sonner";
 import { ImageUpload } from "@/components/ui/image-upload";
 import { uploadStoreMedia } from "@/services/storage.functions";
 import { listDestinations, createDestination, updateDestination, deleteDestination, type DestinationDTO, type DestinationSection, type DestinationAttraction, type DestinationCatalogReview } from "@/services/travel-catalog.functions";
-import { getStoreSettings } from "@/services/store.functions";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 import { AirportCombobox } from "@/components/ui/airport-combobox";
 import { CANONICAL_DESTINATIONS, BRAZIL_STATES, TOURISM_TAGS_PRESETS, getDestinationsByState, searchCanonicalDestinations, type CanonicalDestination } from "@/lib/tourism/destinations-catalog";
@@ -26,16 +26,16 @@ import { CancellationPenaltyCalculatorDialog } from "@/components/turismo/cancel
 
 export const Route = createFileRoute("/workspace/turismo/destinos")({
  head: () => ({ meta: [{ title: "Destinos Turísticos | Workspace Waesy" }] }),
- loader: async () => {
+ loader: async ({ context }) => {
    try {
- const [destinations, store] = await Promise.all([
- listDestinations().catch(() => []),
- getStoreSettings().catch(() => null),
- ]);
- return { destinations: destinations || [], store };
-   } catch (err) {
+     const [destinations, store] = await Promise.all([
+       listDestinations(),
+       ensureWorkspaceStoreSettings((context as any)?.queryClient),
+     ]);
+     return { destinations: destinations || [], store, loadError: null as string | null };
+   } catch (err: any) {
      console.error("[loader:workspace.turismo.destinos] Unhandled loader error:", err);
-     return { destinations: null, store: null };
+     return { destinations: null, store: null, loadError: err?.message || "Erro ao carregar destinos." };
    }
  },
  component: WorkspaceDestinationsPage,

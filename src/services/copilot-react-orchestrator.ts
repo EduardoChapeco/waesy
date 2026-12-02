@@ -17,6 +17,7 @@ import {
 } from "@/lib/ai/workspace-vfs";
 import type { BrowserInteractiveStep } from "@/lib/ai/steel-cdp-client";
 import { extractCreativePostSpecFromPrompt } from "@/lib/builder/canva-post-templates";
+import { getUnifiedNicheSpec } from "@/lib/niches/niche-ssot";
 import { getAllMcpTools } from "@/registries/mcp-tool-registry";
 import { executeAiCoreGateway, executeAiCoreGatewayStream } from "./ai-core-gateway.functions";
 import { runReactLoop } from "./ai-react-loop";
@@ -47,8 +48,66 @@ export interface CopilotExternalMcpToolDescriptor {
   inputSchema?: Record<string, any>;
 }
 
+function summarizeToolInputArgs(inputSchema?: Record<string, any>): string {
+  const props = inputSchema?.properties;
+  if (!props || typeof props !== "object") return "";
+  const requiredSet = new Set<string>(
+    Array.isArray(inputSchema?.required) ? inputSchema.required : [],
+  );
+  const reqKeys: string[] = [];
+  const optKeys: string[] = [];
+  for (const key of Object.keys(props)) {
+    if (requiredSet.has(key)) reqKeys.push(key);
+    else optKeys.push(key);
+  }
+  const parts: string[] = [];
+  if (reqKeys.length > 0) parts.push(`req: ${reqKeys.slice(0, 6).join(", ")}`);
+  if (optKeys.length > 0) parts.push(`opt: ${optKeys.slice(0, 6).join(", ")}`);
+  return parts.length > 0 ? ` Args(${parts.join("; ")})` : "";
+}
+
+async function resolveVerifiedStoreForCopilot(
+  userId: string | undefined,
+  storeId: string | undefined,
+): Promise<{
+  authorized: boolean;
+  storeRow: {
+    id: string;
+    name?: string | null;
+    primary_niche_id?: string | null;
+    enabled_niches?: string[] | null;
+    settings?: Record<string, any> | null;
+  } | null;
+}> {
+  if (!userId || !storeId) return { authorized: false, storeRow: null };
+  try {
+    const { getServerClient } = await import("@/lib/supabase");
+    const db = getServerClient();
+    const [{ data: profile }, { data: membership }, { data: store }] = await Promise.all([
+      db.from("profiles").select("id, role, store_id").eq("id", userId).maybeSingle(),
+      db
+        .from("workspace_members")
+        .select("id, role, is_active")
+        .eq("profile_id", userId)
+        .eq("store_id", storeId)
+        .eq("is_active", true)
+        .maybeSingle(),
+      db
+        .from("stores")
+        .select("id, name, primary_niche_id, enabled_niches, settings")
+        .eq("id", storeId)
+        .maybeSingle(),
+    ]);
+    const isAdmin = ["platform_admin", "master"].includes(String(profile?.role || ""));
+    const authorized = Boolean(isAdmin || profile?.store_id === storeId || membership?.id);
+    return { authorized, storeRow: authorized ? ((store as any) || { id: storeId }) : null };
+  } catch {
+    return { authorized: false, storeRow: null };
+  }
+}
+
 export function buildRankedToolCatalogPrompt(
-  builtinTools: Array<{ name: string; module: string; description: string }>,
+  builtinTools: Array<{ name: string; module: string; description: string; inputSchema?: Record<string, any> }>,
   externalTools: CopilotExternalMcpToolDescriptor[],
   userPrompt: string,
   activeSlugs: string[],
@@ -69,8 +128,8 @@ export function buildRankedToolCatalogPrompt(
     for (const slug of activeSlugs) {
       if (hay.includes(slug.toLowerCase().replace(/_/g, " "))) score += 1;
     }
-    if (/simlab|mining|harvester|connector_|catalog|order|crm|finance/.test(name)) {
-      score += 1;
+    if (/vitality|attendance|executive_pulse|data_table|crm|support|sales|tasks|email|catalog|order|finance|scheduling/.test(name)) {
+      score += 2;
     }
     return score;
   };
@@ -82,13 +141,14 @@ export function buildRankedToolCatalogPrompt(
   const lines: string[] = [];
   for (const ext of externalTools) {
     lines.push(
-      `- ${ext.compositeToolName} (mcp_externo:${ext.serverName || "custom"}): ${ext.description.slice(0, 120)}`,
+      `- ${ext.compositeToolName} (mcp_externo:${ext.serverName || "custom"}): ${ext.description.slice(0, 120)}${summarizeToolInputArgs(ext.inputSchema)}`,
     );
   }
 
   rankedBuiltin.forEach((t, idx) => {
-    const maxDesc = idx < 24 ? 115 : 58;
-    lines.push(`- ${t.name} (${t.module}): ${String(t.description || "").slice(0, maxDesc)}`);
+    const maxDesc = idx < 32 ? 120 : 60;
+    const argsHint = idx < 36 ? summarizeToolInputArgs(t.inputSchema) : "";
+    lines.push(`- ${t.name} (${t.module}): ${String(t.description || "").slice(0, maxDesc)}${argsHint}`);
   });
 
   return lines.join("\n");
@@ -170,6 +230,7 @@ interface ReactExecutionState {
   vfsFiles: WorkspaceVfsMap;
   observations: string[];
   toolRecords: AiToolExecutionRecord[];
+  toolJsonResults: Array<{ tool: string; data: Record<string, any> }>;
   sources: ChatSourceItem[];
   artifact?: ChatArtifactData;
   structuredWidgets: Array<{ widgetType: string; payload: Record<string, any> }>;
@@ -407,29 +468,140 @@ function deriveHeuristicFallbackAction(
   return { type: "finish", thought: "Resposta direta sem chamada de ferramenta." };
 }
 
-function buildSpreadsheetWithFormulas(title: string, prompt: string): Record<string, any> {
+function extractSpreadsheetFromToolData(
+  title: string,
+  toolJsonResults?: Array<{ tool: string; data: Record<string, any> }>,
+): Record<string, any> | null {
+  if (!Array.isArray(toolJsonResults) || toolJsonResults.length === 0) return null;
+
+  for (let i = toolJsonResults.length - 1; i >= 0; i--) {
+    const entry = toolJsonResults[i];
+    const d = entry?.data;
+    if (!d || typeof d !== "object") continue;
+
+    if (d.type === "table" && Array.isArray(d.headers) && Array.isArray(d.rows) && d.rows.length > 0) {
+      return {
+        title: d.title || title,
+        headers: d.headers,
+        columns: d.headers,
+        rows: d.rows,
+        summary: { registros: d.rows.length },
+      };
+    }
+
+    if (d.tableReady && Array.isArray(d.tableReady.headers) && Array.isArray(d.tableReady.rows) && d.tableReady.rows.length > 0) {
+      return {
+        title: d.tableReady.title || title,
+        headers: d.tableReady.headers,
+        columns: d.tableReady.headers,
+        rows: d.tableReady.rows,
+        summary: {
+          equipe_esqueceu: Number(d.summary?.teamForgotTotal || 0),
+          leads_esfriando: Number(d.summary?.clientCoolingTotal || 0),
+          total_linhas: d.tableReady.rows.length,
+        },
+      };
+    }
+
+    if (Array.isArray(d.leads) && d.leads.length > 0) {
+      const headers = ["Lead", "Telefone", "Estágio", "Vitalidade", "Dias Inativo", "Valor Est. (R$)"];
+      const rows = d.leads.slice(0, 80).map((l: any) => [
+        l.name || "-",
+        l.phone || "-",
+        l.stageLabel || l.stageKey || "-",
+        l.vitalityLabel || "Em dia",
+        Number(l.daysInactive || 0),
+        Number(l.estimatedValueBrl || 0),
+      ]);
+      rows.push(["Total Pipeline", "", "", "", "", `=SUM(Valor Est. (R$))`]);
+      return { title, headers, columns: headers, rows, summary: { total_leads: d.leads.length } };
+    }
+
+    if (Array.isArray(d.tickets) && d.tickets.length > 0) {
+      const headers = ["Código", "Assunto", "Status", "Prioridade", "Canal", "Cliente"];
+      const rows = d.tickets.slice(0, 80).map((t: any) => [
+        t.code || "-",
+        t.title || "-",
+        t.status || "-",
+        t.priority || "-",
+        t.channel || "-",
+        t.customerName || "-",
+      ]);
+      return { title, headers, columns: headers, rows, summary: { total_chamados: d.tickets.length } };
+    }
+
+    if (Array.isArray(d.sectors) && d.sectors.length > 0) {
+      const headers = ["Setor", "Conversas Abertas", "Esquecidos (Equipe)", "Leads Esfriando", "Atendentes Online"];
+      const rows = d.sectors.slice(0, 50).map((s: any) => [
+        s.name || s.slug || "-",
+        Number(s.openThreads || 0),
+        Number(s.teamForgotCount || 0) + Number(s.teamDelayedCount || 0),
+        Number(s.clientCoolingCount || 0),
+        `${Number(s.onlineAgentsCount || 0)}/${Number(s.agentsCount || 0)}`,
+      ]);
+      return { title, headers, columns: headers, rows, summary: { setores: d.sectors.length } };
+    }
+
+    if (Array.isArray(d.products) && d.products.length > 0) {
+      const headers = ["Produto", "Status", "Preço (R$)", "Estoque"];
+      const rows = d.products.slice(0, 80).map((p: any) => [
+        p.title || "-",
+        p.status || "-",
+        Number(p.priceBrl || 0),
+        Number(p.stockOnHand || 0),
+      ]);
+      return { title, headers, columns: headers, rows, summary: { produtos: d.products.length } };
+    }
+
+    if (Array.isArray(d.tasks) && d.tasks.length > 0) {
+      const headers = ["Código", "Tarefa", "Status", "Prioridade", "Prazo"];
+      const rows = d.tasks.slice(0, 80).map((t: any) => [
+        t.code || "-",
+        t.title || "-",
+        t.status || "-",
+        t.priority || "-",
+        t.dueDate ? String(t.dueDate).slice(0, 10) : "-",
+      ]);
+      return { title, headers, columns: headers, rows, summary: { tarefas: d.tasks.length } };
+    }
+  }
+  return null;
+}
+
+function buildSpreadsheetWithFormulas(
+  title: string,
+  prompt: string,
+  toolJsonResults?: Array<{ tool: string; data: Record<string, any> }>,
+): Record<string, any> {
+  const fromTools = extractSpreadsheetFromToolData(title, toolJsonResults);
+  if (fromTools) return fromTools;
+
   const lower = prompt.toLowerCase();
   if (/caixa|financeir|receita|despesa|vendas|lucro/.test(lower)) {
+    const headers = ["Item", "Categoria", "Quantidade", "Valor Unit. (R$)", "Subtotal (R$)"];
     return {
       title,
-      columns: ["Item", "Categoria", "Quantidade", "Valor Unit. (R$)", "Subtotal (R$)"],
+      headers,
+      columns: headers,
       rows: [
-        ["Linha editável 1", "Operacional", 1, 0, "=C1*D1"],
-        ["Linha editável 2", "Receita", 1, 0, "=C2*D2"],
+        ["Lançamento editável 1", "Operacional", 1, 0, "=C1*D1"],
+        ["Lançamento editável 2", "Receita", 1, 0, "=C2*D2"],
         ["Total Consolidado", "Resumo", "", "", "=SUM(E1:E2)"],
       ],
-      summary: { totalFormula: "=SUM(E1:E2)", editable: true },
+      summary: { linhas_modelo: 2 },
     };
   }
+  const headers = ["Tópico / Etapa", "Responsável", "Horas / Qtd", "Custo Base (R$)", "Total"];
   return {
     title,
-    columns: ["Tópico / Etapa", "Responsável", "Horas / Qtd", "Custo Base (R$)", "Total"],
+    headers,
+    columns: headers,
     rows: [
-      ["Planejamento inicial", "Equipe", 1, 0, "=C1*D1"],
-      ["Execução principal", "Equipe", 1, 0, "=C2*D2"],
+      ["Etapa editável 1", "Equipe", 1, 0, "=C1*D1"],
+      ["Etapa editável 2", "Equipe", 1, 0, "=C2*D2"],
       ["Total", "", "", "", "=SUM(E1:E2)"],
     ],
-    summary: { totalFormula: "=SUM(E1:E2)", editable: true },
+    summary: { linhas_modelo: 2 },
   };
 }
 
@@ -441,6 +613,7 @@ async function generateStructuredAsset(params: {
   hierarchicalMemory: string;
   context: AiCopilotContext;
   workingMemory: Record<string, any>;
+  toolJsonResults?: Array<{ tool: string; data: Record<string, any> }>;
   skipLlmRefinement?: boolean;
 }): Promise<{
   artifact: ChatArtifactData;
@@ -917,6 +1090,10 @@ async function generateStructuredAsset(params: {
       const { getServerClient } = await import("@/lib/supabase");
       const db = getServerClient();
       if (params.context.storeId) {
+        const verified = await resolveVerifiedStoreForCopilot(params.context.userId, params.context.storeId);
+        if (!verified.authorized) {
+          throw new Error("Acesso negado à loja solicitada para geração de painel.");
+        }
         const [{ data: storeOrders }, { data: publicOrders }, { data: leads }] = await Promise.all([
           db
             .from("store_orders")
@@ -930,7 +1107,7 @@ async function generateStructuredAsset(params: {
             .eq("store_id", params.context.storeId)
             .order("created_at", { ascending: false })
             .limit(200),
-          db.from("crm_leads").select("id, status, created_at").eq("store_id", params.context.storeId).limit(200),
+          db.from("leads_crm").select("id, status, created_at").eq("store_id", params.context.storeId).limit(200),
         ]);
         const combined = [
           ...(Array.isArray(storeOrders) ? storeOrders : []).map((o: any) => ({
@@ -1013,7 +1190,7 @@ async function generateStructuredAsset(params: {
   }
 
   if (canonicalType === "spreadsheet" || canonicalType === "interactive_table") {
-    const sheet = buildSpreadsheetWithFormulas(params.title, params.brief);
+    const sheet = buildSpreadsheetWithFormulas(params.title, params.brief, params.toolJsonResults);
     if (params.context.userId && params.context.threadId) {
       await saveCopilotArtifactRecord({
         sessionId: params.context.threadId,
@@ -1026,13 +1203,22 @@ async function generateStructuredAsset(params: {
       artifact: {
         id: randomUUID(),
         type: canonicalType,
-        title: params.title,
+        title: String(sheet.title || params.title),
         version: 1,
         totalVersions: 1,
         data: sheet,
       },
-      structuredBlock: { type: "table", title: params.title, columns: sheet.columns, rows: sheet.rows },
-      observation: `Planilha criada com ${sheet.columns.length} colunas e fórmulas interativas (${sheet.summary?.totalFormula || "SUM"}).`,
+      structuredBlock: {
+        type: "table",
+        data: {
+          title: String(sheet.title || params.title),
+          headers: sheet.headers || sheet.columns || [],
+          columns: sheet.columns || sheet.headers || [],
+          rows: sheet.rows || [],
+          summary: sheet.summary,
+        },
+      },
+      observation: `Planilha criada com ${(sheet.columns || sheet.headers || []).length} colunas e ${(sheet.rows || []).length} linhas estruturadas.`,
       tokensUsed,
     };
   }
@@ -1134,7 +1320,15 @@ export async function runCopilotReactOrchestrator(
   input: CopilotReactOrchestratorInput,
 ): Promise<AiExecutionResult> {
   const startTime = Date.now();
-  const context = input.context || {};
+  const rawContext = input.context || {};
+  const verifiedStore = rawContext.storeId
+    ? await resolveVerifiedStoreForCopilot(rawContext.userId, rawContext.storeId)
+    : { authorized: false, storeRow: null };
+  const context: AiCopilotContext = {
+    ...rawContext,
+    storeId: verifiedStore.authorized ? rawContext.storeId : undefined,
+  };
+  const activeNicheSpec = verifiedStore.storeRow ? getUnifiedNicheSpec(verifiedStore.storeRow) : null;
   const executionId = context.continueExecutionId || randomUUID();
   const workingMemory = input.workingMemory || {};
   const updatedMemory: Record<string, any> = { ...workingMemory };
@@ -1326,10 +1520,16 @@ export async function runCopilotReactOrchestrator(
 
     const deadlineMs = startTime + 26_000;
     const maxChunkIterations = Math.min(Math.max(context.maxChunkIterations || 8, 1), 10);
-    const attachmentNote =
-      attachmentsResult.textBlocks.length > 0
-        ? `\nConteúdo extraído dos anexos:\n${attachmentsResult.textBlocks.join("\n\n").slice(0, 3500)}`
-        : "";
+    const attachmentParts: string[] = [];
+    if (attachmentsResult.textBlocks.length > 0) {
+      attachmentParts.push(
+        `\nConteúdo extraído dos anexos:\n${attachmentsResult.textBlocks.join("\n\n").slice(0, 18000)}`,
+      );
+    }
+    if (attachmentsResult.notes.length > 0) {
+      attachmentParts.push(`\nObservações sobre anexos:\n${attachmentsResult.notes.join("\n")}`);
+    }
+    const attachmentNote = attachmentParts.join("\n");
 
     const preloadedCards = Array.isArray(input.precomputedStage1?.platformSearch?.cards)
       ? input.precomputedStage1.platformSearch.cards
@@ -1410,6 +1610,7 @@ export async function runCopilotReactOrchestrator(
       toolRecords: Array.isArray(restoredCheckpointState?.toolRecords)
         ? [...(restoredCheckpointState.toolRecords as AiToolExecutionRecord[])]
         : [],
+      toolJsonResults: [],
       sources: Array.isArray(restoredCheckpointState?.sources)
         ? [...(restoredCheckpointState.sources as ChatSourceItem[])]
         : preloadedSources,
@@ -1433,6 +1634,10 @@ export async function runCopilotReactOrchestrator(
     if (!input.precomputedStage1?.singleCallMode) {
       await syncPlanAndFile(initialState);
     }
+
+    const nicheContextBlock = activeNicheSpec
+      ? `Nicho Ativo da Operação: "${activeNicheSpec.label}" (id: ${activeNicheSpec.id}) | Cliente: "${activeNicheSpec.dynamicFields?.clientStepLabel || "Cliente"}" | Pedido/Negócio: "${activeNicheSpec.capabilities?.defaultOrderFlow || "order"}".`
+      : "Modo: Assistente Executivo Multi-Nicho Waesy.";
 
     const loopResult = await runReactLoop<
       { userPrompt: string },
@@ -1468,21 +1673,25 @@ export async function runCopilotReactOrchestrator(
         }
 
         // Planejamento dinâmico via Gateway
-        const plannerSystem = `Você é o planejador executivo ReAct do Waesy Copilot.
+        const plannerSystem = `Você é o planejador executivo ReAct e hub Internal MCP do Waesy Copilot.
 Nunca reutilize intenções de turnos anteriores se o assunto atual mudou.
 Escolha UMA próxima ação em JSON estrito (opcionalmente inclua "plan":[{"id":"step-1","title":"...","status":"completed|running|pending"}] para atualizar o checklist):
 1) {"type":"mcp_tool","thought":"...","toolName":"NOME_DA_TOOL","toolArgs":{...},"label":"...","plan":[...]}
 2) {"type":"browser_task","thought":"...","url":"https://...","goal":"...","interactiveSteps":[{"type":"click|type|scroll|wait","selector":"...","text":"...","submit":true}],"label":"...","plan":[...]}
 3) {"type":"spawn_subagents","thought":"...","label":"Pesquisa paralela multi-agente","tasks":[{"id":"a1","role":"@pesquisador_mercado","goal":"...","toolName":"opcional","toolArgs":{},"url":"https://opcional"}],"plan":[...]}
-4) {"type":"build_asset","thought":"...","artifactType":"website|web_app|code|creative_post|carousel|document|proposal|business_plan|presentation|spreadsheet|image","title":"...","brief":"...","label":"...","plan":[...]}
+4) {"type":"build_asset","thought":"...","artifactType":"website|web_app|code|creative_post|carousel|document|proposal|business_plan|presentation|spreadsheet|interactive_table|dashboard|chart|image","title":"...","brief":"...","label":"...","plan":[...]}
 5) {"type":"finish","thought":"...","draftAnswer":"opcional se já pronto para responder","plan":[...]}
 
 Regras obrigatórias:
 - Só use tools listadas abaixo. Se uma skill foi desativada, NUNCA a simule.
+- Quando houver StoreId ativo e o usuário perguntar sobre leads esquecidos/esfriando, conversas WhatsApp, setores de atendimento, suporte/chamados, vendas, financeiro, estoque, tarefas, e-mails ou pulso geral: CHAME PRIMEIRO a ferramenta MCP interna correspondente (passando "storeId": "${context.storeId || ""}") antes de responder ou montar planilha!
+- Para montar planilhas ou tabelas interativas baseadas em dados do negócio: busque os dados via MCP primeiro e depois use "build_asset" com "artifactType":"spreadsheet" (ou "copilot_build_data_table") passando linhas reais!
+- Nunca chame o termo "SLA estourado": trate sempre como "cliente/conversa esquecida pela equipe" vs "lead esfriando / sem retorno do cliente".
 - Use "spawn_subagents" (2 a 3 tarefas paralelas) quando precisar investigar múltiplas frentes, concorrentes ou URLs simultaneamente.
 - Use "workspace_vfs_write"/"workspace_vfs_read"/"sandbox_compute" para armazenar notas/CSVs intermediários no VFS e fazer contas determinísticas exatas.
 - Use "artifactType":"code" quando o usuário pedir script Python ou JavaScript executável em sandbox.
 - Modo rápido selecionado no compositor: "${context.quickToolMode || "default"}" (honre quando coerente com o pedido atual).
+- ${nicheContextBlock}
 - Cidade do usuário: "${context.city || "não informada"}". StoreId ativo: "${context.storeId || "nenhum (modo civil/visitante)"}".
 ${skillPolicy.customInstructions.length > 0 ? `\nInstruções de Skills Ativas:\n${skillPolicy.customInstructions.join("\n")}` : ""}
 
@@ -1756,9 +1965,32 @@ ${state.observations.length > 0 ? state.observations.join("\n---\n").slice(0, 26
             executedAt: new Date().toISOString(),
           });
 
-          // Converte dados reais em generative widgets do chat
+          // Converte dados reais em generative widgets do chat e armazena JSON para construção de tabelas/planilhas
           if (mcpResult.status === "success" && jsonContent && typeof jsonContent === "object") {
-            if (Array.isArray(jsonContent.results) && jsonContent.results.length > 0 && action.toolName === "search_catalog_products") {
+            state.toolJsonResults.push({
+              tool: action.toolName,
+              data: jsonContent as Record<string, any>,
+            });
+            if (action.toolName === "copilot_build_data_table" && Array.isArray(jsonContent.headers) && Array.isArray(jsonContent.rows)) {
+              const sheetData = {
+                title: String(jsonContent.title || "Tabela de Dados"),
+                headers: jsonContent.headers,
+                columns: jsonContent.headers,
+                rows: jsonContent.rows,
+                summary: { total_linhas: Number(jsonContent.rowCount || jsonContent.rows.length) },
+              };
+              const tableArtifact: ChatArtifactData = {
+                id: randomUUID(),
+                type: "spreadsheet",
+                title: sheetData.title,
+                version: 1,
+                totalVersions: 1,
+                data: sheetData,
+              };
+              state.artifact = tableArtifact;
+              state.structuredBlocks.push({ type: "table", data: sheetData });
+              await emit({ type: "artifact_ready", artifact: tableArtifact as any });
+            } else if (Array.isArray(jsonContent.results) && jsonContent.results.length > 0 && action.toolName === "search_catalog_products") {
               const items = jsonContent.results.slice(0, 6).map((p: any) => ({
                 id: String(p.id || ""),
                 title: String(p.title || "Produto"),
@@ -2072,6 +2304,7 @@ ${state.observations.length > 0 ? state.observations.join("\n---\n").slice(0, 26
               hierarchicalMemory: hierarchicalMem.formattedContext,
               context,
               workingMemory,
+              toolJsonResults: state.toolJsonResults,
               skipLlmRefinement: Boolean(input.precomputedStage1?.singleCallMode),
             });
             state.artifact = built.artifact;

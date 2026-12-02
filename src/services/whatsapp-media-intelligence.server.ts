@@ -14,17 +14,28 @@ import {
 } from "@/services/whatsapp-media.server";
 
 export async function resolveVoiceProviderKey(
-  provider: "groq" | "openai",
+  provider: "groq" | "openai" | "elevenlabs" | "gemini",
   ownerId?: string,
   storeId?: string,
 ): Promise<string> {
-  const poolKeys = await getAllActiveKeysForProvider(provider, ownerId, storeId).catch(() => []);
+  const poolKeys = await getAllActiveKeysForProvider(
+    provider as Parameters<typeof getAllActiveKeysForProvider>[0],
+    ownerId,
+    storeId,
+  ).catch(() => []);
   if (poolKeys.length > 0 && poolKeys[0]?.rawKey) {
     return poolKeys[0].rawKey;
   }
-  return provider === "groq"
-    ? process.env.GROQ_API_KEY?.trim() || ""
-    : process.env.OPENAI_API_KEY?.trim() || "";
+  if (provider === "groq") return process.env.GROQ_API_KEY?.trim() || "";
+  if (provider === "elevenlabs") return process.env.ELEVENLABS_API_KEY?.trim() || "";
+  if (provider === "gemini") {
+    return (
+      process.env.GEMINI_API_KEY?.trim() ||
+      process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim() ||
+      ""
+    );
+  }
+  return process.env.OPENAI_API_KEY?.trim() || "";
 }
 
 async function resolveMediaBinaryFromMessageOrStorage(params: {
@@ -162,7 +173,7 @@ export interface TranscribeAudioServerResult {
   ok: boolean;
   status: "cached" | "completed" | "no_provider_key" | "media_unavailable" | "provider_error";
   transcript: string | null;
-  provider?: "groq" | "openai" | "legacy_text";
+  provider?: "groq" | "openai" | "gemini" | "legacy_text";
   audioUri?: string | null;
   mimetype?: string | null;
   storagePath?: string | null;
@@ -291,14 +302,15 @@ export async function transcribeAudioMediaServer(params: {
     };
   }
 
-  const [groqKey, openaiKey] = await Promise.all([
+  const [groqKey, openaiKey, geminiKey] = await Promise.all([
     resolveVoiceProviderKey("groq", ownerId, storeId),
     resolveVoiceProviderKey("openai", ownerId, storeId),
+    resolveVoiceProviderKey("gemini", ownerId, storeId),
   ]);
 
-  if (!groqKey && !openaiKey) {
+  if (!groqKey && !openaiKey && !geminiKey) {
     const legacyText = String(msg.message || "").trim();
-    if (legacyText && !["[Áudio]", "[Audio]", "audio", "[Mensagem]"].includes(legacyText)) {
+    if (legacyText && !["[Áudio]", "[Audio]", "audio", "[Mensagem]", "[Áudio do Instagram]"].includes(legacyText)) {
       return {
         ok: true,
         status: "cached",
@@ -310,7 +322,7 @@ export async function transcribeAudioMediaServer(params: {
       ok: false,
       status: "no_provider_key",
       transcript: null,
-      reason: "Transcrição de áudio indisponível: configure uma chave Groq ou OpenAI em Integrações > Cofre IA.",
+      reason: "Transcrição de áudio indisponível: configure uma chave Groq, OpenAI ou Gemini em Integrações > Cofre IA.",
     };
   }
 
@@ -343,42 +355,110 @@ export async function transcribeAudioMediaServer(params: {
     };
   }
 
-  const providerUsed: "groq" | "openai" = groqKey ? "groq" : "openai";
   const { ext, normalizedMime } = resolveWhisperExtensionAndMime(mediaData.mimeType || "audio/ogg");
-  const blob = new Blob([new Uint8Array(mediaData.buffer)], { type: normalizedMime });
+  const audioBytes = new Uint8Array(mediaData.buffer);
 
-  const formData = new FormData();
-  formData.append("file", blob, `audio.${ext}`);
-  formData.append("model", providerUsed === "groq" ? "whisper-large-v3" : "whisper-1");
-  formData.append("language", "pt");
-  formData.append("response_format", "json");
-
-  const targetUrl =
-    providerUsed === "groq"
-      ? "https://api.groq.com/openai/v1/audio/transcriptions"
-      : "https://api.openai.com/v1/audio/transcriptions";
+  const tryWhisperEndpoint = async (
+    providerName: "groq" | "openai",
+    apiKey: string,
+    endpointUrl: string,
+    modelName: string,
+  ): Promise<{ text: string; err: string | null }> => {
+    try {
+      const fd = new FormData();
+      fd.append("file", new Blob([audioBytes], { type: normalizedMime }), `audio.${ext}`);
+      fd.append("model", modelName);
+      fd.append("language", "pt");
+      fd.append("response_format", "json");
+      const res = await fetch(endpointUrl, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${apiKey}` },
+        body: fd,
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!res.ok) return { text: "", err: `${providerName} Whisper HTTP ${res.status}` };
+      const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      return { text: String(json.text || "").trim(), err: null };
+    } catch (e: any) {
+      return { text: "", err: `${providerName}: ${e?.message || "timeout"}` };
+    }
+  };
 
   let transcriptText = "";
-  let failureReason: string | null = null;
-  try {
-    const res = await fetch(targetUrl, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${providerUsed === "groq" ? groqKey : openaiKey}`,
-      },
-      body: formData,
-      signal: AbortSignal.timeout(15000),
-    });
+  let providerUsed: "groq" | "openai" | "gemini" = groqKey ? "groq" : openaiKey ? "openai" : "gemini";
+  const attemptErrors: string[] = [];
 
-    if (res.ok) {
-      const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-      transcriptText = String(json.text || "").trim();
-    } else {
-      failureReason = `Whisper HTTP ${res.status}`;
+  if (groqKey) {
+    const gRes = await tryWhisperEndpoint(
+      "groq",
+      groqKey,
+      "https://api.groq.com/openai/v1/audio/transcriptions",
+      "whisper-large-v3",
+    );
+    if (gRes.text) {
+      transcriptText = gRes.text;
+      providerUsed = "groq";
+    } else if (gRes.err) {
+      attemptErrors.push(gRes.err);
     }
-  } catch (err: any) {
-    failureReason = err?.message || "Erro na requisição Whisper";
   }
+
+  if (!transcriptText && openaiKey) {
+    const oRes = await tryWhisperEndpoint(
+      "openai",
+      openaiKey,
+      "https://api.openai.com/v1/audio/transcriptions",
+      "whisper-1",
+    );
+    if (oRes.text) {
+      transcriptText = oRes.text;
+      providerUsed = "openai";
+    } else if (oRes.err) {
+      attemptErrors.push(oRes.err);
+    }
+  }
+
+  if (!transcriptText && geminiKey) {
+    try {
+      const gemRes = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [
+              {
+                parts: [
+                  { text: "Transcreva fielmente em português do Brasil o áudio a seguir, retornando apenas as palavras ditas, sem comentários adicionais." },
+                  {
+                    inlineData: {
+                      mimeType: normalizedMime,
+                      data: mediaData.buffer.toString("base64"),
+                    },
+                  },
+                ],
+              },
+            ],
+          }),
+          signal: AbortSignal.timeout(15000),
+        },
+      );
+      if (gemRes.ok) {
+        const gemJson = (await gemRes.json().catch(() => ({}))) as any;
+        const candText = String(gemJson?.candidates?.[0]?.content?.parts?.[0]?.text || "").trim();
+        if (candText) {
+          transcriptText = candText;
+          providerUsed = "gemini";
+        }
+      } else {
+        attemptErrors.push(`gemini HTTP ${gemRes.status}`);
+      }
+    } catch (e: any) {
+      attemptErrors.push(`gemini: ${e?.message || "timeout"}`);
+    }
+  }
+
+  const failureReason = attemptErrors.length > 0 ? attemptErrors.join(" | ") : null;
 
   if (!transcriptText) {
     return {
@@ -539,8 +619,52 @@ export async function extractMediaAndChatToLeadAndKnowledge(params: {
     }
   }
 
-  const isImagePayload = Boolean(resolvedBase64 && resolvedMime.startsWith("image/"));
-  const textHint = [caption, targetMsg?.message].filter((v) => v && typeof v === "string").join("\n").trim();
+  let pdfExtractedText = "";
+  let effectiveMime = resolvedMime;
+  let effectiveBase64 = resolvedBase64;
+  let effectiveVisionImages: Array<{ mimeType: string; base64: string }> = [];
+  if (effectiveBase64 && (effectiveMime === "application/pdf" || effectiveMime.includes("pdf") || effectiveMime.includes("wordprocessingml"))) {
+    try {
+      const { extractDocumentMechanically } = await import("./mechanical-document-extractor.server");
+      const mech = await extractDocumentMechanically({
+        base64: effectiveBase64,
+        mimeType: effectiveMime.includes("wordprocessingml") ? effectiveMime : "application/pdf",
+      });
+      if (mech && !mech.needsVisionModel && mech.text && mech.text.trim().length >= 20) {
+        pdfExtractedText = mech.text.trim().slice(0, 20000);
+        effectiveBase64 = "";
+      } else if (mech?.imagePages && mech.imagePages.length > 0) {
+        effectiveVisionImages = mech.imagePages;
+        effectiveBase64 = mech.imagePages[0].base64;
+        effectiveMime = mech.imagePages[0].mimeType;
+      } else if (mech?.imageBase64) {
+        effectiveBase64 = mech.imageBase64;
+        effectiveMime = mech.imageMime || "image/jpeg";
+        effectiveVisionImages = [{ mimeType: effectiveMime, base64: effectiveBase64 }];
+      }
+    } catch {
+      // fallback para leitura multimodal
+    }
+  } else if (
+    effectiveBase64 &&
+    (effectiveMime.startsWith("text/") ||
+      effectiveMime.includes("csv") ||
+      effectiveMime.includes("json") ||
+      effectiveMime.includes("xml"))
+  ) {
+    try {
+      pdfExtractedText = Buffer.from(effectiveBase64, "base64").toString("utf-8").trim().slice(0, 16000);
+      effectiveBase64 = "";
+    } catch {
+      // noop
+    }
+  }
+
+  if (effectiveVisionImages.length === 0 && effectiveBase64 && (effectiveMime.startsWith("image/") || effectiveMime === "application/pdf")) {
+    effectiveVisionImages = [{ mimeType: effectiveMime, base64: effectiveBase64 }];
+  }
+  const isImagePayload = effectiveVisionImages.length > 0;
+  const textHint = [caption, targetMsg?.message, pdfExtractedText].filter((v) => v && typeof v === "string").join("\n").trim();
 
   if (!isImagePayload && !textHint) {
     return {
@@ -565,11 +689,11 @@ export async function extractMediaAndChatToLeadAndKnowledge(params: {
     storeId,
     ownerId,
     feature: "whatsapp_media_vision_ocr",
-    taskType: isImagePayload ? "vision" : "fast_json",
+    taskType: isImagePayload ? "ocr" : "fast_json",
     responseFormat: "json_object",
-    maxTokens: 900,
+    maxTokens: 1200,
     temperature: 0.1,
-    ...(isImagePayload ? { images: [{ mimeType: resolvedMime, base64: resolvedBase64 }] } : {}),
+    ...(isImagePayload ? { images: effectiveVisionImages } : {}),
     systemPrompt: `Você é um extrator comercial multimodal multi-nicho (nicho atual: ${canonicalNiche}).
 Analise o print/imagem ou documento recebido no atendimento e retorne JSON estrito com:
 {
@@ -608,22 +732,18 @@ Nunca invente dados que não estejam visíveis ou escritos.`,
     };
   }
 
-  let parsed: Record<string, any> = {};
-  try {
-    const cleanJson = aiResult.content
-      .replace(/^```json\s*/i, "")
-      .replace(/```$/i, "")
-      .trim();
-    parsed = JSON.parse(cleanJson) as Record<string, any>;
-  } catch {
-    parsed = {
-      summary: aiResult.content.trim().slice(0, 600),
-      detected_niche: canonicalNiche,
-      matched_catalog_title: null,
-      extracted_fields: {},
-      knowledge_facts: [],
-    };
-  }
+  const { extractJsonFromAiText } = await import("@/lib/ai/multimodal-payload");
+  const extractedObj = extractJsonFromAiText(aiResult.content);
+  const parsed: Record<string, any> =
+    extractedObj && typeof extractedObj === "object" && !Array.isArray(extractedObj)
+      ? (extractedObj as Record<string, any>)
+      : {
+          summary: aiResult.content.trim().slice(0, 600),
+          detected_niche: canonicalNiche,
+          matched_catalog_title: null,
+          extracted_fields: {},
+          knowledge_facts: [],
+        };
 
   const summary = typeof parsed.summary === "string" && parsed.summary.trim() ? parsed.summary.trim() : null;
   const matchedCatalogTitle =
@@ -858,4 +978,230 @@ export async function appendVerifiedFactToContinuousKnowledgeBase(params: {
   } catch {
     return { savedCount: 0 };
   }
+}
+
+export interface HumanPtBrVoiceSynthesisParams {
+  text: string;
+  ownerId?: string;
+  storeId?: string;
+  gender?: "female" | "male";
+  age?: "young" | "adult" | "senior";
+  accent?: "paulista" | "carioca" | "mineiro" | "gaucho" | "nordestino" | "neutro";
+  environment?: "studio" | "office" | "phone_call";
+  voiceIdOverride?: string | null;
+}
+
+export interface HumanPtBrVoiceSynthesisResult {
+  audioBytes: Uint8Array;
+  audioDataUri: string;
+  mimeType: string;
+  durationSeconds: number;
+  providerUsed: "elevenlabs" | "openai";
+  mappedVoice: string;
+  speechInput: string;
+}
+
+export function cleanTextForNaturalPtBrSpeech(rawText: string): string {
+  return String(rawText || "")
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/[*_~`#>]+/g, "")
+    .replace(/https?:\/\/\S+/gi, "")
+    .replace(/\bR\$\s*(\d{1,3}(?:\.\d{3})*|\d+),00\b/g, "$1 reais")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
+/**
+ * Decide de forma humana quando responder por nota de voz vs. texto:
+ * - Nunca manda áudio se houver links, códigos PIX, listas longas ou mais de 420 caracteres;
+ * - Prioriza áudio curto quando o cliente enviou áudio (espelhamento de modalidade) ou em modo explícito.
+ */
+export function shouldReplyWithContextualVoiceNote(params: {
+  voiceRepliesEnabled?: boolean;
+  voiceReplyPolicy?: "always_short" | "mirror_customer_audio" | "disabled";
+  customerSentAudio?: boolean;
+  replyText: string;
+}): boolean {
+  const { voiceRepliesEnabled, voiceReplyPolicy = "mirror_customer_audio", customerSentAudio = false, replyText } = params;
+  if (!voiceRepliesEnabled || voiceReplyPolicy === "disabled") return false;
+  const clean = String(replyText || "").trim();
+  if (!clean || clean.length < 12 || clean.length > 480) return false;
+  if (/https?:\/\/\S+|00020126|chave pix|cnpj|cpf|\n\s*[-•\d]+\./i.test(clean)) return false;
+  const currencyMatches = clean.match(/R\$\s*[\d.,]+/g);
+  if (currencyMatches && currencyMatches.length >= 2) return false;
+  if (voiceReplyPolicy === "always_short") return true;
+  return Boolean(customerSentAudio);
+}
+
+/**
+ * Motor unificado de Síntese de Voz Humana PT-BR:
+ * 1) ElevenLabs Multilingual v2 (`eleven_multilingual_v2` em `opus_48000_64` nativo para PTT WhatsApp)
+ * 2) OpenAI `gpt-4o-mini-tts` com instruções prosódicas naturais (sem gírias artificiais por regex)
+ * 3) Fallback automático para OpenAI `tts-1` em `opus`
+ */
+export async function synthesizeHumanPtBrVoiceServer(
+  params: HumanPtBrVoiceSynthesisParams,
+): Promise<HumanPtBrVoiceSynthesisResult> {
+  const gender = params.gender || "female";
+  const age = params.age || "adult";
+  const accent = params.accent || "neutro";
+  const speechInput = cleanTextForNaturalPtBrSpeech(params.text);
+  if (!speechInput) {
+    throw new Error("Texto vazio após limpeza para síntese de voz.");
+  }
+
+  const [elevenKey, openaiKey] = await Promise.all([
+    resolveVoiceProviderKey("elevenlabs", params.ownerId, params.storeId),
+    resolveVoiceProviderKey("openai", params.ownerId, params.storeId),
+  ]);
+
+  if (!elevenKey && !openaiKey) {
+    throw new Error(
+      "Síntese de voz IA indisponível: configure uma chave ElevenLabs ou OpenAI válida no Pool Master ou Cofre IA.",
+    );
+  }
+
+  // 1. Tentativa prioritária: ElevenLabs Multilingual v2 em OGG/Opus nativo
+  if (elevenKey) {
+    const defaultElevenVoice =
+      params.voiceIdOverride && params.voiceIdOverride.length >= 10
+        ? params.voiceIdOverride
+        : gender === "female"
+          ? age === "young"
+            ? "EXAVITQu4vr4xnSDxMaL"
+            : "Xb7hH8MSUJpSbSDYk0k2"
+          : age === "young"
+            ? "TX3LPaxmHKxFdv7VOQHJ"
+            : "pqHfZKP75CvOlQylNhV4";
+    try {
+      const elRes = await fetch(
+        `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(defaultElevenVoice)}?output_format=opus_48000_64`,
+        {
+          method: "POST",
+          headers: {
+            "xi-api-key": elevenKey,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            text: speechInput,
+            model_id: "eleven_multilingual_v2",
+            voice_settings: {
+              stability: 0.46,
+              similarity_boost: 0.78,
+              style: 0.22,
+              use_speaker_boost: true,
+            },
+          }),
+          signal: AbortSignal.timeout(15000),
+        },
+      );
+      if (elRes.ok) {
+        const ab = await elRes.arrayBuffer();
+        if (ab.byteLength > 64) {
+          const audioBytes = new Uint8Array(ab);
+          const base64Audio = Buffer.from(audioBytes).toString("base64");
+          const mimeType = "audio/ogg; codecs=opus";
+          return {
+            audioBytes,
+            audioDataUri: `data:${mimeType};base64,${base64Audio}`,
+            mimeType,
+            durationSeconds: Math.max(2, Math.ceil(speechInput.split(/\s+/).length * 0.42)),
+            providerUsed: "elevenlabs",
+            mappedVoice: defaultElevenVoice,
+            speechInput,
+          };
+        }
+      }
+    } catch {
+      // segue para fallback OpenAI TTS caso ElevenLabs falhe
+    }
+  }
+
+  if (!openaiKey) {
+    throw new Error("Falha ao sintetizar voz na ElevenLabs e nenhuma chave OpenAI de fallback está ativa.");
+  }
+
+  const mappedVoice =
+    params.voiceIdOverride && ["alloy", "ash", "ballad", "coral", "echo", "fable", "onyx", "nova", "sage", "shimmer", "verse"].includes(params.voiceIdOverride)
+      ? params.voiceIdOverride
+      : gender === "female"
+        ? age === "young"
+          ? "coral"
+          : "nova"
+        : age === "young"
+          ? "ash"
+          : age === "adult"
+            ? "echo"
+            : "onyx";
+
+  const accentToneMap: Record<string, string> = {
+    paulista: "sotaque paulista natural e discreto",
+    carioca: "sotaque carioca leve e acolhedor",
+    mineiro: "sotaque mineiro calmo e simpático",
+    gaucho: "sotaque sulista natural e objetivo",
+    nordestino: "sotaque nordestino caloroso e natural",
+    neutro: "português brasileiro natural de conversa cotidiana",
+  };
+  const instructions = `Fale em ${accentToneMap[accent] || accentToneMap.neutro}, como um consultor humano gravando um áudio curto e espontâneo no WhatsApp, ritmo fluido, respiração natural, sem entonação de locutor comercial.`;
+
+  let ttsRes = await fetch("https://api.openai.com/v1/audio/speech", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${openaiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model: "gpt-4o-mini-tts",
+      voice: mappedVoice,
+      input: speechInput,
+      instructions,
+      response_format: "opus",
+    }),
+    signal: AbortSignal.timeout(15000),
+  }).catch(() => null);
+
+  if (!ttsRes || !ttsRes.ok) {
+    const legacyVoice = ["nova", "shimmer", "alloy", "echo", "onyx", "fable"].includes(mappedVoice)
+      ? mappedVoice
+      : gender === "female"
+        ? "nova"
+        : "echo";
+    ttsRes = await fetch("https://api.openai.com/v1/audio/speech", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${openaiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: "tts-1",
+        voice: legacyVoice,
+        input: speechInput,
+        response_format: "opus",
+      }),
+      signal: AbortSignal.timeout(15000),
+    });
+  }
+
+  if (!ttsRes.ok) {
+    const errBody = await ttsRes.text().catch(() => "");
+    throw new Error(`OpenAI TTS HTTP ${ttsRes.status}${errBody ? `: ${errBody.slice(0, 120)}` : ""}`);
+  }
+
+  const buffer = await ttsRes.arrayBuffer();
+  const audioBytes = new Uint8Array(buffer);
+  if (audioBytes.byteLength === 0) {
+    throw new Error("A API TTS retornou áudio vazio.");
+  }
+  const mimeType = "audio/ogg; codecs=opus";
+  const base64Audio = Buffer.from(audioBytes).toString("base64");
+
+  return {
+    audioBytes,
+    audioDataUri: `data:${mimeType};base64,${base64Audio}`,
+    mimeType,
+    durationSeconds: Math.max(2, Math.ceil(speechInput.split(/\s+/).length * 0.42)),
+    providerUsed: "openai",
+    mappedVoice,
+    speechInput,
+  };
 }

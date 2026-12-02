@@ -25,62 +25,14 @@ import {
   type WorkspaceVfsMap,
 } from "@/lib/ai/workspace-vfs";
 import { executeSafeComputeSandbox } from "@/lib/ai/safe-compute-sandbox";
-
-export type McpToolAccessTier = "public" | "store_staff" | "admin_only";
-
-export type McpModuleType =
-  | "catalog"
-  | "directory"
-  | "logistics"
-  | "orders"
-  | "scheduling"
-  | "tourism"
-  | "proposals"
-  | "contracts"
-  | "financial"
-  | "hr"
-  | "marketing"
-  | "fiscal"
-  | "integrations"
-  | "support"
-  | "simulation"
-  | "mining"
-  | "governance"
-  | "crm"
-  | "workspace";
-
-export interface McpExecutionContext {
-  supabase: any;
-  storeId?: string;
-  identity?: {
-    id?: string | null;
-    role?: string;
-    store_id?: string | null;
-    [key: string]: any;
-  } | null;
-  authToken?: string;
-  signal?: AbortSignal;
-  vfsFiles?: WorkspaceVfsMap;
-  onVfsMutation?: (file: WorkspaceVfsFileEntry, originalContent: string) => Promise<void> | void;
-}
-
-export interface McpToolRegistryEntry<TInput = any, TOutput = any> {
-  name: string;
-  module: McpModuleType;
-  description: string;
-  tier: McpToolAccessTier;
-  requiredScope: string;
-  permission?: {
-    action: PermissionAction;
-    resource: PermissionResource;
-  };
-  idempotent: boolean;
-  rateLimitBucket: string;
-  inputZodSchema: z.ZodType<TInput>;
-  inputSchema: Record<string, any>;
-  outputSchema?: Record<string, any>;
-  handler: (ctx: McpExecutionContext, args: TInput) => Promise<TOutput>;
-}
+import { UNIVERSAL_WORKSPACE_MCP_TOOLS } from "./mcp-workspace-analytics-tools";
+export type {
+  McpToolAccessTier,
+  McpModuleType,
+  McpExecutionContext,
+  McpToolRegistryEntry,
+} from "./mcp-tool-types";
+import type { McpModuleType, McpToolRegistryEntry } from "./mcp-tool-types";
 
 /**
  * Single Source of Truth (SSOT) Registry of all MCP Tools in the Waesy Platform.
@@ -617,14 +569,18 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
       const isUuid = /^[0-9a-fA-F-]{36}$/.test(val);
 
       let query = ctx.supabase
-        .from("deliveries")
-        .select("id, order_id, tracking_code, status, carrier_name, estimated_delivery_at, updated_at, events:delivery_events(id, description, status, created_at)")
+        .from("shipments")
+        .select("id, order_id, tracking_code, status, carrier_name, estimated_delivery, shipped_at, delivered_at, notes, updated_at")
         .limit(1);
 
       if (isUuid) {
         query = query.or(`id.eq.${val},order_id.eq.${val}`);
       } else {
         query = query.eq("tracking_code", val);
+      }
+
+      if (args.storeId) {
+        query = query.eq("store_id", args.storeId);
       }
 
       const { data, error } = await query.maybeSingle();
@@ -643,13 +599,11 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
         trackingCode: data.tracking_code,
         carrierName: data.carrier_name || "MotoLink",
         status: data.status,
-        estimatedDeliveryAt: data.estimated_delivery_at,
+        estimatedDeliveryAt: data.estimated_delivery || null,
+        shippedAt: data.shipped_at || null,
+        deliveredAt: data.delivered_at || null,
+        notes: data.notes || null,
         lastUpdate: data.updated_at,
-        events: (data.events || []).map((e: any) => ({
-          status: e.status,
-          description: e.description,
-          timestamp: e.created_at,
-        })),
       };
     },
   },
@@ -800,22 +754,81 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
       required: ["storeId", "date"],
     },
     handler: async (ctx, args) => {
-      const { data: storeSchedule } = await ctx.supabase
-        .from("service_schedules")
-        .select("*")
-        .eq("store_id", args.storeId)
-        .maybeSingle();
+      const targetDate = new Date(`${args.date}T12:00:00-03:00`);
+      const dayOfWeek = Number.isNaN(targetDate.getTime()) ? new Date().getDay() : targetDate.getDay();
+      const dayStart = `${args.date}T00:00:00-03:00`;
+      const dayEnd = `${args.date}T23:59:59-03:00`;
 
-      const standardSlots = [
-        "08:00", "09:00", "10:00", "11:00", "13:30", "14:30", "15:30", "16:30", "17:30"
-      ];
+      const [{ data: service }, { data: resources }, { data: booked }] = await Promise.all([
+        args.serviceId
+          ? ctx.supabase
+              .from("booking_services")
+              .select("id, title, duration_minutes")
+              .eq("id", args.serviceId)
+              .eq("store_id", args.storeId)
+              .maybeSingle()
+          : ctx.supabase
+              .from("booking_services")
+              .select("id, title, duration_minutes")
+              .eq("store_id", args.storeId)
+              .eq("status", "active")
+              .limit(1)
+              .maybeSingle(),
+        ctx.supabase
+          .from("booking_resources")
+          .select("id, name, capacity, availabilities:booking_resource_availabilities(day_of_week, start_time, end_time)")
+          .eq("store_id", args.storeId)
+          .eq("status", "active"),
+        ctx.supabase
+          .from("booking_appointments")
+          .select("scheduled_at, duration_minutes, resource_id")
+          .eq("store_id", args.storeId)
+          .in("status", ["pending", "confirmed"])
+          .gte("scheduled_at", dayStart)
+          .lte("scheduled_at", dayEnd),
+      ]);
+
+      const durationMinutes = Number(service?.duration_minutes || 60);
+      const dayAvailabilities = ((resources as any[]) || []).flatMap((r) =>
+        ((r.availabilities as any[]) || []).filter((a) => Number(a.day_of_week) === dayOfWeek),
+      );
+
+      const candidateSlots: string[] = [];
+      if (dayAvailabilities.length > 0) {
+        const slotSet = new Set<string>();
+        for (const av of dayAvailabilities) {
+          const [sh, sm] = String(av.start_time || "08:00").split(":").map(Number);
+          const [eh, em] = String(av.end_time || "18:00").split(":").map(Number);
+          let cur = sh * 60 + (sm || 0);
+          const end = eh * 60 + (em || 0);
+          while (cur + durationMinutes <= end && slotSet.size < 24) {
+            const hh = String(Math.floor(cur / 60)).padStart(2, "0");
+            const mm = String(cur % 60).padStart(2, "0");
+            slotSet.add(`${hh}:${mm}`);
+            cur += durationMinutes;
+          }
+        }
+        candidateSlots.push(...Array.from(slotSet).sort());
+      } else {
+        candidateSlots.push("08:00", "09:00", "10:00", "11:00", "13:30", "14:30", "15:30", "16:30", "17:30");
+      }
+
+      const occupiedHours = new Set(
+        ((booked as any[]) || []).map((b) => {
+          const d = new Date(b.scheduled_at);
+          return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+        }),
+      );
+      const availableSlots = candidateSlots.filter((s) => !occupiedHours.has(s));
 
       return {
         storeId: args.storeId,
         date: args.date,
-        availableSlots: standardSlots,
+        serviceTitle: service?.title || null,
+        availableSlots,
+        bookedCount: occupiedHours.size,
         timezone: "America/Sao_Paulo",
-        durationMinutes: storeSchedule?.default_duration_minutes || 60,
+        durationMinutes,
       };
     },
   },
@@ -843,15 +856,43 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
       required: ["storeId", "tripId"],
     },
     handler: async (ctx, args) => {
-      const { data: trip, error: tripErr } = await ctx.supabase
-        .from("tourism_trips")
-        .select("id, title, destination_city, travel_start_date, travel_end_date, status, adults_count, children_count, passengers:tourism_passengers(id, full_name, document_number, birth_date, seat_number), locators:tourism_locators(id, provider_name, locator_code)")
-        .eq("id", args.tripId)
-        .eq("store_id", args.storeId)
-        .maybeSingle();
+      const [{ data: trip, error: tripErr }, { data: paxRows }, { data: confirmationItems }] = await Promise.all([
+        ctx.supabase
+          .from("tourism_trips")
+          .select("id, title, destination_city, travel_start_date, travel_end_date, status, adults_count, children_count, flights, rooms, notes")
+          .eq("id", args.tripId)
+          .eq("store_id", args.storeId)
+          .maybeSingle(),
+        ctx.supabase
+          .from("trip_passengers")
+          .select("id, full_name, document, birth_date, seat_number, room_id, is_lead_passenger")
+          .eq("trip_id", args.tripId)
+          .eq("store_id", args.storeId),
+        ctx.supabase
+          .from("trip_confirmation_items")
+          .select("id, item_type, provider_name, locator_code, status, service_date")
+          .eq("trip_id", args.tripId)
+          .eq("store_id", args.storeId),
+      ]);
 
       if (tripErr) throw new Error(tripErr.message);
       if (!trip) throw new Error(`Viagem "${args.tripId}" não encontrada na agência ${args.storeId}.`);
+
+      const rawPassengers = Array.isArray(paxRows) ? paxRows : [];
+      const jsonFlights = Array.isArray((trip as any).flights) ? (trip as any).flights : [];
+      const dbLocators = ((confirmationItems as any[]) || []).map((c) => ({
+        provider: c.provider_name || c.item_type || "Fornecedor",
+        code: c.locator_code,
+        itemType: c.item_type || "other",
+        status: c.status || "confirmed",
+      }));
+      const jsonLocators = jsonFlights
+        .filter((f: any) => f?.locator || f?.record_locator || f?.pnr)
+        .map((f: any) => ({
+          provider: f.airline || f.provider || "Reserva",
+          code: f.locator || f.record_locator || f.pnr,
+          flightNumber: f.flightNumber || f.flight_number || null,
+        }));
 
       return {
         tripId: trip.id,
@@ -860,18 +901,17 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
         departureDate: trip.travel_start_date,
         returnDate: trip.travel_end_date,
         status: trip.status,
-        passengerCount: trip.passengers?.length || 0,
+        passengerCount: rawPassengers.length,
         maxCapacity: Number((trip as any).adults_count || 0) + Number((trip as any).children_count || 0),
-        passengers: (trip.passengers || []).map((p: any) => ({
+        passengers: rawPassengers.map((p: any) => ({
           id: p.id,
           fullName: p.full_name,
-          documentNumberMasked: p.document_number ? `***${p.document_number.slice(-4)}` : null,
-          seatNumber: p.seat_number,
+          documentNumberMasked: p.document ? `***${String(p.document).slice(-4)}` : null,
+          seatNumber: p.seat_number || null,
+          roomId: p.room_id || null,
+          isLeadPassenger: Boolean(p.is_lead_passenger),
         })),
-        locators: (trip.locators || []).map((l: any) => ({
-          provider: l.provider_name,
-          code: l.locator_code,
-        })),
+        locators: [...dbLocators, ...jsonLocators],
       };
     },
   },
@@ -900,8 +940,8 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
     handler: async (ctx, args) => {
       const limit = Math.min(Math.max(Number(args.limit) || 15, 1), 30);
       const { data, error } = await ctx.supabase
-        .from("tourism_proposals")
-        .select("id, client_name, destination, total_cents, status, created_at, expiration_date")
+        .from("travel_proposals")
+        .select("id, title, client_name, destination_city, pricing, status, created_at, travel_start_date, travel_end_date")
         .eq("store_id", args.storeId)
         .order("created_at", { ascending: false })
         .limit(limit);
@@ -911,15 +951,23 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
       return {
         storeId: args.storeId,
         count: data?.length || 0,
-        proposals: (data || []).map((p: any) => ({
-          id: p.id,
-          clientName: p.client_name,
-          destination: p.destination,
-          totalBrl: (p.total_cents || 0) / 100,
-          status: p.status,
-          expirationDate: p.expiration_date,
-          createdAt: p.created_at,
-        })),
+        proposals: (data || []).map((p: any) => {
+          const pricing = (p.pricing || {}) as Record<string, any>;
+          const totalCents =
+            Number(pricing.total_cents || pricing.totalCents || 0) ||
+            Math.round(Number(pricing.total || pricing.totalBrl || 0) * 100);
+          return {
+            id: p.id,
+            title: p.title,
+            clientName: p.client_name,
+            destination: p.destination_city,
+            totalBrl: Number((totalCents / 100).toFixed(2)),
+            status: p.status,
+            travelStartDate: p.travel_start_date || null,
+            travelEndDate: p.travel_end_date || null,
+            createdAt: p.created_at,
+          };
+        }),
       };
     },
   },
@@ -1055,8 +1103,8 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
     handler: async (ctx, args) => {
       const limit = Math.min(Math.max(Number(args.limit) || 20, 1), 50);
       let query = ctx.supabase
-        .from("commercial_proposals")
-        .select("id, title, client_name, client_email, total_cents, status, valid_until, created_at")
+        .from("quotes")
+        .select("id, quote_number, guest_name, guest_email, total_cents, status, valid_until, created_at")
         .eq("store_id", args.storeId)
         .order("created_at", { ascending: false })
         .limit(limit);
@@ -1073,9 +1121,9 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
         count: data?.length || 0,
         proposals: (data || []).map((p: any) => ({
           id: p.id,
-          title: p.title,
-          clientName: p.client_name,
-          clientEmail: p.client_email,
+          title: p.quote_number || `Orçamento ${String(p.id).slice(0, 8)}`,
+          clientName: p.guest_name || "Cliente",
+          clientEmail: p.guest_email || null,
           totalBrl: (p.total_cents || 0) / 100,
           status: p.status,
           validUntil: p.valid_until,
@@ -1089,7 +1137,7 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
   contracts_get_contract_status: {
     name: "contracts_get_contract_status",
     module: "contracts",
-    description: "Verifica a integridade e o status de assinatura de um contrato digital (pendente, assinado, cancelado).",
+    description: "Verifica a integridade e o status de assinatura de um contrato digital (rascunho, selado, em assinatura, concluído ou cancelado).",
     tier: "store_staff",
     requiredScope: "store:contracts:read",
     permission: { action: "read", resource: "reports" },
@@ -1103,37 +1151,62 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
       type: "object",
       properties: {
         storeId: { type: "string", description: "UUID da loja emissora" },
-        contractIdOrToken: { type: "string", description: "UUID do contrato ou token público de assinatura" },
+        contractIdOrToken: { type: "string", description: "UUID do contrato ou código de verificação" },
       },
       required: ["storeId", "contractIdOrToken"],
     },
     handler: async (ctx, args) => {
-      const isUuid = /^[0-9a-fA-F-]{36}$/.test(args.contractIdOrToken);
+      const cleanToken = args.contractIdOrToken.trim();
+      const isUuid = /^[0-9a-fA-F-]{36}$/.test(cleanToken);
       let query = ctx.supabase
-        .from("digital_contracts")
-        .select("id, title, status, signer_name, signer_document, signed_at, public_token, created_at")
+        .from("contracts")
+        .select("id, title, status, verification_code, current_version, is_settled, created_at, updated_at")
         .eq("store_id", args.storeId)
         .limit(1);
 
       if (isUuid) {
-        query = query.or(`id.eq.${args.contractIdOrToken},public_token.eq.${args.contractIdOrToken}`);
+        query = query.or(`id.eq.${cleanToken},verification_code.eq.${cleanToken}`);
       } else {
-        query = query.eq("public_token", args.contractIdOrToken);
+        query = query.eq("verification_code", cleanToken);
       }
 
       const { data, error } = await query.maybeSingle();
       if (error) throw new Error(error.message);
-      if (!data) throw new Error(`Contrato "${args.contractIdOrToken}" não localizado.`);
+      if (!data) throw new Error(`Contrato "${cleanToken}" não localizado.`);
+
+      const { data: latestVer } = await ctx.supabase
+        .from("contract_versions")
+        .select("id, is_sealed, sealed_at")
+        .eq("contract_id", data.id)
+        .eq("version_number", data.current_version || 1)
+        .maybeSingle();
+
+      const { data: envelopes } = latestVer?.id
+        ? await ctx.supabase
+            .from("signature_envelopes")
+            .select("signer_name, signer_email, status, signed_at")
+            .eq("contract_version_id", latestVer.id)
+        : { data: [] };
+
+      const envList = (envelopes as any[]) || [];
+      const firstSigned = envList.find((e) => e.signed_at);
 
       return {
         id: data.id,
         title: data.title,
         status: data.status,
-        isSigned: Boolean(data.signed_at),
-        signerName: data.signer_name,
-        signerDocumentMasked: data.signer_document ? `***${data.signer_document.slice(-4)}` : null,
-        signedAt: data.signed_at,
-        publicToken: data.public_token,
+        isSigned: data.status === "completed" || Boolean(firstSigned),
+        isSealed: Boolean(latestVer?.is_sealed),
+        isSettled: Boolean(data.is_settled),
+        verificationCode: data.verification_code,
+        signersCount: envList.length,
+        signedCount: envList.filter((e) => e.status === "signed").length,
+        signedAt: firstSigned?.signed_at || null,
+        signers: envList.map((e) => ({
+          name: e.signer_name,
+          status: e.status,
+          signedAt: e.signed_at,
+        })),
       };
     },
   },
@@ -1142,7 +1215,7 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
   pos_get_cash_status: {
     name: "pos_get_cash_status",
     module: "financial",
-    description: "Retorna o status atual do caixa da loja, saldo em dinheiro e último operador com turno aberto.",
+    description: "Retorna o status atual do caixa da loja, saldo inicial e esperado do turno aberto.",
     tier: "store_staff",
     requiredScope: "store:pos:read",
     permission: { action: "read", resource: "reports" },
@@ -1161,7 +1234,7 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
     handler: async (ctx, args) => {
       const { data: openRegister, error: regErr } = await ctx.supabase
         .from("cash_registers")
-        .select("*")
+        .select("id, opened_by, opened_at, initial_balance_cents, expected_closing_balance_cents, status")
         .eq("store_id", args.storeId)
         .eq("status", "open")
         .order("opened_at", { ascending: false })
@@ -1172,10 +1245,12 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
       return {
         isOpen: Boolean(openRegister),
         registerId: openRegister?.id || null,
-        operatorId: openRegister?.operator_id || null,
+        operatorId: openRegister?.opened_by || null,
         openedAt: openRegister?.opened_at || null,
-        openingAmountBrl: openRegister ? (openRegister.opening_amount_cents || 0) / 100 : 0,
-        currentCashBrl: openRegister ? (openRegister.current_cash_cents || 0) / 100 : 0,
+        openingAmountBrl: openRegister ? (openRegister.initial_balance_cents || 0) / 100 : 0,
+        currentCashBrl: openRegister
+          ? ((openRegister.expected_closing_balance_cents ?? openRegister.initial_balance_cents) || 0) / 100
+          : 0,
       };
     },
   },
@@ -1256,7 +1331,7 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
     handler: async (ctx, args) => {
       const { data, error } = await ctx.supabase
         .from("workspace_members")
-        .select("id, role, created_at, profile:profiles(id, full_name, avatar_url)")
+        .select("id, role, created_at, default_department_slug, attendance_presence, profile:profiles(id, full_name, phone, avatar_url)")
         .eq("store_id", args.storeId);
 
       if (error) throw new Error(error.message);
@@ -1266,9 +1341,12 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
         memberCount: data?.length || 0,
         members: (data || []).map((m: any) => ({
           memberId: m.id,
+          profileId: m.profile?.id || null,
           role: m.role,
           name: m.profile?.full_name || "Membro",
-          email: m.profile?.email,
+          phone: m.profile?.phone || null,
+          department: m.default_department_slug || "geral",
+          presence: m.attendance_presence || "offline",
           avatarUrl: m.profile?.avatar_url,
           joinedAt: m.created_at,
         })),
@@ -1606,8 +1684,8 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
     handler: async (ctx, args) => {
       const limit = Math.min(Math.max(Number(args.limit) || 20, 1), 50);
       const { data, error } = await ctx.supabase
-        .from("fiscal_invoices")
-        .select("id, order_id, access_key, invoice_number, series, status, total_cents, created_at")
+        .from("store_nfe_invoices")
+        .select("id, order_id, invoice_type, nfe_key, nfe_number, nfe_serie, danfe_pdf_url, status, valor_total_cents, issued_at, created_at")
         .eq("store_id", args.storeId)
         .order("created_at", { ascending: false })
         .limit(limit);
@@ -1620,12 +1698,14 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
         invoices: (data || []).map((inv: any) => ({
           id: inv.id,
           orderId: inv.order_id,
-          accessKey: inv.access_key,
-          number: inv.invoice_number,
-          series: inv.series,
+          invoiceType: inv.invoice_type,
+          accessKey: inv.nfe_key,
+          number: inv.nfe_number,
+          series: inv.nfe_serie,
+          danfeUrl: inv.danfe_pdf_url || null,
           status: inv.status,
-          totalBrl: (inv.total_cents || 0) / 100,
-          issuedAt: inv.created_at,
+          totalBrl: (inv.valor_total_cents || 0) / 100,
+          issuedAt: inv.issued_at || inv.created_at,
         })),
       };
     },
@@ -1652,18 +1732,23 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
       required: ["storeId"],
     },
     handler: async (ctx, args) => {
-      const { data: channels } = await ctx.supabase
-        .from("store_marketplace_integrations")
-        .select("marketplace, status, last_synced_at, errors_count")
+      const { data: channels, error } = await ctx.supabase
+        .from("marketplace_connectors")
+        .select("id, platform, name, status, sync_status, last_sync_at, error_message")
         .eq("store_id", args.storeId);
+
+      if (error) throw new Error(error.message);
 
       return {
         storeId: args.storeId,
         channels: (channels || []).map((ch: any) => ({
-          channel: ch.marketplace,
+          connectorId: ch.id,
+          channel: ch.platform,
+          name: ch.name,
           status: ch.status,
-          lastSync: ch.last_synced_at,
-          errorCount: ch.errors_count || 0,
+          syncStatus: ch.sync_status,
+          lastSync: ch.last_sync_at,
+          errorMessage: ch.error_message || null,
         })),
       };
     },
@@ -2193,6 +2278,11 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
       required: ["listingId", "origin", "transactionType"],
     },
     handler: async (ctx, args) => {
+      const actorId = ctx.identity?.id ? String(ctx.identity.id) : null;
+      if (!actorId) {
+        throw new Error("Autenticação obrigatória para iniciar compra, reserva ou solicitação via Waesy.");
+      }
+
       const { data: listing, error } = await ctx.supabase
         .from("unified_listings_view")
         .select("*")
@@ -2209,7 +2299,7 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
         .from("deals")
         .insert({
           classified_id: args.origin === "classified" ? args.listingId : null,
-          buyer_id: ctx.identity?.id || "00000000-0000-0000-0000-000000000000",
+          buyer_id: actorId,
           seller_id: listing.author_id,
           status: "accepted",
           proposed_price_cents: totalCents,
@@ -2538,7 +2628,7 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
           lead: Boolean(config?.track_whatsapp_leads || config?.track_quotes),
           whatsappClick: Boolean(config?.track_whatsapp_leads),
           addToCart: Boolean(config?.track_purchases),
-          checkout: Boolean(config?.track_initiate_checkout),
+          checkout: Boolean(config?.track_quotes || config?.track_purchases),
         },
         recommendations: !hasCapi
           ? ["Configure o token da Conversions API (CAPI) no cofre seguro (por Pixel ou padrão da loja) para garantir 100% de precisão server-side."]
@@ -2957,12 +3047,12 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
       }
       if (args.source === "jobs") {
         let query = ctx.supabase
-          .from("jobs_catalog")
-          .select("id, title, company_name, city, state, salary_display, employment_type, created_at")
+          .from("jobs")
+          .select("id, title, company_name, location_city, location_state, salary_display, contract_type, created_at")
           .order("created_at", { ascending: false })
           .limit(limit);
         if (q) query = query.ilike("title", `%${q}%`);
-        if (args.city) query = query.ilike("city", `%${args.city}%`);
+        if (args.city) query = query.ilike("location_city", `%${args.city}%`);
         const { data, error } = await query;
         if (error) throw new Error(error.message);
         return { source: "jobs", total: data?.length || 0, items: data || [] };
@@ -2980,11 +3070,12 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
         return { source: "events", total: data?.length || 0, items: data || [] };
       }
       let query = ctx.supabase
-        .from("scraped_businesses")
-        .select("id, name, category, city, state, address, phone, website")
+        .from("directory_listings")
+        .select("id, business_name, category, city, state, address, contact_phone, contact_whatsapp, website_url")
+        .eq("status", "active")
         .order("created_at", { ascending: false })
         .limit(limit);
-      if (q) query = query.ilike("name", `%${q}%`);
+      if (q) query = query.ilike("business_name", `%${q}%`);
       if (args.city) query = query.ilike("city", `%${args.city}%`);
       const { data, error } = await query;
       if (error) throw new Error(error.message);
@@ -3627,6 +3718,8 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
       };
     },
   },
+
+  ...UNIVERSAL_WORKSPACE_MCP_TOOLS,
 };
 
 /**

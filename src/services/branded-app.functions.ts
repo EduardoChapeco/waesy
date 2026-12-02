@@ -6,6 +6,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient, getAnonServerClient } from "@/lib/supabase";
+import { logSystemError } from "@/lib/logger";
 import { getSSRClient, getServerIdentity, assertStoreAccess, MANAGER_ROLES } from "@/lib/server-access";
 import { TOKEN_HEX } from "@/lib/design-tokens";
 import {
@@ -16,6 +17,11 @@ import {
   sanitizeBrandedAppHref,
 } from "@/lib/branded-app-links";
 import { resolveBrandedAppNicheTaxonomy } from "@/lib/branded-app-niche-taxonomy";
+import {
+  buildDefaultSectionsForTemplate,
+  buildDefaultTabsForTemplate,
+} from "@/lib/branded-app-defaults";
+export { buildDefaultSectionsForTemplate, buildDefaultTabsForTemplate };
 import { isSyntheticPlaceholderEmail } from "@/lib/contact-sanitize";
 import { buildBrazilPhoneVariants, sanitizePhoneDigits } from "@/lib/phone-match";
 import type {
@@ -146,7 +152,14 @@ async function loadStoreOmniDocuments(
       });
     }
     return result;
-  } catch {
+  } catch (err) {
+    logSystemError({
+      route: "branded-app/loadStoreOmniDocuments",
+      operation: "loadStoreOmniDocuments",
+      error: err,
+      payload: { storeId, onlyPublished },
+      severity: "warn",
+    });
     return [];
   }
 }
@@ -314,281 +327,6 @@ export function resolveBrandedAppTemplateForNiche(nicheOrCategory?: string | nul
     return "ecommerce_retail";
   }
   return "standard_catalog";
-}
-
-export function buildDefaultTabsForTemplate(
-  templateId: BrandedAppTemplateId,
-  nicheFeatures: BrandedAppNicheFeatures = {},
-): AppNavTabConfig[] {
-  const catalogLabel =
-    templateId === "tourism_cvc"
-      ? "Pacotes"
-      : templateId === "delivery_ifood"
-        ? "Cardápio"
-        : templateId === "events_sympla"
-          ? "Eventos"
-          : templateId === "services_agenda"
-            ? "Serviços"
-            : "Catálogo";
-
-  const tabs: AppNavTabConfig[] = [
-    { id: "home", label: "Início", icon: "Home", kind: "home", enabled: true, order: 0, show_in_bottom_nav: true },
-    { id: "catalogo", label: catalogLabel, icon: "LayoutGrid", kind: "catalog", enabled: true, order: 1, show_in_bottom_nav: true },
-  ];
-
-  if (templateId === "tourism_cvc") {
-    const otaEnabled =
-      nicheFeatures.enableOtaSearch !== false && nicheFeatures.enableApiQuoter !== false;
-    tabs.push({
-      id: "cotar",
-      label: "Cotar OTA",
-      icon: "Search",
-      kind: "quoter",
-      enabled: otaEnabled,
-      order: 2,
-      show_in_bottom_nav: true,
-    });
-    if (nicheFeatures.enableCorporateTravel !== false) {
-      tabs.push({
-        id: "corporativo",
-        label: nicheFeatures.corporateAppLabel || "Corporativo",
-        icon: "Briefcase",
-        kind: "corporate",
-        enabled: true,
-        order: 3,
-        show_in_bottom_nav: false,
-      });
-    }
-  }
-
-  if (nicheFeatures.enableClientPortal !== false) {
-    tabs.push({
-      id: "conta",
-      label: "Minha Conta",
-      icon: "User",
-      kind: "client_portal",
-      enabled: true,
-      order: 4,
-      show_in_bottom_nav: true,
-    });
-  }
-
-  tabs.push({
-    id: "empresa",
-    label: "Empresa",
-    icon: "Building2",
-    kind: "about",
-    enabled: true,
-    order: 5,
-    show_in_bottom_nav: true,
-  });
-
-  return tabs;
-}
-
-export function buildDefaultSectionsForTemplate(
-  storeId: string,
-  templateId: BrandedAppTemplateId,
-  nicheFeatures: BrandedAppNicheFeatures = {},
-): BrandedAppSectionDTO[] {
-  const baseSections: BrandedAppSectionDTO[] = [
-    {
-      id: `default-banners-${storeId.slice(0, 8)}`,
-      store_id: storeId,
-      section_type: "banner_carousel",
-      section_order: 0,
-      title: "Destaques",
-      is_active: true,
-      layout_mode: "carousel",
-      source_type: "all",
-      source_id: null,
-      tab_id: "home",
-      city_filter: null,
-      items_limit: 8,
-      config: {},
-    },
-  ];
-
-  if (templateId === "tourism_cvc") {
-    const otaEnabled =
-      nicheFeatures.enableOtaSearch !== false && nicheFeatures.enableApiQuoter !== false;
-    baseSections.push(
-      {
-        id: `default-tourism-dock-${storeId.slice(0, 8)}`,
-        store_id: storeId,
-        section_type: "tourism_cvc_dock",
-        section_order: 1,
-        title: "Canais de Viagem",
-        is_active: true,
-        layout_mode: "carousel",
-        source_type: "tourism",
-        source_id: null,
-        tab_id: "home",
-        city_filter: null,
-        items_limit: 10,
-        config: {},
-      },
-      {
-        id: `default-tourism-quoter-${storeId.slice(0, 8)}`,
-        store_id: storeId,
-        section_type: "travel_api_quoter",
-        section_order: 2,
-        title: "Buscador de Viagens OTA",
-        is_active: otaEnabled,
-        layout_mode: "list",
-        source_type: "api_quoter",
-        source_id: null,
-        tab_id: "home",
-        city_filter: null,
-        items_limit: 12,
-        config: {},
-      },
-      {
-        id: `default-tourism-offers-${storeId.slice(0, 8)}`,
-        store_id: storeId,
-        section_type: "product_rail",
-        section_order: 3,
-        title: "Ofertas e Excursões",
-        is_active: true,
-        layout_mode: "carousel",
-        source_type: "tourism",
-        source_id: null,
-        tab_id: "home",
-        city_filter: null,
-        items_limit: 10,
-        config: {},
-      },
-      {
-        id: `default-tourism-corp-${storeId.slice(0, 8)}`,
-        store_id: storeId,
-        section_type: "corporate_travel_cta",
-        section_order: 4,
-        title: nicheFeatures.corporateAppLabel || "Viagens Corporativas",
-        is_active: nicheFeatures.enableCorporateTravel !== false,
-        layout_mode: "list",
-        source_type: "corporate_cta",
-        source_id: null,
-        tab_id: "home",
-        city_filter: null,
-        items_limit: 1,
-        config: {
-          ctaLabel: nicheFeatures.corporateAppLabel || "Acessar Viagens Corporativas",
-          ctaUrl: nicheFeatures.corporateAppUrl || null,
-        },
-      },
-    );
-  } else if (templateId === "delivery_ifood") {
-    baseSections.push(
-      {
-        id: `default-delivery-flyers-${storeId.slice(0, 8)}`,
-        store_id: storeId,
-        section_type: "promotional_flyers",
-        section_order: 1,
-        title: "Ofertas & Encartes",
-        is_active: true,
-        layout_mode: "carousel",
-        source_type: "offers",
-        source_id: null,
-        tab_id: "home",
-        city_filter: null,
-        items_limit: 8,
-        config: {},
-      },
-      {
-        id: `default-delivery-menu-${storeId.slice(0, 8)}`,
-        store_id: storeId,
-        section_type: "delivery_menu",
-        section_order: 2,
-        title: "Mais Pedidos",
-        is_active: true,
-        layout_mode: "grid",
-        source_type: "all",
-        source_id: null,
-        tab_id: "home",
-        city_filter: null,
-        items_limit: 12,
-        config: {},
-      },
-    );
-  } else if (templateId === "events_sympla") {
-    baseSections.push({
-      id: `default-events-rail-${storeId.slice(0, 8)}`,
-      store_id: storeId,
-      section_type: "events_rail",
-      section_order: 1,
-      title: "Próximos Eventos",
-      is_active: true,
-      layout_mode: "grid",
-      source_type: "events",
-      source_id: null,
-      tab_id: "home",
-      city_filter: null,
-      items_limit: 12,
-      config: {},
-    });
-  } else if (templateId === "services_agenda") {
-    baseSections.push({
-      id: `default-services-agenda-${storeId.slice(0, 8)}`,
-      store_id: storeId,
-      section_type: "featured_services",
-      section_order: 1,
-      title: "Serviços & Horários",
-      is_active: true,
-      layout_mode: "grid",
-      source_type: "services",
-      source_id: null,
-      tab_id: "home",
-      city_filter: null,
-      items_limit: 12,
-      config: {},
-    });
-  } else {
-    baseSections.push({
-      id: `default-product-rail-${storeId.slice(0, 8)}`,
-      store_id: storeId,
-      section_type: "product_rail",
-      section_order: 1,
-      title: "Destaques do Catálogo",
-      is_active: true,
-      layout_mode: "carousel",
-      source_type: "featured",
-      source_id: null,
-      tab_id: "home",
-      city_filter: null,
-      items_limit: 10,
-      config: {},
-    });
-  }
-
-  baseSections.push({
-    id: `default-infinite-${storeId.slice(0, 8)}`,
-    store_id: storeId,
-    section_type: "infinite_feed",
-    section_order: baseSections.length,
-    title:
-      templateId === "tourism_cvc"
-        ? "Todos os Roteiros & Ofertas"
-        : templateId === "services_agenda"
-          ? "Explorar Serviços & Produtos"
-          : "Explorar Tudo",
-    is_active: true,
-    layout_mode: "infinite",
-    source_type:
-      templateId === "tourism_cvc"
-        ? "tourism"
-        : templateId === "events_sympla"
-          ? "events"
-          : templateId === "services_agenda"
-            ? "services"
-            : "all",
-    source_id: null,
-    tab_id: "home",
-    city_filter: null,
-    items_limit: 12,
-    config: {},
-  });
-
-  return baseSections;
 }
 
 export async function provisionDefaultBrandedAppForStore(params: {
@@ -766,6 +504,8 @@ export const getPublicBrandedAppBySlugFn = createServerFn({ method: "GET" })
       classifiedsRes,
       storiesRes,
       hotOffersRes,
+      couponsRes,
+      giftCardProductsRes,
     ] = await Promise.all([
       db.from("store_pwa_configs").select("*").eq("store_id", storeId).maybeSingle(),
       db
@@ -912,6 +652,43 @@ export const getPublicBrandedAppBySlugFn = createServerFn({ method: "GET" })
         .or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`)
         .order("created_at", { ascending: false })
         .limit(20),
+      Promise.resolve(
+        db
+          .from("coupons")
+          .select("id, code, discount_type, discount_value, min_order_cents, expires_at")
+          .eq("store_id", storeId)
+          .eq("is_active", true)
+          .or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`)
+          .order("created_at", { ascending: false })
+          .limit(20),
+      ).catch((err) => {
+        logSystemError({
+          route: "branded-app/getPublicBrandedAppBySlugFn",
+          operation: "load_coupons",
+          error: err,
+          payload: { storeId },
+          severity: "warn",
+        });
+        return { data: [] };
+      }),
+      Promise.resolve(
+        db
+          .from("gift_card_products")
+          .select("id, store_id, name, slug, headline, description, min_amount_wz, max_amount_wz, fixed_denominations_wz, allow_custom_amount")
+          .eq("store_id", storeId)
+          .eq("is_active", true)
+          .order("created_at", { ascending: false })
+          .limit(12),
+      ).catch((err) => {
+        logSystemError({
+          route: "branded-app/getPublicBrandedAppBySlugFn",
+          operation: "load_gift_card_products",
+          error: err,
+          payload: { storeId },
+          severity: "warn",
+        });
+        return { data: [] };
+      }),
     ]);
 
     const brandKit = buildBrandKitSummary(brandDnaRes.data, brandKitRes.data);
@@ -1118,11 +895,86 @@ export const getPublicBrandedAppBySlugFn = createServerFn({ method: "GET" })
           ? [...f.fields].sort((a: any, b: any) => (a.sort_order || 0) - (b.sort_order || 0))
           : [],
       })),
-      stories: storiesRes.data || [],
+      stories: mergeHotOffersIntoAppStories(
+        storiesRes.data || [],
+        hotOffersRes.data || [],
+        storeRow.slug,
+      ),
       hotOffers: hotOffersRes.data || [],
       omniDocuments,
+      coupons: (couponsRes?.data || []).map((c: any) => ({
+        id: String(c.id),
+        code: String(c.code || "").toUpperCase(),
+        discount_type: String(c.discount_type || "percentage"),
+        discount_value: Number(c.discount_value || 0),
+        min_order_cents: c.min_order_cents != null ? Number(c.min_order_cents) : null,
+        expires_at: c.expires_at || null,
+      })),
+      giftCardProducts: (giftCardProductsRes?.data || []).map((g: any) => ({
+        id: String(g.id),
+        store_id: g.store_id ? String(g.store_id) : storeId,
+        name: String(g.name || "Vale-Presente"),
+        slug: String(g.slug || g.id),
+        headline: g.headline || null,
+        description: g.description || null,
+        min_amount_wz: Number(g.min_amount_wz || 50000),
+        max_amount_wz: Number(g.max_amount_wz || 5000000),
+        fixed_denominations_wz: Array.isArray(g.fixed_denominations_wz)
+          ? g.fixed_denominations_wz.map(Number)
+          : [100000, 250000, 500000],
+        allow_custom_amount: Boolean(g.allow_custom_amount),
+      })),
     };
   });
+
+function mergeHotOffersIntoAppStories(
+  stories: any[],
+  hotOffers: any[],
+  storeSlug: string,
+): any[] {
+  const baseStories = Array.isArray(stories) ? [...stories] : [];
+  const existingOfferIds = new Set(
+    baseStories.map((s) => s?.hot_offer_id).filter(Boolean).map(String),
+  );
+  const synthesized: any[] = [];
+  for (const offer of Array.isArray(hotOffers) ? hotOffers : []) {
+    if (!offer || offer.is_published_in_app === false) continue;
+    const offerId = String(offer.id || "");
+    if (!offerId || existingOfferIds.has(offerId)) continue;
+    const mediaUrl =
+      offer.story_media_url ||
+      offer.group_media_url ||
+      (Array.isArray(offer.media_urls) ? offer.media_urls[0] : null) ||
+      null;
+    if (!mediaUrl) continue;
+    const badgeLabel =
+      offer.badge_kind === "hot_black"
+        ? "HOT BLACK"
+        : offer.badge_kind === "flash"
+          ? "RELÂMPAGO"
+          : "HOT OFERTA";
+    synthesized.push({
+      id: `hot-offer-story-${offerId}`,
+      store_id: offer.store_id,
+      author_profile_id: null,
+      creator_id: null,
+      media_url: mediaUrl,
+      link_url: `/app/${encodeURIComponent(storeSlug)}?offer=${encodeURIComponent(offerId)}`,
+      link_cta: "Ver Descrição da Oferta",
+      story_kind: offer.badge_kind === "hot_black" ? "hot_black" : "hot_offer",
+      hot_offer_id: offerId,
+      source_proposal_id: offer.source_proposal_id || null,
+      offer_badge_label: badgeLabel,
+      offer_price_cents: offer.price_cents != null ? Number(offer.price_cents) : null,
+      flame_style: offer.flame_style || "pixel_fire",
+      duration_seconds: 12,
+      is_long_format: false,
+      expires_at: offer.expires_at || null,
+      created_at: offer.created_at || new Date().toISOString(),
+    });
+  }
+  return [...synthesized, ...baseStories];
+}
 
 function sanitizePostgrestSearchTerm(raw?: string | null): string {
   return String(raw || "")
@@ -1479,7 +1331,7 @@ export const getClientStorePortalSummaryFn = createServerFn({ method: "GET" })
           ? db
               .from("tourism_trips")
               .select(
-                "id, trip_number, title, destination_city, travel_start_date, travel_end_date, total_cents, status, tourism_vouchers(public_token)",
+                "id, trip_number, title, destination_city, travel_start_date, travel_end_date, total_cents, status, operator_name, cover_image_url, flights, hotels, transfers, tours, itinerary, tariff_rules, financial_details, portal_content, tourism_vouchers(public_token, voucher_code), travel_trip_official_documents(id, doc_category, title, original_pdf_url, is_visible_to_client, created_at), travel_flight_change_cases(*, alternatives:travel_flight_alternatives(*))",
               )
               .eq("store_id", storeId)
               .or(tripOrParts.join(","))
@@ -1751,6 +1603,20 @@ export const getClientStorePortalSummaryFn = createServerFn({ method: "GET" })
             ? `/voucher/${t.tourism_vouchers[0].public_token}`
             : null,
           total_cents: t.total_cents ?? null,
+          operator_name: t.operator_name || null,
+          cover_image_url: t.cover_image_url || null,
+          flights: Array.isArray(t.flights) ? t.flights : [],
+          hotels: Array.isArray(t.hotels) ? t.hotels : [],
+          transfers: Array.isArray(t.transfers) ? t.transfers : [],
+          tours: Array.isArray(t.tours) ? t.tours : [],
+          itinerary: Array.isArray(t.itinerary) ? t.itinerary : [],
+          tariff_rules: t.tariff_rules || null,
+          financial_details: t.financial_details || null,
+          portal_content: t.portal_content || null,
+          official_documents: Array.isArray(t.travel_trip_official_documents)
+            ? t.travel_trip_official_documents.filter((d: any) => d.is_visible_to_client !== false)
+            : [],
+          flight_changes: Array.isArray(t.travel_flight_change_cases) ? t.travel_flight_change_cases : [],
         })),
         ...(inquiriesRes.data || []).map((inq: any) => ({
           id: String(inq.id),
@@ -1864,7 +1730,14 @@ export const getClientStorePortalSummaryFn = createServerFn({ method: "GET" })
           .eq("store_id", storeId)
           .maybeSingle();
         corporateAgencyApproved = capRow?.status === "approved";
-      } catch {
+      } catch (err) {
+        logSystemError({
+          route: "branded-app/getClientStorePortalSummaryFn",
+          operation: "check_corporate_capability",
+          error: err,
+          payload: { storeId },
+          severity: "warn",
+        });
         corporateAgencyApproved = false;
       }
 
@@ -1962,8 +1835,14 @@ export const getClientStorePortalSummaryFn = createServerFn({ method: "GET" })
                 role: matched?.role || "TRAVELER",
               };
             }
-          } catch {
-            // Sem vínculo corporativo
+          } catch (err) {
+            logSystemError({
+              route: "branded-app/getClientStorePortalSummaryFn",
+              operation: "resolve_corporate_account",
+              error: err,
+              payload: { storeId, userId: resolvedUserId },
+              severity: "warn",
+            });
           }
         }
       } else if (resolvedCrmCustomerId) {
@@ -2710,7 +2589,11 @@ export const getWorkspaceBrandedAppSetupFn = createServerFn({ method: "GET" })
         events: eventsPreviewRes.data || [],
         classifieds: classifiedsPreviewRes.data || [],
         banners: bannersPreviewRes.data || [],
-        stories: storiesPreviewRes.data || [],
+        stories: mergeHotOffersIntoAppStories(
+          storiesPreviewRes.data || [],
+          hotOffersPreviewRes.data || [],
+          store?.slug || "",
+        ),
         hotOffers: hotOffersPreviewRes.data || [],
       },
       omniDocuments,
@@ -2747,6 +2630,7 @@ const SaveAppSectionSchema = z.object({
     "jobs_board",
     "reviews_showcase",
     "news_feed",
+    "gift_cards",
   ]),
   title: z.string().nullable().optional(),
   is_active: z.boolean().default(true),

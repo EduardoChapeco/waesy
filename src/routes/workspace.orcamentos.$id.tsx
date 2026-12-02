@@ -20,6 +20,7 @@ import {
   normalizeCustomFieldMap,
 } from "@/lib/niches/unified-field-bridge";
 import { formatMoney } from "@/lib/money";
+import { formatFlightStopsSummary } from "@/lib/tourism/flight-connections";
 import { formatRelativeTime } from "@/lib/datetime";
 import { playCashRegisterSound } from "@/lib/audio-chimes";
 
@@ -325,8 +326,12 @@ function QuoteDetailContent() {
  <Badge variant="secondary" className="text-xs">{f.cabin_class || "Econômica"}</Badge>
  </div>
  <div className="flex items-center justify-between text-muted-foreground">
- <span>{f.origin_iata} ({f.origin_city})  {f.destination_iata} ({f.destination_city})</span>
+ <span>{f.origin_iata} ({f.origin_city}) → {f.destination_iata} ({f.destination_city})</span>
  <span className="font-mono font-bold text-foreground">{f.departure_time} - {f.arrival_time}</span>
+ </div>
+ <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+   <span>{formatFlightStopsSummary(f)}</span>
+   {(f.total_duration || f.duration) && <span>• Duração: {f.total_duration || f.duration}</span>}
  </div>
  {f.baggage_included && (
  <p className="text-xs text-muted-foreground">Bagagem: {f.baggage_included}</p>

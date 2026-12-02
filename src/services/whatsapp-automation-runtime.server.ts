@@ -13,38 +13,187 @@ import {
   toolHandoffToHuman,
   toolLookupTourismPackages,
 } from "@/services/whatsapp-ai-agent-tools.server";
+import {
+  enqueueAndClaimDurableAiDebounce,
+  executeGlobalOptOutCascade,
+} from "@/services/whatsapp-enterprise-ai-engine.server";
 
 function normalizePhone(value: string) {
   return canonicalizeWhatsAppPhoneE164(value);
 }
-function phoneHash(value: string) { return createHash("sha256").update(value).digest("hex"); }
+function phoneHash(value: string) {
+  return createHash("sha256").update(String(value)).digest("hex");
+}
+function triggerImmediateOutboxDrain(batchSize = 6): void {
+  void import("./whatsapp-outbox.worker")
+    .then((m) => m.runWhatsAppOutboxWorker({ batchSize }))
+    .catch(() => null);
+}
 
-type InboundIdentityInput = { storeId: string; instanceId: string | null; provider: string; externalUserId: string | null; phone: string; displayName: string | null };
+export function isConcreteDetailedCustomerDemand(text: string): boolean {
+  const clean = String(text || "").trim();
+  if (clean.split(/\s+/).length < 5) return false;
+  const { intent } = detectInboundIntent(clean);
+  return intent === "quote_request" || intent === "financial_query" || intent === "support_issue";
+}
+
+type InboundIdentityInput = {
+  storeId: string;
+  instanceId: string | null;
+  provider: string;
+  channel?: "whatsapp" | "instagram" | "messenger";
+  externalUserId: string | null;
+  phone: string;
+  displayName: string | null;
+  verifiedName?: string | null;
+  avatarUrl?: string | null;
+  username?: string | null;
+};
 
 export async function resolveWhatsAppIdentity(input: InboundIdentityInput) {
   const db = getServerClient();
+  const resolvedChannel = input.channel || "whatsapp";
   const rawExternal = String(input.externalUserId || input.phone || "").trim();
-  const isGroupOrLid = rawExternal.endsWith("@g.us") || rawExternal.endsWith("@lid");
-  const phone = isGroupOrLid ? null : normalizePhone(input.phone);
-  const identityKey = phone || (isGroupOrLid ? rawExternal : null);
+  const isNonPhoneId =
+    resolvedChannel !== "whatsapp" ||
+    rawExternal.endsWith("@g.us") ||
+    rawExternal.endsWith("@lid") ||
+    input.phone.startsWith("ig:");
+  const phone = isNonPhoneId ? null : normalizePhone(input.phone);
+  const identityKey = phone || (isNonPhoneId && rawExternal ? rawExternal : null);
   if (!identityKey) return null;
   const hash = phoneHash(identityKey);
   let existing: any = null;
   if (input.externalUserId) {
-    const result = await db.from("whatsapp_contact_identities").select("*").eq("store_id", input.storeId).eq("provider", input.provider).eq("external_user_id", input.externalUserId).maybeSingle();
+    const result = await db
+      .from("whatsapp_contact_identities")
+      .select("*")
+      .eq("store_id", input.storeId)
+      .eq("provider", input.provider)
+      .eq("external_user_id", input.externalUserId)
+      .maybeSingle();
     existing = result.data;
   }
   if (!existing) {
-    const result = await db.from("whatsapp_contact_identities").select("*").eq("store_id", input.storeId).eq("provider", input.provider).eq("phone_hash", hash).maybeSingle();
+    const result = await db
+      .from("whatsapp_contact_identities")
+      .select("*")
+      .eq("store_id", input.storeId)
+      .eq("provider", input.provider)
+      .eq("phone_hash", hash)
+      .maybeSingle();
     existing = result.data;
   }
-  const base = { store_id: input.storeId, channel_instance_id: input.instanceId, provider: input.provider, channel: "whatsapp", external_user_id: input.externalUserId, phone_e164: phone, phone_hash: hash, display_name: input.displayName || existing?.display_name || phone || rawExternal, profile_name: input.displayName || existing?.profile_name || null, last_seen_at: new Date().toISOString(), updated_at: new Date().toISOString() };
+
+  const { chooseCanonicalContactDisplayName } = await import("@/services/omnichannel-contact-enrichment.server");
+  const existingMeta = (existing?.metadata && typeof existing.metadata === "object" ? existing.metadata : {}) as Record<string, any>;
+  const isLockedByStaff = Boolean(existing?.name_locked_by_staff || existingMeta.name_locked_by_staff);
+  const safeDisplayName = chooseCanonicalContactDisplayName({
+    nameLockedByStaff: isLockedByStaff,
+    existingDisplayName: existing?.display_name || null,
+    incomingVerifiedName: input.verifiedName || null,
+    incomingPushName: input.displayName || null,
+    fallbackLabel: phone || rawExternal,
+    digitsHint: phone ? phone.replace(/\D/g, "") : rawExternal.replace(/\D/g, ""),
+  });
+
+  const nowIso = new Date().toISOString();
+  let linkedCrmCustomerId: string | null = existing?.crm_customer_id || null;
+  if (!linkedCrmCustomerId && phone) {
+    try {
+      const { data: crmHit } = await db
+        .from("customers_crm")
+        .select("id")
+        .eq("store_id", input.storeId)
+        .eq("canonical_phone_e164", phone)
+        .is("deleted_at", null)
+        .limit(1)
+        .maybeSingle();
+      if (crmHit?.id) linkedCrmCustomerId = crmHit.id;
+    } catch {
+      // Coluna canonical_phone_e164 ou mock pode nao existir antes da migration
+    }
+  }
+
+  const corePayload: Record<string, any> = {
+    store_id: input.storeId,
+    channel_instance_id: input.instanceId,
+    provider: input.provider,
+    channel: resolvedChannel,
+    external_user_id: input.externalUserId,
+    phone_e164: phone,
+    phone_hash: hash,
+    display_name: safeDisplayName,
+    profile_name: isLockedByStaff
+      ? (existing?.profile_name || safeDisplayName)
+      : (input.displayName || existing?.profile_name || null),
+    metadata: {
+      ...existingMeta,
+      ...(isLockedByStaff ? { name_locked_by_staff: true } : {}),
+      ...(input.avatarUrl ? { avatar_url: input.avatarUrl } : {}),
+      ...(input.username ? { username: input.username } : {}),
+    },
+    last_seen_at: nowIso,
+    updated_at: nowIso,
+  };
+  const enrichedPayload: Record<string, any> = {
+    ...corePayload,
+    ...(linkedCrmCustomerId ? { crm_customer_id: linkedCrmCustomerId } : {}),
+    ...(isLockedByStaff ? { name_locked_by_staff: true } : {}),
+    ...(input.avatarUrl ? { avatar_url: input.avatarUrl, avatar_synced_at: nowIso } : {}),
+    ...(input.username ? { username: input.username } : {}),
+  };
+
   if (existing) {
-    const { data, error } = await db.from("whatsapp_contact_identities").update(base).eq("id", existing.id).eq("store_id", input.storeId).select().single();
+    let { data, error } = await db
+      .from("whatsapp_contact_identities")
+      .update(enrichedPayload)
+      .eq("id", existing.id)
+      .eq("store_id", input.storeId)
+      .select()
+      .single();
+    if (error && /crm_customer_id|name_locked_by_staff|avatar_url|avatar_synced_at|username|channel|column|check/i.test(error.message || "")) {
+      const fallbackCore = { ...corePayload, channel: "whatsapp" };
+      ({ data, error } = await db
+        .from("whatsapp_contact_identities")
+        .update(fallbackCore)
+        .eq("id", existing.id)
+        .eq("store_id", input.storeId)
+        .select()
+        .single());
+    }
     if (error) throw new Error(`identity_update_failed:${error.message}`);
     return data;
   }
-  const { data, error } = await db.from("whatsapp_contact_identities").insert(base).select().single();
+  let { data, error } = await db.from("whatsapp_contact_identities").insert(enrichedPayload).select().single();
+  if (error && /crm_customer_id|name_locked_by_staff|avatar_url|avatar_synced_at|username|channel|column|check/i.test(error.message || "")) {
+    const fallbackCore = { ...corePayload, channel: "whatsapp" };
+    ({ data, error } = await db.from("whatsapp_contact_identities").insert(fallbackCore).select().single());
+  }
+  if (error && (String((error as any).code || "") === "23505" || /duplicate|unique/i.test(error.message || ""))) {
+    let recovered: any = null;
+    if (input.externalUserId) {
+      const r1 = await db
+        .from("whatsapp_contact_identities")
+        .select("*")
+        .eq("store_id", input.storeId)
+        .eq("provider", input.provider)
+        .eq("external_user_id", input.externalUserId)
+        .maybeSingle();
+      recovered = r1.data;
+    }
+    if (!recovered) {
+      const r2 = await db
+        .from("whatsapp_contact_identities")
+        .select("*")
+        .eq("store_id", input.storeId)
+        .eq("provider", input.provider)
+        .eq("phone_hash", hash)
+        .maybeSingle();
+      recovered = r2.data;
+    }
+    if (recovered) return recovered;
+  }
   if (error) throw new Error(`identity_insert_failed:${error.message}`);
   return data;
 }
@@ -398,7 +547,7 @@ export async function checkStoreBusinessHoursAndAutoReply(input: {
       .replace(/\{\{\s*loja\s*\}\}/gi, storeName);
     const idempotencyKey = `away:${input.storeId}:${input.phone}:${todayKey}`;
 
-    await db.from("whatsapp_outbox").upsert(
+    const { data: awayOutbox } = await db.from("whatsapp_outbox").upsert(
       {
         store_id: input.storeId,
         thread_id: input.threadId,
@@ -407,11 +556,12 @@ export async function checkStoreBusinessHoursAndAutoReply(input: {
         idempotency_key: idempotencyKey,
         recipient_phone: input.phone,
         message_type: "text",
-        payload: { text: renderedAway },
+        payload: { text: renderedAway, origin: "business_hours_away" },
         status: "pending",
       },
       { onConflict: "store_id,idempotency_key", ignoreDuplicates: true }
-    );
+    ).select("id").maybeSingle();
+    if (awayOutbox?.id) triggerImmediateOutboxDrain(3);
     return true;
   }
 
@@ -421,7 +571,7 @@ export async function checkStoreBusinessHoursAndAutoReply(input: {
       .replace(/\{\{\s*loja\s*\}\}/gi, storeName);
     const idempotencyKey = `greeting:${input.storeId}:${input.phone}:${todayKey}`;
 
-    await db.from("whatsapp_outbox").upsert(
+    const { data: greetOutbox } = await db.from("whatsapp_outbox").upsert(
       {
         store_id: input.storeId,
         thread_id: input.threadId,
@@ -430,11 +580,12 @@ export async function checkStoreBusinessHoursAndAutoReply(input: {
         idempotency_key: idempotencyKey,
         recipient_phone: input.phone,
         message_type: "text",
-        payload: { text: renderedGreeting },
+        payload: { text: renderedGreeting, origin: "business_hours_greeting" },
         status: "pending",
       },
       { onConflict: "store_id,idempotency_key", ignoreDuplicates: true }
-    );
+    ).select("id").maybeSingle();
+    if (greetOutbox?.id) triggerImmediateOutboxDrain(3);
     return true;
   }
 
@@ -500,11 +651,36 @@ export async function dispatchWhatsAppInboundFlows(input: { storeId: string; ins
   // 2. Precedência #2: Executa store_workflows elegíveis primeiro; se algum responder ou definir stop_ai, encerra o turno.
   let workflowHandledMessage = false;
 
-  const eligibleFlows = (flows || []).filter(
-    (f: any) =>
-      f.channel === "whatsapp" ||
-      ["whatsapp_inbound", "greeting_message", "keyword_auto_reply", "away_hours"].includes(String(f.trigger_type || "")),
-  );
+  const isIgInbound = input.provider === "instagram_graph_api";
+  const eligibleFlows = (flows || []).filter((f: any) => {
+    const ch = typeof f.channel === "string" ? f.channel.toLowerCase().trim() : "";
+    const channelMatch = isIgInbound
+      ? ch === "instagram" || ch === "omnichannel" || !ch
+      : ch !== "instagram";
+    if (!channelMatch) return false;
+    return (
+      Boolean(ch) ||
+      ["whatsapp_inbound", "greeting_message", "keyword_auto_reply", "away_hours"].includes(
+        String(f.trigger_type || ""),
+      )
+    );
+  });
+
+  // Pré-carrega flag global smart_ura_bypass de stores.settings.ai_automation_config
+  let storeSmartUraBypass = true;
+  try {
+    const { data: storeCfgRow } = await db
+      .from("stores")
+      .select("settings")
+      .eq("id", input.storeId)
+      .maybeSingle();
+    const rawAiCfg = (storeCfgRow?.settings as any)?.ai_automation_config;
+    if (rawAiCfg && typeof rawAiCfg.smart_ura_bypass === "boolean") {
+      storeSmartUraBypass = rawAiCfg.smart_ura_bypass;
+    }
+  } catch {
+    storeSmartUraBypass = true;
+  }
 
   // Pré-carrega contexto compartilhado somente se houver condição que o exija
   let sharedConditionCtx: {
@@ -643,6 +819,22 @@ export async function dispatchWhatsAppInboundFlows(input: { storeId: string; ins
     if (trigger?.config?.keywords && Array.isArray(trigger.config.keywords)) {
       const matchAny = trigger.config.keywords.some((k: string) => input.text.toLowerCase().includes(k.toLowerCase().trim()));
       if (!matchAny) continue;
+    }
+
+    // Smart Pre-Attendance URA Bypass: quando a mensagem inicial já traz demanda detalhada clara
+    // e o fluxo é apenas um menu genérico de saudação sem palavra-chave, pula a URA se o cliente ativou bypass inteligente.
+    const hasKeywordTrigger = Boolean(
+      trigger?.config?.keyword ||
+      (Array.isArray(trigger?.config?.keywords) && trigger.config.keywords.length > 0),
+    );
+    const isPureUraGreetingFlow =
+      !hasKeywordTrigger &&
+      (storeSmartUraBypass || (flow as any)?.entry_conditions?.smart_ura_bypass === true) &&
+      (String(flow.trigger_type || "") === "greeting_message" || (flow as any)?.entry_conditions?.smart_ura_bypass === true) &&
+      nodes.some((n: any) => n.type === "action" && ["send_buttons", "send_list"].includes(String(n.config?.action || ""))) &&
+      !nodes.some((n: any) => n.type === "action" && String(n.config?.action || "") === "ai_sdr_reply");
+    if (isPureUraGreetingFlow && isConcreteDetailedCustomerDemand(input.text)) {
+      continue;
     }
 
     const conditions = nodes.filter((node: any) => node.type === "condition");
@@ -1012,7 +1204,15 @@ export async function dispatchWhatsAppInboundFlows(input: { storeId: string; ins
           let replyBody = "";
           if (isDynamicLlmNode) {
             try {
-              const { orchestrateWhatsAppAiReply } = await import("@/services/whatsapp-ai-orchestrator.server");
+              const [{ orchestrateWhatsAppAiReply }, { data: flowThreadRow }] = await Promise.all([
+                import("@/services/whatsapp-ai-orchestrator.server"),
+                db
+                  .from("chat_threads")
+                  .select("metadata, attribution")
+                  .eq("id", input.threadId)
+                  .eq("store_id", input.storeId)
+                  .maybeSingle(),
+              ]);
               const mappedSlug =
                 action === "tourism_triage_4as"
                   ? "turis_sondagem_4as"
@@ -1023,6 +1223,9 @@ export async function dispatchWhatsAppInboundFlows(input: { storeId: string; ins
                       : action === "catalog_reservation_sdr"
                         ? "retail_stock_sdr"
                         : detectInboundIntent(input.text).agentSlug;
+              const flowThreadMeta = (flowThreadRow?.metadata && typeof flowThreadRow.metadata === "object"
+                ? flowThreadRow.metadata
+                : {}) as Record<string, any>;
               const orchestrated = await orchestrateWhatsAppAiReply({
                 db,
                 storeId: input.storeId,
@@ -1032,8 +1235,14 @@ export async function dispatchWhatsAppInboundFlows(input: { storeId: string; ins
                 latestMessageText: input.text,
                 effectiveAgentSlug: mappedSlug,
                 intent: action === "ai_sdr_reply" ? detectInboundIntent(input.text).intent : "quote_request",
-                threadMeta: {},
-                threadAttribution: null,
+                threadMeta: {
+                  ...flowThreadMeta,
+                  channel: isIgInbound ? "instagram" : String(flowThreadMeta.channel || "whatsapp"),
+                },
+                threadAttribution:
+                  flowThreadRow?.attribution && typeof flowThreadRow.attribution === "object"
+                    ? (flowThreadRow.attribution as Record<string, any>)
+                    : null,
               });
               if (orchestrated.replyText && orchestrated.replyText.trim()) {
                 replyBody = orchestrated.replyText.trim();
@@ -1148,6 +1357,9 @@ export async function dispatchWhatsAppInboundFlows(input: { storeId: string; ins
       if (sent > 0 || (flow as any)?.entry_conditions?.stop_ai === true) {
         workflowHandledMessage = true;
       }
+      if (sent > 0 && delayOffsetMs === 0) {
+        triggerImmediateOutboxDrain(Math.min(10, sent + 2));
+      }
       await db.from("whatsapp_flow_runs").update({ status: "completed", output_payload: { outbox_enqueued: sent, delay_offset_ms: delayOffsetMs }, finished_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq("id", run.id);
       await db.from("store_workflows").update({ execution_count: (flow as any).execution_count ? (flow as any).execution_count + 1 : 1, last_run_at: new Date().toISOString() }).eq("id", flow.id).eq("store_id", input.storeId);
       results.push({ workflowId: flow.id, runId: run.id, status: "completed" });
@@ -1232,16 +1444,23 @@ export function detectInboundIntent(text: string): {
   agentSlug: string;
 } {
   const normalized = String(text || "").toLowerCase();
-  if (/(atendente|humano|pessoa|falar com algu[eé]m|gerente|reclama[cç][aã]o|cancelar)/i.test(normalized)) {
+  if (/\b(?:atendente|humano|gerente|ouvidoria|reclama[cç][aã]o|cancelar)\b|falar\s+com\s+(?:algu[eé]m|uma\s+pessoa|um\s+atendente|gente\s+de\s+verdade)/i.test(normalized)) {
     return { intent: "human_handoff", agentSlug: "human_supervisor" };
   }
-  if (/(or[cç]amento|cota[cç][aã]o|pacote|roteiro|viagem|pre[cç]o|valor|excurs[aã]o|passagem|reserva)/i.test(normalized)) {
-    return { intent: "quote_request", agentSlug: "commercial_closer" };
+  if (/(problema|erro|suporte|atraso|chamado|defeito|devolu[cç][aã]o|garantia|n[aã]o\s+chegou|n[aã]o\s+funciona)/i.test(normalized)) {
+    return { intent: "support_issue", agentSlug: "sdr_agent" };
   }
-  if (/(boleto|pix|fatura|pagamento|cobran[cç]a|recibo|parcela)/i.test(normalized)) {
+  if (/(boleto|pix|fatura|pagamento|cobran[cç]a|recibo|parcela|comprovante|2[aª]\s*via|nota\s*fiscal)/i.test(normalized)) {
     return { intent: "financial_query", agentSlug: "sdr_agent" };
   }
-  if (/(problema|erro|ajuda|suporte|atraso|chamado|d[uú]vida)/i.test(normalized)) {
+  if (
+    /(or[cç]amento|cota[cç][aã]o|pacote|roteiro|viagem|pre[cç]o|valor|quanto\s+(?:custa|fica|t[aá]|est[aá])|excurs[aã]o|passagem|reserva|agendar|agenda|hor[aá]rio|consulta|exame|avali[aã][cç][aã]o|conv[eê]nio|card[aá]pio|pedido|delivery|entrega|estoque|dispon[ií]vel|im[oó]vel|apartamento|apto|casa|terreno|alugar|loca[cç][aã]o|comprar|financiamento|ve[ií]culo|carro|moto|troca|test.?drive|matr[ií]cula|curso|ingresso|lote|visita)/i.test(
+      normalized,
+    )
+  ) {
+    return { intent: "quote_request", agentSlug: "commercial_closer" };
+  }
+  if (/(ajuda|d[uú]vida|trocar)/i.test(normalized)) {
     return { intent: "support_issue", agentSlug: "sdr_agent" };
   }
   return { intent: "general_inquiry", agentSlug: "sdr_agent" };
@@ -1319,6 +1538,7 @@ export async function evaluateControlledAiInboundRuntime(input: {
   const {
     detectWhatsAppOptOut,
     listSkillsForNiche,
+    resolveDefaultSkillSlugForNiche,
     splitReplyIntoHumanChunks,
     computeHumanTypingDelayMs,
   } = await import("@/lib/ai/niche-agent-engine");
@@ -1344,6 +1564,14 @@ export async function evaluateControlledAiInboundRuntime(input: {
       matchedPhrase: optOutCheck.matchedPhrase,
       nowIso,
     });
+    await executeGlobalOptOutCascade({
+      db,
+      storeId: input.storeId,
+      threadId: input.threadId,
+      crmCustomerId: (thread as any)?.crm_customer_id || null,
+      identityId: input.identityId,
+      nowIso,
+    }).catch(() => null);
 
     if (mode !== "disabled" && input.instanceId) {
       await db.from("whatsapp_outbox").upsert(
@@ -1378,16 +1606,18 @@ export async function evaluateControlledAiInboundRuntime(input: {
     };
   }
 
+  const defaultNicheCloser = resolveDefaultSkillSlugForNiche(storeNicheId);
   const configuredSpecialistMap: Record<string, string> = {
-    tourism_concierge: "turis_triagem_objecao",
-    commercial_closer: "turis_sondagem_4as",
+    tourism_concierge: storeNicheId === "tourism" ? "turis_triagem_objecao" : defaultNicheCloser,
+    commercial_closer: defaultNicheCloser,
     financial_billing: "financial_assistant",
-    sac_triage: "turis_pos_venda_anti_ansiedade",
+    sac_triage: storeNicheId === "tourism" ? "turis_pos_venda_anti_ansiedade" : "core_sdr_consultivo",
   };
   const threadAgentOverride =
     typeof meta.ai_agent_id === "string" ? configuredSpecialistMap[meta.ai_agent_id] || meta.ai_agent_id : null;
+  const mappedIntentAgent = configuredSpecialistMap[agentSlug] || agentSlug;
   const effectiveAgentSlug =
-    intent === "human_handoff" ? agentSlug : threadAgentOverride || agentSlug;
+    intent === "human_handoff" ? agentSlug : threadAgentOverride || mappedIntentAgent;
 
   const isAiOffHoursPlantao =
     meta.ai_off_hours_active === true && meta.handoff_mode === "ai_plantao";
@@ -1411,8 +1641,18 @@ export async function evaluateControlledAiInboundRuntime(input: {
     : [];
   if (enabledAgentsList.length > 0 && intent !== "human_handoff") {
     const nicheSkillSlugs = new Set(listSkillsForNiche(storeNicheId).map((s) => s.slug));
+    const expandedEnabled = new Set(enabledAgentsList);
+    for (const slug of enabledAgentsList) {
+      const mapped = configuredSpecialistMap[slug];
+      if (mapped) expandedEnabled.add(mapped);
+      if (slug === "sdr_agent") {
+        expandedEnabled.add("core_sdr_consultivo");
+        expandedEnabled.add(defaultNicheCloser);
+      }
+    }
     const hasAgentOrSkillEnabled =
-      enabledAgentsList.includes(effectiveAgentSlug) ||
+      expandedEnabled.has(effectiveAgentSlug) ||
+      expandedEnabled.has(agentSlug) ||
       enabledAgentsList.some((slug) => nicheSkillSlugs.has(slug));
     if (!hasAgentOrSkillEnabled) {
       return {
@@ -1493,11 +1733,13 @@ export async function evaluateControlledAiInboundRuntime(input: {
       .eq("store_id", input.storeId);
 
     await db.from("chat_messages").insert({
+      store_id: input.storeId,
       thread_id: input.threadId,
       is_staff_reply: true,
       message_type: "system_whisper",
       message: `[Handoff IA → Humano] ${handoffReason}`,
       payload: { is_internal: true, is_whisper: true, handoff_to_human: true },
+      occurred_at: nowIso,
     });
 
     if (assignedAgentId) {
@@ -1559,13 +1801,20 @@ export async function evaluateControlledAiInboundRuntime(input: {
     }
   }
 
-  // 4. Acesso contextual multi-nicho + Debounce de Rajada + Lock por thread_id
-  const activeBurstLocks = (globalThis as any).__waesyBurstLocks instanceof Map
-    ? ((globalThis as any).__waesyBurstLocks as Map<string, string>)
-    : ((globalThis as any).__waesyBurstLocks = new Map<string, string>());
-  const lockKey = `${input.storeId}:${input.threadId}`;
+  // 4. Debounce Durável Multimodal no Banco (entre isolates) + Lock por thread_id
+  const rawDebounce = (aiConfig as any).burst_debounce_ms;
+  const debounceMs = typeof rawDebounce === "number" ? Math.max(0, Math.min(10_000, rawDebounce)) : 3500;
+  const debounceResult = await enqueueAndClaimDurableAiDebounce({
+    db,
+    storeId: input.storeId,
+    threadId: input.threadId,
+    lockToken: decisionId,
+    eventId: input.eventId || null,
+    text: input.text,
+    burstDebounceMs: debounceMs,
+  });
 
-  if (activeBurstLocks.has(lockKey) || (meta.ai_processing_lock_until && new Date(meta.ai_processing_lock_until).getTime() > Date.now())) {
+  if (!debounceResult.claimed) {
     return {
       decisionId,
       timestamp: nowIso,
@@ -1575,9 +1824,14 @@ export async function evaluateControlledAiInboundRuntime(input: {
       intent,
       agentSlug: effectiveAgentSlug,
       actionTaken: "halted_cooldown",
-      reason: "Lock ativo por thread_id: rajada em processamento pelo turno anterior.",
+      reason: "Rajada consolidada no buffer durável para execução em turno único.",
     };
   }
+
+  const activeBurstLocks = (globalThis as any).__waesyBurstLocks instanceof Map
+    ? ((globalThis as any).__waesyBurstLocks as Map<string, string>)
+    : ((globalThis as any).__waesyBurstLocks = new Map<string, string>());
+  const lockKey = `${input.storeId}:${input.threadId}`;
 
   activeBurstLocks.set(lockKey, decisionId);
   const lockUntilIso = new Date(Date.now() + 25_000).toISOString();
@@ -1594,14 +1848,8 @@ export async function evaluateControlledAiInboundRuntime(input: {
     .eq("store_id", input.storeId);
 
   try {
-    const rawDebounce = (aiConfig as any).burst_debounce_ms;
-    const debounceMs = typeof rawDebounce === "number" ? Math.max(0, Math.min(5000, rawDebounce)) : 3500;
-    if (debounceMs > 0) {
-      await new Promise((resolve) => setTimeout(resolve, debounceMs));
-    }
-
     // Consolida rajada de mensagens recentes do cliente + anexos multimodais (transcrição/visão)
-    let consolidatedText = input.text;
+    let consolidatedText = debounceResult.consolidatedText || input.text;
     const {
       orchestrateWhatsAppAiReply,
       uploadVoiceAudioToPrivateStorage,
@@ -1664,12 +1912,32 @@ export async function evaluateControlledAiInboundRuntime(input: {
           }
         }
 
-        const ocrText =
+        let ocrText =
           typeof mPayload.vision_summary === "string" && mPayload.vision_summary.trim()
             ? mPayload.vision_summary.trim()
             : typeof mPayload.ocr_text === "string" && mPayload.ocr_text.trim()
               ? mPayload.ocr_text.trim()
               : null;
+
+        if ((isImage || isPdf || isDoc) && !ocrText && m.id) {
+          try {
+            const { extractMediaAndChatToLeadAndKnowledge } = await import("@/services/whatsapp-media-intelligence.server");
+            const visRes = await extractMediaAndChatToLeadAndKnowledge({
+              db,
+              storeId: input.storeId,
+              threadId: input.threadId,
+              messageId: String(m.id),
+              leadId: (thread as any)?.lead_id || null,
+              mediaUrl: firstAttachmentUrl,
+              caption: typeof m.message === "string" ? m.message : null,
+            });
+            if (visRes?.ok && visRes.summary) {
+              ocrText = visRes.summary.trim();
+            }
+          } catch {
+            // best-effort vision/pdf sem bloquear resposta
+          }
+        }
 
         if (isAudio || isImage || isPdf || isDoc || transcript || ocrText) {
           const rawCaption = typeof m.message === "string" ? m.message.trim() : "";
@@ -1823,77 +2091,80 @@ export async function evaluateControlledAiInboundRuntime(input: {
   if (shouldAutoSend && input.instanceId) {
     const originTag = mode === "autonomous" ? "ai_autonomous" : "ai_sandbox";
     const cleanReply = String(suggestedReply || "").trim();
-    const hasUrls = /https?:\/\/\S+/i.test(cleanReply);
+    const customerSentAudioInBurst =
+      multimodalAttachments.some((att) => att.kind === "audio") ||
+      Boolean(input.payload?.transcribed_from_audio);
+    const {
+      shouldReplyWithContextualVoiceNote,
+      synthesizeHumanPtBrVoiceServer,
+    } = await import("@/services/whatsapp-media-intelligence.server");
+    const voicePolicy =
+      (aiConfig as any).voice_reply_policy === "mirror_customer_audio"
+        ? "mirror_customer_audio"
+        : aiConfig.voice_replies_enabled === true
+          ? "always_short"
+          : "disabled";
     const shouldTryVoiceNote =
       mode === "autonomous" &&
-      aiConfig.voice_replies_enabled === true &&
-      cleanReply.length > 0 &&
-      cleanReply.length <= 700 &&
-      !hasUrls;
+      input.provider !== "instagram_graph_api" &&
+      shouldReplyWithContextualVoiceNote({
+        voiceRepliesEnabled: Boolean(aiConfig.voice_replies_enabled || (aiConfig as any).voice_reply_policy === "mirror_customer_audio"),
+        voiceReplyPolicy: voicePolicy,
+        customerSentAudio: customerSentAudioInBurst,
+        replyText: cleanReply,
+      });
 
     let voiceNoteQueued = false;
     if (shouldTryVoiceNote) {
       try {
-        const { resolveVoiceProviderKey } = await import("@/services/whatsapp-media-intelligence.server");
-        const openaiKey = await resolveVoiceProviderKey("openai", undefined, input.storeId);
-        if (openaiKey) {
-          const ttsRes = await fetch("https://api.openai.com/v1/audio/speech", {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${openaiKey}`,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              model: "tts-1",
-              voice: typeof (aiConfig as any).voice_id === "string" ? (aiConfig as any).voice_id : "nova",
-              input: cleanReply,
-              response_format: "opus",
-            }),
-            signal: AbortSignal.timeout(15000),
+        const synthesized = await synthesizeHumanPtBrVoiceServer({
+          text: cleanReply,
+          storeId: input.storeId,
+          gender: (aiConfig as any).voice_gender === "male" ? "male" : "female",
+          age: (aiConfig as any).voice_age || "adult",
+          accent: (aiConfig as any).voice_accent || "neutro",
+          voiceIdOverride: typeof (aiConfig as any).voice_id === "string" ? (aiConfig as any).voice_id : null,
+        });
+        if (synthesized.audioBytes.byteLength > 32) {
+          const uploaded = await uploadVoiceAudioToPrivateStorage({
+            db,
+            storeId: input.storeId,
+            audioDataUriOrBuffer: synthesized.audioBytes,
+            mimeType: synthesized.mimeType,
           });
-
-          if (ttsRes.ok) {
-            const audioBytes = new Uint8Array(await ttsRes.arrayBuffer());
-            if (audioBytes.byteLength > 32) {
-              const uploaded = await uploadVoiceAudioToPrivateStorage({
-                db,
-                storeId: input.storeId,
-                audioDataUriOrBuffer: audioBytes,
-                mimeType: "audio/ogg; codecs=opus",
-              });
-              if (uploaded?.signedUrl) {
-                const voiceKey = `${originTag}:${input.storeId}:${input.threadId}:${input.eventId || decisionId}:voice`;
-                const { error: voiceObErr } = await db.from("whatsapp_outbox").upsert(
-                  {
-                    store_id: input.storeId,
-                    thread_id: input.threadId,
-                    channel_instance_id: input.instanceId,
-                    provider: input.provider,
-                    idempotency_key: voiceKey,
-                    recipient_phone: input.phone,
-                    message_type: "audio",
-                    payload: {
-                      media_url: uploaded.signedUrl,
-                      audio_url: uploaded.signedUrl,
-                      storage_path: uploaded.storagePath,
-                      mimetype: "audio/ogg; codecs=opus",
-                      ptt: true,
-                      text: cleanReply,
-                      transcript: cleanReply,
-                      origin: `${originTag}_voice`,
-                      agent_slug: orchestrated.skillUsed.slug,
-                      intent,
-                      simulate_presence: true,
-                      recording_delay_ms: Math.min(5000, Math.max(1500, cleanReply.length * 25)),
-                    },
-                    status: "pending",
-                  },
-                  { onConflict: "store_id,idempotency_key", ignoreDuplicates: true },
-                );
-                if (!voiceObErr) {
-                  voiceNoteQueued = true;
-                }
-              }
+          if (uploaded?.signedUrl) {
+            const voiceKey = `${originTag}:${input.storeId}:${input.threadId}:${input.eventId || decisionId}:voice`;
+            const { error: voiceObErr } = await db.from("whatsapp_outbox").upsert(
+              {
+                store_id: input.storeId,
+                thread_id: input.threadId,
+                channel_instance_id: input.instanceId,
+                provider: input.provider,
+                idempotency_key: voiceKey,
+                recipient_phone: input.phone,
+                message_type: "audio",
+                payload: {
+                  media_url: uploaded.signedUrl,
+                  audio_url: uploaded.signedUrl,
+                  storage_path: uploaded.storagePath,
+                  mimetype: synthesized.mimeType,
+                  voice_note: true,
+                  ptt: true,
+                  encoding: true,
+                  text: cleanReply,
+                  transcript: cleanReply,
+                  origin: `${originTag}_voice`,
+                  agent_slug: orchestrated.skillUsed.slug,
+                  intent,
+                  simulate_presence: true,
+                  recording_delay_ms: Math.min(5000, Math.max(1500, cleanReply.length * 25)),
+                },
+                status: "pending",
+              },
+              { onConflict: "store_id,idempotency_key", ignoreDuplicates: true },
+            );
+            if (!voiceObErr) {
+              voiceNoteQueued = true;
             }
           }
         }
@@ -1903,11 +2174,14 @@ export async function evaluateControlledAiInboundRuntime(input: {
       }
     }
 
+    let outboxQueuedCount = voiceNoteQueued ? 1 : 0;
     if (!voiceNoteQueued) {
       const chunks = aiConfig.humanize_chunks !== false ? splitReplyIntoHumanChunks(suggestedReply) : [suggestedReply];
+      const baseMs = Date.now();
       for (let idx = 0; idx < chunks.length; idx++) {
         const chunkText = chunks[idx];
         const idempotencyKey = `${originTag}:${input.storeId}:${input.threadId}:${input.eventId || decisionId}:c${idx}`;
+        const orderedNextAttemptIso = new Date(baseMs + idx * 5).toISOString();
         await db.from("whatsapp_outbox").upsert(
           {
             store_id: input.storeId,
@@ -1917,6 +2191,7 @@ export async function evaluateControlledAiInboundRuntime(input: {
             idempotency_key: idempotencyKey,
             recipient_phone: input.phone,
             message_type: "text",
+            next_attempt_at: orderedNextAttemptIso,
             payload: {
               text: chunkText,
               origin: originTag,
@@ -1931,8 +2206,11 @@ export async function evaluateControlledAiInboundRuntime(input: {
           },
           { onConflict: "store_id,idempotency_key", ignoreDuplicates: true },
         );
+        outboxQueuedCount += 1;
       }
     }
+
+    triggerImmediateOutboxDrain(Math.max(4, outboxQueuedCount + 2));
   } else {
     decisionLog.actionTaken = "copilot_suggestion_saved";
   }

@@ -97,6 +97,7 @@ export const submitFounderLead = createServerFn({ method: "POST" })
       instagram_handle: z.string().optional().nullable(),
       company_name: z.string().optional().nullable(),
       city: z.string().optional().nullable(),
+      attribution: z.record(z.unknown()).optional().nullable(),
     }),
   )
   .handler(async ({ data }) => {
@@ -179,6 +180,20 @@ export const submitFounderLead = createServerFn({ method: "POST" })
         ticketNumber,
       };
     }
+
+    try {
+      const { syncB2bOnboardingFunnelEvent } = await import("./marketing-credentials.server");
+      await syncB2bOnboardingFunnelEvent({
+        stage: "lead_captured",
+        launchLeadId: inserted?.id || null,
+        name: data.name.trim(),
+        companyName: resolvedCompanyName || data.name.trim(),
+        whatsapp: cleanWhatsapp,
+        cnpj: cleanCnpj,
+        city: resolvedCity || null,
+        attribution: (data.attribution as Record<string, any>) || null,
+      });
+    } catch {}
 
     return {
       success: true,

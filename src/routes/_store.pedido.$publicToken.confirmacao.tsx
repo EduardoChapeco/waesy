@@ -11,6 +11,7 @@ import { formatHumanOrderId } from "@/lib/order-id";
 import { PostOrderAuditModal } from "@/components/commerce/post-order-audit-modal";
 import { subscribeToTableChanges } from "@/services/realtime-channel";
 import { trackPurchaseEvent } from "@/components/commerce/product-telemetry";
+import { StoreAnalyticsInjector } from "@/components/analytics/StoreAnalyticsInjector";
 import { generateContractFromOrder } from "@/services/contracts.functions";
 import { toast } from "sonner";
 import { sanitizeWhatsAppPhone } from "@/lib/whatsapp";
@@ -42,6 +43,8 @@ function ConfirmationPage() {
   const [isAuditOpen, setIsAuditOpen] = useState(false);
   const trackedPurchaseRef = useRef<string | null>(null);
 
+  const resolvedStoreIdForPixels = order?.store_id || order?.stores?.id || order?.store?.id || null;
+  const resolvedStoreSettingsForPixels = order?.stores?.settings || order?.store?.settings || null;
   const targetAppSlug =
     search?.app ||
     (order as any)?.stores?.slug ||
@@ -184,6 +187,13 @@ function ConfirmationPage() {
 
  return (
  <div className="mx-auto max-w-screen-xl px-4 py-8 md:px-6 md:py-12">
+ {resolvedStoreIdForPixels && (
+   <StoreAnalyticsInjector
+     storeId={resolvedStoreIdForPixels}
+     storeSettings={resolvedStoreSettingsForPixels}
+     pageContext="purchase"
+   />
+ )}
  <div className="mx-auto max-w-3xl space-y-8">
  <div className="flex flex-col items-center text-center">
  <PageHeader title="Confirmação" />

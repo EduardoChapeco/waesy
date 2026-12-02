@@ -66,7 +66,7 @@ export const sendCustomerChatMessage = createServerFn({ method: "POST" })
 
       const { data: thread } = await db
         .from("chat_threads")
-        .select("id, customer_id")
+        .select("id, store_id, customer_id")
         .eq("id", input.threadId)
         .single();
 
@@ -78,6 +78,7 @@ export const sendCustomerChatMessage = createServerFn({ method: "POST" })
       const { data: msg, error } = await db
         .from("chat_messages")
         .insert({
+          ...(thread.store_id ? { store_id: thread.store_id } : {}),
           thread_id: input.threadId,
           message: input.message,
           message_type: input.message_type,
@@ -86,6 +87,7 @@ export const sendCustomerChatMessage = createServerFn({ method: "POST" })
           is_staff_reply: false,
           sender_id: user ? user.id : null,
           sender_profile_id: user ? user.id : null,
+          occurred_at: new Date().toISOString(),
         })
         .select()
         .single();
@@ -321,6 +323,8 @@ export const startCustomerChatThread = createServerFn({ method: "POST" })
 
       let threadId: string | undefined;
 
+      let threadStoreId: string | null = input.storeId || null;
+
       if (input.recipientProfileId) {
         if (!user) throw new Error("Faça login para conversar com membros.");
         const { data: existingP2P } = await db
@@ -352,6 +356,7 @@ export const startCustomerChatThread = createServerFn({ method: "POST" })
           if (p2pErr) throw p2pErr;
           threadId = newP2P.id;
         }
+        threadStoreId = null;
       } else if (input.storeId) {
         let query = db.from("chat_threads").select("id").eq("store_id", input.storeId).eq("status", "open");
 
@@ -368,36 +373,56 @@ export const startCustomerChatThread = createServerFn({ method: "POST" })
         if (existing) {
           threadId = existing.id;
         } else {
-          const { data: newThread, error: threadErr } = await db
-            .from("chat_threads")
-            .insert({
-              store_id: input.storeId,
-              customer_id: user ? user.id : null,
-              guest_name: profile?.full_name || "Cliente",
-              guest_email: profile?.email || null,
-              subject: input.subject,
-              order_id: input.orderId || null,
-              department: input.department,
-              thread_type: "store",
-              status: "open",
-            })
-            .select()
-            .single();
-
-          if (threadErr) throw threadErr;
-          threadId = newThread.id;
+          const { upsertCanonicalChatThreadSafe } = await import(
+            "@/services/whatsapp-thread-canonical.server"
+          );
+          const custThreadFields = {
+            customer_id: user ? user.id : null,
+            guest_name: profile?.full_name || "Cliente",
+            guest_email: profile?.email || null,
+            subject: input.subject,
+            order_id: input.orderId || null,
+            department: input.department,
+            context_type: "web",
+            thread_type: "store",
+            status: "open",
+          };
+          const canonicalCust = await upsertCanonicalChatThreadSafe(db, {
+            storeId: input.storeId,
+            channel: "web",
+            externalChatId: input.orderId
+              ? `order:${input.orderId}:${user?.id || "guest"}`
+              : (user?.id || `customer:${input.storeId}:${Date.now()}`),
+            contactName: profile?.full_name || "Cliente",
+            isGroup: false,
+            metadata: {
+              channel: "customer_portal",
+              ...(input.orderId ? { order_id: input.orderId } : {}),
+            },
+            selectFields: "id, customer_id",
+            createInsertExtra: custThreadFields,
+            postRpcUpdate: ({ created, thread }) =>
+              created
+                ? custThreadFields
+                : !thread?.customer_id && user
+                  ? { customer_id: user.id }
+                  : null,
+          });
+          threadId = canonicalCust.thread_id;
         }
       }
 
       if (!threadId) throw new Error("Não foi possível criar a conversa.");
 
       await db.from("chat_messages").insert({
+        ...(threadStoreId ? { store_id: threadStoreId } : {}),
         thread_id: threadId,
         message: input.initialMessage,
         message_type: input.orderId ? "order_card" : "text",
         payload: input.orderId ? { order_id: input.orderId } : {},
         is_staff_reply: false,
         sender_id: user ? user.id : null,
+        occurred_at: new Date().toISOString(),
       });
 
       return { threadId };
@@ -438,6 +463,7 @@ export const createSupportRmaTicket = createServerFn({ method: "POST" })
     if (error) throw new Error(`Falha ao abrir chamado: ${error.message}`);
 
     await db.from("chat_messages").insert({
+      store_id: data.store_id,
       thread_id: data.threadId,
       message: `[CHAMADO] Solicitação de ${data.ticket_type === "return_exchange" ? "Troca/Devolução" : "Suporte"}: "${data.title}"`,
       message_type: "rma_ticket",
@@ -451,12 +477,14 @@ export const createSupportRmaTicket = createServerFn({ method: "POST" })
       },
       is_staff_reply: false,
       sender_id: identity.id,
+      occurred_at: new Date().toISOString(),
     });
 
     if (ticket.thread_id && (data as any).status === "resolved") {
       const appOrigin = process.env.VITE_APP_URL || process.env.VITE_SITE_URL || "https://waesy.com.br";
       const csatUrl = `${appOrigin.replace(/\/$/, "")}/chamado/${ticket.id}`;
       await db.from("chat_messages").insert({
+        store_id: data.store_id,
         thread_id: ticket.thread_id,
         message: `Seu chamado "${ticket.title || "Atendimento"}" foi concluído! Acesse a linha do tempo completa, valide a resolução e avalie nosso atendimento em: ${csatUrl}`,
         message_type: "structured_blocks",
@@ -477,6 +505,7 @@ export const createSupportRmaTicket = createServerFn({ method: "POST" })
         },
         is_staff_reply: true,
         sender_id: identity.id,
+        occurred_at: new Date().toISOString(),
       });
     }
     return ticket;
@@ -528,6 +557,7 @@ export const updateTicketStatus = createServerFn({ method: "POST" })
 
     if (ticket.thread_id) {
       await db.from("chat_messages").insert({
+        store_id: ticket.store_id || identity.store_id,
         thread_id: ticket.thread_id,
         message: `[STATUS] Status do Chamado atualizado para: ${data.status.toUpperCase()}. ${data.resolution_notes || ""}`,
         message_type: "system_event",
@@ -538,6 +568,7 @@ export const updateTicketStatus = createServerFn({ method: "POST" })
         },
         is_staff_reply: true,
         sender_id: identity.id,
+        occurred_at: new Date().toISOString(),
       });
     }
 
@@ -545,6 +576,7 @@ export const updateTicketStatus = createServerFn({ method: "POST" })
       const appOrigin = process.env.VITE_APP_URL || process.env.VITE_SITE_URL || "https://waesy.com.br";
       const csatUrl = `${appOrigin.replace(/\/$/, "")}/chamado/${ticket.id}`;
       await db.from("chat_messages").insert({
+        store_id: ticket.store_id || identity.store_id,
         thread_id: ticket.thread_id,
         message: `Seu chamado "${ticket.title || "Atendimento"}" foi concluído! Acesse a linha do tempo completa, valide a resolução e avalie nosso atendimento em: ${csatUrl}`,
         message_type: "structured_blocks",

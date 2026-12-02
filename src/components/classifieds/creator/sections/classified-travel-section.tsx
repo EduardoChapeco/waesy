@@ -92,6 +92,8 @@ export interface ClassifiedTravelSectionProps {
   onTravelConnectionsChange: (v: number) => void;
   travelConnectionCity: string;
   onTravelConnectionCityChange: (v: string) => void;
+  travelConnectionWait?: string;
+  onTravelConnectionWaitChange?: (v: string) => void;
   travelDepartureTime: string;
   onTravelDepartureTimeChange: (v: string) => void;
   travelArrivalTime: string;
@@ -222,6 +224,8 @@ export function ClassifiedTravelSection({
   onTravelConnectionsChange,
   travelConnectionCity,
   onTravelConnectionCityChange,
+  travelConnectionWait = "",
+  onTravelConnectionWaitChange,
   travelDepartureTime,
   onTravelDepartureTimeChange,
   travelArrivalTime,
@@ -567,15 +571,28 @@ export function ClassifiedTravelSection({
                 </Select>
               </div>
               {travelConnections > 0 && (
-                <div className="sm:col-span-2 space-y-2">
-                  <Label className="text-xs font-medium">Aeroporto / Cidade de Conexão</Label>
-                  <Input
-                    value={travelConnectionCity}
-                    onChange={(e) => onTravelConnectionCityChange(e.target.value)}
-                    placeholder="Ex: Aeroporto Internacional de Guarulhos (GRU)"
-                    className="h-11 rounded-lg text-xs bg-background"
-                  />
-                </div>
+                <>
+                  <div className="space-y-2">
+                    <Label className="text-xs font-medium">Aeroporto / Cidade de Conexão</Label>
+                    <Input
+                      value={travelConnectionCity}
+                      onChange={(e) => onTravelConnectionCityChange(e.target.value)}
+                      placeholder="Ex: Guarulhos (GRU)"
+                      className="h-11 rounded-lg text-xs bg-background"
+                    />
+                  </div>
+                  {onTravelConnectionWaitChange && (
+                    <div className="space-y-2">
+                      <Label className="text-xs font-medium">Tempo de Conexão</Label>
+                      <Input
+                        value={travelConnectionWait}
+                        onChange={(e) => onTravelConnectionWaitChange(e.target.value)}
+                        placeholder="Ex: 1h 45m"
+                        className="h-11 rounded-lg text-xs bg-background"
+                      />
+                    </div>
+                  )}
+                </>
               )}
               <div className="space-y-2">
                 <Label className="text-xs font-medium">Horário Embarque</Label>

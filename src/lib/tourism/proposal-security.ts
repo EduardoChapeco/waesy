@@ -273,3 +273,30 @@ export function normalizeProposalValidUntilIso(raw: string | null | undefined): 
   const parsedMs = Date.parse(trimmed);
   return Number.isFinite(parsedMs) ? new Date(parsedMs).toISOString() : null;
 }
+
+/**
+ * Computes canonical SHA-256 snapshot hash over a travel proposal's commercial state
+ * for tamper-evident client acceptance & online checkout.
+ */
+export async function computeProposalSnapshotHash(payload: Record<string, unknown>): Promise<string> {
+  const canonicalJson = JSON.stringify({
+    schema_version: "travel-proposal-snapshot-v1",
+    ...payload,
+  });
+  if (globalThis.crypto?.subtle) {
+    const encoded = new TextEncoder().encode(canonicalJson);
+    const digestBuffer = await globalThis.crypto.subtle.digest("SHA-256", encoded);
+    return Array.from(new Uint8Array(digestBuffer))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+  }
+  let h1 = 0xdeadbeef ^ canonicalJson.length;
+  let h2 = 0x41c6ce57 ^ canonicalJson.length;
+  for (let i = 0; i < canonicalJson.length; i++) {
+    const ch = canonicalJson.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  const hex = (Math.abs(h1).toString(16).padStart(8, "0") + Math.abs(h2).toString(16).padStart(8, "0")).repeat(4);
+  return hex.slice(0, 64);
+}

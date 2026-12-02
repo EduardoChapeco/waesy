@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { getPublicBrandedAppBySlugFn } from "@/services/branded-app.functions";
 import { BrandedAppShell } from "@/components/branded-app/branded-app-shell";
 import { AppSplashScreen } from "@/components/branded-app/app-splash-screen";
+import { StoreAnalyticsInjector } from "@/components/analytics/StoreAnalyticsInjector";
 import { useStoreAppRealtime } from "@/components/branded-app/use-store-app-realtime";
 import { EmptyState, ErrorState } from "@/components/state/states";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -138,6 +139,7 @@ function BrandedAppRoutePage() {
 
   return (
     <>
+      <StoreAnalyticsInjector storeId={bundle.store.id} pageContext="storefront" />
       <AppSplashScreen
         storeId={bundle.store.id}
         appName={bundle.appConfig.app_name}

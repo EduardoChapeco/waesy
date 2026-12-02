@@ -649,6 +649,7 @@ export function WorkspaceBuilderIndexPage() {
         hasUnsavedChanges={hasUnsavedChanges}
         canvasFormat={canvasFormat}
         onCanvasFormatChange={(nextFormat) => patchActiveDraft({ canvasFormat: nextFormat })}
+        fullBleedCanvas={!isVisualArtifact}
         extraActions={
           <>
             <Button
@@ -706,6 +707,8 @@ export function WorkspaceBuilderIndexPage() {
         )}
 
         <WaesyDocumentEditor
+          layoutMode={isVisualArtifact ? "card" : "word_header"}
+          documentTitleHeader={isVisualArtifact ? undefined : editTitle || "Documento"}
           value={editHtml}
           onChange={(nextHtml) => patchActiveDraft({ html: nextHtml })}
           pageSetup={pageSetup}
@@ -713,7 +716,7 @@ export function WorkspaceBuilderIndexPage() {
           brandFontFamily={resolvedBrandFont}
           paperId={isVisualArtifact ? undefined : "unified-builder-preview"}
           canvasMode={canvasFormat}
-          minHeightClass="min-h-96"
+          minHeightClass={isVisualArtifact ? "min-h-96" : "min-h-140"}
           placeholder={
             canvasFormat === "slides_16_9"
               ? "Edite seus slides diretamente no canvas 16:9..."

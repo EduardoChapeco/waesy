@@ -458,8 +458,10 @@ export async function _openOrCreateWhatsAppThreadForLead(
 
   const cleanDigits = sanitizePhoneDigits(normalizedPhone);
   const displayName = String(lead.full_name || lead.title || normalizedPhone).trim();
-  const insertPayload: Record<string, unknown> = {
-    store_id: storeId,
+  const { upsertCanonicalChatThreadSafe } = await import(
+    "@/services/whatsapp-thread-canonical.server"
+  );
+  const leadInsertExtra: Record<string, unknown> = {
     channel_instance_id: resolvedChannelInstanceId,
     lead_id: lead.id,
     customer_id: verifiedCreateProfileId,
@@ -467,81 +469,67 @@ export async function _openOrCreateWhatsAppThreadForLead(
     guest_name: displayName,
     guest_email: lead.email || `${cleanDigits}@whatsapp.waesy`,
     primary_phone_e164: normalizedPhone,
-    status: "open",
     subject: `WhatsApp ${normalizedPhone}`,
-    context_type: "whatsapp",
     entity_id: normalizedPhone,
-    department: "geral",
-    priority: "normal",
-    thread_type: "store",
     last_message_at: nowIso,
+  };
+
+  const canonicalLeadRes = await upsertCanonicalChatThreadSafe(db, {
+    storeId,
+    channel: "whatsapp",
+    externalChatId: `${cleanDigits}@s.whatsapp.net`,
+    phoneRaw: normalizedPhone,
+    contactName: displayName,
+    isGroup: false,
     metadata: {
+      channel_instance_id: resolvedChannelInstanceId,
       whatsapp_jid: `${cleanDigits}@s.whatsapp.net`,
       active_lead_id: lead.id,
       ...(lead.customer_id ? { crm_customer_id: lead.customer_id } : {}),
       lead_linked_at: nowIso,
       created_from: "crm_lead",
     },
+    selectFields: threadSelectCols,
+    createInsertExtra: leadInsertExtra,
+  });
+
+  const resolvedThread = canonicalLeadRes.thread || {
+    id: canonicalLeadRes.thread_id,
+    store_id: storeId,
+    channel_instance_id: resolvedChannelInstanceId,
+    lead_id: lead.id,
+    customer_id: verifiedCreateProfileId,
+    guest_name: displayName,
+    primary_phone_e164: normalizedPhone,
+    entity_id: normalizedPhone,
+    context_type: "whatsapp",
+    status: "open",
   };
 
-  let { data: createdThread, error: insErr } = await db
-    .from("chat_threads")
-    .insert(insertPayload)
-    .select("id, store_id, channel_instance_id, lead_id, customer_id, guest_name, guest_email, primary_phone_e164, entity_id, context_type, status, metadata, last_message_at")
-    .single();
-
-  if (insErr && /crm_customer_id|column/i.test(String(insErr.message || ""))) {
-    const { crm_customer_id: _cc, ...fallbackInsert } = insertPayload as Record<string, any>;
-    const retryRes = await db
+  if (resolvedThread?.id && (!canonicalLeadRes.created || canonicalLeadRes.method === "rpc")) {
+    const linkPatch: Record<string, any> = {
+      channel_instance_id: resolvedChannelInstanceId,
+      lead_id: lead.id,
+      ...(verifiedCreateProfileId ? { customer_id: verifiedCreateProfileId } : {}),
+      ...(lead.customer_id ? { crm_customer_id: lead.customer_id } : {}),
+      updated_at: nowIso,
+    };
+    const linkRes = await db
       .from("chat_threads")
-      .insert(fallbackInsert)
-      .select("id, store_id, channel_instance_id, lead_id, customer_id, guest_name, guest_email, primary_phone_e164, entity_id, context_type, status, metadata, last_message_at")
-      .single();
-    createdThread = retryRes.data;
-    insErr = retryRes.error;
-  }
-
-  if (insErr && (insErr as any).code === "23505") {
-    const expectedKey = computeWhatsAppThreadCanonicalKey({
-      storeId,
-      contextType: "whatsapp",
-      threadType: "store",
-      phone: normalizedPhone,
-    });
-    const variants = buildCanonicalPhoneVariants(normalizedPhone);
-    const recoveryOr = [
-      ...(expectedKey ? [`canonical_key.eq.${expectedKey}`] : []),
-      ...variants.map((v) => `primary_phone_e164.eq.${v}`),
-    ];
-    const { data: recoveryCandidates } = await db
-      .from("chat_threads")
-      .select(threadSelectCols)
-      .eq("store_id", storeId)
-      .eq("context_type", "whatsapp")
-      .neq("status", "archived")
-      .or(recoveryOr.join(","))
-      .order("created_at", { ascending: true })
-      .limit(10);
-    const canonical = await selectKeeperAndHeal(recoveryCandidates);
-    if (canonical?.id) {
-      return {
-        success: true,
-        created: false,
-        threadId: canonical.id,
-        thread: canonical,
-      };
+      .update(linkPatch)
+      .eq("id", resolvedThread.id)
+      .eq("store_id", storeId);
+    if (linkRes?.error && /crm_customer_id|column/i.test(String(linkRes.error.message || ""))) {
+      const { crm_customer_id: _cc, ...fallbackLink } = linkPatch;
+      await db.from("chat_threads").update(fallbackLink).eq("id", resolvedThread.id).eq("store_id", storeId);
     }
-  }
-
-  if (insErr || !createdThread) {
-    throw new Error(insErr?.message || "Nao foi possivel criar conversa WhatsApp para o lead.");
   }
 
   return {
     success: true,
-    created: true,
-    threadId: createdThread.id,
-    thread: createdThread,
+    created: Boolean(canonicalLeadRes.created),
+    threadId: canonicalLeadRes.thread_id,
+    thread: { ...resolvedThread, lead_id: lead.id },
   };
 }
 

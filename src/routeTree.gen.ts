@@ -103,6 +103,7 @@ import { Route as AdminMasterCuradoriaRouteImport } from './routes/admin-master.
 import { Route as AdminMasterDenunciasRouteImport } from './routes/admin-master.denuncias'
 import { Route as AdminMasterFaturasRouteImport } from './routes/admin-master.faturas'
 import { Route as AdminMasterHomeEditorRouteImport } from './routes/admin-master.home-editor'
+import { Route as AdminMasterHoteisRouteImport } from './routes/admin-master.hoteis'
 import { Route as AdminMasterHubsRouteImport } from './routes/admin-master.hubs'
 import { Route as AdminMasterImprensaRouteImport } from './routes/admin-master.imprensa'
 import { Route as AdminMasterIntegracoesRouteImport } from './routes/admin-master.integracoes'
@@ -145,6 +146,7 @@ import { Route as WorkspaceComercialRouteImport } from './routes/workspace.comer
 import { Route as WorkspaceCopilotRouteImport } from './routes/workspace.copilot'
 import { Route as WorkspaceCrmRouteImport } from './routes/workspace.crm'
 import { Route as WorkspaceDesignSystemRouteImport } from './routes/workspace.design-system'
+import { Route as WorkspaceExtensoesRouteImport } from './routes/workspace.extensoes'
 import { Route as WorkspaceLicitacoesRouteImport } from './routes/workspace.licitacoes'
 import { Route as WorkspaceMatchTimeRouteImport } from './routes/workspace.match-time'
 import { Route as WorkspaceMiningRouteImport } from './routes/workspace.mining'
@@ -259,6 +261,7 @@ import { Route as ApiAuthConfirmRouteImport } from './routes/api.auth.confirm'
 import { Route as ApiCronAiJobsRouteImport } from './routes/api.cron.ai-jobs'
 import { Route as ApiCronAiScheduledTasksRouteImport } from './routes/api.cron.ai-scheduled-tasks'
 import { Route as ApiCronAiTasksRouteImport } from './routes/api.cron.ai-tasks'
+import { Route as ApiCronEmailAutomationsRouteImport } from './routes/api.cron.email-automations'
 import { Route as ApiCronMetaAdsSyncRouteImport } from './routes/api.cron.meta-ads-sync'
 import { Route as ApiCronMiningWorkerRouteImport } from './routes/api.cron.mining-worker'
 import { Route as ApiCronWhatsappSyncRouteImport } from './routes/api.cron.whatsapp-sync'
@@ -267,6 +270,8 @@ import { Route as ApiFeedXmlRouteImport } from './routes/api.feed.xml'
 import { Route as ApiInternalWhatsappOutboxWorkerRouteImport } from './routes/api.internal.whatsapp-outbox-worker'
 import { Route as ApiMiningWorkerRouteImport } from './routes/api.mining.worker'
 import { Route as ApiPwaManifestDotjsonRouteImport } from './routes/api.pwa.manifest[.]json'
+import { Route as ApiWebhooksEmailInboundRouteImport } from './routes/api.webhooks.email-inbound'
+import { Route as ApiWebhooksInstagramRouteImport } from './routes/api.webhooks.instagram'
 import { Route as ApiWebhooksMarketplacesRouteImport } from './routes/api.webhooks.marketplaces'
 import { Route as ApiWebhooksMetaAdsRouteImport } from './routes/api.webhooks.meta-ads'
 import { Route as ApiWebhooksPaymentsRouteImport } from './routes/api.webhooks.payments'
@@ -289,6 +294,7 @@ import { Route as WorkspaceAgendaRecursosRouteImport } from './routes/workspace.
 import { Route as WorkspaceAtendimentoIndexRouteImport } from './routes/workspace.atendimento.index'
 import { Route as WorkspaceAtendimentoAtendentesRouteImport } from './routes/workspace.atendimento.atendentes'
 import { Route as WorkspaceAtendimentoChatRouteImport } from './routes/workspace.atendimento.chat'
+import { Route as WorkspaceAtendimentoEmailRouteImport } from './routes/workspace.atendimento.email'
 import { Route as WorkspaceAtendimentoFilasRouteImport } from './routes/workspace.atendimento.filas'
 import { Route as WorkspaceAtendimentoGruposRouteImport } from './routes/workspace.atendimento.grupos'
 import { Route as WorkspaceAtendimentoHorariosRouteImport } from './routes/workspace.atendimento.horarios'
@@ -967,6 +973,11 @@ const AdminMasterHomeEditorRoute = AdminMasterHomeEditorRouteImport.update({
   path: '/home-editor',
   getParentRoute: () => AdminMasterRoute,
 } as any)
+const AdminMasterHoteisRoute = AdminMasterHoteisRouteImport.update({
+  id: '/hoteis',
+  path: '/hoteis',
+  getParentRoute: () => AdminMasterRoute,
+} as any)
 const AdminMasterHubsRoute = AdminMasterHubsRouteImport.update({
   id: '/hubs',
   path: '/hubs',
@@ -1176,6 +1187,11 @@ const WorkspaceCrmRoute = WorkspaceCrmRouteImport.update({
 const WorkspaceDesignSystemRoute = WorkspaceDesignSystemRouteImport.update({
   id: '/design-system',
   path: '/design-system',
+  getParentRoute: () => WorkspaceRoute,
+} as any)
+const WorkspaceExtensoesRoute = WorkspaceExtensoesRouteImport.update({
+  id: '/extensoes',
+  path: '/extensoes',
   getParentRoute: () => WorkspaceRoute,
 } as any)
 const WorkspaceLicitacoesRoute = WorkspaceLicitacoesRouteImport.update({
@@ -1756,6 +1772,11 @@ const ApiCronAiTasksRoute = ApiCronAiTasksRouteImport.update({
   path: '/api/cron/ai-tasks',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiCronEmailAutomationsRoute = ApiCronEmailAutomationsRouteImport.update({
+  id: '/api/cron/email-automations',
+  path: '/api/cron/email-automations',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiCronMetaAdsSyncRoute = ApiCronMetaAdsSyncRouteImport.update({
   id: '/api/cron/meta-ads-sync',
   path: '/api/cron/meta-ads-sync',
@@ -1795,6 +1816,16 @@ const ApiMiningWorkerRoute = ApiMiningWorkerRouteImport.update({
 const ApiPwaManifestDotjsonRoute = ApiPwaManifestDotjsonRouteImport.update({
   id: '/api/pwa/manifest.json',
   path: '/api/pwa/manifest.json',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiWebhooksEmailInboundRoute = ApiWebhooksEmailInboundRouteImport.update({
+  id: '/api/webhooks/email-inbound',
+  path: '/api/webhooks/email-inbound',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiWebhooksInstagramRoute = ApiWebhooksInstagramRouteImport.update({
+  id: '/api/webhooks/instagram',
+  path: '/api/webhooks/instagram',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiWebhooksMarketplacesRoute = ApiWebhooksMarketplacesRouteImport.update({
@@ -1910,6 +1941,12 @@ const WorkspaceAtendimentoChatRoute =
   WorkspaceAtendimentoChatRouteImport.update({
     id: '/atendimento/chat',
     path: '/atendimento/chat',
+    getParentRoute: () => WorkspaceRoute,
+  } as any)
+const WorkspaceAtendimentoEmailRoute =
+  WorkspaceAtendimentoEmailRouteImport.update({
+    id: '/atendimento/email',
+    path: '/atendimento/email',
     getParentRoute: () => WorkspaceRoute,
   } as any)
 const WorkspaceAtendimentoFilasRoute =
@@ -3165,6 +3202,7 @@ export interface FileRoutesByFullPath {
   '/admin-master/denuncias': typeof AdminMasterDenunciasRoute
   '/admin-master/faturas': typeof AdminMasterFaturasRoute
   '/admin-master/home-editor': typeof AdminMasterHomeEditorRoute
+  '/admin-master/hoteis': typeof AdminMasterHoteisRoute
   '/admin-master/hubs': typeof AdminMasterHubsRoute
   '/admin-master/imprensa': typeof AdminMasterImprensaRoute
   '/admin-master/integracoes': typeof AdminMasterIntegracoesRoute
@@ -3206,6 +3244,7 @@ export interface FileRoutesByFullPath {
   '/workspace/copilot': typeof WorkspaceCopilotRoute
   '/workspace/crm': typeof WorkspaceCrmRoute
   '/workspace/design-system': typeof WorkspaceDesignSystemRoute
+  '/workspace/extensoes': typeof WorkspaceExtensoesRoute
   '/workspace/licitacoes': typeof WorkspaceLicitacoesRoute
   '/workspace/match-time': typeof WorkspaceMatchTimeRoute
   '/workspace/mining': typeof WorkspaceMiningRoute
@@ -3308,6 +3347,7 @@ export interface FileRoutesByFullPath {
   '/api/cron/ai-jobs': typeof ApiCronAiJobsRoute
   '/api/cron/ai-scheduled-tasks': typeof ApiCronAiScheduledTasksRoute
   '/api/cron/ai-tasks': typeof ApiCronAiTasksRoute
+  '/api/cron/email-automations': typeof ApiCronEmailAutomationsRoute
   '/api/cron/meta-ads-sync': typeof ApiCronMetaAdsSyncRoute
   '/api/cron/mining-worker': typeof ApiCronMiningWorkerRoute
   '/api/cron/whatsapp-sync': typeof ApiCronWhatsappSyncRoute
@@ -3316,6 +3356,8 @@ export interface FileRoutesByFullPath {
   '/api/internal/whatsapp-outbox-worker': typeof ApiInternalWhatsappOutboxWorkerRoute
   '/api/mining/worker': typeof ApiMiningWorkerRoute
   '/api/pwa/manifest.json': typeof ApiPwaManifestDotjsonRoute
+  '/api/webhooks/email-inbound': typeof ApiWebhooksEmailInboundRoute
+  '/api/webhooks/instagram': typeof ApiWebhooksInstagramRoute
   '/api/webhooks/marketplaces': typeof ApiWebhooksMarketplacesRoute
   '/api/webhooks/meta-ads': typeof ApiWebhooksMetaAdsRoute
   '/api/webhooks/payments': typeof ApiWebhooksPaymentsRoute
@@ -3335,6 +3377,7 @@ export interface FileRoutesByFullPath {
   '/workspace/agenda/recursos': typeof WorkspaceAgendaRecursosRoute
   '/workspace/atendimento/atendentes': typeof WorkspaceAtendimentoAtendentesRoute
   '/workspace/atendimento/chat': typeof WorkspaceAtendimentoChatRoute
+  '/workspace/atendimento/email': typeof WorkspaceAtendimentoEmailRoute
   '/workspace/atendimento/filas': typeof WorkspaceAtendimentoFilasRoute
   '/workspace/atendimento/grupos': typeof WorkspaceAtendimentoGruposRoute
   '/workspace/atendimento/horarios': typeof WorkspaceAtendimentoHorariosRoute
@@ -3643,6 +3686,7 @@ export interface FileRoutesByTo {
   '/admin-master/denuncias': typeof AdminMasterDenunciasRoute
   '/admin-master/faturas': typeof AdminMasterFaturasRoute
   '/admin-master/home-editor': typeof AdminMasterHomeEditorRoute
+  '/admin-master/hoteis': typeof AdminMasterHoteisRoute
   '/admin-master/hubs': typeof AdminMasterHubsRoute
   '/admin-master/imprensa': typeof AdminMasterImprensaRoute
   '/admin-master/integracoes': typeof AdminMasterIntegracoesRoute
@@ -3684,6 +3728,7 @@ export interface FileRoutesByTo {
   '/workspace/copilot': typeof WorkspaceCopilotRoute
   '/workspace/crm': typeof WorkspaceCrmRoute
   '/workspace/design-system': typeof WorkspaceDesignSystemRoute
+  '/workspace/extensoes': typeof WorkspaceExtensoesRoute
   '/workspace/licitacoes': typeof WorkspaceLicitacoesRoute
   '/workspace/match-time': typeof WorkspaceMatchTimeRoute
   '/workspace/mining': typeof WorkspaceMiningRoute
@@ -3786,6 +3831,7 @@ export interface FileRoutesByTo {
   '/api/cron/ai-jobs': typeof ApiCronAiJobsRoute
   '/api/cron/ai-scheduled-tasks': typeof ApiCronAiScheduledTasksRoute
   '/api/cron/ai-tasks': typeof ApiCronAiTasksRoute
+  '/api/cron/email-automations': typeof ApiCronEmailAutomationsRoute
   '/api/cron/meta-ads-sync': typeof ApiCronMetaAdsSyncRoute
   '/api/cron/mining-worker': typeof ApiCronMiningWorkerRoute
   '/api/cron/whatsapp-sync': typeof ApiCronWhatsappSyncRoute
@@ -3794,6 +3840,8 @@ export interface FileRoutesByTo {
   '/api/internal/whatsapp-outbox-worker': typeof ApiInternalWhatsappOutboxWorkerRoute
   '/api/mining/worker': typeof ApiMiningWorkerRoute
   '/api/pwa/manifest.json': typeof ApiPwaManifestDotjsonRoute
+  '/api/webhooks/email-inbound': typeof ApiWebhooksEmailInboundRoute
+  '/api/webhooks/instagram': typeof ApiWebhooksInstagramRoute
   '/api/webhooks/marketplaces': typeof ApiWebhooksMarketplacesRoute
   '/api/webhooks/meta-ads': typeof ApiWebhooksMetaAdsRoute
   '/api/webhooks/payments': typeof ApiWebhooksPaymentsRoute
@@ -3813,6 +3861,7 @@ export interface FileRoutesByTo {
   '/workspace/agenda/recursos': typeof WorkspaceAgendaRecursosRoute
   '/workspace/atendimento/atendentes': typeof WorkspaceAtendimentoAtendentesRoute
   '/workspace/atendimento/chat': typeof WorkspaceAtendimentoChatRoute
+  '/workspace/atendimento/email': typeof WorkspaceAtendimentoEmailRoute
   '/workspace/atendimento/filas': typeof WorkspaceAtendimentoFilasRoute
   '/workspace/atendimento/grupos': typeof WorkspaceAtendimentoGruposRoute
   '/workspace/atendimento/horarios': typeof WorkspaceAtendimentoHorariosRoute
@@ -4129,6 +4178,7 @@ export interface FileRoutesById {
   '/admin-master/denuncias': typeof AdminMasterDenunciasRoute
   '/admin-master/faturas': typeof AdminMasterFaturasRoute
   '/admin-master/home-editor': typeof AdminMasterHomeEditorRoute
+  '/admin-master/hoteis': typeof AdminMasterHoteisRoute
   '/admin-master/hubs': typeof AdminMasterHubsRoute
   '/admin-master/imprensa': typeof AdminMasterImprensaRoute
   '/admin-master/integracoes': typeof AdminMasterIntegracoesRoute
@@ -4170,6 +4220,7 @@ export interface FileRoutesById {
   '/workspace/copilot': typeof WorkspaceCopilotRoute
   '/workspace/crm': typeof WorkspaceCrmRoute
   '/workspace/design-system': typeof WorkspaceDesignSystemRoute
+  '/workspace/extensoes': typeof WorkspaceExtensoesRoute
   '/workspace/licitacoes': typeof WorkspaceLicitacoesRoute
   '/workspace/match-time': typeof WorkspaceMatchTimeRoute
   '/workspace/mining': typeof WorkspaceMiningRoute
@@ -4273,6 +4324,7 @@ export interface FileRoutesById {
   '/api/cron/ai-jobs': typeof ApiCronAiJobsRoute
   '/api/cron/ai-scheduled-tasks': typeof ApiCronAiScheduledTasksRoute
   '/api/cron/ai-tasks': typeof ApiCronAiTasksRoute
+  '/api/cron/email-automations': typeof ApiCronEmailAutomationsRoute
   '/api/cron/meta-ads-sync': typeof ApiCronMetaAdsSyncRoute
   '/api/cron/mining-worker': typeof ApiCronMiningWorkerRoute
   '/api/cron/whatsapp-sync': typeof ApiCronWhatsappSyncRoute
@@ -4281,6 +4333,8 @@ export interface FileRoutesById {
   '/api/internal/whatsapp-outbox-worker': typeof ApiInternalWhatsappOutboxWorkerRoute
   '/api/mining/worker': typeof ApiMiningWorkerRoute
   '/api/pwa/manifest.json': typeof ApiPwaManifestDotjsonRoute
+  '/api/webhooks/email-inbound': typeof ApiWebhooksEmailInboundRoute
+  '/api/webhooks/instagram': typeof ApiWebhooksInstagramRoute
   '/api/webhooks/marketplaces': typeof ApiWebhooksMarketplacesRoute
   '/api/webhooks/meta-ads': typeof ApiWebhooksMetaAdsRoute
   '/api/webhooks/payments': typeof ApiWebhooksPaymentsRoute
@@ -4300,6 +4354,7 @@ export interface FileRoutesById {
   '/workspace/agenda/recursos': typeof WorkspaceAgendaRecursosRoute
   '/workspace/atendimento/atendentes': typeof WorkspaceAtendimentoAtendentesRoute
   '/workspace/atendimento/chat': typeof WorkspaceAtendimentoChatRoute
+  '/workspace/atendimento/email': typeof WorkspaceAtendimentoEmailRoute
   '/workspace/atendimento/filas': typeof WorkspaceAtendimentoFilasRoute
   '/workspace/atendimento/grupos': typeof WorkspaceAtendimentoGruposRoute
   '/workspace/atendimento/horarios': typeof WorkspaceAtendimentoHorariosRoute
@@ -4618,6 +4673,7 @@ export interface FileRouteTypes {
     | '/admin-master/denuncias'
     | '/admin-master/faturas'
     | '/admin-master/home-editor'
+    | '/admin-master/hoteis'
     | '/admin-master/hubs'
     | '/admin-master/imprensa'
     | '/admin-master/integracoes'
@@ -4659,6 +4715,7 @@ export interface FileRouteTypes {
     | '/workspace/copilot'
     | '/workspace/crm'
     | '/workspace/design-system'
+    | '/workspace/extensoes'
     | '/workspace/licitacoes'
     | '/workspace/match-time'
     | '/workspace/mining'
@@ -4761,6 +4818,7 @@ export interface FileRouteTypes {
     | '/api/cron/ai-jobs'
     | '/api/cron/ai-scheduled-tasks'
     | '/api/cron/ai-tasks'
+    | '/api/cron/email-automations'
     | '/api/cron/meta-ads-sync'
     | '/api/cron/mining-worker'
     | '/api/cron/whatsapp-sync'
@@ -4769,6 +4827,8 @@ export interface FileRouteTypes {
     | '/api/internal/whatsapp-outbox-worker'
     | '/api/mining/worker'
     | '/api/pwa/manifest.json'
+    | '/api/webhooks/email-inbound'
+    | '/api/webhooks/instagram'
     | '/api/webhooks/marketplaces'
     | '/api/webhooks/meta-ads'
     | '/api/webhooks/payments'
@@ -4788,6 +4848,7 @@ export interface FileRouteTypes {
     | '/workspace/agenda/recursos'
     | '/workspace/atendimento/atendentes'
     | '/workspace/atendimento/chat'
+    | '/workspace/atendimento/email'
     | '/workspace/atendimento/filas'
     | '/workspace/atendimento/grupos'
     | '/workspace/atendimento/horarios'
@@ -5096,6 +5157,7 @@ export interface FileRouteTypes {
     | '/admin-master/denuncias'
     | '/admin-master/faturas'
     | '/admin-master/home-editor'
+    | '/admin-master/hoteis'
     | '/admin-master/hubs'
     | '/admin-master/imprensa'
     | '/admin-master/integracoes'
@@ -5137,6 +5199,7 @@ export interface FileRouteTypes {
     | '/workspace/copilot'
     | '/workspace/crm'
     | '/workspace/design-system'
+    | '/workspace/extensoes'
     | '/workspace/licitacoes'
     | '/workspace/match-time'
     | '/workspace/mining'
@@ -5239,6 +5302,7 @@ export interface FileRouteTypes {
     | '/api/cron/ai-jobs'
     | '/api/cron/ai-scheduled-tasks'
     | '/api/cron/ai-tasks'
+    | '/api/cron/email-automations'
     | '/api/cron/meta-ads-sync'
     | '/api/cron/mining-worker'
     | '/api/cron/whatsapp-sync'
@@ -5247,6 +5311,8 @@ export interface FileRouteTypes {
     | '/api/internal/whatsapp-outbox-worker'
     | '/api/mining/worker'
     | '/api/pwa/manifest.json'
+    | '/api/webhooks/email-inbound'
+    | '/api/webhooks/instagram'
     | '/api/webhooks/marketplaces'
     | '/api/webhooks/meta-ads'
     | '/api/webhooks/payments'
@@ -5266,6 +5332,7 @@ export interface FileRouteTypes {
     | '/workspace/agenda/recursos'
     | '/workspace/atendimento/atendentes'
     | '/workspace/atendimento/chat'
+    | '/workspace/atendimento/email'
     | '/workspace/atendimento/filas'
     | '/workspace/atendimento/grupos'
     | '/workspace/atendimento/horarios'
@@ -5581,6 +5648,7 @@ export interface FileRouteTypes {
     | '/admin-master/denuncias'
     | '/admin-master/faturas'
     | '/admin-master/home-editor'
+    | '/admin-master/hoteis'
     | '/admin-master/hubs'
     | '/admin-master/imprensa'
     | '/admin-master/integracoes'
@@ -5622,6 +5690,7 @@ export interface FileRouteTypes {
     | '/workspace/copilot'
     | '/workspace/crm'
     | '/workspace/design-system'
+    | '/workspace/extensoes'
     | '/workspace/licitacoes'
     | '/workspace/match-time'
     | '/workspace/mining'
@@ -5725,6 +5794,7 @@ export interface FileRouteTypes {
     | '/api/cron/ai-jobs'
     | '/api/cron/ai-scheduled-tasks'
     | '/api/cron/ai-tasks'
+    | '/api/cron/email-automations'
     | '/api/cron/meta-ads-sync'
     | '/api/cron/mining-worker'
     | '/api/cron/whatsapp-sync'
@@ -5733,6 +5803,8 @@ export interface FileRouteTypes {
     | '/api/internal/whatsapp-outbox-worker'
     | '/api/mining/worker'
     | '/api/pwa/manifest.json'
+    | '/api/webhooks/email-inbound'
+    | '/api/webhooks/instagram'
     | '/api/webhooks/marketplaces'
     | '/api/webhooks/meta-ads'
     | '/api/webhooks/payments'
@@ -5752,6 +5824,7 @@ export interface FileRouteTypes {
     | '/workspace/agenda/recursos'
     | '/workspace/atendimento/atendentes'
     | '/workspace/atendimento/chat'
+    | '/workspace/atendimento/email'
     | '/workspace/atendimento/filas'
     | '/workspace/atendimento/grupos'
     | '/workspace/atendimento/horarios'
@@ -6012,6 +6085,7 @@ export interface RootRouteChildren {
   ApiCronAiJobsRoute: typeof ApiCronAiJobsRoute
   ApiCronAiScheduledTasksRoute: typeof ApiCronAiScheduledTasksRoute
   ApiCronAiTasksRoute: typeof ApiCronAiTasksRoute
+  ApiCronEmailAutomationsRoute: typeof ApiCronEmailAutomationsRoute
   ApiCronMetaAdsSyncRoute: typeof ApiCronMetaAdsSyncRoute
   ApiCronMiningWorkerRoute: typeof ApiCronMiningWorkerRoute
   ApiCronWhatsappSyncRoute: typeof ApiCronWhatsappSyncRoute
@@ -6020,6 +6094,8 @@ export interface RootRouteChildren {
   ApiInternalWhatsappOutboxWorkerRoute: typeof ApiInternalWhatsappOutboxWorkerRoute
   ApiMiningWorkerRoute: typeof ApiMiningWorkerRoute
   ApiPwaManifestDotjsonRoute: typeof ApiPwaManifestDotjsonRoute
+  ApiWebhooksEmailInboundRoute: typeof ApiWebhooksEmailInboundRoute
+  ApiWebhooksInstagramRoute: typeof ApiWebhooksInstagramRoute
   ApiWebhooksMarketplacesRoute: typeof ApiWebhooksMarketplacesRoute
   ApiWebhooksMetaAdsRoute: typeof ApiWebhooksMetaAdsRoute
   ApiWebhooksPaymentsRoute: typeof ApiWebhooksPaymentsRoute
@@ -6710,6 +6786,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminMasterHomeEditorRouteImport
       parentRoute: typeof AdminMasterRoute
     }
+    '/admin-master/hoteis': {
+      id: '/admin-master/hoteis'
+      path: '/hoteis'
+      fullPath: '/admin-master/hoteis'
+      preLoaderRoute: typeof AdminMasterHoteisRouteImport
+      parentRoute: typeof AdminMasterRoute
+    }
     '/admin-master/hubs': {
       id: '/admin-master/hubs'
       path: '/hubs'
@@ -7002,6 +7085,13 @@ declare module '@tanstack/react-router' {
       path: '/design-system'
       fullPath: '/workspace/design-system'
       preLoaderRoute: typeof WorkspaceDesignSystemRouteImport
+      parentRoute: typeof WorkspaceRoute
+    }
+    '/workspace/extensoes': {
+      id: '/workspace/extensoes'
+      path: '/extensoes'
+      fullPath: '/workspace/extensoes'
+      preLoaderRoute: typeof WorkspaceExtensoesRouteImport
       parentRoute: typeof WorkspaceRoute
     }
     '/workspace/licitacoes': {
@@ -7802,6 +7892,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiCronAiTasksRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/cron/email-automations': {
+      id: '/api/cron/email-automations'
+      path: '/api/cron/email-automations'
+      fullPath: '/api/cron/email-automations'
+      preLoaderRoute: typeof ApiCronEmailAutomationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/cron/meta-ads-sync': {
       id: '/api/cron/meta-ads-sync'
       path: '/api/cron/meta-ads-sync'
@@ -7856,6 +7953,20 @@ declare module '@tanstack/react-router' {
       path: '/api/pwa/manifest.json'
       fullPath: '/api/pwa/manifest.json'
       preLoaderRoute: typeof ApiPwaManifestDotjsonRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/webhooks/email-inbound': {
+      id: '/api/webhooks/email-inbound'
+      path: '/api/webhooks/email-inbound'
+      fullPath: '/api/webhooks/email-inbound'
+      preLoaderRoute: typeof ApiWebhooksEmailInboundRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/webhooks/instagram': {
+      id: '/api/webhooks/instagram'
+      path: '/api/webhooks/instagram'
+      fullPath: '/api/webhooks/instagram'
+      preLoaderRoute: typeof ApiWebhooksInstagramRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/webhooks/marketplaces': {
@@ -8010,6 +8121,13 @@ declare module '@tanstack/react-router' {
       path: '/atendimento/chat'
       fullPath: '/workspace/atendimento/chat'
       preLoaderRoute: typeof WorkspaceAtendimentoChatRouteImport
+      parentRoute: typeof WorkspaceRoute
+    }
+    '/workspace/atendimento/email': {
+      id: '/workspace/atendimento/email'
+      path: '/atendimento/email'
+      fullPath: '/workspace/atendimento/email'
+      preLoaderRoute: typeof WorkspaceAtendimentoEmailRouteImport
       parentRoute: typeof WorkspaceRoute
     }
     '/workspace/atendimento/filas': {
@@ -9915,6 +10033,7 @@ interface AdminMasterRouteChildren {
   AdminMasterDenunciasRoute: typeof AdminMasterDenunciasRoute
   AdminMasterFaturasRoute: typeof AdminMasterFaturasRoute
   AdminMasterHomeEditorRoute: typeof AdminMasterHomeEditorRoute
+  AdminMasterHoteisRoute: typeof AdminMasterHoteisRoute
   AdminMasterHubsRoute: typeof AdminMasterHubsRoute
   AdminMasterImprensaRoute: typeof AdminMasterImprensaRoute
   AdminMasterIntegracoesRoute: typeof AdminMasterIntegracoesRoute
@@ -9956,6 +10075,7 @@ const AdminMasterRouteChildren: AdminMasterRouteChildren = {
   AdminMasterDenunciasRoute: AdminMasterDenunciasRoute,
   AdminMasterFaturasRoute: AdminMasterFaturasRoute,
   AdminMasterHomeEditorRoute: AdminMasterHomeEditorRoute,
+  AdminMasterHoteisRoute: AdminMasterHoteisRoute,
   AdminMasterHubsRoute: AdminMasterHubsRoute,
   AdminMasterImprensaRoute: AdminMasterImprensaRoute,
   AdminMasterIntegracoesRoute: AdminMasterIntegracoesRoute,
@@ -10094,6 +10214,7 @@ interface WorkspaceRouteChildren {
   WorkspaceCopilotRoute: typeof WorkspaceCopilotRoute
   WorkspaceCrmRoute: typeof WorkspaceCrmRoute
   WorkspaceDesignSystemRoute: typeof WorkspaceDesignSystemRoute
+  WorkspaceExtensoesRoute: typeof WorkspaceExtensoesRoute
   WorkspaceLicitacoesRoute: typeof WorkspaceLicitacoesRoute
   WorkspaceMatchTimeRoute: typeof WorkspaceMatchTimeRoute
   WorkspaceMiningRoute: typeof WorkspaceMiningRoute
@@ -10113,6 +10234,7 @@ interface WorkspaceRouteChildren {
   WorkspaceAgendaRecursosRoute: typeof WorkspaceAgendaRecursosRoute
   WorkspaceAtendimentoAtendentesRoute: typeof WorkspaceAtendimentoAtendentesRoute
   WorkspaceAtendimentoChatRoute: typeof WorkspaceAtendimentoChatRoute
+  WorkspaceAtendimentoEmailRoute: typeof WorkspaceAtendimentoEmailRoute
   WorkspaceAtendimentoFilasRoute: typeof WorkspaceAtendimentoFilasRoute
   WorkspaceAtendimentoGruposRoute: typeof WorkspaceAtendimentoGruposRoute
   WorkspaceAtendimentoHorariosRoute: typeof WorkspaceAtendimentoHorariosRoute
@@ -10290,6 +10412,7 @@ const WorkspaceRouteChildren: WorkspaceRouteChildren = {
   WorkspaceCopilotRoute: WorkspaceCopilotRoute,
   WorkspaceCrmRoute: WorkspaceCrmRoute,
   WorkspaceDesignSystemRoute: WorkspaceDesignSystemRoute,
+  WorkspaceExtensoesRoute: WorkspaceExtensoesRoute,
   WorkspaceLicitacoesRoute: WorkspaceLicitacoesRoute,
   WorkspaceMatchTimeRoute: WorkspaceMatchTimeRoute,
   WorkspaceMiningRoute: WorkspaceMiningRoute,
@@ -10309,6 +10432,7 @@ const WorkspaceRouteChildren: WorkspaceRouteChildren = {
   WorkspaceAgendaRecursosRoute: WorkspaceAgendaRecursosRoute,
   WorkspaceAtendimentoAtendentesRoute: WorkspaceAtendimentoAtendentesRoute,
   WorkspaceAtendimentoChatRoute: WorkspaceAtendimentoChatRoute,
+  WorkspaceAtendimentoEmailRoute: WorkspaceAtendimentoEmailRoute,
   WorkspaceAtendimentoFilasRoute: WorkspaceAtendimentoFilasRoute,
   WorkspaceAtendimentoGruposRoute: WorkspaceAtendimentoGruposRoute,
   WorkspaceAtendimentoHorariosRoute: WorkspaceAtendimentoHorariosRoute,
@@ -10541,6 +10665,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiCronAiJobsRoute: ApiCronAiJobsRoute,
   ApiCronAiScheduledTasksRoute: ApiCronAiScheduledTasksRoute,
   ApiCronAiTasksRoute: ApiCronAiTasksRoute,
+  ApiCronEmailAutomationsRoute: ApiCronEmailAutomationsRoute,
   ApiCronMetaAdsSyncRoute: ApiCronMetaAdsSyncRoute,
   ApiCronMiningWorkerRoute: ApiCronMiningWorkerRoute,
   ApiCronWhatsappSyncRoute: ApiCronWhatsappSyncRoute,
@@ -10549,6 +10674,8 @@ const rootRouteChildren: RootRouteChildren = {
   ApiInternalWhatsappOutboxWorkerRoute: ApiInternalWhatsappOutboxWorkerRoute,
   ApiMiningWorkerRoute: ApiMiningWorkerRoute,
   ApiPwaManifestDotjsonRoute: ApiPwaManifestDotjsonRoute,
+  ApiWebhooksEmailInboundRoute: ApiWebhooksEmailInboundRoute,
+  ApiWebhooksInstagramRoute: ApiWebhooksInstagramRoute,
   ApiWebhooksMarketplacesRoute: ApiWebhooksMarketplacesRoute,
   ApiWebhooksMetaAdsRoute: ApiWebhooksMetaAdsRoute,
   ApiWebhooksPaymentsRoute: ApiWebhooksPaymentsRoute,

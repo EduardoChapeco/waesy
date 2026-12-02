@@ -39,7 +39,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
-import { getStoreSettings } from "@/services/store.functions";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { getNicheSemantics, isPartnerLawEligibleStore } from "@/lib/niches/niche-semantics";
 import { RolePermissionsMatrix } from "@/components/workspace/RolePermissionsMatrix";
 import { PartnerAgreementEditor } from "@/components/workspace/PartnerAgreementEditor";
@@ -58,16 +58,18 @@ import {
 } from "@/lib/atendimento/concurrency-limits";
 
 export const Route = createFileRoute("/workspace/configuracoes/equipe")({
+ staleTime: 60_000,
+ gcTime: 300_000,
  head: () => ({
  meta: [
  { title: "Equipe | Workspace Waesy" },
  { name: "description", content: "Gerencie os membros, cargos, folha de pagamento e vagas de emprego da sua loja." },
  ],
  }),
-  loader: async () => {
+  loader: async ({ context }) => {
     let loadError: string | null = null;
     try {
-      const storeRes = await getStoreSettings().catch(() => null);
+      const storeRes = await ensureWorkspaceStoreSettings((context as any)?.queryClient);
       const store = (storeRes as any)?.store || storeRes || null;
       const storeId = store?.id || "";
       const [members, jobs, contractors, departments, whatsappInstances, teamSignatureStatuses] = await Promise.all([

@@ -803,6 +803,7 @@ export const FastRegisterCompanySchema = z.object({
       corporateTravelLabel: z.string().optional(),
     })
     .optional(),
+  attribution: z.record(z.unknown()).optional(),
 });
 
 export const fastRegisterCompany = createServerFn({ method: "POST" })
@@ -1319,6 +1320,25 @@ export const fastRegisterCompany = createServerFn({ method: "POST" })
       console.warn("[fastRegisterCompany] Aviso ao setar cookie:", e?.message);
     }
 
+    try {
+      const { syncB2bOnboardingFunnelEvent } = await import("./marketing-credentials.server");
+      await syncB2bOnboardingFunnelEvent({
+        db,
+        stage: "workspace_created",
+        storeId: store.id,
+        name: data.name.trim(),
+        companyName: store.name,
+        whatsapp: data.phone || null,
+        email: data.email || userEmail || null,
+        cnpj: data.cnpj || null,
+        city: `${data.city.trim()} - ${(data.state || "SC").trim().toUpperCase()}`,
+        niche: data.primary_niche_id || data.niche || data.category,
+        planTier: String(data.selectedPlan || "free"),
+        onboardingProgress: 20,
+        attribution: (data.attribution as Record<string, any>) || null,
+      });
+    } catch {}
+
     return {
       success: true,
       store,
@@ -1652,7 +1672,7 @@ export const registerClassifiedLead = createServerFn({ method: "POST" })
     // 1. Obter o anúncio
     const { data: classified, error: cErr } = await supabase
       .from("classifieds")
-      .select("id, title, price_cents, author_profile_id, store_id")
+      .select("id, title, city, price_cents, niche_id, images, attributes, author_profile_id, store_id")
       .eq("id", data.classifiedId)
       .maybeSingle();
 
@@ -1714,6 +1734,8 @@ export const registerClassifiedLead = createServerFn({ method: "POST" })
           .select("full_name, phone")
           .eq("id", buyerId)
           .maybeSingle();
+        const { extractClassifiedLeadContext } = await import("./lead-forms.functions");
+        const listingCtx = extractClassifiedLeadContext(classified as any);
         const { ingestOmnichannelLead } = await import("./omnichannel-lead-ingestion");
         const ingested = await ingestOmnichannelLead(supabase, {
           storeId: classified.store_id,
@@ -1722,7 +1744,11 @@ export const registerClassifiedLead = createServerFn({ method: "POST" })
           fullName: data.buyerName || buyerProfile?.full_name || "Cliente Interessado",
           phone: data.buyerPhone || buyerProfile?.phone || null,
           email: null,
-          estimatedValueCents: price,
+          destination: listingCtx?.destination || undefined,
+          travelStart: listingCtx?.travelStart || undefined,
+          travelEnd: listingCtx?.travelEnd || undefined,
+          nicheId: listingCtx?.nicheId,
+          estimatedValueCents: price || listingCtx?.estimatedValueCents || undefined,
           message: data.message || null,
           sourceDealId: deal.id,
           sourceListingId: classified.id,
@@ -1730,6 +1756,9 @@ export const registerClassifiedLead = createServerFn({ method: "POST" })
           sourceListingTitle: classified.title,
           customFields: {
             ...(data.customAnswers || {}),
+            ...(listingCtx?.packageImages?.length ? { package_images: listingCtx.packageImages } : {}),
+            ...(listingCtx?.packageUrl ? { package_url: listingCtx.packageUrl } : {}),
+            ...(listingCtx?.originCity ? { origin_city: listingCtx.originCity } : {}),
           },
         });
         crmLeadId = ingested.leadId;

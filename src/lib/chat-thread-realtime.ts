@@ -105,14 +105,24 @@ export function patchThreadListOnMessageInsert<T extends Record<string, any>>(
       ? newMsg.message
       : resolveMediaPreviewLabel(newMsg.message_type, target.last_message || "Nova mensagem");
 
-  const nextCustomerAt = !newMsg.is_staff_reply ? msgIso : target.last_customer_message_at;
+  const nextCustomerAt = !newMsg.is_staff_reply && !target.is_group && !target.is_channel
+    ? msgIso
+    : target.last_customer_message_at;
   const nextStaffAt = newMsg.is_staff_reply ? msgIso : target.last_staff_reply_at;
+  const nextIsStaff = Boolean(newMsg.is_staff_reply);
   const nextSla = computeThreadSlaStatus({
     status: target.status,
+    threadType: target.thread_type,
+    contextType: target.context_type,
+    entityId: target.entity_id,
+    isGroup: target.is_group,
+    isChannel: target.is_channel,
+    metadata: target.metadata,
+    totalMessages: Math.max(1, Number(target.total_messages || 0) + 1),
     lastCustomerMessageAt: nextCustomerAt,
     lastStaffReplyAt: nextStaffAt,
     lastMessageAt: msgIso,
-    isLastReplyStaff: newMsg.is_staff_reply,
+    isLastReplyStaff: nextIsStaff,
     departmentSlaMinutes: target.sla_minutes || 15,
   });
 
@@ -120,13 +130,16 @@ export function patchThreadListOnMessageInsert<T extends Record<string, any>>(
     ...target,
     last_message: cleanPreview,
     last_message_at: msgIso,
-    is_last_reply_staff: Boolean(newMsg.is_staff_reply),
+    is_last_reply_staff: nextIsStaff,
+    last_message_is_staff: nextIsStaff,
     last_customer_message_at: nextCustomerAt,
     last_staff_reply_at: nextStaffAt,
+    total_messages: Math.max(1, Number(target.total_messages || 0) + 1),
     waiting_for_reply: nextSla.waitingForReply,
     waiting_minutes: nextSla.waitingMinutes,
     sla_status: nextSla.slaStatus,
     is_forgotten_today: nextSla.isForgottenToday,
+    vitality: nextSla.vitality,
     updated_at: msgIso,
   };
 
@@ -149,23 +162,71 @@ export function patchThreadListOnThreadUpdate<T extends Record<string, any>>(
         : t.metadata;
     const rawPreview = typeof updatedRow.last_message_text === "string" ? updatedRow.last_message_text.trim() : "";
     const nextPreview = rawPreview && !rawPreview.startsWith("waesy-msg:") ? rawPreview : t.last_message;
+    const nextIsGroup = Boolean(
+      t.is_group || updatedRow.thread_type === "group" || nextMeta?.is_group,
+    );
+    const nextIsChannel = Boolean(
+      t.is_channel || updatedRow.thread_type === "channel" || nextMeta?.is_channel,
+    );
     const nextName =
-      t.is_group || updatedRow.thread_type === "group"
+      nextIsGroup
         ? (updatedRow.group_subject || nextMeta?.group_subject || updatedRow.guest_name || t.customer?.full_name)
         : (updatedRow.guest_name || t.customer?.full_name);
 
+    const nextStatus = updatedRow.status ?? t.status;
+    const nextLastMsgAt = updatedRow.last_message_at ?? t.last_message_at;
+    const nextLastCustomerAt =
+      updatedRow.last_customer_message_at !== undefined
+        ? updatedRow.last_customer_message_at
+        : t.last_customer_message_at;
+    const nextLastStaffAt =
+      updatedRow.last_staff_reply_at !== undefined
+        ? updatedRow.last_staff_reply_at
+        : t.last_staff_reply_at;
+    const nextIsLastReplyStaff =
+      typeof updatedRow.last_message_is_staff === "boolean"
+        ? updatedRow.last_message_is_staff
+        : t.is_last_reply_staff;
+
+    const nextSla = computeThreadSlaStatus({
+      status: nextStatus,
+      threadType: updatedRow.thread_type ?? t.thread_type,
+      contextType: updatedRow.context_type ?? t.context_type,
+      entityId: updatedRow.entity_id ?? t.entity_id,
+      isGroup: nextIsGroup,
+      isChannel: nextIsChannel,
+      metadata: nextMeta,
+      totalMessages: t.total_messages,
+      lastCustomerMessageAt: nextLastCustomerAt,
+      lastStaffReplyAt: nextLastStaffAt,
+      lastMessageAt: nextLastMsgAt,
+      isLastReplyStaff: nextIsLastReplyStaff,
+      departmentSlaMinutes: t.sla_minutes || 15,
+    });
+
     return {
       ...t,
-      status: updatedRow.status ?? t.status,
+      status: nextStatus,
       department: updatedRow.department ?? t.department,
       priority: updatedRow.priority ?? t.priority,
       assigned_to_profile_id: updatedRow.assigned_to_profile_id ?? t.assigned_to_profile_id,
       tags: Array.isArray(updatedRow.tags) ? updatedRow.tags : t.tags,
       internal_notes: updatedRow.internal_notes ?? t.internal_notes,
       lead_id: updatedRow.lead_id ?? t.lead_id,
+      is_group: nextIsGroup,
+      is_channel: nextIsChannel,
       last_message: nextPreview,
-      last_message_at: updatedRow.last_message_at ?? t.last_message_at,
-      updated_at: updatedRow.last_message_at ?? updatedRow.updated_at ?? t.updated_at,
+      last_message_at: nextLastMsgAt,
+      last_customer_message_at: nextLastCustomerAt,
+      last_staff_reply_at: nextLastStaffAt,
+      is_last_reply_staff: nextIsLastReplyStaff,
+      last_message_is_staff: nextIsLastReplyStaff,
+      waiting_for_reply: nextSla.waitingForReply,
+      waiting_minutes: nextSla.waitingMinutes,
+      sla_status: nextSla.slaStatus,
+      is_forgotten_today: nextSla.isForgottenToday,
+      vitality: nextSla.vitality,
+      updated_at: nextLastMsgAt ?? updatedRow.updated_at ?? t.updated_at,
       metadata: nextMeta,
       avatar_url: nextMeta?.avatar_url || t.avatar_url,
       customer: {

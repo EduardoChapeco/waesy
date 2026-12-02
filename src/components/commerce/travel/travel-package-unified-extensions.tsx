@@ -132,6 +132,40 @@ export function TravelPackageMultiHotelsSection({ value, onChange }: SectionProp
                   }
                   className="h-11 text-xs rounded-lg"
                 />
+                <Input
+                  type="date"
+                  aria-label="Data de Check-in"
+                  value={hotel.checkin_date || hotel.check_in || ""}
+                  onChange={(e) =>
+                    setHotels(
+                      hotels.map((h, i) => (i === hIdx ? { ...h, checkin_date: e.target.value, check_in: e.target.value } : h)),
+                    )
+                  }
+                  className="h-11 text-xs rounded-lg"
+                />
+                <Input
+                  type="date"
+                  aria-label="Data de Check-out"
+                  value={hotel.checkout_date || hotel.check_out || ""}
+                  onChange={(e) =>
+                    setHotels(
+                      hotels.map((h, i) => (i === hIdx ? { ...h, checkout_date: e.target.value, check_out: e.target.value } : h)),
+                    )
+                  }
+                  className="h-11 text-xs rounded-lg"
+                />
+                <Input
+                  type="number"
+                  min={1}
+                  placeholder="Noites (ex: 3)"
+                  value={hotel.nights_count ?? ""}
+                  onChange={(e) =>
+                    setHotels(
+                      hotels.map((h, i) => (i === hIdx ? { ...h, nights_count: Number(e.target.value) || undefined } : h)),
+                    )
+                  }
+                  className="h-11 text-xs rounded-lg"
+                />
               </div>
               <MediaGalleryField
                 items={Array.isArray(hotel.media) ? hotel.media : []}
@@ -301,14 +335,14 @@ export function TravelPackageTransfersAndToursSection({ value, onChange }: Secti
           </Button>
         </div>
         {transfers.map((tr: any, idx: number) => (
-          <div key={tr.id || idx} className="grid grid-cols-1 sm:grid-cols-4 gap-2 p-3 rounded-lg bg-muted/30 border border-border">
+          <div key={tr.id || idx} className="grid grid-cols-1 sm:grid-cols-6 gap-2 p-3 rounded-lg bg-muted/30 border border-border">
             <Input
               placeholder="Rota ou nome do traslado"
               value={tr.name || tr.title || tr.route || ""}
               onChange={(e) =>
                 onChange({
                   ...value,
-                  transfers: transfers.map((x, i) => (i === idx ? { ...x, name: e.target.value, title: e.target.value } : x)),
+                  transfers: transfers.map((x, i) => (i === idx ? { ...x, name: e.target.value, title: e.target.value, route: e.target.value } : x)),
                 })
               }
               className="h-11 text-xs rounded-lg sm:col-span-2"
@@ -320,6 +354,29 @@ export function TravelPackageTransfersAndToursSection({ value, onChange }: Secti
                 onChange({
                   ...value,
                   transfers: transfers.map((x, i) => (i === idx ? { ...x, vehicle: e.target.value } : x)),
+                })
+              }
+              className="h-11 text-xs rounded-lg"
+            />
+            <Input
+              type="date"
+              aria-label="Data do traslado"
+              value={tr.date || ""}
+              onChange={(e) =>
+                onChange({
+                  ...value,
+                  transfers: transfers.map((x, i) => (i === idx ? { ...x, date: e.target.value } : x)),
+                })
+              }
+              className="h-11 text-xs rounded-lg"
+            />
+            <Input
+              placeholder="Horário / Obs"
+              value={tr.notes || ""}
+              onChange={(e) =>
+                onChange({
+                  ...value,
+                  transfers: transfers.map((x, i) => (i === idx ? { ...x, notes: e.target.value } : x)),
                 })
               }
               className="h-11 text-xs rounded-lg"

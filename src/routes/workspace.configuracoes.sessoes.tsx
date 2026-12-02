@@ -236,15 +236,20 @@ function WorkspaceSessionsAndAuditPage() {
                           <span className="text-xs font-bold text-foreground">
                             {log.user_name || "Membro da Equipe"}
                           </span>
+                          {log.actor_role && (
+                            <Badge variant="secondary" className="text-xs px-2 py-0 uppercase">
+                              {log.actor_role}
+                            </Badge>
+                          )}
                           <Badge variant="outline" className="text-xs px-2 py-0 capitalize">
                             {log.entity_type}
                           </Badge>
                           <Badge
                             className={cn(
                               "text-xs px-2 py-0 font-medium",
-                              log.action.includes("delete") || log.action.includes("block")
+                              log.action.toLowerCase().includes("delete") || log.action.toLowerCase().includes("block")
                                 ? "bg-destructive/90 text-foreground"
-                                : log.action.includes("create")
+                                : log.action.toLowerCase().includes("create") || log.action.toLowerCase().includes("insert") || log.action.toLowerCase().includes("publish")
                                 ? "bg-emerald-600/90 text-foreground"
                                 : "bg-muted text-foreground"
                             )}
@@ -253,11 +258,37 @@ function WorkspaceSessionsAndAuditPage() {
                           </Badge>
                         </div>
 
-                        {log.entity_id && (
-                          <p className="text-xs font-mono text-muted-foreground">
-                            ID: <span className="opacity-80">{log.entity_id}</span>
+                        {log.description && (
+                          <p className="text-xs text-foreground/90 leading-snug">
+                            {log.description}
                           </p>
                         )}
+
+                        <div className="flex flex-wrap items-center gap-3 text-xs font-mono text-muted-foreground">
+                          {log.ip_address && (
+                            <span className="inline-flex items-center gap-1">
+                              <Globe className="size-3 shrink-0" />
+                              {log.ip_address}
+                            </span>
+                          )}
+                          {log.geo_city && (
+                            <span className="inline-flex items-center gap-1">
+                              <MapPin className="size-3 shrink-0" />
+                              {log.geo_city}
+                            </span>
+                          )}
+                          {log.device_name && (
+                            <span className="inline-flex items-center gap-1">
+                              <Laptop className="size-3 shrink-0" />
+                              {log.device_name}
+                            </span>
+                          )}
+                          {log.entity_id && (
+                            <span>
+                              ID: <span className="opacity-80">{log.entity_id}</span>
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
 

@@ -43,19 +43,22 @@ export async function requireRole(allowedRoles: Role[]): Promise<{ id: string; r
 
   // Recuperação de contexto para staff corporativo (DEC-514): se identity.role foi rebaixado para "customer"
   // por resíduo de cookie civil de vitrine, inspeciona os vínculos verificados em workspace_members.
+  // Se identity.store_id já estiver definido, NUNCA faz fallback para outra loja (isolamento estrito multi-tenant).
   if (identity.memberships && identity.memberships.length > 0) {
-    const targetMembership =
-      (identity.store_id ? identity.memberships.find((m) => m.store_id === identity.store_id) : null) ||
-      identity.memberships.find((m) => (allowedRoles as readonly string[]).includes(m.role || "owner")) ||
-      identity.memberships[0];
+    const targetMembership = identity.store_id
+      ? identity.memberships.find((m) => m.store_id === identity.store_id)
+      : identity.memberships.find((m) => (allowedRoles as readonly string[]).includes(m.role || "owner")) ||
+        identity.memberships[0];
 
-    const effectiveRole = (targetMembership?.role as Role) || "owner";
-    if ((allowedRoles as readonly string[]).includes(effectiveRole)) {
-      return {
-        id: identity.id,
-        role: effectiveRole,
-        store_id: targetMembership.store_id,
-      };
+    if (targetMembership) {
+      const effectiveRole = (targetMembership.role as Role) || "owner";
+      if ((allowedRoles as readonly string[]).includes(effectiveRole)) {
+        return {
+          id: identity.id,
+          role: effectiveRole,
+          store_id: targetMembership.store_id,
+        };
+      }
     }
   }
 

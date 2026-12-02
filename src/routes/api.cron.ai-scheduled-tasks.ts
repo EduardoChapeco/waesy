@@ -68,11 +68,18 @@ export async function handleCronScheduledTasks(
     }
   }
 
+  let marketingTick: Record<string, unknown> | null = null;
+  try {
+    const { processDueCadencesAndFollowUpsAndOutbox } = await import("@/services/marketing-cadence.server");
+    marketingTick = await processDueCadencesAndFollowUpsAndOutbox(db, { batchLimit: 25 });
+  } catch {}
+
   return Response.json({
     success: true,
     checkedAt: nowIso,
     executedCount: executed.length,
     executed,
+    marketingTick,
   });
 }
 

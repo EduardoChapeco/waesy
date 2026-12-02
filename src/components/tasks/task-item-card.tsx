@@ -162,7 +162,7 @@ export function TaskItemCard({
             )}
             <p
               className={cn(
-                "text-xs sm:text-sm font-semibold text-foreground tracking-tight line-clamp-2 text-anti-truncate",
+                "text-xs sm:text-sm font-semibold text-foreground tracking-tight line-clamp-2 break-words text-anti-truncate",
                 isDone && "line-through text-muted-foreground"
               )}
             >

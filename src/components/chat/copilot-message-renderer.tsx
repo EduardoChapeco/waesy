@@ -35,22 +35,18 @@ interface CopilotMessageRendererProps {
 }
 
 /**
- * Pre-processa texto para suportar recursos visuais solicitados:
- * - Marca-texto: ==destaque== -> <mark>destaque</mark>
- * - Sublinhado: ~sublinhado~ ou <u>sublinhado</u> ou ++sublinhado++ -> <u>sublinhado</u>
- * - Lousa / Quadro interativo: blocos :::lousa ... ::: ou ```lousa ... ```
+ * Pre-processa texto para suportar recursos visuais solicitados sem injetar HTML cru
+ * que seria escapado pelo ReactMarkdown sem rehypeRaw.
  */
 function preprocessMarkdown(text: string): string {
   if (!text) return "";
 
   let processed = text;
 
-  // Normaliza marca-texto: ==palavra== -> <mark class="copilot-highlight">palavra</mark>
-  processed = processed.replace(/==([^=\n]+)==/g, '<mark class="copilot-highlight">$1</mark>');
-
-  // Normaliza sublinhado: ~palavra~ ou ++palavra++ -> <u class="copilot-underline">$1</u>
-  processed = processed.replace(/(?<!\w)\+\+([^\+\n]+)\+\+(?!\w)/g, '<u class="copilot-underline">$1</u>');
-  processed = processed.replace(/(?<!\w)~([^~\n]+)~(?!~)(?!\w)/g, '<u class="copilot-underline">$1</u>');
+  // Normaliza ==destaque== para negrito semântico e ~texto~/++texto++ para itálico legível
+  processed = processed.replace(/==([^=\n]+)==/g, "**$1**");
+  processed = processed.replace(/(?<!\w)\+\+([^\+\n]+)\+\+(?!\w)/g, "*$1*");
+  processed = processed.replace(/(?<!\w)~([^~\n]+)~(?!~)(?!\w)/g, "*$1*");
 
   // Linkifica rotas internas Waesy fora de blocos de código ou links markdown existentes
   const segments = processed.split(/(```[\s\S]*?```|`[^`\n]+`|\[[^\]]+\]\([^)]+\))/g);
@@ -68,6 +64,68 @@ function preprocessMarkdown(text: string): string {
     .join("");
 
   return processed;
+}
+
+type MarkdownSegment =
+  | { kind: "markdown"; content: string }
+  | { kind: "table"; headers: string[]; rows: string[][] };
+
+function splitMarkdownWithTables(raw: string): MarkdownSegment[] {
+  const lines = raw.split(/\r?\n/);
+  const segments: MarkdownSegment[] = [];
+  let mdBuffer: string[] = [];
+  let i = 0;
+
+  const flushMd = () => {
+    const joined = mdBuffer.join("\n").trim();
+    if (joined) segments.push({ kind: "markdown", content: joined });
+    mdBuffer = [];
+  };
+
+  const parsePipeRow = (line: string): string[] =>
+    line
+      .trim()
+      .replace(/^\|/, "")
+      .replace(/\|$/, "")
+      .split("|")
+      .map((cell) => cell.trim());
+
+  const isSeparatorRow = (line: string): boolean =>
+    /^\|?[\s:-]+(?:\|[\s:-]+)+\|?$/.test(line.trim());
+
+  let insideFence = false;
+  while (i < lines.length) {
+    const cur = lines[i];
+    if (cur.trim().startsWith("```")) {
+      insideFence = !insideFence;
+      mdBuffer.push(cur);
+      i++;
+      continue;
+    }
+    if (
+      !insideFence &&
+      cur.includes("|") &&
+      i + 1 < lines.length &&
+      isSeparatorRow(lines[i + 1])
+    ) {
+      const headers = parsePipeRow(cur);
+      const rows: string[][] = [];
+      i += 2;
+      while (i < lines.length && lines[i].includes("|") && lines[i].trim() !== "") {
+        rows.push(parsePipeRow(lines[i]));
+        i++;
+      }
+      if (headers.length > 0 && rows.length > 0) {
+        flushMd();
+        segments.push({ kind: "table", headers, rows });
+        continue;
+      }
+    }
+    mdBuffer.push(cur);
+    i++;
+  }
+  flushMd();
+  return segments;
 }
 
 /**
@@ -174,181 +232,151 @@ export function CopilotMessageRenderer({
   }
 
   const sanitizedContent = preprocessMarkdown(content);
+  const segments = splitMarkdownWithTables(sanitizedContent);
+
+  const markdownComponents = {
+    // Parágrafo com entrelinha ergonômica
+    p: ({ children }: { children?: React.ReactNode }) => (
+      <p className="my-2 leading-relaxed text-foreground/95 break-words">
+        {children}
+      </p>
+    ),
+    strong: ({ children }: { children?: React.ReactNode }) => (
+      <strong className="font-bold text-foreground">{children}</strong>
+    ),
+    em: ({ children }: { children?: React.ReactNode }) => (
+      <em className="italic text-foreground/90 font-medium">{children}</em>
+    ),
+    h1: ({ children }: { children?: React.ReactNode }) => (
+      <h1 className="text-base sm:text-lg font-extrabold text-foreground mt-3 mb-2 tracking-tight border-b border-border/40 pb-1">
+        {children}
+      </h1>
+    ),
+    h2: ({ children }: { children?: React.ReactNode }) => (
+      <h2 className="text-sm sm:text-base font-bold text-foreground mt-3 mb-1 tracking-tight">
+        {children}
+      </h2>
+    ),
+    h3: ({ children }: { children?: React.ReactNode }) => (
+      <h3 className="text-xs sm:text-sm font-bold text-primary mt-2 mb-1">
+        {children}
+      </h3>
+    ),
+    ul: ({ children }: { children?: React.ReactNode }) => (
+      <ul className="my-2 ml-4 list-disc space-y-1 text-foreground/90 marker:text-primary">
+        {children}
+      </ul>
+    ),
+    ol: ({ children }: { children?: React.ReactNode }) => (
+      <ol className="my-2 ml-4 list-decimal space-y-1 text-foreground/90 marker:text-primary font-medium">
+        {children}
+      </ol>
+    ),
+    li: ({ children }: { children?: React.ReactNode }) => (
+      <li className="leading-relaxed pl-1 text-foreground/90">{children}</li>
+    ),
+    blockquote: ({ children }: { children?: React.ReactNode }) => (
+      <blockquote className="my-2 pl-4 py-2 border-l-2 border-primary bg-primary/5 rounded-r-lg text-foreground/90 italic text-xs leading-relaxed">
+        {children}
+      </blockquote>
+    ),
+    a: ({ href, children }: { href?: string; children?: React.ReactNode }) => {
+      const internalRoute = isValidWaesyInternalRoute(href);
+      if (internalRoute) {
+        return (
+          <Link
+            to={internalRoute as any}
+            target={openInternalLinksInNewTab ? "_blank" : undefined}
+            rel={openInternalLinksInNewTab ? "noopener noreferrer" : undefined}
+            className="text-primary font-medium underline underline-offset-2 hover:text-primary/80 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded inline-flex items-center min-h-11 sm:min-h-0"
+          >
+            {children}
+          </Link>
+        );
+      }
+      const isHttp = href?.startsWith("https://") || href?.startsWith("http://");
+      return (
+        <a
+          href={isHttp ? href : "#"}
+          target={isHttp ? "_blank" : undefined}
+          rel={isHttp ? "noopener noreferrer" : undefined}
+          className="text-primary font-medium underline underline-offset-2 hover:text-primary/80 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded inline-flex items-center min-h-11 sm:min-h-0"
+        >
+          {children}
+        </a>
+      );
+    },
+    code: ({ className: codeClassName, children }: { className?: string; children?: React.ReactNode }) => {
+      const match = /language-(\w+)/.exec(codeClassName || "");
+      const language = match ? match[1].toLowerCase() : "";
+      const rawText = String(children).replace(/\n$/, "");
+
+      if (language === "lousa" || language === "quadro" || language === "chalkboard" || language === "board") {
+        return <BlackboardBlock code={rawText} title="Quadro de Raciocínio & Ideias" />;
+      }
+      if (codeClassName && match) {
+        return <CodeBlock code={rawText} language={language} />;
+      }
+      const inlineRoute = isValidWaesyInternalRoute(rawText.trim());
+      if (inlineRoute) {
+        return (
+          <Link
+            to={inlineRoute as any}
+            target={openInternalLinksInNewTab ? "_blank" : undefined}
+            rel={openInternalLinksInNewTab ? "noopener noreferrer" : undefined}
+            className="px-2 py-1 rounded-md bg-primary/10 font-mono text-2xs sm:text-xs text-primary font-semibold hover:bg-primary/15 transition-colors underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring inline-flex items-center min-h-11 sm:min-h-0"
+          >
+            {rawText.trim()}
+          </Link>
+        );
+      }
+      return (
+        <code className="px-2 py-1 rounded bg-muted font-mono text-2xs sm:text-xs text-primary font-semibold border border-border/40">
+          {children}
+        </code>
+      );
+    },
+  };
 
   return (
     <div
       className={cn(
         "copilot-rich-renderer text-xs sm:text-sm leading-relaxed text-foreground break-words space-y-2",
-        className
+        className,
       )}
     >
-      <ReactMarkdown
-        components={{
-          // Parágrafo com entrelinha ergonômica
-          p: ({ children }) => (
-            <p className="my-2 leading-relaxed text-foreground/95 break-words">
-              {children}
-            </p>
-          ),
-
-          // Negrito elegante e destacado
-          strong: ({ children }) => (
-            <strong className="font-bold text-foreground">
-              {children}
-            </strong>
-          ),
-
-          // Itálico sutil
-          em: ({ children }) => (
-            <em className="italic text-foreground/90 font-medium">
-              {children}
-            </em>
-          ),
-
-          // Cabeçalhos proporcionais e limpos
-          h1: ({ children }) => (
-            <h1 className="text-base sm:text-lg font-extrabold text-foreground mt-3 mb-2 tracking-tight border-b border-border/40 pb-1">
-              {children}
-            </h1>
-          ),
-          h2: ({ children }) => (
-            <h2 className="text-sm sm:text-base font-bold text-foreground mt-3 mb-1 tracking-tight">
-              {children}
-            </h2>
-          ),
-          h3: ({ children }) => (
-            <h3 className="text-xs sm:text-sm font-bold text-primary mt-2 mb-1">
-              {children}
-            </h3>
-          ),
-
-          // Listas não-ordenadas e ordenadas
-          ul: ({ children }) => (
-            <ul className="my-2 ml-4 list-disc space-y-1 text-foreground/90 marker:text-primary">
-              {children}
-            </ul>
-          ),
-          ol: ({ children }) => (
-            <ol className="my-2 ml-4 list-decimal space-y-1 text-foreground/90 marker:text-primary font-medium">
-              {children}
-            </ol>
-          ),
-          li: ({ children }) => (
-            <li className="leading-relaxed pl-1 text-foreground/90">
-              {children}
-            </li>
-          ),
-
-          // Citações em estilo callout moderno
-          blockquote: ({ children }) => (
-            <blockquote className="my-2 pl-4 py-2 border-l-2 border-primary bg-primary/5 rounded-r-lg text-foreground/90 italic text-xs leading-relaxed">
-              {children}
-            </blockquote>
-          ),
-
-          // Tabelas limpas padrão editorial ChatGPT (sem caixa externa pesada)
-          table: ({ children }) => (
-            <div className="my-4 overflow-x-auto scroll-area-carousel">
-              <table className="w-full border-collapse text-xs sm:text-sm">
-                {children}
-              </table>
-            </div>
-          ),
-          thead: ({ children }) => (
-            <thead className="border-b border-border text-foreground font-semibold">
-              {children}
-            </thead>
-          ),
-          tbody: ({ children }) => (
-            <tbody className="divide-y divide-border text-foreground">
-              {children}
-            </tbody>
-          ),
-          tr: ({ children }) => (
-            <tr className="hover:bg-surface-hover transition-colors">
-              {children}
-            </tr>
-          ),
-          th: ({ children }) => (
-            <th className="py-2 px-3 text-left font-semibold text-foreground whitespace-nowrap">
-              {children}
-            </th>
-          ),
-          td: ({ children }) => (
-            <td className="py-2 px-3 text-left text-muted-foreground">
-              {children}
-            </td>
-          ),
-
-          // Links internos (SPA via Link) e externos seguros
-          a: ({ href, children }) => {
-            const internalRoute = isValidWaesyInternalRoute(href);
-            if (internalRoute) {
-              return (
-                <Link
-                  to={internalRoute as any}
-                  target={openInternalLinksInNewTab ? "_blank" : undefined}
-                  rel={openInternalLinksInNewTab ? "noopener noreferrer" : undefined}
-                  className="text-primary font-medium underline underline-offset-2 hover:text-primary/80 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded inline-flex items-center min-h-11 sm:min-h-0"
-                >
-                  {children}
-                </Link>
-              );
-            }
-            const isHttp = href?.startsWith("https://") || href?.startsWith("http://");
-            return (
-              <a
-                href={isHttp ? href : "#"}
-                target={isHttp ? "_blank" : undefined}
-                rel={isHttp ? "noopener noreferrer" : undefined}
-                className="text-primary font-medium underline underline-offset-2 hover:text-primary/80 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded inline-flex items-center min-h-11 sm:min-h-0"
-              >
-                {children}
-              </a>
-            );
-          },
-
-          // Blocos de código / Lousa interativa
-          code: ({ className: codeClassName, children }) => {
-            const match = /language-(\w+)/.exec(codeClassName || "");
-            const language = match ? match[1].toLowerCase() : "";
-            const rawText = String(children).replace(/\n$/, "");
-
-            // Se for marcado como lousa, quadro, chalkboard, board -> renderiza Lousa
-            if (language === "lousa" || language === "quadro" || language === "chalkboard" || language === "board") {
-              return <BlackboardBlock code={rawText} title="Quadro de Raciocínio & Ideias" />;
-            }
-
-            // Se for bloco multiline
-            if (codeClassName && match) {
-              return <CodeBlock code={rawText} language={language} />;
-            }
-
-            const inlineRoute = isValidWaesyInternalRoute(rawText.trim());
-            if (inlineRoute) {
-              return (
-                <Link
-                  to={inlineRoute as any}
-                  target={openInternalLinksInNewTab ? "_blank" : undefined}
-                  rel={openInternalLinksInNewTab ? "noopener noreferrer" : undefined}
-                  className="px-2 py-1 rounded-md bg-primary/10 font-mono text-2xs sm:text-xs text-primary font-semibold hover:bg-primary/15 transition-colors underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring inline-flex items-center min-h-11 sm:min-h-0"
-                >
-                  {rawText.trim()}
-                </Link>
-              );
-            }
-
-            // Inline code
-            return (
-              <code className="px-2 py-1 rounded bg-muted font-mono text-2xs sm:text-xs text-primary font-semibold border border-border/40">
-                {children}
-              </code>
-            );
-          },
-        }}
-      >
-        {sanitizedContent}
-      </ReactMarkdown>
+      {segments.map((seg, idx) =>
+        seg.kind === "table" ? (
+          <div key={`tbl-${idx}`} className="my-3 overflow-x-auto scroll-area-carousel rounded-lg border border-border/60 bg-card">
+            <table className="w-full border-collapse text-xs">
+              <thead className="border-b border-border bg-muted/40 text-foreground font-semibold">
+                <tr>
+                  {seg.headers.map((h, hi) => (
+                    <th key={hi} className="p-3 text-left font-semibold text-foreground whitespace-nowrap">
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/40 text-foreground">
+                {seg.rows.map((row, ri) => (
+                  <tr key={ri} className="hover:bg-muted/20 transition-colors">
+                    {seg.headers.map((_, ci) => (
+                      <td key={ci} className="p-3 text-left text-muted-foreground whitespace-nowrap">
+                        {row[ci] ?? ""}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <ReactMarkdown key={`md-${idx}`} components={markdownComponents}>
+            {seg.content}
+          </ReactMarkdown>
+        ),
+      )}
     </div>
   );
 }

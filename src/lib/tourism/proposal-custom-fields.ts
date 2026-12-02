@@ -123,6 +123,7 @@ const INTERNAL_CRM_ONLY_CUSTOM_KEY_SLUGS = new Set<string>([
   "lost_reason",
   "payment_plan",
   "paymentplan",
+  "web_page_snapshot",
 
   // Origem/atribuição e tracking de anúncios
   "source",

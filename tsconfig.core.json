@@ -1,0 +1,24 @@
+{
+  "extends": "./tsconfig.base.json",
+  "include": ["src/**/*.ts", "src/**/*.tsx"],
+  "exclude": [
+    "node_modules",
+    "dist",
+    "src/**/*.test.ts",
+    "src/**/*.test.tsx",
+    "src/**/__tests__/**/*.ts",
+    "src/**/__tests__/**/*.tsx",
+    "src/routes/**",
+    "src/router.tsx",
+    "src/start.ts",
+    "src/routeTree.gen.ts"
+  ],
+  "compilerOptions": {
+    "composite": true,
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "outDir": "./node_modules/.cache/tsc/core-out",
+    "declarationDir": "./node_modules/.cache/tsc/core-dts",
+    "tsBuildInfoFile": "./node_modules/.cache/tsc/tsconfig.core.tsbuildinfo"
+  }
+}

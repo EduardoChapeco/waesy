@@ -39,6 +39,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import {
   buildDefaultWebPageConfig,
+  buildWebPageUpsertPayload,
   resolveHeroSlotAspectPreset,
   type ProposalMediaItem,
   type ProposalWebPageBlock,
@@ -52,6 +53,7 @@ import {
 } from "@/lib/tourism/proposal-theme-palettes";
 import { TOKEN_HEX } from "@/lib/design-tokens";
 import {
+  extractProposalKnowledgePdfText,
   type TravelProposalDTO,
   upsertProposalWebPage,
 } from "@/services/travel-proposal.functions";
@@ -79,6 +81,15 @@ const HERO_LAYOUT_OPTIONS: Array<{
   { id: "minimal", label: "Minimal" },
 ];
 
+const CARD_SURFACE_STYLE_OPTIONS: Array<{
+  id: NonNullable<ProposalWebPageDTO["card_surface_style"]>;
+  label: string;
+}> = [
+  { id: "borderless", label: "Sem borda (Tonal)" },
+  { id: "tinted_border", label: "Borda na cor do tema" },
+  { id: "hairline", label: "Fio sutil" },
+];
+
 const BLOCK_TYPE_LABELS: Record<ProposalWebPageBlockType, string> = {
   hero: "Capa Hero",
   summary: "Resumo",
@@ -92,6 +103,7 @@ const BLOCK_TYPE_LABELS: Record<ProposalWebPageBlockType, string> = {
   includes: "Inclusões",
   pricing: "Valores",
   conditions: "Condições",
+  policies: "Políticas da Agência & Gerais",
   gallery: "Galeria",
   video: "Vídeo",
   custom_text: "Texto Livre",
@@ -114,6 +126,7 @@ const CUSTOM_BLOCK_TYPES = new Set<ProposalWebPageBlockType>([
   "simulation_disclaimer",
   "related_packages",
   "promo_banner",
+  "policies",
 ]);
 
 function hydrateConfig(proposal: TravelProposalDTO): ProposalWebPageDTO {
@@ -137,8 +150,36 @@ function hydrateConfig(proposal: TravelProposalDTO): ProposalWebPageDTO {
 export interface ProposalWebPageBuilderProps {
   proposal: TravelProposalDTO;
   onChange: (patch: Partial<TravelProposalDTO>) => void;
-  onSaved?: (webPage: ProposalWebPageDTO) => void;
+  onSaved?: (
+    webPage: ProposalWebPageDTO,
+    meta?: {
+      proposalStatus?: TravelProposalDTO["status"];
+      validUntil?: string | null;
+      snapshotHash?: string | null;
+    },
+  ) => void;
   onSaveOverride?: (webPage: ProposalWebPageDTO) => Promise<void>;
+}
+
+function formatWebPageSaveError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : typeof err === "string" ? err : "";
+  if (!raw) return "Erro ao salvar página web";
+  try {
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      const first = parsed[0] as { path?: Array<string | number>; message?: string; maximum?: number };
+      const field = Array.isArray(first.path) ? String(first.path[first.path.length - 1] || "") : "";
+      if (field === "seo_description" && first.maximum) {
+        return `Descrição SEO excede o limite de ${first.maximum} caracteres. Reduza o texto e tente salvar novamente.`;
+      }
+      if (field && first.message) {
+        return `Campo "${field}" inválido: ${first.message}`;
+      }
+    }
+  } catch {
+    // Segue para retorno textual padrão
+  }
+  return raw;
 }
 
 /**
@@ -206,6 +247,7 @@ export function ProposalWebPageBuilder({
       | "gallery"
       | "video"
       | "custom_text"
+      | "policies"
       | "cta"
       | "faq"
       | "urgency_banner"
@@ -219,6 +261,7 @@ export function ProposalWebPageBuilder({
       gallery: "Galeria do Destino",
       video: "Vídeo de Apresentação",
       custom_text: "Informações Especiais",
+      policies: "Políticas e Regras",
       faq: "Dúvidas Frequentes",
       urgency_banner: "Prazo de Condição Especial",
       flight_route_map: "Mapa da Rota Aérea",
@@ -269,7 +312,7 @@ export function ProposalWebPageBuilder({
         onSaved?.(config);
         toast.success("Página web salva!");
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : "Erro ao salvar página web");
+        toast.error(formatWebPageSaveError(err));
       } finally {
         setIsSaving(false);
       }
@@ -279,58 +322,44 @@ export function ProposalWebPageBuilder({
       toast.info("Salve a proposta primeiro para persistir a página web.");
       return;
     }
+
+    const shouldPublishProposal = config.is_published !== false;
     setIsSaving(true);
     try {
       const res = await upsertProposalWebPage({
-        data: {
-          proposalId: proposal.id,
-          slug: config.slug || null,
-          headline: config.headline || null,
-          subheadline: config.subheadline || null,
-          theme_preset: config.theme_preset || "editorial",
-          accent_color: config.accent_color || null,
-          hero_layout: config.hero_layout || "split",
-          hero_media: config.hero_media || [],
-          blocks: config.blocks || [],
-          show_option_tabs: Boolean(config.show_option_tabs),
-          cta_label: config.cta_label || "Aprovar Proposta",
-          is_published: config.is_published,
-          seo_title: config.seo_title || null,
-          seo_description: config.seo_description || null,
-          countdown_config: config.countdown_config,
-          availability_config: config.availability_config,
-          payment_display_config: config.payment_display_config,
-          trust_badges_config: config.trust_badges_config,
-          show_flight_route_map: config.show_flight_route_map !== false,
-          sticky_card_enabled: config.sticky_card_enabled !== false,
-          ai_advisor_enabled: config.ai_advisor_enabled !== false,
-          ai_advisor_prompt: config.ai_advisor_prompt || null,
-          whatsapp_button_enabled: config.whatsapp_button_enabled !== false,
-          whatsapp_phone: config.whatsapp_phone || null,
-          allow_online_gateway_payment: Boolean(config.allow_online_gateway_payment),
-          payment_gateway_url: config.payment_gateway_url || null,
-          show_simulation_disclaimer: config.show_simulation_disclaimer !== false,
-          simulation_disclaimer_text: config.simulation_disclaimer_text || null,
-          show_related_packages: config.show_related_packages !== false,
-          related_packages_title: config.related_packages_title || null,
-          promo_banner_url: config.promo_banner_url || null,
-          promo_banner_link: config.promo_banner_link || null,
-        },
+        data: buildWebPageUpsertPayload(proposal.id, config, shouldPublishProposal),
       });
       if (res?.webPage) {
         setConfig(res.webPage);
-        onChange({ web_page: res.webPage });
-        onSaved?.(res.webPage);
+        if (onSaved) {
+          onSaved(res.webPage, {
+            proposalStatus: res.proposalStatus,
+            validUntil: res.validUntil,
+            snapshotHash: res.snapshotHash,
+          });
+        } else {
+          onChange({
+            web_page: res.webPage,
+            ...(res.proposalStatus ? { status: res.proposalStatus } : {}),
+            ...(res.validUntil !== undefined ? { valid_until: res.validUntil } : {}),
+            ...(res.snapshotHash !== undefined ? { snapshot_hash: res.snapshotHash } : {}),
+          });
+        }
       }
-      toast.success("Página web salva!");
+      toast.success(
+        shouldPublishProposal && res?.proposalStatus === "sent"
+          ? "Página web salva e publicada para o cliente!"
+          : "Página web salva!",
+      );
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Erro ao salvar página web");
+      toast.error(formatWebPageSaveError(err));
     } finally {
       setIsSaving(false);
     }
   };
 
   const hasMultipleOptions = Array.isArray(proposal.options) && proposal.options.length > 1;
+  const publicPageHref = proposal.public_token ? `/proposta/${proposal.public_token}` : null;
 
   return (
     <div className="space-y-4">
@@ -352,7 +381,7 @@ export function ProposalWebPageBuilder({
             </Label>
             <Switch
               id="web-page-published-switch"
-              checked={config.is_published}
+              checked={config.is_published !== false}
               onCheckedChange={(checked) =>
                 commitConfig({ ...config, is_published: checked })
               }
@@ -368,8 +397,27 @@ export function ProposalWebPageBuilder({
             className="flex-1 h-11 min-h-11 gap-2 font-bold text-xs cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
           >
             {isSaving ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" /> : <Save className="size-4" />}
-            <span>{isSaving ? "Salvando..." : "Salvar Página"}</span>
+            <span>
+              {isSaving
+                ? "Salvando..."
+                : config.is_published !== false
+                  ? "Salvar e Publicar"
+                  : "Salvar Rascunho"}
+            </span>
           </Button>
+          {publicPageHref && (
+            <Button
+              asChild
+              type="button"
+              variant="outline"
+              className="h-11 min-h-11 px-3 gap-2 text-xs cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <a href={publicPageHref} target="_blank" rel="noreferrer">
+                <ExternalLink className="size-4" />
+                <span>Abrir</span>
+              </a>
+            </Button>
+          )}
           <Button
             type="button"
             variant="outline"
@@ -474,6 +522,31 @@ export function ProposalWebPageBuilder({
                   className="h-11 min-h-11 text-xs font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {lay.label}
+                </Button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="space-y-2 pt-2 border-t border-border">
+          <Label className="text-xs font-semibold text-foreground">
+            Superfície e Bordas dos Cards
+          </Label>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            {CARD_SURFACE_STYLE_OPTIONS.map((opt) => {
+              const currentSurface =
+                config.card_surface_style ||
+                (config.theme_preset === "dark" ? "tinted_border" : "borderless");
+              const active = currentSurface === opt.id;
+              return (
+                <Button
+                  key={opt.id}
+                  type="button"
+                  variant={active ? "default" : "outline"}
+                  onClick={() => commitConfig({ ...config, card_surface_style: opt.id })}
+                  className="h-11 min-h-11 px-2 text-xs font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {opt.label}
                 </Button>
               );
             })}
@@ -651,9 +724,156 @@ export function ProposalWebPageBuilder({
                     countdown_config: { ...config.countdown_config!, label: e.target.value },
                   })
                 }
-                placeholder="Rótulo do prazo (Ex: Tarifa válida por)"
+                placeholder="Título do timer/popup (Ex: Tarifa válida por)"
                 className="h-11 text-xs"
               />
+              <Input
+                value={config.countdown_config.subtitle || ""}
+                onChange={(e) =>
+                  commitConfig({
+                    ...config,
+                    countdown_config: { ...config.countdown_config!, subtitle: e.target.value },
+                  })
+                }
+                placeholder="Subtítulo ou mensagem adicional (opcional)"
+                className="h-11 text-xs"
+              />
+              <div className="space-y-1">
+                <Label className="text-2xs font-semibold text-muted-foreground">Posição / Formato do Timer</Label>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {[
+                    { id: "inside_price_card", label: "Card de Preço" },
+                    { id: "top_header_bar", label: "Barra no Topo" },
+                    { id: "floating_corner", label: "Canto Fixo" },
+                    { id: "modal_popup", label: "Popup / Modal" },
+                    { id: "inline_badge", label: "Badge / Selo" },
+                  ].map((pos) => (
+                    <button
+                      key={pos.id}
+                      type="button"
+                      onClick={() =>
+                        commitConfig({
+                          ...config,
+                          countdown_config: {
+                            ...config.countdown_config!,
+                            placement: pos.id as any,
+                          },
+                        })
+                      }
+                      className={cn(
+                        "px-3 py-2 rounded-lg border text-xs font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        (config.countdown_config?.placement || "inside_price_card") === pos.id
+                          ? "border-primary bg-primary/10 text-primary"
+                          : "border-border bg-card text-foreground",
+                      )}
+                    >
+                      {pos.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {config.countdown_config.placement === "floating_corner" && (
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { id: "bottom_left", label: "Canto Inferior Esquerdo" },
+                    { id: "bottom_right", label: "Canto Inferior Direito" },
+                  ].map((cPos) => (
+                    <button
+                      key={cPos.id}
+                      type="button"
+                      onClick={() =>
+                        commitConfig({
+                          ...config,
+                          countdown_config: {
+                            ...config.countdown_config!,
+                            corner_position: cPos.id as "bottom_left" | "bottom_right",
+                          },
+                        })
+                      }
+                      className={cn(
+                        "px-3 py-2 rounded-lg border text-xs font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        (config.countdown_config?.corner_position || "bottom_left") === cPos.id
+                          ? "border-primary bg-primary/10 text-primary"
+                          : "border-border bg-card text-foreground",
+                      )}
+                    >
+                      {cPos.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {config.countdown_config.placement === "modal_popup" && (
+                <label className="flex items-center gap-2 text-xs cursor-pointer min-h-11">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(config.countdown_config.auto_open_modal)}
+                    onChange={(e) =>
+                      commitConfig({
+                        ...config,
+                        countdown_config: {
+                          ...config.countdown_config!,
+                          auto_open_modal: e.target.checked,
+                        },
+                      })
+                    }
+                  />
+                  <span>Abrir Popup automaticamente ao acessar a proposta</span>
+                </label>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="space-y-1">
+                  <Label className="text-2xs text-muted-foreground">Cor de Fundo</Label>
+                  <Input
+                    value={config.countdown_config.bg_color || ""}
+                    onChange={(e) =>
+                      commitConfig({
+                        ...config,
+                        countdown_config: { ...config.countdown_config!, bg_color: e.target.value },
+                      })
+                    }
+                    placeholder="Ex: var(--primary)"
+                    className="h-11 text-xs font-mono"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-2xs text-muted-foreground">Cor do Texto</Label>
+                  <Input
+                    value={config.countdown_config.text_color || ""}
+                    onChange={(e) =>
+                      commitConfig({
+                        ...config,
+                        countdown_config: { ...config.countdown_config!, text_color: e.target.value },
+                      })
+                    }
+                    placeholder="Ex: var(--primary-foreground)"
+                    className="h-11 text-xs font-mono"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <Input
+                  value={config.countdown_config.image_url || ""}
+                  onChange={(e) =>
+                    commitConfig({
+                      ...config,
+                      countdown_config: { ...config.countdown_config!, image_url: e.target.value },
+                    })
+                  }
+                  placeholder="URL de imagem do banner/popup (opcional)"
+                  className="h-11 text-xs"
+                />
+                <Input
+                  value={config.countdown_config.cta_label || ""}
+                  onChange={(e) =>
+                    commitConfig({
+                      ...config,
+                      countdown_config: { ...config.countdown_config!, cta_label: e.target.value },
+                    })
+                  }
+                  placeholder="Texto do botão CTA (Ex: Garantir Vaga)"
+                  className="h-11 text-xs"
+                />
+              </div>
             </div>
           )}
         </div>
@@ -688,14 +908,14 @@ export function ProposalWebPageBuilder({
               <Input
                 type="number"
                 min={1}
-                max={999}
+                max={9999}
                 value={config.availability_config.spots_remaining ?? ""}
                 onChange={(e) =>
                   commitConfig({
                     ...config,
                     availability_config: {
                       ...config.availability_config!,
-                      spots_remaining: Math.max(0, Number(e.target.value) || 0),
+                      spots_remaining: Math.min(9999, Math.max(0, Math.round(Number(e.target.value) || 0))),
                     },
                   })
                 }
@@ -794,14 +1014,16 @@ export function ProposalWebPageBuilder({
             <Input
               type="number"
               min={0}
-              max={50}
+              max={100}
               value={config.payment_display_config?.pix_discount_percent ?? ""}
               onChange={(e) =>
                 commitConfig({
                   ...config,
                   payment_display_config: {
                     ...(config.payment_display_config || {}),
-                    pix_discount_percent: e.target.value ? Number(e.target.value) : null,
+                    pix_discount_percent: e.target.value
+                      ? Math.min(100, Math.max(0, Number(e.target.value)))
+                      : null,
                   },
                 })
               }
@@ -818,7 +1040,9 @@ export function ProposalWebPageBuilder({
                   ...config,
                   payment_display_config: {
                     ...(config.payment_display_config || {}),
-                    max_installments: e.target.value ? Number(e.target.value) : null,
+                    max_installments: e.target.value
+                      ? Math.min(36, Math.max(1, Math.round(Number(e.target.value))))
+                      : null,
                   },
                 })
               }
@@ -934,18 +1158,318 @@ export function ProposalWebPageBuilder({
           </div>
 
           {config.ai_advisor_enabled !== false && (
-            <div className="space-y-2 pl-6">
-              <Label htmlFor="ai-advisor-prompt" className="text-xs text-muted-foreground">Instruções / Prompt Personalizado do Consultor IA (Opcional)</Label>
-              <Textarea
-                id="ai-advisor-prompt"
-                rows={2}
-                value={config.ai_advisor_prompt || ""}
-                onChange={(e) => commitConfig({ ...config, ai_advisor_prompt: e.target.value })}
-                placeholder="Ex: Enfatize que o hotel inclui café da manhã e que os transfers são privativos..."
-                className="text-xs"
-              />
+            <div className="space-y-3 pl-6">
+              <div className="space-y-1">
+                <Label htmlFor="ai-advisor-prompt" className="text-xs text-muted-foreground">Instruções / Prompt Personalizado do Consultor IA (Opcional)</Label>
+                <Textarea
+                  id="ai-advisor-prompt"
+                  rows={2}
+                  value={config.ai_advisor_prompt || ""}
+                  onChange={(e) => commitConfig({ ...config, ai_advisor_prompt: e.target.value })}
+                  placeholder="Ex: Enfatize que o hotel inclui café da manhã e que os transfers são privativos..."
+                  className="text-xs"
+                />
+              </div>
+
+              {/* Base Documental (PDFs de Tarifas, Políticas e Infos) para a IA */}
+              <div className="p-3 rounded-xl border border-border bg-muted/20 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <Label className="text-xs font-semibold text-foreground">
+                    Base Documental da IA (PDFs de Tarifas, Políticas & Infos)
+                  </Label>
+                  <label className="inline-flex items-center gap-2 px-3 h-11 min-h-11 rounded-lg border border-border bg-card text-xs font-semibold cursor-pointer hover:bg-muted/60">
+                    <Plus className="size-3.5" />
+                    <span>Anexar PDF / TXT</span>
+                    <input
+                      type="file"
+                      accept=".pdf,.txt,application/pdf,text/plain"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = "";
+                        if (!file) return;
+                        try {
+                          const reader = new FileReader();
+                          reader.onload = async () => {
+                            const b64 = String(reader.result || "");
+                            toast.info(`Extraindo informações de ${file.name}...`);
+                            const res = await extractProposalKnowledgePdfText({
+                              data: {
+                                fileName: file.name,
+                                fileBase64: b64,
+                                category: /tarifa|preco|valor/i.test(file.name)
+                                  ? "tarifas"
+                                  : /politica|regra|cancel/i.test(file.name)
+                                    ? "politicas"
+                                    : "geral",
+                              },
+                            });
+                            const nextDocs = [
+                              ...(config.advisor_knowledge_docs || []),
+                              {
+                                id: `doc-${Date.now()}`,
+                                name: res.fileName,
+                                category: res.category as "tarifas" | "politicas" | "roteiro" | "geral",
+                                extracted_text: res.extractedText,
+                                uploaded_at: new Date().toISOString(),
+                              },
+                            ];
+                            commitConfig({ ...config, advisor_knowledge_docs: nextDocs });
+                            toast.success(`${file.name} adicionado à base da IA!`);
+                          };
+                          reader.readAsDataURL(file);
+                        } catch (err: any) {
+                          toast.error(err?.message || "Erro ao ler PDF.");
+                        }
+                      }}
+                    />
+                  </label>
+                </div>
+
+                {(config.advisor_knowledge_docs || []).length > 0 && (
+                  <div className="space-y-2">
+                    {(config.advisor_knowledge_docs || []).map((doc) => (
+                      <div
+                        key={doc.id}
+                        className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-border bg-card text-xs"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="font-semibold text-foreground truncate">{doc.name}</p>
+                          <p className="text-2xs text-muted-foreground">
+                            Categoria: {doc.category} · {doc.extracted_text.length} caracteres indexados
+                          </p>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          onClick={() =>
+                            commitConfig({
+                              ...config,
+                              advisor_knowledge_docs: (config.advisor_knowledge_docs || []).filter(
+                                (d) => d.id !== doc.id,
+                              ),
+                            })
+                          }
+                          className="size-11 text-destructive shrink-0"
+                          aria-label={`Remover ${doc.name}`}
+                        >
+                          <Trash2 className="size-3.5" />
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           )}
+
+          {/* Políticas da Agência & Políticas Gerais */}
+          <div className="space-y-2 pt-3 border-t border-border/50">
+            <Label className="text-xs font-semibold text-foreground flex items-center gap-2">
+              <ShieldCheck className="size-4 text-primary" />
+              <span>Políticas da Agência & Regras Gerais (Página + IA + PDF)</span>
+            </Label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <Textarea
+                rows={2}
+                value={config.policies_config?.agency_policies || ""}
+                onChange={(e) =>
+                  commitConfig({
+                    ...config,
+                    policies_config: { ...(config.policies_config || {}), agency_policies: e.target.value },
+                  })
+                }
+                placeholder="Políticas da Agência (atendimento, emissão, suporte 24h)"
+                className="text-xs"
+              />
+              <Textarea
+                rows={2}
+                value={config.policies_config?.general_policies || ""}
+                onChange={(e) =>
+                  commitConfig({
+                    ...config,
+                    policies_config: { ...(config.policies_config || {}), general_policies: e.target.value },
+                  })
+                }
+                placeholder="Políticas Gerais (check-in/out, no-show, taxas locais)"
+                className="text-xs"
+              />
+              <Textarea
+                rows={2}
+                value={config.policies_config?.cancellation_rules || ""}
+                onChange={(e) =>
+                  commitConfig({
+                    ...config,
+                    policies_config: { ...(config.policies_config || {}), cancellation_rules: e.target.value },
+                  })
+                }
+                placeholder="Regras de Cancelamento e Remarcação"
+                className="text-xs"
+              />
+              <Textarea
+                rows={2}
+                value={config.policies_config?.baggage_rules || ""}
+                onChange={(e) =>
+                  commitConfig({
+                    ...config,
+                    policies_config: { ...(config.policies_config || {}), baggage_rules: e.target.value },
+                  })
+                }
+                placeholder="Regras de Bagagem (mão / despachada)"
+                className="text-xs"
+              />
+              <Textarea
+                rows={2}
+                value={config.policies_config?.hotel_policies || ""}
+                onChange={(e) =>
+                  commitConfig({
+                    ...config,
+                    policies_config: { ...(config.policies_config || {}), hotel_policies: e.target.value },
+                  })
+                }
+                placeholder="Políticas do Hotel (tarifa não reembolsável, horários, crianças)"
+                className="text-xs"
+              />
+              <Textarea
+                rows={2}
+                value={config.policies_config?.air_policies || ""}
+                onChange={(e) =>
+                  commitConfig({
+                    ...config,
+                    policies_config: { ...(config.policies_config || {}), air_policies: e.target.value },
+                  })
+                }
+                placeholder="Regras Tarifárias Aéreas (24h ANAC, multas, remarcação)"
+                className="text-xs"
+              />
+              <Textarea
+                rows={2}
+                value={config.policies_config?.transfer_tour_policies || ""}
+                onChange={(e) =>
+                  commitConfig({
+                    ...config,
+                    policies_config: { ...(config.policies_config || {}), transfer_tour_policies: e.target.value },
+                  })
+                }
+                placeholder="Políticas de Transfers & Passeios (inclusos, prazos, bagagem)"
+                className="text-xs sm:col-span-2"
+              />
+            </div>
+
+            <div className="pt-2 border-t border-border/50 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label className="text-xs font-semibold text-foreground">
+                  Multa Contratual da Agência (%) & Timers de Penalidade
+                </Label>
+                <div className="flex items-center gap-2">
+                  <Input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={config.policies_config?.agency_penalty_pct ?? 30}
+                    onChange={(e) =>
+                      commitConfig({
+                        ...config,
+                        policies_config: {
+                          ...(config.policies_config || {}),
+                          agency_penalty_pct: Number(e.target.value || 0),
+                        },
+                      })
+                    }
+                    className="h-11 w-20 text-xs font-mono"
+                    aria-label="Percentual de multa da agência"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      commitConfig({
+                        ...config,
+                        policies_config: {
+                          ...(config.policies_config || {}),
+                          penalty_tiers: [
+                            ...(config.policies_config?.penalty_tiers || []),
+                            {
+                              label: "Novo prazo de multa",
+                              scope: "package",
+                              penalty_type: "fixed",
+                              penalty_cents: 0,
+                            },
+                          ],
+                        },
+                      })
+                    }
+                    className="h-11 min-h-11 px-3 text-xs font-semibold gap-1"
+                  >
+                    <Plus className="size-3.5" />
+                    <span>+ Faixa de Multa</span>
+                  </Button>
+                </div>
+              </div>
+
+              {(config.policies_config?.penalty_tiers || []).map((tier, tIdx) => (
+                <div key={tIdx} className="p-2 rounded-lg border border-border bg-muted/20 grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs">
+                  <Input
+                    value={tier.label}
+                    onChange={(e) => {
+                      const next = [...(config.policies_config?.penalty_tiers || [])];
+                      next[tIdx] = { ...tier, label: e.target.value };
+                      commitConfig({
+                        ...config,
+                        policies_config: { ...(config.policies_config || {}), penalty_tiers: next },
+                      });
+                    }}
+                    placeholder="Ex: Após 17/01/2027"
+                    className="h-11 text-xs sm:col-span-2"
+                  />
+                  <select
+                    value={tier.penalty_type}
+                    onChange={(e) => {
+                      const next = [...(config.policies_config?.penalty_tiers || [])];
+                      next[tIdx] = { ...tier, penalty_type: e.target.value as any };
+                      commitConfig({
+                        ...config,
+                        policies_config: { ...(config.policies_config || {}), penalty_tiers: next },
+                      });
+                    }}
+                    className="h-11 px-2 rounded-md border border-input bg-background text-xs"
+                  >
+                    <option value="free">Gratuito</option>
+                    <option value="fixed">Valor Fixo (R$)</option>
+                    <option value="percent">Percentual (%)</option>
+                    <option value="full">Integral (100%)</option>
+                  </select>
+                  <Input
+                    type="number"
+                    value={
+                      tier.penalty_type === "fixed"
+                        ? (tier.penalty_cents || 0) / 100
+                        : tier.penalty_type === "percent"
+                          ? tier.penalty_pct || 0
+                          : 0
+                    }
+                    disabled={tier.penalty_type === "free" || tier.penalty_type === "full"}
+                    onChange={(e) => {
+                      const val = Number(e.target.value || 0);
+                      const next = [...(config.policies_config?.penalty_tiers || [])];
+                      next[tIdx] =
+                        tier.penalty_type === "fixed"
+                          ? { ...tier, penalty_cents: Math.round(val * 100) }
+                          : { ...tier, penalty_pct: val };
+                      commitConfig({
+                        ...config,
+                        policies_config: { ...(config.policies_config || {}), penalty_tiers: next },
+                      });
+                    }}
+                    placeholder="Valor"
+                    className="h-11 text-xs font-mono"
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
 
           <div className="flex items-center justify-between gap-2 min-h-11 pt-2 border-t border-border/50">
             <div>
@@ -1085,7 +1609,7 @@ export function ProposalWebPageBuilder({
                 value={config.promo_banner_url || ""}
                 onChange={(url) => commitConfig({ ...config, promo_banner_url: url })}
                 onRemove={() => commitConfig({ ...config, promo_banner_url: "" })}
-                bucket="tourism-media"
+                bucket="cms-media"
                 aspectPreset="banner"
               />
               <Input
@@ -1200,6 +1724,42 @@ export function ProposalWebPageBuilder({
                       />
                     )}
 
+                    {(block.type === "hotels" || block.type === "tours" || block.type === "gallery") && (
+                      <div className="space-y-1">
+                        <Label className="text-2xs font-semibold text-muted-foreground">
+                          Disposição / Layout da Seção
+                        </Label>
+                        <div className="flex flex-wrap gap-2">
+                          {[
+                            { id: "grid", label: "Grade Preenchida" },
+                            { id: "carousel", label: "Carrossel" },
+                            ...(block.type === "hotels"
+                              ? [
+                                  { id: "split_media_left", label: "Mídia Esquerda / Info Direita" },
+                                  { id: "split_media_right", label: "Info Esquerda / Mídia Direita" },
+                                  { id: "media_bottom", label: "Info Cima / Mídia Embaixo" },
+                                ]
+                              : []),
+                            { id: "list", label: "Modo Lista" },
+                          ].map((lay) => (
+                            <button
+                              key={lay.id}
+                              type="button"
+                              onClick={() => updateBlock(block.id, { layout: lay.id as any })}
+                              className={cn(
+                                "px-3 py-2 rounded-lg border text-2xs font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                                (block.layout || "grid") === lay.id
+                                  ? "border-primary bg-primary/10 text-primary"
+                                  : "border-border bg-card text-foreground",
+                              )}
+                            >
+                              {lay.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
                     {(block.type === "custom_text" || block.type === "urgency_banner") && (
                       <Textarea
                         rows={3}
@@ -1241,19 +1801,41 @@ export function ProposalWebPageBuilder({
                             />
                           </div>
                         ))}
-                        <Button
-                          type="button"
-                          variant="outline"
-                          onClick={() =>
-                            updateBlock(block.id, {
-                              faqItems: [...(block.faqItems || []), { question: "", answer: "" }],
-                            })
-                          }
-                          className="h-11 min-h-11 text-xs font-semibold gap-2 w-full"
-                        >
-                          <Plus className="size-4" />
-                          <span>Adicionar Pergunta FAQ</span>
-                        </Button>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() =>
+                              updateBlock(block.id, {
+                                faqItems: [...(block.faqItems || []), { question: "", answer: "" }],
+                              })
+                            }
+                            className="h-11 min-h-11 text-xs font-semibold gap-2 w-full"
+                          >
+                            <Plus className="size-4" />
+                            <span>Adicionar Pergunta FAQ</span>
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() =>
+                              updateBlock(block.id, {
+                                faqItems: [
+                                  ...(block.faqItems || []),
+                                  {
+                                    question: "O que acontece se eu precisar cancelar ou desistir da viagem após a emissão?",
+                                    answer:
+                                      "Após a emissão, incide multa contratual de 30% da agência referente à prestação de serviços de assessoria e intermediação, somada às multas aplicadas pelos fornecedores (tarifas aéreas não reembolsáveis ou com taxa de remarcação, e regras/prazos de cancelamento do hotel e receptivo).",
+                                  },
+                                ],
+                              })
+                            }
+                            className="h-11 min-h-11 text-xs font-semibold gap-2 w-full"
+                          >
+                            <ShieldCheck className="size-4 text-primary" />
+                            <span>Inserir FAQ Cancelamento (30%)</span>
+                          </Button>
+                        </div>
                       </div>
                     )}
 
@@ -1320,6 +1902,15 @@ export function ProposalWebPageBuilder({
           <Button
             type="button"
             variant="outline"
+            onClick={() => addCustomBlock("policies")}
+            className="h-11 min-h-11 gap-2 text-xs font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <ShieldCheck className="size-4" />
+            <span>+ Políticas</span>
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
             onClick={() => addCustomBlock("cta")}
             className="h-11 min-h-11 gap-2 text-xs font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
           >
@@ -1376,17 +1967,24 @@ export function ProposalWebPageBuilder({
 
       {/* SEO e Link */}
       <div className="p-3 rounded-xl border border-border bg-card space-y-3">
-        <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-          Metadados SEO
-        </Label>
+        <div className="flex items-center justify-between gap-2">
+          <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+            Metadados SEO
+          </Label>
+          <span className="text-xs font-mono text-muted-foreground">
+            {(config.seo_description || "").length}/2000
+          </span>
+        </div>
         <Input
           value={config.seo_title || ""}
+          maxLength={500}
           onChange={(e) => commitConfig({ ...config, seo_title: e.target.value })}
           placeholder="Título de compartilhamento"
           className="h-11 text-xs"
         />
         <Textarea
           rows={2}
+          maxLength={2000}
           value={config.seo_description || ""}
           onChange={(e) => commitConfig({ ...config, seo_description: e.target.value })}
           placeholder="Descrição breve para WhatsApp e redes sociais"

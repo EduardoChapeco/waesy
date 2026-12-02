@@ -68,7 +68,7 @@ export const Route = createFileRoute("/sitemap.xml")({
           const [tourismRes, destRes, hotelsRes] = await Promise.all([
             db.from("tourism_experiences").select("id").eq("status", "published").limit(1000),
             db.from("destinations").select("slug").eq("is_active", true).limit(500),
-            db.from("global_hotels").select("canonical_slug").not("canonical_slug", "is", null).limit(500),
+            db.from("global_hotels").select("canonical_slug").eq("verified_by_master", true).not("canonical_slug", "is", null).limit(5000),
           ]);
           if (tourismRes.data) {
             tourismRes.data.forEach((t) => dynamicPaths.push(`/turismo/${t.id}`));

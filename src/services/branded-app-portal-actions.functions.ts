@@ -19,6 +19,7 @@ import { getServerClient } from "@/lib/supabase";
 import { getSSRClient } from "@/lib/server-access";
 import { isSafeHttpUrl } from "@/lib/branded-app-links";
 import { buildBrazilPhoneVariants, sanitizePhoneDigits } from "@/lib/phone-match";
+import { canonicalizeWhatsAppPhoneE164 } from "@/lib/whatsapp-canonical-phone";
 import { resolveScopedClientPortalToken } from "@/services/branded-app.functions";
 import {
   filterPublicSupportMessages,
@@ -241,6 +242,7 @@ export const sendScopedAppChatMessageFn = createServerFn({ method: "POST" })
       storeId: z.string().uuid(),
       accessToken: z.string().nullable().optional(),
       message: z.string().min(1).max(2000),
+      requestHumanHandoff: z.boolean().optional(),
     }),
   )
   .handler(async ({ data }): Promise<{
@@ -283,23 +285,42 @@ export const sendScopedAppChatMessageFn = createServerFn({ method: "POST" })
     }
 
     if (!threadId) {
-      const { data: createdThread, error: createErr } = await db
-        .from("chat_threads")
-        .insert({
-          store_id: data.storeId,
-          customer_id: identity.userId || null,
-          guest_name: identity.customerName,
-          guest_email: identity.customerEmail || null,
-          status: "open",
-          subject: `Atendimento no App · ${identity.customerName}`,
-        })
-        .select("id")
-        .single();
+      const { upsertCanonicalChatThreadSafe } = await import(
+        "@/services/whatsapp-thread-canonical.server"
+      );
+      const appThreadFields = {
+        customer_id: identity.userId || null,
+        guest_name: identity.customerName,
+        guest_email: identity.customerEmail || null,
+        subject: `Atendimento no App · ${identity.customerName}`,
+        context_type: "web",
+        thread_type: "store",
+        status: "open",
+      };
+      const canonicalApp = await upsertCanonicalChatThreadSafe(db, {
+        storeId: data.storeId,
+        channel: "web",
+        externalChatId: identity.userId || identity.tokenId || `app:${data.storeId}:${Date.now()}`,
+        contactName: identity.customerName,
+        isGroup: false,
+        metadata: {
+          channel: "branded_app_portal",
+          ...(identity.tokenId ? { app_token_id: identity.tokenId } : {}),
+        },
+        selectFields: "id, customer_id",
+        createInsertExtra: appThreadFields,
+        postRpcUpdate: ({ created, thread }) =>
+          created
+            ? appThreadFields
+            : !thread?.customer_id && identity.userId
+              ? { customer_id: identity.userId }
+              : null,
+      });
 
-      if (createErr || !createdThread?.id) {
+      if (!canonicalApp?.thread_id) {
         throw new Error("Não foi possível iniciar a conversa com a empresa.");
       }
-      threadId = String(createdThread.id);
+      threadId = String(canonicalApp.thread_id);
 
       if (identity.tokenId) {
         await db
@@ -314,10 +335,12 @@ export const sendScopedAppChatMessageFn = createServerFn({ method: "POST" })
     const { data: insertedMsg, error: msgErr } = await db
       .from("chat_messages")
       .insert({
+        store_id: data.storeId,
         thread_id: threadId,
         sender_id: identity.userId || null,
         is_staff_reply: false,
         message: cleanMessage,
+        occurred_at: nowIso,
         created_at: nowIso,
       })
       .select("id, thread_id, is_staff_reply, message, created_at")
@@ -332,6 +355,54 @@ export const sendScopedAppChatMessageFn = createServerFn({ method: "POST" })
       .update({ status: "open", updated_at: nowIso })
       .eq("id", threadId)
       .eq("store_id", data.storeId);
+
+    if (data.requestHumanHandoff) {
+      const handoffIso = new Date(Date.now() + 100).toISOString();
+      await db.from("chat_messages").insert({
+        store_id: data.storeId,
+        thread_id: threadId,
+        sender_id: null,
+        is_staff_reply: true,
+        message: "[Atendimento] Sua solicitação foi encaminhada para um atendente humano da equipe. Responderemos em breve por aqui.",
+        occurred_at: handoffIso,
+        created_at: handoffIso,
+      });
+    } else {
+      try {
+        const { data: storeAi } = await db
+          .from("stores")
+          .select("name, ai_sales_agent_enabled")
+          .eq("id", data.storeId)
+          .maybeSingle();
+        if (storeAi?.ai_sales_agent_enabled) {
+          const { data: recentStaff } = await db
+            .from("chat_messages")
+            .select("id, created_at")
+            .eq("thread_id", threadId)
+            .eq("is_staff_reply", true)
+            .order("created_at", { ascending: false })
+            .limit(1);
+          const lastStaffAt = recentStaff?.[0]?.created_at
+            ? new Date(recentStaff[0].created_at).getTime()
+            : 0;
+          const tenMinutesMs = 10 * 60 * 1000;
+          if (!lastStaffAt || Date.now() - lastStaffAt > tenMinutesMs) {
+            const aiMsgIso = new Date(Date.now() + 100).toISOString();
+            await db.from("chat_messages").insert({
+              store_id: data.storeId,
+              thread_id: threadId,
+              sender_id: null,
+              is_staff_reply: true,
+              message: `[Assistente IA · ${storeAi.name || "Atendimento"}] Recebemos sua mensagem e já encaminhamos o contexto para a equipe. Se preferir falar direto com um humano, toque em "Falar com Humano".`,
+              occurred_at: aiMsgIso,
+              created_at: aiMsgIso,
+            });
+          }
+        }
+      } catch {
+        // Não bloqueia envio da mensagem principal caso a triagem IA falhe
+      }
+    }
 
     return {
       success: true,
@@ -689,11 +760,13 @@ export const sendClientAppTicketReplyFn = createServerFn({ method: "POST" })
 
     if (ticket.thread_id) {
       const { error: msgInsertErr } = await db.from("chat_messages").insert({
+        store_id: ticket.store_id || data.storeId,
         thread_id: ticket.thread_id,
         sender_id: identity.userId || null,
         is_staff_reply: false,
         message: data.message,
         payload: { is_internal: false, attachments: safeAtts },
+        occurred_at: nowIso,
         created_at: nowIso,
       });
       if (msgInsertErr) {
@@ -1029,19 +1102,92 @@ async function ensureScopedCrmCustomerRow(
     }
   }
 
-  const { data: created, error } = await db
+  const canonicalPhone = identity.customerPhone
+    ? canonicalizeWhatsAppPhoneE164(identity.customerPhone)
+    : null;
+
+  if (canonicalPhone) {
+    const { data: byPhone } = await db
+      .from("customers_crm")
+      .select("id, custom_fields")
+      .eq("store_id", storeId)
+      .eq("canonical_phone_e164", canonicalPhone)
+      .is("deleted_at", null)
+      .limit(1)
+      .maybeSingle();
+    if (byPhone?.id) {
+      if (identity.userId) {
+        await db
+          .from("customers_crm")
+          .update({ profile_id: identity.userId, updated_at: new Date().toISOString() })
+          .eq("id", byPhone.id)
+          .eq("store_id", storeId)
+          .is("profile_id", null);
+      }
+      return {
+        id: String(byPhone.id),
+        metadata: (byPhone.custom_fields && typeof byPhone.custom_fields === "object" ? byPhone.custom_fields : {}) as Record<string, any>,
+      };
+    }
+  }
+
+  const insertPayload: Record<string, any> = {
+    store_id: storeId,
+    profile_id: identity.userId || null,
+    full_name: identity.customerName || "Cliente",
+    name: identity.customerName || "Cliente",
+    email: identity.customerEmail || null,
+    phone: identity.customerPhone || null,
+    ...(canonicalPhone ? { canonical_phone_e164: canonicalPhone } : {}),
+    custom_fields: { app_documents: [] },
+  };
+
+  let { data: created, error } = await db
     .from("customers_crm")
-    .insert({
-      store_id: storeId,
-      profile_id: identity.userId || null,
-      full_name: identity.customerName || "Cliente",
-      name: identity.customerName || "Cliente",
-      email: identity.customerEmail || null,
-      phone: identity.customerPhone || null,
-      custom_fields: { app_documents: [] },
-    })
+    .insert(insertPayload)
     .select("id, custom_fields")
     .single();
+
+  if (error && /canonical_phone_e164|42703/i.test(String(error.message || error.code || ""))) {
+    const { canonical_phone_e164: _cp, ...strippedPayload } = insertPayload;
+    const retry = await db
+      .from("customers_crm")
+      .insert(strippedPayload)
+      .select("id, custom_fields")
+      .single();
+    created = retry.data;
+    error = retry.error;
+  }
+
+  if (error && canonicalPhone) {
+    const isUniqueErr =
+      String((error as any).code || "") === "23505" ||
+      /duplicate key|unique constraint/i.test(String(error.message || ""));
+    if (isUniqueErr) {
+      const { data: raced } = await db
+        .from("customers_crm")
+        .select("id, custom_fields")
+        .eq("store_id", storeId)
+        .eq("canonical_phone_e164", canonicalPhone)
+        .is("deleted_at", null)
+        .limit(1)
+        .maybeSingle();
+      if (raced?.id) {
+        if (identity.userId) {
+          await db
+            .from("customers_crm")
+            .update({ profile_id: identity.userId, updated_at: new Date().toISOString() })
+            .eq("id", raced.id)
+            .eq("store_id", storeId)
+            .is("profile_id", null);
+        }
+        return {
+          id: String(raced.id),
+          metadata: (raced.custom_fields && typeof raced.custom_fields === "object" ? raced.custom_fields : {}) as Record<string, any>,
+        };
+      }
+    }
+  }
 
   if (error || !created?.id) {
     throw new Error("Não foi possível vincular sua ficha cadastral nesta empresa.");

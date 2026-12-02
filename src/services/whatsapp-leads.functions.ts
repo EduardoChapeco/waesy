@@ -532,17 +532,48 @@ export const updateWhatsAppLeadStatus = createServerFn({ method: "POST" })
     }
     assertStoreAccess(identity);
 
-    const { error } = await supabase
+    const { data: updatedRow, error } = await supabase
       .from("whatsapp_lead_conversions")
       .update({
         status: input.status,
         notes: input.notes !== undefined ? input.notes : undefined,
       })
       .eq("id", input.lead_id)
-      .eq("store_id", identity.store_id);
+      .eq("store_id", identity.store_id)
+      .select("id, store_id, lead_code, lead_phone_e164, fbp, fbc, gclid, ctwa_clid, ad_id, campaign_id, entity_title, visitor_id")
+      .maybeSingle();
 
     if (error) {
       throw new Error(`Erro ao atualizar status do lead: ${error.message}`);
+    }
+
+    if (updatedRow && (input.status === "responded" || input.status === "converted")) {
+      try {
+        const { dispatchServerSidePixelConversion } = await import("@/services/omnichannel-attribution.server");
+        await dispatchServerSidePixelConversion(supabase, {
+          storeId: identity.store_id,
+          eventName: input.status === "converted" ? "Purchase" : "QualifiedLead",
+          eventId: `wa_lead_${updatedRow.id}_${input.status}`,
+          eventSource: "whatsapp_lead_status",
+          actionSource: "system_generated",
+          phone: (updatedRow as any).lead_phone_e164 || null,
+          fbp: (updatedRow as any).fbp || null,
+          fbc: (updatedRow as any).fbc || null,
+          gclid: (updatedRow as any).gclid || null,
+          ctwaClid: (updatedRow as any).ctwa_clid || null,
+          adId: (updatedRow as any).ad_id || null,
+          campaignId: (updatedRow as any).campaign_id || null,
+          customData: {
+            lead_code: updatedRow.lead_code,
+            entity_title: updatedRow.entity_title || undefined,
+            whatsapp_status: input.status,
+            currency: "BRL",
+            value: 0,
+          },
+        });
+      } catch {
+        // Nao bloqueia atualizacao de status no painel
+      }
     }
 
     return { success: true };

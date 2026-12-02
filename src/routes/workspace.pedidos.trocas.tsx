@@ -660,9 +660,12 @@ function ExchangesDashboardPage() {
           </Table>
         </div>
       ) : (
-        <div className="flex gap-4 overflow-x-auto scroll-area-carousel no-scrollbar pb-4 items-stretch min-h-144">
-          {KANBAN_COLUMNS.map((col) => {
-            const columnExchanges = filteredExchanges.filter((r: any) => r.status === col.id);
+        <div className="flex gap-4 overflow-x-auto scroll-area-kanban waesy-kanban-strip pb-4 items-stretch min-h-144">
+          {KANBAN_COLUMNS.map((col, colIdx) => {
+            const knownExchangeStatuses = new Set(KANBAN_COLUMNS.map((c) => c.id));
+            const columnExchanges = filteredExchanges.filter(
+              (r: any) => r.status === col.id || (colIdx === 0 && !knownExchangeStatuses.has(r.status)),
+            );
             return (
               <div
                 key={col.id}

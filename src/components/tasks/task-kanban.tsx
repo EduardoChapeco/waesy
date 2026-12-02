@@ -36,10 +36,14 @@ export function TaskKanbanBoard({
   onMoveTaskPhase,
   onNewTaskClick,
 }: TaskKanbanProps) {
-  const normalizedStages: KanbanStageDTO[] =
-    stages && stages.length > 0
-      ? stages.filter((s) => s.is_visible !== false)
-      : DEFAULT_STAGES;
+  const visibleStages = React.useMemo(() => {
+    if (!stages || stages.length === 0) return DEFAULT_STAGES;
+    const filtered = [...stages]
+      .filter((s) => s.is_visible !== false)
+      .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+    return filtered.length > 0 ? filtered : DEFAULT_STAGES;
+  }, [stages]);
+  const normalizedStages: KanbanStageDTO[] = visibleStages;
 
   const knownStageKeys = React.useMemo(
     () => new Set(normalizedStages.map((s) => s.stage_key)),
@@ -132,8 +136,8 @@ export function TaskKanbanBoard({
             onClick={onSelectTask}
           />
 
-          {/* Ações Rápidas de Mover Fase (Teclado / Hover) */}
-          <div className="absolute right-2 bottom-2 hidden group-hover/card:flex items-center gap-1 bg-muted rounded-xl p-1 border border-border/60">
+          {/* Ações Rápidas de Mover Fase (Teclado / Hover / Touch) */}
+          <div className="mt-2 flex sm:hidden sm:group-hover/card:flex sm:group-focus-within/card:flex sm:absolute sm:right-2 sm:bottom-2 sm:mt-0 items-center justify-end gap-1 bg-card rounded-xl p-1 border border-border/80">
             {colIdx > 0 && (
               <button
                 type="button"
@@ -190,8 +194,7 @@ export function TaskKanbanBoard({
     <FullViewportKanban
       columns={kanbanColumns}
       onDropItem={handleDropItem}
-      /* design-lint-ignore DL-02 reason:"Cálculo de viewport dinâmico para preencher altura exata do Kanban" expiry:"2027-12-31" */
-      className="h-[calc(100dvh-10.5rem)] sm:h-[calc(100dvh-9.5rem)] pb-2"
+      fitViewport
     />
   );
 }

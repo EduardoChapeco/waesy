@@ -46,7 +46,7 @@ function normalizeTestimonialList(rawList: any[]): NormalizedTestimonial[] {
       const avatarUrl = String(item?.avatarUrl ?? item?.avatar_url ?? "").trim() || undefined;
       const role = String(item?.role ?? item?.subtitle ?? "").trim() || undefined;
       const rawRating = Number(item?.rating);
-      const rating = Number.isFinite(rawRating) && rawRating >= 1 ? Math.min(5, Math.round(rawRating)) : 5;
+      const rating = Number.isFinite(rawRating) && rawRating >= 1 ? Math.min(5, Math.round(rawRating)) : 0;
       return {
         id: String(item?.id || `rev_${idx}`),
         name,

@@ -803,6 +803,7 @@ export const requestTravelQuote = createServerFn({ method: "POST" })
       contact_email: z.string().optional(),
       budget_tier: z.enum(["economy", "standard", "premium", "luxury"]).default("standard"),
       special_notes: z.string().optional(),
+      pets: z.array(z.any()).max(10).optional(),
       attribution: z.record(z.any()).optional(),
     })
   )
@@ -885,6 +886,7 @@ export const requestTravelQuote = createServerFn({ method: "POST" })
           childrenAges: normalizedAges.length > 0 ? normalizedAges : data.children_ages,
           roomOccupancies: normalizedRooms,
           roomsDistribution: normalizedRooms,
+          pets: Array.isArray(data.pets) ? data.pets : undefined,
           tripType: data.trip_type,
           mealPlan: data.meal_plan || null,
           tripReason: data.trip_reason || null,
@@ -898,6 +900,12 @@ export const requestTravelQuote = createServerFn({ method: "POST" })
           attribution: data.attribution || null,
         });
         leadId = captured.leadId;
+        if (leadId) {
+          await supabase
+            .from("travel_quotes")
+            .update({ lead_id: leadId })
+            .eq("id", inserted.id);
+        }
 
         if (data.attribution && typeof data.attribution === "object") {
           const attr = data.attribution as Record<string, any>;
@@ -1092,6 +1100,7 @@ export const listAgencyTravelQuotes = createServerFn({ method: "GET" })
           quotesMap.set(r.id, {
             id: r.id,
             store_id: r.store_id,
+            lead_id: r.lead_id || meta.lead_id || null,
             origin_city: meta.origin_city || "A definir",
             origin_iata: meta.origin_iata || null,
             destination_city: r.destination || "Destino a cotar",

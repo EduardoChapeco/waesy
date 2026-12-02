@@ -3,8 +3,14 @@ import {
   mergeCustomFieldMaps,
   normalizeCustomFieldMap,
 } from "@/lib/niches/unified-field-bridge";
-import { resolveKanbanStageSynonym } from "@/lib/niches/kanban-niche-taxonomy";
+import { resolveKanbanStageSynonym, isArchivedOrIgnoredLead } from "@/lib/niches/kanban-niche-taxonomy";
 import { buildBrazilPhoneVariants, sanitizePhoneDigits } from "@/lib/phone-match";
+import {
+  buildCanonicalPhoneVariants,
+  canonicalizeWhatsAppPhoneDigits,
+  canonicalizeWhatsAppPhoneE164,
+} from "@/lib/whatsapp-canonical-phone";
+import { resolveContactCaptureSuppression } from "@/lib/whatsapp-contact-suppression.server";
 import { isSyntheticPlaceholderEmail } from "@/lib/contact-sanitize";
 import { sanitizeTripRange } from "@/lib/travel/trip-dates";
 import { mergeTouchpointWithFrequency } from "@/lib/attribution-journey";
@@ -45,6 +51,7 @@ export interface OmnichannelLeadInput {
   nicheId?: string | null;
   customFields?: Record<string, unknown> | null;
   fieldLabelsMap?: Record<string, string>;
+  bypassSuppressionCheck?: boolean;
 }
 
 export interface OmnichannelLeadResult {
@@ -52,6 +59,7 @@ export interface OmnichannelLeadResult {
   leadId: string | null;
   customerId: string | null;
   createdNewLead: boolean;
+  suppressedAsNonLead?: boolean;
   reason?: string;
 }
 
@@ -212,21 +220,52 @@ export async function ingestOmnichannelLead(
   }
 
   const cleanName = String(input.fullName || "").trim() || "Cliente Interessado";
-  const cleanPhone = sanitizePhoneDigits(input.phone) || normalizeCleanPhone(input.phone);
-  const rawPhoneDisplay = String(input.phone || "").trim() || cleanPhone || null;
+  const canonicalPhoneE164 = canonicalizeWhatsAppPhoneE164(input.phone);
+  const canonicalDigits = canonicalizeWhatsAppPhoneDigits(input.phone);
+  const cleanPhone = canonicalDigits || sanitizePhoneDigits(input.phone) || normalizeCleanPhone(input.phone);
+  const rawPhoneDisplay = canonicalPhoneE164 || String(input.phone || "").trim() || cleanPhone || null;
   const rawCleanEmail = normalizeCleanEmail(input.email);
   const cleanEmail = rawCleanEmail && !isSyntheticPlaceholderEmail(rawCleanEmail) ? rawCleanEmail : null;
   const cleanDoc = String(input.document || "").replace(/\D/g, "") || undefined;
-  const phoneVariants = buildBrazilPhoneVariants(rawPhoneDisplay || cleanPhone);
+  const phoneVariants = Array.from(
+    new Set([
+      ...buildBrazilPhoneVariants(rawPhoneDisplay || cleanPhone),
+      ...buildCanonicalPhoneVariants(rawPhoneDisplay || cleanPhone),
+    ]),
+  );
   const phoneDigitVariants = Array.from(
     new Set(
-      [cleanPhone, ...phoneVariants.map((v) => sanitizePhoneDigits(v))].filter((d) => d.length >= 8),
+      [cleanPhone, canonicalDigits || "", ...phoneVariants.map((v) => sanitizePhoneDigits(v))].filter(
+        (d) => d.length >= 8,
+      ),
     ),
   );
   const normalizedPrimaryDigits =
     cleanPhone.length >= 8 && cleanPhone.length <= 15
       ? cleanPhone
       : phoneDigitVariants[0] || null;
+
+  // 0. Barreira Zero-Trust de Supressão Comercial (própria loja, equipe, fornecedores ou contatos ignorados)
+  if (!input.bypassSuppressionCheck && !input.leadId && (rawPhoneDisplay || cleanPhone.length >= 8)) {
+    try {
+      const suppression = await resolveContactCaptureSuppression(db, {
+        storeId: input.storeId,
+        phone: rawPhoneDisplay || cleanPhone,
+      });
+      if (suppression.suppressed) {
+        return {
+          success: true,
+          leadId: null,
+          customerId: null,
+          createdNewLead: false,
+          suppressedAsNonLead: true,
+          reason: `suppressed:${suppression.reason || suppression.contactScope}`,
+        };
+      }
+    } catch {
+      // Resiliente em mocks enxutos sem tabelas de supressão
+    }
+  }
 
   // 1. Validar existencia da loja e carregar labels de campos customizados se existirem
   let fieldLabelsMap = input.fieldLabelsMap || {};
@@ -399,8 +438,31 @@ export async function ingestOmnichannelLead(
 
       if (Array.isArray(candidates) && candidates.length > 0) {
         const digitVariantSet = new Set(phoneDigitVariants);
+        // Se existe registro explicitamente ignorado como não-lead para este telefone, não recriar automaticamente!
+        if (!input.bypassSuppressionCheck && digitVariantSet.size > 0) {
+          const explicitlyIgnored = candidates.find((c: any) => {
+            if ((c?.custom_fields as any)?.ignored_as_non_lead !== true) return false;
+            const candDigits = sanitizePhoneDigits(c.phone_normalized_digits || c.phone);
+            if (candDigits.length < 8) return false;
+            return (
+              digitVariantSet.has(candDigits) ||
+              buildBrazilPhoneVariants(candDigits).some((cv) => digitVariantSet.has(sanitizePhoneDigits(cv)))
+            );
+          });
+          if (explicitlyIgnored) {
+            return {
+              success: true,
+              leadId: null,
+              customerId: explicitlyIgnored.customer_id || null,
+              createdNewLead: false,
+              suppressedAsNonLead: true,
+              reason: "suppressed:ignored_lead_history",
+            };
+          }
+        }
+
         existingLead = candidates.find((c: any) => {
-          if (!isActiveOpenLeadRow(c)) return false;
+          if (!isActiveOpenLeadRow(c) || isArchivedOrIgnoredLead(c)) return false;
           const candDigits = sanitizePhoneDigits(c.phone_normalized_digits || c.phone);
           if (candDigits.length >= 8) {
             if (digitVariantSet.has(candDigits)) return true;
@@ -610,6 +672,29 @@ export async function ingestOmnichannelLead(
       .select("id")
       .single();
 
+    if (insertRes.error && String((insertRes.error as any).code || "") === "23505" && phoneDigitVariants.length > 0) {
+      // Recuperação atômica em corrida concorrente contra uq_leads_crm_active_store_phone
+      const recoveryOr = [
+        ...phoneDigitVariants.slice(0, 6).map((dv) => `phone_normalized_digits.eq.${dv}`),
+        ...phoneVariants.slice(0, 6).map((v) => `phone.eq.${v}`),
+      ];
+      const { data: winner } = await db
+        .from("leads_crm")
+        .select("id, customer_id")
+        .eq("store_id", input.storeId)
+        .not("status", "in", "(won,closed,lost,archived,ignored,disqualified)")
+        .or(recoveryOr.join(","))
+        .order("created_at", { ascending: true })
+        .limit(1)
+        .maybeSingle();
+      if (winner?.id) {
+        leadId = winner.id;
+        customerId = winner.customer_id || null;
+        createdNewLead = false;
+        insertRes = { data: { id: winner.id }, error: null } as any;
+      }
+    }
+
     if (insertRes.error) {
       // Fallback caso coluna opcional falhe ou constraint de status antiga rejeite slug de nicho
       const minimalPayload = {
@@ -642,8 +727,10 @@ export async function ingestOmnichannelLead(
       };
     }
 
-    leadId = insertRes.data.id;
-    createdNewLead = true;
+    if (!leadId) {
+      leadId = insertRes.data.id;
+      createdNewLead = true;
+    }
   }
 
   // 4. Deduplicar e vincular ao Cadastro Unico do Cliente (`customers_crm`)
@@ -662,13 +749,26 @@ export async function ingestOmnichannelLead(
 
     if (!customerId) {
       try {
+        const { canonicalizeWhatsAppPhoneE164 } = await import("@/lib/whatsapp-canonical-phone");
+        const canonicalLeadPhone = canonicalizeWhatsAppPhoneE164(rawPhoneDisplay || cleanPhone);
         let custRow: any = null;
-        if (cleanPhone) {
+        if (canonicalLeadPhone) {
+          const { data } = await db
+            .from("customers_crm")
+            .select("id, custom_fields")
+            .eq("store_id", input.storeId)
+            .eq("canonical_phone_e164", canonicalLeadPhone)
+            .is("deleted_at", null)
+            .maybeSingle();
+          custRow = data;
+        }
+        if (!custRow && cleanPhone) {
           const { data } = await db
             .from("customers_crm")
             .select("id, custom_fields")
             .eq("store_id", input.storeId)
             .eq("phone", rawPhoneDisplay || cleanPhone)
+            .is("deleted_at", null)
             .maybeSingle();
           custRow = data;
         }
@@ -678,6 +778,7 @@ export async function ingestOmnichannelLead(
             .select("id, custom_fields")
             .eq("store_id", input.storeId)
             .eq("email", cleanEmail)
+            .is("deleted_at", null)
             .maybeSingle();
           custRow = data;
         }
@@ -693,7 +794,7 @@ export async function ingestOmnichannelLead(
             })
             .eq("id", custRow.id);
         } else {
-          const { data: insertedCust } = await db
+          const { data: insertedCust, error: insCustErr } = await db
             .from("customers_crm")
             .insert({
               store_id: input.storeId,
@@ -701,6 +802,7 @@ export async function ingestOmnichannelLead(
               full_name: cleanName,
               name: cleanName,
               phone: rawPhoneDisplay,
+              ...(canonicalLeadPhone ? { canonical_phone_e164: canonicalLeadPhone } : {}),
               email: cleanEmail,
               document: resolvedDoc,
               channel: input.source,
@@ -710,7 +812,18 @@ export async function ingestOmnichannelLead(
             })
             .select("id")
             .maybeSingle();
-          if (insertedCust?.id) customerId = insertedCust.id;
+          if (insertedCust?.id) {
+            customerId = insertedCust.id;
+          } else if (insCustErr && String((insCustErr as any).code || "") === "23505" && canonicalLeadPhone) {
+            const { data: racedCust } = await db
+              .from("customers_crm")
+              .select("id")
+              .eq("store_id", input.storeId)
+              .eq("canonical_phone_e164", canonicalLeadPhone)
+              .is("deleted_at", null)
+              .maybeSingle();
+            if (racedCust?.id) customerId = racedCust.id;
+          }
         }
 
         if (customerId) {
@@ -763,6 +876,54 @@ export async function ingestOmnichannelLead(
     } catch {
       // Nao critico
     }
+  }
+
+  if (leadId && createdNewLead) {
+    const cf = normalizeCustomFieldMap(input.customFields);
+    try {
+      const { enrollLeadInMatchingWorkflows } = await import("./marketing-cadence.server");
+      await enrollLeadInMatchingWorkflows(db, {
+        storeId: input.storeId,
+        triggerType: "lead_created",
+        leadId,
+        customerId,
+        recipientPhone: rawPhoneDisplay || cleanPhone,
+        recipientEmail: cleanEmail,
+        recipientName: cleanName,
+        context: {
+          source: input.source,
+          source_listing_title: input.sourceListingTitle || null,
+          destination: resolvedDestination || null,
+          travel_start: resolvedStart || null,
+          travel_end: resolvedEnd || null,
+          price_formatted:
+            typeof input.estimatedValueCents === "number" && input.estimatedValueCents > 0
+              ? (input.estimatedValueCents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })
+              : null,
+          package_url: typeof cf.package_url === "string" ? cf.package_url : null,
+        },
+      });
+    } catch {}
+
+    try {
+      const { maybeTriggerAutoQuoteWhatsAppOnLeadCreated } = await import("./travel-auto-quote-whatsapp.server");
+      await maybeTriggerAutoQuoteWhatsAppOnLeadCreated(db, {
+        storeId: input.storeId,
+        leadId,
+        customerId,
+        recipientPhone: rawPhoneDisplay || cleanPhone,
+        recipientName: cleanName,
+        destination: resolvedDestination,
+        travelStart: resolvedStart,
+        travelEnd: resolvedEnd,
+        paxAdults: resolvedAdults,
+        paxChildren: resolvedChildren,
+        estimatedValueCents: input.estimatedValueCents ?? null,
+        sourceListingId: input.sourceListingId || null,
+        sourceListingTitle: input.sourceListingTitle || null,
+        customFields: cf,
+      });
+    } catch {}
   }
 
   if (leadId && resolvedDestination) {

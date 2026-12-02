@@ -1,4 +1,4 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { Building, Building2, Check, ChevronsUpDown, User } from "lucide-react";
 import { useState } from "react";
@@ -17,6 +17,7 @@ interface TenantSwitcherProps {
 export function TenantSwitcher({ identity }: TenantSwitcherProps) {
  const [open, setOpen] = useState(false);
  const router = useRouter();
+ const queryClient = useQueryClient();
 
  const activeStoreId = identity.store_id || identity.memberships[0]?.store_id || null;
  const activeMembership = identity.memberships.find((m) => m.store_id === activeStoreId) || identity.memberships[0];
@@ -26,6 +27,7 @@ export function TenantSwitcher({ identity }: TenantSwitcherProps) {
  return setTenantContext({ data: { store_id } });
  },
  onSuccess: () => {
+ queryClient.clear();
  router.invalidate();
  setOpen(false);
  },

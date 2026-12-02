@@ -2,6 +2,7 @@ import React, { useState, useMemo } from "react";
 import { Plane, Bus, Ship, Anchor, Layers, Hotel, Calendar, Compass, MapPin, Clock, Check, ChevronRight, ExternalLink, MessageCircle, Share2, Sliders, Sun, CloudSun, CloudRain, ShieldCheck, ShieldAlert, Camera, Star, Coffee, Car, Ticket, Users, Utensils, ArrowRight, Info, Luggage, X, Edit3, Navigation } from 'lucide-react';
 import { Button } from "@/components/ui/button";
 import { formatMoney } from "@/lib/money";
+import { calcDepositAndBalancePlan } from "@/lib/pricing/price-calculator";
 import { cn } from "@/lib/utils";
 import { useWindowSizeClass } from "@/hooks/use-mobile";
 import type { TravelPackageData } from "@/types/travel-package";
@@ -151,6 +152,8 @@ export function TravelPackageDetailView({
  const feeFreeInstallments = maxInstallments > 0 ? Math.min(maxInstallments, paymentConditions?.installments_fee_free || maxInstallments) : 0;
  const pixDiscountPercent = paymentConditions?.pix_discount_percent || 0;
  const depositPercent = paymentConditions?.deposit_percent || 0;
+ const applyDepositRule = Boolean(paymentConditions?.use_store_deposit_rule || depositPercent > 0);
+ const fullPaymentBeforeDeparture = Boolean(paymentConditions?.full_payment_before_departure);
 
  const selectedDeparture = departureOptions.find(d => (d.id || "") === selectedDepartureId) || departureOptions[0] || null;
  const effectivePriceCents = (selectedDeparture?.price_override_cents && selectedDeparture.price_override_cents > 0)
@@ -164,6 +167,14 @@ export function TravelPackageDetailView({
  const formattedInstallment = installmentCents > 0 ? formatMoney(installmentCents) : "—";
  const pixTotalCents = pixDiscountPercent > 0 && totalCents > 0 ? Math.round(totalCents * (1 - pixDiscountPercent / 100)) : totalCents;
  const formattedPixTotal = pixTotalCents > 0 ? formatMoney(pixTotalCents) : "—";
+ const depositBalancePlan = calcDepositAndBalancePlan({
+   totalCents,
+   depositPercent: applyDepositRule ? depositPercent : 0,
+   applyDepositRule,
+   fullPaymentBeforeDeparture,
+   departureDate: selectedDeparture?.departure_date || null,
+   balanceDeadlineDays: paymentConditions?.balance_deadline_days ?? 0,
+ });
 
  const toggleDay = (day: number) => {
  setExpandedDays((prev) => ({ ...prev, [day]: !prev[day] }));
@@ -432,8 +443,10 @@ export function TravelPackageDetailView({
  {currentTab === "destination" && (
  <div className="flex flex-col w-full space-y-6 animate-in fade-in duration-200">
  {/* Hero Panorâmico com Gradiente Editorial */}
- <div className="relative w-full aspect-video min-h-64 sm:h-96 max-h-96 overflow-hidden sm:rounded-b-lg">
+ <div className="relative w-full aspect-video min-h-64 sm:h-96 max-h-96 overflow-hidden sm:rounded-b-lg bg-muted">
+ {heroImage && (
  <img src={heroImage} alt={productTitle} className="absolute inset-0 size-full object-cover" />
+ )}
  <div className="absolute inset-0 bg-neutral-950/75" />
  <div className="absolute bottom-0 left-0 w-full p-5 sm:p-7 flex flex-col justify-end text-neutral-50">
  {(destination.country || destination.region || destination.state) && (
@@ -686,12 +699,18 @@ export function TravelPackageDetailView({
  {/* Foto com anel gradiente de viagem */}
  <div className="relative shrink-0">
  <div className="size-20 rounded-full p-1 bg-border">
- <div className="size-full bg-background rounded-full p-1 overflow-hidden">
+ <div className="size-full bg-background rounded-full p-1 overflow-hidden flex items-center justify-center">
+ {(resort.cover_image_url || heroImage) ? (
  <img
  src={resort.cover_image_url || heroImage}
  alt={resort.name || "Resort"}
  className="size-full object-cover rounded-full"
  />
+ ) : (
+ <span className="text-xs font-bold text-muted-foreground uppercase">
+ {(resort.name || "H").slice(0, 2)}
+ </span>
+ )}
  </div>
  </div>
  <span className="absolute bottom-0 right-0 size-5 bg-sky-500 text-primary-foreground rounded-full flex items-center justify-center ring-2 ring-background">
@@ -800,10 +819,18 @@ export function TravelPackageDetailView({
  )}
  </div>
  </div>
- {depositPercent > 0 ? (
- <span className="text-xs font-mono font-bold text-primary">
- Sinal: {depositPercent}%
- </span>
+ {applyDepositRule && depositBalancePlan.depositPercent > 0 ? (
+   <div className="text-right space-y-1">
+     <span className="text-xs font-mono font-bold text-primary block">
+       Sinal {depositBalancePlan.depositPercent}%: {formatMoney(depositBalancePlan.depositCents)}
+     </span>
+     {totalCents > 0 && (
+       <span className="text-2xs text-muted-foreground font-mono block">
+         Saldo: {formatMoney(depositBalancePlan.balanceCents)}
+         {fullPaymentBeforeDeparture ? " · Quitação até o embarque" : ""}
+       </span>
+     )}
+   </div>
  ) : totalCents > 0 ? (
  <span className="text-xs font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
  Melhor Tarifa

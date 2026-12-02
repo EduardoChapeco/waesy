@@ -1311,7 +1311,7 @@ export const getPlatformApiIntegrations = createServerFn({ method: "GET" }).hand
  meta_app_id: integrations.meta_app_id || "",
  meta_app_secret: integrations.meta_app_secret_encrypted || integrations.meta_app_secret ? "••••••••••••••••" : "",
  google_client_id: integrations.google_client_id || "",
- google_client_secret: integrations.google_client_secret ? "••••••••••••••••" : "",
+ google_client_secret: (integrations as any).google_client_secret_encrypted || integrations.google_client_secret ? "••••••••••••••••" : "",
  active_services: integrations.active_services || {
  maps: integrations.mapbox_token ? "active" : "unconfigured",
  payments: integrations.stripe_public_key ? "active" : "unconfigured",
@@ -1395,6 +1395,18 @@ export const updatePlatformApiIntegrations = createServerFn({ method: "POST" })
        ? encryptSecret(existingMetaAppSecret)
        : "";
 
+ const submittedGoogleClientSecret = input.google_client_secret && !input.google_client_secret.includes("••••")
+   ? input.google_client_secret.trim()
+   : "";
+ const existingGoogleSecret = existingIntegrations.google_client_secret_encrypted || existingIntegrations.google_client_secret || "";
+ const googleClientSecretEncrypted = submittedGoogleClientSecret
+   ? encryptSecret(submittedGoogleClientSecret)
+   : existingGoogleSecret && existingIntegrations.google_client_secret_encrypted
+     ? existingIntegrations.google_client_secret_encrypted
+     : existingGoogleSecret && !String(existingGoogleSecret).includes("••••")
+       ? encryptSecret(existingGoogleSecret)
+       : "";
+
  const updatedIntegrations = {
  ...existingIntegrations,
  mapbox_token: cleanValue(input.mapbox_token, existingIntegrations.mapbox_token),
@@ -1421,7 +1433,8 @@ export const updatePlatformApiIntegrations = createServerFn({ method: "POST" })
  meta_app_secret: "",
  meta_app_secret_encrypted: metaAppSecretEncrypted,
  google_client_id: cleanValue(input.google_client_id, existingIntegrations.google_client_id),
- google_client_secret: cleanValue(input.google_client_secret, existingIntegrations.google_client_secret),
+ google_client_secret: "",
+ google_client_secret_encrypted: googleClientSecretEncrypted,
  abacatepay_api_key: cleanValue(input.abacatepay_api_key, existingIntegrations.abacatepay_api_key),
  mercadopago_access_token: cleanValue(input.mercadopago_access_token, existingIntegrations.mercadopago_access_token),
  paypal_client_id: cleanValue(input.paypal_client_id, existingIntegrations.paypal_client_id),
@@ -1438,9 +1451,20 @@ export const updatePlatformApiIntegrations = createServerFn({ method: "POST" })
  updated_by: admin.id,
  };
 
+ const currentAdConfig = (existingSettings.global_ad_network as Record<string, any>) || {};
+ const syncedAdNetwork = {
+ ...currentAdConfig,
+ ...(updatedIntegrations.meta_app_id ? { meta_app_id: updatedIntegrations.meta_app_id } : {}),
+ ...(metaAppSecretEncrypted ? { meta_app_secret_encrypted: metaAppSecretEncrypted } : {}),
+ ...(updatedIntegrations.google_client_id ? { google_client_id: updatedIntegrations.google_client_id } : {}),
+ ...(googleClientSecretEncrypted ? { google_client_secret_encrypted: googleClientSecretEncrypted } : {}),
+ updated_at: new Date().toISOString(),
+ };
+
  const updatedSettings = {
  ...existingSettings,
  integrations: updatedIntegrations,
+ global_ad_network: syncedAdNetwork,
  };
 
  const { error: updateErr } = await db

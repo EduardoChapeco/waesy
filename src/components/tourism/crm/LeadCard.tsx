@@ -1,12 +1,19 @@
 import React, { useMemo } from 'react';
-import { MessageSquare, Clock, MapPin, Calendar, Users, CheckCircle2, ChevronRight, ChevronLeft, UserCheck, MoreVertical, Edit3, FileText, Plane, Trash2, AlertTriangle, Paperclip, ShieldCheck, Bell, Tag } from 'lucide-react';
+import { MessageSquare, Clock, MapPin, Calendar, Users, CheckCircle2, ChevronRight, ChevronLeft, UserCheck, MoreVertical, Edit3, FileText, Plane, Trash2, AlertTriangle, Paperclip, ShieldCheck, Bell, Tag, EyeOff, PawPrint } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { formatMoney } from '@/lib/money';
 import { formatDateOnlyBr, formatCompactDateTime } from '@/lib/datetime';
+import { computeLeadVitality } from '@/lib/conversation-vitality';
 import { cn } from '@/lib/utils';
+import {
+  sanitizeKanbanLeadDestination,
+  sanitizeKanbanLeadTitle,
+  sanitizeKanbanPeriodLabel,
+} from '@/lib/travel/lead-display-sanitizer';
+import { formatTravelPetsSummary, normalizeTravelPetsList } from '@/lib/tourism/pets';
 
 export interface LeadCardProps {
   lead: any;
@@ -19,6 +26,7 @@ export interface LeadCardProps {
   onOpenFlightGrid?: (lead: any) => void;
   onStageChange?: (leadId: string, newStage: string) => void;
   onPromote?: (leadId: string) => void;
+  onIgnoreLead?: (lead: any, scope?: "ignored" | "internal_team" | "supplier") => void;
   onDelete?: (leadId: string) => void;
   prevStageId?: string | null;
   nextStageId?: string | null;
@@ -46,19 +54,30 @@ export function LeadCard({
   onOpenFlightGrid,
   onStageChange,
   onPromote,
+  onIgnoreLead,
   onDelete,
   prevStageId,
   nextStageId,
 }: LeadCardProps) {
+  const displayFullName = useMemo(
+    () => sanitizeKanbanLeadTitle(lead?.full_name, lead?.phone),
+    [lead?.full_name, lead?.phone],
+  );
+
+  const displayDestination = useMemo(
+    () => sanitizeKanbanLeadDestination(lead?.destination, lead?.destination_tags || lead?.custom_fields?.destination_tags),
+    [lead?.destination, lead?.destination_tags, lead?.custom_fields?.destination_tags],
+  );
+
   const initials = useMemo(() => {
-    if (!lead?.full_name) return 'L';
-    return lead.full_name
+    if (!displayFullName) return 'L';
+    return displayFullName
       .split(' ')
       .map((n: string) => n[0])
       .slice(0, 2)
       .join('')
       .toUpperCase();
-  }, [lead?.full_name]);
+  }, [displayFullName]);
 
   // Tempo de permanência na etapa calculado com base em updated_at ou created_at
   const stageTimer = useMemo(() => {
@@ -72,18 +91,26 @@ export function LeadCard({
     return `${diffDays}d`;
   }, [lead.updated_at, lead.created_at]);
 
-  // Staleness calculation (inactivity since last contact)
+  // Vitalidade real do lead (separa "Cliente aguardando nossa equipe" vs "Lead esfriando / sem retorno" e ignora etapas fechadas)
   const staleness = useMemo(() => {
-    const lastDate = lead.last_contacted_at || lead.created_at;
-    if (!lastDate) return { isStale: false, isCold: false, days: 0 };
-    const diffMs = Math.abs(new Date().getTime() - new Date(lastDate).getTime());
-    const days = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+    const v = computeLeadVitality({
+      status: lead.status,
+      pipeline_stage: lead.pipeline_stage,
+      staleness_status: lead.staleness_status,
+      last_contacted_at: lead.last_contacted_at,
+      follow_up_at: lead.follow_up_at,
+      created_at: lead.created_at,
+      updated_at: lead.updated_at,
+      custom_fields: lead.custom_fields,
+    });
     return {
-      days,
-      isStale: days >= 5 && days < 10,
-      isCold: days >= 10,
+      days: v.daysInactive,
+      isStale: v.isStale,
+      isCold: v.isCold,
+      label: v.label,
+      tone: v.tone,
     };
-  }, [lead.last_contacted_at, lead.created_at]);
+  }, [lead.status, lead.pipeline_stage, lead.staleness_status, lead.last_contacted_at, lead.follow_up_at, lead.created_at, lead.updated_at, lead.custom_fields]);
 
   // Pax & room formatting (preserving exact per-room distribution & child ages)
   const paxBreakdown = useMemo(() => {
@@ -133,7 +160,8 @@ export function LeadCard({
 
   // Travel dates formatting (civil date-only, sem shift -1 dia em UTC-3)
   const travelPeriod = useMemo(() => {
-    if (lead.interest_period) return lead.interest_period;
+    const cleanPeriod = sanitizeKanbanPeriodLabel(lead.interest_period);
+    if (cleanPeriod) return cleanPeriod;
     if (!lead.travel_start) return null;
     const start = formatDateOnlyBr(lead.travel_start, { shortMonth: true });
     if (!lead.travel_end) return start;
@@ -186,8 +214,8 @@ export function LeadCard({
   const cleanPhone = (lead.phone || '').replace(/\D/g, '');
   const whatsappUrl = cleanPhone
     ? `https://wa.me/55${cleanPhone}?text=${encodeURIComponent(
-        `Olá ${lead.full_name}, tudo bem? Sou da equipe comercial da agência de viagens. Gostaria de dar andamento à sua viagem ${
-          lead.destination ? `para ${lead.destination}` : ''
+        `Olá ${displayFullName}, tudo bem? Sou da equipe comercial da agência de viagens. Gostaria de dar andamento à sua viagem ${
+          displayDestination && displayDestination !== 'Destino a definir' ? `para ${displayDestination}` : ''
         }.`
       )}`
     : null;
@@ -255,6 +283,39 @@ export function LeadCard({
     return null;
   }, [lead.destination]);
 
+  const leadSearchProfile = useMemo(() => {
+    const cf = lead.custom_fields && typeof lead.custom_fields === "object" ? lead.custom_fields : {};
+    const originCity = String(
+      lead.origin_city || cf.origin_city || cf.departure_city || cf.cidade_origem || "",
+    ).trim();
+    const budgetCents = Number(lead.budget_max_cents || cf.budget_max_cents || 0);
+    const budgetText = String(lead.budget_text || cf.budget || cf.orcamento || "").trim();
+    const hotelPref = String(
+      lead.hotel_category || cf.hotel_category || cf.hotel_preference || cf.categoria_hotel || "",
+    ).trim();
+    const boardBasis = String(
+      lead.board_basis || cf.board_basis || cf.regime_alimentacao || "",
+    ).trim();
+    const occasion = String(
+      lead.travel_reason || cf.occasion || cf.travel_reason || cf.motivo_viagem || "",
+    ).trim();
+    const rawNeed = String(
+      cf.need_summary || cf.search_summary || lead.message || lead.notes || "",
+    )
+      .replace(/\s+/g, " ")
+      .trim();
+    const sourceLabel = String(lead.source || cf.channel || "").trim();
+    return {
+      originCity: originCity || null,
+      budgetDisplay: budgetCents > 0 ? `Até ${formatMoney(budgetCents)}` : budgetText || null,
+      hotelPref: hotelPref || null,
+      boardBasis: boardBasis || null,
+      occasion: occasion || null,
+      needSummary: rawNeed || null,
+      sourceLabel: sourceLabel || null,
+    };
+  }, [lead]);
+
   return (
     <div
       role="button"
@@ -277,8 +338,8 @@ export function LeadCard({
       {/* Topo do Card: Nome em Destaque + WhatsApp 1-Clique + Menu Contextual */}
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
-          <h4 className="font-bold text-sm text-foreground tracking-tight leading-snug break-words group-hover:text-primary transition-colors">
-            {lead.full_name}
+          <h4 className="font-bold text-sm text-foreground tracking-tight leading-snug break-words line-clamp-2 group-hover:text-primary transition-colors">
+            {displayFullName}
           </h4>
           {lead.phone && (
             <p className="text-2xs text-muted-foreground font-mono tabular-nums mt-1">
@@ -364,6 +425,26 @@ export function LeadCard({
                 </>
               )}
 
+              {onIgnoreLead && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem /* design-lint-ignore DL-15 reason:"Primitivo Radix com foco por teclado nativo e indicador visual focus:bg-accent no componente base" expiry:"2027-12-31" */
+                    onClick={() => onIgnoreLead(lead, "ignored")}
+                    className="text-muted-foreground hover:text-foreground font-medium cursor-pointer"
+                  >
+                    <EyeOff className="size-4 mr-2" />
+                    Ignorar no Funil (Não é Lead)
+                  </DropdownMenuItem>
+                  <DropdownMenuItem /* design-lint-ignore DL-15 reason:"Primitivo Radix com foco por teclado nativo e indicador visual focus:bg-accent no componente base" expiry:"2027-12-31" */
+                    onClick={() => onIgnoreLead(lead, "internal_team")}
+                    className="text-muted-foreground hover:text-foreground font-medium cursor-pointer"
+                  >
+                    <Users className="size-4 mr-2" />
+                    Marcar como Equipe / Interno
+                  </DropdownMenuItem>
+                </>
+              )}
+
               {onDelete && (
                 <DropdownMenuItem /* design-lint-ignore DL-15 reason:"Primitivo Radix com foco por teclado nativo e indicador visual focus:bg-accent no componente base" expiry:"2027-12-31" */
                   onClick={() => onDelete(lead.id)}
@@ -378,12 +459,14 @@ export function LeadCard({
         </div>
       </div>
 
-      {/* Corpo Estruturado: Roteiro, Datas e Valores Financeiros */}
+      {/* Corpo Estruturado: Roteiro, Datas, Preferências de Busca e Valores Financeiros */}
       <div className="space-y-2">
         <div className="space-y-1 text-xs">
           <div className="flex items-start gap-2 text-foreground font-semibold">
             <MapPin className="size-3.5 text-primary shrink-0 mt-1" />
-            <span className="line-clamp-2 text-anti-truncate">{lead.destination || 'Destino a definir'}</span>
+            <span className="line-clamp-2 text-anti-truncate">
+              {leadSearchProfile.originCity ? `${leadSearchProfile.originCity} → ${displayDestination}` : displayDestination}
+            </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-3 text-2xs text-muted-foreground">
@@ -392,13 +475,59 @@ export function LeadCard({
               <span>{paxBreakdown.total}</span>
             </span>
             {travelPeriod && (
-              <span className="inline-flex items-center gap-1">
+              <span className="inline-flex items-center gap-1 min-w-0">
                 <Calendar className="size-3 text-muted-foreground shrink-0" />
-                <span>{travelPeriod}</span>
+                <span className="line-clamp-1">{travelPeriod}</span>
               </span>
             )}
+            {(() => {
+              const cardPets = normalizeTravelPetsList(lead.custom_fields?.pets);
+              if (cardPets.length === 0) return null;
+              return (
+                <span className="inline-flex items-center gap-1 text-primary font-medium shrink-0">
+                  <PawPrint className="size-3 shrink-0" />
+                  <span>{formatTravelPetsSummary(cardPets)}</span>
+                </span>
+              );
+            })()}
           </div>
         </div>
+
+        {(leadSearchProfile.budgetDisplay ||
+          leadSearchProfile.hotelPref ||
+          leadSearchProfile.boardBasis ||
+          leadSearchProfile.occasion ||
+          leadSearchProfile.needSummary) && (
+          <div className="px-3 py-2 rounded-lg bg-muted/40 space-y-2 text-2xs">
+            <div className="flex flex-wrap items-center gap-2">
+              {leadSearchProfile.budgetDisplay && (
+                <span className="font-semibold text-foreground bg-background px-2 py-1 rounded">
+                  {leadSearchProfile.budgetDisplay}
+                </span>
+              )}
+              {leadSearchProfile.hotelPref && (
+                <span className="text-muted-foreground bg-background px-2 py-1 rounded">
+                  {leadSearchProfile.hotelPref}
+                </span>
+              )}
+              {leadSearchProfile.boardBasis && (
+                <span className="text-muted-foreground bg-background px-2 py-1 rounded">
+                  {leadSearchProfile.boardBasis}
+                </span>
+              )}
+              {leadSearchProfile.occasion && (
+                <span className="text-primary font-medium bg-primary/10 px-2 py-1 rounded">
+                  {leadSearchProfile.occasion}
+                </span>
+              )}
+            </div>
+            {leadSearchProfile.needSummary && (
+              <p className="text-muted-foreground leading-snug line-clamp-2 break-words">
+                {leadSearchProfile.needSummary}
+              </p>
+            )}
+          </div>
+        )}
 
         {/* Faixa Financeira: Valor Estimado da Venda em Tabular-Nums */}
         {lead.estimated_value_cents > 0 && (
@@ -459,20 +588,18 @@ export function LeadCard({
         )}
       </div>
 
-      {/* Alerta de Inatividade / Staleness + Status de Proposta Kanban */}
-      {(staleness.isStale || staleness.isCold) && (
+      {/* Alerta de Vitalidade / Inatividade (nunca exibe em estágios finalizados) */}
+      {staleness.label && (
         <div
           className={cn(
             'text-2xs font-medium inline-flex items-center gap-2',
-            staleness.isCold
+            staleness.tone === 'danger'
               ? 'text-rose-600 dark:text-rose-400'
               : 'text-warning-strong'
           )}
         >
           <AlertTriangle className="size-3 shrink-0" />
-          <span>
-            {staleness.isCold ? 'Inativo há' : 'Sem resposta há'} {staleness.days}d
-          </span>
+          <span>{staleness.label}</span>
         </div>
       )}
       {Boolean(lead.custom_fields?.proposal_status || lead.status === 'proposal' || lead.status === 'qualifying') && (

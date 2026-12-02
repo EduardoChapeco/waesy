@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { CrudActionsMenu } from "@/components/ui/crud-actions-menu";
-import { getStoreSettings } from "@/services/store.functions";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { listTravelVisas, updateTravelVisaStatus, deleteTravelVisa } from "@/services/travel-visas.functions";
 import {
   evaluateUsVisaDs160ConsularTies,
@@ -23,9 +23,9 @@ import { playCashRegisterSound, playMessageChime } from "@/lib/audio-chimes";
 
 export const Route = createFileRoute("/workspace/turismo/vistos")({
   head: () => ({ meta: [{ title: "Vistos Consulares | Workspace Waesy" }] }),
-  loader: async () => {
+  loader: async ({ context }) => {
     try {
-      const store = await getStoreSettings().catch(() => null);
+      const store = await ensureWorkspaceStoreSettings((context as any)?.queryClient);
       return { store };
     } catch (err) {
       console.error("[loader:workspace.turismo.vistos] Unhandled loader error:", err);
@@ -51,6 +51,12 @@ function WorkspaceVisasPage() {
   >("clt");
   const [dsMonthsInJob, setDsMonthsInJob] = useState(0);
   const [dsMonthlyIncomeCents, setDsMonthlyIncomeCents] = useState(0);
+  const [dsHasIncomeTaxReturn, setDsHasIncomeTaxReturn] = useState(false);
+  const [dsHasProperty, setDsHasProperty] = useState(false);
+  const [dsHasDependents, setDsHasDependents] = useState(false);
+  const [dsHasRelatives, setDsHasRelatives] = useState(false);
+  const [dsEstimatedCostCents, setDsEstimatedCostCents] = useState(0);
+  const [dsPlannedStayDays, setDsPlannedStayDays] = useState(0);
   const [dsEvaluation, setDsEvaluation] = useState<VisaDs160EvaluationResult | null>(null);
   const [mrzLine1, setMrzLine1] = useState("");
   const [mrzLine2, setMrzLine2] = useState("");
@@ -69,16 +75,16 @@ function WorkspaceVisasPage() {
       occupationType: dsEmploymentType,
       employmentTenureMonths: dsMonthsInJob,
       monthlyIncomeCents: dsMonthlyIncomeCents,
-      hasIncomeTaxReturn: dsMonthlyIncomeCents >= 250000,
-      hasPropertyInBrazil: dsMonthsInJob >= 12,
-      hasDependentsInBrazil: true,
-      hasRelativesInDestination: false,
+      hasIncomeTaxReturn: dsHasIncomeTaxReturn,
+      hasPropertyInBrazil: dsHasProperty,
+      hasDependentsInBrazil: dsHasDependents,
+      hasRelativesInDestination: dsHasRelatives,
       relativesLegalStatus: "none",
       previousInternationalTrips: [],
       previousVisaRefusal: false,
       tripSponsorType: "self",
-      estimatedTripCostCents: 1500000,
-      plannedStayDays: 10,
+      estimatedTripCostCents: dsEstimatedCostCents,
+      plannedStayDays: dsPlannedStayDays,
     });
     setDsEvaluation(evalRes);
 
@@ -348,6 +354,43 @@ function WorkspaceVisasPage() {
                       className="h-11 min-h-11 rounded-lg text-xs"
                     />
                   </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-muted-foreground">Custo Estimado da Viagem (R$)</label>
+                    <Input
+                      type="number"
+                      value={Math.round(dsEstimatedCostCents / 100)}
+                      onChange={(e) => setDsEstimatedCostCents((Number(e.target.value) || 0) * 100)}
+                      className="h-11 min-h-11 rounded-lg text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-muted-foreground">Dias Planejados</label>
+                    <Input
+                      type="number"
+                      value={dsPlannedStayDays}
+                      onChange={(e) => setDsPlannedStayDays(Number(e.target.value) || 0)}
+                      className="h-11 min-h-11 rounded-lg text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 text-xs">
+                  <label className="flex items-center gap-2 cursor-pointer min-h-11">
+                    <input type="checkbox" checked={dsHasIncomeTaxReturn} onChange={(e) => setDsHasIncomeTaxReturn(e.target.checked)} />
+                    <span>Declara Imposto de Renda (IRPF)</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer min-h-11">
+                    <input type="checkbox" checked={dsHasProperty} onChange={(e) => setDsHasProperty(e.target.checked)} />
+                    <span>Possui Imóvel / Patrimônio no Brasil</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer min-h-11">
+                    <input type="checkbox" checked={dsHasDependents} onChange={(e) => setDsHasDependents(e.target.checked)} />
+                    <span>Possui Dependentes no Brasil</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer min-h-11">
+                    <input type="checkbox" checked={dsHasRelatives} onChange={(e) => setDsHasRelatives(e.target.checked)} />
+                    <span>Possui Parentes nos EUA</span>
+                  </label>
                 </div>
 
                 {dsEvaluation ? (

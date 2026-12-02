@@ -3,6 +3,7 @@ import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { ErrorState } from "@/components/state/states";
 import { toast } from "sonner";
 import {
+  AlertTriangle,
   CheckCircle2,
   Loader2,
   MessageSquare,
@@ -50,11 +51,12 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { resetStoreChatHistoryLocal } from "@/services/chat.functions";
 import { getRealtimeChannel } from "@/services/realtime-channel";
-import { getStoreSettings } from "@/services/store.functions";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import {
   deleteWorkspaceWhatsAppInstance,
   disconnectWhatsAppInstance,
   listWorkspaceWhatsAppInstances,
+  reprocessStoreWhatsAppOutbox,
   syncWhatsAppChatsFromEvolution,
   syncWhatsAppDeltaNow,
   syncWhatsAppInstanceStatus,
@@ -64,10 +66,12 @@ import {
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/workspace/atendimento/whatsapp")({
-  head: () => ({ meta: [{ title: "Canais WhatsApp — Atendimento" }] }),
-  loader: async () => {
+  staleTime: 60_000,
+  gcTime: 300_000,
+  head: () => ({ meta: [{ title: "Canais — Atendimento" }] }),
+  loader: async ({ context }) => {
     try {
-      const store = await getStoreSettings();
+      const store = await ensureWorkspaceStoreSettings((context as any)?.queryClient);
       const instances = await listWorkspaceWhatsAppInstances({
         data: { store_id: store?.id },
       });
@@ -90,6 +94,9 @@ export const Route = createFileRoute("/workspace/atendimento/whatsapp")({
 function getStatusMeta(inst: WhatsAppChannelInstanceDTO) {
   if (inst.is_active && inst.status === "connected") {
     return { label: "Conectado", dotClass: "bg-success", tone: "text-success" };
+  }
+  if (inst.status === "degraded") {
+    return { label: "Oscilação / Reconectando", dotClass: "bg-warning", tone: "text-warning-strong" };
   }
   if (inst.status === "revoked") {
     return { label: "Sessão Revogada", dotClass: "bg-destructive", tone: "text-destructive" };
@@ -129,10 +136,11 @@ function WorkspaceAtendimentoWhatsAppPage() {
   const [deleteTarget, setDeleteTarget] = useState<WhatsAppChannelInstanceDTO | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
-  // Higienização local
+  // Higienização local e reprocessamento de fila
   const [resetModalOpen, setResetModalOpen] = useState(false);
   const [resetCode, setResetCode] = useState("");
   const [isResetting, setIsResetting] = useState(false);
+  const [isReprocessingQueue, setIsReprocessingQueue] = useState(false);
 
   useEffect(() => {
     if (!store?.id) return;
@@ -161,15 +169,34 @@ function WorkspaceAtendimentoWhatsAppPage() {
       )
       .subscribe();
 
+    const liveProbeTimer = setTimeout(() => {
+      listWorkspaceWhatsAppInstances({ data: { store_id: store.id } })
+        .then(async (currentList) => {
+          const evoInstances = (currentList || []).filter(
+            (i) => i.provider === "evolution_api" && i.is_active !== false,
+          );
+          if (evoInstances.length > 0) {
+            await Promise.allSettled(
+              evoInstances.map((i) =>
+                syncWhatsAppInstanceStatus({ data: { id: i.id, storeId: store.id } }),
+              ),
+            );
+            refreshQuietly();
+          }
+        })
+        .catch(() => {});
+    }, 300);
+
     const deltaTimer = setTimeout(() => {
       syncWhatsAppDeltaNow({ data: { storeId: store.id } })
         .then((res) => {
           if (res && !res.skipped) refreshQuietly();
         })
         .catch(() => {});
-    }, 900);
+    }, 1800);
 
     return () => {
+      clearTimeout(liveProbeTimer);
       clearTimeout(deltaTimer);
       rt.unsubscribe();
     };
@@ -178,6 +205,17 @@ function WorkspaceAtendimentoWhatsAppPage() {
   const reloadInstances = async () => {
     setIsRefreshing(true);
     try {
+      const currentList = await listWorkspaceWhatsAppInstances({ data: { store_id: store?.id } });
+      const evoInstances = (currentList || []).filter(
+        (i) => i.provider === "evolution_api" && i.is_active !== false,
+      );
+      if (evoInstances.length > 0) {
+        await Promise.allSettled(
+          evoInstances.map((i) =>
+            syncWhatsAppInstanceStatus({ data: { id: i.id, storeId: store?.id } }),
+          ),
+        );
+      }
       const updated = await listWorkspaceWhatsAppInstances({ data: { store_id: store?.id } });
       setInstances(updated || []);
     } catch (err: any) {
@@ -257,12 +295,30 @@ function WorkspaceAtendimentoWhatsAppPage() {
   const handleDisconnectInstance = async (inst: WhatsAppChannelInstanceDTO) => {
     try {
       await disconnectWhatsAppInstance({
-        data: { id: inst.id, storeId: store?.id, deepDisconnect: false },
+        data: { id: inst.id, storeId: store?.id, deepDisconnect: true },
       });
-      toast.success(`Sessão "${inst.display_name}" desconectada.`);
+      toast.success(`Sessão "${inst.display_name}" desconectada e limpa na VPS.`);
       await reloadInstances();
     } catch (err: any) {
       toast.error(err?.message || "Erro ao desconectar aparelho.");
+    }
+  };
+
+  const handleReprocessOutboxQueue = async () => {
+    setIsReprocessingQueue(true);
+    try {
+      const res = await reprocessStoreWhatsAppOutbox({
+        data: { storeId: store?.id, includeDeadLetter: false },
+      });
+      toast.success(
+        res.requeuedCount > 0
+          ? `${res.requeuedCount} envio(s) recolocado(s) na fila. Aceitos: ${res.worker?.accepted ?? 0}.`
+          : `Fila verificada. Envios aceitos: ${res.worker?.accepted ?? 0}.`,
+      );
+    } catch (err: any) {
+      toast.error(err?.message || "Não foi possível reprocessar a fila de envios.");
+    } finally {
+      setIsReprocessingQueue(false);
     }
   };
 
@@ -309,14 +365,14 @@ function WorkspaceAtendimentoWhatsAppPage() {
     <div className="w-full px-0 sm:px-4 space-y-6">
       {loadError ? (
         <ErrorState
-          title="Falha ao carregar canais WhatsApp"
+          title="Falha ao carregar canais de atendimento"
           description={loadError}
           onRetry={() => router.invalidate()}
         />
       ) : null}
       <AtendimentoSubmoduleHeader
         activeKey="whatsapp"
-        title="Canais WhatsApp"
+        title="Canais"
         showPrimaryChatCta={false}
         rightSlot={
           <>
@@ -394,9 +450,25 @@ function WorkspaceAtendimentoWhatsAppPage() {
                     <span>Setor: {String(inst.public_config?.department || "Geral")}</span>
                     <span>•</span>
                     <span>
-                      Conexão: {inst.provider === "meta_cloud_api" ? "Meta Cloud Oficial" : "WhatsApp Web (QR Code)"}
+                      Conexão:{" "}
+                      {inst.provider === "instagram_graph_api"
+                        ? "Instagram Direct (Graph API)"
+                        : inst.provider === "meta_cloud_api"
+                          ? "Meta Cloud Oficial"
+                          : "WhatsApp Web (QR Code)"}
                     </span>
                   </div>
+
+                  {!isConnected &&
+                    (inst.status === "revoked" || inst.status === "degraded" || inst.status === "error") &&
+                    (inst.last_error_message || inst.public_config?.diagnostic_reason) && (
+                      <div className="flex items-start gap-2 rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                        <AlertTriangle className="size-4 shrink-0 mt-1" />
+                        <span className="leading-snug">
+                          {inst.last_error_message || String(inst.public_config?.diagnostic_reason || "")}
+                        </span>
+                      </div>
+                    )}
                 </div>
 
                 <div className="pt-3 border-t border-border/50 flex items-center gap-2">
@@ -482,18 +554,30 @@ function WorkspaceAtendimentoWhatsAppPage() {
           <h2 className="text-sm font-semibold text-foreground">
             Operação da Fila
           </h2>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => setResetModalOpen(true)}
-            className="h-11 min-h-11 px-4 rounded-lg text-xs font-medium text-destructive border-destructive/40 hover:bg-destructive/10 gap-2 shrink-0 focus-visible:ring-2 focus-visible:ring-destructive"
-          >
-            <Trash2 className="size-4" />
-            <span>Resetar Histórico Local</span>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleReprocessOutboxQueue}
+              disabled={isReprocessingQueue}
+              className="h-11 min-h-11 px-4 rounded-lg text-xs font-medium border-border/60 gap-2 shrink-0 focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              <RefreshCw className={cn("size-4", isReprocessingQueue && "animate-spin motion-reduce:animate-none")} />
+              <span>Reprocessar Fila</span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setResetModalOpen(true)}
+              className="h-11 min-h-11 px-4 rounded-lg text-xs font-medium text-destructive border-destructive/40 hover:bg-destructive/10 gap-2 shrink-0 focus-visible:ring-2 focus-visible:ring-destructive"
+            >
+              <Trash2 className="size-4" />
+              <span>Resetar Histórico Local</span>
+            </Button>
+          </div>
         </div>
 
-        <WhatsAppOperationsMetricsPanel />
+        <WhatsAppOperationsMetricsPanel storeId={store?.id} />
       </div>
 
       {/* Modal QR Code com isolamento por targetInstanceId e initialMode */}

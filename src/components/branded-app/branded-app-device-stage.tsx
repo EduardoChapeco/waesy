@@ -75,7 +75,8 @@ export function BrandedAppDeviceStage({
   const [qrOpen, setQrOpen] = useState(false);
   const [desktopModalOpen, setDesktopModalOpen] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [stageWidth, setStageWidth] = useState(MOBILE_VIEWPORT_WIDTH);
+  const [zoomMode, setZoomMode] = useState<"fit" | "100">("fit");
+  const [stageBounds, setStageBounds] = useState({ width: MOBILE_VIEWPORT_WIDTH + 48, height: MOBILE_VIEWPORT_HEIGHT + 48 });
   const [modalStageWidth, setModalStageWidth] = useState(960);
 
   const previewUrl = useMemo(() => {
@@ -87,20 +88,24 @@ export function BrandedAppDeviceStage({
     if (typeof window === "undefined") return;
     const el = stageWellRef.current;
     if (!el) return;
-    const updateWidth = () => {
+    const updateBounds = () => {
       const w = el.clientWidth;
+      const h = el.clientHeight;
       if (w > 0) {
-        setStageWidth(Math.max(240, w - 24));
+        setStageBounds({
+          width: Math.max(260, w - 32),
+          height: h > 0 ? Math.max(360, h - 32) : MOBILE_VIEWPORT_HEIGHT,
+        });
       }
     };
-    updateWidth();
+    updateBounds();
     if (typeof ResizeObserver !== "undefined") {
-      const observer = new ResizeObserver(updateWidth);
+      const observer = new ResizeObserver(updateBounds);
       observer.observe(el);
       return () => observer.disconnect();
     }
-    window.addEventListener("resize", updateWidth);
-    return () => window.removeEventListener("resize", updateWidth);
+    window.addEventListener("resize", updateBounds);
+    return () => window.removeEventListener("resize", updateBounds);
   }, []);
 
   useEffect(() => {
@@ -181,15 +186,23 @@ export function BrandedAppDeviceStage({
     }
   };
 
+  const effectiveDevice = previewMode === "splash" ? "mobile" : previewDevice;
   const targetViewportWidth =
-    previewDevice === "desktop" ? DESKTOP_VIEWPORT_WIDTH : MOBILE_VIEWPORT_WIDTH;
+    effectiveDevice === "desktop" ? DESKTOP_VIEWPORT_WIDTH : MOBILE_VIEWPORT_WIDTH;
   const targetViewportHeight =
-    previewDevice === "desktop" ? DESKTOP_VIEWPORT_HEIGHT : MOBILE_VIEWPORT_HEIGHT;
+    effectiveDevice === "desktop" ? DESKTOP_VIEWPORT_HEIGHT : MOBILE_VIEWPORT_HEIGHT;
   const stageScale = useMemo(() => {
-    const raw = stageWidth / targetViewportWidth;
-    return Math.max(0.24, Math.min(1, Number(raw.toFixed(4))));
-  }, [stageWidth, targetViewportWidth]);
+    if (zoomMode === "100") {
+      const maxWidthScale = stageBounds.width / targetViewportWidth;
+      return Math.max(0.32, Math.min(1, Number(maxWidthScale.toFixed(4))));
+    }
+    const widthScale = stageBounds.width / targetViewportWidth;
+    const heightScale = stageBounds.height / targetViewportHeight;
+    const raw = Math.min(widthScale, heightScale);
+    return Math.max(0.32, Math.min(1, Number(raw.toFixed(4))));
+  }, [stageBounds.height, stageBounds.width, targetViewportHeight, targetViewportWidth, zoomMode]);
   const scaledStageHeight = Math.round(targetViewportHeight * stageScale);
+  const zoomPercent = Math.round(stageScale * 100);
 
   const modalDesktopScale = useMemo(() => {
     const raw = modalStageWidth / DESKTOP_VIEWPORT_WIDTH;
@@ -198,103 +211,129 @@ export function BrandedAppDeviceStage({
   const scaledModalHeight = Math.round(DESKTOP_VIEWPORT_HEIGHT * modalDesktopScale);
 
   return (
-    <div className="rounded-2xl border border-border bg-card p-4 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Smartphone className="size-4 text-primary" weight="bold" />
-          <h3 className="text-xs font-semibold text-foreground">
-            Prévia ao Vivo
-          </h3>
+    <div className="flex-1 min-w-0 w-full h-full flex flex-col overflow-hidden bg-muted/25">
+      {/* Barra de Controles de Viewport estilo OmniBuilder (BuilderViewportFrame) */}
+      <div className="min-h-14 py-2 px-3 sm:px-4 border-b border-border/70 bg-card/90 flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <div className="flex items-center gap-1 rounded-xl bg-muted/50 p-1">
+            <Button
+              type="button"
+              variant={previewMode === "app" ? "secondary" : "ghost"}
+              onClick={() => onPreviewModeChange("app")}
+              className={cn(
+                "h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                previewMode === "app"
+                  ? "bg-background text-foreground hover:bg-background"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              App Ao Vivo
+            </Button>
+            <Button
+              type="button"
+              variant={previewMode === "splash" ? "secondary" : "ghost"}
+              onClick={() => onPreviewModeChange("splash")}
+              className={cn(
+                "h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                previewMode === "splash"
+                  ? "bg-background text-foreground hover:bg-background"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              Abertura
+            </Button>
+          </div>
+
+          {previewMode === "app" && (
+            <div className="flex items-center gap-1 rounded-xl bg-muted/50 p-1">
+              <Button
+                type="button"
+                variant={previewDevice === "mobile" ? "secondary" : "ghost"}
+                onClick={() => onPreviewDeviceChange("mobile")}
+                aria-label="Visualizar como celular (390px)"
+                className={cn(
+                  "h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 flex items-center justify-center cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  previewDevice === "mobile"
+                    ? "bg-background text-foreground hover:bg-background"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <Smartphone className="size-4" weight="bold" />
+                <span className="hidden xl:inline">Celular</span>
+              </Button>
+              <Button
+                type="button"
+                variant={previewDevice === "desktop" ? "secondary" : "ghost"}
+                onClick={() => onPreviewDeviceChange("desktop")}
+                aria-label="Visualizar em tela larga (1280px)"
+                className={cn(
+                  "h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 flex items-center justify-center cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  previewDevice === "desktop"
+                    ? "bg-background text-foreground hover:bg-background"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <Monitor className="size-4" weight="bold" />
+                <span className="hidden xl:inline">Desktop</span>
+              </Button>
+              {previewDevice === "desktop" && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => setDesktopModalOpen(true)}
+                  aria-label="Expandir palco desktop"
+                  className="size-11 min-h-11 min-w-11 p-0 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <ArrowsOutSimple className="size-4" weight="bold" />
+                </Button>
+              )}
+            </div>
+          )}
         </div>
-        <div className="flex items-center gap-2">
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="hidden sm:flex items-center gap-1 rounded-xl bg-muted/50 p-1">
+            <Button
+              type="button"
+              variant={zoomMode === "fit" ? "secondary" : "ghost"}
+              onClick={() => setZoomMode("fit")}
+              className={cn(
+                "h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                zoomMode === "fit"
+                  ? "bg-background text-foreground hover:bg-background"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              Ajustar ({zoomPercent}%)
+            </Button>
+            <Button
+              type="button"
+              variant={zoomMode === "100" ? "secondary" : "ghost"}
+              onClick={() => setZoomMode("100")}
+              className={cn(
+                "h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                zoomMode === "100"
+                  ? "bg-background text-foreground hover:bg-background"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              100%
+            </Button>
+          </div>
+
           {customDomainStatus === "active" && (
             <Badge variant="secondary" className="text-xs">
               Domínio Próprio
             </Badge>
           )}
-          <Badge variant="outline">
-            {previewDevice === "desktop" ? "1280px" : "390px"} · v{cacheVersion}
+          <Badge variant="outline" className="font-mono text-xs">
+            {effectiveDevice === "desktop" ? "1280px" : "390px"} · v{cacheVersion}
           </Badge>
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1 rounded-xl bg-muted/50 p-1">
-          <Button
-            type="button"
-            variant={previewMode === "app" ? "secondary" : "ghost"}
-            onClick={() => onPreviewModeChange("app")}
-            className={cn(
-              "h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              previewMode === "app"
-                ? "bg-background text-foreground hover:bg-background"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            App Ao Vivo
-          </Button>
-          <Button
-            type="button"
-            variant={previewMode === "splash" ? "secondary" : "ghost"}
-            onClick={() => onPreviewModeChange("splash")}
-            className={cn(
-              "h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              previewMode === "splash"
-                ? "bg-background text-foreground hover:bg-background"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            Abertura
-          </Button>
-        </div>
-
-        {previewMode === "app" && (
-          <div className="flex items-center gap-1 rounded-xl bg-muted/50 p-1">
-            <Button
-              type="button"
-              variant={previewDevice === "mobile" ? "secondary" : "ghost"}
-              onClick={() => onPreviewDeviceChange("mobile")}
-              aria-label="Visualizar como celular (390px)"
-              className={cn(
-                "size-11 min-h-11 min-w-11 p-0 rounded-lg flex items-center justify-center cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                previewDevice === "mobile"
-                  ? "bg-background text-foreground hover:bg-background"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              <Smartphone className="size-4" weight="bold" />
-            </Button>
-            <Button
-              type="button"
-              variant={previewDevice === "desktop" ? "secondary" : "ghost"}
-              onClick={() => onPreviewDeviceChange("desktop")}
-              aria-label="Visualizar em tela larga (1280px)"
-              className={cn(
-                "size-11 min-h-11 min-w-11 p-0 rounded-lg flex items-center justify-center cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                previewDevice === "desktop"
-                  ? "bg-background text-foreground hover:bg-background"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              <Monitor className="size-4" weight="bold" />
-            </Button>
-            {previewDevice === "desktop" && (
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => setDesktopModalOpen(true)}
-                aria-label="Expandir palco desktop"
-                className="size-11 min-h-11 min-w-11 p-0 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <ArrowsOutSimple className="size-4" weight="bold" />
-              </Button>
-            )}
-          </div>
-        )}
-      </div>
-
       {cityTargetingEnabled && previewMode === "app" && (
-        <div className="flex items-center gap-2 rounded-xl bg-muted/30 px-3 py-1">
+        <div className="border-b border-border/60 bg-background px-4 py-2 flex items-center gap-2 shrink-0">
           <MapPin className="size-4 text-primary shrink-0" weight="bold" />
           <Input
             value={previewCity}
@@ -305,14 +344,15 @@ export function BrandedAppDeviceStage({
         </div>
       )}
 
+      {/* Área Central do Canvas (Full-Bleed com dispositivo perfeitamente centralizado) */}
       <div
         ref={stageWellRef}
-        className="rounded-2xl bg-muted/30 p-3 flex flex-col items-center justify-start overflow-hidden"
+        className="flex-1 min-h-0 w-full overflow-y-auto p-4 sm:p-6 flex flex-col items-center justify-start"
       >
         {previewMode === "splash" ? (
           <div
             style={{ height: `${scaledStageHeight}px` }}
-            className="w-full flex justify-center overflow-hidden"
+            className="w-full flex justify-center overflow-hidden shrink-0"
           >
             <div
               style={{
@@ -340,7 +380,7 @@ export function BrandedAppDeviceStage({
             </div>
           </div>
         ) : (
-          <div className="w-full space-y-2">
+          <div className="w-full flex flex-col items-center gap-3 shrink-0">
             <div
               style={{ height: `${scaledStageHeight}px` }}
               className="w-full flex justify-center overflow-hidden"
@@ -383,15 +423,17 @@ export function BrandedAppDeviceStage({
         )}
       </div>
 
-      {/* Compartilhamento & QR Code */}
-      <div className="pt-2 border-t border-border/60 space-y-2">
-        <span className="text-xs font-mono text-muted-foreground block truncate">{appUrl}</span>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+      {/* Rodapé Compacto de Compartilhamento & QR Code */}
+      <div className="border-t border-border/70 bg-card/90 px-4 py-2 flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <span className="text-xs font-mono text-muted-foreground truncate min-w-0 max-w-full sm:max-w-md">
+          {appUrl}
+        </span>
+        <div className="flex items-center gap-2 shrink-0">
           <Button
             type="button"
             variant="outline"
             onClick={handleCopyUrl}
-            className="h-11 min-h-11 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {copied ? <Check className="size-4" weight="bold" /> : <Copy className="size-4" weight="bold" />}
             <span>{copied ? "Copiado" : "Copiar"}</span>
@@ -400,7 +442,7 @@ export function BrandedAppDeviceStage({
             type="button"
             variant="outline"
             onClick={() => setQrOpen(true)}
-            className="h-11 min-h-11 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <QrCode className="size-4" weight="bold" />
             <span>QR Code</span>
@@ -408,7 +450,7 @@ export function BrandedAppDeviceStage({
           <Button
             asChild
             variant="outline"
-            className="h-11 min-h-11 rounded-lg text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <a href={appUrl} target="_blank" rel="noopener noreferrer">
               <ArrowSquareOut className="size-4" weight="bold" />

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildDeterministicProposalItinerary,
+  extractOperatorQuoteDeterministically,
   normalizeExtractedQuoteResult,
   parseMoneyToCents,
 } from "./quote-ocr-normalizer";
@@ -106,5 +107,75 @@ describe("quote-ocr-normalizer (Corpus Real Downloads/orçamento)", () => {
     expect(weak.confidence_by_field.destination).toBeLessThan(0.6);
     expect(weak.confidence_by_field.pricing).toBeLessThan(0.6);
     expect(weak.review_flags.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("OCR/IA: mantém transfer como Regular (is_private=false) por padrão mesmo se IA enviar is_private=true ou Van/Executivo sem menção explícita a privativo", () => {
+    const out = normalizeExtractedQuoteResult({
+      destination: "Maragogi",
+      transfers: [
+        {
+          name: "Traslado Aeroporto Maceió / Hotel Maragogi / Aeroporto",
+          vehicle_type: "Van Executiva",
+          is_private: true,
+        },
+        {
+          name: "Transfer In+Out Regular Aeroporto / Resort",
+          vehicle_type: "Transfer Regular",
+          is_private: true,
+        },
+        {
+          name: "Transfer Privativo Aeroporto / Resort em Carro Executivo",
+          vehicle_type: "Carro Executivo",
+          is_private: true,
+        },
+      ],
+    });
+
+    expect(out.transfers).toHaveLength(3);
+    expect(out.transfers[0].is_private).toBe(false);
+    expect(out.transfers[1].is_private).toBe(false);
+    expect(out.transfers[2].is_private).toBe(true);
+  });
+
+  it("extrai conexões, aeroportos IATA, tempo de conexão e duração total de voos (OCR normalizer & determinístico)", () => {
+    const det = extractOperatorQuoteDeterministically(
+      "Operadora FRT\nDestino: Maceió\nVoo LATAM LA 3241 XAP -> GRU -> MCZ 10:15 17:45 1 conexão em GRU (espera de 2h 15m) duração total: 7h 30m\nVoo LATAM LA 3242 MCZ -> BSB -> XAP 13:05 18:55 1 conexão em BSB tempo de conexão: 1h 20m\nValor Total: R$ 6.615,60",
+    );
+    expect(det.flights).toHaveLength(2);
+    expect(det.flights?.[0]).toMatchObject({
+      origin_iata: "XAP",
+      destination_iata: "MCZ",
+      stops_count: 1,
+      connection_airports: ["GRU"],
+      connection_wait: "2h 15m",
+      total_duration: "7h 30m",
+    });
+    expect(det.flights?.[1]).toMatchObject({
+      origin_iata: "MCZ",
+      destination_iata: "XAP",
+      stops_count: 1,
+      connection_airports: ["BSB"],
+      connection_wait: "1h 20m",
+    });
+
+    const norm = normalizeExtractedQuoteResult({
+      destination: "Maceió",
+      flights: [
+        {
+          airline: "LATAM",
+          origin_iata: "XAP",
+          destination_iata: "MCZ",
+          stops_count: "1",
+          legs: [
+            { from_iata: "XAP", to_iata: "GRU", departure_time: "10:15", arrival_time: "11:45" },
+            { from_iata: "GRU", to_iata: "MCZ", departure_time: "14:00", arrival_time: "17:45" },
+          ],
+        },
+      ],
+    });
+    expect(norm.flights[0].stops_count).toBe(1);
+    expect(norm.flights[0].connection_airports).toEqual(["GRU"]);
+    expect(norm.flights[0].connection_wait).toBe("2h 15min");
+    expect(norm.flights[0].connection_details).toEqual([{ iata: "GRU", layover_duration: "2h 15min" }]);
   });
 });

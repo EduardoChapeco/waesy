@@ -73,6 +73,9 @@ export function TravelIntentAiImporter({
   const handleApply = () => {
     if (!preview) return;
     onApply(preview);
+    setRawText("");
+    setPreview(null);
+    setErrorMsg(null);
     setOpen(false);
   };
 
@@ -109,7 +112,7 @@ export function TravelIntentAiImporter({
 
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs text-muted-foreground">
-              O texto original é preservado no histórico do lead.
+              O texto original é consumido nos campos e salvo oculto dentro do card.
             </span>
             <Button
               type="button"
@@ -135,6 +138,14 @@ export function TravelIntentAiImporter({
               </div>
 
               <div className="space-y-2 text-xs text-muted-foreground">
+                {(preview.contact.fullName || preview.contact.whatsapp || preview.contact.email) && (
+                  <div>
+                    <strong className="text-foreground">Contato:</strong>{" "}
+                    {[preview.contact.fullName, preview.contact.whatsapp, preview.contact.email]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </div>
+                )}
                 <div>
                   <strong className="text-foreground">Destinos:</strong>{" "}
                   {preview.destinations.length > 0

@@ -289,11 +289,15 @@ export function EventoKanban({ eventId }: EventoKanbanProps) {
 
       {/* Quadro Kanban Canônico */}
       <FullViewportKanban /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
-        columns={columns.map((col) => ({
-          id: col.id,
-          title: col.nome,
-          color: col.cor_hex || "var(--color-indigo-500)",
-          items: tasks.filter((t) => t.coluna_id === col.id),
+        columns={columns.map((col, colIdx) => {
+          const knownColumnIds = new Set(columns.map((c) => c.id));
+          return {
+            id: col.id,
+            title: col.nome,
+            color: col.cor_hex || "var(--color-indigo-500)",
+            items: tasks.filter(
+              (t) => t.coluna_id === col.id || (colIdx === 0 && !knownColumnIds.has(t.coluna_id)),
+            ),
           renderItem: (task: any) => (
             <Card
               key={task.id}
@@ -369,7 +373,8 @@ export function EventoKanban({ eventId }: EventoKanbanProps) {
             </Card>
           ),
           emptyState: <span className="text-2xs">Nenhuma tarefa nesta etapa</span>,
-        }))}
+          };
+        })}
         className="waesy-kanban-viewport pb-2"
       />
     </div>

@@ -691,7 +691,7 @@ function HrPayrollPage() {
   };
 
   return (
-    <div className="flex-1 space-y-4 p-4 md:p-6 max-w-7xl mx-auto">
+    <div className="w-full space-y-6 pb-16">
       {/* ── NAVEGAÇÃO DE SUBMÓDULOS DE RH / DP ── */}
       <HrSubmoduleNavigation
         activeModule="folha"

@@ -63,6 +63,7 @@ export interface WaesyStudioShellProps {
   extraActions?: React.ReactNode;
   leftPanel?: React.ReactNode;
   rightPanel?: React.ReactNode;
+  fullBleedCanvas?: boolean;
   children: React.ReactNode;
   className?: string;
 }
@@ -87,6 +88,7 @@ export function WaesyStudioShell({
   extraActions,
   leftPanel,
   rightPanel,
+  fullBleedCanvas = false,
   children,
   className,
 }: WaesyStudioShellProps) {
@@ -118,7 +120,13 @@ export function WaesyStudioShell({
   };
 
   return (
-    <div className={cn("w-full min-h-dvh flex flex-col bg-background text-foreground", className)}>
+    <div
+      className={cn(
+        "w-full flex flex-col bg-background text-foreground",
+        fullBleedCanvas ? "h-dvh overflow-hidden" : "min-h-dvh",
+        className,
+      )}
+    >
       {/* Barra Superior Sticky Full-Page Studio */}
       <header className="sticky top-0 z-30 min-h-16 px-4 py-2 border-b border-border bg-background/95 backdrop-blur flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -262,13 +270,22 @@ export function WaesyStudioShell({
           </aside>
         )}
 
-        <main className="flex-1 min-w-0 overflow-y-auto bg-muted/20 p-4 sm:p-6">
+        <main
+          className={cn(
+            "flex-1 min-w-0 min-h-0",
+            fullBleedCanvas
+              ? "flex flex-col overflow-hidden bg-muted/40"
+              : "overflow-y-auto bg-muted/20 p-4 sm:p-6",
+          )}
+        >
           <div
             data-studio-format={activeFormat}
             data-studio-zoom={activeZoom}
             className={cn(
-              "space-y-6 transition-transform duration-150 motion-reduce:transition-none",
-              STUDIO_FORMAT_CONTAINER_CLASS[activeFormat],
+              "transition-transform duration-150 motion-reduce:transition-none",
+              fullBleedCanvas
+                ? "flex-1 min-h-0 flex flex-col w-full"
+                : cn("space-y-6", STUDIO_FORMAT_CONTAINER_CLASS[activeFormat]),
               STUDIO_ZOOM_SCALE_CLASS[activeZoom],
             )}
           >

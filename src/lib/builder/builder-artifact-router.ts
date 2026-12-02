@@ -1,5 +1,6 @@
 import type { StudioCanvasFormat, StudioDocumentKind } from "@/components/studio/WaesyStudioShell";
 import { sanitizeDocumentHtml } from "@/components/studio/WaesyDocumentEditor";
+import { escapeHtml as sanitizeEscapeHtml } from "@/lib/sanitize";
 import {
   addBlockToPage,
   createEmptyOmniPage,
@@ -178,13 +179,8 @@ export function resolveArtifactDisplayMeta(
   };
 }
 
-function escapeHtml(raw: unknown): string {
-  return String(raw ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
+const esc = (raw: unknown): string =>
+  sanitizeEscapeHtml(raw == null ? "" : String(raw));
 
 /**
  * Converte qualquer contentSchema estruturado (documento, apresentação 16:9, briefing,
@@ -195,7 +191,7 @@ export function contentSchemaToStudioHtml(
   fallbackTitle: string,
   docType?: string | null,
 ): string {
-  const safeFallback = escapeHtml(fallbackTitle || "Documento");
+  const safeFallback = esc(fallbackTitle || "Documento");
   if (!schema || typeof schema !== "object") {
     return `<h1>${safeFallback}</h1><p></p>`;
   }
@@ -211,12 +207,12 @@ export function contentSchemaToStudioHtml(
     if (slides.length > 0) {
       return slides
         .map((slide: any, idx: number) => {
-          const slideHeading = `<h1>${escapeHtml(slide?.title || `Slide ${idx + 1}`)}</h1>`;
-          const slideSubtitle = slide?.subtitle ? `<p><em>${escapeHtml(slide.subtitle)}</em></p>` : "";
+          const slideHeading = `<h1>${esc(slide?.title || `Slide ${idx + 1}`)}</h1>`;
+          const slideSubtitle = slide?.subtitle ? `<p><em>${esc(slide.subtitle)}</em></p>` : "";
           const bullets = Array.isArray(slide?.bullets) && slide.bullets.length > 0
-            ? `<ul>${slide.bullets.map((b: any) => `<li>${escapeHtml(b)}</li>`).join("")}</ul>`
+            ? `<ul>${slide.bullets.map((b: any) => `<li>${esc(b)}</li>`).join("")}</ul>`
             : "";
-          const body = slide?.body ? `<p>${escapeHtml(slide.body)}</p>` : "";
+          const body = slide?.body ? `<p>${esc(slide.body)}</p>` : "";
           return `${slideHeading}${slideSubtitle}${body}${bullets}`;
         })
         .join('<hr data-page-break="true" class="waesy-page-break" />');
@@ -226,26 +222,26 @@ export function contentSchemaToStudioHtml(
   const parts: string[] = [];
   if (typeof schema.executiveSummary === "string" && schema.executiveSummary.trim().length > 0) {
     parts.push(`<h1>${safeFallback}</h1>`);
-    parts.push(`<blockquote><p>${escapeHtml(schema.executiveSummary)}</p></blockquote>`);
+    parts.push(`<blockquote><p>${esc(schema.executiveSummary)}</p></blockquote>`);
   }
 
   if (Array.isArray(schema.sections) && schema.sections.length > 0) {
     for (const sec of schema.sections) {
       if (sec?.heading) {
-        parts.push(`<h2>${escapeHtml(sec.heading)}</h2>`);
+        parts.push(`<h2>${esc(sec.heading)}</h2>`);
       }
       if (Array.isArray(sec?.paragraphs)) {
         for (const p of sec.paragraphs) {
-          parts.push(`<p>${escapeHtml(p)}</p>`);
+          parts.push(`<p>${esc(p)}</p>`);
         }
       } else if (sec?.body) {
-        parts.push(`<p>${escapeHtml(sec.body)}</p>`);
+        parts.push(`<p>${esc(sec.body)}</p>`);
       }
       if (Array.isArray(sec?.bullets) && sec.bullets.length > 0) {
-        parts.push(`<ul>${sec.bullets.map((b: any) => `<li>${escapeHtml(b)}</li>`).join("")}</ul>`);
+        parts.push(`<ul>${sec.bullets.map((b: any) => `<li>${esc(b)}</li>`).join("")}</ul>`);
       }
       if (sec?.callout) {
-        parts.push(`<blockquote><p>${escapeHtml(sec.callout)}</p></blockquote>`);
+        parts.push(`<blockquote><p>${esc(sec.callout)}</p></blockquote>`);
       }
     }
     return parts.join("");
@@ -256,9 +252,9 @@ export function contentSchemaToStudioHtml(
   }
 
   if (typeof schema.caption === "string" || typeof schema.copyFeed === "string") {
-    const headline = schema.headline ? `<h2>${escapeHtml(schema.headline)}</h2>` : "";
+    const headline = schema.headline ? `<h2>${esc(schema.headline)}</h2>` : "";
     const text = schema.copyFeed || schema.caption || "";
-    return `${headline}<p>${escapeHtml(text)}</p>`;
+    return `${headline}<p>${esc(text)}</p>`;
   }
 
   if (parts.length > 0) {

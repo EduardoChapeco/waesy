@@ -154,6 +154,26 @@ function PublicTravelVoucherPage() {
     });
   });
 
+  const itineraryItems = Array.isArray((voucher as any).itinerary) && (voucher as any).itinerary.length > 0
+    ? (voucher as any).itinerary
+    : (Array.isArray(trip?.itinerary) ? trip.itinerary : []);
+  itineraryItems.forEach((day: any, idx: number) => {
+    companionSections.push({
+      id: `itinerary-${idx}`,
+      type: "tour",
+      badge: `Dia ${day.day_number || day.day || idx + 1}`,
+      title: day.title || `Dia ${idx + 1}`,
+      subtitle: [day.city || day.location, day.date].filter(Boolean).join(" · "),
+      details: [
+        ...(day.description ? [{ label: "Programação", value: day.description, highlight: true }] : []),
+        ...(day.hotel_name ? [{ label: "Pernoite", value: day.hotel_name }] : []),
+        ...(Array.isArray(day.included_meals) && day.included_meals.length > 0
+          ? [{ label: "Refeições", value: day.included_meals.join(", ") }]
+          : []),
+      ],
+    });
+  });
+
   if (voucher.insurance && (voucher.insurance.provider || voucher.insurance.policy_number)) {
     companionSections.push({
       id: "insurance",

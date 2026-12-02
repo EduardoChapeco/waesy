@@ -61,7 +61,7 @@ function CarRentalDetailPage() {
   const [paymentPreference, setPaymentPreference] = useState<"pay_at_pickup" | "pay_now">("pay_at_pickup");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const dailyRateBrl = car ? Math.round((car.priceCents || 13900) / 100 / 3) : 139;
+  const dailyRateBrl = car && car.priceCents > 0 ? Math.round(car.priceCents / 100 / 3) : 0;
   const totalBrl = dailyRateBrl * days;
 
   const handleBooking = async (e: React.FormEvent) => {

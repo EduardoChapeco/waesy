@@ -450,9 +450,9 @@ export const searchTravelSuppliers = createServerFn({ method: 'GET' })
       }
 
       const { data: rows, error } = await q;
-      if (error) return [];
+      if (error) throw new Error('Erro ao buscar fornecedores: ' + error.message);
       return rows || [];
-    } catch {
-      return [];
+    } catch (err: any) {
+      throw new Error(err?.message || 'Erro ao buscar fornecedores.');
     }
   });

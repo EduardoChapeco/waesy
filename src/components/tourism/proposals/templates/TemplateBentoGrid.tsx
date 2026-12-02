@@ -6,8 +6,9 @@
 import type React from "react";
 import { type Proposal } from "@/services/proposals";
 import { formatCurrency, formatDate } from "@/lib/formatters";
-import { buildBaseViewModel } from "@/lib/adapters";
+import { buildBaseViewModel } from "@/lib/tourism/adapters";
 import { resolveProposalCanvasTheme } from "@/lib/tourism/proposal-theme-palettes";
+import { formatFlightStopsSummary } from "@/lib/tourism/flight-connections";
 import {
   getTourMetaLine,
   getTransferBadgeLabel,
@@ -207,9 +208,7 @@ export default function TemplateBentoGrid({ proposal: p, agency }: TemplateProps
                     </div>
                     <div className="flex-1 border-t border-dashed p-border-main text-center pt-1">
                       <span className="text-xs font-semibold p-text-muted">
-                        {(f.stops_count ?? f.stops ?? 0) === 0
-                          ? "Direto"
-                          : `${f.stops_count ?? f.stops} Parada(s)`}
+                        {formatFlightStopsSummary(f, { compactDirectLabel: true })}
                         {f.baggage_rules ? ` · ${f.baggage_rules}` : ""}
                       </span>
                     </div>

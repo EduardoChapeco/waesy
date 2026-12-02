@@ -276,13 +276,25 @@ export function sanitizeProposalToHotOfferPayload(params: {
     0,
     Math.round(
       Number(
-        proposal.pricing?.final_total_cents ||
+        proposal.pricing?.total_price_cents ||
+          proposal.pricing?.total_cents ||
+          proposal.pricing?.final_total_cents ||
           proposal.pricing?.subtotal_cents ||
+          proposal.pricing?.base_price_cents ||
           0
       )
     )
   );
-  const installmentsMax = Math.max(1, Number(proposal.pricing?.installments_max || 10));
+  const optionMaxInstallments = Array.isArray(proposal.pricing?.installments_options)
+    ? proposal.pricing.installments_options.reduce((max: number, opt: any) => {
+        const count = Number(opt?.installments || opt?.months || opt || 0);
+        return Number.isFinite(count) && count > max ? count : max;
+      }, 0)
+    : 0;
+  const installmentsMax = Math.max(
+    1,
+    Number(proposal.pricing?.installments_max || optionMaxInstallments || 10)
+  );
   const installmentValueCents =
     proposal.pricing?.installment_value_cents && proposal.pricing.installment_value_cents > 0
       ? Math.round(proposal.pricing.installment_value_cents)
@@ -365,8 +377,8 @@ export function sanitizeProposalToHotOfferPayload(params: {
     destination_state: null,
     destination_country: "Brasil",
     origin_city: firstFlight?.origin_city || null,
-    origin_iata: firstFlight?.origin_code || null,
-    destination_iata: firstFlight?.destination_code || null,
+    origin_iata: firstFlight?.origin_iata || firstFlight?.origin_code || firstFlight?.origin || null,
+    destination_iata: firstFlight?.destination_iata || firstFlight?.destination_code || firstFlight?.destination || null,
     departure_date: proposal.travel_start_date ? proposal.travel_start_date.slice(0, 10) : null,
     return_date: proposal.travel_end_date ? proposal.travel_end_date.slice(0, 10) : null,
     nights_count: nightsCount,

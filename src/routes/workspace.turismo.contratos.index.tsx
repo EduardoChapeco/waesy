@@ -13,24 +13,26 @@ import { listAgencyTravelContracts, deleteTravelContract, duplicateTravelContrac
 import { AgencyClausesEditorModal } from "@/components/tourism/contract/agency-clauses-editor-modal";
 import { ContractAddendumsSheet } from "@/components/tourism/contract/contract-addendums-sheet";
 import { NewTravelContractSheet } from "@/components/tourism/contract/new-travel-contract-sheet";
-import { getStoreSettings } from "@/services/store.functions";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 import { formatMoney } from "@/lib/money";
 
 export const Route = createFileRoute("/workspace/turismo/contratos/")({
+  staleTime: 60_000,
+  gcTime: 300_000,
   head: () => ({
     meta: [{ title: "Contratos Turísticos | Workspace Waesy" }],
   }),
-  loader: async () => {
+  loader: async ({ context }) => {
     try {
-    const [contracts, store] = await Promise.all([
-      listAgencyTravelContracts().catch(() => []),
-      getStoreSettings().catch(() => null),
-    ]);
-    return { contracts: contracts || [], store };
-    } catch (err) {
+      const [contracts, store] = await Promise.all([
+        listAgencyTravelContracts(),
+        ensureWorkspaceStoreSettings((context as any)?.queryClient),
+      ]);
+      return { contracts: contracts || [], store, loadError: null as string | null };
+    } catch (err: any) {
       console.error("[loader:workspace.turismo.contratos.index] Unhandled error:", err);
-      return { contracts: null, store: null };
+      return { contracts: null, store: null, loadError: err?.message || "Erro ao carregar contratos." };
     }
   },
   component: WorkspaceContractsIndexPage,

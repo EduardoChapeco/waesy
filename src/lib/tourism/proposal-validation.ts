@@ -1,14 +1,16 @@
 export interface ExportableProposalShape {
   title?: string | null;
+  subtitle?: string | null;
   destination?: string | null;
   destination_city?: string | null;
   status?: string | null;
   total?: number | null;
   total_price_cents?: number | null;
-  pricing?: { total_price_cents?: number | null } | null;
+  pricing?: { total_price_cents?: number | null; total_cents?: number | null } | null;
   flights?: unknown[] | null;
   hotels?: unknown[] | null;
   transfers?: unknown[] | null;
+  cruises?: unknown[] | null;
   tours?: unknown[] | null;
   itinerary?: unknown[] | null;
   includes?: unknown[] | null;
@@ -16,6 +18,7 @@ export interface ExportableProposalShape {
   sections?: unknown[] | null;
   web_page?: { blocks?: unknown[] | null } | null;
   summary?: string | null;
+  special_notes?: string | null;
 }
 
 export interface ProposalExportValidationResult {
@@ -47,6 +50,7 @@ export function validateProposalForExport(
     (Array.isArray(proposal.flights) && proposal.flights.length > 0) ||
     (Array.isArray(proposal.hotels) && proposal.hotels.length > 0) ||
     (Array.isArray(proposal.transfers) && proposal.transfers.length > 0) ||
+    (Array.isArray(proposal.cruises) && proposal.cruises.length > 0) ||
     (Array.isArray(proposal.tours) && proposal.tours.length > 0) ||
     (Array.isArray(proposal.itinerary) && proposal.itinerary.length > 0) ||
     (Array.isArray(proposal.includes) && proposal.includes.length > 0) ||
@@ -54,7 +58,9 @@ export function validateProposalForExport(
     (Array.isArray(proposal.sections) && proposal.sections.length > 0) ||
     (Array.isArray(proposal.web_page?.blocks) &&
       proposal.web_page.blocks.length > 0) ||
-    Boolean(proposal.summary?.trim());
+    Boolean(proposal.summary?.trim()) ||
+    Boolean(proposal.subtitle?.trim()) ||
+    Boolean(proposal.special_notes?.trim());
 
   if (!hasContent) {
     errors.push(
@@ -64,6 +70,7 @@ export function validateProposalForExport(
 
   const totalCents =
     proposal.pricing?.total_price_cents ??
+    proposal.pricing?.total_cents ??
     proposal.total_price_cents ??
     (typeof proposal.total === "number" ? Math.round(proposal.total * 100) : 0);
 

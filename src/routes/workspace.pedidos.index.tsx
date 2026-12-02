@@ -19,7 +19,7 @@ import { StatTile, SegmentedControl } from "@/design-system/components";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { listOrders, updateOrderStatus } from "@/services/order.functions";
 import { approvePayment } from "@/services/payment.functions";
-import { getStoreSettings } from "@/services/store.functions";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { getNicheSemantics } from "@/lib/niches/niche-semantics";
 import { formatMoney } from "@/lib/money";
 import { formatDateTime } from "@/lib/datetime";
@@ -29,8 +29,10 @@ import { KDSPage } from "@/components/workspace/orders/kds-order-manager";
 import { Kanban } from "lucide-react";
 
 export const Route = createFileRoute("/workspace/pedidos/")({
+ staleTime: 60_000,
+ gcTime: 300_000,
  head: () => ({ meta: [{ title: "Pedidos | Workspace Waesy" }] }),
- loader: async () => {
+ loader: async ({ context }) => {
    try {
  let loadError: string | null = null;
  const [orders, store] = await Promise.all([
@@ -38,7 +40,7 @@ export const Route = createFileRoute("/workspace/pedidos/")({
    loadError = err?.message || "Falha ao carregar lista de pedidos.";
    return [];
  }),
- getStoreSettings().catch(() => null),
+ ensureWorkspaceStoreSettings((context as any)?.queryClient),
  ]);
  return { orders: orders || [], store, loadError };
    } catch (err: any) {

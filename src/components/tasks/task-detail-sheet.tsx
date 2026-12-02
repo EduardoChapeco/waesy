@@ -63,6 +63,7 @@ import {
   moveTaskToPhase,
   toggleTaskMyDay,
   deleteWorkspaceTask,
+  permanentlyDeleteWorkspaceTask,
   restoreWorkspaceTask,
   duplicateWorkspaceTask,
   toggleChecklistItem,
@@ -100,6 +101,7 @@ interface TaskDetailSheetProps {
   stages?: KanbanStageDTO[];
   allTasks?: WorkspaceTask[];
   resources?: TaskWorkspaceResources;
+  canPermanentDelete?: boolean;
   onTaskUpdated: () => void;
 }
 
@@ -129,6 +131,7 @@ export function TaskDetailSheet({
   stages = [],
   allTasks = [],
   resources,
+  canPermanentDelete = false,
   onTaskUpdated,
 }: TaskDetailSheetProps) {
   const [currentTask, setCurrentTask] = useState<any | null>(null);
@@ -162,6 +165,8 @@ export function TaskDetailSheet({
   const [isTimerRunning, setIsTimerRunning] = useState(false);
   const [savingField, setSavingField] = useState(false);
   const [phaseError, setPhaseError] = useState<string | null>(null);
+  const [confirmPermanentDelete, setConfirmPermanentDelete] = useState(false);
+  const [isDeletingPermanently, setIsDeletingPermanently] = useState(false);
 
   const visibleStages = stages.length > 0
     ? stages.filter((s) => s.is_visible !== false)
@@ -177,6 +182,7 @@ export function TaskDetailSheet({
       setLoading(true);
       setLoadError(null);
       setPhaseError(null);
+      setConfirmPermanentDelete(false);
       const data = await getTaskDetails({
         data: { store_id: storeId, task_id: taskId },
       });
@@ -835,6 +841,22 @@ export function TaskDetailSheet({
     }
   };
 
+  const handlePermanentDelete = async () => {
+    if (!canPermanentDelete || isDeletingPermanently) return;
+    setIsDeletingPermanently(true);
+    try {
+      await permanentlyDeleteWorkspaceTask({ data: { store_id: storeId, task_id: task.id } });
+      setConfirmPermanentDelete(false);
+      onOpenChange(false);
+      onTaskUpdated();
+      toast.success("Tarefa excluída definitivamente");
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao excluir tarefa definitivamente");
+    } finally {
+      setIsDeletingPermanently(false);
+    }
+  };
+
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
@@ -931,12 +953,64 @@ export function TaskDetailSheet({
               onClick={() => void handleArchiveWithUndo()}
               title="Arquivar tarefa"
               aria-label="Arquivar tarefa"
-              className="text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+              className="text-muted-foreground hover:text-warning-strong hover:bg-warning/10"
             >
               <Archive className="size-4" />
             </Button>
+
+            {canPermanentDelete && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="iconSm"
+                onClick={() => setConfirmPermanentDelete((prev) => !prev)}
+                title="Excluir tarefa definitivamente"
+                aria-label="Excluir tarefa definitivamente"
+                className={cn(
+                  confirmPermanentDelete
+                    ? "text-destructive bg-destructive/15"
+                    : "text-muted-foreground hover:text-destructive hover:bg-destructive/10",
+                )}
+              >
+                <Trash2 className="size-4" />
+              </Button>
+            )}
           </div>
         </SheetHeader>
+
+        {confirmPermanentDelete && canPermanentDelete && (
+          <div className="px-6 py-3 bg-destructive/10 border-b border-destructive/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
+            <div className="text-xs text-foreground space-y-1">
+              <p className="font-semibold text-destructive">Excluir esta tarefa definitivamente?</p>
+              <p className="text-muted-foreground">
+                Remove a tarefa do banco e dos relatórios sem deixar resíduos.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={isDeletingPermanently}
+                onClick={() => setConfirmPermanentDelete(false)}
+                className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-3 text-xs"
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                disabled={isDeletingPermanently}
+                onClick={() => void handlePermanentDelete()}
+                className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-3 text-xs font-semibold gap-2"
+              >
+                {isDeletingPermanently ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}
+                <span>Excluir definitivamente</span>
+              </Button>
+            </div>
+          </div>
+        )}
 
         {/* Estado Loading */}
         {loading && !currentTask ? (

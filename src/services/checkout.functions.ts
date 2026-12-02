@@ -256,6 +256,30 @@ export const CheckoutSchema = z
   doorDeliveryFeeCents: z.number().int().optional(),
   deliveryLocationType: z.enum(["reception", "apartment_door", "direct_hand", "apartment_reception"]).optional(),
   selectedItemIds: z.array(z.string().uuid()).optional(),
+  attribution: z
+    .object({
+      deviceId: z.string().optional(),
+      fbp: z.string().optional(),
+      fbc: z.string().optional(),
+      fbclid: z.string().optional(),
+      gclid: z.string().optional(),
+      gbraid: z.string().optional(),
+      wbraid: z.string().optional(),
+      ttclid: z.string().optional(),
+      ctwaClid: z.string().optional(),
+      utmSource: z.string().optional(),
+      utmMedium: z.string().optional(),
+      utmCampaign: z.string().optional(),
+      utmTerm: z.string().optional(),
+      utmContent: z.string().optional(),
+      adId: z.string().optional(),
+      adsetId: z.string().optional(),
+      campaignId: z.string().optional(),
+      adPlatform: z.string().optional(),
+      landingUrl: z.string().optional(),
+      referrer: z.string().optional(),
+    })
+    .optional(),
  })
  .superRefine((val, ctx) => {
  if (val.shippingMethod === "manual_table" || val.shippingMethod === "provider") {
@@ -296,6 +320,11 @@ export const getOrderByToken = createServerFn({ method: "GET" })
  });
 
 import { enforceRateLimit, extractClientIp } from "@/lib/rate-limiter";
+import {
+  resolveStorePaymentPolicy,
+  assertPaymentPolicyCompliance,
+  validateOnboardingFieldsServerSide,
+} from "@/lib/pricing/payment-policy";
 
 export const processCheckout = createServerFn({ method: "POST" })
  .validator(withDataPayload(CheckoutSchema))
@@ -310,7 +339,7 @@ export const processCheckout = createServerFn({ method: "POST" })
  const db = await getServerClient();
 
  // Idempotency key prevents double-processing
- const idempotencyKey = `checkout-${params.cartId}-${params.paymentMethod}-${params.paymentMethodId || ""}-${params.giftCardCode || ""}`;
+ const idempotencyKey = `checkout-${params.cartId}-${params.paymentMethod}-${params.paymentMethodId || ""}-${params.giftCardCode || ""}-${params.orderBump?.variantId || ""}-${params.deliveryToDoor ? "door" : "std"}-${params.useWzBalance ? "wz" : "nowz"}`;
 
  // Ensure anti-hijacking by extracting the actual current identity
  const identity = await getCurrentIdentity();
@@ -330,6 +359,46 @@ export const processCheckout = createServerFn({ method: "POST" })
   : Boolean(guestSession && ownedCart.session_token === guestSession && !ownedCart.customer_id);
  if (!ownsCart) {
   throw new Error("Carrinho não pertence à sessão atual.");
+ }
+
+ // Validação Zero-Trust da Política Global de Pagamentos & Onboarding da Loja
+ if (ownedCart.store_id) {
+  const { data: policyStore } = await db
+   .from("stores")
+   .select("id, pix_key, payment_instructions, settings")
+   .eq("id", ownedCart.store_id)
+   .maybeSingle();
+
+  if (policyStore) {
+   const storePolicy = resolveStorePaymentPolicy(policyStore);
+   const onboardingCheck = validateOnboardingFieldsServerSide({
+    policy: storePolicy,
+    channel: "online_store",
+    customFields: params.customFields,
+    cpf: params.cpfOnReceipt || params.customerDocument,
+   });
+   if (!onboardingCheck.valid) {
+    return {
+     status: "error" as const,
+     message: `Campos obrigatórios ausentes: ${onboardingCheck.missing.join(", ")}`,
+    };
+   }
+   if (params.paymentMethod !== "manual") {
+    try {
+     assertPaymentPolicyCompliance({
+      policy: storePolicy,
+      channel: "online_store",
+      method: params.paymentMethod,
+      totalCents: 0,
+     });
+    } catch (policyErr: any) {
+     return {
+      status: "error" as const,
+      message: policyErr?.message || "Método de pagamento não permitido pela política da loja.",
+     };
+    }
+   }
+  }
  }
 
   // Zero-Trust Barreira por Inadimplência no CPF / Conta (Waesy Go)
@@ -536,6 +605,16 @@ export const processCheckout = createServerFn({ method: "POST" })
  return { status: "error" as const, message: "Checkout falhou." };
  }
 
+ // Short-circuit em replay idempotente: jamais re-inserir orderBump, taxa de porta ou debitar $WZ novamente
+ if (result.is_idempotent_replay) {
+  return {
+   status: "success" as const,
+   orderId: result.orderId,
+   orderToken: result.orderToken,
+   is_idempotent_replay: true,
+  };
+ }
+
     let systemicOrderNumber = (result as any).orderNumber || null;
  if (!systemicOrderNumber && result.orderId) {
    const { data: dbOrder } = await db.from("orders").select("order_number").eq("id", result.orderId).maybeSingle();
@@ -578,12 +657,13 @@ export const processCheckout = createServerFn({ method: "POST" })
         let runningSubtotalCents = curOrd?.subtotal_cents || 0;
 
         if (params.deliveryToDoor !== undefined) {
+          const verifiedDoorFeeCents = params.deliveryToDoor ? 500 : 0;
           updatePayload.delivery_to_door = params.deliveryToDoor;
-          updatePayload.door_delivery_fee_cents = params.doorDeliveryFeeCents || 0;
+          updatePayload.door_delivery_fee_cents = verifiedDoorFeeCents;
           updatePayload.delivery_location_type = params.deliveryLocationType || (params.deliveryToDoor ? "apartment_door" : "apartment_reception");
-          if (params.doorDeliveryFeeCents && params.doorDeliveryFeeCents > 0) {
-            runningTotalCents += params.doorDeliveryFeeCents;
-            runningShippingCents += params.doorDeliveryFeeCents;
+          if (verifiedDoorFeeCents > 0) {
+            runningTotalCents += verifiedDoorFeeCents;
+            runningShippingCents += verifiedDoorFeeCents;
             updatePayload.total_cents = runningTotalCents;
             updatePayload.shipping_cents = runningShippingCents;
           }
@@ -599,24 +679,34 @@ export const processCheckout = createServerFn({ method: "POST" })
           updatePayload.delivery_lng = Number(shipAddr.lng || shipAddr.longitude);
         }
 
-        if (params.orderBump && params.orderBump.offerPriceCents > 0) {
+        if (params.orderBump && params.orderBump.variantId) {
           try {
-            const { error: bumpInsertErr } = await db.from('order_items').insert({
-              order_id: result.orderId,
-              variant_id: params.orderBump.variantId,
-              product_title: params.orderBump.title + ' (Oferta Exclusiva)',
-              variant_sku: 'ORDER-BUMP',
-              qty: 1,
-              unit_price_cents: params.orderBump.offerPriceCents,
-              total_cents: params.orderBump.offerPriceCents,
-            });
-            if (bumpInsertErr) {
-              console.warn('[checkout.functions] Erro SQL ao gravar order bump item:', bumpInsertErr.message);
-            } else {
-              runningTotalCents += params.orderBump.offerPriceCents;
-              runningSubtotalCents += params.orderBump.offerPriceCents;
-              updatePayload.total_cents = runningTotalCents;
-              updatePayload.subtotal_cents = runningSubtotalCents;
+            const { data: bumpVariant } = await db
+              .from("product_variants")
+              .select("id, price_cents, products(store_id, title)")
+              .eq("id", params.orderBump.variantId)
+              .maybeSingle();
+
+            const bumpStoreId = (bumpVariant as any)?.products?.store_id;
+            const verifiedBumpPriceCents = Number(bumpVariant?.price_cents || 0);
+            if (bumpVariant && bumpStoreId === ownedCart.store_id && verifiedBumpPriceCents > 0) {
+              const { error: bumpInsertErr } = await db.from('order_items').insert({
+                order_id: result.orderId,
+                variant_id: bumpVariant.id,
+                product_title: ((bumpVariant as any)?.products?.title || params.orderBump.title) + ' (Oferta Exclusiva)',
+                variant_sku: 'ORDER-BUMP',
+                qty: 1,
+                unit_price_cents: verifiedBumpPriceCents,
+                total_cents: verifiedBumpPriceCents,
+              });
+              if (bumpInsertErr) {
+                console.warn('[checkout.functions] Erro SQL ao gravar order bump item:', bumpInsertErr.message);
+              } else {
+                runningTotalCents += verifiedBumpPriceCents;
+                runningSubtotalCents += verifiedBumpPriceCents;
+                updatePayload.total_cents = runningTotalCents;
+                updatePayload.subtotal_cents = runningSubtotalCents;
+              }
             }
           } catch (bumpErr) {
             console.warn('[checkout.functions] Falha ao gravar order bump item:', bumpErr);
@@ -629,6 +719,105 @@ export const processCheckout = createServerFn({ method: "POST" })
           .eq("id", result.orderId);
         if (orderMetaUpdateErr) {
           console.warn("[checkout.functions] Erro SQL ao atualizar metadados do pedido:", orderMetaUpdateErr.message);
+        } else if (updatePayload.total_cents !== undefined) {
+          await db
+            .from("payments")
+            .update({ amount_cents: runningTotalCents })
+            .eq("order_id", result.orderId)
+            .eq("status", "pending");
+        }
+
+        // Persistência de Atribuição de Marketing (Meta CAPI / Google Data Manager / ROAS Fechado) + Baixa de Carrinho Abandonado
+        try {
+          const attr = params.attribution;
+          const cookieFbp = req ? readCookieFromRequest(req, "_fbp") : null;
+          const cookieFbc = req ? readCookieFromRequest(req, "_fbc") : null;
+          const reqUserAgent = req?.headers.get("user-agent") || null;
+
+          let attributedCampaignUuid: string | null = null;
+          const rawCampId = attr?.campaignId?.trim() || "";
+          const rawAdId = attr?.adId?.trim() || "";
+          const rawUtmCamp = attr?.utmCampaign?.trim() || "";
+
+          if (ownedCart.store_id && (rawCampId || rawAdId || rawUtmCamp)) {
+            if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawCampId)) {
+              const { data: byUuid } = await db
+                .from("ad_campaigns")
+                .select("id")
+                .eq("store_id", ownedCart.store_id)
+                .eq("id", rawCampId)
+                .maybeSingle();
+              if (byUuid?.id) attributedCampaignUuid = byUuid.id;
+            }
+            if (!attributedCampaignUuid && (rawCampId || rawAdId)) {
+              const orParts: string[] = [];
+              if (rawCampId) orParts.push(`external_campaign_id.eq.${rawCampId.replace(/[,()]/g, "")}`);
+              if (rawAdId) orParts.push(`external_ad_id.eq.${rawAdId.replace(/[,()]/g, "")}`);
+              if (orParts.length > 0) {
+                const { data: byExt } = await db
+                  .from("ad_campaigns")
+                  .select("id")
+                  .eq("store_id", ownedCart.store_id)
+                  .or(orParts.join(","))
+                  .limit(1)
+                  .maybeSingle()
+                  .then((res) => res, () => ({ data: null }));
+                if (byExt?.id) attributedCampaignUuid = byExt.id;
+
+                if (!attributedCampaignUuid && rawCampId) {
+                  const { data: byStoreCamp } = await db
+                    .from("store_ad_campaigns")
+                    .select("id")
+                    .eq("store_id", ownedCart.store_id)
+                    .eq("external_campaign_id", rawCampId.replace(/[,()]/g, ""))
+                    .limit(1)
+                    .maybeSingle()
+                    .then((res) => res, () => ({ data: null }));
+                  if (byStoreCamp?.id) attributedCampaignUuid = byStoreCamp.id;
+                }
+              }
+            }
+          }
+
+          const attributionOrderPatch: Record<string, unknown> = {
+            attributed_campaign_id: attributedCampaignUuid,
+            external_campaign_id: rawCampId || null,
+            external_ad_id: rawAdId || null,
+            external_adset_id: attr?.adsetId || null,
+            utm_source: attr?.utmSource || null,
+            utm_medium: attr?.utmMedium || null,
+            utm_campaign: rawUtmCamp || null,
+            utm_content: attr?.utmContent || null,
+            utm_term: attr?.utmTerm || null,
+            fbclid: attr?.fbclid || null,
+            fbp: attr?.fbp || cookieFbp || null,
+            fbc: attr?.fbc || cookieFbc || null,
+            gclid: attr?.gclid || null,
+            gbraid: attr?.gbraid || null,
+            wbraid: attr?.wbraid || null,
+            ttclid: attr?.ttclid || null,
+            ctwa_clid: attr?.ctwaClid || null,
+            client_ip_address: clientIp || null,
+            client_user_agent: reqUserAgent,
+            attribution_snapshot: attr ? { ...attr } : {},
+          };
+
+          await db
+            .from("orders")
+            .update(attributionOrderPatch)
+            .eq("id", result.orderId);
+
+          await db
+            .from("abandoned_carts_log")
+            .update({
+              status: "recovered",
+              recovered_order_id: result.orderId,
+              updated_at: new Date().toISOString(),
+            })
+            .eq("cart_id", params.cartId)
+            .in("status", ["pending", "contacted"]);
+        } catch (attrErr) {
+          console.warn("[checkout.functions] Falha não-bloqueante ao persistir atribuição do pedido:", attrErr);
         }
 
         // Abatimento Atômico de Saldo $WZ (Se solicitado pelo cliente autenticado)
@@ -835,3 +1024,148 @@ export const processCheckout = createServerFn({ method: "POST" })
  return { status: "error" as const, message: (e instanceof Error ? e.message : String(e)) || "Não foi possível concluir seu pedido no momento. Tente novamente." };
  }
  });
+
+export const captureCheckoutAbandonedCartFn = createServerFn({ method: "POST" })
+  .validator(
+    withDataPayload(
+      z.object({
+        cartId: z.string().uuid(),
+        storeId: z.string().uuid().optional(),
+        guestName: z.string().max(160).optional(),
+        guestEmail: z.string().max(255).optional(),
+        guestPhone: z.string().max(50).optional(),
+        totalCents: z.number().int().min(0).default(0),
+        itemsSnapshot: z.array(z.record(z.unknown())).default([]),
+        recoveryUrl: z.string().max(1024).optional(),
+        attribution: z.record(z.unknown()).optional(),
+      }),
+    ),
+  )
+  .handler(async ({ data }) => {
+    try {
+      const hasEmail = Boolean(data.guestEmail && data.guestEmail.includes("@"));
+      const cleanPhone = (data.guestPhone || "").replace(/\D/g, "");
+      if (!hasEmail && cleanPhone.length < 10) {
+        return { captured: false, reason: "insufficient_contact" as const };
+      }
+
+      const db = await getServerClient();
+      const identity = await getCurrentIdentity();
+      const guestSession = identity.customer_id ? null : await getGuestSession();
+
+      const { data: cartRow } = await db
+        .from("carts")
+        .select("id, store_id, customer_id, session_token, status")
+        .eq("id", data.cartId)
+        .maybeSingle();
+
+      if (!cartRow || cartRow.status !== "active") {
+        return { captured: false, reason: "cart_inactive" as const };
+      }
+
+      const ownsCart = identity.customer_id
+        ? cartRow.customer_id === identity.customer_id
+        : Boolean(guestSession && cartRow.session_token === guestSession && !cartRow.customer_id);
+
+      if (!ownsCart) {
+        return { captured: false, reason: "unauthorized_cart" as const };
+      }
+
+      const targetStoreId = cartRow.store_id || data.storeId;
+      if (!targetStoreId) {
+        return { captured: false, reason: "missing_store" as const };
+      }
+
+      const attr = (data.attribution || {}) as Record<string, any>;
+      const { data: existingLog } = await db
+        .from("abandoned_carts_log")
+        .select("id, status")
+        .eq("store_id", targetStoreId)
+        .eq("cart_id", cartRow.id)
+        .in("status", ["pending", "contacted"])
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      let abandonedCartId: string | null = existingLog?.id || null;
+      const baseRecord: Record<string, unknown> = {
+        store_id: targetStoreId,
+        cart_id: cartRow.id,
+        customer_id: identity.customer_id || null,
+        guest_name: data.guestName?.trim() || null,
+        guest_email: hasEmail ? data.guestEmail!.trim().toLowerCase() : null,
+        guest_phone: cleanPhone.length >= 10 ? cleanPhone : null,
+        total_cents: data.totalCents,
+        items_snapshot: data.itemsSnapshot,
+        recovery_url: data.recoveryUrl || `/checkout?store=${targetStoreId}`,
+        utm_source: typeof attr.utmSource === "string" ? attr.utmSource : null,
+        utm_campaign: typeof attr.utmCampaign === "string" ? attr.utmCampaign : null,
+        fbclid: typeof attr.fbclid === "string" ? attr.fbclid : null,
+        gclid: typeof attr.gclid === "string" ? attr.gclid : null,
+        attribution_snapshot: attr,
+        updated_at: new Date().toISOString(),
+      };
+
+      if (abandonedCartId) {
+        await db.from("abandoned_carts_log").update(baseRecord).eq("id", abandonedCartId);
+      } else {
+        const { data: inserted, error: insertErr } = await db
+          .from("abandoned_carts_log")
+          .insert({
+            ...baseRecord,
+            status: "pending",
+          })
+          .select("id")
+          .maybeSingle();
+
+        if (insertErr) {
+          // Fallback tolerante caso apenas colunas legadas de 0018 existam
+          const { data: fallbackInserted } = await db
+            .from("abandoned_carts_log")
+            .insert({
+              store_id: targetStoreId,
+              cart_id: cartRow.id,
+              customer_id: identity.customer_id || null,
+              guest_email: hasEmail ? data.guestEmail!.trim().toLowerCase() : null,
+              guest_phone: cleanPhone.length >= 10 ? cleanPhone : null,
+              total_cents: data.totalCents,
+              items_snapshot: data.itemsSnapshot,
+              status: "pending",
+            })
+            .select("id")
+            .maybeSingle();
+          abandonedCartId = fallbackInserted?.id || null;
+        } else {
+          abandonedCartId = inserted?.id || null;
+        }
+
+        if (abandonedCartId && cleanPhone.length >= 10) {
+          try {
+            const { enrollLeadInMatchingWorkflows } = await import("./marketing-cadence.server");
+            await enrollLeadInMatchingWorkflows(db, {
+              storeId: targetStoreId,
+              triggerType: "cart_abandoned",
+              abandonedCartId,
+              customerId: identity.customer_id || null,
+              recipientPhone: cleanPhone,
+              recipientEmail: hasEmail ? data.guestEmail!.trim().toLowerCase() : null,
+              recipientName: data.guestName?.trim() || "Cliente",
+              context: {
+                cart_id: cartRow.id,
+                total_cents: data.totalCents,
+                recovery_url: data.recoveryUrl || `/checkout?store=${targetStoreId}`,
+                utm_campaign: attr.utmCampaign || null,
+              },
+            });
+          } catch {
+            // Motor de cadencia opcional/best-effort
+          }
+        }
+      }
+
+      return { captured: true, id: abandonedCartId };
+    } catch (err) {
+      console.warn("[checkout.functions] captureCheckoutAbandonedCartFn warning:", err);
+      return { captured: false, reason: "error" as const };
+    }
+  });

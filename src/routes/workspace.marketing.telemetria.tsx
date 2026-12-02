@@ -9,6 +9,8 @@ import { getMarketingRoiClosedLoopMetrics } from "@/services/ads.functions";
 import { getStoreAttributionOverview } from "@/services/pixels.functions";
 import { calculateStoreLtvAndAdSpend } from "@/services/crm.functions";
 import { getStoreWhatsAppAnalytics, listStoreWhatsAppLeads, updateWhatsAppLeadStatus, type WhatsAppLeadDTO, type WhatsAppAnalyticsDTO } from "@/services/whatsapp-leads.functions";
+import { getMarketingOutboxAndCadenceStats, runMarketingCadenceTickFn } from "@/services/marketing-vault.functions";
+import { toast } from "sonner";
 
 export const Route = createFileRoute("/workspace/marketing/telemetria")({
  head: () => ({
@@ -16,7 +18,7 @@ export const Route = createFileRoute("/workspace/marketing/telemetria")({
  }),
  loader: async () => {
    try {
- const [sponsorData, whatsappAnalytics, roiMetrics, attributionOverview, ltvMetrics] = await Promise.all([
+ const [sponsorData, whatsappAnalytics, roiMetrics, attributionOverview, ltvMetrics, pipelineStats] = await Promise.all([
  getSponsorMetricsDashboard().catch(() => ({
  totalImpressions: 0,
  totalUniqueViews: 0,
@@ -36,8 +38,9 @@ export const Route = createFileRoute("/workspace/marketing/telemetria")({
  getMarketingRoiClosedLoopMetrics().catch(() => null),
  getStoreAttributionOverview({ data: { days: 30 } }).catch(() => null),
  calculateStoreLtvAndAdSpend().catch(() => null),
+ getMarketingOutboxAndCadenceStats().catch(() => null),
  ]);
- return { sponsorData, whatsappAnalytics, roiMetrics, attributionOverview, ltvMetrics };
+ return { sponsorData, whatsappAnalytics, roiMetrics, attributionOverview, ltvMetrics, pipelineStats };
    } catch (err) {
      console.error("[loader:workspace.marketing.telemetria] Unhandled error:", err);
      return {
@@ -60,6 +63,7 @@ export const Route = createFileRoute("/workspace/marketing/telemetria")({
        roiMetrics: null,
        attributionOverview: null,
        ltvMetrics: null,
+       pipelineStats: null,
      };
    }
  },
@@ -169,6 +173,24 @@ function WorkspaceTelemetriaPage() {
  const roi = loaderData.roiMetrics || null;
  const attr = loaderData.attributionOverview || null;
  const ltv = loaderData.ltvMetrics || null;
+ const [pipelineStats, setPipelineStats] = useState<any>(loaderData.pipelineStats || null);
+ const [isRunningTick, setIsRunningTick] = useState(false);
+
+ const handleRunOutboxAndCadenceTick = async () => {
+   setIsRunningTick(true);
+   try {
+     const res = await runMarketingCadenceTickFn({ data: {} });
+     toast.success(
+       `Ciclo executado: ${res.outboxDelivered}/${res.outboxRetried} conversões reenviadas · ${res.cadenceStepsQueued} cadências · ${res.followUpAlertsSent} follow-ups.`,
+     );
+     const fresh = await getMarketingOutboxAndCadenceStats().catch(() => null);
+     if (fresh) setPipelineStats(fresh);
+   } catch (err: any) {
+     toast.error(err?.message || "Falha ao processar fila de conversões e cadências.");
+   } finally {
+     setIsRunningTick(false);
+   }
+ };
 
  return (
  <div className="w-full px-0 sm:px-0 space-y-6 pb-20 animate-in fade-in duration-200">
@@ -264,6 +286,40 @@ function WorkspaceTelemetriaPage() {
      </span>
    </div>
  </div>
+ )}
+ {pipelineStats && (
+   <div className="p-4 rounded-lg bg-card border border-border/60 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+     <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 flex-1">
+       <div>
+         <span className="text-xs text-muted-foreground block">Outbox Conversões</span>
+         <strong className="text-sm font-mono text-foreground">
+           {pipelineStats.outbox?.delivered ?? 0} ok · {pipelineStats.outbox?.pending ?? 0} fila · {pipelineStats.outbox?.failed ?? 0} falha
+         </strong>
+       </div>
+       <div>
+         <span className="text-xs text-muted-foreground block">Cadências CRM Ativas</span>
+         <strong className="text-sm font-mono text-foreground">{pipelineStats.cadences?.active ?? 0}</strong>
+       </div>
+       <div>
+         <span className="text-xs text-muted-foreground block">Carrinhos Abandonados</span>
+         <strong className="text-sm font-mono text-foreground">{pipelineStats.abandonedCartsPending ?? 0} pendentes</strong>
+       </div>
+       <div>
+         <span className="text-xs text-muted-foreground block">Paradas por Resposta</span>
+         <strong className="text-sm font-mono text-emerald-600">{pipelineStats.cadences?.stoppedByReply ?? 0}</strong>
+       </div>
+     </div>
+     <Button
+       type="button"
+       variant="outline"
+       size="sm"
+       disabled={isRunningTick}
+       onClick={handleRunOutboxAndCadenceTick}
+       className="h-11 min-h-11 rounded-lg text-xs font-semibold shrink-0 focus-visible:ring-2 cursor-pointer"
+     >
+       {isRunningTick ? "Processando..." : "Processar Fila e Cadências"}
+     </Button>
+   </div>
  )}
  {ltv && (ltv.breakdownByCampaign.length > 0 || ltv.breakdownBySource.length > 0 || ltv.breakdownByPixel.length > 0) && (
  <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">

@@ -265,7 +265,7 @@ export function WhatsAppVoiceStudioModal({
               ) : (
                 <Send className="size-4" />
               )}
-              <span>Enviar como Nota de Voz (WhatsApp)</span>
+              <span>Enviar como Nota de Voz</span>
             </Button>
           )}
         </DialogFooter>

@@ -202,6 +202,10 @@ function TourismDetailPage() {
           allowSharedRooms={true}
           singleSupplementCents={Math.round(unitPriceCents * 0.35)}
           maxInstallments={Number((experience as any)?.max_installments || (experience as any)?.attributes?.max_installments) || 12}
+          applyDepositRule={Boolean((experience as any)?.apply_deposit_rule || (experience as any)?.attributes?.apply_deposit_rule)}
+          depositPercent={Number((experience as any)?.deposit_percent || (experience as any)?.attributes?.deposit_percent || 0)}
+          fullPaymentBeforeDeparture={Boolean((experience as any)?.full_payment_before_departure || (experience as any)?.attributes?.full_payment_before_departure)}
+          departureDate={(experience as any)?.departure_date || null}
           onSuccess={(_res) => {
             setIsBookingOpen(false);
             toast.success("Reserva realizada com sucesso!");

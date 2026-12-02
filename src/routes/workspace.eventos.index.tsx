@@ -13,19 +13,21 @@ import { Textarea } from "@/components/ui/textarea";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
 import { ImageUpload } from "@/components/ui/image-upload";
 import { listAdminEvents, upsertEvent, softDeleteEvent, archiveEvent, duplicateEvent } from "@/services/events.functions";
-import { getStoreSettings } from "@/services/store.functions";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { WorkspaceDashboardSheet, type MetricCardItem } from "@/components/workspace/workspace-dashboard-sheet";
 import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 import { CrudActionsMenu } from "@/components/ui/crud-actions-menu";
 
 export const Route = createFileRoute("/workspace/eventos/")({
+  staleTime: 60_000,
+  gcTime: 300_000,
   head: () => ({ meta: [{ title: "Eventos | Workspace Waesy" }] }),
-  loader: async () => {
+  loader: async ({ context }) => {
     try {
       const [events, store] = await Promise.all([
         listAdminEvents().catch(() => []),
-        getStoreSettings().catch(() => null),
+        ensureWorkspaceStoreSettings((context as any)?.queryClient),
       ]);
       return { events: events || [], store };
     } catch {

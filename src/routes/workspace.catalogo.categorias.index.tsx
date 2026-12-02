@@ -8,19 +8,21 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { listCategories, updateCategory } from "@/services/admin-catalog.functions";
-import { getStoreSettings } from "@/services/store.functions";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { getNicheSemantics } from "@/lib/niches/niche-semantics";
 import { CrudActionsMenu } from "@/components/ui/crud-actions-menu";
 import { useWindowSizeClass } from "@/hooks/use-mobile";
 import { ErrorState } from "@/components/state/states";
 
 export const Route = createFileRoute("/workspace/catalogo/categorias/")({
+ staleTime: 60_000,
+ gcTime: 300_000,
  head: () => ({ meta: [{ title: "Categorias | Workspace Waesy" }] }),
- loader: async () => {
+ loader: async ({ context }) => {
  try {
  const [catsRes, storeRes] = await Promise.all([
  listCategories(),
- getStoreSettings(),
+ ensureWorkspaceStoreSettings((context as any)?.queryClient),
  ]);
  return {
  categories: catsRes || [],

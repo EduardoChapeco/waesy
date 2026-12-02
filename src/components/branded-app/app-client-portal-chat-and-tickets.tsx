@@ -57,16 +57,21 @@ export function AppClientPortalChatView({
   });
 
   const { mutate: sendMessage, isPending: isSending } = useMutation({
-    mutationFn: (text: string) =>
+    mutationFn: (payload: { text: string; requestHumanHandoff?: boolean }) =>
       sendScopedAppChatMessageFn({
         data: {
           storeId,
           accessToken: accessToken || null,
-          message: text,
+          message: payload.text,
+          requestHumanHandoff: payload.requestHumanHandoff,
         },
       }),
-    onSuccess: () => {
-      setDraft("");
+    onSuccess: (_res, vars) => {
+      if (!vars.requestHumanHandoff) {
+        setDraft("");
+      } else {
+        toast.success("Atendimento humano solicitado!");
+      }
       queryClient.invalidateQueries({
         queryKey: ["branded-app-direct-chat", storeId, accessToken || "session"],
       });
@@ -80,7 +85,7 @@ export function AppClientPortalChatView({
     e.preventDefault();
     const clean = draft.trim();
     if (!clean || isSending) return;
-    sendMessage(clean);
+    sendMessage({ text: clean });
   };
 
   if (isLoading) {
@@ -120,10 +125,26 @@ export function AppClientPortalChatView({
             </p>
           </div>
         </div>
-        <Badge variant="outline" className="gap-1 shrink-0 text-xs">
-          <ShieldCheck className="size-3.5 text-primary" weight="bold" />
-          <span>Isolado</span>
-        </Badge>
+        <div className="flex items-center gap-2 shrink-0">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={isSending}
+            onClick={() =>
+              sendMessage({
+                text: "Solicito atendimento com um atendente humano.",
+                requestHumanHandoff: true,
+              })
+            }
+            className="h-11 min-h-11 px-3 rounded-lg text-xs font-bold cursor-pointer"
+          >
+            Falar com Humano
+          </Button>
+          <Badge variant="outline" className="gap-1 shrink-0 text-xs">
+            <ShieldCheck className="size-3.5 text-primary" weight="bold" />
+            <span>Isolado</span>
+          </Badge>
+        </div>
       </div>
 
       <div className="p-4 space-y-3 max-h-96 min-h-64 overflow-y-auto bg-background/50">
@@ -184,6 +205,10 @@ export interface AppClientPortalTicketsViewProps {
   storeName: string;
   accessToken?: string | null;
   orders?: Array<{ id: string; order_number?: string | null }>;
+  initialTicketType?: string;
+  initialOrderId?: string;
+  initialTitle?: string;
+  initialOpenForm?: boolean;
 }
 
 const TICKET_TYPE_LABELS: Record<string, string> = {
@@ -200,12 +225,16 @@ export function AppClientPortalTicketsView({
   storeName,
   accessToken,
   orders = [],
+  initialTicketType = "other",
+  initialOrderId = "__none__",
+  initialTitle = "",
+  initialOpenForm = false,
 }: AppClientPortalTicketsViewProps) {
   const queryClient = useQueryClient();
-  const [showNewForm, setShowNewForm] = useState(false);
-  const [ticketType, setTicketType] = useState<string>("other");
-  const [orderId, setOrderId] = useState<string>("__none__");
-  const [title, setTitle] = useState("");
+  const [showNewForm, setShowNewForm] = useState(initialOpenForm);
+  const [ticketType, setTicketType] = useState<string>(initialTicketType);
+  const [orderId, setOrderId] = useState<string>(initialOrderId);
+  const [title, setTitle] = useState(initialTitle);
   const [description, setDescription] = useState("");
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
   const [ticketReplyDraft, setTicketReplyDraft] = useState("");

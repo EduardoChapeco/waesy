@@ -47,7 +47,7 @@ export function UniversalCrmSpreadsheetImporterModal({
   onOpenChange: (v: boolean) => void;
   onImportedSuccess?: () => void;
 }) {
-  const [rawText, setRawText] = useState(SAMPLE_CRM_SPREADSHEET);
+  const [rawText, setRawText] = useState("");
   const [operatorSlug, setOperatorSlug] = useState<InfoTravelOperatorSlug>("orinter");
   const [isSyncingOperator, setIsSyncingOperator] = useState(false);
   const [isImporting, setIsImporting] = useState(false);

@@ -176,7 +176,7 @@ export function ProductPreviewPane({
             <TravelPackageDetailView
               packageData={travelData}
               productTitle={formValues.title || travelData.destination?.name || "Pacote de Viagem"}
-              priceCents={formValues.price_cents || 425000}
+              priceCents={formValues.price_cents ?? 0}
               compareAtCents={formValues.compare_at_cents}
               coverImageUrl={effectiveImages[0]}
               mediaUrls={effectiveImages}

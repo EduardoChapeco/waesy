@@ -86,14 +86,23 @@ import {
   normalizeHotelsList,
   normalizeToursList,
   normalizeTransfersList,
+  resolveFlightSegmentDirection,
   resolveTransferDisplayTitle,
   resolveTransferKindBadge,
+  sanitizeRichTextToPlain,
 } from "@/lib/tourism/proposal-normalization";
 import { buildDeterministicProposalItinerary } from "@/lib/tourism/quote-ocr-normalizer";
+import {
+  resolveFlightStopsCount,
+  syncFlightConnectionDetails,
+} from "@/lib/tourism/flight-connections";
 import { sanitizeLeadCustomFieldsForProposal } from "@/lib/tourism/proposal-custom-fields";
 import { createAgencyTravelQuote } from "@/services/tourism.functions";
 import { createCustomer } from "@/services/crm.functions";
 import { CustomerSearchCombobox } from "@/components/crm/CustomerSearchCombobox";
+import { HorizontalScrollStrip } from "@/components/tourism/shared/HorizontalScrollStrip";
+import { TravelPetsEditor } from "@/components/tourism/shared/TravelPetsEditor";
+import { formatTravelPetsSummary, normalizeTravelPetsList, type TravelPetDTO } from "@/lib/tourism/pets";
 import { PassHubLiveQuoterPanel } from "@/components/tourism/quotes/passhub-live-quoter-panel";
 import { listHotelsBank } from "@/services/travel-catalog.functions";
 import { listTravelSuppliers } from "@/services/travel-suppliers.functions";
@@ -164,6 +173,7 @@ export interface UnifiedProposalWorkspaceLead {
   boardingPoint?: string | null;
   departureOption?: any;
   cruises?: any[];
+  pets?: TravelPetDTO[];
 }
 
 export interface UnifiedProposalWorkspaceProps {
@@ -259,6 +269,12 @@ export function UnifiedProposalWorkspace({
   const [selectedPackageTemplateId, setSelectedPackageTemplateId] = useState<string | null>(null);
   const [selectedSourceCatalogItem, setSelectedSourceCatalogItem] = useState<UnifiedBridgeCatalogContext | null>(null);
   const autoAppliedListingRef = useRef<string>("");
+  const createdQuoteIdRef = useRef<string | undefined>(undefined);
+  const createdLeadIdRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    createdQuoteIdRef.current = undefined;
+    createdLeadIdRef.current = undefined;
+  }, [open, effectiveLeadId]);
   const [showOcrTextModal, setShowOcrTextModal] = useState(false);
   const [ocrPastedText, setOcrPastedText] = useState("");
   const [originCity, setOriginCity] = useState("");
@@ -331,10 +347,84 @@ export function UnifiedProposalWorkspace({
       return reconcileFlightDates(prev as any[], { start: departureDate, end: returnDate }).flights as FlightSegmentDTO[];
     });
   }, [departureDate, returnDate, proposalFlights.length]);
+  const mapExtractedFlightToDto = (
+    f: any,
+    idx: number,
+    options?: {
+      idPrefix?: string;
+      fallbackOrigin?: string;
+      fallbackDestCity?: string;
+      fallbackDate?: string;
+      defaultAirline?: string;
+      defaultBaggage?: string;
+      defaultDepTime?: string;
+      defaultArrTime?: string;
+    },
+  ): FlightSegmentDTO => {
+    const dir = resolveFlightSegmentDirection(f, idx);
+    const rawConnAirports = Array.isArray(f.connection_airports)
+      ? f.connection_airports
+      : Array.isArray(f.connectionAirports)
+        ? f.connectionAirports
+        : typeof f.connection_airports === "string"
+          ? f.connection_airports.split(/[,;/\s]+/)
+          : [];
+    const connectionAirports = rawConnAirports
+      .map((c: any) => String(c || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, ""))
+      .filter((c: string) => c.length === 3);
+    const connectionWait = String(f.connection_wait || f.connectionWait || f.layover_duration || "").trim();
+    const totalDuration = String(f.total_duration || f.totalDuration || f.duration || "").trim();
+    const stops = resolveFlightStopsCount({
+      stops_count: f.stops_count ?? f.stopsCount ?? f.connections_count ?? f.stops,
+      connection_airports: connectionAirports,
+      connection_details: f.connection_details,
+      legs: f.legs,
+    });
+    const connectionDetails =
+      connectionAirports.length > 0
+        ? syncFlightConnectionDetails(connectionAirports, f.connection_details, connectionWait)
+        : undefined;
+    const baggageVal = f.baggage_included ?? f.baggageIncluded ?? f.baggage;
+    const baggageText =
+      typeof baggageVal === "string" && baggageVal.trim()
+        ? baggageVal.trim()
+        : baggageVal === true
+          ? "Inclusa"
+          : options?.defaultBaggage ?? "";
+
+    return {
+      id: f.id || `${options?.idPrefix || "fl"}-${Date.now()}-${idx}`,
+      type: dir === "volta" ? "return" : "outbound",
+      leg: dir,
+      airline: f.airline_name || f.airline || options?.defaultAirline || "",
+      airline_name: f.airline_name || f.airline || options?.defaultAirline || "",
+      flight_number: f.flight_number || f.flightNumber || "",
+      origin: f.origin_iata || f.origin || options?.fallbackOrigin || "",
+      origin_iata: f.origin_iata || f.origin || options?.fallbackOrigin || "",
+      origin_city: f.origin_city || f.originCity || options?.fallbackOrigin || "",
+      destination: f.destination_iata || f.destination || "",
+      destination_iata: f.destination_iata || f.destination || "",
+      destination_city: f.destination_city || f.destinationCity || options?.fallbackDestCity || "",
+      departure_date: f.departure_date || f.date || options?.fallbackDate || "",
+      departure_time: f.departure_time || f.departureTime || options?.defaultDepTime || "",
+      arrival_time: f.arrival_time || f.arrivalTime || options?.defaultArrTime || "",
+      baggage: baggageText,
+      baggage_included: baggageText,
+      stops,
+      stops_count: stops,
+      ...(totalDuration ? { total_duration: totalDuration, duration: totalDuration } : {}),
+      ...(connectionWait ? { connection_wait: connectionWait, layover_duration: connectionWait } : {}),
+      ...(connectionAirports.length > 0 ? { connection_airports: connectionAirports } : {}),
+      ...(connectionDetails && connectionDetails.length > 0 ? { connection_details: connectionDetails } : {}),
+      ...(Array.isArray(f.legs) && f.legs.length > 0 ? { legs: f.legs } : {}),
+    };
+  };
+
   const handleAddFlight = () => {
     const isSecond = proposalFlights.length === 1;
     const newFlight: FlightSegmentDTO = {
       id: `fl-${Date.now()}`,
+      type: isSecond ? "return" : "outbound",
       leg: isSecond ? "volta" : "ida",
       airline: "",
       flight_number: "",
@@ -346,7 +436,12 @@ export function UnifiedProposalWorkspace({
       departure_time: "",
       arrival_time: "",
       baggage_included: "Mochila + Mala 10kg",
+      stops: 0,
       stops_count: 0,
+      connection_airports: [],
+      connection_details: [],
+      connection_wait: "",
+      total_duration: "",
     };
     setProposalFlights((prev) => [...prev, newFlight]);
   };
@@ -365,6 +460,9 @@ export function UnifiedProposalWorkspace({
   const [proposalTransfers, setProposalTransfers] = useState<TransferDTO[]>([]);
   const [proposalCruises, setProposalCruises] = useState<CruiseDTO[]>([]);
   const [proposalTours, setProposalTours] = useState<TourOptionDTO[]>([]);
+  const [proposalPets, setProposalPets] = useState<TravelPetDTO[]>(() =>
+    normalizeTravelPetsList(lead?.pets || (lead?.customFields as any)?.pets),
+  );
   const [proposalHotels, setProposalHotels] = useState<HotelDTO[]>([]);
   const [createWebPageToo, setCreateWebPageToo] = useState<boolean>(true);
   const [isGeneratingItinerary, setIsGeneratingItinerary] = useState<boolean>(false);
@@ -482,7 +580,14 @@ export function UnifiedProposalWorkspace({
           ]);
         }
         const extraLeadNotes: string[] = [];
-        if (lead.notes) extraLeadNotes.push(lead.notes);
+        if (lead.notes) {
+          const cleanedLeadNotes = lead.notes
+            .split("\n")
+            .filter((line) => !/^\s*\[OCR\s+Cota[çc][ãa]o\]/i.test(line))
+            .join("\n")
+            .trim();
+          if (cleanedLeadNotes) extraLeadNotes.push(cleanedLeadNotes);
+        }
         if (lead.boardingPoint) extraLeadNotes.push(`Ponto de Embarque: ${lead.boardingPoint}`);
         if (extraLeadNotes.length > 0) {
           setNotes((curr) => (curr ? curr : extraLeadNotes.join("\n")));
@@ -507,21 +612,14 @@ export function UnifiedProposalWorkspace({
 
         if (incomingFlights.length > 0) {
           setProposalFlights(
-            incomingFlights.map((f: any, idx: number) => ({
-              id: f.id || `fl-ocr-${Date.now()}-${idx}`,
-              leg: f.type === "return" || f.leg === "volta" ? "volta" : "ida",
-              airline: f.airline_name || f.airline || "",
-              flight_number: f.flight_number || "",
-              origin_iata: f.origin_iata || originCity || "",
-              origin_city: f.origin_city || originCity || "",
-              destination_iata: f.destination_iata || "",
-              destination_city: f.destination_city || sanitizeDestinationString(lead.destination || ""),
-              departure_date: f.departure_date || f.date || "",
-              departure_time: f.departure_time || "",
-              arrival_time: f.arrival_time || "",
-              baggage_included: f.baggage || f.baggage_included || "Conforme companhia",
-              stops_count: f.stops_count || f.connections_count || 0,
-            }))
+            incomingFlights.map((f: any, idx: number) =>
+              mapExtractedFlightToDto(f, idx, {
+                idPrefix: "fl-ocr",
+                fallbackOrigin: originCity || "",
+                fallbackDestCity: sanitizeDestinationString(lead.destination || ""),
+                defaultBaggage: "Conforme companhia",
+              }),
+            ),
           );
         }
 
@@ -536,6 +634,9 @@ export function UnifiedProposalWorkspace({
         if (incomingTours.length > 0) {
           setProposalTours(normalizeToursList(incomingTours) as TourOptionDTO[]);
         }
+
+        const incomingPets = normalizeTravelPetsList(lead.pets || cf.pets);
+        setProposalPets(incomingPets);
 
         if (ocr.operator_name) {
           setOperatorName(ocr.operator_name);
@@ -682,21 +783,15 @@ export function UnifiedProposalWorkspace({
 
     if (Array.isArray(item.flights) && item.flights.length > 0) {
       setProposalFlights(
-        item.flights.map((f: any, idx: number) => ({
-          id: f.id || `fl-cms-${Date.now()}-${idx}`,
-          leg: f.type === "return" || f.leg === "volta" ? "volta" : "ida",
-          airline: f.airline_name || f.airline || "",
-          flight_number: f.flight_number || "",
-          origin_iata: f.origin_iata || originCity || "",
-          origin_city: f.origin_city || originCity || "",
-          destination_iata: f.destination_iata || "",
-          destination_city: f.destination_city || cleanCity,
-          departure_date: f.departure_date || item.departureDate || departureDate,
-          departure_time: f.departure_time || "",
-          arrival_time: f.arrival_time || "",
-          baggage_included: f.baggage_included ? String(f.baggage_included) : "Conforme companhia",
-          stops_count: f.stops_count || f.stops || 0,
-        })),
+        item.flights.map((f: any, idx: number) =>
+          mapExtractedFlightToDto(f, idx, {
+            idPrefix: "fl-cms",
+            fallbackOrigin: originCity || "",
+            fallbackDestCity: cleanCity,
+            fallbackDate: item.departureDate || departureDate,
+            defaultBaggage: "Conforme companhia",
+          }),
+        ),
       );
     }
 
@@ -804,21 +899,17 @@ export function UnifiedProposalWorkspace({
 
     if (Array.isArray(pkg.flights) && pkg.flights.length > 0) {
       setProposalFlights(
-        pkg.flights.map((f: any, idx: number) => ({
-          id: f.id || `fl-pkg-${Date.now()}-${idx}`,
-          leg: f.type === "return" ? "volta" : "ida",
-          airline: f.airline_name || f.airline || "",
-          flight_number: f.flight_number || "",
-          origin_iata: f.origin_iata || originCity || "",
-          origin_city: f.origin_city || originCity || "",
-          destination_iata: f.destination_iata || "",
-          destination_city: f.destination_city || cleanCity,
-          departure_date: departureDate,
-          departure_time: f.departure_time || "08:00",
-          arrival_time: f.arrival_time || "11:30",
-          baggage_included: f.baggage_included || "Mochila + Mala 10kg",
-          stops_count: f.stops_count || 0,
-        }))
+        pkg.flights.map((f: any, idx: number) =>
+          mapExtractedFlightToDto(f, idx, {
+            idPrefix: "fl-pkg",
+            fallbackOrigin: originCity || "",
+            fallbackDestCity: cleanCity,
+            fallbackDate: departureDate,
+            defaultBaggage: "Mochila + Mala 10kg",
+            defaultDepTime: "08:00",
+            defaultArrTime: "11:30",
+          }),
+        ),
       );
     }
 
@@ -1403,9 +1494,12 @@ export function UnifiedProposalWorkspace({
     cardInstallments?: number | null;
     boletoInstallments?: number | null;
     inclusions?: string[] | null;
+    exclusions?: string[] | null;
+    cancellationRules?: string | null;
     hotelsList?: Array<{ hotel_name?: string; meal_plan?: string; room_category?: string; price_cents?: number } | any>;
     toursList?: Array<any>;
     rawItineraryLines?: string[];
+    structuredItineraryDays?: Array<any>;
   }): number => {
     let fieldsUpdated = 0;
 
@@ -1573,7 +1667,7 @@ export function UnifiedProposalWorkspace({
       fieldsUpdated++;
     }
 
-    if (Array.isArray(extracted.rawItineraryLines) && extracted.rawItineraryLines.length > 0) {
+    if ((Array.isArray(extracted.structuredItineraryDays) && extracted.structuredItineraryDays.length > 0) || (Array.isArray(extracted.rawItineraryLines) && extracted.rawItineraryLines.length > 0)) {
       const built = buildDeterministicProposalItinerary({
         destination: cleanDest || destinationQuery || "Destino",
         startDate: isoDep || departureDate,
@@ -1581,6 +1675,7 @@ export function UnifiedProposalWorkspace({
         hotels: extracted.hotelsList || [],
         tours: extracted.toursList || [],
         rawItineraryLines: extracted.rawItineraryLines,
+        structuredItineraryDays: extracted.structuredItineraryDays,
       });
       if (built.length > 0) {
         setProposalItinerary(
@@ -1661,6 +1756,25 @@ export function UnifiedProposalWorkspace({
       fieldsUpdated++;
     }
 
+    if (Array.isArray(extracted.exclusions) && extracted.exclusions.length > 0) {
+      setSelectedExclusions((prev) => {
+        const set = new Set(prev);
+        for (const exc of extracted.exclusions!) {
+          if (exc && typeof exc === "string" && exc.trim()) {
+            set.add(exc.trim());
+          }
+        }
+        return Array.from(set);
+      });
+      fieldsUpdated++;
+    }
+
+    if (extracted.cancellationRules?.trim()) {
+      const cleanRule = extracted.cancellationRules.trim();
+      setNotes((prev) => (prev ? (prev.includes(cleanRule) ? prev : `${prev}\n${cleanRule}`) : cleanRule));
+      fieldsUpdated++;
+    }
+
     return fieldsUpdated;
   };
 
@@ -1669,7 +1783,7 @@ export function UnifiedProposalWorkspace({
     if (!file) return;
 
     setIsScanningOcr(true);
-    const toastId = toast.loading(`Lendo documento ${file.name} via OCR inteligente...`);
+    const toastId = toast.loading(`Lendo documento ${file.name}...`);
 
     try {
       const reader = new FileReader();
@@ -1677,11 +1791,14 @@ export function UnifiedProposalWorkspace({
         try {
           const base64Data = (reader.result as string).split(",")[1];
 
+          const resolvedMime =
+            file.type || (file.name.toLowerCase().endsWith(".pdf") ? "application/pdf" : "image/jpeg");
+
           // 1. Tenta primeiramente o motor especializado de operadoras B2B de turismo
           const quoteRes = await processOperatorQuoteOcr({
             data: {
               fileBase64: base64Data,
-              fileMime: file.type || "application/pdf",
+              fileMime: resolvedMime,
               fileName: file.name,
               storeId: (lead as any)?.store_id || (lead as any)?.storeId || undefined,
             },
@@ -1693,28 +1810,15 @@ export function UnifiedProposalWorkspace({
           if (quoteRes?.data) {
             const q = quoteRes.data;
             if (Array.isArray(q.flights) && q.flights.length > 0) {
-              setProposalFlights(q.flights.map((f: any, i: number) => ({
-                id: f.id || `fl-ocr-${i + 1}`,
-                type: i === 0 ? "outbound" : "return",
-                leg: i === 0 ? "ida" : "volta",
-                airline: f.airline_name || f.airline || "Companhia Aérea",
-                airline_name: f.airline_name || f.airline || "Companhia Aérea",
-                flight_number: f.flight_number || "",
-                origin: f.origin_iata || f.origin || "",
-                origin_iata: f.origin_iata || f.origin || "",
-                origin_city: f.origin_city || "",
-                destination: f.destination_iata || f.destination || "",
-                destination_iata: f.destination_iata || f.destination || "",
-                destination_city: f.destination_city || "",
-                date: f.date || f.departure_date || (i === 0 ? (q.travel_start || "") : (q.travel_end || "")),
-                departure_date: f.departure_date || f.date || (i === 0 ? (q.travel_start || "") : (q.travel_end || "")),
-                departure_time: f.departure_time || "",
-                arrival_time: f.arrival_time || "",
-                baggage: f.baggage_included || f.baggage || "",
-                baggage_included: f.baggage_included || f.baggage || "",
-                stops: f.stops_count ?? f.connections_count ?? 0,
-                stops_count: f.stops_count ?? f.connections_count ?? 0,
-              })));
+              setProposalFlights(
+                q.flights.map((f: any, i: number) =>
+                  mapExtractedFlightToDto(f, i, {
+                    idPrefix: "fl-ocr",
+                    fallbackDate: i === 0 ? (q.travel_start || "") : (q.travel_end || ""),
+                    defaultAirline: "Companhia Aérea",
+                  }),
+                ),
+              );
             }
             if (Array.isArray(q.transfers) && q.transfers.length > 0) {
               setProposalTransfers(normalizeTransfersList(q.transfers) as TransferDTO[]);
@@ -1754,13 +1858,17 @@ export function UnifiedProposalWorkspace({
               cardInstallments: q.card_installments,
               boletoInstallments: q.boleto_installments,
               inclusions: q.inclusions,
+              exclusions: q.exclusions,
+              cancellationRules: q.cancellation_rules,
               hotelsList: q.hotels ?? undefined,
               toursList: q.tours ?? undefined,
               rawItineraryLines: q.raw_itinerary_lines ?? undefined,
+              structuredItineraryDays: q.itinerary_days ?? undefined,
             });
 
             setLastOcrExtraction(q);
 
+            const modeLabel = quoteRes.source === "llm_text" ? "texto rápido" : quoteRes.source === "llm_multimodal" ? "visão IA" : "leitura local";
             if (updatedCount > 0 || (Array.isArray(q.flights) && q.flights.length > 0)) {
               if (Array.isArray(q.flights) && q.flights.length > 0) {
                 setStepTab("aereo");
@@ -1775,9 +1883,11 @@ export function UnifiedProposalWorkspace({
                 q.hotels?.[0]?.hotel_name ? `Hotel: ${q.hotels[0].hotel_name}` : null,
                 q.gross_price_cents ? `Total: ${formatMoney(q.gross_price_cents)}` : null,
               ].filter(Boolean);
-              toast.success(`Cotação da operadora extraída com sucesso! (${highlights.join(" · ")})`, { id: toastId });
+              toast.success(`Cotação extraída via ${modeLabel}! (${highlights.join(" · ")})`, { id: toastId });
               return;
             }
+            toast.info(`Documento lido via ${modeLabel}. Confira os campos da proposta.`, { id: toastId });
+            return;
           }
 
           // 2. Fallback para o motor universal se o específico não tiver retornado campos
@@ -1787,7 +1897,7 @@ export function UnifiedProposalWorkspace({
                 {
                   base64: base64Data,
                   name: file.name,
-                  mimeType: (file.type as any) || "application/pdf",
+                  mimeType: resolvedMime as any,
                 },
               ],
               nicheHint: "tourism",
@@ -1796,28 +1906,15 @@ export function UnifiedProposalWorkspace({
 
           if (universalRes && universalRes.confidence !== "low") {
             if (Array.isArray(universalRes.flightSegments) && universalRes.flightSegments.length > 0) {
-              setProposalFlights(universalRes.flightSegments.map((f: any, i: number) => ({
-                id: f.id || `fl-ocr-u-${i + 1}`,
-                type: i === 0 ? "outbound" : "return",
-                leg: i === 0 ? "ida" : "volta",
-                airline: f.airline || "Companhia Aérea",
-                airline_name: f.airline || "Companhia Aérea",
-                flight_number: f.flightNumber || "",
-                origin: f.origin || "",
-                origin_iata: f.origin || "",
-                origin_city: f.originCity || "",
-                destination: f.destination || "",
-                destination_iata: f.destination || "",
-                destination_city: f.destinationCity || "",
-                date: (i === 0 ? universalRes.dates?.departure : universalRes.dates?.return) || "",
-                departure_date: (i === 0 ? universalRes.dates?.departure : universalRes.dates?.return) || "",
-                departure_time: f.departureTime || "",
-                arrival_time: f.arrivalTime || "",
-                baggage: f.baggageIncluded || "",
-                baggage_included: f.baggageIncluded || "",
-                stops: 0,
-                stops_count: 0,
-              })));
+              setProposalFlights(
+                universalRes.flightSegments.map((f: any, i: number) =>
+                  mapExtractedFlightToDto(f, i, {
+                    idPrefix: "fl-ocr-u",
+                    fallbackDate: (i === 0 ? universalRes.dates?.departure : universalRes.dates?.return) || "",
+                    defaultAirline: "Companhia Aérea",
+                  }),
+                ),
+              );
             }
 
             const updatedCount = applyExtractedTravelData({
@@ -1896,28 +1993,13 @@ export function UnifiedProposalWorkspace({
         const q = res.data;
         if (Array.isArray(q.flights) && q.flights.length > 0) {
           setProposalFlights(
-            q.flights.map((f: any, i: number) => ({
-              id: f.id || `fl-ocr-txt-${i + 1}`,
-              type: i === 0 ? "outbound" : "return",
-              leg: i === 0 ? "ida" : "volta",
-              airline: f.airline_name || f.airline || "Companhia Aérea",
-              airline_name: f.airline_name || f.airline || "Companhia Aérea",
-              flight_number: f.flight_number || "",
-              origin: f.origin_iata || f.origin || "",
-              origin_iata: f.origin_iata || f.origin || "",
-              origin_city: f.origin_city || "",
-              destination: f.destination_iata || f.destination || "",
-              destination_iata: f.destination_iata || f.destination || "",
-              destination_city: f.destination_city || "",
-              date: f.date || f.departure_date || (i === 0 ? (q.travel_start || "") : (q.travel_end || "")),
-              departure_date: f.departure_date || f.date || (i === 0 ? (q.travel_start || "") : (q.travel_end || "")),
-              departure_time: f.departure_time || "",
-              arrival_time: f.arrival_time || "",
-              baggage: f.baggage_included || f.baggage || "",
-              baggage_included: f.baggage_included || f.baggage || "",
-              stops: f.stops_count ?? f.connections_count ?? 0,
-              stops_count: f.stops_count ?? f.connections_count ?? 0,
-            })),
+            q.flights.map((f: any, i: number) =>
+              mapExtractedFlightToDto(f, i, {
+                idPrefix: "fl-ocr-txt",
+                fallbackDate: i === 0 ? (q.travel_start || "") : (q.travel_end || ""),
+                defaultAirline: "Companhia Aérea",
+              }),
+            ),
           );
         }
         if (Array.isArray(q.transfers) && q.transfers.length > 0) {
@@ -1958,9 +2040,12 @@ export function UnifiedProposalWorkspace({
           cardInstallments: q.card_installments,
           boletoInstallments: q.boleto_installments,
           inclusions: q.inclusions,
+          exclusions: q.exclusions,
+          cancellationRules: q.cancellation_rules,
           hotelsList: q.hotels ?? undefined,
           toursList: q.tours ?? undefined,
           rawItineraryLines: q.raw_itinerary_lines ?? undefined,
+          structuredItineraryDays: q.itinerary_days ?? undefined,
         });
 
         setLastOcrExtraction(q);
@@ -1971,7 +2056,6 @@ export function UnifiedProposalWorkspace({
           } else if (q.hotels?.[0]?.hotel_name) {
             setStepTab("opcoes");
           }
-          setNotes((prev) => (prev ? `${prev}\n${raw.slice(0, 400)}` : raw.slice(0, 400)));
           setShowOcrTextModal(false);
           setOcrPastedText("");
           toast.success("Texto analisado e dados da proposta preenchidos com sucesso!", { id: toastId });
@@ -2006,7 +2090,6 @@ export function UnifiedProposalWorkspace({
       if (matchedTpl) {
         setDestinationQuery(matchedTpl.destinationCity);
       }
-      setNotes((prev) => (prev ? `${prev}\n${raw.slice(0, 400)}` : raw.slice(0, 400)));
       setShowOcrTextModal(false);
       setOcrPastedText("");
       toast.success("Texto analisado e tarifas/datas aplicadas à proposta!", { id: toastId });
@@ -2102,12 +2185,17 @@ export function UnifiedProposalWorkspace({
         optionsComparisonText +
         (notes ? `\nObservações: ${notes}` : "");
 
-      // Cria cotação no CRM se houver telefone
-      let createdQuoteId: string | undefined;
-      if (clientPhone.trim()) {
+      // Cria cotação no CRM se houver telefone (vinculando ao lead existente para evitar duplicação no funil)
+      const knownLeadId =
+        (effectiveLeadId && effectiveLeadId.length === 36 ? effectiveLeadId : undefined) ||
+        createdLeadIdRef.current;
+      let createdQuoteId: string | undefined = createdQuoteIdRef.current;
+      let resolvedEffectiveLeadId: string | undefined = knownLeadId;
+      if (!createdQuoteId && clientPhone.trim()) {
         try {
           const qRes = await createAgencyTravelQuote({
             data: {
+              lead_id: knownLeadId,
               contact_name: clientName || "Cliente em Atendimento",
               contact_whatsapp: clientPhone,
               contact_email: clientEmail || null,
@@ -2130,6 +2218,11 @@ export function UnifiedProposalWorkspace({
             },
           });
           createdQuoteId = qRes.id;
+          createdQuoteIdRef.current = qRes.id;
+          if (!resolvedEffectiveLeadId && qRes.leadId && qRes.leadId.length === 36) {
+            resolvedEffectiveLeadId = qRes.leadId;
+            createdLeadIdRef.current = qRes.leadId;
+          }
         } catch (error) {
           toast.error(error instanceof Error ? error.message : "Não foi possível salvar a cotação no CRM.");
           throw error;
@@ -2157,6 +2250,7 @@ export function UnifiedProposalWorkspace({
           adultsCount: calculation.totalAdults,
           childrenCount: calculation.totalChildren,
           childrenAges: calculation.rooms.flatMap((r) => r.childrenAges || []),
+          pets: proposalPets.length > 0 ? proposalPets : undefined,
           airfarePerAdultCents: airfarePerAdultCents > 0 ? airfarePerAdultCents : undefined,
           transferPerAdultCents: transferPerAdultCents > 0 ? transferPerAdultCents : undefined,
           clientName: clientName || "Cliente Convidado",
@@ -2164,7 +2258,7 @@ export function UnifiedProposalWorkspace({
           clientEmail: clientEmail || undefined,
           clientDocument: clientDocument || undefined,
           customerId: selectedCustomerId || undefined,
-          leadId: effectiveLeadId && effectiveLeadId.length === 36 ? effectiveLeadId : undefined,
+          leadId: resolvedEffectiveLeadId,
           currency,
           validUntilDays,
           canvasFormat,
@@ -2178,6 +2272,7 @@ export function UnifiedProposalWorkspace({
             undefined,
           customFields: {
             ...sanitizeLeadCustomFieldsForProposal(selectedSourceCatalogItem?.rawAttributes || {}),
+            ...(proposalPets.length > 0 ? { pets: proposalPets, pets_count: proposalPets.length } : {}),
             ...(selectedSourceCatalogItem?.nicheId
               ? { proposal_niche: normalizeProposalNicheId(selectedSourceCatalogItem.nicheId) }
               : {}),
@@ -2353,8 +2448,8 @@ export function UnifiedProposalWorkspace({
               },
             ],
             payment_terms:
-              isTermsCustomized && customPaymentTermsText.trim()
-                ? customPaymentTermsText.trim()
+              isTermsCustomized && sanitizeRichTextToPlain(customPaymentTermsText)
+                ? sanitizeRichTextToPlain(customPaymentTermsText)
                 : generatedTermsText,
           },
           includes: selectedInclusions,
@@ -2570,14 +2665,14 @@ export function UnifiedProposalWorkspace({
                   onClick={() => ocrFileInputRef.current?.click()}
                   disabled={isScanningOcr}
                   className="h-11 min-h-11 px-3 text-xs gap-2 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  title="Importar proposta ou voucher de operadora via OCR"
+                  title="Importar proposta ou voucher (PDF ou imagem)"
                 >
                   {isScanningOcr ? (
                     <Loader2 className="size-4 animate-spin motion-reduce:animate-none text-primary shrink-0" />
                   ) : (
                     <Upload className="size-4 text-primary shrink-0" />
                   )}
-                  <span className="sr-only sm:not-sr-only">Importar OCR</span>
+                  <span className="sr-only sm:not-sr-only">Importar Documento</span>
                 </Button>
                 <Button
                   type="button"
@@ -2670,16 +2765,15 @@ export function UnifiedProposalWorkspace({
                   <span>Passo a Passo (6 Etapas)</span>
                 </button>
               </div>
-
-              <span className="text-2xs font-semibold px-3 py-1 rounded-full bg-primary/10 text-primary hidden sm:inline-flex items-center gap-1">
-                <Zap className="size-3 text-primary" />
-                <span>Padrão PassHub / Infotravel</span>
-              </span>
             </div>
 
             {/* Navegação Rápida (Pills de Salto no Modo Rápido ou Abas no Modo Wizard) */}
             {builderViewMode === "quick_canvas" ? (
-              <div className="flex items-center gap-2 mt-2 overflow-x-auto scroll-area-carousel no-scrollbar border-b border-border/30 pb-2">
+              <HorizontalScrollStrip
+                className="mt-2 border-b border-border/30 pb-2"
+                contentClassName="gap-2"
+                ariaLabel="Seções da proposta"
+              >
                 <button
                   type="button"
                   onClick={() => scrollToSection("sec-destino")}
@@ -2702,7 +2796,7 @@ export function UnifiedProposalWorkspace({
                   className="h-11 min-h-11 px-3 rounded-lg text-xs font-medium bg-muted/40 hover:bg-muted text-foreground border border-border/40 hover:border-border transition-colors shrink-0 flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <Building2 className="size-3 text-primary" />
-                  <span>3. Quartos ({rooms.length})</span>
+                  <span>3. Hospedagem & Quartos ({rooms.length})</span>
                 </button>
                 <button
                   type="button"
@@ -2710,7 +2804,7 @@ export function UnifiedProposalWorkspace({
                   className="h-11 min-h-11 px-3 rounded-lg text-xs font-medium bg-muted/40 hover:bg-muted text-foreground border border-border/40 hover:border-border transition-colors shrink-0 flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <Tag className="size-3 text-primary" />
-                  <span>4. Hotéis & Inclusões</span>
+                  <span>4. Inclusões & Serviços</span>
                 </button>
                 <button
                   type="button"
@@ -2728,9 +2822,13 @@ export function UnifiedProposalWorkspace({
                   <CreditCard className="size-3 text-primary" />
                   <span>6. Condições & Template</span>
                 </button>
-              </div>
+              </HorizontalScrollStrip>
             ) : (
-              <div className="flex items-center gap-1 mt-2 overflow-x-auto scroll-area-carousel no-scrollbar border-b border-border/30 pb-2">
+              <HorizontalScrollStrip
+                className="mt-2 border-b border-border/30 pb-2"
+                contentClassName="gap-1"
+                ariaLabel="Etapas da proposta"
+              >
                 <button
                   type="button"
                   onClick={() => setStepTab("destino")}
@@ -2767,7 +2865,7 @@ export function UnifiedProposalWorkspace({
                   }`}
                 >
                   <Building2 className="size-3.5" />
-                  <span>3. Quartos ({rooms.length})</span>
+                  <span>3. Hospedagem & Quartos ({rooms.length})</span>
                 </button>
 
                 <button
@@ -2780,7 +2878,7 @@ export function UnifiedProposalWorkspace({
                   }`}
                 >
                   <Tag className="size-3.5" />
-                  <span>4. Hotéis & Inclusões</span>
+                  <span>4. Inclusões & Serviços</span>
                 </button>
 
                 <button
@@ -2808,16 +2906,16 @@ export function UnifiedProposalWorkspace({
                   <CreditCard className="size-3.5" />
                   <span>6. Condições & Operadora</span>
                 </button>
-              </div>
+              </HorizontalScrollStrip>
             )}
           </SheetHeader>
 
           {/* Conteúdo com Rolagem */}
-          {/* Corpo com Grid Adaptativo (Formulário + Dock PassHub em telas grandes) */}
+          {/* Corpo com Grid Adaptativo (Formulário + Dock de Resumo em telas grandes) */}
           <div className="flex-1 min-h-0 overflow-hidden grid grid-cols-1 xl:grid-cols-12">
             {/* Coluna Principal: Formulário de Cotação */}
-            <div className="xl:col-span-8 min-w-0 overflow-y-auto p-4 sm:p-6 space-y-6">
-            {/* Banner Informativo de OCR Recém-Processado */}
+            <div className="xl:col-span-8 min-w-0 min-h-0 h-full overflow-y-auto scrollbar-waesy p-4 sm:p-6 space-y-6">
+            {/* Banner Informativo de Documento Importado */}
             {lastOcrExtraction && (
               <div className="p-4 rounded-xl bg-primary/10 border border-primary/20 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
                 <div className="flex items-start sm:items-center gap-3">
@@ -2827,11 +2925,8 @@ export function UnifiedProposalWorkspace({
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-bold text-foreground">
-                        Documento OCR Processado {lastOcrExtraction.operator_name ? `(${lastOcrExtraction.operator_name})` : ""}
+                        Dados Importados {lastOcrExtraction.operator_name ? `(${lastOcrExtraction.operator_name})` : ""}
                       </span>
-                      <Badge variant="outline" className="text-2xs bg-background/80 font-medium">
-                        Campos Vinculados
-                      </Badge>
                     </div>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-muted-foreground mt-1">
                       {lastOcrExtraction.destination && <span>Destino: <strong className="text-foreground">{lastOcrExtraction.destination}</strong></span>}
@@ -3092,13 +3187,13 @@ export function UnifiedProposalWorkspace({
                   </div>
                 )}
 
-                {/* Buscador Multi-API Ao Vivo (PassHub: Wooba GDS + InfoTravel + Banco Real) */}
+                {/* Buscador Multi-API Ao Vivo */}
                 <div className="space-y-3 pt-3 border-t border-border/50">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <Search className="size-4 text-primary" />
                       <span className="text-xs font-bold text-foreground">
-                        Cotador Ao Vivo PassHub (Voos, Hotéis, Pacotes & Passeios)
+                        Cotador Ao Vivo (Voos, Hotéis, Pacotes & Passeios)
                       </span>
                     </div>
                     <Button
@@ -3108,7 +3203,7 @@ export function UnifiedProposalWorkspace({
                       onClick={() => setIsPassHubQuoterExpanded((prev) => !prev)}
                       className="h-11 sm:h-9 px-3 text-xs font-semibold rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                      {isPassHubQuoterExpanded ? "Ocultar Buscador" : "Abrir Buscador PassHub"}
+                      {isPassHubQuoterExpanded ? "Ocultar Buscador" : "Abrir Buscador"}
                     </Button>
                   </div>
 
@@ -3399,10 +3494,23 @@ export function UnifiedProposalWorkspace({
                       className="p-4 rounded-lg border border-border/60 bg-card space-y-3"
                     >
                       <div className="flex items-center justify-between border-b border-border/30 pb-2">
-                        <div className="flex items-center gap-2">
-                          <Badge variant="secondary" className="text-2xs font-bold uppercase">
-                            {flight.leg === "volta" || fIdx > 0 ? (fIdx > 1 ? `Trecho #${fIdx + 1}` : "Trecho Volta") : `Trecho #${fIdx + 1} (Ida)`}
-                          </Badge>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <select
+                            aria-label={`Direção do trecho ${fIdx + 1}`}
+                            value={resolveFlightSegmentDirection(flight, fIdx, proposalFlights)}
+                            onChange={(e) => {
+                              const nextDir = e.target.value as "ida" | "volta" | "trecho";
+                              handleUpdateFlight(fIdx, {
+                                leg: nextDir,
+                                type: nextDir === "volta" ? "return" : "outbound",
+                              });
+                            }}
+                            className="h-11 sm:h-9 rounded-md bg-muted px-2 text-2xs font-bold uppercase text-foreground border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            <option value="ida">Trecho #{fIdx + 1} · Ida</option>
+                            <option value="volta">Trecho #{fIdx + 1} · Volta</option>
+                            <option value="trecho">Trecho #{fIdx + 1} · Interno</option>
+                          </select>
                           <Input
                             placeholder="Companhia (Ex: LATAM, GOL, AZUL)"
                             value={flight.airline || ""}
@@ -3521,6 +3629,96 @@ export function UnifiedProposalWorkspace({
                             <option value="2x Bagagens Despachadas 23kg">2x Bagagens Despachadas 23kg</option>
                           </select>
                         </div>
+
+                        <div>
+                          <Label className="text-2xs text-muted-foreground">Paradas / Conexões</Label>
+                          <select
+                            aria-label="Paradas e conexões do voo"
+                            value={Math.min(2, resolveFlightStopsCount(flight))}
+                            onChange={(e) => {
+                              const nextStops = Math.max(0, Number(e.target.value) || 0);
+                              handleUpdateFlight(fIdx, {
+                                stops_count: nextStops,
+                                stops: nextStops,
+                                ...(nextStops === 0
+                                  ? {
+                                      connection_airports: [],
+                                      connection_details: [],
+                                      connection_wait: "",
+                                      layover_duration: "",
+                                      legs: undefined,
+                                    }
+                                  : {}),
+                              });
+                            }}
+                            className="w-full h-9 mt-1 rounded-lg bg-background border border-border text-xs px-2"
+                          >
+                            <option value={0}>Voo Direto</option>
+                            <option value={1}>1 Parada / Conexão</option>
+                            <option value={2}>2+ Paradas</option>
+                          </select>
+                        </div>
+
+                        <div>
+                          <Label className="text-2xs text-muted-foreground">Aeroportos de Conexão (IATA)</Label>
+                          <Input
+                            placeholder="Ex: GRU ou VCP, REC"
+                            value={Array.isArray(flight.connection_airports) ? flight.connection_airports.join(", ") : ""}
+                            onChange={(e) => {
+                              const parsed = e.target.value
+                                .split(/[,;/\s]+/)
+                                .map((c) => c.trim().toUpperCase().replace(/[^A-Z0-9]/g, ""))
+                                .filter((c) => c.length === 3);
+                              const nextStops = parsed.length > 0 ? Math.max(parsed.length, resolveFlightStopsCount(flight)) : resolveFlightStopsCount(flight);
+                              handleUpdateFlight(fIdx, {
+                                connection_airports: parsed,
+                                connection_details: syncFlightConnectionDetails(
+                                  parsed,
+                                  flight.connection_details,
+                                  flight.connection_wait || flight.layover_duration,
+                                ),
+                                stops_count: nextStops,
+                                stops: nextStops,
+                              });
+                            }}
+                            className="h-9 mt-1 text-xs font-mono uppercase"
+                          />
+                        </div>
+
+                        <div>
+                          <Label className="text-2xs text-muted-foreground">Tempo de Conexão</Label>
+                          <Input
+                            placeholder="Ex: 1h 45m"
+                            value={flight.connection_wait || flight.layover_duration || ""}
+                            onChange={(e) => {
+                              const wait = e.target.value;
+                              const nextDetails = Array.isArray(flight.connection_details) && flight.connection_details.length > 0
+                                ? flight.connection_details.map((d, dIdx) => (dIdx === 0 ? { ...d, layover_duration: wait } : d))
+                                : flight.connection_details;
+                              handleUpdateFlight(fIdx, {
+                                connection_wait: wait,
+                                layover_duration: wait,
+                                connection_details: nextDetails,
+                              });
+                            }}
+                            className="h-9 mt-1 text-xs"
+                          />
+                        </div>
+
+                        <div>
+                          <Label className="text-2xs text-muted-foreground">Duração Total</Label>
+                          <Input
+                            placeholder="Ex: 6h 40m"
+                            value={flight.total_duration || flight.duration || ""}
+                            onChange={(e) =>
+                              handleUpdateFlight(fIdx, {
+                                total_duration: e.target.value,
+                                duration: e.target.value,
+                              })
+                            }
+                            className="h-9 mt-1 text-xs"
+                          />
+                        </div>
                       </div>
                     </div>
                   ))
@@ -3528,10 +3726,274 @@ export function UnifiedProposalWorkspace({
               </div>
             )}
 
-            {/* ETAPA 3: QUARTOS & OCUPAÇÃO */}
+            {/* ETAPA 3: HOSPEDAGEM, QUARTOS & PETS */}
             {(builderViewMode === "quick_canvas" || stepTab === "quartos") && (
               <div id="sec-quartos" className={`space-y-4 ${builderViewMode === "quick_canvas" ? "pt-6 border-t border-border/40" : ""}`}>
-                <div className="flex items-center justify-between">
+                {builderViewMode === "quick_canvas" && (
+                  <div className="flex items-center justify-between pb-2 border-b border-border/40">
+                    <h3 className="text-xs font-bold uppercase tracking-wide text-foreground flex items-center gap-2">
+                      <Building2 className="size-4 text-primary" />
+                      <span>3. Hospedagem, Quartos & Pets</span>
+                    </h3>
+                    <Badge variant="outline" className="text-2xs font-mono">
+                      {rooms.length} {rooms.length === 1 ? "Quarto" : "Quartos"}
+                    </Badge>
+                  </div>
+                )}
+
+                {/* Autocomplete de Hotéis */}
+                <div className="space-y-2 relative">
+                  <Label className="text-xs font-medium text-foreground">Buscar no Banco de Hotéis Parceiros</Label>
+                  <Input
+                    value={hotelQuery}
+                    onChange={(e) => {
+                      setHotelQuery(e.target.value);
+                      setIsHotelDropdownOpen(true);
+                    }}
+                    onFocus={() => setIsHotelDropdownOpen(true)}
+                    placeholder="Digite o nome do hotel para autocompletar..."
+                    className="h-11 min-h-11 rounded-lg text-xs"
+                  />
+
+                  {isHotelDropdownOpen && hotelSuggestions.length > 0 && (
+                    <div className="absolute top-full left-0 right-0 mt-1 bg-popover border border-border rounded-lg shadow-overlay z-50 max-h-48 overflow-y-auto">
+                      {hotelSuggestions.map((h: any) => (
+                        <button
+                          key={h.id}
+                          type="button"
+                          onClick={() => {
+                            setProposalHotels((prev) =>
+                              normalizeHotelsList([
+                                ...prev,
+                                {
+                                  id: `hotel-bank-${h.id || Date.now()}`,
+                                  hotel_name: h.name,
+                                  destination: h.city || destinationQuery,
+                                  stars: h.stars,
+                                  checkin_date: departureDate || undefined,
+                                  checkout_date: returnDate || undefined,
+                                },
+                              ]) as HotelDTO[],
+                            );
+                            setBundleOptions((prev) =>
+                              prev.map((opt, i) =>
+                                i === 0
+                                  ? {
+                                      ...opt,
+                                      hotelName: opt.hotelName.trim()
+                                        ? opt.hotelName.includes(h.name)
+                                          ? opt.hotelName
+                                          : `${opt.hotelName} + ${h.name}`
+                                        : h.name,
+                                    }
+                                  : opt,
+                              ),
+                            );
+                            setHotelQuery(h.name);
+                            setIsHotelDropdownOpen(false);
+                            toast.success(`Hotel "${h.name}" selecionado!`);
+                          }}
+                          className="w-full h-11 min-h-11 px-3 text-xs text-left hover:bg-muted/60 flex items-center justify-between border-b border-border/20 last:border-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <span className="font-semibold text-foreground truncate">{h.name}</span>
+                          <span className="text-2xs text-muted-foreground">{h.city} · {h.stars}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Hospedagens da Viagem (1 ou mais hotéis dentro do mesmo pacote) */}
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <Label className="text-xs font-semibold text-foreground">
+                      Hospedagens do Pacote ({proposalHotels.length})
+                    </Label>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() =>
+                        setProposalHotels((prev) => [
+                          ...prev,
+                          {
+                            id: `hotel-m-${Date.now()}`,
+                            hotel_name: "",
+                            destination: destinationQuery || "",
+                            checkin_date: departureDate || undefined,
+                            checkout_date: returnDate || undefined,
+                            board_basis: rooms[0]?.mealPlan || "Café da Manhã",
+                          },
+                        ])
+                      }
+                      className="h-11 min-h-11 px-3 text-xs font-semibold gap-2 focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <Plus className="size-3.5" />
+                      <span>Adicionar Hotel</span>
+                    </Button>
+                  </div>
+
+                  {proposalHotels.length > 0 ? (
+                    <div className="space-y-2">
+                      {proposalHotels.map((hotelItem, hIdx) => (
+                        <div
+                          key={hotelItem.id || hIdx}
+                          className="p-3 rounded-lg border border-border/60 bg-card space-y-2 text-xs"
+                        >
+                          <div className="flex items-center gap-2">
+                            <Input
+                              value={hotelItem.hotel_name}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setProposalHotels((prev) =>
+                                  prev.map((h, idx) =>
+                                    idx === hIdx ? { ...h, hotel_name: val } : h,
+                                  ),
+                                );
+                              }}
+                              placeholder={`Nome do Hotel / Pousada #${hIdx + 1}`}
+                              className="h-11 min-h-11 text-xs flex-1"
+                            />
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() =>
+                                setProposalHotels((prev) => prev.filter((_, idx) => idx !== hIdx))
+                              }
+                              aria-label="Remover hotel"
+                              className="h-11 min-h-11 w-11 p-0 text-destructive hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              <Trash2 className="size-4" />
+                            </Button>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            <Input
+                              type="date"
+                              value={hotelItem.checkin_date || ""}
+                              onChange={(e) =>
+                                setProposalHotels((prev) =>
+                                  prev.map((h, idx) =>
+                                    idx === hIdx ? { ...h, checkin_date: e.target.value, check_in: e.target.value } : h,
+                                  ),
+                                )
+                              }
+                              aria-label="Check-in"
+                              className="h-11 min-h-11 text-xs"
+                            />
+                            <Input
+                              type="date"
+                              value={hotelItem.checkout_date || ""}
+                              onChange={(e) =>
+                                setProposalHotels((prev) =>
+                                  prev.map((h, idx) =>
+                                    idx === hIdx ? { ...h, checkout_date: e.target.value, check_out: e.target.value } : h,
+                                  ),
+                                )
+                              }
+                              aria-label="Check-out"
+                              className="h-11 min-h-11 text-xs"
+                            />
+                            <Input
+                              value={hotelItem.board_basis || ""}
+                              onChange={(e) =>
+                                setProposalHotels((prev) =>
+                                  prev.map((h, idx) =>
+                                    idx === hIdx ? { ...h, board_basis: e.target.value } : h,
+                                  ),
+                                )
+                              }
+                              placeholder="Regime (ex: Café da Manhã)"
+                              className="h-11 min-h-11 text-xs"
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+
+                {/* Opções Comparativas (somente quando há múltiplos pacotes alternativos) */}
+                <div className="space-y-3 pt-2 border-t border-border/20">
+                  <div className="flex items-center justify-between gap-2">
+                    <Label className="text-xs font-medium text-foreground">
+                      Opções Comparativas ({bundleOptions.length})
+                    </Label>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() =>
+                        setBundleOptions((prev) => [
+                          ...prev,
+                          {
+                            optionLabel: `Opção ${prev.length + 1}`,
+                            hotelName: "",
+                            airlineDesc: prev[0]?.airlineDesc || "",
+                            operatorSlug: "",
+                            adultPriceCents: prev[0]?.adultPriceCents || 0,
+                            isRecommended: false,
+                          },
+                        ])
+                      }
+                      className="h-11 min-h-11 px-3 text-xs font-semibold gap-2 focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <Plus className="size-3.5" />
+                      <span>Adicionar Opção</span>
+                    </Button>
+                  </div>
+                  {bundleOptions.map((opt, idx) => (
+                    <div
+                      key={idx}
+                      className="p-3 rounded-lg border border-border/60 bg-card space-y-2 text-xs"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <Input
+                          value={opt.optionLabel}
+                          onChange={(e) =>
+                            setBundleOptions((prev) =>
+                              prev.map((o, i) => (i === idx ? { ...o, optionLabel: e.target.value } : o))
+                            )
+                          }
+                          placeholder={`Opção ${idx + 1} (ex: Seleção Principal)`}
+                          className="h-11 min-h-11 font-semibold text-xs max-w-56"
+                        />
+                        <div className="flex items-center gap-2">
+                          <Badge variant="outline" className="text-xs font-mono">
+                            {formatMoney(opt.adultPriceCents)}/adulto
+                          </Badge>
+                          {bundleOptions.length > 1 && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() =>
+                                setBundleOptions((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              aria-label="Remover opção"
+                              className="h-11 min-h-11 w-11 p-0 text-destructive hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              <Trash2 className="size-4" />
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+
+                      <Input
+                        value={opt.hotelName}
+                        onChange={(e) =>
+                          setBundleOptions((prev) =>
+                            prev.map((o, i) => (i === idx ? { ...o, hotelName: e.target.value } : o))
+                          )
+                        }
+                        placeholder="Resumo da opção ou hotel principal"
+                        className="h-11 min-h-11 text-xs"
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex items-center justify-between pt-3 border-t border-border/20">
                   <span className="text-xs font-bold text-foreground">
                     Configuração de Quartos ({rooms.length})
                   </span>
@@ -3847,279 +4309,25 @@ export function UnifiedProposalWorkspace({
                     </div>
                   </div>
                 ))}
+
+                <TravelPetsEditor value={proposalPets} onChange={setProposalPets} />
               </div>
             )}
 
-            {/* ETAPA 4: INCLUSÕES & HOTÉIS */}
+            {/* ETAPA 4: INCLUSÕES & SERVIÇOS */}
             {(builderViewMode === "quick_canvas" || stepTab === "opcoes") && (
               <div id="sec-opcoes" className={`space-y-4 ${builderViewMode === "quick_canvas" ? "pt-6 border-t border-border/40" : ""}`}>
                 {builderViewMode === "quick_canvas" && (
                   <div className="flex items-center justify-between pb-2 border-b border-border/40">
                     <h3 className="text-xs font-bold uppercase tracking-wide text-foreground flex items-center gap-2">
                       <Tag className="size-4 text-primary" />
-                      <span>4. Hospedagem, Opções de Hotel & Inclusões</span>
-                      {lastOcrExtraction?.confidence_by_field &&
-                        lastOcrExtraction.confidence_by_field.hotels < 0.6 && (
-                          <Badge variant="outline" className="text-2xs bg-warning/10 text-warning-strong border-warning/30">
-                            Revisar
-                          </Badge>
-                        )}
+                      <span>4. Inclusões & Exclusões</span>
                     </h3>
                     <Badge variant="outline" className="text-2xs font-mono">
                       {selectedInclusions.length} Inclusões
                     </Badge>
                   </div>
                 )}
-                {/* Autocomplete de Hotéis */}
-                <div className="space-y-2 relative">
-                  <Label className="text-xs font-medium text-foreground">Buscar no Banco de Hotéis Parceiros</Label>
-                  <Input
-                    value={hotelQuery}
-                    onChange={(e) => {
-                      setHotelQuery(e.target.value);
-                      setIsHotelDropdownOpen(true);
-                    }}
-                    onFocus={() => setIsHotelDropdownOpen(true)}
-                    placeholder="Digite o nome do hotel para autocompletar..."
-                    className="h-11 min-h-11 rounded-lg text-xs"
-                  />
-
-                  {isHotelDropdownOpen && hotelSuggestions.length > 0 && (
-                    <div className="absolute top-full left-0 right-0 mt-1 bg-popover border border-border rounded-lg shadow-overlay z-50 max-h-48 overflow-y-auto">
-                      {hotelSuggestions.map((h: any) => (
-                        <button
-                          key={h.id}
-                          type="button"
-                          onClick={() => {
-                            setProposalHotels((prev) =>
-                              normalizeHotelsList([
-                                ...prev,
-                                {
-                                  id: `hotel-bank-${h.id || Date.now()}`,
-                                  hotel_name: h.name,
-                                  destination: h.city || destinationQuery,
-                                  stars: h.stars,
-                                  checkin_date: departureDate || undefined,
-                                  checkout_date: returnDate || undefined,
-                                },
-                              ]) as HotelDTO[],
-                            );
-                            setBundleOptions((prev) =>
-                              prev.map((opt, i) =>
-                                i === 0
-                                  ? {
-                                      ...opt,
-                                      hotelName: opt.hotelName.trim()
-                                        ? opt.hotelName.includes(h.name)
-                                          ? opt.hotelName
-                                          : `${opt.hotelName} + ${h.name}`
-                                        : h.name,
-                                    }
-                                  : opt,
-                              ),
-                            );
-                            setHotelQuery(h.name);
-                            setIsHotelDropdownOpen(false);
-                            toast.success(`Hotel "${h.name}" selecionado!`);
-                          }}
-                          className="w-full h-11 min-h-11 px-3 text-xs text-left hover:bg-muted/60 flex items-center justify-between border-b border-border/20 last:border-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        >
-                          <span className="font-semibold text-foreground truncate">{h.name}</span>
-                          <span className="text-2xs text-muted-foreground">{h.city} · {h.stars}</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {/* Hospedagens da Viagem (1 ou mais hotéis dentro do mesmo pacote) */}
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <Label className="text-xs font-semibold text-foreground">
-                      Hospedagens do Pacote ({proposalHotels.length})
-                    </Label>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() =>
-                        setProposalHotels((prev) => [
-                          ...prev,
-                          {
-                            id: `hotel-m-${Date.now()}`,
-                            hotel_name: "",
-                            destination: destinationQuery || "",
-                            checkin_date: departureDate || undefined,
-                            checkout_date: returnDate || undefined,
-                            board_basis: rooms[0]?.mealPlan || "Café da Manhã",
-                          },
-                        ])
-                      }
-                      className="h-11 min-h-11 px-3 text-xs font-semibold gap-2 focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <Plus className="size-3.5" />
-                      <span>Adicionar Hotel</span>
-                    </Button>
-                  </div>
-
-                  {proposalHotels.length > 0 ? (
-                    <div className="space-y-2">
-                      {proposalHotels.map((hotelItem, hIdx) => (
-                        <div
-                          key={hotelItem.id || hIdx}
-                          className="p-3 rounded-lg border border-border/60 bg-card space-y-2 text-xs"
-                        >
-                          <div className="flex items-center gap-2">
-                            <Input
-                              value={hotelItem.hotel_name}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setProposalHotels((prev) =>
-                                  prev.map((h, idx) =>
-                                    idx === hIdx ? { ...h, hotel_name: val } : h,
-                                  ),
-                                );
-                              }}
-                              placeholder={`Nome do Hotel / Pousada #${hIdx + 1}`}
-                              className="h-11 min-h-11 text-xs flex-1"
-                            />
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              onClick={() =>
-                                setProposalHotels((prev) => prev.filter((_, idx) => idx !== hIdx))
-                              }
-                              aria-label="Remover hotel"
-                              className="h-11 min-h-11 w-11 p-0 text-destructive hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring"
-                            >
-                              <Trash2 className="size-4" />
-                            </Button>
-                          </div>
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                            <Input
-                              type="date"
-                              value={hotelItem.checkin_date || ""}
-                              onChange={(e) =>
-                                setProposalHotels((prev) =>
-                                  prev.map((h, idx) =>
-                                    idx === hIdx ? { ...h, checkin_date: e.target.value, check_in: e.target.value } : h,
-                                  ),
-                                )
-                              }
-                              aria-label="Check-in"
-                              className="h-11 min-h-11 text-xs"
-                            />
-                            <Input
-                              type="date"
-                              value={hotelItem.checkout_date || ""}
-                              onChange={(e) =>
-                                setProposalHotels((prev) =>
-                                  prev.map((h, idx) =>
-                                    idx === hIdx ? { ...h, checkout_date: e.target.value, check_out: e.target.value } : h,
-                                  ),
-                                )
-                              }
-                              aria-label="Check-out"
-                              className="h-11 min-h-11 text-xs"
-                            />
-                            <Input
-                              value={hotelItem.board_basis || ""}
-                              onChange={(e) =>
-                                setProposalHotels((prev) =>
-                                  prev.map((h, idx) =>
-                                    idx === hIdx ? { ...h, board_basis: e.target.value } : h,
-                                  ),
-                                )
-                              }
-                              placeholder="Regime (ex: Café da Manhã)"
-                              className="h-11 min-h-11 text-xs"
-                            />
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  ) : null}
-                </div>
-
-                {/* Opções Comparativas (somente quando há múltiplos pacotes alternativos) */}
-                <div className="space-y-3 pt-2 border-t border-border/20">
-                  <div className="flex items-center justify-between gap-2">
-                    <Label className="text-xs font-medium text-foreground">
-                      Opções Comparativas ({bundleOptions.length})
-                    </Label>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() =>
-                        setBundleOptions((prev) => [
-                          ...prev,
-                          {
-                            optionLabel: `Opção ${prev.length + 1}`,
-                            hotelName: "",
-                            airlineDesc: prev[0]?.airlineDesc || "",
-                            operatorSlug: "",
-                            adultPriceCents: prev[0]?.adultPriceCents || 0,
-                            isRecommended: false,
-                          },
-                        ])
-                      }
-                      className="h-11 min-h-11 px-3 text-xs font-semibold gap-2 focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <Plus className="size-3.5" />
-                      <span>Adicionar Opção</span>
-                    </Button>
-                  </div>
-                  {bundleOptions.map((opt, idx) => (
-                    <div
-                      key={idx}
-                      className="p-3 rounded-lg border border-border/60 bg-card space-y-2 text-xs"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <Input
-                          value={opt.optionLabel}
-                          onChange={(e) =>
-                            setBundleOptions((prev) =>
-                              prev.map((o, i) => (i === idx ? { ...o, optionLabel: e.target.value } : o))
-                            )
-                          }
-                          className="h-11 min-h-11 font-semibold text-xs max-w-56"
-                        />
-                        <div className="flex items-center gap-2">
-                          <Badge variant="outline" className="text-xs font-mono">
-                            {formatMoney(opt.adultPriceCents)}/adulto
-                          </Badge>
-                          {bundleOptions.length > 1 && (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              onClick={() =>
-                                setBundleOptions((prev) => prev.filter((_, i) => i !== idx))
-                              }
-                              aria-label="Remover opção"
-                              className="h-11 min-h-11 w-11 p-0 text-destructive hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring"
-                            >
-                              <Trash2 className="size-4" />
-                            </Button>
-                          )}
-                        </div>
-                      </div>
-
-                      <Input
-                        value={opt.hotelName}
-                        onChange={(e) =>
-                          setBundleOptions((prev) =>
-                            prev.map((o, i) => (i === idx ? { ...o, hotelName: e.target.value } : o))
-                          )
-                        }
-                        placeholder="Resumo da opção ou hotel principal"
-                        className="h-11 min-h-11 text-xs"
-                      />
-                    </div>
-                  ))}
-                </div>
 
                 {/* Itens Inclusos no Pacote */}
                 <div className="space-y-3 pt-3 border-t border-border/20">
@@ -4165,28 +4373,30 @@ export function UnifiedProposalWorkspace({
                   </div>
 
                   {/* Sugestões Rápidas em Linha Única com Scroll Horizontal */}
-                  <div className="tab-list flex flex-nowrap overflow-x-auto no-scrollbar items-center gap-2 py-1">
-                    <span className="text-2xs text-muted-foreground mr-1 shrink-0">Sugestões rápidas:</span>
-                    {COMMON_INCLUSIONS_TAGS.filter((tag) =>
-                      !newInclusionInput.trim() || tag.toLowerCase().includes(newInclusionInput.toLowerCase())
-                    ).map((tag) => {
-                      const isSelected = selectedInclusions.includes(tag);
-                      return (
-                        <button
-                          key={tag}
-                          type="button"
-                          onClick={() => toggleInclusionTag(tag)}
-                          className={`h-11 min-h-11 px-3 rounded-lg text-xs font-medium transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring flex items-center gap-1 ${
-                            isSelected
-                              ? "bg-primary text-primary-foreground font-bold shadow-xs"
-                              : "bg-muted/40 hover:bg-muted text-foreground border border-border/40 hover:border-border"
-                          }`}
-                        >
-                          {isSelected ? <Check className="size-3" /> : <Plus className="size-3" />}
-                          <span>{tag}</span>
-                        </button>
-                      );
-                    })}
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-2xs text-muted-foreground shrink-0">Sugestões rápidas:</span>
+                    <HorizontalScrollStrip contentClassName="gap-2 py-1" ariaLabel="Sugestões rápidas de inclusões">
+                      {COMMON_INCLUSIONS_TAGS.filter((tag) =>
+                        !newInclusionInput.trim() || tag.toLowerCase().includes(newInclusionInput.toLowerCase())
+                      ).map((tag) => {
+                        const isSelected = selectedInclusions.includes(tag);
+                        return (
+                          <button
+                            key={tag}
+                            type="button"
+                            onClick={() => toggleInclusionTag(tag)}
+                            className={`h-11 min-h-11 px-3 rounded-lg text-xs font-medium transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring flex items-center gap-1 ${
+                              isSelected
+                                ? "bg-primary text-primary-foreground font-bold shadow-xs"
+                                : "bg-muted/40 hover:bg-muted text-foreground border border-border/40 hover:border-border"
+                            }`}
+                          >
+                            {isSelected ? <Check className="size-3" /> : <Plus className="size-3" />}
+                            <span>{tag}</span>
+                          </button>
+                        );
+                      })}
+                    </HorizontalScrollStrip>
                   </div>
 
                   {/* Lista de Itens Inclusos Ativos */}
@@ -4255,38 +4465,40 @@ export function UnifiedProposalWorkspace({
                     </Button>
                   </div>
 
-                  <div className="tab-list flex flex-nowrap overflow-x-auto no-scrollbar items-center gap-2 py-1">
-                    <span className="text-2xs text-muted-foreground mr-1 shrink-0">Sugestões rápidas:</span>
-                    {[
-                      "Despesas de caráter pessoal",
-                      "Refeições e bebidas não mencionadas",
-                      "Taxas turísticas municipais no check-in",
-                      "Ingressos em atrações opcionais",
-                      "Bagagem despachada extra",
-                    ]
-                      .filter(
-                        (tag) =>
-                          !newExclusionInput.trim() ||
-                          tag.toLowerCase().includes(newExclusionInput.trim().toLowerCase()),
-                      )
-                      .map((tag) => {
-                        const isSelected = selectedExclusions.includes(tag);
-                        return (
-                          <button
-                            key={tag}
-                            type="button"
-                            onClick={() => toggleExclusionTag(tag)}
-                            className={`h-11 min-h-11 px-3 rounded-lg text-xs font-medium transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring flex items-center gap-1 ${
-                              isSelected
-                                ? "bg-destructive/15 text-destructive border border-destructive/30 font-bold"
-                                : "bg-muted/40 hover:bg-muted text-foreground border border-border/40 hover:border-border"
-                            }`}
-                          >
-                            {isSelected ? <Check className="size-3" /> : <Plus className="size-3" />}
-                            <span>{tag}</span>
-                          </button>
-                        );
-                      })}
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-2xs text-muted-foreground shrink-0">Sugestões rápidas:</span>
+                    <HorizontalScrollStrip contentClassName="gap-2 py-1" ariaLabel="Sugestões rápidas de exclusões">
+                      {[
+                        "Despesas de caráter pessoal",
+                        "Refeições e bebidas não mencionadas",
+                        "Taxas turísticas municipais no check-in",
+                        "Ingressos em atrações opcionais",
+                        "Bagagem despachada extra",
+                      ]
+                        .filter(
+                          (tag) =>
+                            !newExclusionInput.trim() ||
+                            tag.toLowerCase().includes(newExclusionInput.trim().toLowerCase()),
+                        )
+                        .map((tag) => {
+                          const isSelected = selectedExclusions.includes(tag);
+                          return (
+                            <button
+                              key={tag}
+                              type="button"
+                              onClick={() => toggleExclusionTag(tag)}
+                              className={`h-11 min-h-11 px-3 rounded-lg text-xs font-medium transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring flex items-center gap-1 ${
+                                isSelected
+                                  ? "bg-destructive/15 text-destructive border border-destructive/30 font-bold"
+                                  : "bg-muted/40 hover:bg-muted text-foreground border border-border/40 hover:border-border"
+                              }`}
+                            >
+                              {isSelected ? <Check className="size-3" /> : <Plus className="size-3" />}
+                              <span>{tag}</span>
+                            </button>
+                          );
+                        })}
+                    </HorizontalScrollStrip>
                   </div>
 
                   {selectedExclusions.length > 0 && (
@@ -5262,8 +5474,14 @@ export function UnifiedProposalWorkspace({
                     <WaesyDocumentEditor
                       value={isTermsCustomized ? customPaymentTermsText : generatedTermsText}
                       onChange={(nextVal) => {
+                        const plain = sanitizeRichTextToPlain(nextVal);
+                        if (!plain) {
+                          setIsTermsCustomized(false);
+                          setCustomPaymentTermsText("");
+                          return;
+                        }
                         setIsTermsCustomized(true);
-                        setCustomPaymentTermsText(nextVal);
+                        setCustomPaymentTermsText(plain);
                       }}
                       minHeightClass="min-h-40"
                       placeholder="Texto comercial que sairá na proposta do passageiro..."
@@ -5538,8 +5756,8 @@ export function UnifiedProposalWorkspace({
             )}
           </div>
 
-          {/* ── DOCK PASSHUB: SEU RESUMO EM TEMPO REAL ── */}
-            <div className="hidden xl:flex xl:col-span-4 min-w-0 flex-col border-l border-border/50 bg-muted/20 p-5 overflow-y-auto scrollbar-waesy space-y-4">
+          {/* ── DOCK LATERAL: RESUMO EM TEMPO REAL ── */}
+            <div className="hidden xl:flex xl:col-span-4 min-w-0 min-h-0 h-full flex-col border-l border-border/50 bg-muted/20 p-5 overflow-y-auto scrollbar-waesy space-y-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <ShoppingCart className="size-4 text-primary" />
@@ -5549,6 +5767,13 @@ export function UnifiedProposalWorkspace({
                   {currency}
                 </Badge>
               </div>
+
+              {proposalPets.length > 0 && (
+                <div className="p-2 rounded-lg bg-primary/5 border border-primary/20 text-xs flex items-center justify-between gap-2">
+                  <span className="font-semibold text-foreground">Pets na Viagem</span>
+                  <span className="text-primary font-medium">{formatTravelPetsSummary(proposalPets)}</span>
+                </div>
+              )}
 
               {/* Card Voo Ida/Volta */}
               {proposalFlights.length > 0 ? (

@@ -2,7 +2,7 @@ import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-r
 import { openOrCreateWhatsAppThreadForLead, listWhatsAppThreadsForLeadPicker } from "@/services/chat-quick-actions.functions";
 import { useState, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Users, Headphones, Search, Plus, Phone, Mail, ArrowUpRight, TrendingUp, MessageCircle, ExternalLink, ChevronRight, Filter, DollarSign, Kanban, CheckCircle2, Clock, UserCheck, Building2, Tag, ShieldCheck, MoreHorizontal, SlidersHorizontal, X, ChevronDown, ChevronUp, Globe, Share2, Brain, Calendar, Navigation } from "lucide-react";
+import { Users, Headphones, Search, Plus, Phone, Mail, ArrowUpRight, TrendingUp, MessageCircle, ExternalLink, ChevronRight, Filter, DollarSign, Kanban, CheckCircle2, Clock, UserCheck, Building2, Tag, ShieldCheck, MoreHorizontal, SlidersHorizontal, X, ChevronDown, ChevronUp, Globe, Share2, Brain, Calendar, Navigation, EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -13,7 +13,8 @@ import { StorePersonasMatrix } from "@/components/workspace/crm/store-personas-m
 import { WhatsAppLeadsInbox } from "@/components/workspace/crm/whatsapp-leads-inbox";
 import { RotaryQueueView } from "@/components/workspace/crm/rotary-queue-view";
 import { FieldRoutesView } from "@/components/workspace/crm/field-routes-view";
-import { listCustomers, listLeads, updateLeadStatus, promoteLeadToCustomer, persistLeadMove, updateLeadDetails } from "@/services/crm.functions";
+import { listCustomers, listLeads, updateLeadStatus, promoteLeadToCustomer, persistLeadMove, updateLeadDetails, ignoreLeadInCommercialFunnel, restoreLead } from "@/services/crm.functions";
+import { IgnoredCommercialContactsDrawer } from "@/components/workspace/kanban/ignored-commercial-contacts-drawer";
 import { formatKanbanActionError } from "@/lib/niches/kanban-niche-taxonomy";
 import { toast } from "sonner";
 import { getDashboardData } from "@/services/dashboard.functions";
@@ -30,6 +31,12 @@ import { trackAndOpenWhatsApp } from "@/lib/whatsapp";
 import { EmptyState, ErrorState } from "@/components/state/states";
 import { buildEntityTraceHash, CustomerIdentityTagPill } from "@/lib/entity-trace-hash";
 import { StatefulNavIcon } from "@/components/ui/stateful-nav-icon";
+import { HiddenRawIntentDisclosure } from "@/components/tourism/shared/hidden-raw-intent-disclosure";
+import {
+  looksLikeRawImportedTranscript,
+  sanitizeKanbanLeadDestination,
+  sanitizeKanbanLeadTitle,
+} from "@/lib/travel/lead-display-sanitizer";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/workspace/crm")({
@@ -123,6 +130,7 @@ export default function WorkspaceCrmPage() {
   const [isFilterSheetOpen, setIsFilterSheetOpen] = useState(false);
   const [showMetricsMobile, setShowMetricsMobile] = useState(false);
   const [activeTab, setActiveTab] = useState<"clientes" | "funil" | "personas" | "whatsapp" | "rotary" | "rotas">("clientes");
+  const [isIgnoredDrawerOpen, setIsIgnoredDrawerOpen] = useState(false);
   const { nicheId } = useNicheTaxonomy();
   const [selectedEntity, setSelectedEntity] = useState<{ id: string; name: string; type: "lead" | "customer" } | null>(null);
 
@@ -150,10 +158,14 @@ export default function WorkspaceCrmPage() {
   const kanbanItems: NicheKanbanCardData[] = useMemo(() => {
     return (leads as any[]).map((l: any) => ({
       id: l.id,
-      title: l.title || l.full_name || "Oportunidade",
+      title:
+        l.title && !looksLikeRawImportedTranscript(l.title)
+          ? l.title
+          : sanitizeKanbanLeadTitle(l.full_name, l.phone),
       status: l.status || "new",
+      pipeline_stage: l.pipeline_stage || null,
       value: (l.estimated_value_cents || 0) / 100,
-      contactName: l.full_name,
+      contactName: sanitizeKanbanLeadTitle(l.full_name, l.phone),
       contactPhone: l.phone,
       tags: l.tags || [],
       followUpAt: l.follow_up_at || null,
@@ -202,6 +214,36 @@ export default function WorkspaceCrmPage() {
     } catch (err: any) {
       queryClient.setQueryData(["workspace-crm-leads"], prevLeads);
       toast.error(formatKanbanActionError(err, "Não foi possível mover o card no funil."));
+    } finally {
+      queryClient.invalidateQueries({ queryKey: ["workspace-crm-leads"] });
+    }
+  };
+
+  const handleIgnoreLeadInCrm = async (leadId: string) => {
+    const prevLeads = queryClient.getQueryData<any[]>(["workspace-crm-leads"]) || [];
+    const target = prevLeads.find((l: any) => l.id === leadId);
+    queryClient.setQueryData<any[]>(["workspace-crm-leads"], (old) =>
+      Array.isArray(old) ? old.filter((l) => l.id !== leadId) : old,
+    );
+    try {
+      await ignoreLeadInCommercialFunnel({
+        data: { leadId, scope: "ignored", reason: "Ignorado no funil CRM", suppressContactCapture: true },
+      });
+      toast.success(`${target?.full_name || "Contato"} ocultado do funil comercial.`, {
+        action: {
+          label: "Desfazer",
+          onClick: () => {
+            void restoreLead({ data: { leadId } }).then(() => {
+              void refetchLeads();
+              queryClient.invalidateQueries({ queryKey: ["ignored-commercial-contacts"] });
+            });
+          },
+        },
+      });
+      queryClient.invalidateQueries({ queryKey: ["ignored-commercial-contacts"] });
+    } catch (err: any) {
+      queryClient.setQueryData(["workspace-crm-leads"], prevLeads);
+      toast.error(err?.message || "Não foi possível ocultar o contato.");
     } finally {
       queryClient.invalidateQueries({ queryKey: ["workspace-crm-leads"] });
     }
@@ -433,12 +475,25 @@ export default function WorkspaceCrmPage() {
       </div>
 
       {activeTab === "funil" ? (
-        <div className="flex-1 flex flex-col min-h-0 overflow-hidden pt-2">
+        <div className="flex-1 flex flex-col min-h-0 overflow-hidden pt-2 gap-2">
+          <div className="flex items-center justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setIsIgnoredDrawerOpen(true)}
+              className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium gap-2 cursor-pointer"
+            >
+              <EyeOff className="size-4" />
+              <span>Ignorados & Equipe</span>
+            </Button>
+          </div>
           <NicheKanbanBoard
             nicheId={(nicheId as NicheId) || "generic"}
             entity="lead"
             items={kanbanItems}
             onTransitionStatus={handleTransitionLead}
+            onIgnoreItem={(item) => void handleIgnoreLeadInCrm(item.id)}
             onCardClick={(item) =>
               setSelectedEntity({ id: item.id, name: item.title, type: "lead" })
             }
@@ -839,8 +894,10 @@ export default function WorkspaceCrmPage() {
                 )}
                 {selectedLead.destination && (
                   <div className="flex items-center gap-2 text-muted-foreground">
-                    <Globe className="size-3.5 text-primary" />
-                    <span>{selectedLead.destination}</span>
+                    <Globe className="size-3.5 text-primary shrink-0" />
+                    <span className="line-clamp-2">
+                      {sanitizeKanbanLeadDestination(selectedLead.destination, selectedLead.destination_tags)}
+                    </span>
                   </div>
                 )}
                 {selectedLead.estimated_value_cents ? (
@@ -850,6 +907,14 @@ export default function WorkspaceCrmPage() {
                   </div>
                 ) : null}
               </div>
+
+              <HiddenRawIntentDisclosure
+                rawText={
+                  selectedLead.raw_intent_markdown ||
+                  selectedLead.custom_fields?.raw_intent_markdown ||
+                  (looksLikeRawImportedTranscript(selectedLead.notes) ? selectedLead.notes : null)
+                }
+              />
 
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <Button
@@ -1027,6 +1092,15 @@ export default function WorkspaceCrmPage() {
           </div>
         </SheetContent>
       </Sheet>
+
+      <IgnoredCommercialContactsDrawer
+        open={isIgnoredDrawerOpen}
+        onOpenChange={setIsIgnoredDrawerOpen}
+        onRestoredOrCleaned={() => {
+          void refetchLeads();
+          queryClient.invalidateQueries({ queryKey: ["workspace-crm-leads"] });
+        }}
+      />
     </div>
   );
 }

@@ -194,6 +194,32 @@ export const getPublicLeadFormBySlug = createServerFn({ method: "GET" })
     } as LeadFormDTO;
   });
 
+export function extractClassifiedLeadContext(classified: Record<string, any> | null | undefined) {
+  if (!classified || typeof classified !== "object") return null;
+  const attrs = (classified.attributes && typeof classified.attributes === "object" ? classified.attributes : {}) as Record<string, any>;
+  const flightDetails = (attrs.flight_details && typeof attrs.flight_details === "object" ? attrs.flight_details : {}) as Record<string, any>;
+  const images = Array.isArray(classified.images)
+    ? classified.images.filter((img: unknown) => typeof img === "string" && img.trim().length > 0).slice(0, 6)
+    : [];
+  const priceCents = Number(classified.price_cents || 0);
+  const destination = String(attrs.destination_city || attrs.destination || classified.city || classified.title || "").trim() || null;
+  const travelStart = String(attrs.departure_date || flightDetails.departure_date || "").trim() || null;
+  const travelEnd = String(attrs.return_date || flightDetails.return_date || "").trim() || null;
+  const originCity = String(attrs.origin_city || classified.city || "").trim() || null;
+
+  return {
+    sourceListingTitle: String(classified.title || "").trim() || null,
+    destination,
+    travelStart,
+    travelEnd,
+    originCity,
+    estimatedValueCents: Number.isFinite(priceCents) && priceCents > 0 ? Math.round(priceCents) : null,
+    nicheId: classified.niche_id ? String(classified.niche_id) : undefined,
+    packageImages: images,
+    packageUrl: classified.id ? `/classificados/${classified.id}` : null,
+  };
+}
+
 // ─── 2. Submissão Pública com Registro Rápido Sem Fricção ─────────────────────
 
 export const submitPublicLeadForm = createServerFn({ method: "POST" })
@@ -215,6 +241,8 @@ export const submitPublicLeadForm = createServerFn({ method: "POST" })
       fbp: z.string().optional().nullable(),
       fbc: z.string().optional().nullable(),
       gclid: z.string().optional().nullable(),
+      gbraid: z.string().optional().nullable(),
+      wbraid: z.string().optional().nullable(),
       ttclid: z.string().optional().nullable(),
       ctwaClid: z.string().optional().nullable(),
       adId: z.string().optional().nullable(),
@@ -348,20 +376,41 @@ export const submitPublicLeadForm = createServerFn({ method: "POST" })
     let ingestedLeadId: string | null = data.leadId || null;
     let ingestedCustomerId: string | null = null;
     try {
+      let listingCtx: ReturnType<typeof extractClassifiedLeadContext> = null;
+      if (data.classifiedId) {
+        const { data: classifiedRow } = await supabase
+          .from("classifieds")
+          .select("id, title, city, price_cents, niche_id, images, attributes")
+          .eq("id", data.classifiedId)
+          .maybeSingle();
+        listingCtx = extractClassifiedLeadContext(classifiedRow as any);
+      }
+
       const { ingestOmnichannelLead } = await import("./omnichannel-lead-ingestion");
       const ingested = await ingestOmnichannelLead(supabase, {
         storeId: formRow.store_id,
         leadId: data.leadId || null,
         source: "lead_form",
-        sourceDetail: formRow.title || formRow.slug,
+        sourceDetail: listingCtx?.sourceListingTitle
+          ? `${formRow.title || formRow.slug} · ${listingCtx.sourceListingTitle}`
+          : formRow.title || formRow.slug,
         fullName: data.contactName.trim(),
         phone: data.contactPhone.trim(),
         email: cleanEmail,
+        destination: listingCtx?.destination || undefined,
+        travelStart: listingCtx?.travelStart || undefined,
+        travelEnd: listingCtx?.travelEnd || undefined,
+        estimatedValueCents: listingCtx?.estimatedValueCents ?? undefined,
+        nicheId: listingCtx?.nicheId,
         sourceFormId: formRow.id,
         sourceListingId: data.classifiedId || null,
         sourceListingOrigin: data.classifiedId ? "classified" : "form",
+        sourceListingTitle: listingCtx?.sourceListingTitle || undefined,
         customFields: {
           ...(data.answers || {}),
+          ...(listingCtx?.packageImages?.length ? { package_images: listingCtx.packageImages } : {}),
+          ...(listingCtx?.packageUrl ? { package_url: listingCtx.packageUrl } : {}),
+          ...(listingCtx?.originCity ? { origin_city: listingCtx.originCity } : {}),
           lead_code: formLeadCode,
           ...(data.utmSource ? { utm_source: data.utmSource } : {}),
           ...(data.utmMedium ? { utm_medium: data.utmMedium } : {}),
@@ -492,6 +541,9 @@ export const submitPublicLeadForm = createServerFn({ method: "POST" })
         fullName: data.contactName.trim(),
         fbp: data.fbp || null,
         fbc: data.fbc || null,
+        gclid: data.gclid || null,
+        gbraid: data.gbraid || null,
+        wbraid: data.wbraid || null,
         ctwaClid: data.ctwaClid || null,
         sourceUrl: data.sourceUrl || data.landingUrl || null,
         clientIpAddress: telemetry.ip,
@@ -1119,6 +1171,8 @@ export const submitCivilInquiryLead = createServerFn({ method: "POST" })
       fbp: z.string().optional().nullable(),
       fbc: z.string().optional().nullable(),
       gclid: z.string().optional().nullable(),
+      gbraid: z.string().optional().nullable(),
+      wbraid: z.string().optional().nullable(),
       ttclid: z.string().optional().nullable(),
       ctwaClid: z.string().optional().nullable(),
       adId: z.string().optional().nullable(),
@@ -1262,6 +1316,7 @@ export const submitCivilInquiryLead = createServerFn({ method: "POST" })
     let ingestedCustomerId: string | null = null;
     if (classified.store_id) {
       try {
+        const listingCtx = extractClassifiedLeadContext(classified as any);
         const { ingestOmnichannelLead } = await import("./omnichannel-lead-ingestion");
         const ingested = await ingestOmnichannelLead(supabase, {
           storeId: classified.store_id,
@@ -1270,6 +1325,11 @@ export const submitCivilInquiryLead = createServerFn({ method: "POST" })
           fullName: data.contactName.trim(),
           phone: data.contactPhone.trim(),
           email: data.contactEmail?.trim() || null,
+          destination: listingCtx?.destination || undefined,
+          travelStart: listingCtx?.travelStart || undefined,
+          travelEnd: listingCtx?.travelEnd || undefined,
+          estimatedValueCents: listingCtx?.estimatedValueCents ?? undefined,
+          nicheId: listingCtx?.nicheId,
           sourceListingId: classified.id,
           sourceListingOrigin: "classified",
           sourceListingTitle: classified.title,
@@ -1277,6 +1337,9 @@ export const submitCivilInquiryLead = createServerFn({ method: "POST" })
           sourceSubmissionId: submissionId,
           customFields: {
             ...(data.answers || {}),
+            ...(listingCtx?.packageImages?.length ? { package_images: listingCtx.packageImages } : {}),
+            ...(listingCtx?.packageUrl ? { package_url: listingCtx.packageUrl } : {}),
+            ...(listingCtx?.originCity ? { origin_city: listingCtx.originCity } : {}),
             lead_code: civilLeadCode,
             ...(data.utmSource ? { utm_source: data.utmSource } : {}),
             ...(data.utmMedium ? { utm_medium: data.utmMedium } : {}),
@@ -1354,6 +1417,9 @@ export const submitCivilInquiryLead = createServerFn({ method: "POST" })
         fullName: data.contactName.trim(),
         fbp: data.fbp || null,
         fbc: data.fbc || null,
+        gclid: data.gclid || null,
+        gbraid: data.gbraid || null,
+        wbraid: data.wbraid || null,
         ctwaClid: data.ctwaClid || null,
         sourceUrl: data.sourceUrl || data.landingUrl || null,
         clientIpAddress: telemetry.ip,

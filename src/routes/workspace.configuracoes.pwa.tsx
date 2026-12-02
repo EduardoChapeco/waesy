@@ -27,7 +27,7 @@ function PwaOmniBuilderPage() {
   const initialTab = mapSearchTabToStudioTab(search?.tab);
 
   return (
-    <div className="flex-1 w-full p-4 sm:p-6 pb-24">
+    <div className="relative w-full min-h-dvh lg:h-dvh lg:overflow-hidden bg-background text-foreground flex flex-col">
       <BrandedAppWorkspaceEditor initialTab={initialTab} />
     </div>
   );

@@ -68,6 +68,8 @@ import {
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/workspace/turismo/comissoes")({
+  staleTime: 60_000,
+  gcTime: 300_000,
   loader: async () => {
     const sheets = await listTravelSaleFinancialSheets({ data: {} });
     return { initialSheets: sheets };

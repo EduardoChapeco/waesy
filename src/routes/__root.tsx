@@ -92,6 +92,8 @@ function ErrorComponent({ error, reset }: { error: unknown; reset: () => void })
 }
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
+ staleTime: 300_000,
+ shouldReload: false,
  loader: async () => {
  try {
  const { getPublicPixels } = await import("@/services/integrations.functions");
@@ -154,9 +156,16 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
    activeWorkspaceMembership?.store_logo ||
    null;
 
+ const isExplicitPublicTenantHost = Boolean(store?.resolved_by_host || store?.is_platform_root);
+ const publicStoreName = isExplicitPublicTenantHost ? store?.name : null;
+ const publicStoreLogo = isExplicitPublicTenantHost ? store?.logoUrl : null;
+ const publicStoreFavicon = isExplicitPublicTenantHost
+   ? store?.faviconUrl || store?.settings?.faviconUrl || store?.settings?.favicon_url
+   : null;
+
  const storeName = isWorkspaceOrPainelRoute
    ? workspaceStoreName || "Workspace"
-   : brand?.platform_name || store?.name || "Waesy";
+   : brand?.platform_name || publicStoreName || "Waesy";
  const hasRouteSpecificManifest = Array.isArray(matches) && matches.some((m: any) =>
    String(m?.routeId || "").includes("/app/$slug") ||
    String(m?.routeId || "").includes("/loja/$slug") ||
@@ -209,7 +218,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
    property: "og:image",
    content: isWorkspaceOrPainelRoute
      ? workspaceStoreLogo || "/icons/icon-512x512.png"
-     : brand?.logo_url || store?.logoUrl || "https://waesy.com.br/pwa-512x512.png",
+     : brand?.logo_url || publicStoreLogo || "https://waesy.com.br/pwa-512x512.png",
  },
  { name: "twitter:card", content: "summary_large_image" },
  ];
@@ -239,9 +248,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
    ? workspaceStoreLogo || "/favicon.svg"
    : brand?.favicon_url ||
      brand?.faviconUrl ||
-     store?.faviconUrl ||
-     store?.settings?.faviconUrl ||
-     store?.settings?.favicon_url ||
+     publicStoreFavicon ||
      theme?.favicon_url ||
      theme?.faviconUrl ||
      "/favicon.svg";
@@ -254,7 +261,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
  const manifestHref = isWorkspaceOrPainelRoute
    ? `/api/pwa/manifest.json?mode=workspace${workspaceStoreId ? `&storeId=${encodeURIComponent(workspaceStoreId)}` : ""}`
-   : store?.id
+   : isExplicitPublicTenantHost && store?.id
      ? `/api/pwa/manifest.json?storeId=${store.id}`
      : "/api/pwa/manifest.json";
 

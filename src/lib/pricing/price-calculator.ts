@@ -231,3 +231,146 @@ export function calcFipeDiscountSummary(input: {
     relation,
   };
 }
+
+export interface DepositBalancePlanInput {
+  totalCents: number;
+  depositPercent?: number | null;
+  explicitDepositCents?: number | null;
+  applyDepositRule?: boolean;
+  fullPaymentBeforeDeparture?: boolean;
+  departureDate?: string | Date | null;
+  balanceDeadlineDays?: number | null;
+  requestedInstallments?: number | null;
+  referenceDate?: string | Date | null;
+}
+
+export interface DepositBalancePlanResult {
+  totalCents: number;
+  depositPercent: number;
+  depositCents: number;
+  balanceCents: number;
+  summedTotalCents: number;
+  isSumValid: boolean;
+  fullPaymentBeforeDeparture: boolean;
+  settlementDeadlineIso: string | null;
+  maxInstallmentsUntilDeadline: number | null;
+  effectiveInstallments: number;
+  installmentCents: number;
+  lastInstallmentCents: number;
+}
+
+/**
+ * Calcula entrada (sinal), saldo restante e teto de parcelas até a data do embarque,
+ * garantindo que entrada + saldo somem exatamente o total em centavos.
+ */
+export function calcDepositAndBalancePlan(
+  input: DepositBalancePlanInput
+): DepositBalancePlanResult {
+  const totalCents = Math.max(0, Math.round(input.totalCents || 0));
+  const applyRule = input.applyDepositRule !== false;
+  const clampedPct = applyRule
+    ? Math.min(Math.max(0, Number(input.depositPercent || 0)), 100)
+    : 0;
+
+  let depositCents = 0;
+  if (applyRule) {
+    if (
+      input.explicitDepositCents !== undefined &&
+      input.explicitDepositCents !== null &&
+      input.explicitDepositCents >= 0
+    ) {
+      depositCents = Math.min(totalCents, Math.round(input.explicitDepositCents));
+    } else if (clampedPct > 0) {
+      depositCents = Math.min(totalCents, Math.round((totalCents * clampedPct) / 100));
+    }
+  }
+
+  const balanceCents = Math.max(0, totalCents - depositCents);
+  const summedTotalCents = depositCents + balanceCents;
+
+  const fullPaymentBeforeDeparture = Boolean(input.fullPaymentBeforeDeparture);
+  const deadlineDays = Math.max(0, Math.round(input.balanceDeadlineDays || 0));
+
+  let settlementDeadlineIso: string | null = null;
+  let maxInstallmentsUntilDeadline: number | null = null;
+
+  if (fullPaymentBeforeDeparture && input.departureDate) {
+    const dep = input.departureDate instanceof Date
+      ? new Date(input.departureDate.getTime())
+      : new Date(input.departureDate);
+    if (!Number.isNaN(dep.getTime())) {
+      dep.setUTCDate(dep.getUTCDate() - deadlineDays);
+      settlementDeadlineIso = dep.toISOString().slice(0, 10);
+
+      const ref = input.referenceDate
+        ? input.referenceDate instanceof Date
+          ? new Date(input.referenceDate.getTime())
+          : new Date(input.referenceDate)
+        : new Date();
+
+      if (!Number.isNaN(ref.getTime())) {
+        const diffDays = Math.floor((dep.getTime() - ref.getTime()) / (1000 * 60 * 60 * 24));
+        maxInstallmentsUntilDeadline = diffDays <= 0 ? 1 : Math.max(1, Math.floor(diffDays / 30) || 1);
+      }
+    }
+  }
+
+  const requested = Math.max(1, Math.round(input.requestedInstallments || 1));
+  const effectiveInstallments =
+    maxInstallmentsUntilDeadline !== null
+      ? Math.min(requested, maxInstallmentsUntilDeadline)
+      : requested;
+
+  const schedule = calcInstallmentScheduleCents(balanceCents, effectiveInstallments);
+
+  return {
+    totalCents,
+    depositPercent: clampedPct,
+    depositCents,
+    balanceCents,
+    summedTotalCents,
+    isSumValid: summedTotalCents === totalCents,
+    fullPaymentBeforeDeparture,
+    settlementDeadlineIso,
+    maxInstallmentsUntilDeadline,
+    effectiveInstallments,
+    installmentCents: schedule.installmentCents,
+    lastInstallmentCents: schedule.lastInstallmentCents,
+  };
+}
+
+/**
+ * Divide um valor em centavos inteiros em N parcelas exatas sem perda/ganho de centavos.
+ * Invariante: installmentCents * (n - 1) + lastInstallmentCents === totalCents.
+ */
+export function calcInstallmentScheduleCents(
+  totalCentsInput: number,
+  installmentsInput: number
+): {
+  totalCents: number;
+  installments: number;
+  installmentCents: number;
+  lastInstallmentCents: number;
+  isSumExact: boolean;
+} {
+  const totalCents = Math.max(0, Math.round(totalCentsInput || 0));
+  const installments = Math.max(1, Math.round(installmentsInput || 1));
+  if (totalCents === 0) {
+    return {
+      totalCents: 0,
+      installments,
+      installmentCents: 0,
+      lastInstallmentCents: 0,
+      isSumExact: true,
+    };
+  }
+  const installmentCents = Math.floor(totalCents / installments);
+  const lastInstallmentCents = totalCents - installmentCents * (installments - 1);
+  return {
+    totalCents,
+    installments,
+    installmentCents,
+    lastInstallmentCents,
+    isSumExact: installmentCents * (installments - 1) + lastInstallmentCents === totalCents,
+  };
+}

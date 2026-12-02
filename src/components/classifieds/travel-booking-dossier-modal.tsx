@@ -261,8 +261,8 @@ export function TravelBookingDossierModal({
         .join("\n");
 
       if (classified?.id) {
-        await Promise.allSettled([
-          registerClassifiedLead({
+        try {
+          const dealLeadRes = await registerClassifiedLead({
             data: {
               classifiedId: classified.id,
               buyerName: titularName,
@@ -270,9 +270,14 @@ export function TravelBookingDossierModal({
               proposedPriceCents: priceCents,
               message: summaryMessage,
             },
-          }),
-          createAgencyTravelQuote({
+          }).catch(() => null);
+          const resolvedLeadId =
+            (dealLeadRes as any)?.leadId && String((dealLeadRes as any).leadId).length === 36
+              ? String((dealLeadRes as any).leadId)
+              : undefined;
+          await createAgencyTravelQuote({
             data: {
+              lead_id: resolvedLeadId,
               contact_name: titularName,
               contact_whatsapp: customerPhone.trim(),
               origin_city: classified.city || "Chapecó",
@@ -301,8 +306,8 @@ export function TravelBookingDossierModal({
               special_notes: summaryMessage,
               status: "new",
             },
-          }),
-        ]).catch(() => {});
+          }).catch(() => null);
+        } catch {}
       }
 
       let finalWhatsAppMessage = summaryMessage;

@@ -52,6 +52,7 @@ export const CreateQuickOrderSchema = z.object({
   paymentMethod: z.enum(["pix", "card", "cash"]).default("pix"),
   cashChangeFor: z.string().optional(),
   notes: z.string().optional(),
+  idempotencyKey: z.string().min(4).max(120).optional(),
 });
 
 export type CreateQuickOrderInput = z.infer<typeof CreateQuickOrderSchema>;
@@ -303,6 +304,24 @@ export const createQuickOrder = createServerFn({ method: "POST" })
 
       const calculatedGrandTotalCents = Math.max(0, input.subtotalCents + resolvedDeliveryFeeCents - input.discountCents);
 
+      if (input.idempotencyKey && resolvedStoreId) {
+        const { data: existingOrder } = await db
+          .from("orders")
+          .select("id, public_token, order_number")
+          .eq("store_id", resolvedStoreId)
+          .eq("idempotency_key", input.idempotencyKey)
+          .limit(1)
+          .maybeSingle();
+        if (existingOrder?.id) {
+          return {
+            status: "created" as const,
+            orderId: existingOrder.id,
+            publicToken: existingOrder.public_token,
+            orderNumber: existingOrder.order_number,
+          };
+        }
+      }
+
       // 4. Inserção Atômica na tabela `orders` (PostgreSQL gera order_number via Sequence soberana)
       const { data: orderData, error: orderError } = await db
         .from("orders")
@@ -310,6 +329,7 @@ export const createQuickOrder = createServerFn({ method: "POST" })
           store_id: resolvedStoreId,
           customer_id: identity?.customer_id || null,
           public_token: publicToken,
+          ...(input.idempotencyKey ? { idempotency_key: input.idempotencyKey } : {}),
           status: "awaiting_payment",
           items_snapshot: itemsSnapshot,
           subtotal_cents: input.subtotalCents,

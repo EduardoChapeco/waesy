@@ -67,6 +67,7 @@ import {
 } from "@/lib/architecture/module-plan-governance";
 import { setTenantContext } from "@/services/identity.functions";
 import { setClientContextCookies } from "@/lib/context-auth";
+import { collectClientAttribution } from "@/lib/attribution-collector";
 import { ImageUpload } from "@/components/ui/image-upload";
 import { CityCombobox } from "@/components/ui/city-combobox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -304,7 +305,7 @@ export function FastCompanyOnboarding({
 
   const { location: masterLoc } = useMasterLocation();
   const detectedCity = masterLoc?.city && masterLoc.city.toLowerCase() !== "global" ? masterLoc.city : "";
-  const detectedState = masterLoc?.state || "SC";
+  const detectedState = masterLoc?.state || "";
 
   // 0. Passo 0 — Titular Legal (quando usuário ainda não está logado)
   const [titularAuthenticated, setTitularAuthenticated] = useState<boolean>(
@@ -889,7 +890,7 @@ export function FastCompanyOnboarding({
       const res = await getOnboardingViabilityPreviewFn({
         data: {
           city: targetCity,
-          state: state.trim() || "SC",
+          state: state.trim(),
           niche: selectedCatObj.niche,
           competitors: competitors.slice(0, 3),
         },
@@ -1010,7 +1011,7 @@ export function FastCompanyOnboarding({
           phone: phone.trim(),
           email: email.trim() || undefined,
           city: city.trim(),
-          state: state.trim() || "SC",
+          state: state.trim(),
           address: fullAddress,
           street: street.trim() || undefined,
           number: number.trim() || undefined,
@@ -1088,6 +1089,7 @@ export function FastCompanyOnboarding({
             enableClientPortal: true,
             enableInstallPrompt: true,
           },
+          attribution: collectClientAttribution() as unknown as Record<string, unknown>,
         },
       });
 

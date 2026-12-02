@@ -1,5 +1,6 @@
 import { CANONICAL_DESTINATIONS } from "@/lib/tourism/destinations-catalog";
 import {
+  DESTINATION_CLUSTER_RULES,
   normalizeOpportunityText,
   normalizePeriodSpec,
   normalizeRoomsFromLeadOrLegacy,
@@ -8,6 +9,11 @@ import {
   type StructuredPeriodSpec,
   type StructuredRoomOccupancy,
 } from "./opportunity-matching-engine";
+import {
+  sanitizeExtractedDestinationFragment,
+  sanitizeExtractedPersonName,
+  stripWhatsAppMessageHeaders,
+} from "./lead-display-sanitizer";
 
 // ============================================================================
 // CONTRATOS E PARSER DETERMINISTICO CLIENT-SAFE DE INTENCAO DE VIAGEM
@@ -69,7 +75,7 @@ export interface DestinationCatalogSearchHit {
 }
 
 function parsePtBrMoneyToCents(rawMoney: string): number | null {
-  const cleaned = rawMoney.replace(/r\$\s*/i, "").replace(/\s+/g, "").trim();
+  const cleaned = rawMoney.replace(/(?:r\$|brl)\s*/i, "").replace(/\s+/g, "").trim();
   if (!cleaned) return null;
   if (/mil\b/i.test(rawMoney)) {
     const num = Number(cleaned.replace(/[^0-9.,]/g, "").replace(",", "."));
@@ -147,41 +153,55 @@ export function parseTravelIntentDeterministically(
   options?: { defaultOriginCity?: string | null; referenceYear?: number; today?: Date }
 ): ParsedTravelIntentResult {
   const text = String(rawText || "").trim();
+  const contentText = stripWhatsAppMessageHeaders(text);
   const refYear = options?.referenceYear ?? new Date().getUTCFullYear();
-  const norm = normalizeOpportunityText(text);
+  const norm = normalizeOpportunityText(contentText);
   const reviewFlags: string[] = [];
 
   // 1. Contato (Nome, WhatsApp, Email, Origem)
   const emailMatch = text.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
   const phoneMatch = text.match(/(?:\+?55\s*)?(?:\(?\d{2}\)?[\s.-]?)?\b9?\d{4}[-.\s]?\d{4}\b/);
-  const nameLineMatch = text.match(
+  const nameLineMatch = contentText.match(
     /(?:cliente|lead|passageiro|nome|contato)\s*[:-]\s*([^\n,;(|]{2,60})/i
   );
   const greetingNameMatch = !nameLineMatch
-    ? text.match(/^#*\s*([A-ZÀ-Ú][a-zà-ú]+(?:\s+[A-ZÀ-Ú][a-zà-ú]+){0,3})(?:\s*[-–|]|$)/m)
+    ? contentText.match(/^#*\s*([A-ZÀ-Ú][a-zà-ú]+(?:\s+[A-ZÀ-Ú][a-zà-ú]+){0,3})(?:\s*[-–|]|$)/m)
     : null;
 
-  const fullName = (nameLineMatch?.[1] || greetingNameMatch?.[1] || "").trim() || null;
+  const fullName =
+    sanitizeExtractedPersonName(nameLineMatch?.[1]) ||
+    sanitizeExtractedPersonName(greetingNameMatch?.[1]) ||
+    null;
   const whatsapp = phoneMatch ? phoneMatch[0].replace(/\D/g, "") : null;
   const email = emailMatch ? emailMatch[0].toLowerCase() : null;
 
-  const originMatch = text.match(/(?:saindo de|origem|embarque(?: em)?)\s*[:-]?\s*([A-ZÀ-Úa-zà-ú\s]{3,35})/i);
-  const originCity = originMatch?.[1]?.trim() || options?.defaultOriginCity?.trim() || null;
+  const originMatch = contentText.match(/(?:saindo de|origem|embarque(?: em)?)\s*[:-]?\s*([A-ZÀ-Úa-zà-ú \t]{3,35})/i);
+  const flightLegOriginMatch = contentText.match(
+    /\b([A-Z]{3})\s*\(([^)]{3,30})\)\s*(?:\d{1,2}:\d{2})?\s*([A-Z]{3})\s*\(([^)]{3,30})\)/,
+  );
+  const originCity =
+    sanitizeExtractedDestinationFragment(originMatch?.[1]) ||
+    sanitizeExtractedDestinationFragment(flightLegOriginMatch?.[2]) ||
+    options?.defaultOriginCity?.trim() ||
+    null;
+  const originIata = flightLegOriginMatch?.[1]?.toUpperCase() || null;
+  const originNorm = originCity ? normalizeOpportunityText(originCity) : "";
 
-  // 2. Destinos (menções explícitas + varredura do catálogo canônico)
+  // 2. Destinos (menções explícitas + varredura do catálogo canônico e clusters regionais)
   const foundDestinations: StructuredDestinationTag[] = [];
   const seenDestNorm = new Set<string>();
   const addDest = (tag: StructuredDestinationTag | null) => {
     if (!tag || !tag.normalized || seenDestNorm.has(tag.normalized)) return;
+    if (!sanitizeExtractedDestinationFragment(tag.label)) return;
     seenDestNorm.add(tag.normalized);
     foundDestinations.push(tag);
   };
 
-  const explicitDestLine = text.match(/(?:destinos?(?:\s+de\s+interesse)?|para|roteiro)\s*[:-]\s*([^\n]+)/i);
+  const explicitDestLine = contentText.match(/(?:destinos?(?:\s+de\s+interesse)?|roteiro)\s*[:-]\s*([^\n.!?]{2,120})/i);
   if (explicitDestLine?.[1]) {
     for (const piece of explicitDestLine[1].split(/[,;/|]+|\s+ou\s+/i)) {
-      const cleaned = piece.replace(/[*_`#]/g, "").trim();
-      if (cleaned.length >= 3) {
+      const cleaned = sanitizeExtractedDestinationFragment(piece);
+      if (cleaned && cleaned.length >= 3) {
         addDest(resolveCanonicalDestinationTag(cleaned));
       }
     }
@@ -190,9 +210,10 @@ export function parseTravelIntentDeterministically(
   for (const dest of CANONICAL_DESTINATIONS) {
     const cityNorm = normalizeOpportunityText(dest.city);
     const nameNorm = normalizeOpportunityText(dest.name);
+    if (originNorm && cityNorm === originNorm) continue;
     if (
-      (cityNorm.length >= 4 && norm.includes(cityNorm)) ||
-      (nameNorm.length >= 5 && norm.includes(nameNorm))
+      (cityNorm.length >= 4 && new RegExp(`(?:^|\\b)${cityNorm}(?:\\b|$)`).test(norm)) ||
+      (nameNorm.length >= 5 && new RegExp(`(?:^|\\b)${nameNorm}(?:\\b|$)`).test(norm))
     ) {
       addDest(
         resolveCanonicalDestinationTag({
@@ -209,9 +230,32 @@ export function parseTravelIntentDeterministically(
     }
   }
 
-  // 3. Datas e Período
-  const brDateMatches = [...text.matchAll(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/g)];
-  const isoDateMatches = [...text.matchAll(/\b(202\d-\d{2}-\d{2})\b/g)];
+  for (const rule of DESTINATION_CLUSTER_RULES) {
+    const primaryAlias = rule.aliases[0];
+    if (!primaryAlias || (originNorm && rule.aliases.includes(originNorm))) continue;
+    const matchedAlias = rule.aliases.find(
+      (alias) => alias.length >= 5 && new RegExp(`(?:^|\\b)${alias}(?:\\b|$)`).test(norm),
+    );
+    if (matchedAlias && !seenDestNorm.has(primaryAlias)) {
+      const displayCity = matchedAlias.replace(/\b\w/g, (ch) => ch.toUpperCase());
+      addDest(
+        resolveCanonicalDestinationTag({
+          label: rule.state ? `${displayCity} (${rule.state})` : displayCity,
+          normalized: primaryAlias,
+          city: displayCity,
+          state: rule.state || null,
+          country: rule.country || null,
+          iata: rule.ownIatas[0] || null,
+          gatewayIatas: rule.gatewayIatas,
+          source: "canonical",
+        }),
+      );
+    }
+  }
+
+  // 3. Datas e Período (ignora timestamps de WhatsApp)
+  const brDateMatches = [...contentText.matchAll(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/g)];
+  const isoDateMatches = [...contentText.matchAll(/\b(202\d-\d{2}-\d{2})\b/g)];
   let startDate: string | null = null;
   let endDate: string | null = null;
 
@@ -243,12 +287,12 @@ export function parseTravelIntentDeterministically(
   });
 
   // 4. Quartos, Adultos e Idades das Crianças (0-17)
-  const roomsCountMatch = text.match(/(\d+)\s*(?:quartos?|aptos?|apartamentos?)/i);
-  const adultsMatch = text.match(/(\d+)\s*(?:adultos?|adt)/i);
-  const childrenCountMatch = text.match(/(\d+)\s*(?:crian[çc]as?|chd|filhos?)/i);
+  const roomsCountMatch = contentText.match(/(\d+)\s*(?:quartos?|aptos?|apartamentos?)/i);
+  const adultsMatch = contentText.match(/(\d+)\s*(?:adultos?|adt)/i);
+  const childrenCountMatch = contentText.match(/(\d+)\s*(?:crian[çc]as?|chd|filhos?)/i);
 
   // Uma unica regex ancorada em "N anos" evita que "criança 13 anos" vire 3.
-  const ageMatches = [...text.matchAll(/(?<![\d/])(\d{1,2})\s*anos?\b/gi)];
+  const ageMatches = [...contentText.matchAll(/(?<![\d/])(\d{1,2})\s*anos?\b/gi)];
 
   const extractedAges: number[] = [];
   for (const m of ageMatches) {
@@ -277,19 +321,27 @@ export function parseTravelIntentDeterministically(
   });
 
   // 5. Orçamento e Parcelamento
-  const installmentMatch = text.match(/(\d{1,2})\s*x\s*(?:de)?\s*r?\$?\s*([\d.,]+)/i);
-  const totalBudgetMatch = text.match(
-    /(?:or[çc]amento|teto|verba|valor|at[eé]|total)\s*[:-]?\s*(?:de)?\s*r\$\s*([\d.,]+(?:\s*mil)?)/i
+  const installmentMatch = contentText.match(/(\d{1,2})\s*x\s*(?:de)?\s*r?\$?\s*([\d.,]+)/i);
+  const totalBudgetMatch = contentText.match(
+    /(?:or[çc]amento|teto|verba|valor(?:\s+total)?|at[eé]|total)\s*[:-]?\s*(?:de)?\s*(?:r\$|brl)\s*([\d.,]+(?:\s*mil)?)/i
   );
-  const genericMoneyMatch = !totalBudgetMatch ? text.match(/r\$\s*([\d.,]+(?:\s*mil)?)/i) : null;
+  const brlQuoteTotalMatch = !totalBudgetMatch
+    ? contentText.match(/\bBRL\s*([\d.,]+(?:\s*mil)?)/i)
+    : null;
+  const genericMoneyMatch =
+    !totalBudgetMatch && !brlQuoteTotalMatch
+      ? contentText.match(/r\$\s*([\d.,]+(?:\s*mil)?)/i)
+      : null;
 
   const preferredInstallments = installmentMatch ? Number(installmentMatch[1]) : null;
   const maxInstallmentCents = installmentMatch?.[2] ? parsePtBrMoneyToCents(installmentMatch[2]) : null;
   const maxTotalBudgetCents = totalBudgetMatch?.[1]
     ? parsePtBrMoneyToCents(totalBudgetMatch[1])
-    : genericMoneyMatch?.[1] && !installmentMatch
-      ? parsePtBrMoneyToCents(genericMoneyMatch[1])
-      : null;
+    : brlQuoteTotalMatch?.[1]
+      ? parsePtBrMoneyToCents(brlQuoteTotalMatch[1])
+      : genericMoneyMatch?.[1] && !installmentMatch
+        ? parsePtBrMoneyToCents(genericMoneyMatch[1])
+        : null;
 
   // 6. Preferências e Inclusões
   const inclusionsWanted: string[] = [];
@@ -337,7 +389,7 @@ export function parseTravelIntentDeterministically(
       whatsapp,
       email,
       originCity,
-      originIata: null,
+      originIata,
     },
     destinations: foundDestinations,
     period,

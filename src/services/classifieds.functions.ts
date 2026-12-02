@@ -1735,6 +1735,20 @@ export const upsertClassified = createServerFn({ method: "POST" })
     }
 
     microCache.invalidatePrefix("classifieds:");
+    if (savedRecord?.store_id && identity?.id) {
+      const { logAuditAction } = await import("@/services/audit.functions");
+      await logAuditAction(
+        { ...(identity as any), store_id: savedRecord.store_id },
+        isUpdating ? "UPDATE_CLASSIFIED" : "CREATE_CLASSIFIED",
+        "classified",
+        savedRecord.id,
+        { title: savedRecord.title, niche: savedRecord.niche, status: savedRecord.status },
+        {
+          description: `${isUpdating ? "Atualizou" : "Criou"} anúncio/classificado "${savedRecord.title || savedRecord.id}" (${savedRecord.status || "active"})`,
+          route: "classifieds.upsertClassified",
+        },
+      ).catch(() => {});
+    }
     return savedRecord;
   });
 
@@ -1796,6 +1810,20 @@ export const deleteClassified = createServerFn({ method: "POST" })
     }
 
     microCache.invalidatePrefix("classifieds:");
+    if (existing.store_id && identity?.id) {
+      const { logAuditAction } = await import("@/services/audit.functions");
+      await logAuditAction(
+        { ...(identity as any), store_id: existing.store_id },
+        "DELETE_CLASSIFIED",
+        "classified",
+        id,
+        { id },
+        {
+          description: `Excluiu anúncio/classificado #${id.slice(0, 8)}`,
+          route: "classifieds.deleteClassified",
+        },
+      ).catch(() => {});
+    }
 
     return { success: true };
   });

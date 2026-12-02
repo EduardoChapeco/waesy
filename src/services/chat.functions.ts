@@ -6,7 +6,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient, getAnonServerClient, SupabaseUnconfiguredError } from "@/lib/supabase";
-import { getSSRClient, getServerIdentity, assertStoreAccess, STAFF_ROLES, MANAGER_ROLES } from "@/lib/server-access";
+import { getSSRClient, getServerIdentity, assertStoreAccess, STAFF_ROLES, MANAGER_ROLES, requireStaff } from "@/lib/server-access";
 import { getAllActiveKeysForProvider } from "@/services/api-orchestrator.functions";
 import { isSyntheticMetaLid, isRawLidOrSyntheticName } from "@/lib/chat-media-attachment";
 import { buildBrandedAppBaseUrl, buildBrandedClientPortalUrl } from "@/lib/branded-app-links";
@@ -48,6 +48,13 @@ export function buildOutboxDispatchSpecFromStaffMessage(
       ? extraPayload.file_name.trim()
       : undefined;
 
+  const quotedExternalId =
+    typeof extraPayload.reply_to_external_id === "string" && extraPayload.reply_to_external_id.trim()
+      ? extraPayload.reply_to_external_id.trim()
+      : typeof extraPayload.quoted_message_id === "string" && extraPayload.quoted_message_id.trim()
+        ? extraPayload.quoted_message_id.trim()
+        : undefined;
+
   if (rawType === "audio" && resolvedMediaUrl) {
     const isVoiceNote =
       extraPayload.voice_note === true ||
@@ -61,6 +68,7 @@ export function buildOutboxDispatchSpecFromStaffMessage(
           voice_note: true,
           encoding: true,
           mime_type: resolvedMime || "audio/ogg; codecs=opus",
+          ...(quotedExternalId ? { quoted_message_id: quotedExternalId } : {}),
           chat_message_id: messageId,
         },
       };
@@ -72,6 +80,7 @@ export function buildOutboxDispatchSpecFromStaffMessage(
         caption: typeof extraPayload.caption === "string" ? extraPayload.caption.trim() || undefined : undefined,
         file_name: resolvedFileName,
         mime_type: resolvedMime || "audio/mpeg",
+        ...(quotedExternalId ? { quoted_message_id: quotedExternalId } : {}),
         chat_message_id: messageId,
       },
     };
@@ -100,6 +109,7 @@ export function buildOutboxDispatchSpecFromStaffMessage(
         text: effectiveCaption || undefined,
         file_name: resolvedFileName,
         mime_type: resolvedMime,
+        ...(quotedExternalId ? { quoted_message_id: quotedExternalId } : {}),
         chat_message_id: messageId,
       },
     };
@@ -109,6 +119,7 @@ export function buildOutboxDispatchSpecFromStaffMessage(
     messageType: "text",
     payload: {
       text: text || "[Mensagem]",
+      ...(quotedExternalId ? { quoted_message_id: quotedExternalId } : {}),
       chat_message_id: messageId,
     },
   };
@@ -123,7 +134,7 @@ export const listStaffThreadsSchema = z.object({
  assigned_to: z.string().optional(),
  channel_instance_id: z.string().uuid().optional(),
  channelInstanceId: z.string().uuid().optional(),
- status: z.enum(["open", "closed", "archived", "waiting", "forgotten", "pending", "all"]).default("all"),
+ status: z.enum(["open", "closed", "archived", "waiting", "forgotten", "cooling", "no_return", "pending", "all"]).default("all"),
  store_id: z.string().uuid().optional(),
  storeId: z.string().uuid().optional(),
 });
@@ -138,6 +149,7 @@ export const sendStaffMessageSchema = z
     attachments: z.array(z.string()).default([]),
     payload: z.record(z.any()).default({}),
     is_internal: z.boolean().default(false),
+    client_message_id: z.string().min(1).max(120).optional(),
   })
   .refine(
     (data) => data.message.trim().length > 0 || data.attachments.length > 0 || typeof data.payload?.media_url === "string",
@@ -214,14 +226,14 @@ export const listChatThreads = createServerFn({ method: "GET" })
  department, assigned_to_profile_id, channel_instance_id, order_id, priority, satisfaction_rating,
  internal_notes, first_response_at, closed_at, updated_at, created_at, thread_type, context_type, entity_id, metadata, tags,
  group_subject, primary_phone_e164, lead_id, attribution, canonical_key,
- last_message_text, last_message_at, last_customer_message_at, last_staff_reply_at
+ last_message_text, last_message_at, last_customer_message_at, last_staff_reply_at, last_message_is_staff, vitality_state, vitality_ai_summary
  `;
  const legacySelectColumns = `
  id, store_id, customer_id, guest_name, guest_email, status, subject,
  department, assigned_to_profile_id, channel_instance_id, order_id, priority, satisfaction_rating,
  internal_notes, first_response_at, closed_at, updated_at, created_at, thread_type, context_type, entity_id, metadata, tags,
  group_subject, primary_phone_e164, lead_id, attribution,
- last_message_text, last_message_at
+ last_message_text, last_message_at, last_customer_message_at, last_staff_reply_at
  `;
 
  const applyListThreadFilters = (q: any) => {
@@ -236,7 +248,7 @@ export const listChatThreads = createServerFn({ method: "GET" })
    const canonicalStatuses = new Set(["open", "closed", "archived", "pending"]);
    if (data?.status === "archived") {
      built = built.eq("status", "archived");
-   } else if (data?.status === "waiting" || data?.status === "forgotten") {
+   } else if (data?.status === "waiting" || data?.status === "forgotten" || data?.status === "cooling" || data?.status === "no_return") {
      built = built.in("status", ["open", "pending"]);
    } else if (data?.status && canonicalStatuses.has(data.status)) {
      built = built.eq("status", data.status);
@@ -432,15 +444,13 @@ export const listChatThreads = createServerFn({ method: "GET" })
       .eq("is_active", true),
     (async () => {
       try {
-        const startOfDay = new Date();
-        startOfDay.setHours(0, 0, 0, 0);
+        const twoHoursAgoIso = new Date(Date.now() - 2 * 3_600_000).toISOString();
         const { count } = await db
           .from("leads_crm")
           .select("id", { count: "exact", head: true })
           .eq("store_id", effectiveStoreId)
-          .gte("created_at", startOfDay.toISOString())
-          .is("last_contacted_at", null)
-          .not("status", "in", "(won,ganho,lost,perdido,archived,arquivado,closed,fechado)");
+          .eq("status", "new")
+          .lte("updated_at", twoHoursAgoIso);
         return Number(count || 0);
       } catch {
         return 0;
@@ -505,21 +515,27 @@ export const listChatThreads = createServerFn({ method: "GET" })
   const safeCustomerName = !isRawLidOrSyntheticName(customerProfile?.full_name, thread.entity_id, threadMeta) ? customerProfile?.full_name : null;
   const safeGuestName = !isRawLidOrSyntheticName(thread.guest_name, thread.entity_id, threadMeta) ? thread.guest_name : null;
   const safePushName = !isRawLidOrSyntheticName(threadMeta.push_name, thread.entity_id, threadMeta) ? threadMeta.push_name : null;
+  const igHandle = typeof threadMeta.instagram_username === "string" && threadMeta.instagram_username.trim()
+    ? `@${threadMeta.instagram_username.trim().replace(/^@+/, "")}`
+    : null;
   const resolvedDisplayName =
     overrideProfile?.full_name ||
     (threadIsGroup ? groupSubject : null) ||
     safeCustomerName ||
     safeGuestName ||
     safePushName ||
+    igHandle ||
     (threadIsGroup
       ? "Grupo WhatsApp"
       : threadIsChannel
         ? "Canal WhatsApp"
-        : thread.context_type === "whatsapp"
-          ? isMetaLidWithoutPhone
-            ? `Contato WhatsApp #${rawEntityDigits.slice(-4) || "LID"}`
-            : `WhatsApp ${directPhone || thread.entity_id || ""}`
-          : "Cliente");
+        : thread.context_type === "instagram"
+          ? `Instagram ${String(thread.entity_id || "").slice(-6) || "Direct"}`
+          : thread.context_type === "whatsapp"
+            ? isMetaLidWithoutPhone
+              ? `Contato WhatsApp #${rawEntityDigits.slice(-4) || "LID"}`
+              : `WhatsApp ${directPhone || thread.entity_id || ""}`
+            : "Cliente");
   const threadAttribution =
     (thread.attribution && typeof thread.attribution === "object" && Object.keys(thread.attribution).length > 0
       ? thread.attribution
@@ -527,17 +543,30 @@ export const listChatThreads = createServerFn({ method: "GET" })
         ? threadMeta.attribution
         : null);
 
-  const isLastReplyStaff = lastPublicMsg ? Boolean(lastPublicMsg.is_staff_reply) : Boolean(rpcSummary?.is_staff_reply);
+  const isLastReplyStaff = lastPublicMsg
+    ? Boolean(lastPublicMsg.is_staff_reply)
+    : typeof rpcSummary?.is_staff_reply === "boolean"
+      ? rpcSummary.is_staff_reply
+      : Boolean(thread.last_message_is_staff);
+  const totalMsgCount = rpcSummary ? rpcSummary.total_messages : messages.length > 0 ? messages.length : (thread.last_message_text ? 1 : 0);
   const effectiveLastAt = thread.last_message_at || rpcSummary?.created_at || thread.updated_at || null;
   const deptSlug = String(thread.department || "geral");
   const deptSlaMinutes = deptSlaMinutesMap.get(deptSlug) ?? 15;
   const slaEval = computeThreadSlaStatus({
     status: thread.status,
-    lastCustomerMessageAt: thread.last_customer_message_at || null,
+    threadType: threadIsGroup ? "group" : threadIsChannel ? "channel" : thread.thread_type,
+    contextType: thread.context_type,
+    entityId: thread.entity_id,
+    isGroup: threadIsGroup,
+    isChannel: threadIsChannel,
+    metadata: threadMeta,
+    totalMessages: totalMsgCount,
+    lastCustomerMessageAt: threadIsGroup || threadIsChannel ? null : (thread.last_customer_message_at || null),
     lastStaffReplyAt: thread.last_staff_reply_at || null,
     lastMessageAt: effectiveLastAt,
     isLastReplyStaff,
     departmentSlaMinutes: deptSlaMinutes,
+    vitalityAi: (thread.vitality_ai_summary || threadMeta.vitality_ai || null) as any,
     nowMs: nowSlaMs,
   });
 
@@ -564,7 +593,12 @@ export const listChatThreads = createServerFn({ method: "GET" })
   avatar_url: threadAvatar,
   metadata: threadMeta,
  			context_type: thread.context_type,
- 			channel: thread.context_type === "whatsapp" ? "whatsapp" : "web",
+ 			channel:
+ 				thread.context_type === "whatsapp"
+ 					? "whatsapp"
+ 					: thread.context_type === "instagram"
+ 						? "instagram"
+ 						: "web",
  			customer: {
  				...(customerProfile || {}),
  				full_name: resolvedDisplayName,
@@ -583,6 +617,8 @@ export const listChatThreads = createServerFn({ method: "GET" })
   sla_minutes: slaEval.slaMinutes,
   sla_status: slaEval.slaStatus,
   is_forgotten_today: slaEval.isForgottenToday,
+  vitality: slaEval.vitality,
+  vitality_state: slaEval.vitality.state,
   updated_at: thread.last_message_at || rpcSummary?.created_at || thread.updated_at,
   created_at: thread.created_at,
   last_message: (() => {
@@ -640,6 +676,10 @@ export const listChatThreads = createServerFn({ method: "GET" })
     visibleThreads = canonicalThreads
       .filter((t: any) => t.is_forgotten_today === true)
       .sort((a: any, b: any) => (b.waiting_minutes || 0) - (a.waiting_minutes || 0));
+  } else if (data?.status === "cooling" || data?.status === "no_return") {
+    visibleThreads = canonicalThreads
+      .filter((t: any) => Boolean(t.vitality?.isLeadCooling || t.vitality?.isClientNoReturn))
+      .sort((a: any, b: any) => (b.vitality?.elapsedMinutes || 0) - (a.vitality?.elapsedMinutes || 0));
   }
 
   const ratedThreads = canonicalThreads.filter(
@@ -687,12 +727,14 @@ export const getChatMessages = createServerFn({ method: "GET" })
  .validator(
    z.object({
      threadId: z.string().uuid(),
+     afterSeq: z.number().int().nonnegative().optional(),
+     beforeSeq: z.number().int().positive().optional(),
      afterCreatedAt: z.string().optional(),
      limit: z.number().int().min(1).max(500).optional(),
      forceSync: z.boolean().optional(),
    }),
  )
- .handler(async ({ data: { threadId, afterCreatedAt, limit, forceSync } }) => {
+ .handler(async ({ data: { threadId, afterSeq, beforeSeq, afterCreatedAt, limit, forceSync } }) => {
  try {
  const db = getServerClient();
  const identity = await getServerIdentity();
@@ -719,27 +761,42 @@ export const getChatMessages = createServerFn({ method: "GET" })
   }
 
   const effectiveLimit = limit || 200;
+  const chatMessagesSelectFields =
+    "id, message, message_type, is_staff_reply, created_at, occurred_at, ingested_seq, store_id, crypto_aad_thread_id, sender_id, attachments, payload, delivery_status, external_message_id, failed_at, error_code, error_message";
   let msgQuery = db
     .from("chat_messages")
-    .select("id, message, message_type, is_staff_reply, created_at, sender_id, attachments, payload, delivery_status, external_message_id, failed_at, error_code, error_message")
+    .select(chatMessagesSelectFields)
     .eq("thread_id", threadId);
 
-  if (afterCreatedAt) {
+  const isSeqIncremental = typeof afterSeq === "number";
+  const isSeqBackward = typeof beforeSeq === "number";
+  if (isSeqIncremental) {
+    msgQuery = msgQuery
+      .gt("ingested_seq", afterSeq)
+      .order("ingested_seq", { ascending: true })
+      .limit(effectiveLimit);
+  } else if (isSeqBackward) {
+    msgQuery = msgQuery
+      .lt("ingested_seq", beforeSeq)
+      .order("ingested_seq", { ascending: false })
+      .limit(effectiveLimit);
+  } else if (afterCreatedAt) {
     msgQuery = msgQuery
       .gt("created_at", afterCreatedAt)
       .order("created_at", { ascending: true })
       .limit(effectiveLimit);
   } else {
     msgQuery = msgQuery
-      .order("created_at", { ascending: false })
+      .order("ingested_seq", { ascending: false })
       .limit(effectiveLimit);
   }
 
   const { data: messages, error } = await msgQuery;
   if (error) throw error;
-  let rawMessages = afterCreatedAt
-    ? ((messages || []) as any[])
-    : ([...(messages || [])].reverse() as any[]);
+  let rawMessages =
+    isSeqIncremental || (!isSeqBackward && afterCreatedAt)
+      ? ((messages || []) as any[])
+      : ([...(messages || [])].reverse() as any[]);
 
   // Bootstrap unico da Evolution API apenas se:
   // (a) forceSync=true explicitamente, OU
@@ -933,6 +990,7 @@ export const getChatMessages = createServerFn({ method: "GET" })
                   }
                 : {};
             rowsToInsert.push({
+              store_id: thread.store_id,
               thread_id: thread.id,
               channel: "whatsapp",
               message: text,
@@ -942,7 +1000,9 @@ export const getChatMessages = createServerFn({ method: "GET" })
               provider_name: "evolution_api",
               external_message_id: externalId,
               provider_message_id: externalId,
+              idempotency_key: `evo_boot:${thread.store_id}:${externalId}`,
               delivery_status: fromMe ? "sent" : "delivered",
+              occurred_at: occurredAt,
               sent_at: occurredAt,
               delivered_at: occurredAt,
               is_encrypted: false,
@@ -960,15 +1020,14 @@ export const getChatMessages = createServerFn({ method: "GET" })
           if (rowsToInsert.length > 0) {
             const { persistWhatsAppMessagesIdempotently } = await import("./whatsapp-message-persistence.server");
             const persistRes = await persistWhatsAppMessagesIdempotently(db, rowsToInsert, {
-              selectFields:
-                "id, message, message_type, is_staff_reply, created_at, sender_id, attachments, payload, delivery_status, external_message_id, failed_at, error_code, error_message",
+              selectFields: chatMessagesSelectFields,
             });
             if (persistRes.insertedRows.length > 0) {
               rawMessages.push(...persistRes.insertedRows);
             } else if (rawMessages.length === 0 && persistRes.skippedDuplicates > 0) {
               const { data: racedRows } = await db
                 .from("chat_messages")
-                .select("id, message, message_type, is_staff_reply, created_at, sender_id, attachments, payload, delivery_status, external_message_id, failed_at, error_code, error_message")
+                .select(chatMessagesSelectFields)
                 .eq("thread_id", threadId)
                 .order("created_at", { ascending: false })
                 .limit(effectiveLimit);
@@ -1001,6 +1060,12 @@ export const getChatMessages = createServerFn({ method: "GET" })
           if (latestSyncedMs > prevLastMs || !(thread as any).last_message_text) {
             threadSyncPatch.last_message_text = String(latestSynced.message || "").slice(0, 200);
             threadSyncPatch.last_message_at = latestSynced.created_at;
+            threadSyncPatch.last_message_is_staff = Boolean(latestSynced.is_staff_reply);
+            if (latestSynced.is_staff_reply) {
+              threadSyncPatch.last_staff_reply_at = latestSynced.created_at;
+            } else if ((thread as any).thread_type !== "group" && !(thread as any).metadata?.is_group) {
+              threadSyncPatch.last_customer_message_at = latestSynced.created_at;
+            }
           }
         }
         const syncUpdRes = await db
@@ -1025,16 +1090,19 @@ export const getChatMessages = createServerFn({ method: "GET" })
   const decryptedMessages = await Promise.all(
     rawMessages.map(async (m: any) => {
       let text = m.message;
-      let healed = false;
+      let recoveredFromProvider = false;
+      let decryptionFailed = false;
       if (typeof text === "string" && text.startsWith("waesy-msg:")) {
         try {
           const { decryptConversationMessageForThread } = await import("@/lib/conversation-crypto.server");
-          text = await decryptConversationMessageForThread(thread.store_id, thread.id, text);
-          if (text && !text.startsWith("waesy-msg:")) {
-            healed = true;
-          }
+          text = await decryptConversationMessageForThread(
+            thread.store_id,
+            thread.id,
+            text,
+            (m as any).crypto_aad_thread_id ?? null,
+          );
         } catch {
-          // fallback para consulta na Evolution API
+          // fallback para consulta na Evolution API sem sobrescrever ciphertext em DB
         }
 
         // Se a descriptografia falhou e temos external_message_id, tenta reconciliar via Evolution API
@@ -1076,7 +1144,7 @@ export const getChatMessages = createServerFn({ method: "GET" })
                   const candidateText = found?.conversation || found?.extendedTextMessage?.text || found?.imageMessage?.caption || "";
                   if (candidateText && candidateText.trim()) {
                     text = candidateText.trim();
-                    healed = true;
+                    recoveredFromProvider = true;
                   }
                 }
               }
@@ -1086,16 +1154,23 @@ export const getChatMessages = createServerFn({ method: "GET" })
           }
         }
 
-        // Se ainda assim permaneceu como waesy-msg:, exibe fallback honesto em vez de hash criptográfico
+        // Se ainda assim permaneceu como waesy-msg:, exibe fallback apenas em memoria (NUNCA sobrescreve ciphertext no DB)
         if (typeof text === "string" && text.startsWith("waesy-msg:")) {
+          decryptionFailed = true;
           text = m.message_type === "image" ? "[Imagem]" : m.message_type === "audio" ? "[Áudio]" : m.message_type === "sticker" ? "[Figurinha]" : "[Mensagem]";
-          healed = true;
         }
 
-        // Persiste a autocura no banco para curar a linha para sempre
-        if (healed && text && !text.startsWith("waesy-msg:")) {
+        // Apenas quando texto genuino foi recuperado do provedor, persiste cifrado em repouso
+        if (recoveredFromProvider && text && !text.startsWith("waesy-msg:")) {
           try {
-            await db.from("chat_messages").update({ message: text, is_encrypted: false }).eq("id", m.id);
+            const { encryptConversationMessageForThread } = await import("@/lib/conversation-crypto.server");
+            const reEncrypted = await encryptConversationMessageForThread(thread.store_id, thread.id, text);
+            await db.from("chat_messages").update({
+              message: reEncrypted,
+              is_encrypted: true,
+              encryption_version: 2,
+              crypto_aad_thread_id: thread.id,
+            }).eq("id", m.id);
           } catch {
             // noop
           }
@@ -1105,6 +1180,7 @@ export const getChatMessages = createServerFn({ method: "GET" })
         ...m,
         metadata: m.payload || {},
         message: text,
+        ...(decryptionFailed ? { decryption_failed: true } : {}),
         is_internal: Boolean(
           m.payload?.is_internal ||
           m.payload?.is_whisper ||
@@ -1122,9 +1198,12 @@ export const getChatMessages = createServerFn({ method: "GET" })
   for (let i = 0; i < decryptedMessages.length; i++) {
     const m = decryptedMessages[i];
     const mediaMeta = m?.payload?.media;
-    if (mediaMeta?.storage_bucket && mediaMeta?.storage_path) {
+    const gallery = Array.isArray(m?.payload?.media_gallery) ? (m.payload.media_gallery as Array<Record<string, any>>) : [];
+    const hasMainStorage = Boolean(mediaMeta?.storage_bucket && mediaMeta?.storage_path);
+    const hasGalleryStorage = gallery.some((g) => Boolean(g?.storage_bucket && g?.storage_path));
+    if (hasMainStorage || hasGalleryStorage) {
       const att = Array.isArray(m.attachments) && m.attachments.length > 0 ? String(m.attachments[0] || "") : "";
-      const hydratedAtMs = mediaMeta.hydrated_at ? Date.parse(String(mediaMeta.hydrated_at)) : 0;
+      const hydratedAtMs = mediaMeta?.hydrated_at ? Date.parse(String(mediaMeta.hydrated_at)) : 0;
       const isSignedExpired = !att || !/^https?:\/\//i.test(att) || (hydratedAtMs > 0 && Date.now() - hydratedAtMs > 40 * 60_000);
       if (isSignedExpired) {
         storageRowsToRefresh.push(i);
@@ -1136,23 +1215,44 @@ export const getChatMessages = createServerFn({ method: "GET" })
     await Promise.all(
       storageRowsToRefresh.slice(-20).map(async (idx) => {
         const msgRow = decryptedMessages[idx];
-        const mediaMeta = msgRow.payload.media;
-        const freshUrl = await refreshSignedChatMediaUrl(
-          db,
-          mediaMeta.storage_bucket,
-          mediaMeta.storage_path,
-          3600,
-        );
-        if (freshUrl) {
+        const mediaMeta = msgRow.payload?.media || {};
+        const gallery = Array.isArray(msgRow.payload?.media_gallery)
+          ? ([...msgRow.payload.media_gallery] as Array<Record<string, any>>)
+          : null;
+        const freshUrl =
+          mediaMeta.storage_bucket && mediaMeta.storage_path
+            ? await refreshSignedChatMediaUrl(db, mediaMeta.storage_bucket, mediaMeta.storage_path, 3600)
+            : null;
+        let nextGallery = gallery;
+        if (gallery && gallery.length > 0) {
+          nextGallery = await Promise.all(
+            gallery.map(async (g) => {
+              if (g?.storage_bucket && g?.storage_path) {
+                const gUrl = await refreshSignedChatMediaUrl(db, g.storage_bucket, g.storage_path, 3600);
+                return gUrl ? { ...g, url: gUrl } : g;
+              }
+              return g;
+            }),
+          );
+        }
+        const existingAttachments = Array.isArray(msgRow.attachments) ? [...msgRow.attachments] : [];
+        let nextAttachments = existingAttachments;
+        if (nextGallery && nextGallery.length > 1) {
+          const refreshedGalleryUrls = nextGallery.map((g) => String(g?.url || "")).filter(Boolean);
+          if (refreshedGalleryUrls.length > 0) {
+            nextAttachments = refreshedGalleryUrls;
+          }
+        } else if (freshUrl) {
+          nextAttachments = existingAttachments.length > 1 ? [freshUrl, ...existingAttachments.slice(1)] : [freshUrl];
+        }
+        if (freshUrl || nextGallery) {
           decryptedMessages[idx] = {
             ...msgRow,
-            attachments: [freshUrl],
+            attachments: nextAttachments,
             payload: {
               ...(msgRow.payload || {}),
-              media: {
-                ...mediaMeta,
-                url: freshUrl,
-              },
+              ...(freshUrl ? { media: { ...mediaMeta, url: freshUrl } } : {}),
+              ...(nextGallery ? { media_gallery: nextGallery } : {}),
             },
           };
         }
@@ -1230,9 +1330,18 @@ export const getChatMessages = createServerFn({ method: "GET" })
     }
   }
 
+  const seqValues = decryptedMessages
+    .map((m: any) => Number(m?.ingested_seq))
+    .filter((n: number) => Number.isFinite(n) && n > 0);
+  const latestSeq = seqValues.length > 0 ? Math.max(...seqValues) : null;
+  const earliestSeq = seqValues.length > 0 ? Math.min(...seqValues) : null;
+
   return {
     thread,
     messages: decryptedMessages,
+    latestSeq,
+    earliestSeq,
+    hasMoreOlder: !isSeqIncremental && rawMessages.length >= effectiveLimit,
   };
  } catch (e: any) {
  if (e instanceof SupabaseUnconfiguredError) throw e;
@@ -1248,6 +1357,7 @@ export async function resolveOutboundWhatsAppInstanceForThread(
     threadChannelInstanceId?: string | null;
     agentProfileId?: string | null;
     departmentSlug?: string | null;
+    preferredProvider?: string | null;
   },
 ): Promise<{
   channelInstanceId: string | null;
@@ -1257,7 +1367,9 @@ export async function resolveOutboundWhatsAppInstanceForThread(
   const { isWhatsAppInstanceTrulyConnected } = await import(
     "@/lib/whatsapp/whatsapp-connection-ssot.server"
   );
-  const isUsable = (inst: any) => isWhatsAppInstanceTrulyConnected(inst);
+  const matchesPreferredProvider = (inst: any) =>
+    !params.preferredProvider || String(inst?.provider || "") === params.preferredProvider;
+  const isUsable = (inst: any) => isWhatsAppInstanceTrulyConnected(inst) && matchesPreferredProvider(inst);
   const selectCols = "id, provider, is_active, status, phone_number_id, public_config";
 
   if (params.threadChannelInstanceId) {
@@ -1272,7 +1384,7 @@ export async function resolveOutboundWhatsAppInstanceForThread(
     }
   }
 
-  if (params.agentProfileId) {
+  if (params.agentProfileId && !params.preferredProvider) {
     const { data: member } = await db
       .from("workspace_members")
       .select("whatsapp_instance_id")
@@ -1292,7 +1404,7 @@ export async function resolveOutboundWhatsAppInstanceForThread(
     }
   }
 
-  if (params.departmentSlug) {
+  if (params.departmentSlug && !params.preferredProvider) {
     const { data: dept } = await db
       .from("chat_departments")
       .select("whatsapp_instance_id")
@@ -1312,12 +1424,16 @@ export async function resolveOutboundWhatsAppInstanceForThread(
     }
   }
 
-  const { data: defaultInst } = await db
+  let defaultQuery = db
     .from("whatsapp_channel_instances")
     .select(selectCols)
     .eq("store_id", params.storeId)
     .eq("is_active", true)
-    .eq("status", "connected")
+    .eq("status", "connected");
+  if (params.preferredProvider) {
+    defaultQuery = defaultQuery.eq("provider", params.preferredProvider);
+  }
+  const { data: defaultInst } = await defaultQuery
     .order("is_default", { ascending: false })
     .order("updated_at", { ascending: false })
     .limit(1)
@@ -1327,7 +1443,11 @@ export async function resolveOutboundWhatsAppInstanceForThread(
     return { channelInstanceId: defaultInst.id, provider: defaultInst.provider || "evolution_api", source: "store_default" };
   }
 
-  return { channelInstanceId: null, provider: "evolution_api", source: "none" };
+  return {
+    channelInstanceId: null,
+    provider: params.preferredProvider || "evolution_api",
+    source: "none",
+  };
 }
 
 export async function _sendChatMessage(
@@ -1355,8 +1475,8 @@ export async function _sendChatMessage(
     (input.message_type === "system_event" && input.payload?.is_whisper),
   );
 
-  // Enforce per-channel RBAC (`can_reply`) for non-supervisor staff on WhatsApp threads
-  if (!isInternal && thread.context_type === "whatsapp") {
+  // Enforce per-channel RBAC (`can_reply`) for non-supervisor staff on WhatsApp/Instagram threads
+  if (!isInternal && (thread.context_type === "whatsapp" || thread.context_type === "instagram")) {
     const targetMembership = (identity.memberships || []).find((m: any) => m.store_id === thread.store_id);
     const effectiveRole = targetMembership?.role || identity.role;
     const isSupervisor =
@@ -1397,9 +1517,11 @@ export async function _sendChatMessage(
     message: input.message.trim(),
   };
 
+  const nowMsgIso = new Date().toISOString();
   const { data: msg, error } = await db
     .from("chat_messages")
     .insert({
+      store_id: thread.store_id,
       thread_id: input.threadId,
       message: normalizedInputText,
       message_type: input.message_type,
@@ -1409,6 +1531,8 @@ export async function _sendChatMessage(
       is_staff_reply: true,
       sender_id: identity.id,
       sender_profile_id: identity.id,
+      occurred_at: nowMsgIso,
+      idempotency_key: `staff:${thread.store_id}:${(input as any).client_message_id || crypto.randomUUID()}`,
     })
     .select()
     .single();
@@ -1417,15 +1541,18 @@ export async function _sendChatMessage(
 
   if (!isInternal) {
     const nowIso = new Date().toISOString();
+    const isInstagramThread = thread.context_type === "instagram";
+    const isExternalMessagingThread = thread.context_type === "whatsapp" || isInstagramThread;
     let resolvedChannelInstanceId: string | null = (thread as any).channel_instance_id || null;
-    let resolvedProvider = "evolution_api";
+    let resolvedProvider = isInstagramThread ? "instagram_graph_api" : "evolution_api";
 
-    if (thread.context_type === "whatsapp" && thread.entity_id) {
+    if (isExternalMessagingThread && thread.entity_id) {
       const routing = await resolveOutboundWhatsAppInstanceForThread(db, {
         storeId: thread.store_id,
         threadChannelInstanceId: (thread as any).channel_instance_id || null,
         agentProfileId: identity.id,
         departmentSlug: (thread as any).department || null,
+        preferredProvider: isInstagramThread ? "instagram_graph_api" : undefined,
       });
       resolvedChannelInstanceId = routing.channelInstanceId;
       resolvedProvider = routing.provider;
@@ -1451,27 +1578,38 @@ export async function _sendChatMessage(
         : {}),
       last_message_at: nowIso,
       last_staff_reply_at: nowIso,
+      last_message_is_staff: true,
       updated_at: nowIso,
     };
     const { error: patchErr } = await db
       .from("chat_threads")
       .update(threadStaffPatch)
       .eq("id", input.threadId);
-    if (patchErr && (String(patchErr.code || "") === "42703" || String(patchErr.message || "").includes("last_staff_reply_at"))) {
-      const { last_staff_reply_at: _omit, ...legacyPatch } = threadStaffPatch;
+    if (patchErr && (String(patchErr.code || "") === "42703" || String(patchErr.message || "").includes("last_staff_reply_at") || String(patchErr.message || "").includes("last_message_is_staff"))) {
+      const { last_staff_reply_at: _omit, last_message_is_staff: _omit2, ...legacyPatch } = threadStaffPatch as any;
       await db.from("chat_threads").update(legacyPatch).eq("id", input.threadId);
     }
 
+    if ((thread as any).lead_id) {
+      await db
+        .from("leads_crm")
+        .update({ last_contacted_at: nowIso, updated_at: nowIso })
+        .eq("id", (thread as any).lead_id)
+        .eq("store_id", thread.store_id)
+        .then(() => null, () => null);
+    }
+
     // Cross-Module Outbound Dispatch: Disparo bidirecional para canais externos apenas se NÃO for nota interna
-    if (thread.context_type === "whatsapp" && thread.entity_id) {
+    if (isExternalMessagingThread && thread.entity_id) {
       try {
         const threadMeta = (((thread as any).metadata || {}) as Record<string, any>);
         const waAlt = typeof threadMeta.whatsapp_jid_alt === "string" ? threadMeta.whatsapp_jid_alt.trim() : "";
         const waJid = typeof threadMeta.whatsapp_jid === "string" ? threadMeta.whatsapp_jid.trim() : "";
         const rawEntity = String(thread.entity_id).trim();
-        const isMetaLid = isSyntheticMetaLid(rawEntity, rawEntity, threadMeta);
-        const cleanPhone =
-          waAlt && !waAlt.endsWith("@lid")
+        const isMetaLid = !isInstagramThread && isSyntheticMetaLid(rawEntity, rawEntity, threadMeta);
+        const cleanPhone = isInstagramThread
+          ? String(threadMeta.instagram_scoped_id || rawEntity).trim()
+          : waAlt && !waAlt.endsWith("@lid")
             ? waAlt.replace(/@.*$/, "")
             : isMetaLid
               ? (waJid.endsWith("@lid") ? waJid : `${rawEntity.replace(/\D/g, "")}@lid`)
@@ -1503,26 +1641,41 @@ export async function _sendChatMessage(
           } catch (workerImportErr) {
             console.warn("[chat.functions] Erro ao despachar whatsapp-outbox.worker no envio:", workerImportErr);
           }
+        } else if (isInstagramThread) {
+          await db
+            .from("chat_messages")
+            .update({
+              delivery_status: "failed",
+              failed_at: new Date().toISOString(),
+              error_code: "INSTAGRAM_NOT_CONNECTED",
+              error_message:
+                "Nenhum canal Instagram Direct conectado nesta empresa. Conecte em Atendimento > Canais.",
+            })
+            .eq("id", msg.id);
         } else {
-          const { sendWhatsAppNotification } = await import("./integrations.functions");
-          const waFallbackRes = await sendWhatsAppNotification({
-            storeId: thread.store_id,
-            recipientPhone: cleanPhone,
-            messageText: normalizedInputText,
-          });
-          if (!waFallbackRes?.sent) {
-            await db
-              .from("chat_messages")
-              .update({
-                delivery_status: "failed",
-                failed_at: new Date().toISOString(),
-                error_code: "WHATSAPP_NOT_CONNECTED",
-                error_message:
-                  waFallbackRes?.reason ||
-                  "Nenhuma instância WhatsApp conectada nesta empresa. Conecte um canal em Atendimento > Canais WhatsApp.",
-              })
-              .eq("id", msg.id);
-          }
+          const { getStoreConnectedWhatsAppInstance } = await import(
+            "@/lib/whatsapp/whatsapp-connection-ssot.server"
+          );
+          const waDiag = await getStoreConnectedWhatsAppInstance(db, thread.store_id);
+          const honestReason =
+            waDiag.reason ||
+            "Nenhuma instância WhatsApp conectada nesta empresa. Reconecte um canal em Atendimento > Canais WhatsApp.";
+          await db
+            .from("chat_messages")
+            .update({
+              delivery_status: "failed",
+              failed_at: new Date().toISOString(),
+              error_code: "WHATSAPP_NOT_CONNECTED",
+              error_message: honestReason,
+              payload: {
+                ...finalPayload,
+                delivery_state: "permanent_failure",
+                recipient_phone: cleanPhone,
+                last_error_code: "WHATSAPP_NOT_CONNECTED",
+                last_error_message: honestReason,
+              },
+            })
+            .eq("id", msg.id);
         }
       } catch (waErr: any) {
         console.warn("[chat.functions] Falha ao despachar resposta via WhatsApp:", waErr);
@@ -1584,12 +1737,20 @@ export const assignChatThread = createServerFn({ method: "POST" })
  if (!identity?.id) throw new Error("Não autorizado");
 
  const db = getServerClient();
+ const { data: existingThread } = await db
+   .from("chat_threads")
+   .select("id, store_id")
+   .eq("id", data.threadId)
+   .maybeSingle();
+ if (!existingThread) throw new Error("Conversa não encontrada ou acesso negado.");
+ assertStoreAccess(identity, STAFF_ROLES, existingThread.store_id);
+
  const updatePayload: Record<string, any> = {
  updated_at: new Date().toISOString(),
  };
 
  const targetMembership = (identity.memberships || []).find(
-   (m) => m.store_id === identity.store_id,
+   (m) => m.store_id === existingThread.store_id,
  );
  const effectiveRole = targetMembership?.role || identity.role;
  const isSupervisor = [...MANAGER_ROLES].includes(effectiveRole as any) ||
@@ -1610,7 +1771,7 @@ export const assignChatThread = createServerFn({ method: "POST" })
  .from("chat_threads")
  .update(updatePayload)
  .eq("id", data.threadId)
- .eq("store_id", identity.store_id)
+ .eq("store_id", existingThread.store_id)
  .select()
  .single();
 
@@ -2168,7 +2329,9 @@ export const getCustomer360Context = createServerFn({ method: "GET" })
      total_cents: q.quote_amount_cents ?? 0,
    }));
 
- const generalQuoteEntries = canonicalGeneralQuotes.map((gq: any) => ({
+ const generalQuoteEntries = canonicalGeneralQuotes
+   .filter((gq: any) => !proposalsById.has(gq.id))
+   .map((gq: any) => ({
    id: gq.id,
    proposal_id: null,
    public_token: null,
@@ -2513,6 +2676,49 @@ export const getCustomer360Context = createServerFn({ method: "GET" })
     totalSpentCents + (totalSpentCents === 0 ? Math.max(tripsRevenueCents, paidCommercialCents) : 0);
   const purchaseEventsCount = Math.max(paidOrders.length, confirmedTrips.length);
 
+  const { data: corpEmailRows } = await db
+    .from("corporate_email_threads")
+    .select("id, trace_hash, subject, snippet, from_email, to_emails, ai_category, ai_urgency, ticket_id, ticket_code, pnr_locator, last_message_at, created_at")
+    .eq("store_id", storeId)
+    .or(
+      [
+        threadContext?.id ? `chat_thread_id.eq.${threadContext.id}` : "",
+        crmCustomer?.id ? `customer_id.eq.${crmCustomer.id}` : "",
+      ]
+        .filter(Boolean)
+        .join(",") || "id.is.null",
+    )
+    .order("last_message_at", { ascending: false })
+    .limit(20)
+    .then((r) => r, () => ({ data: [] as any[] }));
+
+  const corpMappedEmails = (corpEmailRows || []).map((row: any) => ({
+    id: row.id,
+    email_thread_id: row.id,
+    trace_hash: row.trace_hash,
+    subject: row.subject,
+    clean_subject: row.subject,
+    body_text: row.snippet || "",
+    from_address: row.from_email,
+    recipient_email: Array.isArray(row.to_emails) && row.to_emails[0] ? row.to_emails[0] : row.from_email,
+    pnr_locator: row.pnr_locator || null,
+    ticket_id: row.ticket_id || null,
+    ticket_code: row.ticket_code || null,
+    ai_category: row.ai_category || "general",
+    ai_urgency: row.ai_urgency || "normal",
+    created_at: row.last_message_at || row.created_at,
+  }));
+
+  const seenSubjects = new Set(
+    corpMappedEmails.map((e: any) => `${String(e.clean_subject || e.subject).toLowerCase()}::${String(e.created_at).slice(0, 13)}`),
+  );
+  const mergedLinkedEmails = [
+    ...corpMappedEmails,
+    ...rawLinkedEmails.filter(
+      (e: any) => !seenSubjects.has(`${String(e.clean_subject || e.subject).toLowerCase()}::${String(e.created_at).slice(0, 13)}`),
+    ),
+  ].slice(0, 50);
+
  return {
    storeInfo: {
      id: storeRow?.id || storeId,
@@ -2573,7 +2779,7 @@ export const getCustomer360Context = createServerFn({ method: "GET" })
    orders,
    trips: tripsList,
    travelDossiers: rawTravelDossiers,
-   linkedEmails: rawLinkedEmails,
+   linkedEmails: mergedLinkedEmails,
    aiAgentConfig,
    onboardingSteps,
    tasks: customerTasks,
@@ -2661,6 +2867,7 @@ export const linkThreadToCrmOpportunity = createServerFn({ method: "POST" })
     }
 
     await db.from("chat_messages").insert({
+      store_id: identity.store_id,
       thread_id: threadId,
       message: linkedLead
         ? `Conversa vinculada ao lead "${linkedLead.title || linkedLead.full_name || normalizedLeadId}" no CRM.`
@@ -2673,6 +2880,7 @@ export const linkThreadToCrmOpportunity = createServerFn({ method: "POST" })
       is_staff_reply: true,
       sender_id: identity.id,
       sender_profile_id: identity.id,
+      occurred_at: new Date().toISOString(),
     });
 
     return { success: true, linkedLead };
@@ -2731,6 +2939,7 @@ export const registerCrmCommercialActivity = createServerFn({ method: "POST" })
 
     if (threadId) {
       await db.from("chat_messages").insert({
+        store_id: identity.store_id,
         thread_id: threadId,
         message: `[ATIVIDADE COMERCIAL] ${activityText}`,
         message_type: "system_event",
@@ -2738,6 +2947,7 @@ export const registerCrmCommercialActivity = createServerFn({ method: "POST" })
         is_staff_reply: true,
         sender_id: identity.id,
         sender_profile_id: identity.id,
+        occurred_at: new Date().toISOString(),
       });
     }
 
@@ -2857,7 +3067,7 @@ export const convertChatThreadToCrmLead = createServerFn({ method: "POST" })
  const db = getServerClient();
  const { data: thread } = await db
  .from("chat_threads")
- .select("id, store_id, customer_id, guest_name, guest_email, entity_id, context_type, metadata")
+ .select("id, store_id, lead_id, customer_id, guest_name, guest_email, entity_id, primary_phone_e164, context_type, metadata")
  .eq("id", data.threadId)
  .eq("store_id", storeId)
  .single();
@@ -2885,12 +3095,25 @@ export const convertChatThreadToCrmLead = createServerFn({ method: "POST" })
  // Sincronização Soberana com a Carteira de Clientes / Contatos da Loja (customers_crm)
  let resolvedCustomerId = thread.customer_id || null;
  try {
-  let existingCrmCustomer = null;
-  if (phone) {
+  const { canonicalizeWhatsAppPhoneE164 } = await import("@/lib/whatsapp-canonical-phone");
+  const canonicalPhone = phone ? canonicalizeWhatsAppPhoneE164(phone) : null;
+  let existingCrmCustomer: { id: string; name_locked_by_staff?: boolean } | null = null;
+  if (canonicalPhone) {
+   const { data: foundCanonical } = await db
+    .from("customers_crm")
+    .select("id, name_locked_by_staff")
+    .eq("store_id", storeId)
+    .eq("canonical_phone_e164", canonicalPhone)
+    .is("deleted_at", null)
+    .limit(1)
+    .maybeSingle();
+   existingCrmCustomer = foundCanonical;
+  }
+  if (!existingCrmCustomer && phone) {
    const cleanDigits = String(phone).replace(/\D/g, "");
    const { data: foundByPhone } = await db
     .from("customers_crm")
-    .select("id")
+    .select("id, name_locked_by_staff")
     .eq("store_id", storeId)
     .or(cleanDigits.length >= 8 ? `phone.eq.${phone},phone.eq.+${cleanDigits},phone.eq.${cleanDigits}` : `phone.eq.${phone}`)
     .is("deleted_at", null)
@@ -2901,7 +3124,7 @@ export const convertChatThreadToCrmLead = createServerFn({ method: "POST" })
   if (!existingCrmCustomer && email) {
    const { data: foundByEmail } = await db
     .from("customers_crm")
-    .select("id")
+    .select("id, name_locked_by_staff")
     .eq("store_id", storeId)
     .eq("email", email)
     .is("deleted_at", null)
@@ -2911,20 +3134,23 @@ export const convertChatThreadToCrmLead = createServerFn({ method: "POST" })
   }
   if (existingCrmCustomer) {
    resolvedCustomerId = existingCrmCustomer.id;
-   await db
-    .from("customers_crm")
-    .update({
-     full_name: fullName,
-     updated_at: new Date().toISOString(),
-    })
-    .eq("id", existingCrmCustomer.id);
+   if (!existingCrmCustomer.name_locked_by_staff) {
+    await db
+     .from("customers_crm")
+     .update({
+      full_name: fullName,
+      updated_at: new Date().toISOString(),
+     })
+     .eq("id", existingCrmCustomer.id);
+   }
   } else {
-   const { data: newCustomer } = await db
+   const { data: newCustomer, error: newCustErr } = await db
     .from("customers_crm")
     .insert({
      store_id: storeId,
      full_name: fullName,
      phone: phone || null,
+     ...(canonicalPhone ? { canonical_phone_e164: canonicalPhone } : {}),
      email: email || null,
      kind: "individual",
      channel: thread.context_type === "whatsapp" ? "whatsapp" : "chat",
@@ -2938,6 +3164,16 @@ export const convertChatThreadToCrmLead = createServerFn({ method: "POST" })
     .maybeSingle();
    if (newCustomer?.id) {
     resolvedCustomerId = newCustomer.id;
+   } else if (newCustErr && String((newCustErr as any).code || "") === "23505" && canonicalPhone) {
+    const { data: racedCust } = await db
+     .from("customers_crm")
+     .select("id")
+     .eq("store_id", storeId)
+     .eq("canonical_phone_e164", canonicalPhone)
+     .is("deleted_at", null)
+     .limit(1)
+     .maybeSingle();
+    if (racedCust?.id) resolvedCustomerId = racedCust.id;
    }
   }
  } catch (crmSyncErr) {
@@ -2965,17 +3201,45 @@ export const convertChatThreadToCrmLead = createServerFn({ method: "POST" })
     } catch {}
   }
 
+  const {
+    looksLikeRawImportedTranscript,
+    sanitizeConcisePeriodLabel,
+    sanitizeKanbanLeadDestination,
+    sanitizeKanbanLeadTitle,
+  } = await import("@/lib/travel/lead-display-sanitizer");
   const { normalizeDestinationTagList } = await import("@/lib/travel/opportunity-matching-engine");
   const normalizedDestTags = normalizeDestinationTagList(
     data.destinationTags as any,
-    data.destinationOfInterest || null,
+    data.destinationOfInterest && !looksLikeRawImportedTranscript(data.destinationOfInterest)
+      ? data.destinationOfInterest
+      : null,
   );
   const childAges = Array.isArray(data.childrenAges)
     ? data.childrenAges.filter((a) => Number.isFinite(a) && a >= 0 && a <= 17)
     : [];
-  const effectiveDestLabel =
-    data.destinationOfInterest ||
+  const effectiveDestLabelRaw =
+    (data.destinationOfInterest && !looksLikeRawImportedTranscript(data.destinationOfInterest)
+      ? data.destinationOfInterest
+      : null) ||
     (normalizedDestTags.length > 0 ? normalizedDestTags.map((d) => d.label).join(", ") : null);
+  const effectiveDestLabel = effectiveDestLabelRaw
+    ? sanitizeKanbanLeadDestination(effectiveDestLabelRaw, normalizedDestTags)
+    : null;
+  const safeInterestPeriod = sanitizeConcisePeriodLabel(data.interestPeriod);
+  const safePreservedRaw =
+    data.rawIntentMarkdown?.trim() ||
+    (looksLikeRawImportedTranscript(data.notes) ? data.notes?.trim() : null) ||
+    null;
+  const safeLeadNotes =
+    data.notes && !looksLikeRawImportedTranscript(data.notes)
+      ? data.notes
+      : `Criado via Central de Atendimento da Thread ${thread.id}`;
+  const safeFullName = sanitizeKanbanLeadTitle(fullName, phone);
+  const safeLeadTitle = !looksLikeRawImportedTranscript(resolvedLeadTitle)
+    ? resolvedLeadTitle
+    : effectiveDestLabel && effectiveDestLabel !== "Destino a definir"
+      ? `Viagem para ${effectiveDestLabel}`
+      : `Oportunidade · ${safeFullName}`;
 
   const nowIso = new Date().toISOString();
   const { ingestOmnichannelLead } = await import("./omnichannel-lead-ingestion");
@@ -2984,10 +3248,10 @@ export const convertChatThreadToCrmLead = createServerFn({ method: "POST" })
     leadId: (thread as any).lead_id || null,
     source: thread.context_type === "whatsapp" ? "whatsapp" : "site",
     sourceDetail: thread.context_type === "whatsapp" ? "WhatsApp Atendimento" : "Chat Central",
-    fullName,
+    fullName: safeFullName,
     phone: phone || null,
     email: email || null,
-    title: resolvedLeadTitle,
+    title: safeLeadTitle,
     destination: effectiveDestLabel || null,
     travelStart: data.travelStart || null,
     travelEnd: data.travelEnd || null,
@@ -2995,17 +3259,17 @@ export const convertChatThreadToCrmLead = createServerFn({ method: "POST" })
     paxChildren: childAges.length > 0 ? childAges.length : null,
     paxInfants: childAges.length > 0 ? childAges.filter((a) => a <= 1).length : null,
     estimatedValueCents: resolvedEstimatedBudget ? Math.round(Number(resolvedEstimatedBudget) * 100) : 0,
-    notes: data.notes || `Criado via Central de Atendimento da Thread ${thread.id}`,
+    notes: safeLeadNotes,
     customFields: {
       ...resolvedAttribution,
       source_thread_id: thread.id,
       ...(normalizedDestTags.length > 0 ? { destination_tags: normalizedDestTags } : {}),
-      ...(data.interestPeriod ? { interest_period: data.interestPeriod } : {}),
+      ...(safeInterestPeriod ? { interest_period: safeInterestPeriod } : {}),
       ...(Array.isArray(data.targetMonths) && data.targetMonths.length > 0 ? { target_months: data.targetMonths } : {}),
       ...(data.dateFlexibilityMode ? { date_flexibility_mode: data.dateFlexibilityMode } : {}),
       ...(childAges.length > 0 ? { children_ages: childAges, pax_ages: childAges } : {}),
       ...(Array.isArray(data.roomOccupancies) && data.roomOccupancies.length > 0 ? { room_occupancies: data.roomOccupancies } : {}),
-      ...(data.rawIntentMarkdown ? { raw_intent_markdown: data.rawIntentMarkdown } : {}),
+      ...(safePreservedRaw ? { raw_intent_markdown: safePreservedRaw } : {}),
     },
   });
 
@@ -3013,24 +3277,25 @@ export const convertChatThreadToCrmLead = createServerFn({ method: "POST" })
     throw new Error(`Falha ao criar card no CRM: ${ingestedLeadRes.reason || "Erro desconhecido"}`);
   }
 
-  // Enriquecimento opcional de colunas estruturadas estendidas (tolerante caso colunas nao existam no schema)
+  // Enriquecimento de colunas estruturadas estendidas com fallback granular por coluna
   const extendedLeadPatch: Record<string, any> = {
     assigned_to: data.assignedTo || identity.id,
     ...(normalizedDestTags.length > 0 ? { destination_tags: normalizedDestTags } : {}),
-    ...(effectiveDestLabel ? { destination_of_interest: effectiveDestLabel } : {}),
-    ...(data.interestPeriod ? { interest_period: data.interestPeriod } : {}),
+    ...(effectiveDestLabel && effectiveDestLabel !== "Destino a definir"
+      ? { destination_of_interest: effectiveDestLabel }
+      : {}),
+    ...(safeInterestPeriod ? { interest_period: safeInterestPeriod } : {}),
     ...(Array.isArray(data.targetMonths) && data.targetMonths.length > 0 ? { target_months: data.targetMonths } : {}),
     ...(data.dateFlexibilityMode ? { date_flexibility_mode: data.dateFlexibilityMode } : {}),
     ...(childAges.length > 0 ? { pax_ages: childAges, children_ages: childAges } : {}),
     ...(Array.isArray(data.roomOccupancies) && data.roomOccupancies.length > 0 ? { room_occupancies: data.roomOccupancies } : {}),
-    ...(data.rawIntentMarkdown ? { raw_intent_markdown: data.rawIntentMarkdown } : {}),
+    ...(safePreservedRaw ? { raw_intent_markdown: safePreservedRaw } : {}),
   };
-  await db
-    .from("leads_crm")
-    .update(extendedLeadPatch as any)
-    .eq("id", ingestedLeadRes.leadId)
-    .eq("store_id", storeId)
-    .then(() => null, () => null);
+  const { writeWithMissingColumnFallback } = await import("@/lib/supabase-schema-compat");
+  await writeWithMissingColumnFallback(
+    extendedLeadPatch,
+    (p) => db.from("leads_crm").update(p as any).eq("id", ingestedLeadRes.leadId).eq("store_id", storeId),
+  ).catch(() => null);
 
   const { data: loadedLead } = await db
     .from("leads_crm")
@@ -3093,6 +3358,7 @@ export const convertChatThreadToCrmLead = createServerFn({ method: "POST" })
    .eq("id", thread.id);
 
  await db.from("chat_messages").insert({
+ store_id: storeId,
  thread_id: data.threadId,
  message: `Card comercial gerado no CRM: "${resolvedLeadTitle}" atribuído à equipe.`,
  message_type: "system_event",
@@ -3100,6 +3366,7 @@ export const convertChatThreadToCrmLead = createServerFn({ method: "POST" })
  is_staff_reply: true,
  sender_id: identity.id,
  sender_profile_id: identity.id,
+ occurred_at: new Date().toISOString(),
  });
 
  if (effectiveDestLabel) {
@@ -3311,12 +3578,14 @@ export const archiveChatThread = createServerFn({ method: "POST" })
 			const trackingTarget = openTicket?.id || threadId;
 			const csatUrl = `${appOrigin.replace(/\/$/, "")}/chamado/${trackingTarget}`;
 			await db.from("chat_messages").insert({
+				store_id: identity.store_id,
 				thread_id: threadId,
 				message: `Atendimento finalizado! Acesse o resumo e avalie nosso atendente (1 a 5 estrelas) em: ${csatUrl}`,
 				message_type: "structured_blocks",
 				payload: { csat_url: csatUrl, ticket_id: openTicket?.id || null, blocks: [{ type: "summary_card", data: { title: "Avalie nosso Atendimento", subtitle: `Toque para dar sua nota ao atendente: ${csatUrl}`, badge: "Avaliação CSAT", action_url: csatUrl } }] },
 				is_staff_reply: true,
 				sender_id: identity.id,
+				occurred_at: new Date().toISOString(),
 			});
 		}
 		return { success: true, threadId, status: newStatus };
@@ -3387,6 +3656,7 @@ export const saveStoreSupportSettingsSchema = z.object({
 	away_message: z.string().max(1000).optional(),
 	auto_reply_enabled: z.boolean().optional(),
 	auto_routing_enabled: z.boolean().optional(),
+	auto_off_hours_tasks_enabled: z.boolean().optional(),
 	company_schedule: companyScheduleSchema.optional(),
 	support_schedules: z.array(supportScheduleItemSchema).optional(),
 	sector_schedules: z
@@ -3430,6 +3700,7 @@ export const saveStoreSupportSettings = createServerFn({ method: "POST" })
 			...(data.away_message !== undefined ? { away_message: data.away_message } : {}),
 			...(data.auto_reply_enabled !== undefined ? { auto_reply_enabled: data.auto_reply_enabled } : {}),
 			...(data.auto_routing_enabled !== undefined ? { auto_routing_enabled: data.auto_routing_enabled } : {}),
+			...(data.auto_off_hours_tasks_enabled !== undefined ? { auto_off_hours_tasks_enabled: data.auto_off_hours_tasks_enabled } : {}),
 			...(data.company_schedule !== undefined ? { company_schedule: data.company_schedule } : {}),
 			...(data.support_schedules !== undefined ? { support_schedules: data.support_schedules } : {}),
 			...(data.sector_schedules !== undefined ? { sector_schedules: data.sector_schedules } : {}),
@@ -3671,11 +3942,13 @@ export const transferChatThread = createServerFn({ method: "POST" })
     // 4. Inserir nota interna (whisper) com contexto para a nova equipe
     const assigneeSuffix = resolvedAssigneeName ? ` → ${resolvedAssigneeName}` : "";
     const { data: whisperMsg } = await db.from("chat_messages").insert({
+      store_id: thread.store_id,
       thread_id: data.threadId,
       message: `[TRANSFERÊNCIA] Transferência para [${data.toDepartment.toUpperCase()}${assigneeSuffix}]: ${data.contextNotes}`,
       message_type: "system_event",
       is_staff_reply: true,
       sender_profile_id: identity.id,
+      occurred_at: new Date().toISOString(),
       payload: {
         is_internal: true,
         is_whisper: true,
@@ -3935,6 +4208,7 @@ export const updateCustomerProfileFromChat = createServerFn({ method: "POST" })
 
       const nextMeta = {
         ...existingMeta,
+        ...(fullName ? { manual_full_name: fullName } : {}),
         ...(avatarUrl !== undefined ? { avatar_url: avatarUrl || existingMeta.avatar_url || null } : {}),
         ...(detectedGroup ? { group_subject: fullName } : {}),
         ...(resolvedAttribution ? { attribution: resolvedAttribution } : {}),
@@ -3974,12 +4248,25 @@ export const updateCustomerProfileFromChat = createServerFn({ method: "POST" })
       try {
         const phoneHash = !detectedGroup && normalizedPhone ? createHash("sha256").update(normalizedPhone).digest("hex") : null;
         if (linkedChannelIdentityId) {
+          let prevIdMeta: Record<string, any> = {};
+          if (resolvedAttribution) {
+            const { data: prevIdRow } = await db
+              .from("whatsapp_contact_identities")
+              .select("metadata")
+              .eq("id", linkedChannelIdentityId)
+              .eq("store_id", identity.store_id)
+              .maybeSingle();
+            if (prevIdRow?.metadata && typeof prevIdRow.metadata === "object") {
+              prevIdMeta = prevIdRow.metadata as Record<string, any>;
+            }
+          }
           await db
             .from("whatsapp_contact_identities")
             .update({
               display_name: fullName,
+              name_locked_by_staff: true,
               ...(!detectedGroup && normalizedPhone ? { phone_e164: normalizedPhone, phone_hash: phoneHash } : {}),
-              ...(resolvedAttribution ? { metadata: { attribution: resolvedAttribution } } : {}),
+              ...(resolvedAttribution ? { metadata: { ...prevIdMeta, attribution: resolvedAttribution } } : {}),
               updated_at: new Date().toISOString(),
             })
             .eq("id", linkedChannelIdentityId)
@@ -4033,6 +4320,19 @@ export const updateCustomerProfileFromChat = createServerFn({ method: "POST" })
             .maybeSingle();
           existing = foundById;
         }
+        const { canonicalizeWhatsAppPhoneE164 } = await import("@/lib/whatsapp-canonical-phone");
+        const canonicalCustPhone = normalizedPhone ? canonicalizeWhatsAppPhoneE164(normalizedPhone) : null;
+        if (!existing && canonicalCustPhone) {
+          const { data: foundCanonical } = await db
+            .from("customers_crm")
+            .select("id")
+            .eq("store_id", storeId)
+            .eq("canonical_phone_e164", canonicalCustPhone)
+            .is("deleted_at", null)
+            .limit(1)
+            .maybeSingle();
+          existing = foundCanonical;
+        }
         if (!existing && normalizedPhone) {
           const suffix = normalizedPhone.replace(/\D/g, "").slice(-8);
           const { data: foundByPhone } = await db
@@ -4061,7 +4361,8 @@ export const updateCustomerProfileFromChat = createServerFn({ method: "POST" })
             .from("customers_crm")
             .update({
               full_name: fullName,
-              ...(phone !== undefined ? { phone: normalizedPhone } : {}),
+              name_locked_by_staff: true,
+              ...(phone !== undefined ? { phone: normalizedPhone, ...(canonicalCustPhone ? { canonical_phone_e164: canonicalCustPhone } : {}) } : {}),
               ...(email !== undefined ? { email: email || null } : {}),
               ...(documentCpf !== undefined ? { document: documentCpf || null } : {}),
               ...(city !== undefined ? { city: city || null } : {}),
@@ -4069,12 +4370,14 @@ export const updateCustomerProfileFromChat = createServerFn({ method: "POST" })
             })
             .eq("id", existing.id);
         } else {
-          await db
+          const { error: custInsErr } = await db
             .from("customers_crm")
             .insert({
               store_id: storeId,
               full_name: fullName,
+              name_locked_by_staff: true,
               phone: normalizedPhone,
+              ...(canonicalCustPhone ? { canonical_phone_e164: canonicalCustPhone } : {}),
               email: email || null,
               document: documentCpf || null,
               city: city || null,
@@ -4085,6 +4388,21 @@ export const updateCustomerProfileFromChat = createServerFn({ method: "POST" })
               created_at: new Date().toISOString(),
               updated_at: new Date().toISOString(),
             });
+          if (custInsErr && String((custInsErr as any).code || "") === "23505" && canonicalCustPhone) {
+            await db
+              .from("customers_crm")
+              .update({
+                full_name: fullName,
+                name_locked_by_staff: true,
+                ...(email !== undefined ? { email: email || null } : {}),
+                ...(documentCpf !== undefined ? { document: documentCpf || null } : {}),
+                ...(city !== undefined ? { city: city || null } : {}),
+                updated_at: new Date().toISOString(),
+              })
+              .eq("store_id", storeId)
+              .eq("canonical_phone_e164", canonicalCustPhone)
+              .is("deleted_at", null);
+          }
         }
       }
     } catch (crmErr) {
@@ -4262,6 +4580,7 @@ export const createSupportTicketFromChat = createServerFn({ method: "POST" })
     const trackingUrl = `${appOrigin.replace(/\/$/, "")}/chamado/${ticket.id}`;
 
     await db.from("chat_messages").insert({
+      store_id: identity.store_id,
       thread_id: threadId,
       message: `Protocolo de Atendimento aberto: "${title}". Acompanhe cada etapa em tempo real: ${trackingUrl}`,
       message_type: "rma_ticket",
@@ -4277,6 +4596,7 @@ export const createSupportTicketFromChat = createServerFn({ method: "POST" })
       is_staff_reply: true,
       sender_id: identity.id,
       sender_profile_id: identity.id,
+      occurred_at: new Date().toISOString(),
     });
 
     return {
@@ -4355,6 +4675,7 @@ export const addSupportTicketStep = createServerFn({ method: "POST" })
       const targetThreadId = threadId || opTicket.thread_id;
       if (targetThreadId) {
         await db.from("chat_messages").insert({
+          store_id: identity.store_id,
           thread_id: targetThreadId,
           sender_id: identity.id,
           sender_profile_id: identity.id,
@@ -4362,6 +4683,7 @@ export const addSupportTicketStep = createServerFn({ method: "POST" })
           message_type: "system_whisper",
           message: `[Chamado ${opTicket.ticket_code || ""}] ${stepLabel}`,
           payload: { is_internal: true, is_whisper: true, ticket_id: ticketId },
+          occurred_at: new Date().toISOString(),
         });
       }
 
@@ -4427,6 +4749,7 @@ export const addSupportTicketStep = createServerFn({ method: "POST" })
 
     if (targetThreadId) {
       await db.from("chat_messages").insert({
+        store_id: ticket.store_id || identity.store_id,
         thread_id: targetThreadId,
         message:
           finalStatus === "resolved"
@@ -4441,6 +4764,7 @@ export const addSupportTicketStep = createServerFn({ method: "POST" })
         },
         is_staff_reply: true,
         sender_id: identity.id,
+        occurred_at: new Date().toISOString(),
       });
     }
 
@@ -4646,7 +4970,7 @@ export const submitPublicTicketCsat = createServerFn({ method: "POST" })
     if (targetThreadId) {
       const { data: tr } = await db
         .from("chat_threads")
-        .select("id, metadata, status")
+        .select("id, store_id, metadata, status")
         .eq("id", targetThreadId)
         .maybeSingle();
 
@@ -4665,6 +4989,7 @@ export const submitPublicTicketCsat = createServerFn({ method: "POST" })
           .eq("id", tr.id);
 
         await db.from("chat_messages").insert({
+          ...(tr.store_id ? { store_id: tr.store_id } : {}),
           thread_id: tr.id,
           message: problemResolved
             ? `[AVALIAÇÃO CSAT] Cliente avaliou o atendimento com ${rating}/5 estrelas e confirmou a resolução.${comment ? ` Comentário: "${comment}"` : ""}`
@@ -4675,6 +5000,7 @@ export const submitPublicTicketCsat = createServerFn({ method: "POST" })
             reopened: !problemResolved,
           },
           is_staff_reply: false,
+          occurred_at: new Date().toISOString(),
         });
       }
     }
@@ -4737,8 +5063,11 @@ export const clearChatThreadMessagesLocal = createServerFn({ method: "POST" })
       .update({
         last_message_text: null,
         last_message_at: new Date().toISOString(),
+        last_customer_message_at: null,
+        last_staff_reply_at: null,
+        last_message_is_staff: null,
         updated_at: new Date().toISOString(),
-      })
+      } as any)
       .eq("id", threadId);
 
     return { success: true, threadId, message: "Mensagens do WhatsApp limpas no sistema local (notas internas preservadas)." };
@@ -4787,14 +5116,24 @@ export const deleteChatThreadLocal = createServerFn({ method: "POST" })
     if (idsToDelete.length > 0) {
       await db.from("chat_messages").delete().in("id", idsToDelete);
     }
-    await db.from("chat_conversation_keys").delete().eq("thread_id", threadId);
+    const { count: remainingAadRefs, data: remainingAadRows } = await db
+      .from("chat_messages")
+      .select("id", { count: "exact", head: true })
+      .eq("crypto_aad_thread_id", threadId);
+    const hasRemainingAadRefs = (remainingAadRefs ?? (Array.isArray(remainingAadRows) ? remainingAadRows.length : 0)) > 0;
+    if (!hasRemainingNotes && !hasRemainingAadRefs) {
+      await db.from("chat_conversation_keys").delete().eq("thread_id", threadId);
+    }
 
-    if (hasRemainingNotes) {
+    if (hasRemainingNotes || hasRemainingAadRefs) {
       await db.from("chat_threads").update({
         status: "archived",
-        last_message_text: "(Histórico WhatsApp excluído - Anotações internas preservadas)",
+        canonical_key: null,
+        ...(hasRemainingNotes
+          ? { last_message_text: "(Histórico WhatsApp excluído - Anotações internas preservadas)" }
+          : {}),
         updated_at: new Date().toISOString(),
-      }).eq("id", threadId);
+      }).eq("id", threadId).eq("store_id", storeId);
     } else {
       const { error } = await db.from("chat_threads").delete().eq("id", threadId).eq("store_id", storeId);
       if (error) throw new Error(`Falha ao excluir conversa do sistema: ${error.message}`);
@@ -4847,17 +5186,35 @@ export const deleteChatContactPermanently = createServerFn({ method: "POST" })
     if (idsToDelete.length > 0) {
       await db.from("chat_messages").delete().in("id", idsToDelete);
     }
-    await db.from("chat_conversation_keys").delete().eq("thread_id", threadId);
+    const { count: remainingAadRefs, data: remainingAadRows } = await db
+      .from("chat_messages")
+      .select("id", { count: "exact", head: true })
+      .eq("crypto_aad_thread_id", threadId);
+    const hasRemainingAadRefs = (remainingAadRefs ?? (Array.isArray(remainingAadRows) ? remainingAadRows.length : 0)) > 0;
+    if (!hasRemainingNotes && !hasRemainingAadRefs) {
+      await db.from("chat_conversation_keys").delete().eq("thread_id", threadId);
+    }
 
     // 2. Remove da fila de outbox pendente (se houver)
     await db.from("whatsapp_outbox").delete().eq("thread_id", threadId).eq("store_id", storeId);
 
-    // 3. Exclui a thread principal se não houver anotações internas remanescentes
-    if (!hasRemainingNotes) {
+    // 3. Exclui a thread principal somente se não houver anotações internas nem referências AAD remanescentes
+    if (!hasRemainingNotes && !hasRemainingAadRefs) {
       const { error: threadErr } = await db.from("chat_threads").delete().eq("id", threadId).eq("store_id", storeId);
       if (threadErr) throw new Error(`Falha ao excluir conversa: ${threadErr.message}`);
     } else {
-      await db.from("chat_threads").update({ status: "archived", last_message_text: "(Histórico WhatsApp excluído - Anotações internas preservadas)" }).eq("id", threadId);
+      await db
+        .from("chat_threads")
+        .update({
+          status: "archived",
+          canonical_key: null,
+          ...(hasRemainingNotes
+            ? { last_message_text: "(Histórico WhatsApp excluído - Anotações internas preservadas)" }
+            : {}),
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", threadId)
+        .eq("store_id", storeId);
     }
 
     // 4. Se solicitado, expurga/inativa o contato no CRM para empresas de marketing
@@ -4948,14 +5305,36 @@ export const reviewChatContactDeletionRequest = createServerFn({ method: "POST" 
     const nowIso = new Date().toISOString();
     if (approved) {
       await db.from("chat_messages").delete().eq("thread_id", req.thread_id).neq("message_type", "internal_note").neq("message_type", "system_event");
-      await db.from("chat_conversation_keys").delete().eq("thread_id", req.thread_id);
       await db.from("whatsapp_outbox").delete().eq("thread_id", req.thread_id).eq("store_id", req.store_id);
       
-      const { count: remainingReqNotes } = await db.from("chat_messages").select("id", { count: "exact", head: true }).eq("thread_id", req.thread_id);
-      if ((remainingReqNotes || 0) === 0) {
+      const { count: remainingReqNotes, data: remainingReqNoteRows } = await db
+        .from("chat_messages")
+        .select("id", { count: "exact", head: true })
+        .eq("thread_id", req.thread_id);
+      const { count: remainingAadRefs, data: remainingAadRows } = await db
+        .from("chat_messages")
+        .select("id", { count: "exact", head: true })
+        .eq("crypto_aad_thread_id", req.thread_id);
+      const hasRemainingReqNotes = (remainingReqNotes ?? (Array.isArray(remainingReqNoteRows) ? remainingReqNoteRows.length : 0)) > 0;
+      const hasRemainingAadRefs = (remainingAadRefs ?? (Array.isArray(remainingAadRows) ? remainingAadRows.length : 0)) > 0;
+      if (!hasRemainingReqNotes && !hasRemainingAadRefs) {
+        await db.from("chat_conversation_keys").delete().eq("thread_id", req.thread_id);
+      }
+      if (!hasRemainingReqNotes && !hasRemainingAadRefs) {
         await db.from("chat_threads").delete().eq("id", req.thread_id).eq("store_id", req.store_id);
       } else {
-        await db.from("chat_threads").update({ status: "archived", last_message_text: "(Histórico WhatsApp excluído pelo supervisor - Anotações internas preservadas)" }).eq("id", req.thread_id);
+        await db
+          .from("chat_threads")
+          .update({
+            status: "archived",
+            canonical_key: null,
+            ...(hasRemainingReqNotes
+              ? { last_message_text: "(Histórico WhatsApp excluído pelo supervisor - Anotações internas preservadas)" }
+              : {}),
+            updated_at: nowIso,
+          })
+          .eq("id", req.thread_id)
+          .eq("store_id", req.store_id);
       }
 
       if (deleteFromCrm && req.customer_id) {
@@ -5162,11 +5541,13 @@ export function detectStaffFollowUpPromise(messages: any[]): FollowUpPromiseDete
     if (isInternal) continue;
 
     const text = String(m.message || "");
+    const attachmentCount = Array.isArray(m.attachments) ? m.attachments.length : 0;
+    const isMediaFulfillment = ["image", "document", "audio", "video"].includes(String(m.message_type || "")) && attachmentCount > 0;
     if (isStaff) {
       if (promiseRegex.test(text)) {
         lastStaffPromise = m;
         break;
-      } else if (text.length > 50 || text.includes("R$") || text.includes("opções") || text.includes("pacote")) {
+      } else if (text.length > 50 || text.includes("R$") || text.includes("opções") || text.includes("pacote") || isMediaFulfillment || /segue\s+(o|a|os|as)?\s*(pdf|proposta|cotação|link)/i.test(text)) {
         hasSubsequentStaffFulfillment = true;
       }
     }
@@ -5176,6 +5557,9 @@ export function detectStaffFollowUpPromise(messages: any[]): FollowUpPromiseDete
     const match = String(lastStaffPromise.message || "").match(promiseRegex);
     const promisedTime = new Date(lastStaffPromise.created_at).getTime();
     const elapsedMinutes = Math.max(1, Math.round((Date.now() - promisedTime) / 60000));
+    if (elapsedMinutes > 72 * 60) {
+      return { hasPendingPromise: false, promiseSnippet: null, promisedAt: null, elapsedMinutes: null, promisedByStaffName: null };
+    }
     return {
       hasPendingPromise: true,
       promiseSnippet: match ? match[0] : String(lastStaffPromise.message).slice(0, 40),
@@ -5592,9 +5976,7 @@ export const startStaffWhatsAppThread = createServerFn({ method: "POST" })
     }
 
     const { resolveWhatsAppIdentity } = await import("./whatsapp-automation-runtime.server");
-    const { buildCanonicalPhoneVariants, computeWhatsAppThreadCanonicalKey } = await import(
-      "@/lib/whatsapp-canonical-phone"
-    );
+    const { upsertCanonicalChatThreadSafe } = await import("./whatsapp-thread-canonical.server");
     const identityRec = await resolveWhatsAppIdentity({
       storeId,
       instanceId: resolvedInstId,
@@ -5604,52 +5986,38 @@ export const startStaffWhatsAppThread = createServerFn({ method: "POST" })
       displayName: data.contactName?.trim() || null,
     });
 
-    const phoneLookupVariants = buildCanonicalPhoneVariants(normalized.e164);
-    const computedCanonicalKey = computeWhatsAppThreadCanonicalKey({
+    const displayTitle = data.contactName?.trim() || normalized.e164;
+    const nowStaffIso = new Date().toISOString();
+    const canonicalRes = await upsertCanonicalChatThreadSafe(db, {
       storeId,
-      contextType: "whatsapp",
-      threadType: "store",
-      phone: normalized.e164,
+      channel: "whatsapp",
+      externalChatId: `${normalized.digits}@s.whatsapp.net`,
+      phoneRaw: normalized.e164,
+      contactName: displayTitle,
+      isGroup: false,
+      metadata: {
+        channel_instance_id: resolvedInstId,
+        whatsapp_jid: `${normalized.digits}@s.whatsapp.net`,
+        initiated_by_staff: identity.id,
+      },
+      selectFields: "id, channel_instance_id, guest_name, status, metadata, created_at, last_message_at, updated_at, customer_id, crm_customer_id, lead_id",
+      createInsertExtra: {
+        channel_instance_id: resolvedInstId,
+        channel_identity_id: identityRec?.id || null,
+        guest_name: displayTitle,
+        guest_email: `${normalized.digits}@whatsapp.waesy`,
+        primary_phone_e164: normalized.e164,
+        subject: `WhatsApp ${normalized.e164}`,
+        entity_id: normalized.e164,
+        assigned_to_profile_id: identity.id,
+        last_message_is_staff: true,
+        last_staff_reply_at: nowStaffIso,
+      },
     });
-    const lookupOrParts = [
-      ...(computedCanonicalKey ? [`canonical_key.eq.${computedCanonicalKey}`] : []),
-      ...phoneLookupVariants.flatMap((v) => [`primary_phone_e164.eq.${v}`, `entity_id.eq.${v}`]),
-    ];
 
-    const { isThreadMergedDuplicate, pickCanonicalKeeperThread } = await import(
-      "@/lib/whatsapp-thread-dedupe"
-    );
-    const { mergeDuplicateChatThreadsSafe } = await import(
-      "./whatsapp-thread-merge.server"
-    );
-
-    const { data: existingCandidates } = await db
-      .from("chat_threads")
-      .select("id, channel_instance_id, guest_name, status, metadata, created_at, last_message_at, updated_at, customer_id, lead_id")
-      .eq("store_id", storeId)
-      .eq("context_type", "whatsapp")
-      .neq("status", "archived")
-      .or(lookupOrParts.join(","))
-      .order("updated_at", { ascending: false })
-      .limit(10);
-
-    const activeStaffCandidates = (existingCandidates || []).filter(
-      (candidate: any) => !isThreadMergedDuplicate(candidate),
-    );
-    let existingThread: any = null;
-    if (activeStaffCandidates.length >= 2) {
-      existingThread = pickCanonicalKeeperThread(activeStaffCandidates);
-      for (const orphan of activeStaffCandidates) {
-        if (orphan.id && existingThread?.id && orphan.id !== existingThread.id) {
-          await mergeDuplicateChatThreadsSafe(db, existingThread.id, orphan.id).catch(() => null);
-        }
-      }
-    } else {
-      existingThread = activeStaffCandidates[0] || null;
-    }
-
-    let threadId = existingThread?.id || null;
-    if (threadId) {
+    const threadId = canonicalRes.thread_id;
+    const existingThread = canonicalRes.thread;
+    if (threadId && !canonicalRes.created) {
       await db
         .from("chat_threads")
         .update({
@@ -5658,71 +6026,20 @@ export const startStaffWhatsAppThread = createServerFn({ method: "POST" })
           ...(data.contactName?.trim() && (!existingThread?.guest_name || /^\+?\d+$/.test(existingThread.guest_name))
             ? { guest_name: data.contactName.trim() }
             : {}),
-          updated_at: new Date().toISOString(),
+          updated_at: nowStaffIso,
         })
         .eq("id", threadId);
-    } else {
-      const displayTitle = data.contactName?.trim() || normalized.e164;
-      const { data: createdThread, error: createErr } = await db
+    } else if (threadId && canonicalRes.created && canonicalRes.method === "rpc") {
+      await db
         .from("chat_threads")
-        .insert({
-          store_id: storeId,
+        .update({
           channel_instance_id: resolvedInstId,
           channel_identity_id: identityRec?.id || null,
-          guest_name: displayTitle,
-          guest_email: `${normalized.digits}@whatsapp.waesy`,
-          primary_phone_e164: normalized.e164,
-          status: "open",
-          subject: `WhatsApp ${normalized.e164}`,
-          context_type: "whatsapp",
-          entity_id: normalized.e164,
-          department: "geral",
-          priority: "normal",
-          thread_type: "store",
           assigned_to_profile_id: identity.id,
-          metadata: {
-            whatsapp_jid: `${normalized.digits}@s.whatsapp.net`,
-            initiated_by_staff: identity.id,
-          },
+          last_message_is_staff: true,
+          last_staff_reply_at: nowStaffIso,
         })
-        .select("id")
-        .single();
-      if (createErr && (createErr as any).code === "23505") {
-        const recoveryOrParts = [
-          ...(computedCanonicalKey ? [`canonical_key.eq.${computedCanonicalKey}`] : []),
-          ...phoneLookupVariants.map((v) => `primary_phone_e164.eq.${v}`),
-        ];
-        const { data: recoveryCandidates } = await db
-          .from("chat_threads")
-          .select("id, status, metadata, created_at, last_message_at, updated_at, customer_id, lead_id, guest_name")
-          .eq("store_id", storeId)
-          .eq("context_type", "whatsapp")
-          .neq("status", "archived")
-          .or(recoveryOrParts.join(","))
-          .order("created_at", { ascending: true })
-          .limit(10);
-        const activeRecovery = (recoveryCandidates || []).filter(
-          (candidate: any) => !isThreadMergedDuplicate(candidate),
-        );
-        const canonical =
-          activeRecovery.length >= 2
-            ? pickCanonicalKeeperThread(activeRecovery)
-            : activeRecovery[0] || null;
-        if (canonical?.id) {
-          for (const orphan of activeRecovery) {
-            if (orphan.id && orphan.id !== canonical.id) {
-              await mergeDuplicateChatThreadsSafe(db, canonical.id, orphan.id).catch(() => null);
-            }
-          }
-          threadId = canonical.id;
-        } else {
-          throw new Error(`Falha ao abrir conversa WhatsApp: ${createErr.message}`);
-        }
-      } else if (createErr || !createdThread) {
-        throw new Error(`Falha ao abrir conversa WhatsApp: ${createErr?.message}`);
-      } else {
-        threadId = createdThread.id;
-      }
+        .eq("id", threadId);
     }
 
     if (data.initialMessage?.trim() && threadId) {
@@ -6204,28 +6521,89 @@ export const syncContactProfileFromWhatsApp = createServerFn({ method: "POST" })
 
     if (!isGroup) {
       try {
-        const contactsRes = await fetch(`${baseUrl}/chat/findContacts/${encodeURIComponent(externalName)}`, {
-          method: "POST",
-          headers: { apikey: apiKey, "Content-Type": "application/json" },
-          body: JSON.stringify({ where: { id: rawTarget.includes("@") ? rawTarget : `${digits}@s.whatsapp.net` } }),
-          signal: AbortSignal.timeout(5000),
-        });
-        if (contactsRes.ok) {
+        const targetJid = rawTarget.includes("@") ? rawTarget : `${digits}@s.whatsapp.net`;
+        const queryContactByWhere = async (whereObj: Record<string, string>) => {
+          const contactsRes = await fetch(`${baseUrl}/chat/findContacts/${encodeURIComponent(externalName)}`, {
+            method: "POST",
+            headers: { apikey: apiKey, "Content-Type": "application/json" },
+            body: JSON.stringify({ where: whereObj }),
+            signal: AbortSignal.timeout(5000),
+          });
+          if (!contactsRes.ok) return null;
           const contactsJson = await contactsRes.json().catch(() => []);
           const list = Array.isArray(contactsJson) ? contactsJson : Array.isArray(contactsJson?.data) ? contactsJson.data : [];
-          const match = list[0];
-          if (match) {
-            if (!fetchedAvatarUrl && typeof match.profilePicUrl === "string" && match.profilePicUrl.startsWith("http")) {
-              fetchedAvatarUrl = match.profilePicUrl;
-            }
-            const candidateName = String(match.pushName || match.name || "").trim();
-            if (candidateName && !["você", "voce", "you", "eu"].includes(candidateName.toLowerCase())) {
-              fetchedName = candidateName;
-            }
+          return list[0] || null;
+        };
+        const match = (await queryContactByWhere({ remoteJid: targetJid })) || (await queryContactByWhere({ id: targetJid }));
+        if (match) {
+          if (!fetchedAvatarUrl && typeof match.profilePicUrl === "string" && match.profilePicUrl.startsWith("http")) {
+            fetchedAvatarUrl = match.profilePicUrl;
+          }
+          const candidateName = String(match.pushName || match.name || match.verifiedName || "").trim();
+          if (candidateName && !["você", "voce", "you", "eu"].includes(candidateName.toLowerCase())) {
+            fetchedName = candidateName;
           }
         }
       } catch {
         // Best-effort contact lookup
+      }
+    }
+
+    // Fallback de cura de identidade real: consulta leads_crm e mensagens recebidas antes de aceitar rótulo sintético
+    if (!fetchedName && storeId) {
+      try {
+        const directPhone = !isGroup ? normalizePhoneE164(rawTarget || thread.entity_id || digits) : null;
+        if ((thread as any).lead_id) {
+          const { data: leadRow } = await db
+            .from("leads_crm")
+            .select("full_name")
+            .eq("id", (thread as any).lead_id)
+            .eq("store_id", storeId)
+            .maybeSingle();
+          const ln = String(leadRow?.full_name || "").trim();
+          if (ln.length >= 2 && !/^\+?\d+$/.test(ln) && !ln.startsWith("Contato Meta")) {
+            fetchedName = ln;
+          }
+        }
+        if (!fetchedName && directPhone) {
+          const phoneTail = directPhone.replace(/\D/g, "").slice(-8);
+          if (phoneTail.length === 8) {
+            const { data: leadByPhone } = await db
+              .from("leads_crm")
+              .select("full_name")
+              .eq("store_id", storeId)
+              .ilike("phone", `%${phoneTail}`)
+              .limit(1)
+              .maybeSingle();
+            const ln = String(leadByPhone?.full_name || "").trim();
+            if (ln.length >= 2 && !/^\+?\d+$/.test(ln) && !ln.startsWith("Contato Meta")) {
+              fetchedName = ln;
+            }
+          }
+        }
+        if (!fetchedName && !isGroup) {
+          const { data: inboundMsgs } = await db
+            .from("chat_messages")
+            .select("payload, metadata")
+            .eq("thread_id", thread.id)
+            .eq("is_staff_reply", false)
+            .order("created_at", { ascending: false })
+            .limit(10);
+          for (const m of inboundMsgs || []) {
+            const rawSn = String((m as any)?.payload?.sender_name || (m as any)?.metadata?.sender_name || "").trim();
+            if (
+              rawSn.length >= 2 &&
+              !/^\+?\d+$/.test(rawSn) &&
+              !rawSn.startsWith("Contato Meta") &&
+              !["você", "voce", "you", "eu", "cliente"].includes(rawSn.toLowerCase())
+            ) {
+              fetchedName = rawSn;
+              break;
+            }
+          }
+        }
+      } catch {
+        // Best-effort CRM/message name lookup
       }
     }
 
@@ -6245,13 +6623,31 @@ export const syncContactProfileFromWhatsApp = createServerFn({ method: "POST" })
           ? currentGuestName
           : fetchedName || (isGroup ? "Grupo WhatsApp" : isLidOnly ? (lidSuffix ? `Contato Meta #${lidSuffix}` : "Contato Meta") : normalizedDirectPhone || `+${digits}`));
 
+    if (fetchedAvatarUrl) {
+      const { syncContactAvatarAndPropagate } = await import("@/services/omnichannel-contact-enrichment.server");
+      const persistedAvatar = await syncContactAvatarAndPropagate({
+        db,
+        storeId,
+        threadId: thread.id,
+        crmCustomerId: (thread as any).crm_customer_id || meta.crm_customer_id || null,
+        leadId: (thread as any).lead_id || null,
+        phone: normalizedDirectPhone,
+        identityKey: isGroup ? `grp:${rawTarget}` : (normalizedDirectPhone || rawTarget || thread.id),
+        remoteAvatarUrl: fetchedAvatarUrl,
+        forceRefresh: true,
+      }).catch(() => null);
+      if (persistedAvatar) {
+        fetchedAvatarUrl = persistedAvatar;
+      }
+    }
+
     const updatedMeta = {
       ...meta,
       ...(isGroup ? { is_group: true } : {}),
       ...(isLidOnly ? { is_lid: true } : {}),
       ...(isGroup && resolvedName && resolvedName !== "Grupo WhatsApp" ? { group_subject: resolvedName } : {}),
       ...(isGroup && fetchedParticipants.length > 0 ? { participants: fetchedParticipants, participants_count: fetchedParticipants.length } : {}),
-      ...(fetchedAvatarUrl ? { avatar_url: fetchedAvatarUrl } : {}),
+      ...(fetchedAvatarUrl ? { avatar_url: fetchedAvatarUrl, avatar_synced_at: new Date().toISOString() } : {}),
       ...(!isGroup && fetchedName ? { push_name: fetchedName } : {}),
       last_whatsapp_profile_sync_at: new Date().toISOString(),
     };
@@ -6750,6 +7146,56 @@ export const sendClientLinkedEmail = createServerFn({ method: "POST" })
       .eq("id", threadId)
       .eq("store_id", storeId);
 
+    // Espelhar também na suíte unificada de E-mail Corporativo (corporate_email_threads/messages)
+    try {
+      const { generateEmailTraceHash } = await import("@/lib/email/email-correlation");
+      const traceHash = generateEmailTraceHash(`${storeId}-${threadId}-${Date.now()}`);
+      const { data: syncedThread } = await db
+        .from("corporate_email_threads")
+        .insert({
+          store_id: storeId,
+          mailbox_address: fromEmail,
+          trace_hash: traceHash,
+          subject: subject,
+          snippet: bodyText.replace(/\s+/g, " ").trim().slice(0, 160),
+          from_email: fromEmail,
+          from_name: storeRow?.name || "Atendimento",
+          to_emails: [recipientEmail],
+          folder: "sent",
+          ai_category: recipientType === "operator" || recipientType === "airline" || ticketId ? "support" : "general",
+          ai_urgency: "normal",
+          is_read: true,
+          customer_id: customerId || thread.customer_id || null,
+          ticket_id: ticketId || null,
+          chat_thread_id: threadId,
+          pnr_locator: pnrLocator ? pnrLocator.toUpperCase().trim() : null,
+          operator_name: recipientType === "operator" || recipientType === "airline" ? (recipientName || null) : null,
+          last_message_at: emailRecord.created_at,
+        })
+        .select("id")
+        .single();
+
+      if (syncedThread?.id) {
+        await db.from("corporate_email_messages").insert({
+          thread_id: syncedThread.id,
+          store_id: storeId,
+          direction: "outbound",
+          from_email: fromEmail,
+          from_name: storeRow?.name || "Atendimento",
+          to_emails: [recipientEmail],
+          subject: trackedSubject,
+          body_text: bodyText,
+          external_message_id: externalId,
+          delivery_provider: deliveryProvider,
+          delivery_status: deliveredExternally ? "sent" : "logged_pending_smtp",
+          delivery_error: deliveryError,
+          sent_by_profile_id: identity.id,
+        });
+      }
+    } catch {
+      // Não bloqueia o fluxo do chat se a tabela ainda não foi migrada
+    }
+
     const recipientTypeLabel =
       recipientType === "operator"
         ? "Operadora"
@@ -6777,12 +7223,14 @@ export const sendClientLinkedEmail = createServerFn({ method: "POST" })
       );
     } else {
       await db.from("chat_messages").insert({
+        store_id: storeId,
         thread_id: threadId,
         message: `[E-MAIL VINCULADO • ${recipientTypeLabel.toUpperCase()}] Para: ${recipientEmail} | Assunto: ${trackedSubject}\n${bodyText}`,
         message_type: "system_event",
         is_staff_reply: true,
         sender_id: identity.id,
         sender_profile_id: identity.id,
+        occurred_at: new Date().toISOString(),
         payload: {
           is_internal: true,
           is_whisper: true,
@@ -6886,6 +7334,9 @@ export const getCorporateEmailHostingOverview = createServerFn({ method: "GET" }
         hasApiToken: Boolean(hostingConfig.cpanelApiToken),
         autoLinkByCustomerEmail: hostingConfig.autoLinkByCustomerEmail !== false,
         autoLinkByPnrAndTicket: hostingConfig.autoLinkByPnrAndTicket !== false,
+        signatureText: String(hostingConfig.signatureText || ""),
+        autoClassifyOnInbound: hostingConfig.autoClassifyOnInbound !== false,
+        notifyUrgentDemands: hostingConfig.notifyUrgentDemands !== false,
       },
       accounts,
       mailboxes: accounts,
@@ -7242,8 +7693,13 @@ export const storeAiAutomationConfigSchema = z.object({
   sandbox_allowed_phones: z.array(z.string().trim().min(6).max(32)).default([]),
   max_consecutive_turns: z.number().int().min(1).max(30).default(6),
   cooldown_seconds: z.number().int().min(0).max(300).default(10),
+  burst_debounce_ms: z.number().int().min(0).max(15000).default(2500),
   humanize_chunks: z.boolean().default(true),
+  smart_ura_bypass: z.boolean().default(true),
   voice_replies_enabled: z.boolean().default(false),
+  voice_reply_policy: z.enum(["disabled", "mirror_customer_audio", "always_short"]).default("disabled"),
+  voice_gender: z.enum(["female", "male"]).default("female"),
+  voice_accent: z.enum(["neutro", "paulista", "carioca", "sulista"]).default("neutro"),
 });
 
 export type StoreAiAutomationConfig = z.infer<typeof storeAiAutomationConfigSchema>;
@@ -7260,7 +7716,16 @@ export const getStoreAiAutomationConfigFn = createServerFn({ method: "GET" })
       .maybeSingle();
 
     const raw = (((store?.settings as any)?.ai_automation_config) || {}) as Record<string, unknown>;
-    const parsed = storeAiAutomationConfigSchema.safeParse(raw);
+    const normalizedRaw: Record<string, unknown> = {
+      ...raw,
+      voice_reply_policy:
+        typeof raw.voice_reply_policy === "string"
+          ? raw.voice_reply_policy
+          : raw.voice_replies_enabled === true
+            ? "mirror_customer_audio"
+            : "disabled",
+    };
+    const parsed = storeAiAutomationConfigSchema.safeParse(normalizedRaw);
     return {
       storeId: identity.store_id,
       nicheId: String((store as any)?.primary_niche_id || "general"),
@@ -7280,21 +7745,338 @@ export const saveStoreAiAutomationConfigFn = createServerFn({ method: "POST" })
       .eq("id", identity.store_id)
       .maybeSingle();
 
+    const syncedData: StoreAiAutomationConfig = {
+      ...data,
+      voice_replies_enabled:
+        data.voice_reply_policy !== "disabled" || data.voice_replies_enabled === true,
+      voice_reply_policy:
+        data.voice_reply_policy === "disabled" && data.voice_replies_enabled === true
+          ? "mirror_customer_audio"
+          : data.voice_reply_policy,
+    };
+
     const currentSettings = (((store?.settings as any) || {}) as Record<string, unknown>);
     const { error } = await db
       .from("stores")
       .update({
         settings: {
           ...currentSettings,
-          ai_automation_config: data,
+          ai_automation_config: syncedData,
         },
         updated_at: new Date().toISOString(),
       })
       .eq("id", identity.store_id);
 
     if (error) throw new Error(`Falha ao salvar configuração de IA autônoma: ${error.message}`);
-    return { success: true, config: data };
+    return { success: true, config: syncedData };
   });
+
+export const runConversationVitalityAiAudit = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      storeId: z.string().uuid().optional(),
+      threadIds: z.array(z.string().uuid()).max(25).optional(),
+      maxThreads: z.number().int().min(1).max(25).optional(),
+      useAi: z.boolean().optional(),
+    }).optional(),
+  )
+  .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    const storeId = data?.storeId || identity.store_id || identity.memberships?.[0]?.store_id;
+    if (!storeId) throw new Error("Loja obrigatória para auditar conversas.");
+    assertStoreAccess(identity, STAFF_ROLES, storeId);
+
+    const db = getServerClient();
+    const { data: storeRow } = await db
+      .from("stores")
+      .select("primary_niche_id, name")
+      .eq("id", storeId)
+      .maybeSingle();
+
+    const { diagnoseConversationVitalityWithAi } = await import("./conversation-vitality-ai.server");
+    return diagnoseConversationVitalityWithAi(db, {
+      storeId,
+      threadIds: data?.threadIds,
+      maxThreads: data?.maxThreads ?? 12,
+      useAi: data?.useAi !== false,
+      persistToThreads: true,
+      nicheLabel: (storeRow as any)?.primary_niche_id || null,
+    });
+  });
+
+export const reactToChatMessageFn = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      storeId: z.string().uuid().optional(),
+      threadId: z.string().uuid(),
+      messageId: z.string().uuid(),
+      emoji: z.string().max(16),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    const storeId = data.storeId || identity.store_id || identity.memberships?.[0]?.store_id;
+    if (!storeId) throw new Error("Loja obrigatória para reagir à mensagem.");
+    assertStoreAccess(identity, STAFF_ROLES, storeId);
+
+    const db = getServerClient();
+    const [{ data: thread }, { data: msgRow }] = await Promise.all([
+      db
+        .from("chat_threads")
+        .select("id, store_id, context_type, channel_instance_id, entity_id, primary_phone_e164, metadata")
+        .eq("id", data.threadId)
+        .eq("store_id", storeId)
+        .maybeSingle(),
+      db
+        .from("chat_messages")
+        .select("id, thread_id, external_message_id, is_staff_reply, payload")
+        .eq("id", data.messageId)
+        .eq("thread_id", data.threadId)
+        .maybeSingle(),
+    ]);
+
+    if (!thread || !msgRow) throw new Error("Mensagem ou conversa não encontrada.");
+    if (!msgRow.external_message_id) {
+      throw new Error("Esta mensagem ainda não possui identificador externo do canal para reação.");
+    }
+
+    const isInstagram = thread.context_type === "instagram";
+    const tMeta = (thread.metadata && typeof thread.metadata === "object" ? thread.metadata : {}) as Record<string, any>;
+    const recipient = isInstagram
+      ? (typeof tMeta.instagram_scoped_id === "string" && tMeta.instagram_scoped_id.trim()) || thread.entity_id || ""
+      : (typeof tMeta.whatsapp_jid_alt === "string" && !tMeta.whatsapp_jid_alt.endsWith("@lid")
+          ? tMeta.whatsapp_jid_alt.replace(/@.*$/, "")
+          : "") ||
+        thread.primary_phone_e164 ||
+        (typeof tMeta.whatsapp_jid === "string" ? tMeta.whatsapp_jid : "") ||
+        thread.entity_id ||
+        "";
+
+    const routing = await resolveOutboundWhatsAppInstanceForThread(db, {
+      storeId,
+      threadChannelInstanceId: thread.channel_instance_id || null,
+      preferredProvider: isInstagram ? "instagram_graph_api" : null,
+    });
+    if (!routing.channelInstanceId) {
+      throw new Error("Nenhuma instância conectada encontrada para enviar a reação.");
+    }
+
+    const { data: instanceRow } = await db
+      .from("whatsapp_channel_instances")
+      .select("id, provider, instance_key, external_instance_id, phone_number_id, public_config, secret_payload_encrypted")
+      .eq("id", routing.channelInstanceId)
+      .eq("store_id", storeId)
+      .maybeSingle();
+
+    if (!instanceRow) throw new Error("Instância de canal indisponível.");
+
+    const { sendWhatsAppReaction } = await import("./whatsapp-outbound-adapters.server");
+    const delivered = await sendWhatsAppReaction(
+      instanceRow as any,
+      recipient,
+      String(msgRow.external_message_id),
+      data.emoji,
+      Boolean(msgRow.is_staff_reply),
+    );
+    if (!delivered) {
+      throw new Error("O provedor não aceitou a reação para esta mensagem.");
+    }
+
+    const { mergeOmnichannelReactionArray } = await import("./omnichannel-contact-enrichment.server");
+    const curPayload = (msgRow.payload && typeof msgRow.payload === "object" ? msgRow.payload : {}) as Record<string, any>;
+    const nowIso = new Date().toISOString();
+    const reactions = mergeOmnichannelReactionArray(curPayload.reactions, {
+      actor: "staff",
+      emoji: data.emoji,
+      fromMe: true,
+      at: nowIso,
+    });
+
+    await db
+      .from("chat_messages")
+      .update({ payload: { ...curPayload, reactions } })
+      .eq("id", msgRow.id);
+
+    return { success: true, reactions };
+  });
+
+export async function _retryFailedChatMessage(
+  data: { threadId: string; messageId: string; storeId?: string },
+  deps?: { db?: any; identity?: any; runWorker?: (opts: { batchSize: number }) => Promise<any> },
+) {
+  const identity = deps?.identity ?? (await requireStaff());
+  const db = deps?.db ?? getServerClient();
+  const targetStoreId = data.storeId || identity.store_id;
+  if (!targetStoreId) throw new Error("Loja obrigatória para reenviar mensagem.");
+
+  const [{ data: msgRow, error: msgErr }, { data: threadRow }] = await Promise.all([
+    db
+      .from("chat_messages")
+      .select("id, thread_id, message, message_type, attachments, delivery_status, payload")
+      .eq("id", data.messageId)
+      .eq("thread_id", data.threadId)
+      .maybeSingle(),
+    db
+      .from("chat_threads")
+      .select("id, store_id, context_type, entity_id, channel_instance_id, department, metadata")
+      .eq("id", data.threadId)
+      .eq("store_id", targetStoreId)
+      .maybeSingle(),
+  ]);
+
+  if (msgErr || !msgRow) {
+    throw new Error("Mensagem não localizada nesta conversa.");
+  }
+  if (!threadRow) {
+    throw new Error("Conversa não localizada nesta loja.");
+  }
+
+  const isInstagramThread = threadRow.context_type === "instagram";
+  const routing = await resolveOutboundWhatsAppInstanceForThread(db, {
+    storeId: targetStoreId,
+    threadChannelInstanceId: (threadRow as any).channel_instance_id || null,
+    agentProfileId: identity.id,
+    departmentSlug: (threadRow as any).department || null,
+    preferredProvider: isInstagramThread ? "instagram_graph_api" : undefined,
+  });
+
+  if (!routing.channelInstanceId) {
+    const { getStoreConnectedWhatsAppInstance } = await import(
+      "@/lib/whatsapp/whatsapp-connection-ssot.server"
+    );
+    const diag = await getStoreConnectedWhatsAppInstance(db, targetStoreId);
+    throw new Error(
+      isInstagramThread
+        ? "Nenhum canal Instagram Direct conectado nesta empresa. Conecte em Atendimento > Canais."
+        : diag.reason ||
+            "Nenhuma instância WhatsApp conectada nesta empresa. Reconecte o aparelho em Atendimento > Canais WhatsApp antes de reenviar.",
+    );
+  }
+
+  const nowIso = new Date().toISOString();
+  const idempotencyKey = `chat_msg:${data.messageId}`;
+
+  const { data: outboxRow } = await db
+    .from("whatsapp_outbox")
+    .select("id")
+    .eq("store_id", targetStoreId)
+    .eq("idempotency_key", idempotencyKey)
+    .maybeSingle();
+
+  if (outboxRow?.id) {
+    await db
+      .from("whatsapp_outbox")
+      .update({
+        channel_instance_id: routing.channelInstanceId,
+        provider: routing.provider,
+        status: "pending",
+        attempts: 0,
+        next_attempt_at: nowIso,
+        locked_by: null,
+        locked_at: null,
+        last_error_code: null,
+        last_error_message: null,
+        updated_at: nowIso,
+      })
+      .eq("id", outboxRow.id)
+      .eq("store_id", targetStoreId);
+  } else {
+    const threadMeta = (((threadRow as any).metadata || {}) as Record<string, any>);
+    const waAlt = typeof threadMeta.whatsapp_jid_alt === "string" ? threadMeta.whatsapp_jid_alt.trim() : "";
+    const waJid = typeof threadMeta.whatsapp_jid === "string" ? threadMeta.whatsapp_jid.trim() : "";
+    const rawEntity = String((threadRow as any).entity_id || "").trim();
+    const isMetaLid = !isInstagramThread && isSyntheticMetaLid(rawEntity, rawEntity, threadMeta);
+    const cleanPhone = isInstagramThread
+      ? String(threadMeta.instagram_scoped_id || rawEntity).trim()
+      : waAlt && !waAlt.endsWith("@lid")
+        ? waAlt.replace(/@.*$/, "")
+        : isMetaLid
+          ? (waJid.endsWith("@lid") ? waJid : `${rawEntity.replace(/\D/g, "")}@lid`)
+          : rawEntity.endsWith("@g.us") || rawEntity.endsWith("@lid")
+            ? rawEntity
+            : rawEntity.replace(/@.*$/, "");
+
+    if (!cleanPhone) {
+      throw new Error("Destinatário da conversa não identificado para reenvio.");
+    }
+
+    const dispatchSpec = buildOutboxDispatchSpecFromStaffMessage(
+      {
+        message: typeof msgRow.message === "string" ? msgRow.message : "",
+        message_type: typeof msgRow.message_type === "string" ? msgRow.message_type : "text",
+        attachments: Array.isArray(msgRow.attachments) ? msgRow.attachments : [],
+        payload: (msgRow.payload && typeof msgRow.payload === "object" ? msgRow.payload : {}) as Record<string, unknown>,
+      },
+      data.messageId,
+    );
+
+    const { error: insertOutboxErr } = await db.from("whatsapp_outbox").upsert(
+      {
+        store_id: targetStoreId,
+        thread_id: data.threadId,
+        channel_instance_id: routing.channelInstanceId,
+        provider: routing.provider,
+        idempotency_key: idempotencyKey,
+        recipient_phone: cleanPhone,
+        message_type: dispatchSpec.messageType,
+        payload: dispatchSpec.payload,
+        status: "pending",
+        attempts: 0,
+        next_attempt_at: nowIso,
+        updated_at: nowIso,
+      },
+      { onConflict: "store_id,idempotency_key" },
+    );
+    if (insertOutboxErr) {
+      throw new Error(`Falha ao reenfileirar mensagem no outbox: ${insertOutboxErr.message}`);
+    }
+  }
+
+  const curPayload = (msgRow.payload && typeof msgRow.payload === "object" ? msgRow.payload : {}) as Record<string, any>;
+  await db
+    .from("chat_messages")
+    .update({
+      delivery_status: "queued",
+      failed_at: null,
+      error_code: null,
+      error_message: null,
+      payload: {
+        ...curPayload,
+        delivery_state: "queued",
+        delivery_error: null,
+        last_error_code: null,
+        last_error_message: null,
+      },
+    })
+    .eq("id", data.messageId);
+
+  const workerRunner = deps?.runWorker
+    ? deps.runWorker
+    : (await import("./whatsapp-outbox.worker")).runWhatsAppOutboxWorker;
+  const workerRes = await workerRunner({ batchSize: 5 });
+
+  const { data: refreshed } = await db
+    .from("chat_messages")
+    .select("id, delivery_status, error_code, error_message, payload")
+    .eq("id", data.messageId)
+    .maybeSingle();
+
+  return {
+    success: refreshed?.delivery_status !== "failed",
+    message: refreshed || null,
+    worker: workerRes,
+  };
+}
+
+export const retryFailedChatMessage = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      threadId: z.string().uuid(),
+      messageId: z.string().uuid(),
+      storeId: z.string().uuid().optional(),
+    }),
+  )
+  .handler(async ({ data }) => _retryFailedChatMessage(data));
 
 export const _chatOmnichannelReady = (() => { const created = true;
     return created;

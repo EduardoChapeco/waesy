@@ -17,7 +17,7 @@ import {
 import { assertStoreWhatsAppInstanceAvailable } from "@/lib/architecture/module-plan-governance";
 import { slugify } from "@/lib/slug-utils";
 
-const ProviderSchema = z.enum(["meta_cloud_api", "evolution_api", "wasender_api", "render_bridge", "custom_webhook"]);
+const ProviderSchema = z.enum(["meta_cloud_api", "evolution_api", "wasender_api", "instagram_graph_api", "render_bridge", "custom_webhook"]);
 const ModeSchema = z.enum(["official", "unofficial"]);
 
 export type WhatsAppInstanceEffectivePermissions = {
@@ -83,7 +83,16 @@ async function requireMaster() {
 }
 
 async function audit(instanceId: string | null, storeId: string, actorId: string, action: string, severity: "info" | "warning" | "error" = "info", metadata: Record<string, unknown> = {}) {
-  await getServerClient().from("whatsapp_channel_audit_events").insert({ instance_id: instanceId, store_id: storeId, actor_id: actorId, action, severity, metadata });
+  try {
+    const res = await getServerClient()
+      .from("whatsapp_channel_audit_events")
+      .insert({ instance_id: instanceId, store_id: storeId, actor_id: actorId || null, action, severity, metadata });
+    if (res?.error) {
+      console.warn(`[whatsapp-audit] Falha ao persistir evento ${action}:`, res.error.message);
+    }
+  } catch (err: any) {
+    console.warn(`[whatsapp-audit] Exceção ao persistir evento ${action}:`, err?.message || err);
+  }
 }
 
 export const listWorkspaceWhatsAppInstances = createServerFn({ method: "GET" })
@@ -191,8 +200,12 @@ async function saveInstance(input: z.infer<typeof SaveSchema>, mode: "workspace"
     assertStoreAccess(identity, ["owner", "admin", "manager"]);
     await requireStoreVerticalAccess("talk", storeId);
   }
-  if (input.connectionMode === "official" && input.provider !== "meta_cloud_api") throw new Error("Integração oficial deve usar Meta Cloud API.");
-  if (input.connectionMode === "unofficial" && input.provider === "meta_cloud_api") throw new Error("Meta Cloud API não pode ser marcada como não oficial.");
+  if (input.connectionMode === "official" && input.provider !== "meta_cloud_api" && input.provider !== "instagram_graph_api") {
+    throw new Error("Integração oficial deve usar Meta Cloud API ou Instagram Graph API.");
+  }
+  if (input.connectionMode === "unofficial" && (input.provider === "meta_cloud_api" || input.provider === "instagram_graph_api")) {
+    throw new Error("Integração oficial da Meta não pode ser marcada como não oficial.");
+  }
 
   const db = getServerClient();
   if (mode === "workspace") {
@@ -222,6 +235,16 @@ async function saveInstance(input: z.infer<typeof SaveSchema>, mode: "workspace"
     await demoteQuery;
   }
 
+  const hasOfficialCredentials =
+    input.connectionMode === "official" &&
+    Boolean(
+      (input.secretPayload?.access_token && input.secretPayload.access_token.trim()) ||
+        (input.secretPayload?.page_access_token && input.secretPayload.page_access_token.trim()),
+    ) &&
+    (input.provider === "meta_cloud_api"
+      ? Boolean(input.phoneNumberId && input.phoneNumberId.trim())
+      : Boolean((input.businessAccountId && input.businessAccountId.trim()) || (input.externalInstanceId && input.externalInstanceId.trim())));
+
   const row = {
     ...(input.id ? { id: input.id } : {}),
     store_id: storeId,
@@ -229,7 +252,7 @@ async function saveInstance(input: z.infer<typeof SaveSchema>, mode: "workspace"
     provider: input.provider,
     connection_mode: input.connectionMode,
     instance_key: input.instanceKey,
-    status: input.isActive ? "pending" : "disabled",
+    status: !input.isActive ? "disabled" : hasOfficialCredentials ? "connected" : "pending",
     is_active: input.isActive,
     is_default: targetIsDefault,
     phone_number_id: input.phoneNumberId || null,
@@ -331,13 +354,15 @@ export async function resolveEvolutionGatewayConfig(
   instance?: { id?: string; public_config?: Record<string, unknown> | null; secret_payload_encrypted?: string | null } | null,
 ): Promise<{ baseUrl: string; apiKey: string }> {
   let baseUrl = "";
-  let apiKey = process.env.EVOLUTION_API_KEY?.trim() || "";
+  let apiKey =
+    (getEnvVar("EVOLUTION_API_KEY") || (typeof process !== "undefined" ? process.env?.EVOLUTION_API_KEY : "") || "").trim();
 
   const cfgUrl = typeof instance?.public_config?.base_url === "string" ? instance.public_config.base_url.trim() : "";
   if (cfgUrl && !cfgUrl.includes("147.15.61.45")) {
     baseUrl = cfgUrl.replace(/\/$/, "");
   }
-  const envUrl = process.env.EVOLUTION_API_URL?.trim() || "";
+  const envUrl =
+    (getEnvVar("EVOLUTION_API_URL") || (typeof process !== "undefined" ? process.env?.EVOLUTION_API_URL : "") || "").trim();
   if (!baseUrl && envUrl && !envUrl.includes("147.15.61.45")) {
     baseUrl = envUrl.replace(/\/$/, "");
   }
@@ -395,155 +420,12 @@ export async function resolveEvolutionGatewayConfig(
   return { baseUrl, apiKey };
 }
 
-export type WhatsAppDiagnosticSessionState =
-  | "connected"
-  | "connecting"
-  | "disconnected"
-  | "session_revoked"
-  | "gateway_unreachable"
-  | "tunnel_unavailable"
-  | "unknown"
-  | "temporary_send_failure";
-
-export type WhatsAppSessionHealthEvaluation = {
-  diagnosticState: WhatsAppDiagnosticSessionState;
-  dbStatus: "connected" | "pending" | "disconnected" | "revoked" | "degraded";
-  isHealthy: boolean;
-  reason: string;
-};
-
-export function classifyWhatsAppSessionHealth(input: {
-  connectionStateStatus?: string | null;
-  connectionStateHttpStatus?: number | null;
-  fetchInstancesRecord?: Record<string, unknown> | null;
-  lastWebhookState?: string | null;
-  lastWebhookAt?: string | null;
-  lastConnectedAt?: string | null;
-  lastSendFailureCode?: string | null;
-  lastSendFailureAt?: string | null;
-  hasQrCode?: boolean;
-  networkError?: string | null;
-}): WhatsAppSessionHealthEvaluation {
-  const httpStatus = input.connectionStateHttpStatus ?? null;
-  const netErr = String(input.networkError || "").toLowerCase();
-
-  if (
-    httpStatus === 502 ||
-    httpStatus === 503 ||
-    httpStatus === 504 ||
-    httpStatus === 530 ||
-    netErr.includes("cloudflare") ||
-    netErr.includes("1033") ||
-    netErr.includes("tunnel")
-  ) {
-    return {
-      diagnosticState: "tunnel_unavailable",
-      dbStatus: "degraded",
-      isHealthy: false,
-      reason: `Túnel com a VPS indisponível (${httpStatus ? `HTTP ${httpStatus}` : input.networkError}).`,
-    };
-  }
-
-  if (httpStatus === null && netErr) {
-    return {
-      diagnosticState: "gateway_unreachable",
-      dbStatus: "degraded",
-      isHealthy: false,
-      reason: `Gateway Evolution inacessível: ${input.networkError}`,
-    };
-  }
-
-  const liveState = String(input.connectionStateStatus || "").toLowerCase();
-  const fetchRec = input.fetchInstancesRecord || null;
-  const fetchStatus = String(fetchRec?.connectionStatus || fetchRec?.state || "").toLowerCase();
-  const disconnectCode = Number(fetchRec?.disconnectionReasonCode ?? 0);
-  const disconnectAtMs = fetchRec?.disconnectionAt ? new Date(String(fetchRec.disconnectionAt)).getTime() : 0;
-  const updatedAtMs = fetchRec?.updatedAt ? new Date(String(fetchRec.updatedAt)).getTime() : 0;
-  const lastConnectedMs = input.lastConnectedAt ? new Date(input.lastConnectedAt).getTime() : 0;
-  const lastWebhookMs = input.lastWebhookAt ? new Date(input.lastWebhookAt).getTime() : 0;
-
-  // Avalia se disconnectionReasonCode = 401 é revogação atual ou histórico já superado por reconexão posterior
-  const reconnectedAfterDisconnect =
-    disconnectAtMs > 0 &&
-    ((lastConnectedMs > disconnectAtMs) ||
-      (input.lastWebhookState === "open" && lastWebhookMs > disconnectAtMs) ||
-      (updatedAtMs > disconnectAtMs + 5000 && (liveState === "open" || fetchStatus === "open")));
-
-  if (disconnectCode === 401 && !reconnectedAfterDisconnect && (fetchStatus === "close" || liveState === "close")) {
-    return {
-      diagnosticState: "session_revoked",
-      dbStatus: "revoked",
-      isHealthy: false,
-      reason: "Sessão desconectada ou revogada pelo aparelho celular (código 401). Reconecte via QR Code.",
-    };
-  }
-
-  // Divergência entre /instance/connectionState ("open") e /instance/fetchInstances ("close"): evita falso "connected" (estado zombie)
-  if (liveState === "open" && fetchStatus === "close" && !reconnectedAfterDisconnect) {
-    if (disconnectCode === 401) {
-      return {
-        diagnosticState: "session_revoked",
-        dbStatus: "revoked",
-        isHealthy: false,
-        reason: "Estado divergente: connectionState reportou open, mas fetchInstances indica sessão revogada (401).",
-      };
-    }
-    return {
-      diagnosticState: "disconnected",
-      dbStatus: "disconnected",
-      isHealthy: false,
-      reason: "Estado divergente: connectionState reportou open, mas a instância encontra-se fechada no catálogo do gateway.",
-    };
-  }
-
-  if (liveState === "open") {
-    const failureMs = input.lastSendFailureAt ? new Date(input.lastSendFailureAt).getTime() : 0;
-    const isRecentSendFailure =
-      input.lastSendFailureCode === "TEMPORARY_SEND_FAILURE" &&
-      failureMs > 0 &&
-      Date.now() - failureMs < 2 * 60 * 1000 &&
-      failureMs > lastWebhookMs;
-    if (isRecentSendFailure) {
-      return {
-        diagnosticState: "temporary_send_failure",
-        dbStatus: "degraded",
-        isHealthy: false,
-        reason: "Sessão reportada como aberta, mas houve falha transitória recente de envio.",
-      };
-    }
-    return {
-      diagnosticState: "connected",
-      dbStatus: "connected",
-      isHealthy: true,
-      reason: "Sessão conectada e validada em múltiplos sinais.",
-    };
-  }
-
-  if (liveState === "connecting" || input.hasQrCode) {
-    return {
-      diagnosticState: "connecting",
-      dbStatus: "pending",
-      isHealthy: false,
-      reason: "Aguardando leitura do QR Code ou negociação da sessão.",
-    };
-  }
-
-  if (liveState === "close" || fetchStatus === "close") {
-    return {
-      diagnosticState: "disconnected",
-      dbStatus: "disconnected",
-      isHealthy: false,
-      reason: "Sessão desconectada.",
-    };
-  }
-
-  return {
-    diagnosticState: "unknown",
-    dbStatus: "degraded",
-    isHealthy: false,
-    reason: "Estado da sessão não pôde ser determinado com segurança.",
-  };
-}
+export {
+  classifyWhatsAppSessionHealth,
+  type WhatsAppDiagnosticSessionState,
+  type WhatsAppSessionHealthEvaluation,
+} from "@/lib/whatsapp-session-health";
+import { classifyWhatsAppSessionHealth } from "@/lib/whatsapp-session-health";
 
 export function normalizeWhatsAppQrDataUri(rawQr: unknown): string | null {
   if (typeof rawQr !== "string") return null;
@@ -599,6 +481,7 @@ export const ConnectQrSchema = z.object({
   department: z.string().trim().max(60).optional(),
   isGlobalMaster: z.boolean().default(false),
   autoImportHistory: z.boolean().default(false),
+  forceNewQr: z.boolean().optional().default(false),
 });
 
 export async function _connectWhatsAppQrCodeInstance(data: z.infer<typeof ConnectQrSchema>) {
@@ -611,6 +494,7 @@ export async function _connectWhatsAppQrCodeInstance(data: z.infer<typeof Connec
     department,
     isGlobalMaster,
     autoImportHistory,
+    forceNewQr = false,
   } = data;
 
   const identity = await getServerIdentity();
@@ -693,160 +577,244 @@ export async function _connectWhatsAppQrCodeInstance(data: z.infer<typeof Connec
   let detectedPhone: string | null = existing?.display_phone_number || null;
   const { baseUrl, apiKey } = await resolveEvolutionGatewayConfig(db, storeId, existing as any);
 
-  const fetchInstanceConnectQr = async (): Promise<{ qrCodeBase64: string | null; pairingCode: string | null }> => {
-    const connectRes = await fetch(`${baseUrl}/instance/connect/${encodeURIComponent(externalName)}`, {
+  const fetchInstanceConnectQr = async (
+    targetExternalName: string = externalName,
+  ): Promise<{ qrCodeBase64: string | null; pairingCode: string | null; reportedOpenState: boolean }> => {
+    const connectRes = await fetch(`${baseUrl}/instance/connect/${encodeURIComponent(targetExternalName)}`, {
       method: "GET",
       headers: { apikey: apiKey },
       signal: AbortSignal.timeout(10000),
     });
-    if (!connectRes.ok) return { qrCodeBase64: null, pairingCode: null };
+    if (!connectRes.ok) return { qrCodeBase64: null, pairingCode: null, reportedOpenState: false };
     const connectJson = (await connectRes.json().catch(() => ({}))) as Record<string, any>;
-    return extractEvolutionQrPayload(connectJson);
+    const extracted = extractEvolutionQrPayload(connectJson);
+    const stateVal = String(connectJson?.instance?.state || connectJson?.state || "").toLowerCase();
+    return {
+      ...extracted,
+      reportedOpenState: stateVal === "open" && !extracted.qrCodeBase64,
+    };
   };
 
-  // 1. Verificar se a instância já existe na Evolution API
-  try {
-    const stateRes = await fetch(`${baseUrl}/instance/connectionState/${encodeURIComponent(externalName)}`, {
-      method: "GET",
+  const purgeEvolutionInstanceSafe = async (targetExternalName: string) => {
+    await fetch(`${baseUrl}/instance/logout/${encodeURIComponent(targetExternalName)}`, {
+      method: "DELETE",
       headers: { apikey: apiKey },
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(5000),
+    }).catch(() => null);
+    await fetch(`${baseUrl}/instance/delete/${encodeURIComponent(targetExternalName)}`, {
+      method: "DELETE",
+      headers: { apikey: apiKey },
+      signal: AbortSignal.timeout(6000),
+    }).catch(() => null);
+  };
+
+  const createFreshEvolutionInstanceForQr = async (
+    targetExternalName: string,
+  ): Promise<{ ok: boolean; status: number; qrCodeBase64: string | null; pairingCode: string | null; rawJson: Record<string, any> }> => {
+    const createRes = await fetch(`${baseUrl}/instance/create`, {
+      method: "POST",
+      headers: {
+        apikey: apiKey,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        instanceName: targetExternalName,
+        qrcode: true,
+        integration: "WHATSAPP-BAILEYS",
+        webhook: buildEvolutionWebhookConfig(webhookUrl, apiKey),
+      }),
+      signal: AbortSignal.timeout(12000),
     });
+    const createJson = (await createRes.json().catch(() => ({}))) as Record<string, any>;
+    if (!createRes.ok) {
+      return { ok: false, status: createRes.status, qrCodeBase64: null, pairingCode: null, rawJson: createJson };
+    }
+    const extracted = extractEvolutionQrPayload(createJson);
+    return {
+      ok: true,
+      status: createRes.status,
+      qrCodeBase64: extracted.qrCodeBase64,
+      pairingCode: extracted.pairingCode,
+      rawJson: createJson,
+    };
+  };
 
-    if (stateRes.ok) {
-      const stateJson = (await stateRes.json().catch(() => ({}))) as Record<string, any>;
-      let rawState = String(stateJson?.instance?.state || stateJson?.state || "").toLowerCase();
+  const rotateAndCreateQr = async () => {
+    const previousExternal = externalName;
+    await purgeEvolutionInstanceSafe(previousExternal);
+    externalName = `waesy_${shortStore}_${cleanKey}_${Date.now().toString(36)}`.slice(0, 48);
+    const created = await createFreshEvolutionInstanceForQr(externalName);
+    if (!created.ok) {
+      throw new Error(
+        created.rawJson?.response?.message?.[0] ||
+          created.rawJson?.message ||
+          `Evolution API HTTP ${created.status}`,
+      );
+    }
+    qrBase64 = created.qrCodeBase64;
+    pairingCode = created.pairingCode;
+    if (!qrBase64) {
+      const followUp = await fetchInstanceConnectQr(externalName);
+      qrBase64 = followUp.qrCodeBase64;
+      pairingCode = followUp.pairingCode || pairingCode;
+    }
+  };
 
-      // Verificação temporal anti-zombie alinhada com classifyWhatsAppSessionHealth
-      if (rawState === "open") {
-        const infoRes = await fetch(`${baseUrl}/instance/fetchInstances?instanceName=${encodeURIComponent(externalName)}`, {
-          method: "GET",
-          headers: { apikey: apiKey },
-          signal: AbortSignal.timeout(6000),
-        }).catch(() => null);
-        const infoList = infoRes && infoRes.ok ? await infoRes.json().catch(() => []) : [];
-        const first = (Array.isArray(infoList) ? infoList[0] : infoList) as Record<string, any> | undefined;
-        const fetchStatus = String(first?.connectionStatus || first?.state || "").toLowerCase();
-        const ownerPhone = normalizePhoneE164FromJid(first?.ownerJid || first?.instance?.owner);
-        if (ownerPhone) detectedPhone = ownerPhone;
+  const existingStatusLower = String(existing?.status || "").toLowerCase();
+  const existingCfg = ((existing?.public_config && typeof existing.public_config === "object"
+    ? existing.public_config
+    : {}) as Record<string, unknown>);
+  const mustResetAndIssueQr = Boolean(
+    forceNewQr ||
+      (existing &&
+        (existing.is_active === false ||
+          existingStatusLower === "disconnected" ||
+          existingStatusLower === "revoked" ||
+          existingStatusLower === "degraded" ||
+          existingStatusLower === "error" ||
+          existingCfg.session_revoked === true)),
+  );
 
-        const disconnectAtMs = first?.disconnectionAt ? new Date(String(first.disconnectionAt)).getTime() : 0;
-        const lastConnectedMs = existing?.public_config?.last_connected_at
-          ? new Date(String(existing.public_config.last_connected_at)).getTime()
-          : 0;
-        const updatedAtMs = first?.updatedAt ? new Date(String(first.updatedAt)).getTime() : 0;
-        const reconnectedAfterDisconnect =
-          disconnectAtMs > 0 &&
-          (lastConnectedMs > disconnectAtMs ||
-            (updatedAtMs > disconnectAtMs + 5000 && (rawState === "open" || fetchStatus === "open")));
-
-        const isZombieSession =
-          (fetchStatus === "close" && !reconnectedAfterDisconnect) ||
-          (!ownerPhone && Boolean(first?.disconnectionReasonCode || disconnectAtMs > 0) && !reconnectedAfterDisconnect);
-
-        if (isZombieSession) {
-          rawState = "close";
-          // Cria identificador limpo para escapar do socket travado na VPS
-          externalName = `waesy_${shortStore}_${cleanKey}_${Date.now().toString(36)}`.slice(0, 48);
-        } else {
-          connectionState = "connected";
-        }
-      }
-
-      if (rawState !== "open") {
-        const firstConnect = await fetchInstanceConnectQr();
-        qrBase64 = firstConnect.qrCodeBase64;
-        pairingCode = firstConnect.pairingCode;
-
+  // 1. Verificar se a instância já existe na Evolution API (ou forçar reset limpo para emitir QR)
+  try {
+    if (mustResetAndIssueQr) {
+      // Sessão local desconectada/revogada/degradada ou reset explícito:
+      // NUNCA validar automaticamente como conectada — purga sessão travada e emite novo QR limpo.
+      await purgeEvolutionInstanceSafe(externalName);
+      const freshAttempt = await createFreshEvolutionInstanceForQr(externalName);
+      if (freshAttempt.ok) {
+        qrBase64 = freshAttempt.qrCodeBase64;
+        pairingCode = freshAttempt.pairingCode;
         if (!qrBase64) {
-          const freshCreateRes = await fetch(`${baseUrl}/instance/create`, {
-            method: "POST",
-            headers: { apikey: apiKey, "Content-Type": "application/json" },
-            body: JSON.stringify({
-              instanceName: externalName,
-              qrcode: true,
-              integration: "WHATSAPP-BAILEYS",
-              webhook: buildEvolutionWebhookConfig(webhookUrl, apiKey),
-            }),
-            signal: AbortSignal.timeout(12000),
-          }).catch(() => null);
-
-          if (freshCreateRes && freshCreateRes.ok) {
-            const freshJson = (await freshCreateRes.json().catch(() => ({}))) as Record<string, any>;
-            const freshExtracted = extractEvolutionQrPayload(freshJson);
-            qrBase64 = freshExtracted.qrCodeBase64;
-            pairingCode = freshExtracted.pairingCode;
-          }
-
-          if (!qrBase64) {
-            await fetch(`${baseUrl}/instance/restart/${encodeURIComponent(externalName)}`, {
-              method: "PUT",
-              headers: { apikey: apiKey },
-              signal: AbortSignal.timeout(6000),
-            }).catch(() => null);
-            const retryConnect = await fetchInstanceConnectQr();
-            qrBase64 = retryConnect.qrCodeBase64;
-            pairingCode = retryConnect.pairingCode || pairingCode;
-          }
-        }
-      }
-    } else {
-      const createRes = await fetch(`${baseUrl}/instance/create`, {
-        method: "POST",
-        headers: {
-          apikey: apiKey,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          instanceName: externalName,
-          qrcode: true,
-          integration: "WHATSAPP-BAILEYS",
-          webhook: buildEvolutionWebhookConfig(webhookUrl, apiKey),
-        }),
-        signal: AbortSignal.timeout(12000),
-      });
-
-      const createJson = (await createRes.json().catch(() => ({}))) as Record<string, any>;
-      if (createRes.ok) {
-        const extracted = extractEvolutionQrPayload(createJson);
-        qrBase64 = extracted.qrCodeBase64;
-        pairingCode = extracted.pairingCode;
-      } else if (createRes.status === 403 || createRes.status === 400 || createRes.status === 409) {
-        const fallbackConnect = await fetchInstanceConnectQr();
-        qrBase64 = fallbackConnect.qrCodeBase64;
-        pairingCode = fallbackConnect.pairingCode;
-        if (!qrBase64) {
-          externalName = `waesy_${shortStore}_${cleanKey}_${Date.now().toString(36)}`.slice(0, 48);
-          const freshCreateRes = await fetch(`${baseUrl}/instance/create`, {
-            method: "POST",
-            headers: { apikey: apiKey, "Content-Type": "application/json" },
-            body: JSON.stringify({
-              instanceName: externalName,
-              qrcode: true,
-              integration: "WHATSAPP-BAILEYS",
-              webhook: buildEvolutionWebhookConfig(webhookUrl, apiKey),
-            }),
-            signal: AbortSignal.timeout(12000),
-          });
-
-          const freshCreateJson = (await freshCreateRes.json().catch(() => ({}))) as Record<string, any>;
-          const freshExtracted = extractEvolutionQrPayload(freshCreateJson);
-          qrBase64 = freshExtracted.qrCodeBase64;
-          pairingCode = freshExtracted.pairingCode;
-          if (!qrBase64) {
-            const followUp = await fetchInstanceConnectQr();
-            qrBase64 = followUp.qrCodeBase64;
-            pairingCode = followUp.pairingCode;
+          const connectAfterCreate = await fetchInstanceConnectQr(externalName);
+          if (connectAfterCreate.reportedOpenState) {
+            // Ainda devolveu state=open sem QR (socket zumbi persistente) -> rotaciona identificador
+            await rotateAndCreateQr();
+          } else {
+            qrBase64 = connectAfterCreate.qrCodeBase64;
+            pairingCode = connectAfterCreate.pairingCode || pairingCode;
           }
         }
       } else {
-        throw new Error(createJson?.response?.message?.[0] || createJson?.message || `Evolution API HTTP ${createRes.status}`);
+        await rotateAndCreateQr();
       }
+      if (!qrBase64 && !pairingCode) {
+        await rotateAndCreateQr();
+      }
+      detectedPhone = null;
+    } else {
+      const stateRes = await fetch(`${baseUrl}/instance/connectionState/${encodeURIComponent(externalName)}`, {
+        method: "GET",
+        headers: { apikey: apiKey },
+        signal: AbortSignal.timeout(8000),
+      });
 
-      if (!qrBase64) {
-        const followUpConnect = await fetchInstanceConnectQr();
-        qrBase64 = followUpConnect.qrCodeBase64;
-        pairingCode = followUpConnect.pairingCode || pairingCode;
+      if (stateRes.ok) {
+        const stateJson = (await stateRes.json().catch(() => ({}))) as Record<string, any>;
+        let rawState = String(stateJson?.instance?.state || stateJson?.state || "").toLowerCase();
+
+        // Verificação rigorosa anti-zombie alinhada com classifyWhatsAppSessionHealth
+        if (rawState === "open") {
+          const infoRes = await fetch(`${baseUrl}/instance/fetchInstances?instanceName=${encodeURIComponent(externalName)}`, {
+            method: "GET",
+            headers: { apikey: apiKey },
+            signal: AbortSignal.timeout(6000),
+          }).catch(() => null);
+          const infoList = infoRes && infoRes.ok ? await infoRes.json().catch(() => []) : [];
+          const first = (Array.isArray(infoList) ? infoList[0] : infoList) as Record<string, any> | undefined;
+          const ownerPhone = normalizePhoneE164FromJid(first?.ownerJid || first?.instance?.owner);
+          if (ownerPhone) detectedPhone = ownerPhone;
+
+          const healthCheck = classifyWhatsAppSessionHealth({
+            connectionStateStatus: rawState,
+            connectionStateHttpStatus: stateRes.status,
+            fetchInstancesRecord: first || null,
+            lastWebhookState: typeof existingCfg.last_webhook_state === "string" ? existingCfg.last_webhook_state : null,
+            lastWebhookAt: typeof existingCfg.last_webhook_at === "string" ? existingCfg.last_webhook_at : null,
+            lastConnectedAt: typeof existingCfg.last_connected_at === "string" ? existingCfg.last_connected_at : null,
+            lastSuccessfulSendAt: typeof existingCfg.last_successful_send_at === "string" ? existingCfg.last_successful_send_at : null,
+            lastSendFailureCode: existing?.last_error_code || null,
+            lastSendFailureAt: typeof existingCfg.last_send_failure_at === "string" ? existingCfg.last_send_failure_at : null,
+          });
+
+          const isZombieSession =
+            !healthCheck.isHealthy ||
+            (!ownerPhone && Boolean(first?.disconnectionReasonCode || first?.disconnectionAt));
+
+          if (isZombieSession) {
+            rawState = "close";
+            detectedPhone = null;
+            await rotateAndCreateQr();
+          } else {
+            connectionState = "connected";
+          }
+        }
+
+        if (rawState !== "open" && !qrBase64 && !pairingCode) {
+          const firstConnect = await fetchInstanceConnectQr(externalName);
+          if (firstConnect.reportedOpenState) {
+            await rotateAndCreateQr();
+          } else {
+            qrBase64 = firstConnect.qrCodeBase64;
+            pairingCode = firstConnect.pairingCode;
+          }
+
+          if (!qrBase64) {
+            const freshCreate = await createFreshEvolutionInstanceForQr(externalName);
+            if (freshCreate.ok) {
+              qrBase64 = freshCreate.qrCodeBase64;
+              pairingCode = freshCreate.pairingCode;
+            }
+            if (!qrBase64) {
+              await fetch(`${baseUrl}/instance/restart/${encodeURIComponent(externalName)}`, {
+                method: "PUT",
+                headers: { apikey: apiKey },
+                signal: AbortSignal.timeout(6000),
+              }).catch(() => null);
+              const retryConnect = await fetchInstanceConnectQr(externalName);
+              if (retryConnect.reportedOpenState) {
+                await rotateAndCreateQr();
+              } else {
+                qrBase64 = retryConnect.qrCodeBase64;
+                pairingCode = retryConnect.pairingCode || pairingCode;
+              }
+            }
+          }
+        }
+      } else {
+        const created = await createFreshEvolutionInstanceForQr(externalName);
+        if (created.ok) {
+          qrBase64 = created.qrCodeBase64;
+          pairingCode = created.pairingCode;
+        } else if (created.status === 403 || created.status === 400 || created.status === 409) {
+          const fallbackConnect = await fetchInstanceConnectQr(externalName);
+          if (fallbackConnect.reportedOpenState || !fallbackConnect.qrCodeBase64) {
+            await rotateAndCreateQr();
+          } else {
+            qrBase64 = fallbackConnect.qrCodeBase64;
+            pairingCode = fallbackConnect.pairingCode;
+          }
+        } else {
+          throw new Error(
+            created.rawJson?.response?.message?.[0] ||
+              created.rawJson?.message ||
+              `Evolution API HTTP ${created.status}`,
+          );
+        }
+
+        if (!qrBase64) {
+          const followUpConnect = await fetchInstanceConnectQr(externalName);
+          qrBase64 = followUpConnect.qrCodeBase64;
+          pairingCode = followUpConnect.pairingCode || pairingCode;
+        }
       }
+    }
+
+    if (connectionState !== "connected" && !qrBase64 && !pairingCode) {
+      connectionState = "error";
+      gatewayErrorCode = "QR_CODE_UNAVAILABLE";
+      gatewayErrorMessage =
+        "O gateway Evolution API não retornou um QR Code válido. Verifique se a VPS está saudável e tente novamente.";
     }
 
     // Garante registro completo do webhook (enabled:true, base64:false, headers) em todos os fluxos de conexao/QR
@@ -883,6 +851,8 @@ export async function _connectWhatsAppQrCodeInstance(data: z.infer<typeof Connec
   }
 
   const nowIso = new Date().toISOString();
+  const isConnected = connectionState === "connected";
+  const mappedDbStatus = isConnected ? "connected" : connectionState === "error" ? "error" : "pending";
   const updatedPublicConfig = {
     ...(existing?.public_config || {}),
     base_url: baseUrl,
@@ -892,7 +862,14 @@ export async function _connectWhatsAppQrCodeInstance(data: z.infer<typeof Connec
     is_global_master: isGlobalMaster || Boolean(existing?.public_config?.is_global_master),
     auto_import_history: autoImportHistory ?? (existing?.public_config as any)?.auto_import_history ?? false,
     last_qr_generated_at: nowIso,
-    ...(connectionState === "connected" ? { last_connected_at: nowIso, session_revoked: false } : {}),
+    diagnostic_state: isConnected ? "connected" : connectionState === "error" ? "gateway_unreachable" : "connecting",
+    diagnostic_reason: isConnected
+      ? "Sessão conectada e validada."
+      : gatewayErrorMessage || "Aguardando leitura do QR Code.",
+    session_revoked: false,
+    last_send_failure_at: null,
+    ...(isConnected && existing?.status !== "connected" ? { last_connected_at: nowIso } : {}),
+    ...(!isConnected ? { last_webhook_state: "connecting" } : {}),
     last_error_message: gatewayErrorMessage,
   };
 
@@ -902,9 +879,6 @@ export async function _connectWhatsAppQrCodeInstance(data: z.infer<typeof Connec
       base_url: baseUrl,
     }),
   );
-
-  const isConnected = connectionState === "connected";
-  const mappedDbStatus = isConnected ? "connected" : connectionState === "error" ? "error" : "pending";
 
   const { data: existingDefault } = await db
     .from("whatsapp_channel_instances")
@@ -1044,13 +1018,21 @@ export const connectWhatsAppQrCodeInstance = createServerFn({ method: "POST" })
   .validator(ConnectQrSchema)
   .handler(async ({ data }) => _connectWhatsAppQrCodeInstance(data));
 
-export const SyncWhatsAppStatusSchema = z.object({
-  id: z.string().uuid(),
-  storeId: z.string().uuid().optional(),
-});
+export const SyncWhatsAppStatusSchema = z
+  .object({
+    id: z.string().uuid().optional(),
+    instanceId: z.string().uuid().optional(),
+    storeId: z.string().uuid().optional(),
+    store_id: z.string().uuid().optional(),
+  })
+  .refine((val) => Boolean(val.id || val.instanceId), {
+    message: "ID da instância obrigatório para sincronizar status.",
+  });
 
 export async function _syncWhatsAppInstanceStatus(data: z.infer<typeof SyncWhatsAppStatusSchema>) {
-  const { id: instanceId, storeId: inputStoreId } = data;
+  const instanceId = data.id || data.instanceId;
+  if (!instanceId) throw new Error("ID da instância obrigatório.");
+  const inputStoreId = data.storeId || data.store_id;
   const identity = await getServerIdentity();
   if (!identity.id) throw new Error("Autenticação obrigatória.");
   const storeId = inputStoreId || identity.store_id;
@@ -1151,6 +1133,7 @@ export async function _syncWhatsAppInstanceStatus(data: z.infer<typeof SyncWhats
     lastWebhookState: typeof currentPub.last_webhook_state === "string" ? currentPub.last_webhook_state : null,
     lastWebhookAt: typeof currentPub.last_webhook_at === "string" ? currentPub.last_webhook_at : null,
     lastConnectedAt: typeof currentPub.last_connected_at === "string" ? currentPub.last_connected_at : null,
+    lastSuccessfulSendAt: typeof currentPub.last_successful_send_at === "string" ? currentPub.last_successful_send_at : null,
     lastSendFailureCode: instance.last_error_code,
     lastSendFailureAt: typeof currentPub.last_send_failure_at === "string" ? currentPub.last_send_failure_at : null,
     hasQrCode: Boolean(qrCodeBase64),
@@ -1226,7 +1209,8 @@ export async function _syncWhatsAppInstanceStatus(data: z.infer<typeof SyncWhats
     last_synced_state: liveState || "unknown",
     diagnostic_state: health.diagnosticState,
     diagnostic_reason: health.reason,
-    ...(mappedStatus === "connected" ? { last_connected_at: nowIso, session_revoked: false } : {}),
+    ...(mappedStatus === "connected" && instance.status !== "connected" ? { last_connected_at: nowIso } : {}),
+    ...(mappedStatus === "connected" ? { session_revoked: false } : {}),
     ...(health.diagnosticState === "session_revoked" ? { session_revoked: true } : {}),
     ...(mappedStatus !== "connected" && qrCodeBase64 ? { last_qr_generated_at: nowIso } : {}),
   };
@@ -1320,24 +1304,29 @@ export const disconnectWhatsAppInstance = createServerFn({ method: "POST" })
 
     if (instance.provider === "evolution_api") {
       const externalName = instance.external_instance_id || instance.instance_key;
-      const { baseUrl, apiKey } = await resolveEvolutionGatewayConfig(db, storeId, instance as any);
-      // 1. Desconecta a sessão atual no WhatsApp Web
-      await fetch(`${baseUrl}/instance/logout/${encodeURIComponent(externalName)}`, {
-        method: "DELETE",
-        headers: { apikey: apiKey },
-        signal: AbortSignal.timeout(6000),
-      }).catch(() => null);
-
-      // 2. Se solicitada desconexão profunda, remove a instância na Evolution API
-      if (data.deepDisconnect) {
-        await fetch(`${baseUrl}/instance/delete/${encodeURIComponent(externalName)}`, {
+      try {
+        const { baseUrl, apiKey } = await resolveEvolutionGatewayConfig(db, storeId, instance as any);
+        // 1. Desconecta a sessão atual no WhatsApp Web
+        const logoutRes = await fetch(`${baseUrl}/instance/logout/${encodeURIComponent(externalName)}`, {
           method: "DELETE",
           headers: { apikey: apiKey },
           signal: AbortSignal.timeout(6000),
         }).catch(() => null);
+
+        // 2. Remove a instância na Evolution API se solicitada desconexão profunda OU se o logout falhou (socket zombie)
+        if (data.deepDisconnect || !logoutRes || !logoutRes.ok) {
+          await fetch(`${baseUrl}/instance/delete/${encodeURIComponent(externalName)}`, {
+            method: "DELETE",
+            headers: { apikey: apiKey },
+            signal: AbortSignal.timeout(6000),
+          }).catch(() => null);
+        }
+      } catch {
+        // Permite concluir desconexão local mesmo com gateway temporariamente indisponível
       }
     }
 
+    const nowDisconnectIso = new Date().toISOString();
     const currentConfig = (instance.public_config && typeof instance.public_config === "object" ? instance.public_config : {}) as Record<string, unknown>;
     const { data: updated, error } = await db
       .from("whatsapp_channel_instances")
@@ -1346,13 +1335,22 @@ export const disconnectWhatsAppInstance = createServerFn({ method: "POST" })
         is_active: false,
         is_default: false,
         display_phone_number: data.deepDisconnect ? null : instance.display_phone_number,
+        last_error_code: null,
+        last_error_message: null,
         public_config: {
           ...currentConfig,
           qr_code_url: null,
           pairing_code: null,
+          diagnostic_state: "disconnected",
+          diagnostic_reason: "Desconectado manualmente pelo operador.",
+          session_revoked: false,
           last_webhook_state: "close",
+          last_synced_state: "close",
+          last_disconnected_at: nowDisconnectIso,
+          last_connected_at: null,
+          last_send_failure_at: null,
         },
-        updated_at: new Date().toISOString(),
+        updated_at: nowDisconnectIso,
       })
       .eq("id", instance.id)
       .select(PublicFields)
@@ -2512,4 +2510,56 @@ export const listWhatsAppHistorySyncJobs = createServerFn({ method: "GET" })
     const { data: rows, error } = await query;
     if (error) throw new Error(`Falha ao listar histórico de sincronizações: ${error.message}`);
     return rows || [];
+  });
+
+export const reprocessStoreWhatsAppOutbox = createServerFn({ method: "POST" })
+  .validator(z.object({ storeId: z.string().uuid().optional(), includeDeadLetter: z.boolean().optional() }).optional())
+  .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    if (!identity.id) throw new Error("Autenticação obrigatória.");
+    const storeId = data?.storeId || identity.store_id || identity.memberships?.[0]?.store_id;
+    if (!storeId) throw new Error("Loja obrigatória.");
+    if (identity.role !== "platform_admin") {
+      assertStoreAccess(identity, ["owner", "admin", "manager"], storeId);
+    }
+
+    const db = getServerClient();
+    const { getStoreConnectedWhatsAppInstance } = await import(
+      "@/lib/whatsapp/whatsapp-connection-ssot.server"
+    );
+    const connected = await getStoreConnectedWhatsAppInstance(db, storeId);
+    if (!connected.connected || !connected.instance?.id) {
+      throw new Error(
+        connected.reason ||
+          "Conecte um aparelho WhatsApp ativo antes de reprocessar a fila de envios.",
+      );
+    }
+
+    const nowIso = new Date().toISOString();
+    const statusesToReset = data?.includeDeadLetter ? ["failed", "dead_letter"] : ["failed"];
+    const { data: resetRows } = await db
+      .from("whatsapp_outbox")
+      .update({
+        channel_instance_id: connected.instance.id,
+        provider: connected.instance.provider || "evolution_api",
+        status: "pending",
+        attempts: 0,
+        next_attempt_at: nowIso,
+        locked_by: null,
+        locked_at: null,
+        last_error_code: null,
+        last_error_message: null,
+        updated_at: nowIso,
+      })
+      .eq("store_id", storeId)
+      .in("status", statusesToReset)
+      .select("id");
+
+    const { runWhatsAppOutboxWorker } = await import("./whatsapp-outbox.worker");
+    const worker = await runWhatsAppOutboxWorker({ batchSize: 20 });
+
+    return {
+      requeuedCount: Array.isArray(resetRows) ? resetRows.length : 0,
+      worker,
+    };
   });

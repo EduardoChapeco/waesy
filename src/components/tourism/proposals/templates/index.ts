@@ -8,6 +8,9 @@ import TemplateLandscape from "./TemplateLandscape";
 import TemplateGroupCatalog from "./TemplateGroupCatalog";
 import TemplateVerticalPremium from "./TemplateVerticalPremium";
 import TemplateBentoGrid from "./TemplateBentoGrid";
+import TemplateMagazineSplit from "./TemplateMagazineSplit";
+import TemplateResortLuxury from "./TemplateResortLuxury";
+import TemplateMinimalInvoice from "./TemplateMinimalInvoice";
 
 export type ProposalTemplateId =
   | "editorial-flat"
@@ -16,7 +19,10 @@ export type ProposalTemplateId =
   | "landscape-presentation"
   | "group-catalog"
   | "vertical-premium"
-  | "bento-grid";
+  | "bento-grid"
+  | "magazine-split"
+  | "resort-luxury"
+  | "minimal-invoice";
 
 export interface ProposalTemplateDefinition {
   id: ProposalTemplateId;
@@ -77,6 +83,27 @@ export const PROPOSAL_TEMPLATES: ProposalTemplateDefinition[] = [
     formats: ["a4-portrait", "vertical-scroll"],
     previewBg: TEMPLATE_DEFAULT_PALETTES["bento-grid"].canvasBg,
   },
+  {
+    id: "magazine-split",
+    label: "Revista Split & Mídia",
+    description: "Capa dividida e hotéis em split horizontal (mídia à esquerda, infos à direita).",
+    formats: ["a4-portrait", "vertical-scroll"],
+    previewBg: TEMPLATE_DEFAULT_PALETTES["magazine-split"].canvasBg,
+  },
+  {
+    id: "resort-luxury",
+    label: "Resort & Experiências",
+    description: "Capa imersiva full-bleed com foco em fotografia de resorts e passeios.",
+    formats: ["a4-portrait", "vertical-scroll"],
+    previewBg: TEMPLATE_DEFAULT_PALETTES["resort-luxury"].canvasBg,
+  },
+  {
+    id: "minimal-invoice",
+    label: "Fatura & Orçamento Executivo",
+    description: "Demonstrativo tabular limpo para orçamentos, faturas e políticas comerciais.",
+    formats: ["a4-portrait"],
+    previewBg: TEMPLATE_DEFAULT_PALETTES["minimal-invoice"].canvasBg,
+  },
 ];
 
 export function getProposalTemplate(
@@ -97,6 +124,12 @@ export function getProposalTemplate(
       return TemplateGroupCatalog;
     case "bento-grid":
       return TemplateBentoGrid;
+    case "magazine-split":
+      return TemplateMagazineSplit;
+    case "resort-luxury":
+      return TemplateResortLuxury;
+    case "minimal-invoice":
+      return TemplateMinimalInvoice;
     default:
       return TemplateEditorialFlat;
   }

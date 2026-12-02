@@ -1,5 +1,7 @@
 import { useState, useEffect, useMemo, type ReactNode } from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
+import { invalidateWorkspaceRouteCache } from "@/lib/workspace-route-cache";
 import { SidebarSimple, SquaresFour } from "@phosphor-icons/react";
 import { StatefulNavIcon } from "@/components/ui/stateful-nav-icon";
 import { WorkspaceQuickChatDock } from "./workspace-quick-chat-dock";
@@ -78,7 +80,7 @@ function getStoreContextualAction(storeData: any) {
       };
     default:
       return {
-        label: "Vitrine Pública",
+        label: "App Oficial",
         icon: Store,
         aba: "catalogo",
       };
@@ -148,8 +150,9 @@ export function WorkspaceShell({
   disabledModuleKeys?: string[];
 }) {
   const navigate = useNavigate();
-  const routerState = useRouterState();
-  const currentPath = routerState.location.pathname;
+  const queryClient = useQueryClient();
+  const currentPath = useRouterState({ select: (s) => s.location.pathname });
+  const isNavigating = useRouterState({ select: (s) => s.isLoading });
 
   const [isAllToolsOpen, setIsAllToolsOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -285,10 +288,10 @@ export function WorkspaceShell({
       return false;
     }
 
-    // 3. Rotas restritas de Gestão de Equipe, Cargos, Sessões e Folha (bloqueadas para vendedores, caixas, expedição)
+    // 3. Rotas restritas de Gestão de Equipe, Cargos e Folha (bloqueadas para vendedores, caixas, expedição)
     const TEAM_MANAGEMENT_ROUTES = [
       "/workspace/configuracoes/equipe",
-      "/workspace/configuracoes/sessoes",
+      "/workspace/rh",
       "/workspace/rh/ponto",
       "/workspace/rh/folha",
       "/workspace/rh/rescisao",
@@ -527,6 +530,7 @@ export function WorkspaceShell({
 
   const handleLogout = async () => {
     try {
+      invalidateWorkspaceRouteCache(queryClient);
       if (typeof window !== "undefined") {
         await getBrowserClient().auth.signOut().catch(() => {});
         setClientContextCookies({ context: "store", storeId: null });
@@ -542,6 +546,7 @@ export function WorkspaceShell({
     if (storeId === activeStoreId || isSwitching) return;
     setIsSwitching(true);
     try {
+      invalidateWorkspaceRouteCache(queryClient);
       setClientContextCookies({ context: "store", storeId });
       const res = await setTenantContext({ data: { store_id: storeId } }).catch(() => null);
       const storeName = res?.storeName || "Espaço";
@@ -985,6 +990,12 @@ export function WorkspaceShell({
 
       {/* ── 2. ÁREA PRINCIPAL + COLUNA 3 (DOCK DE ATENDIMENTO & COPILOT) ── */}
       <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden relative">
+        {isNavigating && (
+          <div
+            aria-hidden="true"
+            className="absolute top-0 left-0 right-0 h-0.5 bg-primary/80 animate-pulse z-50 pointer-events-none motion-reduce:animate-none"
+          />
+        )}
         <header className="h-14 bg-background border-b border-border/40 px-4 sm:px-6 flex items-center justify-between shrink-0 sticky top-0 z-20">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             {/* Mobile & Tablet Sheet Trigger */}
@@ -1119,23 +1130,39 @@ export function WorkspaceShell({
               }
 
               return (
-                <Button
-                  asChild
-                  size="sm"
-                  variant="ghost"
-                  className="h-11 min-h-11 rounded-lg text-xs font-semibold gap-2 hidden waesy-expanded-flex text-muted-foreground hover:text-foreground hover:bg-rail-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                >
-                  <Link
-                    to="/app/$slug"
-                    params={{ slug: String(storeSlug) }}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                <div className="hidden waesy-expanded-flex items-center gap-1">
+                  <Button
+                    asChild
+                    size="sm"
+                    variant="ghost"
+                    className="h-11 min-h-11 rounded-lg text-xs font-semibold gap-2 text-muted-foreground hover:text-foreground hover:bg-rail-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                   >
-                    <ActionIcon className="size-3.5 text-muted-foreground" />
-                    <span>App Oficial</span>
-                    <ExternalLink className="size-3 text-muted-foreground ml-1" />
-                  </Link>
-                </Button>
+                    <Link
+                      to="/app/$slug"
+                      params={{ slug: String(storeSlug) }}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <ActionIcon className="size-3.5 text-muted-foreground" />
+                      <span>App Oficial</span>
+                      <ExternalLink className="size-3 text-muted-foreground ml-1" />
+                    </Link>
+                  </Button>
+                  <Button
+                    asChild
+                    size="sm"
+                    variant="ghost"
+                    className="h-11 min-h-11 rounded-lg text-xs font-semibold gap-2 text-muted-foreground hover:text-foreground hover:bg-rail-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  >
+                    <Link
+                      to="/workspace/configuracoes/pwa"
+                      search={{ tab: undefined }}
+                    >
+                      <Sliders className="size-3.5 text-muted-foreground" />
+                      <span>Editar App</span>
+                    </Link>
+                  </Button>
+                </div>
               );
             })()}
 

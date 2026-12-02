@@ -258,7 +258,12 @@ export function WorkspaceQuickChatDock({
 
   const copilotMutation = useMutation({
     mutationFn: async (message: string) =>
-      executeCopilotDrawerMessage({ data: { message } }),
+      executeCopilotDrawerMessage({
+        data: {
+          message,
+          storeId: activeStoreId || undefined,
+        },
+      }),
     onSuccess: (res, sentText) => {
       setCopilotHistory((prev) => [
         ...prev,

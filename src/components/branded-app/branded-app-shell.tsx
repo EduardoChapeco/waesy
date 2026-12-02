@@ -380,7 +380,7 @@ export function BrandedAppShell({
           creator_id: s.creator_id || null,
           media_url: s.media_url,
           link_url: s.link_url || null,
-          link_cta: s.link_label || "Ver Descrição da Oferta",
+          link_cta: s.link_cta || s.link_label || "Ver Descrição da Oferta",
           story_kind: s.story_kind || "standard",
           hot_offer_id: s.hot_offer_id || null,
           source_proposal_id: s.source_proposal_id || null,
@@ -1427,6 +1427,8 @@ export function BrandedAppShell({
             allowSelfSignup={appConfig.allow_customer_self_signup !== false}
             onOpenDirectChat={() => setDirectChatOpen(true)}
             onAccessTokenChange={setPortalAccessToken}
+            coupons={bundle.coupons}
+            giftCardProducts={bundle.giftCardProducts}
           />
         )}
 
@@ -1444,6 +1446,8 @@ export function BrandedAppShell({
             allowSelfSignup={appConfig.allow_customer_self_signup !== false}
             onOpenDirectChat={() => setDirectChatOpen(true)}
             onAccessTokenChange={setPortalAccessToken}
+            coupons={bundle.coupons}
+            giftCardProducts={bundle.giftCardProducts}
           />
         )}
 

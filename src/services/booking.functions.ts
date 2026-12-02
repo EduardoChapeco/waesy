@@ -1097,22 +1097,31 @@ export const updateAppointmentStatus = createServerFn({ method: "POST" })
         updatePayload.completed_at = nowIso;
         updatePayload.completed_by = completed_by || identity?.id || null;
 
-        // Invariante NC-006: Conclusão de atendimento sem passe gera recebível no caixa da loja
-        if (appt && !appt.pass_id) {
+        // Invariante NC-006: Conclusão de atendimento sem passe gera recebível no caixa da loja (idempotente)
+        if (appt && !appt.pass_id && appt.status !== "completed") {
           try {
             const servicePriceCents = (appt.booking_services as any)?.price_cents || 0;
             const serviceTitle = (appt.booking_services as any)?.title || "Serviço";
             if (servicePriceCents > 0) {
-              const { data: openRegister } = await db
-                .from("cash_registers")
-                .select("id, opened_by")
-                .eq("store_id", storeId)
-                .eq("status", "open")
-                .order("opened_at", { ascending: false })
-                .limit(1)
-                .maybeSingle();
+              const [{ data: openRegister }, { data: existingCashEntry }] = await Promise.all([
+                db
+                  .from("cash_registers")
+                  .select("id, opened_by")
+                  .eq("store_id", storeId)
+                  .eq("status", "open")
+                  .order("opened_at", { ascending: false })
+                  .limit(1)
+                  .maybeSingle(),
+                db
+                  .from("cash_register_entries")
+                  .select("id")
+                  .eq("external_reference_id", appt.id)
+                  .eq("channel_source", "appointments")
+                  .limit(1)
+                  .maybeSingle(),
+              ]);
 
-              if (openRegister) {
+              if (openRegister && !existingCashEntry?.id) {
                 await db.from("cash_register_entries").insert({
                   cash_register_id: openRegister.id,
                   order_id: null,

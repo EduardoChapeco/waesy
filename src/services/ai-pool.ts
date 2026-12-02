@@ -145,7 +145,7 @@ export const executeAiChat = createServerFn({ method: "POST" })
   .validator(AiChatRequestSchema)
   .handler(async ({ data }): Promise<AiChatResponse> => {
     const identity = await getServerIdentity().catch(() => null);
-    const storeId = identity?.storeId || data.storeId || undefined;
+    const storeId = identity?.store_id || data.storeId || undefined;
     const attempts: string[] = [];
     let lastError: unknown;
 
@@ -174,7 +174,7 @@ export const executeAiCrawl = createServerFn({ method: "POST" })
   .validator(AiCrawlRequestSchema)
   .handler(async ({ data }): Promise<AiCrawlResponse> => {
     const identity = await getServerIdentity().catch(() => null);
-    const apiKey = await getActiveSecretForProvider("firecrawl", identity?.storeId || data.storeId || undefined);
+    const apiKey = await getActiveSecretForProvider("firecrawl", identity?.store_id || data.storeId || undefined);
     if (!apiKey) return { url: data.url, content: "", provider: "firecrawl", status: "error", errorMessage: "Chave Firecrawl ausente no cofre." };
     try {
       const response = await fetch("https://api.firecrawl.dev/v1/scrape", {
@@ -195,7 +195,7 @@ export const executeAiBrowse = createServerFn({ method: "POST" })
   .validator(AiBrowseRequestSchema)
   .handler(async ({ data }): Promise<AiBrowseResponse> => {
     const identity = await getServerIdentity().catch(() => null);
-    const resolvedStoreId = identity?.storeId || data.storeId || undefined;
+    const resolvedStoreId = identity?.store_id || data.storeId || undefined;
     if (!data.url) {
       return {
         task: data.task,

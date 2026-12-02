@@ -102,13 +102,23 @@ export default function TravelDocumentReviewPage() {
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.size > 15 * 1024 * 1024) {
+      toast.error("O arquivo deve ter no máximo 15 MB.");
+      e.target.value = "";
+      return;
+    }
     setUploadFileName(file.name);
-    setUploadFileMime(file.type || "application/pdf");
+    setUploadFileMime(
+      file.type || (file.name.toLowerCase().endsWith(".pdf") ? "application/pdf" : "image/jpeg"),
+    );
     const reader = new FileReader();
     reader.onload = () => {
       const raw = String(reader.result || "");
       const b64 = raw.includes(",") ? raw.split(",")[1] : raw;
       setUploadFileBase64(b64);
+    };
+    reader.onerror = () => {
+      toast.error(`Falha ao ler "${file.name}".`);
     };
     reader.readAsDataURL(file);
   };
@@ -173,9 +183,22 @@ export default function TravelDocumentReviewPage() {
   });
 
   const analyzeConflictsMutation = useMutation({
-    mutationFn: () => analyzeTravelDocumentConflicts({
-      data: { ingestionIds: documents.map((document: any) => document.id), tripId, operationKey: selected?.file_name || undefined },
-    }),
+    mutationFn: () => {
+      const scopedDocs = documents.filter((document: any) => {
+        if (tripId && document.linked_trip_id) {
+          return document.linked_trip_id === tripId;
+        }
+        return selected?.id ? document.id === selected.id : false;
+      });
+      const ingestionIds = scopedDocs.length > 0
+        ? scopedDocs.map((document: any) => document.id)
+        : selected?.id
+          ? [selected.id]
+          : [];
+      return analyzeTravelDocumentConflicts({
+        data: { ingestionIds, tripId, operationKey: selected?.file_name || undefined },
+      });
+    },
     onSuccess: (result: { conflictCount: number }) => {
       toast.success(`${result.conflictCount} divergência(s) identificada(s).`);
       queryClient.invalidateQueries({ queryKey: ["travel-document-conflicts", tripId] });

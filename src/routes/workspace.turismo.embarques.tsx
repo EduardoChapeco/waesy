@@ -20,7 +20,7 @@ import { cn } from '@/lib/utils';
 import { FileAttachmentUpload } from '@/components/ui/file-attachment-upload';
 import { toast } from 'sonner';
 import { humanizeErrorMessage } from '@/lib/humanize-error';
-import { getStoreSettings } from '@/services/store.functions';
+import { ensureWorkspaceStoreSettings } from '@/lib/workspace-route-cache';
 import { exportElementAsPdf } from '@/lib/pdf-export';
 import { listDepartureCards, getDepartureWithChecklist, createDepartureCard, updateDepartureStage, updateDepartureDetails, toggleChecklistItem, addChecklistItem, uploadBoardingDocument, deleteDepartureCard, AIRLINE_CHECKIN_LINKS, resolveAirlineCheckinUrl, type DepartureWithChecklist, type ChecklistItem, type BoardingDocument, type ChecklistCategory, type DocumentType } from '@/services/travel-departures.functions';
 import { DEPARTURE_STAGES, type DepartureStage } from '@/types/travel-departures';
@@ -28,10 +28,12 @@ import { useWorkspaceStore } from '@/lib/store-context';
 import { CustomerSearchCombobox } from '@/components/crm/CustomerSearchCombobox';
 
 export const Route = createFileRoute('/workspace/turismo/embarques')({
+  staleTime: 60_000,
+  gcTime: 300_000,
   head: () => ({ meta: [{ title: 'Embarques & Calendário | Workspace' }] }),
-  loader: async () => {
+  loader: async ({ context }) => {
     try {
-      const store = await getStoreSettings().catch(() => null);
+      const store = await ensureWorkspaceStoreSettings((context as any)?.queryClient);
       return { store };
     } catch {
       return { store: null };
@@ -709,9 +711,12 @@ function WorkspaceBoardingPage() {
               <Loader2 className="size-4 animate-spin motion-reduce:animate-none mr-2" />Carregando embarques...
             </div>
           ) : (
-            <div className="flex gap-4 pb-4 min-h-144 items-stretch waesy-kanban-strip">
-              {DEPARTURE_STAGES.map(col => {
-                const colCards = filteredKanban.filter(c => c.stage === col.id);
+            <div className="flex gap-4 pb-4 min-h-144 items-stretch overflow-x-auto scroll-area-kanban waesy-kanban-strip">
+              {DEPARTURE_STAGES.map((col, colIdx) => {
+                const knownStages = new Set(DEPARTURE_STAGES.map((s) => s.id));
+                const colCards = filteredKanban.filter(
+                  (c) => c.stage === col.id || (colIdx === 0 && !knownStages.has(c.stage)),
+                );
                 return (
                   <div
                     key={col.id}
@@ -747,7 +752,7 @@ function WorkspaceBoardingPage() {
               <Loader2 className="size-4 animate-spin motion-reduce:animate-none mr-2" />Carregando linha do tempo diária...
             </div>
           ) : (
-            <div className="flex gap-4 pb-4 min-h-144 items-stretch waesy-kanban-strip">
+            <div className="flex gap-4 pb-4 min-h-144 items-stretch overflow-x-auto scroll-area-kanban waesy-kanban-strip">
               {dailyKanbanColumns.map(col => (
                 <div
                   key={col.dateKey}

@@ -8,13 +8,17 @@ import {
 } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { getUserSession, syncSessionToCookies } from "@/services/auth.functions";
+import {
+  ensureWorkspaceSession,
+  ensureWorkspaceOnboarding,
+  ensureWorkspaceEcosystem,
+  WORKSPACE_SESSION_QUERY_KEY,
+} from "@/lib/workspace-route-cache";
 import { logSystemError } from "@/services/telemetry.functions";
 import { WorkspaceShell } from "@/components/workspace/workspace-shell";
 import { WorkspaceAccessDenied } from "@/components/workspace/workspace-access-denied";
 import { Button } from "@/components/ui/button";
 import { Store, AlertTriangle, ArrowLeft, RefreshCw, LogIn } from "lucide-react";
-import { getSystemOnboardingSteps } from "@/services/system-onboarding.functions";
-import { getPublicEcosystemSubsystemsFn } from "@/services/vertical-subsystems.functions";
 import { WelcomeOnboardingModal } from "@/components/workspace/welcome-onboarding-modal";
 import { setClientContextCookies, getClientActiveTenant } from "@/lib/context-auth";
 import { isPlatformAdminSession } from "@/lib/identity-core";
@@ -48,14 +52,17 @@ function buildFallbackClientSession(browserUser: any) {
 }
 
 export const Route = createFileRoute("/workspace")({
-  beforeLoad: async ({ location }) => {
+  staleTime: 120_000,
+  shouldReload: false,
+  beforeLoad: async ({ location, context }) => {
+    const queryClient = (context as any)?.queryClient;
     const requestedPath =
       location?.pathname && location.pathname.startsWith("/workspace")
         ? `${location.pathname}${location.searchStr || ""}`
         : "/workspace";
     let session: any = null;
     try {
-      session = await getUserSession();
+      session = await ensureWorkspaceSession(queryClient);
     } catch (e) {
       console.warn("[workspace layout] Erro ao carregar sessão:", e);
       session = null;
@@ -87,6 +94,9 @@ export const Route = createFileRoute("/workspace")({
             session = retrySession;
           } else {
             session = buildFallbackClientSession(browserSession.user);
+          }
+          if (queryClient && session?.user) {
+            queryClient.setQueryData(WORKSPACE_SESSION_QUERY_KEY, session);
           }
         }
       } catch (browserAuthErr) {
@@ -156,10 +166,11 @@ export const Route = createFileRoute("/workspace")({
         ? `${location.pathname}${location.searchStr || ""}`
         : "/workspace";
     try {
+      const queryClient = (context as any)?.queryClient;
       let session: any = (context as any)?.session;
       if (!session) {
         try {
-          session = await getUserSession();
+          session = await ensureWorkspaceSession(queryClient);
         } catch (e) {
           console.warn("[workspace layout] Erro ao carregar sessão:", e);
           session = null;
@@ -247,11 +258,8 @@ export const Route = createFileRoute("/workspace")({
       }
 
       const [onboardingData, ecosystemConfig] = await Promise.all([
-        getSystemOnboardingSteps().catch(() => ({
-          show: false,
-          steps: [],
-        })),
-        getPublicEcosystemSubsystemsFn().catch(() => null),
+        ensureWorkspaceOnboarding((context as any)?.queryClient),
+        ensureWorkspaceEcosystem((context as any)?.queryClient),
       ]);
 
       // Sincroniza auto-ocultação do supermódulo Ativação quando todas as etapas já atingiram 100%
@@ -511,10 +519,10 @@ function WorkspaceLayout() {
 
   const session = activeSession;
   const onboardingData = loaderData?.onboardingData;
-  const routerState = useRouterState();
-  const pathname = routerState.location.pathname;
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const routerSearchStr = useRouterState({ select: (s) => s.location.searchStr });
   const rawSearchStr =
-    routerState.location.searchStr ||
+    routerSearchStr ||
     (typeof window !== "undefined" ? window.location.search : "");
   const routeSearchParams = new URLSearchParams(rawSearchStr);
   const isBuilderEditorRoute =
@@ -542,7 +550,12 @@ function WorkspaceLayout() {
     (isStandaloneRequested &&
       (pathname.startsWith("/workspace/pdv") ||
         pathname.startsWith("/workspace/pedidos/gestor")));
-  const isImmersiveEditor = isBuilder || isStudio || isProposalStudio || isStandaloneVerticalApp;
+  const isAppStudio =
+    (pathname === "/workspace/configuracoes/pwa" ||
+      pathname.startsWith("/workspace/configuracoes/pwa/")) &&
+    !isEmbeddedRequested;
+  const isImmersiveEditor =
+    isBuilder || isStudio || isProposalStudio || isAppStudio || isStandaloneVerticalApp;
 
   const isPlatformAdmin = isPlatformAdminUser(session);
 
@@ -576,7 +589,19 @@ function WorkspaceLayout() {
     isPlatformAdmin ? "owner" : activeMembership?.role || session?.role || "collaborator"
   ).toLowerCase();
 
-  // Fullscreen Immersion Mode para o Construtor Visual (Wix/Framer), Estúdio e Studio de Propostas (Canva/Figma)
+  // Aguarda hidratação client antes de avaliar papéis ou montar editores imersivos
+  if (isHydratingAuth || !session?.user) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background">
+        <div className="flex flex-col items-center gap-3">
+          <div className="size-8 rounded-full border-2 border-primary border-t-transparent animate-spin motion-reduce:animate-none" />
+          <p className="text-xs text-muted-foreground font-medium">Validando credenciais do Workspace...</p>
+        </div>
+      </div>
+    );
+  }
+
+  // Fullscreen Immersion Mode para o Construtor Visual (Wix/Framer), Estúdio, App Studio e Studio de Propostas
   if (isImmersiveEditor) {
     const IMMERSION_ALLOWED_ROLES = [
       "owner",
@@ -624,17 +649,6 @@ function WorkspaceLayout() {
     session?.role === "support" ||
     session?.role === "collaborator" ||
     isPlatformAdmin;
-
-  if (isHydratingAuth || !session?.user) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
-        <div className="flex flex-col items-center gap-3">
-          <div className="size-8 rounded-full border-2 border-primary border-t-transparent animate-spin motion-reduce:animate-none" />
-          <p className="text-xs text-muted-foreground font-medium">Validando credenciais do Workspace...</p>
-        </div>
-      </div>
-    );
-  }
 
   if (!hasStore) {
     return null;

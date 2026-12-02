@@ -202,6 +202,9 @@ export const markObligationAsPaid = createServerFn({ method: "POST" })
     let settledTarget: FinancialObligation | null = null;
 
     if (sqlTarget) {
+      if (sqlTarget.status === "paid") {
+        return { success: true, obligation: sqlTarget as FinancialObligation, alreadyPaid: true };
+      }
       const nextNotes = notes
         ? sqlTarget.notes
           ? `${sqlTarget.notes} | ${notes}`
@@ -218,9 +221,13 @@ export const markObligationAsPaid = createServerFn({ method: "POST" })
         })
         .eq("id", obligationId)
         .eq("store_id", identity.store_id)
+        .neq("status", "paid")
         .select("*")
-        .single();
-      if (upErr || !updated) throw new Error("Erro ao liquidar conta: " + upErr?.message);
+        .maybeSingle();
+      if (upErr) throw new Error("Erro ao liquidar conta: " + upErr?.message);
+      if (!updated) {
+        return { success: true, obligation: sqlTarget as FinancialObligation, alreadyPaid: true };
+      }
       settledTarget = updated as FinancialObligation;
 
       // Se vinculada a recibo por fora, sincroniza recibo e fichas

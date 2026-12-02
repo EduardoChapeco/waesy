@@ -246,6 +246,13 @@ export async function searchWoobaFlights(
           : undefined,
         stops_count: Number.isFinite(Number(flight.Stops ?? flight.stops))
           ? Number(flight.Stops ?? flight.stops)
+          : Array.isArray(flight.Segments) && flight.Segments.length > 1
+            ? flight.Segments.length - 1
+            : undefined,
+        connection_airports: Array.isArray(flight.Segments) && flight.Segments.length > 1
+          ? flight.Segments.slice(0, -1)
+              .map((s: any) => String(s?.Destination || s?.destination || s?.To || "").trim().toUpperCase())
+              .filter((c: string) => c.length === 3)
           : undefined,
         segments: flight.Segments || [],
       },

@@ -4,6 +4,7 @@ import { isSyntheticPlaceholderEmail } from "@/lib/contact-sanitize";
 import { decryptSecret } from "@/lib/crypto-vault.server";
 import { selectMatchedPixelsForContext } from "@/lib/pixel-routing";
 import { resolveContactCaptureSuppression } from "@/lib/whatsapp-contact-suppression.server";
+import { canonicalizeWhatsAppPhoneE164 } from "@/lib/whatsapp-canonical-phone";
 import {
   formatReadableCampaignDetail,
   resolveAndEnrichMetaAdMetadata,
@@ -75,6 +76,8 @@ export function normalizePhoneE164(value: unknown): string | null {
     return null;
   }
   const cleanJid = raw.replace(/@.*$/, "");
+  const canonical = canonicalizeWhatsAppPhoneE164(cleanJid);
+  if (canonical) return canonical;
   const digits = digitsOnly(cleanJid);
   if (digits.length < 8 || digits.length > 15) return null;
   if (/^120363\d{10,}$/.test(digits)) return null;
@@ -618,6 +621,8 @@ export async function dispatchServerSidePixelConversion(
       | "Search";
     eventId: string;
     eventSource?: string;
+    actionSource?: "website" | "system_generated" | "business_messaging";
+    metaLeadgenId?: string | null;
     leadId?: string | null;
     threadId?: string | null;
     phone?: string | null;
@@ -777,18 +782,29 @@ export async function dispatchServerSidePixelConversion(
       if (input.ctwaClid) userData.ctwa_clid = input.ctwaClid;
       if (input.clientIpAddress) userData.client_ip_address = input.clientIpAddress;
       if (input.clientUserAgent) userData.client_user_agent = input.clientUserAgent;
+      const cleanMetaLeadId = String(input.metaLeadgenId || "").replace(/\D/g, "");
+      if (cleanMetaLeadId.length >= 10 && cleanMetaLeadId.length <= 22) {
+        const parsedInt = Number(cleanMetaLeadId);
+        userData.lead_id = Number.isSafeInteger(parsedInt) ? parsedInt : cleanMetaLeadId;
+      }
+
+      const resolvedActionSource =
+        input.actionSource ||
+        (input.ctwaClid ? "business_messaging" : cleanMetaLeadId ? "system_generated" : "website");
 
       const eventPayload: Record<string, any> = {
         event_name: input.eventName,
         event_id: input.eventId,
         event_time: Math.floor(Date.now() / 1000),
-        action_source: input.ctwaClid ? "business_messaging" : "website",
+        action_source: resolvedActionSource,
         ...(input.ctwaClid ? { messaging_channel: "whatsapp" } : {}),
-        ...(input.sourceUrl ? { event_source_url: input.sourceUrl } : {}),
+        ...(resolvedActionSource === "website" && input.sourceUrl ? { event_source_url: input.sourceUrl } : {}),
         user_data: userData,
         custom_data: {
           currency: "BRL",
-          lead_event_source: input.eventSource || "waesy_omnichannel",
+          ...(resolvedActionSource === "system_generated"
+            ? { event_source: "crm", lead_event_source: "Waesy CRM" }
+            : { lead_event_source: input.eventSource || "waesy_omnichannel" }),
           ...(input.customData || {}),
         },
       };
@@ -804,7 +820,7 @@ export async function dispatchServerSidePixelConversion(
         let targetDelivered = false;
         try {
           const capiRes = await fetch(
-            `https://graph.facebook.com/v19.0/${encodeURIComponent(target.externalPixelId)}/events?access_token=${encodeURIComponent(target.accessToken)}`,
+            `https://graph.facebook.com/v22.0/${encodeURIComponent(target.externalPixelId)}/events?access_token=${encodeURIComponent(target.accessToken)}`,
             {
               method: "POST",
               headers: { "Content-Type": "application/json" },
@@ -853,6 +869,26 @@ export async function dispatchServerSidePixelConversion(
             .eq("store_id", input.storeId)
             .then(() => null, () => null);
         }
+
+        try {
+          const { recordMarketingOutboxEntry } = await import("@/services/marketing-credentials.server");
+          await recordMarketingOutboxEntry({
+            db,
+            storeId: input.storeId,
+            leadId: input.leadId || null,
+            targetChannel: "meta_capi",
+            eventName: input.eventName,
+            eventId: logEventId,
+            actionSource: resolvedActionSource,
+            payload: {
+              pixel_id: target.externalPixelId,
+              body: bodyPayload,
+            },
+            delivered: targetDelivered,
+            responseData,
+            errorText: targetDelivered ? null : String(responseData?.error?.message || responseData?.error || "meta_capi_failed"),
+          });
+        } catch {}
       }
     }
 
@@ -932,7 +968,48 @@ export async function dispatchServerSidePixelConversion(
       }
     }
 
-    const anySent = metaDelivered || gaDelivered;
+    let googleDmDelivered = false;
+    if (
+      (input.eventName === "Purchase" || input.eventName === "QualifiedLead" || input.gclid || input.gbraid || input.wbraid) &&
+      (input.gclid || input.gbraid || input.wbraid || input.email || input.phone)
+    ) {
+      try {
+        const { dispatchGoogleDataManagerConversion } = await import(
+          "@/services/marketing-credentials.server"
+        );
+        const dmRes = await dispatchGoogleDataManagerConversion({
+          db,
+          storeId: input.storeId,
+          eventId: input.eventId,
+          conversionValue: Number(input.customData?.value || 0),
+          currency: "BRL",
+          gclid: input.gclid || null,
+          gbraid: input.gbraid || null,
+          wbraid: input.wbraid || null,
+          email: input.email || null,
+          phone: input.phone || null,
+          consentGranted: true,
+        });
+        googleDmDelivered = dmRes.sent;
+        if (dmRes.status !== "not_configured") {
+          await (db.from("lead_conversion_telemetry") as any)
+            .insert({
+              store_id: input.storeId,
+              lead_id: input.leadId || null,
+              thread_id: input.threadId || null,
+              event_name: input.eventName,
+              event_id: `${input.eventId}_gdm`,
+              event_source: input.eventSource || "waesy_omnichannel",
+              channel: "google_data_manager",
+              status: dmRes.sent ? "delivered" : "failed",
+              response_data: dmRes,
+            })
+            .then(() => null, () => null);
+        }
+      } catch {}
+    }
+
+    const anySent = metaDelivered || gaDelivered || googleDmDelivered;
     return { sent: anySent, reason: anySent ? "delivered" : metaReason };
   } catch {
     return { sent: false, reason: "unexpected_error" };
@@ -1005,6 +1082,16 @@ export async function correlateAndPersistInboundWhatsAppAttribution(
       suppressionReason: suppression.reason,
     };
   }
+
+  // Se o contato respondeu no WhatsApp, interrompe cadencias automaticas pendentes anteriores (anti-spam)
+  try {
+    const { stopActiveCadencesForContact } = await import("./marketing-cadence.server");
+    await stopActiveCadencesForContact(db, {
+      storeId: input.storeId,
+      phone: phoneLookup.e164 || input.phone,
+      reason: "stopped_by_reply",
+    });
+  } catch {}
 
   // 1. Caso haja Ref: #Waesy-W... na mensagem -> buscar whatsapp_lead_conversions
   if (directSignal?.lead_code) {
@@ -1268,18 +1355,29 @@ export async function correlateAndPersistInboundWhatsAppAttribution(
       attribution: resolvedAttr,
       metadata: nextThreadMeta,
       ...(leadId ? { lead_id: leadId } : {}),
-      ...(customerId ? { customer_id: customerId } : {}),
+      ...(customerId ? { crm_customer_id: customerId } : {}),
     })
     .eq("id", input.threadId)
     .eq("store_id", input.storeId)
     .then(() => null, () => null);
 
   if (input.identityId) {
+    let prevIdMeta: Record<string, any> = {};
+    try {
+      const { data: idRow } = await (db.from("whatsapp_contact_identities") as any)
+        .select("metadata")
+        .eq("id", input.identityId)
+        .eq("store_id", input.storeId)
+        .maybeSingle();
+      if (idRow?.metadata && typeof idRow.metadata === "object") {
+        prevIdMeta = idRow.metadata as Record<string, any>;
+      }
+    } catch {}
     await (db.from("whatsapp_contact_identities") as any)
       .update({
         ...(leadId ? { lead_id: leadId } : {}),
         ...(customerId ? { customer_id: customerId } : {}),
-        metadata: { attribution: resolvedAttr },
+        metadata: { ...prevIdMeta, attribution: resolvedAttr },
         updated_at: new Date().toISOString(),
       })
       .eq("id", input.identityId)

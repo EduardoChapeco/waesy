@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity, assertStoreAccess, STAFF_ROLES } from "@/lib/server-access";
+import { isUuid } from "@/lib/utils";
 import {
   HELPDESK_DEFAULT_MACROS,
   HELPDESK_PRIORITY_SLA_MINUTES,
@@ -20,11 +21,6 @@ import type { TaskAttachmentItem } from "@/lib/tasks/pipe-engine";
 // ---------------------------------------------------------------------------
 // Helpers de Segurança Multi-Tenant
 // ---------------------------------------------------------------------------
-
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-function isUuid(val: unknown): val is string {
-  return typeof val === "string" && UUID_REGEX.test(val);
-}
 
 async function requireSupportStoreAccess(storeId: string) {
   const identity = await getServerIdentity();
@@ -533,6 +529,15 @@ export const getSupportTicketDetails = createServerFn({ method: "GET" })
      ? (opTicket as any).ticket_code
      : formatTicketProtocol(ticketNum, opTicket.created_at);
 
+   const { data: linkedEmails } = await db
+     .from("corporate_email_threads")
+     .select("id, trace_hash, subject, from_email, ai_category, ai_urgency, last_message_at")
+     .eq("store_id", opTicket.store_id)
+     .eq("ticket_id", opTicket.id)
+     .order("last_message_at", { ascending: false })
+     .limit(10)
+     .then((r) => r, () => ({ data: [] as any[] }));
+
    return {
      ticket: {
        ...(opTicket as any),
@@ -541,6 +546,7 @@ export const getSupportTicketDetails = createServerFn({ method: "GET" })
        source_origin: "operator_ticket",
      } as SupportTicketItem,
      messages: (messages || []) as SupportMessageItem[],
+     linkedEmails: (linkedEmails || []) as any[],
    };
  }
 

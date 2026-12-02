@@ -15,7 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { formatMoney } from "@/lib/money";
 import { computeRealCountdownState, type ResolvedCommercialOffer } from "@/lib/tourism/proposal-payment-calc";
-import type { ProposalWebCountdownConfig } from "@/lib/tourism/proposal-normalization";
+import { sanitizeRichTextToPlain, type ProposalWebCountdownConfig } from "@/lib/tourism/proposal-normalization";
 import { cn } from "@/lib/utils";
 
 export type CommercialPaymentPreference =
@@ -45,6 +45,8 @@ export interface ProposalCommercialPanelProps {
   whatsappHref?: string | null;
   isDarkTheme?: boolean;
   accentStyle?: React.CSSProperties;
+  cardSurfaceClassName?: string;
+  cardSurfaceStyle?: React.CSSProperties;
 }
 
 export function ProposalCommercialPanel({
@@ -68,6 +70,8 @@ export function ProposalCommercialPanel({
   whatsappHref,
   isDarkTheme = false,
   accentStyle,
+  cardSurfaceClassName,
+  cardSurfaceStyle,
 }: ProposalCommercialPanelProps) {
   const [simInstallments, setSimInstallments] = useState<number>(
     selectedInstallments || offer.maxInstallments || 10,
@@ -101,6 +105,7 @@ export function ProposalCommercialPanel({
     offer.installmentTable[offer.installmentTable.length - 1];
   const simulatedInstallmentCents =
     activeInstallmentRow?.installmentCents ?? Math.round(offer.totalCents / boundedInst);
+  const cleanPaymentTerms = sanitizeRichTextToPlain(paymentTerms);
 
   const handleChoosePref = (pref: CommercialPaymentPreference, inst = boundedInst) => {
     setActivePref(pref);
@@ -109,12 +114,13 @@ export function ProposalCommercialPanel({
 
   return (
     <div
-      style={accentStyle}
+      style={{ ...cardSurfaceStyle, ...accentStyle }}
       className={cn(
-        "rounded-2xl border p-5 space-y-4",
-        isDarkTheme
-          ? "bg-card text-card-foreground border-border"
-          : "bg-background text-foreground border-border",
+        cardSurfaceClassName ||
+          (isDarkTheme
+            ? "rounded-2xl border bg-card text-card-foreground border-border"
+            : "rounded-2xl border bg-background text-foreground border-border"),
+        "p-5 space-y-4",
       )}
     >
       {/* 1. Cabecalho do bloco + Spots reais (se habilitado) */}
@@ -136,13 +142,22 @@ export function ProposalCommercialPanel({
       </div>
 
       {/* 2. Cronometro regressivo real (vinculado a valid_until / prazo customizado) */}
-      {liveCountdown.isActive && (
-        <div className="p-3 rounded-xl border border-warning/40 bg-warning/10 flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs font-bold text-warning-strong flex items-center gap-2">
+      {liveCountdown.isActive && (!countdownConfig?.placement || countdownConfig.placement === "inside_price_card") && (
+        <div
+          style={{
+            ...(countdownConfig?.bg_color ? { backgroundColor: countdownConfig.bg_color } : {}),
+            ...(countdownConfig?.text_color ? { color: countdownConfig.text_color } : {}),
+          }}
+          className={cn(
+            "p-3 rounded-xl border flex flex-wrap items-center justify-between gap-2",
+            !countdownConfig?.bg_color && "border-warning/40 bg-warning/10",
+          )}
+        >
+          <span className={cn("text-xs font-bold flex items-center gap-2", !countdownConfig?.text_color && "text-warning-strong")}>
             <Clock className="size-4 shrink-0" />
             <span>{liveCountdown.label}</span>
           </span>
-          <span className="text-xs font-mono font-bold tabular-nums text-foreground">
+          <span className="text-xs font-mono font-bold tabular-nums">
             {liveCountdown.days > 0 ? `${liveCountdown.days}d ` : ""}
             {String(liveCountdown.hours).padStart(2, "0")}h :{" "}
             {String(liveCountdown.minutes).padStart(2, "0")}m :{" "}
@@ -202,7 +217,9 @@ export function ProposalCommercialPanel({
                 onClick={() => handleChoosePref("pix", 1)}
                 className={cn(
                   "p-3 min-h-11 rounded-xl border text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  activePref === "pix" ? "border-primary bg-primary/10" : "border-border bg-card hover:bg-muted/60",
+                  activePref === "pix"
+                    ? "border-primary bg-primary/10"
+                    : "border-transparent bg-muted/45 hover:bg-muted/70",
                 )}
               >
                 <div className="flex items-center gap-2 text-xs font-bold text-success">
@@ -226,7 +243,7 @@ export function ProposalCommercialPanel({
                   "p-3 min-h-11 rounded-xl border text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   activePref === "cartao_operadora"
                     ? "border-primary bg-primary/10"
-                    : "border-border bg-card hover:bg-muted/60",
+                    : "border-transparent bg-muted/45 hover:bg-muted/70",
                 )}
               >
                 <div className="flex items-center gap-2 text-xs font-bold text-foreground">
@@ -320,9 +337,9 @@ export function ProposalCommercialPanel({
         </div>
       )}
 
-      {paymentTerms && (
+      {cleanPaymentTerms && (
         <div className="p-3 rounded-lg bg-muted border border-border text-xs text-foreground leading-relaxed whitespace-pre-line break-words">
-          {paymentTerms}
+          {cleanPaymentTerms}
         </div>
       )}
 

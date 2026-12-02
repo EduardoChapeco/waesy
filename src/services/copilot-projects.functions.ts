@@ -822,14 +822,19 @@ export const listCopilotProjectFiles = createServerFn({ method: "GET" })
 
 export const uploadCopilotProjectContextFile = createServerFn({ method: "POST" })
   .validator(
-    z.object({
-      projectId: z.string().uuid(),
-      filename: z.string().trim().min(1).max(160),
-      fileType: z.string().trim().max(120).default("text/plain"),
-      fileSize: z.number().int().min(0).max(15 * 1024 * 1024).default(0),
-      contentText: z.string().min(1, "Informe o conteúdo de texto ou arquivo extraível."),
-      fileUrl: z.string().url().optional(),
-    }),
+    z
+      .object({
+        projectId: z.string().uuid(),
+        filename: z.string().trim().min(1).max(160),
+        fileType: z.string().trim().max(120).default("text/plain"),
+        fileSize: z.number().int().min(0).max(15 * 1024 * 1024).default(0),
+        contentText: z.string().optional().default(""),
+        fileBase64: z.string().max(22_000_000).optional(),
+        fileUrl: z.string().url().optional(),
+      })
+      .refine((v) => Boolean(v.contentText?.trim() || v.fileBase64?.trim()), {
+        message: "Informe o conteúdo de texto ou arquivo extraível.",
+      }),
   )
   .handler(async ({ data }): Promise<CopilotProjectFileDTO & { chunksCount: number }> => {
     const identity = await getServerIdentity();
@@ -837,7 +842,59 @@ export const uploadCopilotProjectContextFile = createServerFn({ method: "POST" }
     const db = getServerClient();
     const project = await assertCanAccessProject(db, data.projectId, identity);
 
-    const sanitizedText = sanitizeExtractedText(data.contentText);
+    let resolvedRawText = data.contentText?.trim() || "";
+    if (!resolvedRawText && data.fileBase64) {
+      const cleanB64 = data.fileBase64.includes(",") ? data.fileBase64.split(",", 2)[1].trim() : data.fileBase64.trim();
+      const lowerName = data.filename.toLowerCase();
+      const lowerMime = (data.fileType || "").toLowerCase();
+
+      if (lowerMime.includes("wordprocessingml") || lowerName.endsWith(".docx")) {
+        const { extractZipEntryBytes, convertWordDocumentXmlToMarkdown } = await import(
+          "@/lib/contracts/document-file-parser"
+        );
+        const rawBytes = Uint8Array.from(Buffer.from(cleanB64, "base64"));
+        const xmlBytes = await extractZipEntryBytes(rawBytes, "word/document.xml");
+        if (xmlBytes) {
+          resolvedRawText = convertWordDocumentXmlToMarkdown(new TextDecoder("utf-8").decode(xmlBytes)).markdown;
+        }
+      } else {
+        const effectiveMime = lowerMime === "application/pdf" || lowerName.endsWith(".pdf")
+          ? "application/pdf"
+          : lowerMime.startsWith("image/")
+            ? lowerMime
+            : "application/pdf";
+        const { extractDocumentMechanically } = await import("./mechanical-document-extractor.server");
+        const mech = await extractDocumentMechanically({
+          base64: cleanB64,
+          mimeType: effectiveMime,
+          name: data.filename,
+        });
+        if (mech.text && !mech.needsVisionModel) {
+          resolvedRawText = mech.text;
+        } else {
+          const { executeUnifiedAiCall } = await import("./api-orchestrator.functions");
+          const images = mech.imagePages?.length
+            ? mech.imagePages
+            : [{ mimeType: effectiveMime, base64: cleanB64 }];
+          const aiRes = await executeUnifiedAiCall({
+            taskType: "ocr",
+            feature: "copilot_project_knowledge_ocr",
+            storeId: project.store_id || undefined,
+            ownerId: identity.id,
+            preferredProvider: "gemini",
+            systemPrompt:
+              "Extraia integralmente o texto, tabelas, valores, cláusulas e regras do documento em Markdown limpo, sem inventar dados.",
+            userPrompt: `Extraia todo o conteúdo textual e estruturado do arquivo "${data.filename}" para indexação em base de conhecimento.`,
+            images,
+            temperature: 0.1,
+            maxTokens: 6144,
+          });
+          resolvedRawText = aiRes.text || aiRes.content || "";
+        }
+      }
+    }
+
+    const sanitizedText = sanitizeExtractedText(resolvedRawText);
     if (!sanitizedText) {
       throw new Error("Não foi possível extrair conteúdo textual utilizável deste arquivo.");
     }

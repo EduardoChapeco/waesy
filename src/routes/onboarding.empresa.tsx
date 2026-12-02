@@ -16,7 +16,6 @@ import {
   Home,
   Wrench,
   Truck,
-  Sparkles,
   Ticket,
   Scale,
   Calendar,
@@ -31,6 +30,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { getUserSession, syncSessionToCookies } from "@/services/auth.functions";
 import { setTenantContext } from "@/services/identity.functions";
 import { setClientContextCookies } from "@/lib/context-auth";
+import { collectClientAttribution } from "@/lib/attribution-collector";
 import {
   registerEnterpriseOnboardingFn,
   ensureEnterpriseTitularSessionFn,
@@ -39,6 +39,7 @@ import { FastCompanyOnboarding } from "@/components/onboarding/fast-company-onbo
 import { useCompanyAutofill } from "@/hooks/use-company-autofill";
 import { OnboardingMapPicker } from "@/components/onboarding/onboarding-map-picker";
 import { PlatformBrandMark } from "@/components/brand/platform-brand-mark";
+import { StoreAnalyticsInjector } from "@/components/analytics/StoreAnalyticsInjector";
 import {
   maskCpfProgressive,
   maskCnpjProgressive,
@@ -423,6 +424,7 @@ function EnterpriseOnboardingPage() {
             neighborhood: neighborhood || undefined,
             latitude,
             longitude,
+            attribution: collectClientAttribution() as unknown as Record<string, unknown>,
           },
         });
 
@@ -465,6 +467,7 @@ function EnterpriseOnboardingPage() {
 
   return (
     <div className="min-h-screen bg-background text-foreground flex flex-col justify-between">
+      <StoreAnalyticsInjector storeId={null} pageContext="storefront" />
       {/* ── Top Header ── */}
       <header className="border-b border-border/80 bg-card/60 backdrop-blur-md sticky top-0 z-20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">

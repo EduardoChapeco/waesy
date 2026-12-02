@@ -7,6 +7,8 @@ import {
   extractGovernanceAgentPermission,
   resolveEffectiveConcurrencyLimit,
 } from "@/lib/atendimento/concurrency-limits";
+import { isContactScopeSuppressed } from "@/lib/whatsapp-contact-scope";
+import { buildCanonicalPhoneVariants } from "@/lib/whatsapp-canonical-phone";
 import {
   computeNextShiftStartIso,
   DEFAULT_COMPANY_SCHEDULE,
@@ -478,6 +480,93 @@ async function persistDepartmentLastAssignedAgent(
   }
 }
 
+async function shouldSkipOffHoursTaskForContact(params: {
+  db: any;
+  storeId: string;
+  threadId: string;
+  customerPhone?: string | null;
+  customerId?: string | null;
+  leadId?: string | null;
+}): Promise<string | null> {
+  try {
+    const { data: storeRow } = await params.db
+      .from("stores")
+      .select("settings")
+      .eq("id", params.storeId)
+      .maybeSingle();
+    const supportSettings = (storeRow?.settings as any)?.support_settings || {};
+    if (supportSettings.auto_off_hours_tasks_enabled === false) {
+      return "auto_off_hours_tasks_disabled";
+    }
+
+    const { data: threadRow } = await params.db
+      .from("chat_threads")
+      .select("thread_type, metadata")
+      .eq("id", params.threadId)
+      .eq("store_id", params.storeId)
+      .maybeSingle();
+    const threadMeta = (threadRow?.metadata || {}) as Record<string, any>;
+    if (
+      threadRow?.thread_type === "internal" ||
+      threadMeta.suppress_lead_capture === true ||
+      isContactScopeSuppressed(threadMeta.contact_scope)
+    ) {
+      return "thread_internal_or_suppressed";
+    }
+
+    if (params.leadId) {
+      const { data: leadRow } = await params.db
+        .from("leads_crm")
+        .select("status, custom_fields")
+        .eq("id", params.leadId)
+        .eq("store_id", params.storeId)
+        .maybeSingle();
+      if (
+        leadRow?.status === "ignored" ||
+        (leadRow?.custom_fields as any)?.ignored_as_non_lead === true ||
+        isContactScopeSuppressed((leadRow?.custom_fields as any)?.contact_scope)
+      ) {
+        return "lead_ignored_or_suppressed";
+      }
+    }
+
+    if (params.customerPhone) {
+      const variants = buildCanonicalPhoneVariants(params.customerPhone).slice(0, 8);
+      if (variants.length > 0) {
+        const { data: identityRows } = await params.db
+          .from("whatsapp_contact_identities")
+          .select("contact_scope, suppress_lead_capture")
+          .eq("store_id", params.storeId)
+          .in("phone_e164", variants)
+          .limit(5);
+        for (const idRow of identityRows || []) {
+          if (idRow?.suppress_lead_capture === true || isContactScopeSuppressed(idRow?.contact_scope)) {
+            return "identity_internal_or_suppressed";
+          }
+        }
+      }
+
+      const incomingDigits = String(params.customerPhone).replace(/\D/g, "").slice(-8);
+      if (incomingDigits.length === 8) {
+        const { data: teamRows } = await params.db
+          .from("store_team_members")
+          .select("profile_id, profiles ( phone )")
+          .eq("store_id", params.storeId)
+          .eq("is_active", true);
+        for (const member of teamRows || []) {
+          const memberPhone = String((member as any)?.profiles?.phone || "").replace(/\D/g, "").slice(-8);
+          if (memberPhone && memberPhone === incomingDigits) {
+            return "team_member_phone";
+          }
+        }
+      }
+    }
+  } catch {
+    // Falha na verificação defensiva não deve quebrar o roteamento principal
+  }
+  return null;
+}
+
 /**
  * Cria tarefa pendente idempotente no início do próximo turno útil quando uma conversa
  * entra fora do expediente ou sem atendentes ativos disponíveis.
@@ -495,13 +584,25 @@ export async function ensureOffHoursNextShiftTask(params: {
   leadId?: string | null;
   managerIds?: string[];
   now?: Date;
-}): Promise<{ created: boolean; taskId?: string; dueDate: string }> {
+}): Promise<{ created: boolean; taskId?: string; dueDate: string; skippedReason?: string }> {
   const dueDate = computeNextShiftStartIso({
     sector: params.sector,
     companySchedule: params.companySchedule,
     holidays: params.holidays,
     now: params.now,
   });
+
+  const skipReason = await shouldSkipOffHoursTaskForContact({
+    db: params.db,
+    storeId: params.storeId,
+    threadId: params.threadId,
+    customerPhone: params.customerPhone,
+    customerId: params.customerId,
+    leadId: params.leadId,
+  });
+  if (skipReason) {
+    return { created: false, dueDate, skippedReason: skipReason };
+  }
 
   try {
     const { data: existing } = await params.db
@@ -945,11 +1046,11 @@ export async function sweepIdleAttendanceOverflow(params: {
     };
   }
 
-  // 1. Conversas abertas aguardando resposta do atendente
+  // 1. Conversas abertas aguardando resposta do atendente (exclui grupos, canais, IA, duplicatas mescladas e equipe)
   let openThreadsQuery = params.db
     .from("chat_threads")
     .select(
-      "id, department, assigned_to_profile_id, last_customer_message_at, last_staff_reply_at, metadata, guest_name, guest_phone, customer_id, lead_id",
+      "id, status, thread_type, context_type, entity_id, department, assigned_to_profile_id, last_customer_message_at, last_staff_reply_at, last_message_is_staff, metadata, guest_name, guest_phone, customer_id, lead_id",
     )
     .eq("store_id", params.storeId)
     .eq("status", "open");
@@ -960,8 +1061,21 @@ export async function sweepIdleAttendanceOverflow(params: {
   }
   const { data: openThreads } = await openThreadsQuery.limit(200);
 
+  const { isThreadExemptFromVitality } = await import("@/lib/conversation-vitality");
   for (const thread of asArray<any>(openThreads)) {
+    if (
+      isThreadExemptFromVitality({
+        status: thread.status,
+        threadType: thread.thread_type,
+        contextType: thread.context_type,
+        entityId: thread.entity_id,
+        metadata: asObject(thread.metadata),
+      })
+    ) {
+      continue;
+    }
     if (!thread.assigned_to_profile_id || !thread.last_customer_message_at) continue;
+    if (thread.last_message_is_staff === true) continue;
     const lastCustMs = new Date(thread.last_customer_message_at).getTime();
     const lastStaffMs = thread.last_staff_reply_at ? new Date(thread.last_staff_reply_at).getTime() : 0;
     if (!Number.isFinite(lastCustMs) || lastStaffMs >= lastCustMs) continue;
@@ -1015,11 +1129,13 @@ export async function sweepIdleAttendanceOverflow(params: {
 
     // Nota interna (whisper) visível apenas para a equipe no Chat
     await params.db.from("chat_messages").insert({
+      store_id: params.storeId,
       thread_id: thread.id,
       is_staff_reply: true,
       message_type: "system_whisper",
       message: `[Transbordo Automático] ${overflow.reason}`,
       payload: { is_internal: true, is_whisper: true, overflow_event: true },
+      occurred_at: now.toISOString(),
     });
 
     await recordRoutingEvent(params.db, {

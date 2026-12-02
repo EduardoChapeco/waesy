@@ -11,15 +11,17 @@ import { Badge } from "@/components/ui/badge";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 
-import { getStoreSettings } from "@/services/store.functions";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { getGroupTourById } from "@/services/group-tours.functions";
 import { getTourBoardingOverview, togglePassengerCheckin, createTourBoardingPoint, deleteTourBoardingPoint } from "@/services/group-tour-boarding.functions";
 
 export const Route = createFileRoute("/workspace/turismo/grupos/$id/embarque")({
+ staleTime: 60_000,
+ gcTime: 300_000,
  head: () => ({ meta: [{ title: "Embarque" }] }),
- loader: async ({ params }: { params: { id: string } }) => {
+ loader: async ({ params, context }: { params: { id: string }; context: any }) => {
    try {
- const store = await getStoreSettings().catch(() => null);
+ const store = await ensureWorkspaceStoreSettings(context?.queryClient);
  const storeId = store?.id || "";
  const [tour, overview] = await Promise.all([
  getGroupTourById({ data: { id: params.id } }).catch(() => null),

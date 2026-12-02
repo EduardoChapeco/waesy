@@ -16,14 +16,19 @@ export type CachedChatMessage = Record<string, any> & {
   id?: string;
   external_message_id?: string | null;
   created_at?: string | null;
+  occurred_at?: string | null;
+  ingested_seq?: number | null;
 };
 
 const messagesMemoryCache = new Map<string, CachedChatMessage[]>();
 const threadListMemoryCache = new Map<string, any[]>();
 const customer360MemoryCache = new Map<string, any>();
 
-function buildThreadKey(storeId: string | undefined | null, threadId: string): string {
-  return `${storeId || "default"}:${threadId}`;
+function buildThreadKey(storeId: string | undefined | null, threadId: string | undefined | null): string | null {
+  const cleanStoreId = typeof storeId === "string" ? storeId.trim() : "";
+  const cleanThreadId = typeof threadId === "string" ? threadId.trim() : "";
+  if (!cleanStoreId || !cleanThreadId) return null;
+  return `${cleanStoreId}:${cleanThreadId}`;
 }
 
 function touchLru<K, V>(map: Map<K, V>, key: K, value: V, limit: number): void {
@@ -164,6 +169,30 @@ export function mergeMessagesIncremental<T extends CachedChatMessage>(
   return next;
 }
 
+export function getLatestMessageSeqCursor(messages: CachedChatMessage[]): number | undefined {
+  if (!Array.isArray(messages) || messages.length === 0) return undefined;
+  let maxSeq = 0;
+  for (const msg of messages) {
+    const seq = Number(msg?.ingested_seq);
+    if (Number.isFinite(seq) && seq > maxSeq) {
+      maxSeq = seq;
+    }
+  }
+  return maxSeq > 0 ? maxSeq : undefined;
+}
+
+export function getEarliestMessageSeqCursor(messages: CachedChatMessage[]): number | undefined {
+  if (!Array.isArray(messages) || messages.length === 0) return undefined;
+  let minSeq = Number.POSITIVE_INFINITY;
+  for (const msg of messages) {
+    const seq = Number(msg?.ingested_seq);
+    if (Number.isFinite(seq) && seq > 0 && seq < minSeq) {
+      minSeq = seq;
+    }
+  }
+  return Number.isFinite(minSeq) ? minSeq : undefined;
+}
+
 /**
  * Retorna o timestamp ISO da mensagem mais recente já em cache para consulta incremental `afterCreatedAt`.
  */
@@ -185,8 +214,8 @@ export function getCachedThreadMessages(
   storeId: string | undefined | null,
   threadId: string | undefined | null,
 ): CachedChatMessage[] | null {
-  if (!threadId) return null;
   const key = buildThreadKey(storeId, threadId);
+  if (!key) return null;
   const inMem = messagesMemoryCache.get(key);
   if (inMem && inMem.length > 0) {
     return inMem;
@@ -213,8 +242,8 @@ export function setCachedThreadMessages(
   threadId: string | undefined | null,
   messages: CachedChatMessage[],
 ): void {
-  if (!threadId) return;
   const key = buildThreadKey(storeId, threadId);
+  if (!key) return;
   touchLru(messagesMemoryCache, key, messages, MAX_CACHED_THREADS);
 
   if (typeof window === "undefined" || typeof window.sessionStorage === "undefined") {
@@ -233,8 +262,8 @@ export function clearCachedThreadMessages(
   storeId: string | undefined | null,
   threadId: string | undefined | null,
 ): void {
-  if (!threadId) return;
   const key = buildThreadKey(storeId, threadId);
+  if (!key) return;
   messagesMemoryCache.delete(key);
   if (typeof window !== "undefined" && typeof window.sessionStorage !== "undefined") {
     try {
@@ -249,8 +278,9 @@ export function getCachedCustomer360(
   storeId: string | undefined | null,
   threadId: string | undefined | null,
 ): any | null {
-  if (!storeId || !threadId) return null;
-  return customer360MemoryCache.get(buildThreadKey(storeId, threadId)) ?? null;
+  const key = buildThreadKey(storeId, threadId);
+  if (!key) return null;
+  return customer360MemoryCache.get(key) ?? null;
 }
 
 export function setCachedCustomer360(
@@ -258,8 +288,9 @@ export function setCachedCustomer360(
   threadId: string | undefined | null,
   data: any,
 ): void {
-  if (!storeId || !threadId || !data) return;
-  touchLru(customer360MemoryCache, buildThreadKey(storeId, threadId), data, MAX_CACHED_THREADS);
+  const key = buildThreadKey(storeId, threadId);
+  if (!key || !data) return;
+  touchLru(customer360MemoryCache, key, data, MAX_CACHED_THREADS);
 }
 
 export function getCachedThreadList(storeId: string | undefined | null): any[] | null {

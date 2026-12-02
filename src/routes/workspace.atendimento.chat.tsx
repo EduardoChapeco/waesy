@@ -4,7 +4,7 @@ import { ErrorState } from "@/components/state/states";
 import { listSdrChatSessions } from "@/services/ai-sdr.functions";
 import { listChatQuickReplies, listChatThreads } from "@/services/chat.functions";
 import { listIntranetChannels } from "@/services/intranet.functions";
-import { getStoreSettings } from "@/services/store.functions";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import {
   listChatDepartments,
   listWorkspaceWhatsAppInstances,
@@ -35,13 +35,13 @@ export const Route = createFileRoute("/workspace/atendimento/chat")({
   loaderDeps: ({ search }) => ({
     storeId: search.storeId,
   }),
-  loader: async ({ deps, location }) => {
+  loader: async ({ deps, location, context }) => {
     try {
       const initialChannelInstanceId =
         typeof (location?.search as Record<string, unknown> | undefined)?.channelInstanceId === "string"
           ? ((location.search as Record<string, unknown>).channelInstanceId as string)
           : undefined;
-      const store = await getStoreSettings({ data: { store_id: deps?.storeId } });
+      const store = await ensureWorkspaceStoreSettings((context as any)?.queryClient, deps?.storeId);
       const storeId = store?.id || deps?.storeId || undefined;
       const [res, sdrData, instances, quickReplies, intranetChannels, chatDepartments] = await Promise.all([
         listChatThreads({

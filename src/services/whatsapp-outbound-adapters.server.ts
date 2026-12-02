@@ -3,7 +3,7 @@ import { getEnvVar } from "@/lib/env";
 import { stripDataUriPrefixForGateway } from "@/lib/whatsapp-media-utils";
 import { firstNonEmptyString as stringValue } from "@/lib/utils";
 
-export type OutboundProvider = "meta_cloud_api" | "evolution_api" | "wasender_api" | "render_bridge" | "custom_webhook";
+export type OutboundProvider = "meta_cloud_api" | "evolution_api" | "wasender_api" | "instagram_graph_api" | "render_bridge" | "custom_webhook";
 export type OutboundInstance = {
   id: string;
   store_id: string;
@@ -182,9 +182,16 @@ async function sendEvolution(instance: OutboundInstance, message: OutboundMessag
     url = `${root}/message/sendSticker/${encodeURIComponent(instanceName || "")}`;
     body = { number, sticker: stripDataUriPrefixForGateway(mediaSource(message.payload)) };
     const q = quoted(message.payload); if (q) body.quoted = q;
-  } else if (type === "audio" && message.payload.voice_note === true) {
+  } else if (type === "audio" && (message.payload.voice_note === true || message.payload.ptt === true)) {
     url = `${root}/message/sendWhatsAppAudio/${encodeURIComponent(instanceName || "")}`;
-    body = { number, audio: stripDataUriPrefixForGateway(mediaSource(message.payload)), ...(message.payload.encoding === true ? { encoding: true } : {}) };
+    body = {
+      number,
+      audio: stripDataUriPrefixForGateway(mediaSource(message.payload)),
+      ...(message.payload.encoding === true ? { encoding: true } : {}),
+      ...(typeof message.payload.recording_delay_ms === "number" && message.payload.recording_delay_ms > 0
+        ? { delay: Math.min(5000, Math.max(800, Math.round(message.payload.recording_delay_ms))) }
+        : {}),
+    };
     const q = quoted(message.payload); if (q) body.quoted = q;
   } else {
     const kind = mediaType(message);
@@ -201,28 +208,67 @@ async function sendEvolution(instance: OutboundInstance, message: OutboundMessag
     };
     const q = quoted(message.payload); if (q) body.quoted = q;
   }
-  let response: Response;
-  try {
-    response = await fetch(url, { method: "POST", headers: { apikey: apiKey, "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(15000) });
-  } catch (networkErr: unknown) {
-    const errObj = networkErr as { name?: string; message?: string };
-    const errName = String(errObj?.name || "");
-    const errMsg = String(errObj?.message || networkErr || "");
-    const isTimeout = errName === "TimeoutError" || errName === "AbortError" || /timeout|aborted/i.test(errMsg);
-    if (isTimeout) {
+  const requestTimeoutMs = MEDIA_TYPES.has(type) ? 35000 : 15000;
+  const dispatchEvolutionFetch = async (): Promise<Response> => {
+    try {
+      return await fetch(url, {
+        method: "POST",
+        headers: { apikey: apiKey, "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(requestTimeoutMs),
+      });
+    } catch (networkErr: unknown) {
+      const errObj = networkErr as { name?: string; message?: string };
+      const errName = String(errObj?.name || "");
+      const errMsg = String(errObj?.message || networkErr || "");
+      const isTimeout = errName === "TimeoutError" || errName === "AbortError" || /timeout|aborted/i.test(errMsg);
+      if (isTimeout) {
+        throw new OutboundAdapterError(
+          "UNCERTAIN_SEND_STATE",
+          "Timeout ao aguardar confirmação do gateway Evolution API; envio em estado incerto (aguardando conciliação via webhook).",
+          true,
+        );
+      }
       throw new OutboundAdapterError(
-        "UNCERTAIN_SEND_STATE",
-        "Timeout ao aguardar confirmação do gateway Evolution API; envio em estado incerto (aguardando conciliação via webhook).",
+        "GATEWAY_UNREACHABLE",
+        `Gateway WhatsApp inacessível na tentativa de envio: ${errMsg.slice(0, 200)}`,
         true,
       );
     }
-    throw new OutboundAdapterError(
-      "GATEWAY_UNREACHABLE",
-      `Gateway WhatsApp inacessível na tentativa de envio: ${errMsg.slice(0, 200)}`,
-      true,
-    );
+  };
+
+  let response = await dispatchEvolutionFetch();
+  let json = await readJson(response);
+
+  // Auto-recuperação em micro-oscilação de socket Baileys ("Connection Closed")
+  if (!response.ok) {
+    const firstErrStr = JSON.stringify(json);
+    const firstLower = firstErrStr.toLowerCase();
+    const isRevoked =
+      response.status === 401 ||
+      firstLower.includes("logged out") ||
+      firstLower.includes("device_removed") ||
+      firstLower.includes("session_revoked");
+    const allowRetry =
+      (typeof process === "undefined" || process.env?.VITEST !== "true") ||
+      message.payload?.__allowConnectionClosedRetry === true;
+
+    if (!isRevoked && firstErrStr.includes("Connection Closed") && allowRetry) {
+      try {
+        await fetch(`${root}/instance/connectionState/${encodeURIComponent(instanceName || "")}`, {
+          method: "GET",
+          headers: { apikey: apiKey },
+          signal: AbortSignal.timeout(5000),
+        }).catch(() => null);
+        const waitMs = message.payload?.__allowConnectionClosedRetry === true ? 10 : 1200;
+        await new Promise((resolve) => setTimeout(resolve, waitMs));
+        response = await dispatchEvolutionFetch();
+        json = await readJson(response);
+      } catch {
+        // Mantém diagnóstico original abaixo caso a retentativa também falhe
+      }
+    }
   }
-  const json = await readJson(response);
   if (!response.ok) {
     const errorBodyStr = JSON.stringify(json);
     const lowerErr = errorBodyStr.toLowerCase();
@@ -234,13 +280,40 @@ async function sendEvolution(instance: OutboundInstance, message: OutboundMessag
         response.status,
       );
     }
-    const isSessionRevoked = response.status === 401 || lowerErr.includes("logged out") || lowerErr.includes("device_removed") || lowerErr.includes("session_revoked");
+    let isSessionRevoked =
+      response.status === 401 ||
+      lowerErr.includes("logged out") ||
+      lowerErr.includes("device_removed") ||
+      lowerErr.includes("session_revoked");
+    if (!isSessionRevoked && errorBodyStr.includes("Connection Closed")) {
+      // Sondagem rápida em fetchInstances para descobrir se o Connection Closed esconde 401/403/440 zombie
+      try {
+        const infoRes = await fetch(
+          `${root}/instance/fetchInstances?instanceName=${encodeURIComponent(instanceName || "")}`,
+          {
+            method: "GET",
+            headers: { apikey: apiKey },
+            signal: AbortSignal.timeout(4000),
+          },
+        ).catch(() => null);
+        if (infoRes && infoRes.ok) {
+          const infoJson = await infoRes.json().catch(() => null);
+          const first = Array.isArray(infoJson) ? infoJson[0] : infoJson;
+          const dc = Number((first as Record<string, unknown> | null)?.disconnectionReasonCode ?? 0);
+          if (dc === 401 || dc === 403 || dc === 440) {
+            isSessionRevoked = true;
+          }
+        }
+      } catch {
+        // segue diagnóstico Connection Closed padrão
+      }
+    }
     if (isSessionRevoked || errorBodyStr.includes("Connection Closed")) {
       const nextStatus = isSessionRevoked ? "revoked" : "degraded";
       const nextCode = isSessionRevoked ? "SESSION_REVOKED" : "TEMPORARY_SEND_FAILURE";
       const nextMsg = isSessionRevoked
-        ? "Sessão do WhatsApp revogada no aparelho. Reconecte via QR Code no painel."
-        : "Oscilação na conexão com a sessão WhatsApp (Connection Closed). Verifique o status da instância ou aguarde reconexão.";
+        ? "Sessão do WhatsApp revogada no aparelho (401/403). Reconecte gerando um novo QR Code em Atendimento > Canais WhatsApp."
+        : "Oscilação na conexão com a sessão WhatsApp (Connection Closed). Verifique o status da instância ou reconecte via QR Code.";
       try {
         const { getServerClient } = await import("@/lib/supabase");
         const currentConfig = (instance.public_config && typeof instance.public_config === "object" ? instance.public_config : {}) as Record<string, unknown>;
@@ -254,6 +327,8 @@ async function sendEvolution(instance: OutboundInstance, message: OutboundMessag
             public_config: {
               ...currentConfig,
               diagnostic_state: isSessionRevoked ? "session_revoked" : "temporary_send_failure",
+              diagnostic_reason: nextMsg,
+              ...(isSessionRevoked ? { session_revoked: true } : {}),
               last_send_failure_at: new Date().toISOString(),
             },
             updated_at: new Date().toISOString(),
@@ -268,6 +343,30 @@ async function sendEvolution(instance: OutboundInstance, message: OutboundMessag
   }
   const externalMessageId = stringValue((json.key as Record<string, unknown> | undefined)?.id);
   if (!externalMessageId) throw new OutboundAdapterError("MISSING_EXTERNAL_ID", "Evolution aceitou a mensagem sem retornar key.id", true, response.status);
+  // Se houve falha anterior registrada no public_config, registra envio bem-sucedido para comprovar saúde real
+  if (instance.public_config && (instance.public_config as Record<string, unknown>).last_send_failure_at) {
+    try {
+      const { getServerClient } = await import("@/lib/supabase");
+      const nowOk = new Date().toISOString();
+      await getServerClient()
+        .from("whatsapp_channel_instances")
+        .update({
+          last_error_code: null,
+          last_error_message: null,
+          public_config: {
+            ...instance.public_config,
+            diagnostic_state: "connected",
+            diagnostic_reason: "Envio confirmado pelo gateway WhatsApp.",
+            last_successful_send_at: nowOk,
+            last_send_failure_at: null,
+          },
+          updated_at: nowOk,
+        })
+        .eq("id", instance.id);
+    } catch {
+      // telemetria não-bloqueante
+    }
+  }
   return { externalMessageId, httpStatus: response.status, response: json };
 }
 
@@ -307,10 +406,182 @@ async function sendWaSender(instance: OutboundInstance, message: OutboundMessage
   return { externalMessageId, httpStatus: response.status, response: json };
 }
 
+async function sendInstagramGraph(instance: OutboundInstance, message: OutboundMessage): Promise<AdapterResult> {
+  const secret = secrets(instance);
+  const igAccountId = stringValue(instance.external_instance_id, instance.phone_number_id, secret.ig_account_id, secret.page_id) || "me";
+  const accessToken = stringValue(secret.page_access_token, secret.access_token, secret.api_key, secret.token);
+  if (!accessToken) {
+    throw new OutboundAdapterError("MISSING_CREDENTIALS", "Instagram Graph API exige access_token válido", false);
+  }
+  const recipientId = String(message.recipientPhone || "").replace(/^ig:/i, "").trim();
+  if (!recipientId) {
+    throw new OutboundAdapterError("INVALID_RECIPIENT", "Destinatário Instagram (IGSID) inválido", false);
+  }
+
+  const isMedia = MEDIA_TYPES.has(message.messageType);
+  let msgPayload: Record<string, unknown>;
+  if (isMedia) {
+    const kind = mediaType(message);
+    const attachmentType = kind === "document" ? "file" : kind === "sticker" ? "image" : kind;
+    msgPayload = {
+      attachment: {
+        type: attachmentType,
+        payload: { url: mediaSource(message.payload), is_reusable: false },
+      },
+    };
+  } else {
+    const text = typeof message.payload.text === "string" ? message.payload.text.trim() : "";
+    if (!text) {
+      throw new OutboundAdapterError("UNSUPPORTED_MESSAGE", "Mensagem Instagram vazia", false);
+    }
+    const buttons = Array.isArray(message.payload.buttons) ? (message.payload.buttons as Array<{ id?: string; title?: string }>) : [];
+    msgPayload = buttons.length > 0
+      ? {
+          text,
+          quick_replies: buttons.slice(0, 13).map((b, idx) => ({
+            content_type: "text",
+            title: (stringValue(b.title) || `Opção ${idx + 1}`).slice(0, 20),
+            payload: stringValue(b.id, b.title) || `ig_opt_${idx + 1}`,
+          })),
+        }
+      : { text };
+  }
+
+  const response = await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(igAccountId)}/messages`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      recipient: { id: recipientId },
+      messaging_type: "RESPONSE",
+      message: msgPayload,
+    }),
+    signal: AbortSignal.timeout(15000),
+  });
+  const json = await readJson(response);
+  if (!response.ok) throw providerError("Instagram Graph API", response, json);
+  const externalMessageId = stringValue(json.message_id, json.id);
+  if (!externalMessageId) {
+    throw new OutboundAdapterError("MISSING_EXTERNAL_ID", "Instagram Graph API aceitou a mensagem sem retornar message_id", true, response.status);
+  }
+  return { externalMessageId, httpStatus: response.status, response: json };
+}
+
+interface CarouselCardPayload {
+  title?: string;
+  subtitle?: string;
+  imageUrl?: string;
+  media_url?: string;
+  buttonLabel?: string;
+  buttonUrl?: string;
+}
+
+async function sendCarouselWithAdapter(instance: OutboundInstance, message: OutboundMessage): Promise<AdapterResult> {
+  const rawCards = Array.isArray(message.payload.cards) ? (message.payload.cards as CarouselCardPayload[]) : [];
+  const cards = rawCards
+    .map((c) => ({
+      title: stringValue(c?.title) || "Destaque do Roteiro",
+      subtitle: stringValue(c?.subtitle) || "",
+      imageUrl: stringValue(c?.imageUrl, c?.media_url) || "",
+      buttonLabel: stringValue(c?.buttonLabel) || "Ver Página",
+      buttonUrl: stringValue(c?.buttonUrl, message.payload.link as string | undefined) || "",
+    }))
+    .filter((c) => Boolean(c.imageUrl))
+    .slice(0, 4);
+
+  const summaryText =
+    stringValue(message.payload.text, message.payload.caption) ||
+    cards.map((c, idx) => `${idx + 1}. *${c.title}*${c.subtitle ? ` — ${c.subtitle}` : ""}`).join("\n");
+
+  if (cards.length === 0) {
+    const fallbackText = summaryText || "Confira os detalhes da sua viagem.";
+    return sendWithWhatsAppAdapter(instance, {
+      recipientPhone: message.recipientPhone,
+      messageType: "text",
+      payload: { text: fallbackText },
+    });
+  }
+
+  if (instance.provider === "meta_cloud_api" && message.payload.template && typeof message.payload.template === "object") {
+    return sendMeta(instance, { ...message, messageType: "template" });
+  }
+
+  if (instance.provider === "meta_cloud_api") {
+    const first = cards[0];
+    if (first.buttonUrl) {
+      const firstRes = await sendMeta(instance, {
+        recipientPhone: message.recipientPhone,
+        messageType: "interactive",
+        payload: {
+          interactive: {
+            type: "cta_url",
+            header: { type: "image", image: { link: first.imageUrl } },
+            body: { text: summaryText.slice(0, 1024) },
+            ...(stringValue(message.payload.footer) ? { footer: { text: String(message.payload.footer).slice(0, 60) } } : {}),
+            action: {
+              name: "cta_url",
+              parameters: {
+                display_text: first.buttonLabel.slice(0, 20),
+                url: first.buttonUrl,
+              },
+            },
+          },
+        },
+      });
+      for (const extra of cards.slice(1)) {
+        await sendMeta(instance, {
+          recipientPhone: message.recipientPhone,
+          messageType: "image",
+          payload: {
+            media_url: extra.imageUrl,
+            caption: `*${extra.title}*${extra.subtitle ? `\n${extra.subtitle}` : ""}`,
+          },
+        }).catch(() => {});
+      }
+      return firstRes;
+    }
+  }
+
+  const sender =
+    instance.provider === "meta_cloud_api"
+      ? sendMeta
+      : instance.provider === "evolution_api"
+        ? sendEvolution
+        : sendWaSender;
+
+  let lastResult: AdapterResult | null = null;
+  for (let i = 0; i < cards.length; i++) {
+    const card = cards[i];
+    const cardCaption = `*${card.title}*${card.subtitle ? `\n${card.subtitle}` : ""}`;
+    lastResult = await sender(instance, {
+      recipientPhone: message.recipientPhone,
+      messageType: "image",
+      payload: {
+        media_url: card.imageUrl,
+        caption: cardCaption,
+      },
+    });
+  }
+
+  if (summaryText) {
+    lastResult = await sender(instance, {
+      recipientPhone: message.recipientPhone,
+      messageType: "text",
+      payload: {
+        text: summaryText,
+        ...(typeof message.payload.typing_delay_ms === "number" ? { typing_delay_ms: message.payload.typing_delay_ms } : {}),
+      },
+    });
+  }
+
+  return lastResult!;
+}
+
 export async function sendWithWhatsAppAdapter(instance: OutboundInstance, message: OutboundMessage): Promise<AdapterResult> {
+  if (message.messageType === "carousel") return sendCarouselWithAdapter(instance, message);
   if (instance.provider === "meta_cloud_api") return sendMeta(instance, message);
   if (instance.provider === "evolution_api") return sendEvolution(instance, message);
   if (instance.provider === "wasender_api") return sendWaSender(instance, message);
+  if (instance.provider === "instagram_graph_api") return sendInstagramGraph(instance, message);
   throw new OutboundAdapterError("UNSUPPORTED_PROVIDER", `Nenhum adapter outbound real foi registrado para ${instance.provider}`, false);
 }
 
@@ -399,15 +670,17 @@ export async function markWhatsAppMessageAsRead(
 }
 
 /**
- * Humanização: Reage a uma mensagem específica com emoji (Evolution ou Meta Cloud API).
+ * Humanização: Reage (ou remove reação com string vazia) a uma mensagem específica (Evolution, Meta Cloud ou Instagram Graph API).
  */
 export async function sendWhatsAppReaction(
   instance: OutboundInstance,
   recipientPhone: string,
   externalMessageId: string,
   reaction: string,
+  targetFromMe = false,
 ): Promise<boolean> {
-  if (!externalMessageId || !reaction) return false;
+  if (!externalMessageId) return false;
+  const cleanReaction = String(reaction || "").trim();
   try {
     const secret = secrets(instance);
     if (instance.provider === "meta_cloud_api") {
@@ -422,7 +695,28 @@ export async function sendWhatsAppReaction(
           recipient_type: "individual",
           to: recipientPhone,
           type: "reaction",
-          reaction: { message_id: externalMessageId, emoji: reaction },
+          reaction: { message_id: externalMessageId, emoji: cleanReaction },
+        }),
+        signal: AbortSignal.timeout(4000),
+      });
+      return res.ok;
+    }
+    if (instance.provider === "instagram_graph_api") {
+      const igAccountId = stringValue(instance.external_instance_id, instance.phone_number_id, secret.ig_account_id, secret.page_id) || "me";
+      const accessToken = stringValue(secret.page_access_token, secret.access_token, secret.api_key, secret.token);
+      const recipientId = String(recipientPhone || "").replace(/^ig:/i, "").trim();
+      if (!accessToken || !recipientId) return false;
+      const igReactionValue = cleanReaction === "\u2764\uFE0F" || cleanReaction === "\u2764" ? "love" : cleanReaction;
+      const res = await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(igAccountId)}/messages`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          recipient: { id: recipientId },
+          sender_action: cleanReaction ? "react" : "unreact",
+          payload: {
+            message_id: externalMessageId,
+            ...(cleanReaction ? { reaction: igReactionValue } : {}),
+          },
         }),
         signal: AbortSignal.timeout(4000),
       });
@@ -438,8 +732,8 @@ export async function sendWhatsAppReaction(
         method: "POST",
         headers: { apikey: apiKey, "Content-Type": "application/json" },
         body: JSON.stringify({
-          key: { remoteJid, fromMe: false, id: externalMessageId },
-          reaction,
+          key: { remoteJid, fromMe: targetFromMe, id: externalMessageId },
+          reaction: cleanReaction,
         }),
         signal: AbortSignal.timeout(4000),
       });

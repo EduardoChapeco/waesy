@@ -11,7 +11,7 @@ import { WorkspaceCanonicalToolbar } from '@/components/workspace/workspace-cano
 import { WorkspaceDashboardSheet, type MetricCardItem } from '@/components/workspace/workspace-dashboard-sheet';
 import { toast } from 'sonner';
 import { CrudActionsMenu } from '@/components/ui/crud-actions-menu';
-import { getStoreSettings } from '@/services/store.functions';
+import { ensureWorkspaceStoreSettings } from '@/lib/workspace-route-cache';
 import {
   listTravelSuppliers,
   createTravelSupplier,
@@ -26,9 +26,9 @@ import { InfotravelIntegrationPanel } from '@/components/admin/infotravel-integr
 
 export const Route = createFileRoute('/workspace/turismo/fornecedores')({
  head: () => ({ meta: [{ title: 'Fornecedores & Tarifários de DMCs | Workspace' }] }),
- loader: async () => {
+ loader: async ({ context }) => {
    try {
- const store = await getStoreSettings().catch(() => null);
+ const store = await ensureWorkspaceStoreSettings((context as any)?.queryClient);
  return { store };
    } catch (err) {
      console.error("[loader:workspace.turismo.fornecedores] Unhandled loader error:", err);

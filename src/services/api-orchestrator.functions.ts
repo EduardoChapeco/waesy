@@ -10,6 +10,14 @@ import { WAESY_CANONICAL_ORIGIN } from "@/lib/seo/universal-seo-head";
 import { getServerIdentity, assertStoreAccess, requirePlatformAdmin } from "@/lib/server-access";
 import { encryptSecret, decryptSecret, maskSecret, cleanApiKey } from "@/lib/crypto-vault.server";
 import {
+  buildAnthropicUserContent,
+  buildOpenAiCompatibleUserContent,
+  extractJsonFromAiText,
+  hasPdfInMedia,
+  isKeyQuarantineWorthyStatus,
+  normalizeMultimodalMedia,
+} from "@/lib/ai/multimodal-payload";
+import {
   getActiveSecretForProvider,
   getBatchActiveSecretsForProviders,
   internalTestSecretKeyConnection,
@@ -918,6 +926,9 @@ export async function markKeyError(
   statusCode?: number,
 ): Promise<void> {
   if (!keyId) return;
+  if (statusCode !== undefined && !isKeyQuarantineWorthyStatus(statusCode)) {
+    return;
+  }
   const cls = classifyKeyQuotaError(statusCode, errorMessage);
   keyCooldownUntilMap.set(keyId, cls.until ?? Date.now() + 365 * 86_400_000);
 
@@ -1119,19 +1130,16 @@ export async function executeUnifiedAiCall(
     options.expectJson === true ||
     options.jsonMode === true;
   const preferred = options.preferredProvider || options.preferProvider;
-  const cleanBase64Payload = (raw?: string): string => {
-    if (!raw) return "";
-    const commaIdx = raw.indexOf(",");
-    return commaIdx !== -1 ? raw.substring(commaIdx + 1).trim() : raw.trim();
-  };
-  const images = (options.images || []).map((img) => ({
-    mimeType: img.mimeType || "image/jpeg",
-    base64: cleanBase64Payload(img.base64),
-  }));
+  const images = (options.images || []).map((img) => {
+    const norm = normalizeMultimodalMedia(img);
+    return { mimeType: norm.mimeType, base64: norm.base64, filename: norm.filename };
+  });
   if (options.fileBase64 && images.length === 0) {
+    const norm = normalizeMultimodalMedia({ mimeType: options.fileMime, base64: options.fileBase64 });
     images.push({
-      mimeType: options.fileMime || "image/jpeg",
-      base64: cleanBase64Payload(options.fileBase64),
+      mimeType: norm.mimeType,
+      base64: norm.base64,
+      filename: norm.filename,
     });
   }
 
@@ -1296,13 +1304,21 @@ export async function executeUnifiedAiCall(
 
       try {
         if (provider === "openrouter") {
+          const containsPdf = hasPdfInMedia(images);
           const openRouterModels = isVisionTask
-            ? [
-                "google/gemini-2.0-flash-001",
-                "google/gemini-flash-1.5",
-                "qwen/qwen2.5-vl-72b-instruct:free",
-                "google/gemini-2.5-flash",
-              ]
+            ? containsPdf
+              ? [
+                  "google/gemini-2.5-flash",
+                  "google/gemini-2.0-flash-001",
+                  "openai/gpt-4o-mini",
+                  "anthropic/claude-3.5-sonnet",
+                ]
+              : [
+                  "google/gemini-2.5-flash",
+                  "google/gemini-2.0-flash-001",
+                  "openai/gpt-4o-mini",
+                  "qwen/qwen2.5-vl-72b-instruct:free",
+                ]
             : [
                 "meta-llama/llama-3.3-70b-instruct:free",
                 "qwen/qwen3-235b-a22b:free",
@@ -1327,15 +1343,10 @@ export async function executeUnifiedAiCall(
           }
 
           if (images.length > 0) {
-            const contentParts: any[] = [{ type: "text", text: userPrompt }];
-            for (const img of images) {
-              const mime = img.mimeType || "image/jpeg";
-              contentParts.push({
-                type: "image_url",
-                image_url: { url: `data:${mime};base64,${img.base64}` },
-              });
-            }
-            messages.push({ role: "user", content: contentParts });
+            messages.push({
+              role: "user",
+              content: buildOpenAiCompatibleUserContent(userPrompt, images),
+            });
           } else {
             messages.push({ role: "user", content: userPrompt });
           }
@@ -1351,13 +1362,16 @@ export async function executeUnifiedAiCall(
               model: candidateModel,
               messages,
               temperature: options.temperature ?? 0.3,
-              max_tokens: options.maxTokens ?? 2048,
+              max_tokens: options.maxTokens ?? (isVisionTask || isJson ? 4096 : 2048),
             };
             if (isJson) {
               bodyPayload.response_format = { type: "json_object" };
             }
+            if (containsPdf) {
+              bodyPayload.plugins = [{ id: "file-parser", pdf: { engine: "pdf-text" } }];
+            }
 
-            const attemptRes = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+            let attemptRes = await fetch("https://openrouter.ai/api/v1/chat/completions", {
               method: "POST",
               headers: {
                 "Content-Type": "application/json",
@@ -1366,8 +1380,27 @@ export async function executeUnifiedAiCall(
                 "X-Title": "Waesy Platform",
               },
               body: JSON.stringify(bodyPayload),
-              signal: AbortSignal.timeout(12000),
+              signal: AbortSignal.timeout(isVisionTask ? 35_000 : 20_000),
             });
+
+            if (!attemptRes.ok && attemptRes.status === 400 && (bodyPayload.response_format || bodyPayload.plugins)) {
+              const retryPayload = { ...bodyPayload };
+              delete retryPayload.response_format;
+              if (containsPdf) {
+                retryPayload.plugins = [{ id: "file-parser", pdf: { engine: "native" } }];
+              }
+              attemptRes = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  Authorization: `Bearer ${keyInfo.rawKey}`,
+                  "HTTP-Referer": WAESY_CANONICAL_ORIGIN,
+                  "X-Title": "Waesy Platform",
+                },
+                body: JSON.stringify(retryPayload),
+                signal: AbortSignal.timeout(isVisionTask ? 35_000 : 20_000),
+              });
+            }
 
             if (attemptRes.ok) {
               orRes = attemptRes;
@@ -1387,12 +1420,14 @@ export async function executeUnifiedAiCall(
           }
 
           if (!orRes || !orRes.ok) {
-            await markKeyError(
-              keyInfo.id,
-              `OpenRouter HTTP ${lastOrStatus}: ${lastOrErrText.slice(0, 150)}`,
-              lastOrStatus,
-            );
-            errors.push(`OpenRouter (${lastOrStatus})`);
+            if (isKeyQuarantineWorthyStatus(lastOrStatus)) {
+              await markKeyError(
+                keyInfo.id,
+                `OpenRouter HTTP ${lastOrStatus}: ${lastOrErrText.slice(0, 150)}`,
+                lastOrStatus,
+              );
+            }
+            errors.push(`OpenRouter (${lastOrStatus}: ${lastOrErrText.slice(0, 80)})`);
             continue;
           }
 
@@ -1404,22 +1439,10 @@ export async function executeUnifiedAiCall(
             continue;
           }
 
-          let parsedJson: any = undefined;
-          if (isJson || content.trim().startsWith("{") || content.trim().startsWith("[")) {
-            const clean = content.replace(/```json\s*|\s*```/gi, "").trim();
-            try {
-              parsedJson = JSON.parse(clean);
-            } catch {
-              const match = clean.match(/\{[\s\S]*\}|\[[\s\S]*\]/);
-              if (match) {
-                try {
-                  parsedJson = JSON.parse(match[0]);
-                } catch (err) {
-                  console.warn("[api-orchestrator:openai] JSON parse fallback error:", err);
-                }
-              }
-            }
-          }
+          const parsedJson =
+            isJson || content.trim().startsWith("{") || content.trim().startsWith("[")
+              ? extractJsonFromAiText(content)
+              : undefined;
 
           return await finalizeSuccess(content, activeOrModel, parsedJson);
         }
@@ -1570,16 +1593,16 @@ export async function executeUnifiedAiCall(
               candidateGeminiModels.push(options.modelOverride);
             }
           }
-          for (const m of ["gemini-2.0-flash", "gemini-1.5-flash", "gemini-2.5-flash"]) {
+          for (const m of ["gemini-2.5-flash", "gemini-2.0-flash"]) {
             if (!candidateGeminiModels.includes(m)) candidateGeminiModels.push(m);
           }
 
           let res: Response | null = null;
-          let activeGeminiModel = "gemini-2.0-flash";
+          let activeGeminiModel = "gemini-2.5-flash";
           let lastGeminiStatus = 500;
           let lastGeminiErrText = "";
 
-          const parts: any[] = [{ text: userPrompt }];
+          const parts: any[] = [{ text: userPrompt || "Analise os documentos anexados." }];
           for (const img of images) {
             parts.push({
               inlineData: {
@@ -1593,7 +1616,7 @@ export async function executeUnifiedAiCall(
             contents: [{ parts }],
             generationConfig: {
               temperature: options.temperature ?? 0.3,
-              maxOutputTokens: options.maxTokens ?? 4096,
+              maxOutputTokens: options.maxTokens ?? (isVisionTask || isJson ? 8192 : 4096),
             },
           };
 
@@ -1617,7 +1640,7 @@ export async function executeUnifiedAiCall(
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify(payload),
-              signal: AbortSignal.timeout(30000),
+              signal: AbortSignal.timeout(isVisionTask ? 40_000 : 30_000),
             }).catch(() => null);
 
             if (attemptRes && !attemptRes.ok && attemptRes.status === 400 && payload.tools) {
@@ -1627,7 +1650,7 @@ export async function executeUnifiedAiCall(
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify(fallbackPayload),
-                signal: AbortSignal.timeout(30000),
+                signal: AbortSignal.timeout(isVisionTask ? 40_000 : 30_000),
               }).catch(() => null);
             }
 
@@ -1642,19 +1665,21 @@ export async function executeUnifiedAiCall(
               if (attemptRes.status === 404 || (attemptRes.status === 400 && /not found|not supported/i.test(lastGeminiErrText))) {
                 continue;
               }
-              if (attemptRes.status === 401 || attemptRes.status === 403) {
+              if (attemptRes.status === 401 || attemptRes.status === 403 || attemptRes.status === 429) {
                 break;
               }
             }
           }
 
           if (!res || !res.ok) {
-            await markKeyError(
-              keyInfo.id,
-              `Gemini HTTP ${lastGeminiStatus}: ${lastGeminiErrText.slice(0, 300)}`,
-              lastGeminiStatus,
-            );
-            errors.push(`Gemini (${lastGeminiStatus})`);
+            if (isKeyQuarantineWorthyStatus(lastGeminiStatus)) {
+              await markKeyError(
+                keyInfo.id,
+                `Gemini HTTP ${lastGeminiStatus}: ${lastGeminiErrText.slice(0, 300)}`,
+                lastGeminiStatus,
+              );
+            }
+            errors.push(`Gemini (${lastGeminiStatus}: ${lastGeminiErrText.slice(0, 80)})`);
             continue;
           }
 
@@ -1682,22 +1707,10 @@ export async function executeUnifiedAiCall(
             }))
             .filter((item: { title: string; url: string }) => Boolean(item.url));
 
-          let parsedJson: any = undefined;
-          if (isJson || content.trim().startsWith("{") || content.trim().startsWith("[")) {
-            const clean = content.replace(/```json\s*|\s*```/gi, "").trim();
-            try {
-              parsedJson = JSON.parse(clean);
-            } catch {
-              const match = clean.match(/\{[\s\S]*\}|\[[\s\S]*\]/);
-              if (match) {
-                try {
-                  parsedJson = JSON.parse(match[0]);
-                } catch (err) {
-                  console.warn("[api-orchestrator:gemini] JSON parse fallback error:", err);
-                }
-              }
-            }
-          }
+          const parsedJson =
+            isJson || content.trim().startsWith("{") || content.trim().startsWith("[")
+              ? extractJsonFromAiText(content)
+              : undefined;
 
           const finalized = await finalizeSuccess(content, activeGeminiModel, parsedJson);
           return groundingSources.length > 0 ? { ...finalized, groundingSources } : finalized;
@@ -1711,15 +1724,10 @@ export async function executeUnifiedAiCall(
           }
 
           if (images.length > 0) {
-            const contentParts: any[] = [{ type: "text", text: userPrompt }];
-            for (const img of images) {
-              const mime = img.mimeType || "image/jpeg";
-              contentParts.push({
-                type: "image_url",
-                image_url: { url: `data:${mime};base64,${img.base64}` },
-              });
-            }
-            messages.push({ role: "user", content: contentParts });
+            messages.push({
+              role: "user",
+              content: buildOpenAiCompatibleUserContent(userPrompt, images),
+            });
           } else {
             messages.push({ role: "user", content: userPrompt });
           }
@@ -1728,7 +1736,7 @@ export async function executeUnifiedAiCall(
             model,
             messages,
             temperature: options.temperature ?? 0.3,
-            max_tokens: options.maxTokens ?? 2048,
+            max_tokens: options.maxTokens ?? (isVisionTask || isJson ? 4096 : 2048),
           };
           if (isJson) {
             bodyPayload.response_format = { type: "json_object" };
@@ -1741,17 +1749,19 @@ export async function executeUnifiedAiCall(
               Authorization: `Bearer ${keyInfo.rawKey}`,
             },
             body: JSON.stringify(bodyPayload),
-            signal: AbortSignal.timeout(8000),
+            signal: AbortSignal.timeout(isVisionTask ? 35_000 : 20_000),
           });
 
           if (!res.ok) {
             const errText = await res.text().catch(() => "");
-            await markKeyError(
-              keyInfo.id,
-              `OpenAI HTTP ${res.status}: ${errText.slice(0, 300)}`,
-              res.status,
-            );
-            errors.push(`OpenAI (${res.status})`);
+            if (isKeyQuarantineWorthyStatus(res.status)) {
+              await markKeyError(
+                keyInfo.id,
+                `OpenAI HTTP ${res.status}: ${errText.slice(0, 300)}`,
+                res.status,
+              );
+            }
+            errors.push(`OpenAI (${res.status}: ${errText.slice(0, 80)})`);
             continue;
           }
 
@@ -1762,93 +1772,79 @@ export async function executeUnifiedAiCall(
             continue;
           }
 
-          let parsedJson: any = undefined;
-          if (isJson || content.trim().startsWith("{") || content.trim().startsWith("[")) {
-            const clean = content.replace(/```json\s*|\s*```/gi, "").trim();
-            try {
-              parsedJson = JSON.parse(clean);
-            } catch {
-              const match = clean.match(/\{[\s\S]*\}|\[[\s\S]*\]/);
-              if (match) {
-                try {
-                  parsedJson = JSON.parse(match[0]);
-                } catch (err) {
-                  console.warn(
-                    "[api-orchestrator:openai_fallback] JSON parse fallback error:",
-                    err,
-                  );
-                }
-              }
-            }
-          }
+          const parsedJson =
+            isJson || content.trim().startsWith("{") || content.trim().startsWith("[")
+              ? extractJsonFromAiText(content)
+              : undefined;
 
           return await finalizeSuccess(content, model, parsedJson);
         }
 
         if (provider === "anthropic") {
-          const model =
-            options.modelOverride ||
-            (isVisionTask ? "claude-3-5-sonnet-20241022" : "claude-3-5-haiku-20241022");
-          const messages: any[] = [];
-          if (images.length > 0) {
-            const contentParts: any[] = [];
-            for (const img of images) {
-              const isPdf = img.mimeType === "application/pdf";
-              if (isPdf) {
-                contentParts.push({
-                  type: "document",
-                  source: {
-                    type: "base64",
-                    media_type: "application/pdf",
-                    data: img.base64,
-                  },
-                });
-              } else {
-                contentParts.push({
-                  type: "image",
-                  source: {
-                    type: "base64",
-                    media_type: img.mimeType || "image/jpeg",
-                    data: img.base64,
-                  },
-                });
-              }
-            }
-            contentParts.push({ type: "text", text: userPrompt || "Analise a imagem enviada." });
-            messages.push({ role: "user", content: contentParts });
-          } else {
-            messages.push({ role: "user", content: userPrompt });
-          }
-
-          const bodyPayload: any = {
-            model,
-            messages,
-            max_tokens: options.maxTokens ?? 2048,
-            temperature: options.temperature ?? 0.3,
-          };
-          if (systemPrompt) {
-            bodyPayload.system = systemPrompt;
-          }
-
-          const res = await fetch("https://api.anthropic.com/v1/messages", {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "x-api-key": keyInfo.rawKey,
-              "anthropic-version": "2023-06-01",
+          const candidateAnthropicModels = options.modelOverride
+            ? [options.modelOverride]
+            : isVisionTask
+              ? ["claude-sonnet-4-20250514", "claude-3-7-sonnet-20250219", "claude-3-5-sonnet-latest"]
+              : ["claude-3-5-haiku-latest", "claude-sonnet-4-20250514"];
+          const messages: any[] = [
+            {
+              role: "user",
+              content:
+                images.length > 0
+                  ? buildAnthropicUserContent(userPrompt, images)
+                  : userPrompt,
             },
-            body: JSON.stringify(bodyPayload),
-            signal: AbortSignal.timeout(8000),
-          });
+          ];
 
-          if (!res.ok) {
-            const errText = await res.text().catch(() => "");
-            await markKeyError(
-              keyInfo.id,
-              `Anthropic HTTP ${res.status}: ${errText.slice(0, 300)}`,
-              res.status,
-            );
-            errors.push(`Anthropic (${res.status})`);
+          let res: Response | null = null;
+          let activeModel = candidateAnthropicModels[0];
+          let lastStatus = 500;
+          let lastErrText = "";
+
+          for (const candModel of candidateAnthropicModels) {
+            activeModel = candModel;
+            const bodyPayload: any = {
+              model: candModel,
+              messages,
+              max_tokens: options.maxTokens ?? (isVisionTask || isJson ? 4096 : 2048),
+              temperature: options.temperature ?? 0.3,
+            };
+            if (systemPrompt) {
+              bodyPayload.system = systemPrompt;
+            }
+
+            const attemptRes = await fetch("https://api.anthropic.com/v1/messages", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "x-api-key": keyInfo.rawKey,
+                "anthropic-version": "2023-06-01",
+              },
+              body: JSON.stringify(bodyPayload),
+              signal: AbortSignal.timeout(isVisionTask ? 35_000 : 20_000),
+            });
+
+            if (attemptRes.ok) {
+              res = attemptRes;
+              break;
+            }
+            lastStatus = attemptRes.status;
+            lastErrText = await attemptRes.text().catch(() => "");
+            if (attemptRes.status === 404) {
+              continue;
+            }
+            break;
+          }
+
+          if (!res || !res.ok) {
+            if (isKeyQuarantineWorthyStatus(lastStatus)) {
+              await markKeyError(
+                keyInfo.id,
+                `Anthropic HTTP ${lastStatus}: ${lastErrText.slice(0, 300)}`,
+                lastStatus,
+              );
+            }
+            errors.push(`Anthropic (${lastStatus}: ${lastErrText.slice(0, 80)})`);
             continue;
           }
 
@@ -1859,24 +1855,12 @@ export async function executeUnifiedAiCall(
             continue;
           }
 
-          let parsedJson: any = undefined;
-          if (isJson || content.trim().startsWith("{") || content.trim().startsWith("[")) {
-            const clean = content.replace(/```json\s*|\s*```/gi, "").trim();
-            try {
-              parsedJson = JSON.parse(clean);
-            } catch {
-              const match = clean.match(/\{[\s\S]*\}|\[[\s\S]*\]/);
-              if (match) {
-                try {
-                  parsedJson = JSON.parse(match[0]);
-                } catch (err) {
-                  console.warn("[api-orchestrator:anthropic] JSON parse fallback error:", err);
-                }
-              }
-            }
-          }
+          const parsedJson =
+            isJson || content.trim().startsWith("{") || content.trim().startsWith("[")
+              ? extractJsonFromAiText(content)
+              : undefined;
 
-          return await finalizeSuccess(content, model, parsedJson);
+          return await finalizeSuccess(content, activeModel, parsedJson);
         }
       } catch (err: any) {
         if (keyInfo?.id) {

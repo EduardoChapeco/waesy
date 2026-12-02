@@ -518,7 +518,8 @@ describe("WhatsApp Real-Time & Auto-Sync E2E", () => {
       expect(res.status).toBe(200);
       expect(state.deliveryEvents).toHaveLength(0);
       expect(state.threads[0].guest_name).toBe("Grupo Excursao Atualizado");
-      expect(state.instances[0].status).toBe("connected");
+      // Hardening anti-zombie: evento group.update atualiza metadados e heartbeat mas NAO promove instancia desconectada para connected
+      expect(state.instances[0].status).toBe("disconnected");
       expect(state.instances[0].public_config.last_webhook_event).toBe("group.update");
       expect(state.instances[0].public_config.last_webhook_at).toBeTruthy();
 

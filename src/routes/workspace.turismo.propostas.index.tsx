@@ -1,9 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { listAgencyTravelProposals } from "@/services/travel-proposal.functions";
-import { getStoreSettings } from "@/services/store.functions";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { TourismProposalsManager } from "@/components/tourism/proposals/TourismProposalsManager";
 
 export const Route = createFileRoute("/workspace/turismo/propostas/")({
+ staleTime: 60_000,
+ gcTime: 300_000,
  head: () => ({ meta: [{ title: "Propostas de Viagem | Workspace Waesy" }] }),
  validateSearch: (search: Record<string, unknown>): {
   leadId?: string;
@@ -20,16 +22,16 @@ export const Route = createFileRoute("/workspace/turismo/propostas/")({
   destination: (search.destination as string) || undefined,
   new: search.new === true || search.new === "true" || undefined,
  }),
-  loader: async () => {
+  loader: async ({ context }) => {
     try {
       const [proposals, store] = await Promise.all([
-        listAgencyTravelProposals({ data: { includeHidden: true } }).catch(() => []),
-        getStoreSettings().catch(() => null),
+        listAgencyTravelProposals({ data: { includeHidden: true } }),
+        ensureWorkspaceStoreSettings((context as any)?.queryClient),
       ]);
-      return { proposals: proposals || [], store };
-    } catch (err) {
+      return { proposals: proposals || [], store, loadError: null as string | null };
+    } catch (err: any) {
       console.error("[loader:workspace.turismo.propostas.index] Unhandled error:", err);
-      return { proposals: null, store: null };
+      return { proposals: null, store: null, loadError: err?.message || "Erro ao carregar propostas." };
     }
   },
   component: WorkspaceProposalsIndexPage,

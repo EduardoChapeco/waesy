@@ -364,15 +364,37 @@ export function CorporateVollConciergeView({
 
       </div>
 
-      {/* ── Vitrine Corporativa B2B Wooba: Locação de Carros (3 diárias / Faturado) ── */}
-      {(selectedQuickModule === "aluguel" || Boolean(selectedQuickModule)) && (
+      {/* ── Vitrine Corporativa B2B Wooba: Locação de Carros (apenas módulo Aluguel) ── */}
+      {selectedQuickModule === "aluguel" && (
         <div className="pt-2 border-t border-border/40">
           <CarRentalShowcaseRail
             mode="b2b"
-            title="Precisa de um carro?"
+            title="Locação Corporativa de Veículos"
             initialDays={3}
             isBrandedApp={isBrandedApp}
           />
+        </div>
+      )}
+
+      {selectedQuickModule && selectedQuickModule !== "aluguel" && (
+        <div className="pt-2 border-t border-border/40">
+          <div className="rounded-xl border border-border bg-muted/20 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-1">
+              <span className="text-xs font-bold text-foreground block">
+                Atendimento Corporativo: {selectedQuickModule.replace(/_/g, " ").toUpperCase()}
+              </span>
+              <p className="text-xs text-muted-foreground">
+                {isLinked
+                  ? "Acesse o Painel Corporativo da Empresa para solicitações com política e alçada de aprovação."
+                  : "Solicite o vínculo B2B ou envie sua demanda diretamente ao Concierge Corporativo abaixo."}
+              </p>
+            </div>
+            {isLinked && (
+              <Button asChild className="h-11 min-h-11 px-4 text-xs font-bold shrink-0">
+                <a href="/workspace/empresa/viagens">Abrir Painel da Empresa</a>
+              </Button>
+            )}
+          </div>
         </div>
       )}
 

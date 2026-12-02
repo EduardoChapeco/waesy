@@ -727,16 +727,28 @@ describe("Missao Waesy Omnichannel End-to-End (EARS-01 a EARS-09)", () => {
     expect(autoFill.applied).toBe(true);
     expect(db.tables.leads_crm[0].custom_fields.niche_id).toBe("real_estate");
 
-    // EARS-09: SLA & Waiting strict verification
-    const breachedWaiting = computeThreadSlaStatus({
+    // EARS-09: SLA & Waiting strict verification (team_delayed vs team_forgot)
+    const delayedWaiting = computeThreadSlaStatus({
       status: "open",
       lastCustomerMessageAt: minAgo(25),
       lastStaffReplyAt: minAgo(60),
       departmentSlaMinutes: 15,
       nowMs: now,
     });
+    expect(delayedWaiting.waitingForReply).toBe(true);
+    expect(delayedWaiting.waitingMinutes).toBe(25);
+    expect(delayedWaiting.slaStatus).toBe("at_risk");
+    expect(delayedWaiting.isForgottenToday).toBe(false);
+
+    const breachedWaiting = computeThreadSlaStatus({
+      status: "open",
+      lastCustomerMessageAt: minAgo(65),
+      lastStaffReplyAt: minAgo(90),
+      departmentSlaMinutes: 15,
+      nowMs: now,
+    });
     expect(breachedWaiting.waitingForReply).toBe(true);
-    expect(breachedWaiting.waitingMinutes).toBe(25);
+    expect(breachedWaiting.waitingMinutes).toBe(65);
     expect(breachedWaiting.slaStatus).toBe("breached");
     expect(breachedWaiting.isForgottenToday).toBe(true);
 

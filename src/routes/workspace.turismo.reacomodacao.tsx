@@ -10,8 +10,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet';
 import { toast } from 'sonner';
 import { useWorkspaceStore } from '@/lib/store-context';
-import { getStoreSettings } from '@/services/store.functions';
-import { listFlightChangeCases, createFlightChangeCase, updateChangeCaseWorkflow, calculateAnacRights } from '@/services/travel-reaccommodation.functions';
+import { ensureWorkspaceStoreSettings } from '@/lib/workspace-route-cache';
+import { listFlightChangeCases, createFlightChangeCase, updateChangeCaseWorkflow, calculateAnacRights, createFlightAlternative } from '@/services/travel-reaccommodation.functions';
 import { listCustomers } from '@/services/crm.functions';
 import { listFlightItineraries } from '@/services/travel-flights.functions';
 import type {
@@ -23,9 +23,9 @@ import type {
 
 export const Route = createFileRoute('/workspace/turismo/reacomodacao')({
   head: () => ({ meta: [{ title: 'Reacomodação ANAC | Workspace Waesy' }] }),
-  loader: async () => {
+  loader: async ({ context }) => {
     try {
-      const store = await getStoreSettings().catch(() => null);
+      const store = await ensureWorkspaceStoreSettings((context as any)?.queryClient);
       return { store };
     } catch (err) {
       console.error('[loader:workspace.turismo.reacomodacao] Unhandled error:', err);
@@ -54,6 +54,10 @@ export default function ReaccommodationPage() {
   const [passengerNotes, setPassengerNotes] = useState('');
   const [internalNotes, setInternalNotes] = useState('');
   const [isOcrLoading, setIsOcrLoading] = useState(false);
+  const [altCaseId, setAltCaseId] = useState<string | null>(null);
+  const [altSummary, setAltSummary] = useState('');
+  const [altCostDiff, setAltCostDiff] = useState('0');
+  const [altItineraryId, setAltItineraryId] = useState('');
 
   const previewRights = calculateAnacRights(changeReason, delayHours);
 
@@ -138,6 +142,30 @@ export default function ReaccommodationPage() {
     onSuccess: () => {
       toast.success('Status do caso atualizado!');
       queryClient.invalidateQueries({ queryKey: ['travel-flight-change-cases', storeId] });
+    },
+  });
+
+  const createAlternativeMutation = useMutation({
+    mutationFn: () =>
+      createFlightAlternative({
+        data: {
+          changeCaseId: altCaseId!,
+          itineraryId: altItineraryId || null,
+          source: 'manual',
+          differenceSummary: altSummary.trim() || null,
+          costDifference: Number(altCostDiff) || 0,
+        },
+      }),
+    onSuccess: () => {
+      toast.success('Alternativa de voo registrada!');
+      setAltCaseId(null);
+      setAltSummary('');
+      setAltCostDiff('0');
+      setAltItineraryId('');
+      queryClient.invalidateQueries({ queryKey: ['travel-flight-change-cases', storeId] });
+    },
+    onError: (err: any) => {
+      toast.error(err?.message || 'Erro ao adicionar alternativa de voo.');
     },
   });
 
@@ -360,15 +388,93 @@ export default function ReaccommodationPage() {
                 </div>
               )}
 
+              {/* Alternativas de Voo Registradas */}
+              {Array.isArray((c as any).alternatives) && (c as any).alternatives.length > 0 && (
+                <div className="p-3 rounded-lg border border-border/50 bg-muted/20 space-y-2">
+                  <span className="text-xs font-bold text-foreground block">
+                    Alternativas de Reacomodação ({(c as any).alternatives.length})
+                  </span>
+                  <div className="space-y-2">
+                    {(c as any).alternatives.map((alt: any) => (
+                      <div key={alt.id} className="flex flex-wrap items-center justify-between gap-2 text-xs p-2 rounded-md bg-background border border-border/40">
+                        <span className="text-foreground">{alt.difference_summary || 'Alternativa vinculada ao bilhete'}</span>
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-muted-foreground">
+                            Diferença: R$ {Number(alt.cost_difference || 0).toFixed(2)}
+                          </span>
+                          {alt.is_selected && (
+                            <span className="px-2 py-1 rounded-full bg-emerald-500/10 text-emerald-600 font-bold">
+                              Selecionada
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Formulário inline de Nova Alternativa */}
+              {altCaseId === c.id && (
+                <div className="p-3 rounded-lg border border-primary/30 bg-primary/5 space-y-3">
+                  <span className="text-xs font-bold text-foreground block">Nova Alternativa de Voo</span>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    <div className="md:col-span-2 space-y-1">
+                      <Label className="text-xs">Resumo / Novo Trecho e Horário</Label>
+                      <Input
+                        value={altSummary}
+                        onChange={(e) => setAltSummary(e.target.value)}
+                        placeholder="Ex: LATAM LA3410 14:30 GRU-MIA (+2h, sem custo)"
+                        className="h-11 min-h-11 text-xs"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-xs">Diferença de Custo (R$)</Label>
+                      <Input
+                        type="number"
+                        value={altCostDiff}
+                        onChange={(e) => setAltCostDiff(e.target.value)}
+                        className="h-11 min-h-11 text-xs"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <Button type="button" variant="ghost" className="h-11 min-h-11 text-xs" onClick={() => setAltCaseId(null)}>
+                      Cancelar
+                    </Button>
+                    <Button
+                      type="button"
+                      className="h-11 min-h-11 text-xs font-bold"
+                      disabled={createAlternativeMutation.isPending || (!altSummary.trim() && !altItineraryId)}
+                      onClick={() => createAlternativeMutation.mutate()}
+                    >
+                      {createAlternativeMutation.isPending ? 'Salvando...' : 'Salvar Alternativa'}
+                    </Button>
+                  </div>
+                </div>
+              )}
+
               {/* Ações Rápidas */}
               <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-border/40">
                 <Button
                   variant="outline"
                   className="h-11 min-h-11 px-4 text-xs font-bold gap-2 rounded-lg cursor-pointer w-full sm:w-auto focus-visible:ring-2 focus-visible:ring-ring"
+                  onClick={() => setAltCaseId(altCaseId === c.id ? null : c.id)}
+                >
+                  <Plane className="size-4 text-primary" />
+                  Adicionar Alternativa
+                </Button>
+                <Button
+                  variant="outline"
+                  className="h-11 min-h-11 px-4 text-xs font-bold gap-2 rounded-lg cursor-pointer w-full sm:w-auto focus-visible:ring-2 focus-visible:ring-ring"
                   onClick={() => {
-                    const approvalUrl = `${window.location.origin}/viajante/${c.id}`;
+                    if (!c.trip_id) {
+                      toast.error('Vincule este caso a uma viagem para gerar o link do Portal do Viajante.');
+                      return;
+                    }
+                    const approvalUrl = `${window.location.origin}/viajante/viagem/${c.trip_id}?tab=emergencia`;
                     navigator.clipboard.writeText(approvalUrl);
-                    toast.success('Link de análise e aceite da reacomodação copiado!');
+                    toast.success('Link do Portal do Viajante para análise da reacomodação copiado!');
                   }}
                 >
                   <Copy className="size-4 text-primary" />
@@ -438,12 +544,14 @@ export default function ReaccommodationPage() {
                       reader.onload = async () => {
                         try {
                           const base64Data = String(reader.result || '');
+                          const resolvedMime =
+                            file.type || (file.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg');
                           const ocrRes = await parseUniversalDocumentOCR({
                             data: {
                               files: [
                                 {
                                   base64: base64Data,
-                                  mimeType: (file.type as any) || 'application/pdf',
+                                  mimeType: resolvedMime as any,
                                   name: file.name,
                                 },
                               ],

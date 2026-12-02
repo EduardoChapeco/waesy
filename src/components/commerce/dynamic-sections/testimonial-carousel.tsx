@@ -72,7 +72,7 @@ export function TestimonialCarousel({
       const role = String(item?.role ?? item?.subtitle ?? "").trim() || undefined;
       const ratingNum = Number(item?.rating);
       const rating =
-        Number.isFinite(ratingNum) && ratingNum >= 1 ? Math.min(5, Math.round(ratingNum)) : 5;
+        Number.isFinite(ratingNum) && ratingNum >= 1 ? Math.min(5, Math.round(ratingNum)) : 0;
       return {
         id: String(item?.id || `tc_${idx}`),
         name: authorName,

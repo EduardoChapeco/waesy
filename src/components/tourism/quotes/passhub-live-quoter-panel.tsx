@@ -23,6 +23,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { HorizontalScrollStrip } from "@/components/tourism/shared/HorizontalScrollStrip";
 import {
   searchPassHubLiveQuoteFn,
   type PassHubActivityResultItem,
@@ -236,6 +237,9 @@ export function PassHubLiveQuoterPanel({
     cabin_class: f.cabinClass,
     baggage: f.baggageSummary,
     stops_count: f.stopsCount,
+    ...(f.connectionAirports?.length ? { connection_airports: f.connectionAirports } : {}),
+    ...(f.connectionWait ? { connection_wait: f.connectionWait, layover_duration: f.connectionWait } : {}),
+    ...(f.totalDuration ? { total_duration: f.totalDuration, duration: f.totalDuration } : {}),
     price_cents: f.sellingCents,
   });
 
@@ -289,7 +293,7 @@ export function PassHubLiveQuoterPanel({
           <div className="flex items-center gap-2">
             <SlidersHorizontal className="size-4 text-primary shrink-0" />
             <h3 className="font-bold text-foreground">
-              Cotação ao Vivo Multi-API (PassHub)
+              Cotação ao Vivo
             </h3>
           </div>
           <Link
@@ -297,7 +301,7 @@ export function PassHubLiveQuoterPanel({
             className="inline-flex items-center gap-2 text-xs font-semibold text-primary hover:underline min-h-11 sm:min-h-0 px-2 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <KeyRound className="size-3.5" />
-            <span>Credenciais GDS</span>
+            <span>Credenciais de Operadoras</span>
           </Link>
         </div>
 
@@ -594,26 +598,28 @@ export function PassHubLiveQuoterPanel({
           )}
 
           <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as PassHubSearchCategory)}>
-            <TabsList className="w-full justify-start overflow-x-auto flex-nowrap h-auto p-1">
-              <TabsTrigger value="packages" className="min-h-10 gap-2">
-                <Package className="size-3.5" /> Pacotes ({result.packages.length})
-              </TabsTrigger>
-              <TabsTrigger value="flights" className="min-h-10 gap-2">
-                <Plane className="size-3.5" /> Voos ({result.flights.length})
-              </TabsTrigger>
-              <TabsTrigger value="hotels" className="min-h-10 gap-2">
-                <Building2 className="size-3.5" /> Hotéis ({result.hotels.length})
-              </TabsTrigger>
-              <TabsTrigger value="transfers" className="min-h-10 gap-2">
-                <CarFront className="size-3.5" /> Transfers ({result.transfers.length})
-              </TabsTrigger>
-              <TabsTrigger value="activities" className="min-h-10 gap-2">
-                <Compass className="size-3.5" /> Passeios ({result.activities.length})
-              </TabsTrigger>
-              <TabsTrigger value="cars" className="min-h-10 gap-2">
-                <CarFront className="size-3.5" /> Carros ({result.cars.length})
-              </TabsTrigger>
-            </TabsList>
+            <HorizontalScrollStrip ariaLabel="Categorias de cotação ao vivo">
+              <TabsList className="w-max min-w-full justify-start flex-nowrap h-auto p-1">
+                <TabsTrigger value="packages" className="min-h-10 gap-2 shrink-0">
+                  <Package className="size-3.5" /> Pacotes ({result.packages.length})
+                </TabsTrigger>
+                <TabsTrigger value="flights" className="min-h-10 gap-2 shrink-0">
+                  <Plane className="size-3.5" /> Voos ({result.flights.length})
+                </TabsTrigger>
+                <TabsTrigger value="hotels" className="min-h-10 gap-2 shrink-0">
+                  <Building2 className="size-3.5" /> Hotéis ({result.hotels.length})
+                </TabsTrigger>
+                <TabsTrigger value="transfers" className="min-h-10 gap-2 shrink-0">
+                  <CarFront className="size-3.5" /> Transfers ({result.transfers.length})
+                </TabsTrigger>
+                <TabsTrigger value="activities" className="min-h-10 gap-2 shrink-0">
+                  <Compass className="size-3.5" /> Passeios ({result.activities.length})
+                </TabsTrigger>
+                <TabsTrigger value="cars" className="min-h-10 gap-2 shrink-0">
+                  <CarFront className="size-3.5" /> Carros ({result.cars.length})
+                </TabsTrigger>
+              </TabsList>
+            </HorizontalScrollStrip>
 
             <TabsContent value="packages" className="pt-3 space-y-3">
               {result.packages.length === 0 ? (

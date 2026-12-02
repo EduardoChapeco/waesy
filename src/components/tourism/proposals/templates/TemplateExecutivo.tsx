@@ -5,6 +5,7 @@
 import type React from "react";
 import { type Proposal } from "@/services/proposals";
 import { formatCurrency, formatDate } from "@/lib/formatters";
+import { formatFlightStopsSummary } from "@/lib/tourism/flight-connections";
 import {
   getTourMetaLine,
   getTransferBadgeLabel,
@@ -33,7 +34,7 @@ import {
   Utensils,
   FileText,
 } from "lucide-react";
-import { buildBaseViewModel } from "@/lib/adapters";
+import { buildBaseViewModel } from "@/lib/tourism/adapters";
 import { resolveProposalCanvasTheme } from "@/lib/tourism/proposal-theme-palettes";
 
 interface TemplateProps {
@@ -184,9 +185,7 @@ export default function TemplateExecutivo({ proposal: p, agency }: TemplateProps
                     <div className="flex-1 px-6 flex flex-col items-center">
                       <div className="w-full h-px border-t border-dashed p-border-main mb-2" />
                       <div className="text-xs p-text-faint uppercase font-bold tracking-widest">
-                        {(f.stops_count ?? f.stops ?? 0) === 0
-                          ? "Direto"
-                          : `${f.stops_count ?? f.stops} paradas`}
+                        {formatFlightStopsSummary(f, { compactDirectLabel: true })}
                       </div>
                     </div>
                     <div className="text-center">

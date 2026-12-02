@@ -18,6 +18,7 @@ import type {
 } from "@/services/travel-proposal.functions";
 import { generateProposalItineraryAI } from "@/services/travel-proposal.functions";
 import { listHotelsBank } from "@/services/travel-catalog.functions";
+import { slugifyHotelName } from "@/lib/data/hotels-resorts-catalog";
 import { listTravelSuppliers } from "@/services/travel-suppliers.functions";
 import {
   buildInstallmentOptionsFromPolicy,
@@ -29,6 +30,8 @@ import { StudioSupplierInstallmentsCard } from "@/components/tourism/studio/Stud
 import { CustomerSearchCombobox } from "@/components/crm/CustomerSearchCombobox";
 import { listGroupTours } from "@/services/group-tours.functions";
 import { CANONICAL_DESTINATIONS } from "@/lib/tourism/destinations-catalog";
+import { TravelPetsEditor } from "@/components/tourism/shared/TravelPetsEditor";
+import { normalizeTravelPetsList } from "@/lib/tourism/pets";
 import { PassHubLiveQuoterPanel } from "@/components/tourism/quotes/passhub-live-quoter-panel";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -47,12 +50,18 @@ import { Plus, Minus, Trash, Copy, Plane, Building2, Calendar, DollarSign, Info,
 import { searchGlobalAirports } from "@/services/tourism-airports.functions";
 import { CruiseRouteSvgMap } from "@/components/tourism/shared/CruiseRouteSvgMap";
 import { CURATED_AIRPORT_COORDINATES, normalizeIataCode, resolveCruisePortCoordinates } from "@/lib/tourism/flight-route-geometry";
+import {
+  resolveFlightStopsCount,
+  syncFlightConnectionDetails,
+  type FlightConnectionDetail,
+} from "@/lib/tourism/flight-connections";
 import { StudioMapWidget } from "./StudioMapWidget";
 import {
   computeExtraServicesChargeCents,
   extractImageUrlsFromMedia,
   normalizeCruisesList,
   normalizeEntityMediaList,
+  resolveFlightSegmentDirection,
   resolveTransferDisplayTitle,
   resolveTransferKindBadge,
   sortTransfersChronologically,
@@ -159,6 +168,14 @@ interface StudioSidebarEditorProps {
  onChange: (patch: Partial<TravelProposalDTO>) => void;
  activeTabOverride?: string;
  onTabChange?: (tab: string) => void;
+ onWebPageSaved?: (
+   webPage: NonNullable<TravelProposalDTO["web_page"]>,
+   meta?: {
+     proposalStatus?: TravelProposalDTO["status"];
+     validUntil?: string | null;
+     snapshotHash?: string | null;
+   },
+ ) => void;
 }
 
 export function StudioSidebarEditor({
@@ -166,6 +183,7 @@ export function StudioSidebarEditor({
   onChange,
   activeTabOverride,
   onTabChange,
+  onWebPageSaved,
 }: StudioSidebarEditorProps) {
   const { data: hotelsBank = [], isLoading: isLoadingHotelsBank } = useQuery({
     queryKey: ["hotels-bank-studio"],
@@ -515,11 +533,27 @@ export function StudioSidebarEditor({
  if (!hotel) return;
 
  const firstRoom = hotel.room_categories?.[0];
+ const hotelSlug = hotel.canonical_slug || slugifyHotelName(hotel.name || "");
  const newHotel: HotelOptionDTO = {
  id: "ht_" + Math.random().toString(36).substring(2, 7),
+ hotel_id: hotel.id,
+ global_hotel_id: hotel.global_hotel_id || null,
+ hotel_slug: hotelSlug,
  hotel_name: hotel.name,
  stars: hotel.stars || 4,
  room_type: firstRoom?.name || "Apartamento Superior",
+ room_snapshot: firstRoom
+   ? {
+       id: firstRoom.id,
+       name: firstRoom.name,
+       description: firstRoom.description || "",
+       size_m2: firstRoom.size_m2 || 0,
+       bedding: firstRoom.bedding || "",
+       max_guests: firstRoom.max_guests || 2,
+       amenities: firstRoom.amenities || [],
+       cover_photo_url: firstRoom.cover_photo_url || null,
+     }
+   : undefined,
  board_basis: (hotel.regime_options?.[0] as any) || "all_inclusive",
  checkin_date: proposal.travel_start_date || "",
  checkout_date: proposal.travel_end_date || "",
@@ -558,6 +592,11 @@ export function StudioSidebarEditor({
      arrival_time: "",
      baggage_included: "",
      stops_count: 0,
+     stops: 0,
+     total_duration: "",
+     connection_wait: "",
+     connection_airports: [],
+     connection_details: [],
    };
    onChange({ flights: [...proposal.flights, newFlight] });
  };
@@ -576,10 +615,37 @@ export function StudioSidebarEditor({
    if (field === "airline_name") next.airline = val;
    if (field === "origin_iata") next.origin = val;
    if (field === "destination_iata") next.destination = val;
-   if (field === "stops_count") next.stops = Number(val) || 0;
+   if (field === "total_duration") next.duration = val;
+   if (field === "connection_wait") {
+     next.layover_duration = val;
+     if (Array.isArray(next.connection_details) && next.connection_details.length > 0) {
+       next.connection_details = next.connection_details.map((det, idx) =>
+         idx === 0 ? { ...det, layover_duration: val } : det,
+       );
+     }
+   }
+   if (field === "stops_count") {
+     const parsedStops = Math.max(0, Number(val) || 0);
+     next.stops = parsedStops;
+     next.stops_count = parsedStops;
+     if (parsedStops === 0) {
+       next.connection_airports = [];
+       next.connection_details = [];
+       next.connection_wait = "";
+       next.layover_duration = "";
+       next.legs = undefined;
+     }
+   }
    return next;
  }),
  });
+ };
+
+ const handleFlightPatch = (id: string | undefined, patch: Partial<FlightSegmentDTO>) => {
+   if (!id) return;
+   onChange({
+     flights: proposal.flights.map((f) => (f.id === id ? { ...f, ...patch } : f)),
+   });
  };
 
  // Helpers de Hotéis
@@ -828,21 +894,24 @@ export function StudioSidebarEditor({
 
  const flightWaypoints = React.useMemo(() => {
    const points: { id: string; lat: number; lng: number; label: string }[] = [];
+   const pushAirportCode = (rawCode: unknown) => {
+     const iata = normalizeIataCode(rawCode);
+     if (iata && CURATED_AIRPORT_COORDINATES[iata]) {
+       const coord = CURATED_AIRPORT_COORDINATES[iata];
+       if (!points.some((p) => p.id === iata)) {
+         points.push({ id: iata, lat: coord.lat, lng: coord.lng, label: `${coord.city || iata} (${iata})` });
+       }
+     }
+   };
    (proposal.flights || []).forEach((f: any) => {
-     const oIata = normalizeIataCode(f.origin_iata || f.origin_code || f.origin);
-     const dIata = normalizeIataCode(f.destination_iata || f.destination_code || f.destination);
-     if (oIata && CURATED_AIRPORT_COORDINATES[oIata]) {
-       const coord = CURATED_AIRPORT_COORDINATES[oIata];
-       if (!points.some((p) => p.id === oIata)) {
-         points.push({ id: oIata, lat: coord.lat, lng: coord.lng, label: `${coord.city || oIata} (${oIata})` });
-       }
+     pushAirportCode(f.origin_iata || f.origin_code || f.origin);
+     if (Array.isArray(f.connection_airports)) {
+       f.connection_airports.forEach(pushAirportCode);
      }
-     if (dIata && CURATED_AIRPORT_COORDINATES[dIata]) {
-       const coord = CURATED_AIRPORT_COORDINATES[dIata];
-       if (!points.some((p) => p.id === dIata)) {
-         points.push({ id: dIata, lat: coord.lat, lng: coord.lng, label: `${coord.city || dIata} (${dIata})` });
-       }
+     if (Array.isArray(f.connection_details)) {
+       f.connection_details.forEach((d: any) => pushAirportCode(d?.iata));
      }
+     pushAirportCode(f.destination_iata || f.destination_code || f.destination);
    });
 
    (currentCruises || []).forEach((c) => {
@@ -880,11 +949,13 @@ export function StudioSidebarEditor({
 
  const handleAddTransfer = () => {
    const nextTransfer = {
-     type: "private",
+     type: "shared",
+     is_private: false,
      description: `Transfer Aeroporto ↔ Hotel (${proposal.destination_city || "Destino"})`,
-     vehicle: "Van Executiva",
+     vehicle: "Transfer Regular",
+     vehicle_type: "Transfer Regular",
      date: proposal.travel_start_date || "",
-     notes: "Receptivo privativo com placa nominal",
+     notes: "Transfer regular compartilhado",
    };
    onChange({ transfers: [...currentTransfers, nextTransfer as any] });
  };
@@ -1412,12 +1483,29 @@ export function StudioSidebarEditor({
             <ImageUpload
               value={String(studioCustomFields.agency_logo_url || proposal.agency_logo_url || "")}
               onChange={(url) => {
-                updateStudioCustomField("agency_logo_url", url);
-                onChange({ agency_logo_url: url });
+                const nextCf = { ...studioCustomFields };
+                if (url && url.trim()) nextCf.agency_logo_url = url.trim();
+                else delete nextCf.agency_logo_url;
+                onChange({
+                  agency_logo_url: url,
+                  custom_fields: nextCf,
+                  pricing: {
+                    ...proposal.pricing,
+                    custom_fields: nextCf,
+                  } as any,
+                });
               }}
               onRemove={() => {
-                updateStudioCustomField("agency_logo_url", null);
-                onChange({ agency_logo_url: "" });
+                const nextCf = { ...studioCustomFields };
+                delete nextCf.agency_logo_url;
+                onChange({
+                  agency_logo_url: "",
+                  custom_fields: nextCf,
+                  pricing: {
+                    ...proposal.pricing,
+                    custom_fields: nextCf,
+                  } as any,
+                });
               }}
               aspectPreset="free"
               bucket="cms-media"
@@ -2301,7 +2389,7 @@ export function StudioSidebarEditor({
  onClick={() => setPassHubTabOpen((prev) => (prev === "voos" ? null : "voos"))}
  className="h-11 sm:h-8 text-xs rounded-lg gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
  >
- <Search className="size-3.5" /> Cotar PassHub
+ <Search className="size-3.5" /> Cotar Tarifas
  </Button>
  <Button
  type="button"
@@ -2325,22 +2413,54 @@ export function StudioSidebarEditor({
  initialDepartureDate={proposal.travel_start_date || ""}
  initialReturnDate={proposal.travel_end_date || ""}
  onAddFlight={(flight) => {
- onChange({ flights: [...proposal.flights, flight] });
- toast.success(`Voo ${flight.airline_name || flight.airline} importado para a proposta!`);
+   const nextIdx = proposal.flights.length;
+   const dir = resolveFlightSegmentDirection(
+     { ...flight, type: nextIdx === 0 ? "outbound" : undefined, leg: nextIdx === 0 ? "ida" : undefined },
+     nextIdx,
+     [...proposal.flights, flight],
+   );
+   const normalizedFlight: FlightSegmentDTO = {
+     ...flight,
+     leg: dir,
+     type: dir === "volta" ? "return" : "outbound",
+   };
+   onChange({ flights: [...proposal.flights, normalizedFlight] });
+   toast.success(`Voo ${flight.airline_name || flight.airline} importado para a proposta!`);
  }}
  onImportPackage={(pkg) => {
  if (pkg.includedItems?.length) {
  onChange({ includes: Array.from(new Set([...(proposal.includes || []), ...pkg.includedItems])) });
  }
- toast.success(`Pacote "${pkg.packageName}" consultado via PassHub!`);
+ toast.success(`Pacote "${pkg.packageName}" consultado com sucesso!`);
  }}
  />
  )}
 
- {proposal.flights.map((f, idx) => (
- <div key={f.id} className="p-3 rounded-lg bg-muted/40 border border-border/40 space-y-2">
+ {proposal.flights.map((f, idx) => {
+ const dir = resolveFlightSegmentDirection(f, idx, proposal.flights);
+ const resolvedStops = resolveFlightStopsCount(f);
+ return (
+ <div key={f.id || idx} className="p-3 rounded-lg bg-muted/40 border border-border/40 space-y-3">
  <div className="flex items-center justify-between gap-2 text-xs font-bold">
- <span>Trecho #{idx + 1} ({f.type === "outbound" ? "Ida" : "Volta"})</span>
+ <div className="flex items-center gap-2 min-w-0">
+ <span>Trecho #{idx + 1}</span>
+ <select
+ aria-label={`Direção do trecho ${idx + 1}`}
+ value={dir}
+ onChange={(e) => {
+   const nextDir = e.target.value as "ida" | "volta" | "trecho";
+   handleFlightPatch(f.id, {
+     leg: nextDir,
+     type: nextDir === "volta" ? "return" : "outbound",
+   });
+ }}
+ className="h-11 sm:h-8 rounded-md bg-background border border-border px-2 text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+ >
+ <option value="ida">Ida</option>
+ <option value="volta">Volta</option>
+ <option value="trecho">Trecho Interno</option>
+ </select>
+ </div>
  <div className="flex items-center gap-1 shrink-0">
  <Button
  type="button"
@@ -2368,18 +2488,24 @@ export function StudioSidebarEditor({
  </div>
 
  <div className="grid grid-cols-2 gap-2">
+ <div>
+ <label className="text-3xs font-mono uppercase text-muted-foreground">Cia Aérea</label>
  <Input
  placeholder="Cia (Ex: GOL, LATAM)"
  value={f.airline_name || f.airline || ""}
  onChange={(e) => { handleFlightChange(f.id, "airline_name", e.target.value); handleFlightChange(f.id, "airline", e.target.value); }}
- className="h-11 sm:h-8 text-xs rounded-lg"
+ className="h-11 sm:h-8 text-xs rounded-lg mt-1"
  />
+ </div>
+ <div>
+ <label className="text-3xs font-mono uppercase text-muted-foreground">Nº do Voo</label>
  <Input
  placeholder="Nº Voo (Ex: LA3241)"
  value={f.flight_number || ""}
  onChange={(e) => handleFlightChange(f.id, "flight_number", e.target.value)}
- className="h-11 sm:h-8 text-xs rounded-lg"
+ className="h-11 sm:h-8 text-xs rounded-lg mt-1"
  />
+ </div>
  </div>
 
  <div className="grid grid-cols-2 gap-2">
@@ -2420,49 +2546,60 @@ export function StudioSidebarEditor({
  </div>
  </div>
 
+ <div className="grid grid-cols-2 gap-2">
+   <div>
+     <label className="text-3xs font-mono uppercase text-muted-foreground">Data de Embarque</label>
+     <Input
+       type="date"
+       value={f.departure_date || (f as any).date || ""}
+       onChange={(e) => { handleFlightChange(f.id, "departure_date", e.target.value); handleFlightChange(f.id, "date" as any, e.target.value); }}
+       className="h-11 sm:h-8 text-xs rounded-lg mt-1"
+     />
+   </div>
+   <div>
+     <label className="text-3xs font-mono uppercase text-muted-foreground">Paradas / Conexões</label>
+     <select
+       aria-label="Paradas e conexões do voo"
+       value={Math.min(2, resolvedStops)}
+       onChange={(e) => handleFlightChange(f.id, "stops_count", Number(e.target.value))}
+       className="w-full h-11 sm:h-8 text-xs rounded-lg bg-background border border-border px-2 mt-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+     >
+       <option value={0}>Voo Direto</option>
+       <option value={1}>1 Parada / Conexão</option>
+       <option value={2}>2+ Paradas</option>
+     </select>
+   </div>
+ </div>
+
  <FlightConnectionEditorField
    flight={f}
-   onUpdateConnections={(nextConns) => {
-     onChange({
-       flights: proposal.flights.map((seg) =>
-         seg.id === f.id
-           ? {
-               ...seg,
-               connection_airports: nextConns,
-               stops_count: Math.max(nextConns.length, Number(seg.stops_count ?? seg.stops ?? 0)),
-               stops: Math.max(nextConns.length, Number(seg.stops_count ?? seg.stops ?? 0)),
-             }
-           : seg,
-       ),
-     });
-   }}
+   resolvedStops={resolvedStops}
+   onPatchFlight={(patch) => handleFlightPatch(f.id, patch)}
  />
 
- <Input
- placeholder="Bagagem (Ex: 1x 10kg + Mochila)"
- value={typeof f.baggage_included === "boolean" ? (f.baggage_included ? "Inclusa" : "Não inclusa") : (f.baggage_included || "")}
- onChange={(e) => handleFlightChange(f.id, "baggage_included", e.target.value)}
- className="h-11 sm:h-8 text-xs rounded-lg"
- />
  <div className="grid grid-cols-2 gap-2">
-   <Input
-     type="date"
-     value={f.departure_date || (f as any).date || ""}
-     onChange={(e) => { handleFlightChange(f.id, "departure_date", e.target.value); handleFlightChange(f.id, "date" as any, e.target.value); }}
-     className="h-11 sm:h-8 text-xs rounded-lg"
-   />
-   <select
-     value={f.stops_count ?? f.stops ?? 0}
-     onChange={(e) => handleFlightChange(f.id, "stops_count", Number(e.target.value))}
-     className="h-11 sm:h-8 text-xs rounded-lg bg-background border border-border px-2"
-   >
-     <option value={0}>Voo Direto</option>
-     <option value={1}>1 Parada / Conexão</option>
-     <option value={2}>2+ Paradas</option>
-   </select>
+   <div>
+     <label className="text-3xs font-mono uppercase text-muted-foreground">Duração Total</label>
+     <Input
+       placeholder="Ex: 6h 40m"
+       value={f.total_duration || f.duration || ""}
+       onChange={(e) => handleFlightChange(f.id, "total_duration", e.target.value)}
+       className="h-11 sm:h-8 text-xs rounded-lg mt-1"
+     />
+   </div>
+   <div>
+     <label className="text-3xs font-mono uppercase text-muted-foreground">Bagagem Inclusa</label>
+     <Input
+       placeholder="Ex: 1x 10kg + Mochila"
+       value={typeof f.baggage_included === "boolean" ? (f.baggage_included ? "Inclusa" : "Não inclusa") : (f.baggage_included || "")}
+       onChange={(e) => handleFlightChange(f.id, "baggage_included", e.target.value)}
+       className="h-11 sm:h-8 text-xs rounded-lg mt-1"
+     />
+   </div>
  </div>
  </div>
- ))}
+ );
+ })}
 
           {/* Seção de Captura e Sincronização do Mapa Geodésico */}
           <div className="pt-3 border-t border-border/50 space-y-2">
@@ -2511,7 +2648,7 @@ export function StudioSidebarEditor({
  onClick={() => setPassHubTabOpen((prev) => (prev === "hotel" ? null : "hotel"))}
  className="h-11 sm:h-8 text-xs rounded-lg gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
  >
- <Search className="size-3.5" /> Cotar PassHub
+ <Search className="size-3.5" /> Cotar Tarifas
  </Button>
  <Button
  type="button"
@@ -2580,7 +2717,7 @@ export function StudioSidebarEditor({
  hotels: [...proposal.hotels, hotelOption],
  cover_image_url: proposal.cover_image_url || hotel.image_url || "",
  });
- toast.success(`Hotel ${hotelOption.hotel_name} importado do PassHub!`);
+ toast.success(`Hotel ${hotelOption.hotel_name} importado com sucesso!`);
  }}
  onImportPackage={(pkg) => {
  if (pkg.hotelName) {
@@ -2704,7 +2841,27 @@ export function StudioSidebarEditor({
  <button
  key={rc.id}
  type="button"
- onClick={() => handleHotelChange(h.id, "room_type", rc.name)}
+ onClick={() => {
+   const nextHotels = (proposal.hotels || []).map((item: any) =>
+     item.id === h.id
+       ? {
+           ...item,
+           room_type: rc.name,
+           room_snapshot: {
+             id: rc.id,
+             name: rc.name,
+             description: rc.description || "",
+             size_m2: rc.size_m2 || 0,
+             bedding: rc.bedding || "",
+             max_guests: rc.max_guests || 2,
+             amenities: rc.amenities || [],
+             cover_photo_url: rc.cover_photo_url || null,
+           },
+         }
+       : item,
+   );
+   onChange({ hotels: nextHotels });
+ }}
  className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
  "px-2 py-1 rounded text-2xs border transition-colors cursor-pointer",
  h.room_type === rc.name
@@ -2741,6 +2898,19 @@ export function StudioSidebarEditor({
  </div>
  );
  })}
+
+ <TravelPetsEditor
+   value={normalizeTravelPetsList((proposal.custom_fields as any)?.pets)}
+   onChange={(nextPets) =>
+     onChange({
+       custom_fields: {
+         ...((proposal.custom_fields as Record<string, unknown>) || {}),
+         pets: nextPets,
+         pets_count: nextPets.length,
+       },
+     })
+   }
+ />
  </TabsContent>
 
  {/* ── ABA 4: ROTEIRO DIA A DIA ── */}
@@ -3422,7 +3592,7 @@ export function StudioSidebarEditor({
            onClick={() => setPassHubTabOpen((prev) => (prev === "servicos" ? null : "servicos"))}
            className="h-11 text-xs rounded-lg gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
          >
-           <Search className="size-3.5" /> Cotar PassHub
+           <Search className="size-3.5" /> Cotar Tarifas
          </Button>
          <Button
            type="button"
@@ -4310,7 +4480,7 @@ export function StudioSidebarEditor({
        onClick={() => setPassHubTabOpen((prev) => (prev === "opcoes" ? null : "opcoes"))}
        className="h-11 sm:h-8 text-xs rounded-lg gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
      >
-       <Search className="size-3.5" /> Buscar Opção PassHub
+       <Search className="size-3.5" /> Buscar Opção
      </Button>
    </div>
 
@@ -4399,14 +4569,14 @@ export function StudioSidebarEditor({
            },
          };
          onChange({ options: [...existing, nextOpt] });
-         toast.success(`"${opt.optionLabel}" adicionada via PassHub!`);
+         toast.success(`"${opt.optionLabel}" adicionada à proposta!`);
        }}
      />
    )}
 
    {(!proposal.options || proposal.options.length === 0) ? (
      <div className="p-4 text-center rounded-lg bg-muted/30 border border-dashed border-border/60 text-xs text-muted-foreground">
-       Nenhuma opção comparativa cadastrada. Crie cenários diferentes (ex: Hotel 4 Estrelas vs Resort All Inclusive) ou importe direto do PassHub acima.
+       Nenhuma opção comparativa cadastrada. Crie cenários diferentes (ex: Hotel 4 Estrelas vs Resort All Inclusive) ou importe pelo buscador acima.
      </div>
    ) : (
      <div className="space-y-3">
@@ -4547,7 +4717,7 @@ export function StudioSidebarEditor({
  </TabsContent>
 
         <TabsContent value="web" className="space-y-4 mt-0">
-          <ProposalWebPageBuilder proposal={proposal} onChange={onChange} />
+          <ProposalWebPageBuilder proposal={proposal} onChange={onChange} onSaved={onWebPageSaved} />
         </TabsContent>
    </div>
  </Tabs>
@@ -4558,15 +4728,22 @@ export function StudioSidebarEditor({
 
 function FlightConnectionEditorField({
   flight,
-  onUpdateConnections,
+  resolvedStops,
+  onPatchFlight,
 }: {
   flight: FlightSegmentDTO;
-  onUpdateConnections: (nextConnections: string[]) => void;
+  resolvedStops: number;
+  onPatchFlight: (patch: Partial<FlightSegmentDTO>) => void;
 }) {
   const [query, setQuery] = useState("");
   const currentConnections: string[] = Array.isArray(flight.connection_airports)
     ? flight.connection_airports
     : [];
+  const currentDetails: FlightConnectionDetail[] = syncFlightConnectionDetails(
+    currentConnections,
+    flight.connection_details,
+    flight.connection_wait || flight.layover_duration,
+  );
 
   const { data: airportSuggestionsRes } = useQuery({
     queryKey: ["studio-airport-autocomplete", query],
@@ -4577,23 +4754,62 @@ function FlightConnectionEditorField({
 
   const suggestions = airportSuggestionsRes?.airports || [];
 
-  const handleAddCode = (rawCode: string) => {
+  const commitConnections = (nextConns: string[], nextDetails?: FlightConnectionDetail[]) => {
+    const syncedDetails = syncFlightConnectionDetails(
+      nextConns,
+      nextDetails ?? currentDetails,
+      flight.connection_wait || flight.layover_duration,
+    );
+    const nextStops = nextConns.length > 0 ? Math.max(nextConns.length, resolvedStops) : 0;
+    const firstWait = syncedDetails[0]?.layover_duration || "";
+    onPatchFlight({
+      connection_airports: nextConns,
+      connection_details: syncedDetails,
+      connection_wait: nextConns.length > 0 ? (firstWait || flight.connection_wait || "") : "",
+      layover_duration: nextConns.length > 0 ? (firstWait || flight.layover_duration || "") : "",
+      stops_count: nextStops,
+      stops: nextStops,
+    });
+  };
+
+  const handleAddCode = (rawCode: string, city?: string) => {
     const clean = rawCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 3);
     if (clean.length !== 3) {
       toast.info("Informe um código IATA válido com 3 letras (ex: GRU, VCP, BSB).");
       return;
     }
     if (!currentConnections.includes(clean)) {
-      onUpdateConnections([...currentConnections, clean]);
+      const nextConns = [...currentConnections, clean];
+      const nextDetails: FlightConnectionDetail[] = [
+        ...currentDetails,
+        {
+          iata: clean,
+          ...(city ? { city } : {}),
+          ...(currentConnections.length === 0 && (flight.connection_wait || flight.layover_duration)
+            ? { layover_duration: flight.connection_wait || flight.layover_duration }
+            : {}),
+        },
+      ];
+      commitConnections(nextConns, nextDetails);
     }
     setQuery("");
+  };
+
+  const handleUpdateConnectionWaitForIata = (idx: number, value: string) => {
+    const nextDetails = currentDetails.map((det, i) =>
+      i === idx ? { ...det, layover_duration: value } : det,
+    );
+    onPatchFlight({
+      connection_details: nextDetails,
+      ...(idx === 0 ? { connection_wait: value, layover_duration: value } : {}),
+    });
   };
 
   return (
     <div className="space-y-2 pt-1">
       <div className="flex items-center justify-between gap-2">
         <label className="text-3xs font-mono uppercase text-muted-foreground">
-          Conexões / Escalas (IATA)
+          Conexões / Escalas (IATA) & Tempo
         </label>
         {currentConnections.length > 0 && (
           <span className="text-3xs font-mono text-primary font-semibold">
@@ -4603,19 +4819,58 @@ function FlightConnectionEditorField({
       </div>
 
       {currentConnections.length > 0 && (
-        <div className="flex flex-wrap gap-1">
-          {currentConnections.map((code, idx) => (
-            <button
-              key={`${code}-${idx}`}
-              type="button"
-              onClick={() => onUpdateConnections(currentConnections.filter((_, i) => i !== idx))}
-              aria-label={`Remover conexão ${code}`}
-              className="inline-flex items-center gap-1 px-2 py-1 min-h-11 sm:min-h-0 rounded-md border border-border bg-card text-xs font-mono font-bold text-foreground hover:border-destructive cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <span>{code}</span>
-              <X className="size-3 text-muted-foreground" />
-            </button>
-          ))}
+        <div className="space-y-2">
+          {currentConnections.map((code, idx) => {
+            const detail = currentDetails[idx];
+            return (
+              <div
+                key={`${code}-${idx}`}
+                className="flex items-center gap-2 p-2 rounded-lg border border-border bg-card"
+              >
+                <button
+                  type="button"
+                  onClick={() =>
+                    commitConnections(
+                      currentConnections.filter((_, i) => i !== idx),
+                      currentDetails.filter((_, i) => i !== idx),
+                    )
+                  }
+                  aria-label={`Remover conexão ${code}`}
+                  className="inline-flex items-center gap-1 px-2 py-1 min-h-11 sm:min-h-7 rounded-md bg-muted/60 text-xs font-mono font-bold text-foreground hover:text-destructive cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <span>{code}</span>
+                  <X className="size-3 text-muted-foreground" />
+                </button>
+                <Input
+                  aria-label={`Tempo de conexão em ${code}`}
+                  placeholder={`Tempo em ${code} (Ex: 1h 45m)`}
+                  value={detail?.layover_duration || ""}
+                  onChange={(e) => handleUpdateConnectionWaitForIata(idx, e.target.value)}
+                  className="h-11 sm:h-7 text-xs rounded-md flex-1"
+                />
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {resolvedStops > 0 && currentConnections.length === 0 && (
+        <div>
+          <label className="text-3xs font-mono uppercase text-muted-foreground">
+            Tempo de Conexão / Espera
+          </label>
+          <Input
+            aria-label="Tempo de conexão do trecho"
+            placeholder="Ex: 1h 45m (informe também o IATA abaixo se desejar)"
+            value={flight.connection_wait || flight.layover_duration || ""}
+            onChange={(e) =>
+              onPatchFlight({
+                connection_wait: e.target.value,
+                layover_duration: e.target.value,
+              })
+            }
+            className="h-11 sm:h-8 text-xs rounded-lg mt-1"
+          />
         </div>
       )}
 
@@ -4630,7 +4885,7 @@ function FlightConnectionEditorField({
               if (/^[a-zA-Z]{3}$/.test(query.trim())) {
                 handleAddCode(query);
               } else if (suggestions[0]?.iata_code) {
-                handleAddCode(suggestions[0].iata_code);
+                handleAddCode(suggestions[0].iata_code, suggestions[0].city);
               }
             }
           }}
@@ -4640,7 +4895,7 @@ function FlightConnectionEditorField({
           type="button"
           variant="outline"
           size="sm"
-          onClick={() => handleAddCode(suggestions[0]?.iata_code || query)}
+          onClick={() => handleAddCode(suggestions[0]?.iata_code || query, suggestions[0]?.city)}
           disabled={!query.trim()}
           className="h-11 sm:h-8 px-3 text-xs rounded-lg shrink-0 focus-visible:ring-2 focus-visible:ring-ring"
         >
@@ -4654,7 +4909,7 @@ function FlightConnectionEditorField({
             <button
               key={ap.iata_code}
               type="button"
-              onClick={() => handleAddCode(ap.iata_code)}
+              onClick={() => handleAddCode(ap.iata_code, ap.city)}
               className="w-full px-3 py-2 min-h-11 sm:min-h-0 text-left text-xs hover:bg-muted/60 flex items-center justify-between gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <span className="font-medium text-foreground">

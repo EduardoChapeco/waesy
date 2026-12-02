@@ -223,15 +223,17 @@ export interface PwaTelemetrySummary {
 }
 
 export const getPwaTelemetryMetrics = createServerFn({ method: "GET" })
-  .handler(async (): Promise<PwaTelemetrySummary> => {
+  .validator(z.object({ storeId: z.string().uuid().optional() }).optional())
+  .handler(async ({ data }): Promise<PwaTelemetrySummary> => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
-    assertStoreAccess(identity, ["owner", "admin", "manager"]);
+    const targetStoreId = data?.storeId || identity.store_id;
+    assertStoreAccess(identity, ["owner", "admin", "manager"], targetStoreId);
 
     const { data: rows, error } = await supabase
       .from("pwa_telemetry")
       .select("id, event_type, platform, created_at")
-      .eq("store_id", identity.store_id)
+      .eq("store_id", targetStoreId)
       .order("created_at", { ascending: false })
       .limit(100);
 

@@ -190,8 +190,11 @@ export const listQuotes = createServerFn({ method: "GET" })
  const { data: rows, error } = await query;
  if (error) throw new Error(`Erro ao listar orçamentos: ${error.message}`);
 
- const hasMore = rows.length > data.limit;
- const items = hasMore ? rows.slice(0, data.limit) : rows;
+ const filteredRows = (rows || []).filter(
+   (r: any) => !(String(r.quote_number || "").startsWith("PROP-") && ((r.quote_items as any)?.[0]?.count ?? 0) === 0),
+ );
+ const hasMore = filteredRows.length > data.limit;
+ const items = hasMore ? filteredRows.slice(0, data.limit) : filteredRows;
 
  return {
  items: items.map((r) => ({
@@ -451,13 +454,42 @@ export const updateQuoteStatus = createServerFn({ method: "POST" })
  updateData.rejection_reason = data.rejection_reason ?? null;
  }
 
- const { error } = await db
+ const { data: quoteRow, error } = await db
  .from("quotes")
  .update(updateData)
  .eq("id", data.quote_id)
- .eq("store_id", identity.store_id);
+ .eq("store_id", identity.store_id)
+ .select("id, lead_id, customer_id, guest_name, guest_email, guest_phone")
+ .maybeSingle();
 
  if (error) throw new Error(`Erro ao atualizar status: ${error.message}`);
+
+ if (data.status === "sent" && quoteRow && (quoteRow.guest_phone || quoteRow.guest_email)) {
+   try {
+     const { enrollLeadInMatchingWorkflows } = await import("@/services/marketing-cadence.server");
+     await enrollLeadInMatchingWorkflows(db, {
+       storeId: identity.store_id!,
+       triggerType: "quote_followup_24h",
+       leadId: quoteRow.lead_id || null,
+       customerId: quoteRow.customer_id || null,
+       recipientPhone: quoteRow.guest_phone || null,
+       recipientEmail: quoteRow.guest_email || null,
+       recipientName: quoteRow.guest_name || "Cliente",
+       context: { quote_id: quoteRow.id },
+     });
+   } catch {}
+ } else if (data.status === "rejected" && quoteRow) {
+   try {
+     const { stopActiveCadencesForContact } = await import("@/services/marketing-cadence.server");
+     await stopActiveCadencesForContact(db, {
+       storeId: identity.store_id!,
+       leadId: quoteRow.lead_id || null,
+       phone: quoteRow.guest_phone || null,
+       reason: "stopped_by_stage_change",
+     });
+   } catch {}
+ }
+
  return { ok: true };
  });
 
@@ -472,6 +504,24 @@ export const approveQuote = createServerFn({ method: "POST" })
  p_quote_id: data.quote_id,
  });
  if (error) throw new Error(`Erro ao aprovar orçamento: ${error.message}`);
+
+ try {
+   const { data: quoteRow } = await db
+     .from("quotes")
+     .select("id, store_id, lead_id, guest_phone")
+     .eq("id", data.quote_id)
+     .maybeSingle();
+   if (quoteRow?.store_id) {
+     const { stopActiveCadencesForContact } = await import("@/services/marketing-cadence.server");
+     await stopActiveCadencesForContact(db, {
+       storeId: quoteRow.store_id,
+       leadId: quoteRow.lead_id || null,
+       phone: quoteRow.guest_phone || null,
+       reason: "stopped_by_conversion",
+     });
+   }
+ } catch {}
+
  return result;
  });
 
@@ -613,6 +663,23 @@ export const requestPublicQuote = createServerFn({ method: "POST" })
  if (itemError) {
  console.warn("Aviso: Falha ao inserir item de cotação pública:", itemError.message);
  }
+
+ try {
+   const { enrollLeadInMatchingWorkflows } = await import("@/services/marketing-cadence.server");
+   await enrollLeadInMatchingWorkflows(db, {
+     storeId: data.store_id,
+     triggerType: "quote_followup_24h",
+     leadId,
+     customerId,
+     recipientPhone: data.customer_phone,
+     recipientEmail: data.customer_email || null,
+     recipientName: data.customer_name,
+     context: {
+       quote_id: quoteId as string,
+       source: "public_quote_request",
+     },
+   });
+ } catch {}
 
  return {
  success: true,

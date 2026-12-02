@@ -102,6 +102,7 @@ export type StoreNicheHint =
   | null
   | undefined
   | {
+      primary_niche_id?: string | null;
       store_type?: string | null;
       niche?: string | null;
       category?: string | null;
@@ -1080,6 +1081,7 @@ export function resolveKanbanNicheId(nicheOrStore?: StoreNicheHint): KanbanNiche
     candidates.push(nicheOrStore);
   } else if (nicheOrStore && typeof nicheOrStore === "object") {
     const settings = (nicheOrStore.settings as Record<string, any>) || {};
+    if (nicheOrStore.primary_niche_id) candidates.push(String(nicheOrStore.primary_niche_id));
     if (settings.niche_id) candidates.push(String(settings.niche_id));
     if (settings.unified_niche_id) candidates.push(String(settings.unified_niche_id));
     if (settings.niche) candidates.push(String(settings.niche));
@@ -1182,7 +1184,7 @@ function inferPurposeAndBucketFromKey(
   if (["negotiation", "negociacao", "negotiating", "fechamento", "contrato"].includes(slug)) {
     return { purpose: "review", canonicalBucket: "negotiation", isKnownSlug: true };
   }
-  if (["won", "ganho", "fechado", "hired", "completed", "confirmed", "delivered", "approved"].includes(slug)) {
+  if (["won", "ganho", "fechado", "hired", "completed", "confirmed", "delivered", "approved", "proposal_accepted", "proposta_aceita", "contrato_assinado", "signed"].includes(slug)) {
     return { purpose: "won", canonicalBucket: "won", isKnownSlug: true };
   }
   if (slug === "converted") {
@@ -1206,6 +1208,7 @@ export function resolveKanbanStageSynonym(
   canonicalBucket: CanonicalLeadStatus;
   purpose: KanbanPurpose;
   isTerminal: boolean;
+  isKnownSlug: boolean;
   title: string;
 } {
   const normalizedRaw = normalizeKanbanStageSlug(rawStage);
@@ -1225,6 +1228,7 @@ export function resolveKanbanStageSynonym(
       canonicalBucket,
       purpose: (exactActive.purpose as KanbanPurpose) || nicheDef?.purpose || inferred.purpose,
       isTerminal: inferred.purpose === "won" || inferred.purpose === "lost" || inferred.purpose === "archived",
+      isKnownSlug: true,
       title: exactActive.title || exactActive.label || nicheDef?.title || key,
     };
   }
@@ -1246,7 +1250,7 @@ export function resolveKanbanStageSynonym(
     } else if (key === "contacted") {
       ["contact", "briefing", "sondagem", "primeiro_contato"].forEach((x) => allSyns.add(x));
     } else if (key === "won") {
-      ["converted", "ganho", "viagem_confirmada", "fechado"].forEach((x) => allSyns.add(x));
+      ["converted", "ganho", "viagem_confirmada", "fechado", "proposal_accepted", "proposta_aceita"].forEach((x) => allSyns.add(x));
     } else if (key === "lost") {
       ["perdido", "desistencia", "cancelled"].forEach((x) => allSyns.add(x));
     }
@@ -1259,6 +1263,7 @@ export function resolveKanbanStageSynonym(
         canonicalBucket,
         purpose: (s.purpose as KanbanPurpose) || nicheDef?.purpose || inferred.purpose,
         isTerminal: inferred.purpose === "won" || inferred.purpose === "lost" || inferred.purpose === "archived",
+        isKnownSlug: true,
         title: s.title || s.label || nicheDef?.title || key,
       };
     }
@@ -1281,6 +1286,7 @@ export function resolveKanbanStageSynonym(
         canonicalBucket: rawInferred.canonicalBucket,
         purpose: (bucketMatch.purpose as KanbanPurpose) || nicheDef?.purpose || rawInferred.purpose,
         isTerminal: rawInferred.purpose === "won" || rawInferred.purpose === "lost" || rawInferred.purpose === "archived",
+        isKnownSlug: true,
         title: bucketMatch.title || bucketMatch.label || nicheDef?.title || key,
       };
     }
@@ -1292,8 +1298,99 @@ export function resolveKanbanStageSynonym(
     canonicalBucket: rawInferred.canonicalBucket,
     purpose: rawInferred.purpose,
     isTerminal: rawInferred.purpose === "won" || rawInferred.purpose === "lost" || rawInferred.purpose === "archived",
+    isKnownSlug: rawInferred.isKnownSlug,
     title: rawStage?.trim() || normalizedRaw,
   };
+}
+
+const ARCHIVED_OR_IGNORED_SLUGS = new Set(["archived", "ignored", "disqualified", "deleted"]);
+
+export function isArchivedOrIgnoredLead(lead: {
+  status?: string | null;
+  pipeline_stage?: string | null;
+  custom_fields?: Record<string, any> | null;
+  deleted_at?: string | null;
+}): boolean {
+  if (!lead) return true;
+  if (lead.deleted_at) return true;
+  const cf = lead.custom_fields && typeof lead.custom_fields === "object" ? lead.custom_fields : null;
+  if (cf?.ignored_as_non_lead === true) return true;
+  const statusSlug = lead.status ? normalizeKanbanStageSlug(String(lead.status)) : "";
+  if (ARCHIVED_OR_IGNORED_SLUGS.has(statusSlug)) return true;
+  const pipeSlug = lead.pipeline_stage ? normalizeKanbanStageSlug(String(lead.pipeline_stage)) : "";
+  if (ARCHIVED_OR_IGNORED_SLUGS.has(pipeSlug)) return true;
+  const cfSlug = cf?.kanban_stage_key ? normalizeKanbanStageSlug(String(cf.kanban_stage_key)) : "";
+  if (ARCHIVED_OR_IGNORED_SLUGS.has(cfSlug)) return true;
+  return false;
+}
+
+export function resolveEffectiveLeadStageRaw(lead: {
+  status?: string | null;
+  pipeline_stage?: string | null;
+  custom_fields?: Record<string, any> | null;
+}): string {
+  if (isArchivedOrIgnoredLead(lead)) return "archived";
+  const cf = lead.custom_fields && typeof lead.custom_fields === "object" ? lead.custom_fields : null;
+  const cfStage = cf?.kanban_stage_key ? normalizeKanbanStageSlug(String(cf.kanban_stage_key)) : null;
+  const pipeStage = lead.pipeline_stage ? normalizeKanbanStageSlug(String(lead.pipeline_stage)) : null;
+  const statusStage = lead.status ? normalizeKanbanStageSlug(String(lead.status)) : null;
+  return cfStage || pipeStage || statusStage || "new";
+}
+
+export function getKanbanColumnDotClass(color?: string | null): string {
+  if (!color) return "bg-primary";
+  if (color.startsWith("bg-")) return color;
+  const normalized = color.toLowerCase();
+  if (normalized.includes("primary")) return "bg-primary";
+  if (normalized.includes("muted") || normalized.includes("slate") || normalized.includes("zinc")) return "bg-muted-foreground";
+  if (normalized.includes("blue") || normalized.includes("info") || normalized.includes("sky") || normalized.includes("cyan")) return "bg-blue-500";
+  if (normalized.includes("amber") || normalized.includes("yellow") || normalized.includes("warning")) return "bg-warning";
+  if (normalized.includes("green") || normalized.includes("emerald") || normalized.includes("success")) return "bg-emerald-500";
+  if (normalized.includes("purple") || normalized.includes("indigo") || normalized.includes("violet")) return "bg-indigo-500";
+  if (normalized.includes("orange")) return "bg-orange-500";
+  if (normalized.includes("rose") || normalized.includes("red") || normalized.includes("destructive")) return "bg-destructive";
+  if (normalized.includes("accent")) return "bg-accent-foreground";
+  if (normalized.includes("teal")) return "bg-teal-500";
+  return "bg-primary";
+}
+
+export function resolveLeadTargetStageKey(
+  lead: {
+    status?: string | null;
+    pipeline_stage?: string | null;
+    custom_fields?: Record<string, any> | null;
+  },
+  allStages?: KanbanStageResolvable[],
+  nicheOrStore?: StoreNicheHint,
+): { stageKey: string; isHiddenOrUnmapped: boolean; purpose: KanbanPurpose } {
+  const stagesList = allStages && allStages.length > 0 ? allStages : getNicheKanbanStages(nicheOrStore);
+  const effectiveRaw = resolveEffectiveLeadStageRaw(lead);
+  const resolved = resolveKanbanStageSynonym(effectiveRaw, stagesList, nicheOrStore);
+
+  const exactStage = stagesList.find((s) => getStageKeyFromInput(s) === resolved.matchedStageKey);
+  if (exactStage) {
+    return { stageKey: getStageKeyFromInput(exactStage), isHiddenOrUnmapped: false, purpose: resolved.purpose };
+  }
+
+  // Fallback semântico por propósito (apenas slugs conhecidos ou terminais; slugs desconhecidos ativos caem em inbox)
+  if (resolved.isKnownSlug !== false || resolved.purpose === "won" || resolved.purpose === "lost") {
+    const purposeMatch = stagesList.find((s) => s.purpose === resolved.purpose);
+    if (purposeMatch) {
+      return { stageKey: getStageKeyFromInput(purposeMatch), isHiddenOrUnmapped: false, purpose: resolved.purpose };
+    }
+  }
+
+  // Se o estágio do lead foi ocultado pelo customizador (ex.: won/lost oculto), sinaliza como não mapeado
+  if (resolved.purpose === "won" || resolved.purpose === "lost") {
+    return { stageKey: resolved.matchedStageKey, isHiddenOrUnmapped: true, purpose: resolved.purpose };
+  }
+
+  // Estágios desconhecidos ativos caem com segurança na primeira coluna inbox
+  const firstInbox = stagesList.find((s) => s.purpose === "inbox") || stagesList[0];
+  if (firstInbox) {
+    return { stageKey: getStageKeyFromInput(firstInbox), isHiddenOrUnmapped: false, purpose: "inbox" };
+  }
+  return { stageKey: resolved.matchedStageKey, isHiddenOrUnmapped: true, purpose: resolved.purpose };
 }
 
 export function doesLeadBelongToStage(
@@ -1301,32 +1398,56 @@ export function doesLeadBelongToStage(
     status?: string | null;
     pipeline_stage?: string | null;
     custom_fields?: Record<string, any> | null;
+    deleted_at?: string | null;
   },
   targetStageKey: string,
   allStages?: KanbanStageResolvable[],
   nicheOrStore?: StoreNicheHint
 ): boolean {
   const normalizedTarget = normalizeKanbanStageSlug(targetStageKey);
-  const stagesList = allStages && allStages.length > 0 ? allStages : getNicheKanbanStages(nicheOrStore);
-  const cfStage = lead.custom_fields?.kanban_stage_key
-    ? normalizeKanbanStageSlug(String(lead.custom_fields.kanban_stage_key))
-    : null;
-  const effectiveRaw = cfStage || lead.pipeline_stage || lead.status || "new";
+  if (isArchivedOrIgnoredLead(lead)) {
+    return ARCHIVED_OR_IGNORED_SLUGS.has(normalizedTarget);
+  }
+  const target = resolveLeadTargetStageKey(lead, allStages, nicheOrStore);
+  if (target.isHiddenOrUnmapped) return false;
+  return target.stageKey === normalizedTarget;
+}
 
-  const resolved = resolveKanbanStageSynonym(effectiveRaw, stagesList, nicheOrStore);
-  if (resolved.matchedStageKey === normalizedTarget) {
-    return true;
+export function partitionLeadsIntoKanbanColumns<
+  T extends {
+    status?: string | null;
+    pipeline_stage?: string | null;
+    custom_fields?: Record<string, any> | null;
+    deleted_at?: string | null;
+  }
+>(
+  leads: T[],
+  visibleStages: KanbanStageResolvable[],
+  nicheOrStore?: StoreNicheHint,
+): {
+  byStageKey: Record<string, T[]>;
+  hiddenStageLeads: T[];
+  activeCount: number;
+} {
+  const byStageKey: Record<string, T[]> = {};
+  for (const stage of visibleStages) {
+    byStageKey[getStageKeyFromInput(stage)] = [];
+  }
+  const hiddenStageLeads: T[] = [];
+  let activeCount = 0;
+
+  for (const lead of leads) {
+    if (isArchivedOrIgnoredLead(lead)) continue;
+    activeCount++;
+    const resolved = resolveLeadTargetStageKey(lead, visibleStages, nicheOrStore);
+    if (!resolved.isHiddenOrUnmapped && byStageKey[resolved.stageKey]) {
+      byStageKey[resolved.stageKey].push(lead);
+    } else {
+      hiddenStageLeads.push(lead);
+    }
   }
 
-  // Ensure orphaned unknown statuses land safely in the first inbox stage rather than disappearing
-  const anyExactMatch = stagesList.some((s) => getStageKeyFromInput(s) === resolved.matchedStageKey);
-  if (!anyExactMatch && stagesList.length > 0) {
-    const firstInbox =
-      stagesList.find((s) => s.purpose === "inbox") || stagesList[0];
-    return getStageKeyFromInput(firstInbox) === normalizedTarget;
-  }
-
-  return false;
+  return { byStageKey, hiddenStageLeads, activeCount };
 }
 
 export function formatKanbanActionError(error: unknown, fallback = "Não foi possível atualizar o card no funil."): string {

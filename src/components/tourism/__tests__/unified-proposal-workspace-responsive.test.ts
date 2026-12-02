@@ -59,4 +59,20 @@ describe("UnifiedProposalWorkspace — Responsividade sem Zona Morta & Schema Ca
     expect(migrationSource).toContain("ADD COLUMN IF NOT EXISTS cruises jsonb");
     expect(migrationSource).toContain("NOTIFY pgrst, 'reload schema';");
   });
+
+  it("remove badges de concorrentes (PassHub/Infotravel), termos técnicos OCR na UI e usa HorizontalScrollStrip", () => {
+    expect(workspaceSource).not.toContain("Padrão PassHub / Infotravel");
+    expect(workspaceSource).not.toContain("Cotador Ao Vivo PassHub");
+    expect(workspaceSource).not.toContain("Documento OCR Processado");
+    expect(workspaceSource).not.toContain("Importar OCR");
+    expect(workspaceSource).toContain("HorizontalScrollStrip");
+    expect(workspaceSource).toContain("min-w-0 min-h-0 h-full overflow-y-auto scrollbar-waesy");
+  });
+
+  it("unifica hospedagem, quartos e pets na Etapa 3 e propaga pets para o criador de propostas", () => {
+    expect(workspaceSource).toContain("3. Hospedagem & Quartos");
+    expect(workspaceSource).toContain("4. Inclusões & Serviços");
+    expect(workspaceSource).toContain("TravelPetsEditor");
+    expect(workspaceSource).toContain("pets: proposalPets.length > 0 ? proposalPets : undefined");
+  });
 });

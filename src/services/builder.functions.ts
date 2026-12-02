@@ -3031,6 +3031,19 @@ export const publishBuilderVersion = createServerFn({ method: "POST" })
 
       if (pubError) throw pubError;
 
+      const { logAuditAction } = await import("@/services/audit.functions");
+      await logAuditAction(
+        { ...identity, store_id: storeId },
+        "PUBLISH_BUILDER_VERSION",
+        "experience_version",
+        input.version_id,
+        { document_id: version.document_id, version_number: version.version_number, nodes_count: input.nodes.length },
+        {
+          description: `Publicou versão v${version.version_number} no OmniBuilder (${input.nodes.length} blocos)`,
+          route: "builder.publishBuilderVersion",
+        },
+      ).catch(() => {});
+
       return {
         status: "success" as const,
         version: updatedVersion || { ...version, status: "published" },
@@ -3373,7 +3386,7 @@ export const saveExperiencePage = createServerFn({ method: "POST" })
   .handler(async ({ data: input }) => {
     try {
       const { authorizeBuilderStoreContext } = await import("@/lib/server-access");
-      await authorizeBuilderStoreContext({ documentId: input.document_id });
+      const authCtx = await authorizeBuilderStoreContext({ documentId: input.document_id });
 
       const db = getServerClient();
 
@@ -3396,6 +3409,18 @@ export const saveExperiencePage = createServerFn({ method: "POST" })
           .single();
 
         if (error) throw error;
+        const { logAuditAction } = await import("@/services/audit.functions");
+        await logAuditAction(
+          { id: authCtx.actorId, role: authCtx.actorRole as any, store_id: authCtx.storeId, memberships: [] },
+          "UPDATE_EXPERIENCE_PAGE",
+          "experience_page",
+          data.id,
+          { title: input.page.title, path: input.page.path, document_id: input.document_id },
+          {
+            description: `Atualizou página web "${input.page.title}" (${input.page.path})`,
+            route: "builder.saveExperiencePage",
+          },
+        ).catch(() => {});
         return { status: "success" as const, page: data as ExperiencePage };
       } else {
         const { data, error } = await db
@@ -3414,6 +3439,18 @@ export const saveExperiencePage = createServerFn({ method: "POST" })
           .single();
 
         if (error) throw error;
+        const { logAuditAction } = await import("@/services/audit.functions");
+        await logAuditAction(
+          { id: authCtx.actorId, role: authCtx.actorRole as any, store_id: authCtx.storeId, memberships: [] },
+          "CREATE_EXPERIENCE_PAGE",
+          "experience_page",
+          data.id,
+          { title: input.page.title, path: input.page.path, document_id: input.document_id },
+          {
+            description: `Criou página web "${input.page.title}" (${input.page.path})`,
+            route: "builder.saveExperiencePage",
+          },
+        ).catch(() => {});
         return { status: "success" as const, page: data as ExperiencePage };
       }
     } catch (e: unknown) {
@@ -4325,6 +4362,18 @@ export const submitOmniPageLeadFn = createServerFn({ method: "POST" })
             (rawMeta.answers && typeof rawMeta.answers === "object" ? rawMeta.answers : null) ||
             rawMeta;
 
+          const { extractClassifiedLeadContext } = await import("./lead-forms.functions");
+          const linkedListingId = rawMeta.listingId || rawMeta.classifiedId || rawMeta.productId || null;
+          let listingCtx: ReturnType<typeof extractClassifiedLeadContext> = null;
+          if (linkedListingId && /^[0-9a-f-]{36}$/i.test(String(linkedListingId))) {
+            const { data: clsRow } = await db
+              .from("classifieds")
+              .select("id, title, city, price_cents, niche_id, images, attributes")
+              .eq("id", linkedListingId)
+              .maybeSingle();
+            listingCtx = extractClassifiedLeadContext(clsRow as any);
+          }
+
           const ingested = await ingestOmnichannelLead(db, {
             storeId: resolvedStoreId,
             source: `omni_builder:${data.blockType}`,
@@ -4332,13 +4381,25 @@ export const submitOmniPageLeadFn = createServerFn({ method: "POST" })
             fullName: data.name.trim(),
             phone: data.phone?.trim() || null,
             email: data.email?.trim() || null,
-            destination: data.destination?.trim() || null,
+            destination: data.destination?.trim() || listingCtx?.destination || null,
+            travelStart: rawMeta.departureDate || rawMeta.departure_date || listingCtx?.travelStart || null,
+            travelEnd: rawMeta.returnDate || rawMeta.return_date || listingCtx?.travelEnd || null,
+            estimatedValueCents:
+              (typeof rawMeta.estimatedValueCents === "number" ? rawMeta.estimatedValueCents : null) ??
+              listingCtx?.estimatedValueCents ??
+              undefined,
+            nicheId: listingCtx?.nicheId,
             message: data.message?.trim() || null,
-            sourceListingId: rawMeta.listingId || rawMeta.classifiedId || rawMeta.productId || null,
+            sourceListingId: linkedListingId,
             sourceListingOrigin: rawMeta.listingId || rawMeta.classifiedId ? "classified" : "builder",
-            sourceListingTitle: rawMeta.listingTitle || rawMeta.packageTitle || null,
+            sourceListingTitle: rawMeta.listingTitle || rawMeta.packageTitle || listingCtx?.sourceListingTitle || null,
             customFields: {
               ...quizOrFormAnswers,
+              ...(listingCtx?.packageImages?.length ? { package_images: listingCtx.packageImages } : {}),
+              ...(listingCtx?.packageUrl ? { package_url: listingCtx.packageUrl } : {}),
+              ...(Array.isArray(rawMeta.packageImages) && rawMeta.packageImages.length > 0
+                ? { package_images: rawMeta.packageImages }
+                : {}),
               utm_source: rawMeta.utmSource || rawMeta.utm_source || null,
               utm_medium: rawMeta.utmMedium || rawMeta.utm_medium || null,
               utm_campaign: rawMeta.utmCampaign || rawMeta.utm_campaign || null,

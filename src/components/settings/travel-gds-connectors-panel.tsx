@@ -33,6 +33,10 @@ import {
   type TravelGdsProviderCode,
 } from "@/services/travel-gds-workbench.functions";
 import { cn } from "@/lib/utils";
+import {
+  buildTravelGdsDiagnosticHint,
+  type TravelGdsDiagnosticHint,
+} from "@/lib/travel/gds-diagnostics";
 
 interface ProviderFormState {
   displayName: string;
@@ -140,7 +144,17 @@ export function TravelGdsConnectorsPanel({
   const [togglingCode, setTogglingCode] = useState<string | null>(null);
   const [deletingCode, setDeletingCode] = useState<string | null>(null);
   const [testResults, setTestResults] = useState<
-    Record<string, { ok: boolean; latencyMs: number; message: string; exceptionCode?: string; testedAt?: string }>
+    Record<
+      string,
+      {
+        ok: boolean;
+        latencyMs: number;
+        message: string;
+        exceptionCode?: string;
+        testedAt?: string;
+        diagnosticHint?: TravelGdsDiagnosticHint | null;
+      }
+    >
   >({});
 
   const hydrateList = useCallback((list: TravelGdsIntegrationStatusItem[]) => {
@@ -347,10 +361,20 @@ export function TravelGdsConnectorsPanel({
                 authMode: form.authMode,
                 isActive: form.isActive,
                 hasSecretConfigured: true,
+                lastTestOk: null,
+                lastTestAt: null,
+                lastTestLatencyMs: null,
+                lastTestMessage: null,
+                lastTestExceptionCode: null,
               }
             : i,
         ),
       );
+      setTestResults((prev) => {
+        const next = { ...prev };
+        delete next[code];
+        return next;
+      });
       setEditingCode(null);
       onRefresh?.();
     } catch (err: any) {
@@ -396,6 +420,7 @@ export function TravelGdsConnectorsPanel({
           message: res.message,
           exceptionCode: res.exceptionCode,
           testedAt,
+          diagnosticHint: res.diagnosticHint ?? null,
         },
       }));
       setItems((prev) =>
@@ -443,6 +468,33 @@ export function TravelGdsConnectorsPanel({
   const editingForm = editingCode && editingItem ? forms[editingCode] || buildInitialForm(editingItem) : null;
   const editingIsWooba = editingCode === "wooba";
   const editingTestRes = editingCode ? testResults[editingCode] : undefined;
+  const editingDiagnostic = editingTestRes
+    ? {
+        ok: editingTestRes.ok,
+        message: editingTestRes.message,
+        exceptionCode: editingTestRes.exceptionCode,
+        hint:
+          editingTestRes.diagnosticHint ??
+          (editingTestRes.ok
+            ? null
+            : buildTravelGdsDiagnosticHint({
+                exceptionCode: editingTestRes.exceptionCode,
+                message: editingTestRes.message,
+              })),
+      }
+    : editingItem && editingItem.lastTestOk !== null && editingItem.lastTestOk !== undefined && editingItem.lastTestMessage
+      ? {
+          ok: Boolean(editingItem.lastTestOk),
+          message: editingItem.lastTestMessage,
+          exceptionCode: editingItem.lastTestExceptionCode ?? undefined,
+          hint: editingItem.lastTestOk
+            ? null
+            : buildTravelGdsDiagnosticHint({
+                exceptionCode: editingItem.lastTestExceptionCode,
+                message: editingItem.lastTestMessage,
+              }),
+        }
+      : null;
 
   return (
     <div className="space-y-4">
@@ -521,11 +573,11 @@ export function TravelGdsConnectorsPanel({
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-border/60 text-xs font-semibold text-muted-foreground">
-                <th className="py-3 pr-4">Operadora</th>
-                <th className="py-3 px-4">Motor</th>
-                <th className="py-3 px-4">Status</th>
-                <th className="py-3 px-4">Último Teste</th>
-                <th className="py-3 pl-4 text-right">Ações</th>
+                <th className="py-3 pr-3">Operadora</th>
+                <th className="py-3 px-3 hidden sm:table-cell">Motor</th>
+                <th className="py-3 px-3">Status</th>
+                <th className="py-3 px-3 hidden md:table-cell">Último Teste</th>
+                <th className="py-3 pl-3 text-right">Ações</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border/50">
@@ -549,8 +601,8 @@ export function TravelGdsConnectorsPanel({
 
                 return (
                   <tr key={code} className="hover:bg-muted/30 transition-colors">
-                    <td className="py-3 pr-4 align-middle">
-                      <div className="min-w-44">
+                    <td className="py-3 pr-3 align-middle">
+                      <div className="min-w-36">
                         <div className="font-semibold text-sm text-foreground">
                           {existing.displayName || code}
                         </div>
@@ -560,13 +612,13 @@ export function TravelGdsConnectorsPanel({
                       </div>
                     </td>
 
-                    <td className="py-3 px-4 align-middle whitespace-nowrap">
+                    <td className="py-3 px-3 align-middle whitespace-nowrap hidden sm:table-cell">
                       <span className="text-xs font-medium text-foreground">
                         {isWooba ? "Wooba Travellink" : "InfoTravel v1"}
                       </span>
                     </td>
 
-                    <td className="py-3 px-4 align-middle">
+                    <td className="py-3 px-3 align-middle">
                       <div className="space-y-1">
                         <Badge
                           variant={
@@ -592,7 +644,7 @@ export function TravelGdsConnectorsPanel({
                       </div>
                     </td>
 
-                    <td className="py-3 px-4 align-middle whitespace-nowrap">
+                    <td className="py-3 px-3 align-middle whitespace-nowrap hidden md:table-cell">
                       <div className="text-xs text-foreground tabular-nums">
                         {typeof lastLatency === "number" && lastLatency > 0 ? `${lastLatency}ms` : "—"}
                       </div>
@@ -601,7 +653,7 @@ export function TravelGdsConnectorsPanel({
                       </div>
                     </td>
 
-                    <td className="py-3 pl-4 align-middle">
+                    <td className="py-3 pl-3 align-middle">
                       <div className="flex items-center justify-end gap-2">
                         <Button
                           type="button"
@@ -797,7 +849,7 @@ export function TravelGdsConnectorsPanel({
                           />
                         </div>
                         <div className="space-y-1">
-                          <Label className="text-xs text-muted-foreground">Client</Label>
+                          <Label className="text-xs text-muted-foreground">Client (padrão: CLIENT)</Label>
                           <Input
                             value={editingForm.clientCode}
                             onChange={(e) => updateField(editingCode, "clientCode", e.target.value)}
@@ -806,7 +858,7 @@ export function TravelGdsConnectorsPanel({
                           />
                         </div>
                         <div className="space-y-1">
-                          <Label className="text-xs text-muted-foreground">Agency</Label>
+                          <Label className="text-xs text-muted-foreground">Agency (padrão: 2)</Label>
                           <Input
                             value={editingForm.agencyCode}
                             onChange={(e) => updateField(editingCode, "agencyCode", e.target.value)}
@@ -832,21 +884,33 @@ export function TravelGdsConnectorsPanel({
                 )}
               </div>
 
-              {editingTestRes && (
+              {editingDiagnostic && (
                 <div
                   className={cn(
-                    "rounded-lg border p-3 text-xs flex items-start gap-2",
-                    editingTestRes.ok
+                    "rounded-lg border p-3 text-xs space-y-2",
+                    editingDiagnostic.ok
                       ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
                       : "border-destructive/30 bg-destructive/10 text-destructive",
                   )}
                 >
-                  {editingTestRes.ok ? (
-                    <CheckCircle2 className="size-4 shrink-0 mt-1" />
-                  ) : (
-                    <AlertCircle className="size-4 shrink-0 mt-1" />
+                  <div className="flex items-start gap-2">
+                    {editingDiagnostic.ok ? (
+                      <CheckCircle2 className="size-4 shrink-0 mt-1" />
+                    ) : (
+                      <AlertCircle className="size-4 shrink-0 mt-1" />
+                    )}
+                    <span className="break-words">{editingDiagnostic.message}</span>
+                  </div>
+                  {editingDiagnostic.hint && (
+                    <div className="pl-6 space-y-1 text-foreground/90">
+                      <p className="font-semibold">{editingDiagnostic.hint.title}</p>
+                      <ul className="list-disc pl-4 space-y-1 text-muted-foreground">
+                        {editingDiagnostic.hint.steps.map((step) => (
+                          <li key={step}>{step}</li>
+                        ))}
+                      </ul>
+                    </div>
                   )}
-                  <span>{editingTestRes.message}</span>
                 </div>
               )}
 

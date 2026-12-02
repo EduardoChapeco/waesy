@@ -1,5 +1,12 @@
 import { getUnifiedNicheSpec, resolveUnifiedNicheId } from "@/lib/niches/niche-ssot";
+import { sanitizeAiSmellFromWhatsAppReply } from "@/lib/ai/niche-agent-engine";
 import { parseTravelIntentDeterministically } from "@/lib/travel/travel-intent-parser";
+import {
+  looksLikeRawImportedTranscript,
+  sanitizeExtractedDestinationFragment,
+  sanitizeExtractedPersonName,
+} from "@/lib/travel/lead-display-sanitizer";
+import { normalizeDestinationTagList } from "@/lib/travel/opportunity-matching-engine";
 import { resolveContactDisplayName, resolveContactFirstName } from "@/lib/atendimento/contact-display-name";
 import { reconcileFlightDates, sanitizeTripRange, normalizeExtractedFlights } from "@/lib/travel/trip-dates";
 import {
@@ -468,9 +475,11 @@ Regras:
 - NUNCA pergunte algo que conste em FATOS JÁ INFORMADOS. Pergunte no máximo 1 ou 2 itens de CAMPOS FALTANTES; se não falta nada, avance (proposta, objeção, fechamento).
 - Considere as PROPOSTAS JÁ ENVIADAS: não reapresente o mesmo; responda a partir delas.
 - Siga rigorosamente o bloco [CONTEXTO DO ORQUESTRADOR, SKILLS, MEMÓRIA & FERRAMENTAS] quando presente, sem expor rótulos técnicos internos ao cliente.
-- Responda no WhatsApp de forma humana, direta, objetiva (máximo 3 a 4 frases curtas) sem clichês robóticos.
+- Escreva como um especialista humano real no WhatsApp: direto, natural, empático e conciso (2 a 4 frases curtas).
+- PROIBIDO usar vícios de IA: jamais comece com "Com certeza!", "Certamente!", "Perfeito!", "Compreendo perfeitamente" ou "Como posso ajudar você hoje?", jamais use asteriscos duplos (**texto** — use apenas *texto* pontual quando necessário) e jamais despeje listas numeradas longas.
+- Se o cliente fez uma pergunta objetiva (preço, vaga, prazo, item, condição), responda primeiro de forma clara com os dados reais do catálogo/agenda abaixo, e encerre com no máximo 1 pergunta natural que avance o atendimento.
 - Nunca invente preços, links ou estoque que não constem no catálogo real abaixo.
-- Se houver transcrições de áudio ou prints analisados no histórico, considere-os integralmente.
+- Se houver transcrições de áudio ou prints/PDFs analisados no histórico, trate o conteúdo deles exatamente como fala direta do cliente.
 - Retorne JSON estrito:
 {
   "suggestedReply": "texto pronto para o atendente enviar ao cliente",
@@ -520,7 +529,7 @@ ${historyWithLatest}`,
             ? Math.max(0, Math.min(100, Math.round(parsed.sdrScore)))
             : heuristic.sdrScore;
         insight = {
-          suggestedReply: parsed.suggestedReply.trim(),
+          suggestedReply: sanitizeAiSmellFromWhatsAppReply(parsed.suggestedReply.trim()),
           buyerIntent,
           sdrScore,
           detectedObjections: Array.isArray(parsed.detectedObjections)
@@ -916,8 +925,23 @@ Retorne JSON estrito:
     }
   }
 
-  // Validacao final: nome nunca e telefone; datas coerentes; voos reconciliados com o periodo.
-  preview.fullName = resolveContactDisplayName(preview.fullName, safeChatFullName);
+  // Validacao final: nome nunca e telefone nem transcricao; datas coerentes; voos reconciliados com o periodo.
+  preview.fullName =
+    sanitizeExtractedPersonName(resolveContactDisplayName(preview.fullName, safeChatFullName)) ||
+    safeChatFullName;
+  if (preview.destination) {
+    const cleanDests = preview.destination
+      .split(/[,;]+/)
+      .map((d) => sanitizeExtractedDestinationFragment(d))
+      .filter((d): d is string => Boolean(d));
+    preview.destination = cleanDests.length > 0 ? cleanDests.join(", ") : null;
+  }
+  if (preview.originCity) {
+    preview.originCity = sanitizeExtractedDestinationFragment(preview.originCity);
+  }
+  if (preview.title && (looksLikeRawImportedTranscript(preview.title) || preview.title.length > 100)) {
+    preview.title = preview.destination ? `Atendimento · ${preview.destination}` : null;
+  }
   {
     const detRange = sanitizeTripRange(detParsed.period.startDate, detParsed.period.endDate);
     let range = sanitizeTripRange(preview.travelStart, preview.travelEnd);
@@ -1020,9 +1044,19 @@ Retorne JSON estrito:
     const nextTitle = pickValue(preview.title, resolvedLead.title);
     if (nextTitle !== undefined) patch.title = nextTitle;
     const nextDest = pickValue(preview.destination, resolvedLead.destination);
-    if (nextDest !== undefined) patch.destination = nextDest;
+    if (nextDest !== undefined) {
+      patch.destination = nextDest;
+      patch.destination_of_interest = nextDest;
+      const normalizedTags = normalizeDestinationTagList(undefined, String(nextDest));
+      if (normalizedTags.length > 0) {
+        patch.destination_tags = normalizedTags;
+      }
+    }
     const nextOrigin = pickValue(preview.originCity, resolvedLead.origin_city);
-    if (nextOrigin !== undefined) patch.origin_city = nextOrigin;
+    if (nextOrigin !== undefined) {
+      patch.origin_city = nextOrigin;
+      patch.departure_city = nextOrigin;
+    }
     const nextStart = pickValue(preview.travelStart, resolvedLead.travel_start);
     if (nextStart !== undefined) patch.travel_start = nextStart;
     const nextEnd = pickValue(preview.travelEnd, resolvedLead.travel_end);
@@ -1035,15 +1069,16 @@ Retorne JSON estrito:
     if (nextChildren !== undefined) patch.pax_children = nextChildren;
     const nextValue = pickValue(preview.estimatedValueCents, resolvedLead.estimated_value_cents);
     if (nextValue !== undefined) patch.estimated_value_cents = nextValue;
-    if (shouldAppendNotes && preview.notesSummary) {
+    if (shouldAppendNotes && preview.notesSummary && !looksLikeRawImportedTranscript(preview.notesSummary)) {
       patch.notes = existingNotes ? `${existingNotes}\n${preview.notesSummary}` : preview.notesSummary;
     }
 
-    const { error: updateErr } = await db
-      .from("leads_crm")
-      .update(patch)
-      .eq("id", resolvedLead.id)
-      .eq("store_id", storeId);
+    const { writeWithMissingColumnFallback } = await import("@/lib/supabase-schema-compat");
+    const updateAttempt = await writeWithMissingColumnFallback(
+      patch,
+      (p) => db.from("leads_crm").update(p).eq("id", resolvedLead.id).eq("store_id", storeId),
+    );
+    const updateErr = updateAttempt.result.error;
 
     if (updateErr) {
       throw new Error(`Falha ao gravar dados extraídos na ficha do lead: ${updateErr.message}`);

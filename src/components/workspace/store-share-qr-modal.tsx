@@ -36,7 +36,7 @@ export function StoreShareQrModal({
 
  const origin = typeof window !== "undefined" ? window.location.origin : "https://usewaesy.pages.dev";
  const storeUrl = store.slug
- ? `${origin}/@${store.slug}`
+ ? (store.is_app_enabled !== false ? `${origin}/app/${store.slug}` : `${origin}/@${store.slug}`)
  : `${origin}/perfil-da-loja?storeId=${store.id}`;
 
  const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=600x600&margin=15&data=${encodeURIComponent(storeUrl)}`;

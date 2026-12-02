@@ -375,4 +375,34 @@ describe("Multi-Tenant Isolation & Bidirectional Helpdesk ⇄ Tasks Contracts", 
     expect(workspaceTarefas).toContain("Lead Time Médio");
     expect(workspaceTarefas).toContain("Produtividade por Membro");
   });
+
+  it("permite exclusão definitiva de tarefas apenas para administradores e bloqueia geração de tarefas para contatos internos", () => {
+    const tasksFnSrc = readRel("src/services/tasks.functions.ts");
+    expect(tasksFnSrc).toContain("export const permanentlyDeleteWorkspaceTask");
+    expect(tasksFnSrc).toContain("assertStoreAccess(identity, MANAGER_ROLES, data.store_id)");
+    expect(tasksFnSrc).toMatch(/\.from\("workspace_tasks"\)\s*\.delete\(\)/);
+
+    const detailSheetSrc = readRel("src/components/tasks/task-detail-sheet.tsx");
+    expect(detailSheetSrc).toContain("canPermanentDelete");
+    expect(detailSheetSrc).toContain("permanentlyDeleteWorkspaceTask");
+    expect(detailSheetSrc).toContain("Excluir definitivamente");
+
+    const tarefasSrc = readRel("src/routes/workspace.tarefas.tsx");
+    expect(tarefasSrc).toContain("canPermanentDelete");
+    expect(tarefasSrc).toContain('id: "archived"');
+    expect(tarefasSrc).toContain("activeNonArchivedTasks");
+
+    const routingSrc = readRel("src/services/attendance-routing-engine.server.ts");
+    expect(routingSrc).toContain("shouldSkipOffHoursTaskForContact");
+    expect(routingSrc).toContain("auto_off_hours_tasks_enabled === false");
+    expect(routingSrc).toContain("isContactScopeSuppressed");
+    expect(routingSrc).toContain("team_member_phone");
+
+    const identityFnSrc = readRel("src/services/whatsapp-contact-identity.functions.ts");
+    expect(identityFnSrc).toContain("off_hours_next_shift: true");
+
+    const horariosSrc = readRel("src/routes/workspace.atendimento.horarios.tsx");
+    expect(horariosSrc).toContain("auto_off_hours_tasks_enabled");
+    expect(horariosSrc).toContain("gov-offhours-tasks");
+  });
 });

@@ -71,9 +71,16 @@ export function BusSeatMap({ seats, onSeatsChange, readOnly = false }: BusSeatMa
  setSelectedSeat(null);
  };
 
- // Agrupa os assentos por fileira (row)
+ // Detecta se há múltiplos pisos (Double Decker)
+ const availableFloors = Array.from(new Set(seats.map((s: any) => Number(s.floor || 1)))).sort((a, b) => a - b);
+ const [activeFloor, setActiveFloor] = useState<number>(availableFloors[0] || 1);
+ const floorSeats = availableFloors.length > 1
+   ? seats.filter((s: any) => Number(s.floor || 1) === activeFloor)
+   : seats;
+
+ // Agrupa os assentos por fileira (row) do piso ativo
  const rowsMap = new Map<number, { A?: BusSeatDTO; B?: BusSeatDTO; C?: BusSeatDTO; D?: BusSeatDTO }>();
- seats.forEach((seat) => {
+ floorSeats.forEach((seat) => {
  if (!rowsMap.has(seat.row)) {
  rowsMap.set(seat.row, {});
  }
@@ -85,6 +92,21 @@ export function BusSeatMap({ seats, onSeatsChange, readOnly = false }: BusSeatMa
 
  return (
  <div className="space-y-4">
+ {availableFloors.length > 1 && (
+ <div className="flex items-center gap-2">
+ {availableFloors.map((floorNum) => (
+ <Button
+ key={floorNum}
+ type="button"
+ variant={activeFloor === floorNum ? "default" : "outline"}
+ onClick={() => setActiveFloor(floorNum)}
+ className="h-11 min-h-11 px-4 text-xs font-bold"
+ >
+ Piso {floorNum}
+ </Button>
+ ))}
+ </div>
+ )}
  {/* Resumo de Ocupação */}
  <div className="flex items-center justify-between p-3 rounded-2xl bg-card border border-border/80 text-xs">
  <div className="flex items-center gap-2">

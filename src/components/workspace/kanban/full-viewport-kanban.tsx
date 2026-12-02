@@ -1,22 +1,14 @@
 import React from "react";
 import { cn } from "@/lib/utils";
+import { getKanbanColumnDotClass } from "@/lib/niches/kanban-niche-taxonomy";
+import {
+  KanbanStageNavigatorBar,
+  useKanbanHorizontalScroll,
+} from "./kanban-stage-navigator";
 export { UniversalKanbanCard, type UniversalKanbanCardProps } from "./universal-kanban-card";
 
 function getColumnColorClass(color?: string): string {
-  if (!color) return "bg-primary";
-  if (color.startsWith("bg-")) return color;
-  const normalized = color.toLowerCase();
-  if (normalized.includes("primary")) return "bg-primary";
-  if (normalized.includes("muted")) return "bg-muted-foreground";
-  if (normalized.includes("blue") || normalized.includes("info")) return "bg-blue-500";
-  if (normalized.includes("amber") || normalized.includes("yellow") || normalized.includes("warning")) return "bg-warning";
-  if (normalized.includes("green") || normalized.includes("emerald") || normalized.includes("success")) return "bg-emerald-500";
-  if (normalized.includes("purple") || normalized.includes("indigo")) return "bg-indigo-500";
-  if (normalized.includes("orange")) return "bg-orange-500";
-  if (normalized.includes("rose") || normalized.includes("red") || normalized.includes("destructive")) return "bg-destructive";
-  if (normalized.includes("accent")) return "bg-accent-foreground";
-  if (normalized.includes("teal")) return "bg-teal-500";
-  return "bg-primary";
+  return getKanbanColumnDotClass(color);
 }
 
 export interface KanbanColumnDefinition<T = any> {
@@ -35,6 +27,7 @@ export interface FullViewportKanbanProps<T = any> {
   columns: KanbanColumnDefinition<T>[];
   className?: string;
   columnWidthClass?: string;
+  fitViewport?: boolean;
   onDropItem?: (itemId: string, targetColumnId: string) => void;
 }
 
@@ -42,30 +35,65 @@ export function FullViewportKanban<T = any>({
   columns,
   className,
   columnWidthClass = "min-w-72 flex-1",
+  fitViewport = false,
   onDropItem,
 }: FullViewportKanbanProps<T>) {
   const [dragOverColId, setDragOverColId] = React.useState<string | null>(null);
+  const {
+    scrollContainerRef,
+    canScrollLeft,
+    canScrollRight,
+    activeStageId,
+    scrollByStep,
+    scrollToColumn,
+  } = useKanbanHorizontalScroll(columns.length);
 
   return (
     <div
       className={cn(
-        "tab-list flex w-full gap-4 items-stretch flex-1 min-h-144 pb-4 overflow-x-auto no-scrollbar select-none",
-        className
+        "flex flex-col flex-1 min-h-0 gap-3 w-full",
+        fitViewport && "sm:h-full sm:overflow-hidden",
       )}
     >
-      {columns.map((col) => {
-        const isDragOver = dragOverColId === col.id;
-        return (
-          <div
-            key={col.id}
+      <KanbanStageNavigatorBar
+        stages={columns.map((col) => ({
+          id: col.id,
+          label: col.title,
+          count: col.count ?? col.items.length,
+          color: col.color,
+        }))}
+        activeStageId={activeStageId}
+        canScrollLeft={canScrollLeft}
+        canScrollRight={canScrollRight}
+        onSelectStage={scrollToColumn}
+        onScrollLeft={() => scrollByStep("left")}
+        onScrollRight={() => scrollByStep("right")}
+      />
+
+      <div
+        ref={scrollContainerRef}
+        className={cn(
+          "scroll-area-kanban flex w-full gap-4 items-stretch flex-1 overflow-x-auto select-none",
+          fitViewport ? "min-h-96 sm:min-h-0 pb-1" : "min-h-96 pb-4",
+          className
+        )}
+      >
+        {columns.map((col) => {
+          const isDragOver = dragOverColId === col.id;
+          return (
+            <div
+              key={col.id}
+              data-kanban-col={col.id}
             onDragOver={(e) => {
               if (!onDropItem) return;
               e.preventDefault();
               e.dataTransfer.dropEffect = "move";
               if (dragOverColId !== col.id) setDragOverColId(col.id);
             }}
-            onDragLeave={() => {
-              if (dragOverColId === col.id) setDragOverColId(null);
+            onDragLeave={(e) => {
+              if (dragOverColId === col.id && !e.currentTarget.contains(e.relatedTarget as Node)) {
+                setDragOverColId(null);
+              }
             }}
             onDrop={(e) => {
               if (!onDropItem) return;
@@ -77,7 +105,8 @@ export function FullViewportKanban<T = any>({
               }
             }}
             className={cn(
-              "flex flex-col h-full min-h-144 shrink-0 rounded-2xl bg-muted/50 dark:bg-muted/30 transition-colors overflow-hidden",
+              "flex flex-col h-full shrink-0 rounded-2xl bg-muted/50 dark:bg-muted/30 transition-colors overflow-hidden",
+              fitViewport ? "min-h-96 sm:min-h-0" : "min-h-96",
               isDragOver && "ring-2 ring-primary/40 bg-primary/5",
               columnWidthClass
             )}
@@ -104,7 +133,7 @@ export function FullViewportKanban<T = any>({
             </div>
 
             {/* ── Área de Cards com Scroll Interno Independente ── */}
-            <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-3 pb-3 space-y-3">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy px-3 pb-3 space-y-3">
               {col.items.map((item, idx) => (
                 <React.Fragment key={(item as any)?.id || idx}>
                   {col.renderItem(item, idx)}
@@ -127,6 +156,7 @@ export function FullViewportKanban<T = any>({
           </div>
         );
       })}
+      </div>
     </div>
   );
 }

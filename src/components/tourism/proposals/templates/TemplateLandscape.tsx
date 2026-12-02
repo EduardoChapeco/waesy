@@ -6,8 +6,9 @@ import type React from "react";
 import { type Proposal } from "@/services/proposals";
 import type { ProposalCanvasFormat } from "@/services/travel-proposal.functions";
 import { formatCurrency, formatDate } from "@/lib/formatters";
-import { buildBaseViewModel } from "@/lib/adapters";
+import { buildBaseViewModel } from "@/lib/tourism/adapters";
 import { resolveProposalCanvasTheme } from "@/lib/tourism/proposal-theme-palettes";
+import { formatFlightStopsSummary } from "@/lib/tourism/flight-connections";
 import {
   Plane,
   Hotel,
@@ -403,9 +404,7 @@ export default function TemplateLandscape({ proposal: p, agency }: TemplateProps
                       <div className="flex-1 px-6 relative flex flex-col items-center">
                         <div className="w-full border-t border-dashed p-border-main" />
                         <span className="-mt-3 p-surface-subtle px-3 py-1 rounded-full border p-border-main text-xs font-bold uppercase p-text-muted">
-                          {(f.stops_count ?? f.stops ?? 0) === 0
-                            ? "Direto"
-                            : `${f.stops_count ?? f.stops} Parada${(f.stops_count ?? f.stops ?? 1) > 1 ? "s" : ""}`}
+                          {formatFlightStopsSummary(f, { compactDirectLabel: true })}
                         </span>
                         <span className="text-xs p-text-faint font-semibold mt-2">
                           {f.departure_date

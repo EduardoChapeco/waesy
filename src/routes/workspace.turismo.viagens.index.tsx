@@ -12,18 +12,18 @@ import { OperatorVoucherImportSheet } from "@/components/tourism/vouchers/operat
 import { listStoreTrips, type TourismTripDTO } from "@/services/travel-lifecycle.functions";
 import { listCustomerSuccessOnboardingSheet } from "@/services/support-tickets.functions";
 import { CustomerSuccessOnboardingSheet } from "@/components/support/CustomerSuccessOnboardingSheet";
-import { getStoreSettings } from "@/services/store.functions";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { formatMoney } from "@/lib/money";
 
 export const Route = createFileRoute("/workspace/turismo/viagens/")({
   head: () => ({
     meta: [{ title: "Viagens Confirmadas | Workspace Waesy" }],
   }),
-  loader: async () => {
+  loader: async ({ context }) => {
     try {
       const [trips, store] = await Promise.all([
         listStoreTrips({ data: { status: "all" } }),
-        getStoreSettings(),
+        ensureWorkspaceStoreSettings((context as any)?.queryClient),
       ]);
       return { trips: trips || [], store, loadError: null as string | null };
     } catch (err: any) {

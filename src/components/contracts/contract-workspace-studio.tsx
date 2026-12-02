@@ -105,6 +105,7 @@ import { getCommercialInvoiceByPublicToken, listCommercialInvoices } from "@/ser
 import {
   createContract,
   extractContractDataFromOcr,
+  extractContractDocumentMarkdown,
   sealAndIssueContract,
   signContractEnvelope,
   updateContractDraft,
@@ -382,7 +383,7 @@ export function ContractWorkspaceStudio({
     sourceFileUrl ? "upload" : "compose",
   );
   const [mobilePane, setMobilePane] = useState<"panel" | "canvas">("panel");
-  const [showVarPicker, setShowVarPicker] = useState(true);
+  const [showVarPicker, setShowVarPicker] = useState(false);
   const docEditorRef = useRef<WaesyDocumentEditorHandle | null>(null);
 
   // Carregamento sob demanda de fontes CRM apenas na aba Importar
@@ -424,6 +425,7 @@ export function ContractWorkspaceStudio({
         },
       }),
     enabled:
+      sourceMode === "crm" ||
       Boolean(initialCustomerId) ||
       (mode === "create" && quickOriginPanelOpen && quickOrigin === "crm"),
     staleTime: 30_000,
@@ -737,8 +739,31 @@ export function ContractWorkspaceStudio({
 
       if (parsed.kind === "docx" || parsed.kind === "markdown" || parsed.kind === "text") {
         setContentMarkdown(parsed.markdown || `Documento importado: ${file.name}`);
-      } else if (!contentMarkdown.trim() || contentMarkdown === BASE_DEFAULT_MARKDOWN) {
-        setContentMarkdown(`# ${parsed.title}\n\nDocumento original anexado: **${file.name}** (${parsed.pageCount} página(s)).`);
+      } else if (parsed.kind === "pdf" || parsed.kind === "image") {
+        let extractedMd = "";
+        let ocrWarningMessage = "";
+        try {
+          const ocrDoc = await extractContractDocumentMarkdown({
+            data: {
+              base64: base64Data,
+              mimeType: parsed.mimeType || file.type || "application/pdf",
+              fileName: file.name,
+            },
+          });
+          extractedMd = ocrDoc?.markdown?.trim() || "";
+        } catch (ocrErr: any) {
+          ocrWarningMessage = ocrErr?.message || "Transcrição automática indisponível.";
+        }
+        if (extractedMd) {
+          setContentMarkdown(extractedMd);
+        } else {
+          if (!contentMarkdown.trim() || contentMarkdown === BASE_DEFAULT_MARKDOWN) {
+            setContentMarkdown(`# ${parsed.title}\n\nDocumento original anexado: **${file.name}** (${parsed.pageCount} página(s)).`);
+          }
+          if (ocrWarningMessage) {
+            toast.warning(`Arquivo anexado, mas a leitura OCR automática falhou: ${ocrWarningMessage}`);
+          }
+        }
       }
 
       toast.success(`Arquivo "${file.name}" carregado com ${parsed.pageCount} página(s).`);
@@ -925,11 +950,17 @@ export function ContractWorkspaceStudio({
 
   const handleSignerOcr = async (idx: number, file: File | undefined) => {
     if (!file) return;
+    if (file.size > 9 * 1024 * 1024) {
+      toast.error("O documento do signatário deve ter no máximo 9 MB.");
+      return;
+    }
     setIsProcessingOcr(idx);
     try {
       const base64 = (await readFileAsDataUrl(file)).split(",")[1] || "";
+      const resolvedMime =
+        file.type || (file.name.toLowerCase().endsWith(".pdf") ? "application/pdf" : "image/jpeg");
       const extracted = await extractContractDataFromOcr({
-        data: { base64, mimeType: file.type || "image/jpeg" },
+        data: { base64, mimeType: resolvedMime },
       });
       setSigners((prev) =>
         prev.map((s, i) =>
@@ -943,8 +974,8 @@ export function ContractWorkspaceStudio({
         ),
       );
       toast.success("Documento lido com OCR e aplicado ao signatário.");
-    } catch {
-      toast.error("Não foi possível ler o documento via OCR.");
+    } catch (err: any) {
+      toast.error(err?.message || "Não foi possível ler o documento via OCR.");
     } finally {
       setIsProcessingOcr(null);
     }
@@ -1363,7 +1394,7 @@ export function ContractWorkspaceStudio({
             onChange={(e) => setTitle(e.target.value)}
             aria-label="Título do contrato"
             placeholder="Título do contrato..."
-            className="h-10 max-w-sm font-semibold text-sm bg-muted/30 border-border/70"
+            className="h-10 max-w-xs font-semibold text-sm bg-muted/30 border-border/70"
           />
 
           <Badge
@@ -1374,12 +1405,55 @@ export function ContractWorkspaceStudio({
           </Badge>
 
           {sourceFileName && (
-            <Badge variant="secondary" className="hidden md:inline-flex items-center gap-1 text-xs shrink-0 max-w-48 truncate">
+            <Badge variant="secondary" className="hidden 2xl:inline-flex items-center gap-1 text-xs shrink-0 max-w-44 truncate">
               <FileCheck2 className="size-3.5 shrink-0" />
               <span className="truncate">{sourceFileName}</span>
             </Badge>
           )}
         </div>
+
+        {/* Stepper Linear Integrado no Header (Desktop >= xl) */}
+        <nav aria-label="Etapas do contrato" className="hidden xl:flex items-center gap-1 shrink-0">
+          {[
+            { id: "documento" as const, label: "Minuta", stepNum: 1 },
+            { id: "assinantes" as const, label: `Signatários (${signers.length})`, stepNum: 2 },
+            { id: "posicionamento" as const, label: `Campos (${signatureFields.length})`, stepNum: 3 },
+            { id: "envio" as const, label: "Envio", stepNum: 4 },
+          ].map((st) => {
+            const isCurrent = leftTab === st.id;
+            const stepOrderMap = { documento: 1, assinantes: 2, posicionamento: 3, envio: 4 };
+            const isCompleted = stepOrderMap[leftTab] > st.stepNum;
+            return (
+              <button
+                key={st.id}
+                type="button"
+                onClick={() => setLeftTab(st.id)}
+                className={cn(
+                  "flex items-center gap-2 h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring shrink-0 cursor-pointer",
+                  isCurrent
+                    ? "bg-muted text-foreground font-semibold"
+                    : isCompleted
+                    ? "text-primary hover:bg-muted/50"
+                    : "text-muted-foreground hover:bg-muted/40 hover:text-foreground",
+                )}
+              >
+                <span
+                  className={cn(
+                    "size-5 rounded-full flex items-center justify-center text-3xs font-bold shrink-0",
+                    isCurrent
+                      ? "bg-foreground text-background"
+                      : isCompleted
+                      ? "bg-primary/15 text-primary"
+                      : "bg-muted text-muted-foreground",
+                  )}
+                >
+                  {isCompleted ? <Check className="size-3" /> : st.stepNum}
+                </span>
+                <span>{st.label}</span>
+              </button>
+            );
+          })}
+        </nav>
 
         {/* Toggle Mobile + Ações Principais (Máximo 1 CTA primário) */}
         <div className="flex items-center gap-2 shrink-0">
@@ -1467,262 +1541,62 @@ export function ContractWorkspaceStudio({
         </div>
       </header>
 
-      {/* Barra Rápida de Origem (De Proposta | Do CRM | Em Branco) — Apenas na Criação */}
-      {mode === "create" && !isLocked && (
-        <div className="border-b border-border/70 bg-muted/20 px-4 py-2 shrink-0 space-y-2">
-          <div className="max-w-4xl mx-auto flex flex-wrap items-center justify-between gap-2">
-            <div className="inline-flex items-center gap-1 rounded-lg bg-muted/50 border border-border/70 p-1">
-              {(nicheProfile.allowTravelProposalsImport || initialNiche === "tourism") && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    const nextOpen = quickOrigin === "proposal" ? !quickOriginPanelOpen : true;
-                    setQuickOrigin("proposal");
-                    setQuickOriginPanelOpen(nextOpen);
-                  }}
-                  className={cn(
-                    "px-3 rounded-md text-xs font-semibold gap-2",
-                    quickOrigin === "proposal" && quickOriginPanelOpen
-                      ? "bg-background text-foreground border border-border/70 hover:bg-background"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  <FileSpreadsheet className="size-4 text-primary" />
-                  <span>De Proposta</span>
-                </Button>
+      {/* Stepper Compacto apenas em viewports < xl (evita duplicação no desktop) */}
+      <nav
+        aria-label="Etapas do contrato"
+        className="xl:hidden border-b border-border bg-card px-4 py-2 shrink-0 flex items-center gap-1 overflow-x-auto table-container"
+      >
+        {[
+          { id: "documento" as const, label: "1. Minuta", stepNum: 1 },
+          { id: "assinantes" as const, label: `2. Signatários (${signers.length})`, stepNum: 2 },
+          { id: "posicionamento" as const, label: `3. Campos (${signatureFields.length})`, stepNum: 3 },
+          { id: "envio" as const, label: "4. Envio", stepNum: 4 },
+        ].map((st) => {
+          const isCurrent = leftTab === st.id;
+          const stepOrderMap = { documento: 1, assinantes: 2, posicionamento: 3, envio: 4 };
+          const isCompleted = stepOrderMap[leftTab] > st.stepNum;
+          return (
+            <button
+              key={st.id}
+              type="button"
+              onClick={() => setLeftTab(st.id)}
+              className={cn(
+                "flex items-center gap-2 h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring shrink-0 cursor-pointer",
+                isCurrent
+                  ? "bg-muted text-foreground font-semibold"
+                  : isCompleted
+                  ? "text-primary hover:bg-muted/50"
+                  : "text-muted-foreground hover:bg-muted/40 hover:text-foreground",
               )}
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  const nextOpen = quickOrigin === "crm" ? !quickOriginPanelOpen : true;
-                  setQuickOrigin("crm");
-                  setQuickOriginPanelOpen(nextOpen);
-                }}
+            >
+              <span
                 className={cn(
-                  "px-3 rounded-md text-xs font-semibold gap-2",
-                  quickOrigin === "crm" && quickOriginPanelOpen
-                    ? "bg-background text-foreground border border-border/70 hover:bg-background"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                <User className="size-4" />
-                <span>Do CRM</span>
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setQuickOrigin("blank");
-                  setQuickOriginPanelOpen(false);
-                  const blank = compileBlankContractForStudio({
-                    storeInfo: (storeInfo as Record<string, any>) || null,
-                    isTourism: nicheProfile.isTourism || initialNiche === "tourism",
-                    agencyClauses: agencyTourismClauses,
-                  });
-                  applyStudioPrefill(blank, "Minuta em branco pronta para edição.");
-                }}
-                className={cn(
-                  "px-3 rounded-md text-xs font-semibold gap-2",
-                  quickOrigin === "blank" && !quickOriginPanelOpen
-                    ? "bg-background text-foreground border border-border/70 hover:bg-background"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                <FileText className="size-4" />
-                <span>Em Branco</span>
-              </Button>
-            </div>
-
-            {linkedContext.entityId && (
-              <span className="text-xs text-muted-foreground">
-                Preenchido de {linkedContext.entityType === "travel_proposal" ? "Proposta" : "CRM"}
-              </span>
-            )}
-          </div>
-
-          {quickOriginPanelOpen && quickOrigin === "proposal" && (
-            <div className="max-w-4xl mx-auto pt-1 pb-2 border-t border-border/50">
-              {isLoadingProposals ? (
-                <div className="py-3 flex items-center gap-2 text-xs text-muted-foreground">
-                  <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
-                  <span>Carregando propostas...</span>
-                </div>
-              ) : (proposalsList as any[]).length === 0 ? (
-                <p className="py-2 text-xs text-muted-foreground">Nenhuma proposta disponível.</p>
-              ) : (
-                <div className="divide-y divide-border/50 max-h-56 overflow-y-auto">
-                  {(proposalsList as any[]).map((prop) => (
-                    <button
-                      key={prop.id}
-                      type="button"
-                      onClick={() => {
-                        const prefill = compileTravelProposalForStudio({
-                          proposal: prop,
-                          storeInfo: (storeInfo as Record<string, any>) || null,
-                          agencyClauses: agencyTourismClauses,
-                        });
-                        applyStudioPrefill(
-                          prefill,
-                          `Proposta "${prop.title || prop.destination_city}" aplicada ao contrato.`,
-                        );
-                      }}
-                      className="w-full py-2 px-2 flex items-center justify-between gap-3 text-left hover:bg-muted/40 transition-colors rounded-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-semibold text-foreground truncate">
-                            {prop.title || prop.destination_city}
-                          </span>
-                          {prop.status === "approved" && (
-                            <Badge variant="outline" className="text-2xs">
-                              Aprovada
-                            </Badge>
-                          )}
-                        </div>
-                        <span className="text-2xs text-muted-foreground truncate block">
-                          {prop.client_name} · {prop.destination_city}
-                        </span>
-                      </div>
-                      <span className="text-xs font-mono font-semibold text-foreground tabular-nums shrink-0">
-                        {formatMoney(prop.pricing?.total_price_cents || 0)}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          {quickOriginPanelOpen && quickOrigin === "crm" && (
-            <div className="max-w-4xl mx-auto pt-1 pb-2 border-t border-border/50 space-y-2">
-              <Input
-                value={quickCustomerQuery}
-                onChange={(e) => setQuickCustomerQuery(e.target.value)}
-                placeholder="Buscar cliente por nome, CPF/CNPJ ou telefone..."
-                className="h-11 sm:h-9 text-xs bg-background"
-              />
-              {isLoadingCrmCustomers ? (
-                <div className="py-2 flex items-center gap-2 text-xs text-muted-foreground">
-                  <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
-                  <span>Buscando clientes...</span>
-                </div>
-              ) : (crmCustomersList as any[]).length === 0 ? (
-                <p className="py-2 text-xs text-muted-foreground">Nenhum cliente encontrado.</p>
-              ) : (
-                <div className="divide-y divide-border/50 max-h-52 overflow-y-auto">
-                  {(crmCustomersList as any[]).slice(0, 12).map((c) => (
-                    <button
-                      key={c.id}
-                      type="button"
-                      onClick={() => {
-                        const prefill = compileCrmCustomerForStudio({
-                          customer: c,
-                          storeInfo: (storeInfo as Record<string, any>) || null,
-                          isTourism: nicheProfile.isTourism || initialNiche === "tourism",
-                          agencyClauses: agencyTourismClauses,
-                        });
-                        applyStudioPrefill(
-                          prefill,
-                          `Cliente "${c.fullName || c.full_name || c.name}" aplicado ao contrato.`,
-                        );
-                      }}
-                      className="w-full py-2 px-2 flex items-center justify-between gap-3 text-left hover:bg-muted/40 transition-colors rounded-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <div className="min-w-0">
-                        <span className="text-xs font-semibold text-foreground truncate block">
-                          {c.fullName || c.full_name || c.name}
-                        </span>
-                        <span className="text-2xs text-muted-foreground truncate block">
-                          {[c.document || c.taxId, c.phone].filter(Boolean).join(" · ") || "Sem documento"}
-                        </span>
-                      </div>
-                      <span className="text-xs font-semibold text-primary shrink-0">Usar</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Stepper Linear Superior 4 Etapas */}
-      <div className="border-b border-border bg-card px-4 py-2 shrink-0">
-        <div className="max-w-4xl mx-auto flex items-center justify-between gap-2 overflow-x-auto table-container">
-          {[
-            { id: "documento" as const, label: "1. Minuta & Redação", stepNum: 1 },
-            { id: "assinantes" as const, label: "2. Signatários & Canais", stepNum: 2 },
-            { id: "posicionamento" as const, label: "3. Posicionamento A4", stepNum: 3 },
-            { id: "envio" as const, label: "4. Selagem & Disparo", stepNum: 4 },
-          ].map((st) => {
-            const isCurrent = leftTab === st.id;
-            const stepOrderMap = { documento: 1, assinantes: 2, posicionamento: 3, envio: 4 };
-            const isCompleted = stepOrderMap[leftTab] > st.stepNum;
-            return (
-              <button
-                key={st.id}
-                type="button"
-                onClick={() => setLeftTab(st.id)}
-                className={cn(
-                  "flex items-center gap-2 h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring shrink-0",
+                  "size-5 rounded-full flex items-center justify-center text-3xs font-bold shrink-0",
                   isCurrent
-                    ? "bg-primary text-primary-foreground shadow-2xs"
+                    ? "bg-foreground text-background"
                     : isCompleted
-                    ? "bg-primary/10 text-primary border border-primary/20"
-                    : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+                    ? "bg-primary/15 text-primary"
+                    : "bg-muted text-muted-foreground",
                 )}
               >
-                <span
-                  className={cn(
-                    "size-5 rounded-full flex items-center justify-center text-3xs font-bold shrink-0",
-                    isCurrent
-                      ? "bg-background text-foreground"
-                      : isCompleted
-                      ? "bg-primary text-primary-foreground"
-                      : "bg-muted text-muted-foreground"
-                  )}
-                >
-                  {isCompleted ? <Check className="size-3" /> : st.stepNum}
-                </span>
-                <span>{st.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
+                {isCompleted ? <Check className="size-3" /> : st.stepNum}
+              </span>
+              <span>{st.label}</span>
+            </button>
+          );
+        })}
+      </nav>
 
-      {/* Workstation Dual-Column (Coluna 2 Contextual + Folha A4 Interativa) */}
+      {/* Workstation Dual-Column (Coluna Contextual + Folha A4 Interativa) */}
       <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
-        {/* Coluna 2 Contextual (Painel de Estrutura, Upload, Assinantes, Pastas & Rastreamento) */}
+        {/* Coluna Contextual (Sem duplicar seletor de etapas) */}
         <aside
           data-contract-sidebar="true"
           className={cn(
-            "w-full lg:w-80 xl:w-88 shrink-0 border-b lg:border-b-0 lg:border-r border-border bg-card flex flex-col min-h-0 overflow-hidden",
+            "w-full lg:w-72 xl:w-80 shrink-0 border-b lg:border-b-0 lg:border-r border-border bg-card flex flex-col min-h-0 overflow-hidden",
             mobilePane === "panel" ? "flex flex-1 lg:flex-initial" : "hidden lg:flex",
           )}
         >
-          {/* Seletor Contextual de 4 Etapas */}
-          <div className="border-b border-border bg-muted/20 p-2 shrink-0">
-            <SegmentedControl
-              size="sm"
-              fullWidth
-              value={leftTab}
-              onChange={(val) => setLeftTab(val as any)}
-              className="grid grid-cols-2 sm:grid-cols-4 h-auto sm:h-9"
-              options={[
-                { id: "documento", label: "Documento" },
-                { id: "assinantes", label: `Assinantes (${signers.length})` },
-                { id: "posicionamento", label: `Campos (${signatureFields.length})` },
-                { id: "envio", label: "Cofre & Envio" },
-              ]}
-            />
-          </div>
-
           {/* Área Rolável da Coluna Contextual */}
           <div className="flex-1 overflow-y-auto p-4 space-y-4">
             {/* TAB 1: DOCUMENTO (Redigir Word / Subir PDF-DOCX-MD / Importar CRM) */}
@@ -1887,14 +1761,85 @@ export function ContractWorkspaceStudio({
                       {isImportingCrm ? <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none mr-2" /> : null}
                       Compilar na Minuta
                     </Button>
+
+                    {/* Busca Rápida de Cliente CRM (1-toque) */}
+                    <div className="pt-3 border-t border-border/60 space-y-2">
+                      <Label className="text-xs font-medium text-muted-foreground">
+                        Cliente Rápido (CRM)
+                      </Label>
+                      <Input
+                        value={quickCustomerQuery}
+                        onChange={(e) => setQuickCustomerQuery(e.target.value)}
+                        placeholder="Nome, CPF/CNPJ ou telefone..."
+                        className="h-11 sm:h-9 text-xs bg-background"
+                      />
+                      {isLoadingCrmCustomers ? (
+                        <div className="py-2 flex items-center gap-2 text-xs text-muted-foreground">
+                          <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
+                          <span>Buscando clientes...</span>
+                        </div>
+                      ) : (crmCustomersList as any[]).length === 0 ? (
+                        <p className="py-1 text-xs text-muted-foreground">Nenhum cliente encontrado.</p>
+                      ) : (
+                        <div className="divide-y divide-border/50 max-h-44 overflow-y-auto rounded-md border border-border/50 bg-background">
+                          {(crmCustomersList as any[]).slice(0, 8).map((c) => (
+                            <button
+                              key={c.id}
+                              type="button"
+                              onClick={() => {
+                                const prefill = compileCrmCustomerForStudio({
+                                  customer: c,
+                                  storeInfo: (storeInfo as Record<string, any>) || null,
+                                  isTourism: nicheProfile.isTourism || initialNiche === "tourism",
+                                  agencyClauses: agencyTourismClauses,
+                                });
+                                applyStudioPrefill(
+                                  prefill,
+                                  `Cliente "${c.fullName || c.full_name || c.name}" aplicado ao contrato.`,
+                                );
+                              }}
+                              className="w-full py-2 px-3 flex items-center justify-between gap-2 text-left hover:bg-muted/40 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              <div className="min-w-0">
+                                <span className="text-xs font-medium text-foreground truncate block">
+                                  {c.fullName || c.full_name || c.name}
+                                </span>
+                                <span className="text-2xs text-muted-foreground truncate block">
+                                  {[c.document || c.taxId, c.phone].filter(Boolean).join(" · ") || "Sem documento"}
+                                </span>
+                              </div>
+                              <span className="text-xs font-semibold text-primary shrink-0">Aplicar</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
 
                 {sourceMode === "compose" && (
                   <div className="space-y-2">
-                    <Label className="text-xs font-medium text-muted-foreground">
-                      Modelos Prontos do Setor
-                    </Label>
+                    <div className="flex items-center justify-between gap-2">
+                      <Label className="text-xs font-medium text-muted-foreground">
+                        Modelos Prontos do Setor
+                      </Label>
+                      {mode === "create" && !isLocked && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const blank = compileBlankContractForStudio({
+                              storeInfo: (storeInfo as Record<string, any>) || null,
+                              isTourism: nicheProfile.isTourism || initialNiche === "tourism",
+                              agencyClauses: agencyTourismClauses,
+                            });
+                            applyStudioPrefill(blank, "Minuta em branco pronta para edição.");
+                          }}
+                          className="text-xs font-medium text-primary hover:underline rounded px-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                        >
+                          Em Branco
+                        </button>
+                      )}
+                    </div>
                     <Select onValueChange={handleApplyTemplate} disabled={isLocked}>
                       <SelectTrigger className="h-11 sm:h-9 text-xs">
                         <SelectValue placeholder="Aplicar minuta jurídica pronta..." />
@@ -2446,8 +2391,8 @@ export function ContractWorkspaceStudio({
             )}
           </div>
 
-          {/* Navegação Linear Entre as 4 Etapas */}
-          <div className="p-4 border-t border-border bg-card shrink-0 flex items-center justify-between gap-2">
+          {/* Navegação Linear Entre as 4 Etapas (Ação secundária para não competir com o CTA principal do topo) */}
+          <div className="px-4 py-3 pb-safe border-t border-border bg-card shrink-0 flex items-center justify-between gap-2">
             {leftTab !== "documento" ? (
               <Button
                 type="button"
@@ -2458,7 +2403,7 @@ export function ContractWorkspaceStudio({
                   else if (leftTab === "posicionamento") setLeftTab("assinantes");
                   else if (leftTab === "envio") setLeftTab("posicionamento");
                 }}
-                className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 text-xs font-semibold gap-1"
+                className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 text-xs font-medium gap-1"
               >
                 <ArrowLeft className="size-4" />
                 <span>Voltar</span>
@@ -2468,13 +2413,14 @@ export function ContractWorkspaceStudio({
             {leftTab !== "envio" ? (
               <Button
                 type="button"
+                variant="secondary"
                 size="sm"
                 onClick={() => {
                   if (leftTab === "documento") setLeftTab("assinantes");
                   else if (leftTab === "assinantes") setLeftTab("posicionamento");
                   else if (leftTab === "posicionamento") setLeftTab("envio");
                 }}
-                className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-4 text-xs font-semibold gap-1 bg-primary text-primary-foreground"
+                className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-4 text-xs font-semibold gap-1"
               >
                 <span>Avançar</span>
                 <ArrowRight className="size-4" />
@@ -2482,10 +2428,11 @@ export function ContractWorkspaceStudio({
             ) : (
               <Button
                 type="button"
+                variant="outline"
                 size="sm"
                 onClick={handleSealAndSend}
                 disabled={isSealing || isLocked}
-                className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-4 text-xs font-semibold gap-2 bg-emerald-600 hover:bg-emerald-700 text-primary-foreground"
+                className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-4 text-xs font-semibold gap-2"
               >
                 {isSealing ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" /> : <Send className="size-4" />}
                 <span>Selar e Enviar</span>

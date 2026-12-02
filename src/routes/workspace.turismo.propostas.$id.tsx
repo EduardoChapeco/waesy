@@ -5,9 +5,9 @@ import {
   type HotOfferEligibilityEvaluationResult,
 } from "@/services/hot-offers.functions";
 import { createFileRoute, Link, redirect, useNavigate, useRouter } from "@tanstack/react-router";
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Download, Image as ImageIcon, Send, Check, Loader2, Copy, FileCheck2, Compass, Maximize2, SlidersHorizontal, ExternalLink, FileText, Globe, Monitor, Smartphone, Flame, TrendingDown } from "lucide-react";
+import { Download, Image as ImageIcon, Send, Check, Loader2, Copy, FileCheck2, Compass, SlidersHorizontal, ExternalLink, FileText, Globe, Monitor, Smartphone, Flame, TrendingDown, Save, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/design-system/components";
 import { NativeBackButton } from "@/components/ui/native-back-button";
@@ -22,21 +22,27 @@ import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import {
   getTravelProposalById,
   updateTravelProposal,
+  upsertProposalWebPage,
   duplicateTravelProposal,
   deleteTravelProposal,
   type TravelProposalDTO,
-  type ProposalCanvasFormat,
 } from "@/services/travel-proposal.functions";
+import {
+  buildWebPageUpsertPayload,
+  type ProposalWebPageDTO,
+} from "@/lib/tourism/proposal-normalization";
 import { createContractFromProposal } from "@/services/travel-contract.functions";
 import { issueCustomizedContractFromProposal } from "@/services/contract-compiler.functions";
 import { ADVANCED_CONTRACT_TEMPLATES } from "@/lib/data/advanced-contract-templates";
 import { convertProposalToTrip } from "@/services/travel-lifecycle.functions";
-import { StudioFrame, CANVAS_DIMENSIONS } from "@/components/tourism/studio/studio-frame";
+import { StudioFrame } from "@/components/tourism/studio/studio-frame";
 import { ProposalCanvasRenderer } from "@/components/tourism/studio/proposal-canvas-renderer";
 import { ProposalWebShowcase } from "@/components/tourism/studio/proposal-web-showcase";
 import { StudioSidebarEditor } from "@/components/tourism/studio/studio-sidebar-editor";
 import { resolveProposalCanvasTheme } from "@/lib/tourism/proposal-theme-palettes";
 import { exportElementAsPdf, exportElementAsImage } from "@/lib/pdf-export";
+import { forceLoadElementImages } from "@/lib/canvas/cors-safe-image";
+import { sanitizeProposalFilename } from "@/lib/tourism/proposal-export";
 import { validateProposalForExport } from "@/lib/tourism/proposal-validation";
 import { DocumentExportMenu } from "@/components/documents/DocumentExportMenu";
 import { cn } from "@/lib/utils";
@@ -45,9 +51,74 @@ type EditableProposalPatch = Omit<Partial<TravelProposalDTO>, "status" | "web_pa
   status?: Exclude<TravelProposalDTO["status"], "approved">;
 };
 
-function toEditableProposalPatch(patch: Partial<TravelProposalDTO>): EditableProposalPatch {
-  const { status, selected_customer_label: _ignoredLabel, web_page: _ignoredWebPage, ...rest } = patch;
-  return status === "approved" ? rest : { ...rest, status };
+export function toEditableProposalPatch(patch: Partial<TravelProposalDTO>): EditableProposalPatch {
+  const {
+    status,
+    selected_customer_label: _ignoredLabel,
+    web_page: _ignoredWebPage,
+    customer_name: _ignoredCustomerName,
+    id: _ignoredId,
+    store_id: _ignoredStoreId,
+    quote_id: _ignoredQuoteId,
+    public_token: _ignoredToken,
+    created_at: _ignoredCreatedAt,
+    updated_at: _ignoredUpdatedAt,
+    ...rest
+  } = patch as Record<string, any>;
+
+  const cleaned: Record<string, any> = {};
+  for (const [key, value] of Object.entries(rest)) {
+    if (value === undefined) continue;
+    if (key === "customer_id" || key === "lead_id" || key === "converted_trip_id") {
+      cleaned[key] = typeof value === "string" && value.trim() === "" ? null : value;
+      continue;
+    }
+    if (key === "airfare_per_adult_cents" || key === "transfer_per_adult_cents") {
+      if (value === null || value === "") {
+        cleaned[key] = null;
+      } else {
+        const num = Number(value);
+        if (Number.isFinite(num) && num >= 0) cleaned[key] = Math.round(num);
+      }
+      continue;
+    }
+    if (key === "rooms_count") {
+      const num = Number(value);
+      if (Number.isFinite(num) && num >= 1) cleaned[key] = Math.min(20, Math.round(num));
+      continue;
+    }
+    cleaned[key] = value;
+  }
+
+  if (status !== undefined && status !== "approved" && (status as string) !== "accepted") {
+    cleaned.status = status;
+  }
+  return cleaned as EditableProposalPatch;
+}
+
+function mergePendingProposalPatches(
+  current: EditableProposalPatch,
+  incoming: EditableProposalPatch,
+): EditableProposalPatch {
+  const merged: Record<string, any> = { ...current, ...incoming };
+  if (current.custom_fields && incoming.custom_fields) {
+    merged.custom_fields = { ...current.custom_fields, ...incoming.custom_fields };
+  }
+  if (current.pricing && incoming.pricing) {
+    merged.pricing = {
+      ...current.pricing,
+      ...incoming.pricing,
+      ...(current.pricing.custom_fields || incoming.pricing.custom_fields
+        ? {
+            custom_fields: {
+              ...(current.pricing.custom_fields || {}),
+              ...(incoming.pricing.custom_fields || {}),
+            },
+          }
+        : {}),
+    };
+  }
+  return merged as EditableProposalPatch;
 }
 
 export const Route = createFileRoute("/workspace/turismo/propostas/$id")({
@@ -95,12 +166,33 @@ function WorkspaceProposalStudioPage() {
    includeLegalClauses: true,
  });
  const [isConvertingTrip, setIsConvertingTrip] = useState(false);
- const [isSaving, setIsSaving] = useState(false);
+ const [saveStatus, setSaveStatus] = useState<"saved" | "dirty" | "saving" | "error">("saved");
+ const [lastSaveError, setLastSaveError] = useState<string | null>(null);
+ const proposalSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+ const webPageSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+ const pendingProposalPatchRef = useRef<EditableProposalPatch>({});
+ const pendingWebPageRef = useRef<ProposalWebPageDTO | null>(null);
+ const inFlightSaveRef = useRef<Promise<boolean> | null>(null);
+ const activeProposalIdRef = useRef<string | null>(initialProposal?.id || null);
+ const isSaving = saveStatus === "saving";
  const [whatsappModalOpen, setWhatsappModalOpen] = useState(false);
  const [isMobileEditorOpen, setIsMobileEditorOpen] = useState(false);
  const [stageViewMode, setStageViewMode] = useState<"canvas" | "web">("canvas");
  const [webViewport, setWebViewport] = useState<"desktop" | "mobile">("desktop");
  const [sidebarTabOverride, setSidebarTabOverride] = useState<string | undefined>(undefined);
+
+ // Sincroniza estado local ao trocar de proposta via navegação (ex: após duplicar)
+ useEffect(() => {
+   const incomingId = initialProposal?.id || null;
+   if (incomingId !== activeProposalIdRef.current) {
+     activeProposalIdRef.current = incomingId;
+     pendingProposalPatchRef.current = {};
+     pendingWebPageRef.current = null;
+     setProposal(initialProposal || null);
+     setSaveStatus("saved");
+     setLastSaveError(null);
+   }
+ }, [initialProposal]);
 
  // Zoom controls state
  const [zoomScale, setZoomScale] = useState<number | null>(null);
@@ -154,36 +246,166 @@ function WorkspaceProposalStudioPage() {
    ]);
  }, [queryClient, router]);
 
- const saveMutation = useMutation({
- mutationFn: (patch: Partial<TravelProposalDTO>) =>
- updateTravelProposal({
- data: {
- id: proposal!.id,
- patch: toEditableProposalPatch(patch),
- },
- }),
- onMutate: () => setIsSaving(true),
- onSuccess: () => {
-   void queryClient.invalidateQueries({ queryKey: ["agency-proposals"] });
- },
- onSettled: () => setIsSaving(false),
- onError: (err: any) => toast.error(err?.message || "Erro ao salvar alterações"),
- });
+ const flushPendingSaves = useCallback(
+   async (options?: { showSuccessToast?: boolean }): Promise<boolean> => {
+     const targetId = activeProposalIdRef.current || proposal?.id;
+     if (!targetId) return true;
+
+     if (proposalSaveTimerRef.current) {
+       clearTimeout(proposalSaveTimerRef.current);
+       proposalSaveTimerRef.current = null;
+     }
+     if (webPageSaveTimerRef.current) {
+       clearTimeout(webPageSaveTimerRef.current);
+       webPageSaveTimerRef.current = null;
+     }
+
+     if (inFlightSaveRef.current) {
+       await inFlightSaveRef.current;
+     }
+
+     const runFlush = async (): Promise<boolean> => {
+       let savedAnything = false;
+       let allOk = true;
+
+       while (
+         Object.keys(pendingProposalPatchRef.current).length > 0 ||
+         pendingWebPageRef.current !== null
+       ) {
+         const patchToSend = pendingProposalPatchRef.current;
+         const webPageToSend = pendingWebPageRef.current;
+         pendingProposalPatchRef.current = {};
+         pendingWebPageRef.current = null;
+
+         setSaveStatus("saving");
+         setLastSaveError(null);
+
+         if (Object.keys(patchToSend).length > 0) {
+           try {
+             const res = await updateTravelProposal({
+               data: {
+                 id: targetId,
+                 patch: patchToSend,
+               },
+             });
+             savedAnything = true;
+             if (res) {
+               setProposal((current) =>
+                 current && current.id === targetId
+                   ? {
+                       ...current,
+                       ...(res.status ? { status: res.status } : {}),
+                       ...(res.valid_until !== undefined ? { valid_until: res.valid_until } : {}),
+                       ...(res.snapshot_hash !== undefined ? { snapshot_hash: res.snapshot_hash } : {}),
+                       ...(res.updated_at ? { updated_at: res.updated_at } : {}),
+                     }
+                   : current,
+               );
+             }
+           } catch (err: any) {
+             // Preserva o patch falho para permitir retry sem perda de dados
+             pendingProposalPatchRef.current = mergePendingProposalPatches(
+               patchToSend,
+               pendingProposalPatchRef.current,
+             );
+             const msg = err?.message || "Erro ao salvar alterações da proposta.";
+             setLastSaveError(msg);
+             setSaveStatus("error");
+             toast.error(msg);
+             allOk = false;
+             break;
+           }
+         }
+
+         if (webPageToSend) {
+           try {
+             const res = await upsertProposalWebPage({
+               data: buildWebPageUpsertPayload(targetId, webPageToSend, false),
+             });
+             savedAnything = true;
+             if (res?.webPage) {
+               setProposal((current) =>
+                 current && current.id === targetId
+                   ? {
+                       ...current,
+                       web_page: res.webPage,
+                       ...(res.proposalStatus ? { status: res.proposalStatus } : {}),
+                       ...(res.validUntil !== undefined ? { valid_until: res.validUntil } : {}),
+                       ...(res.snapshotHash !== undefined ? { snapshot_hash: res.snapshotHash } : {}),
+                     }
+                   : current,
+               );
+             }
+           } catch (err: any) {
+             if (!pendingWebPageRef.current) {
+               pendingWebPageRef.current = webPageToSend;
+             }
+             const msg = err?.message || "Erro ao salvar página web.";
+             setLastSaveError(msg);
+             setSaveStatus("error");
+             toast.error(msg);
+             allOk = false;
+             break;
+           }
+         }
+       }
+
+       if (allOk) {
+         setSaveStatus("saved");
+         setLastSaveError(null);
+         if (savedAnything) {
+           void queryClient.invalidateQueries({ queryKey: ["agency-proposals"] });
+           if (options?.showSuccessToast) {
+             toast.success("Alterações salvas com sucesso!");
+           }
+         } else if (options?.showSuccessToast) {
+           toast.success("Todas as alterações já estão salvas.");
+         }
+       }
+       return allOk;
+     };
+
+     const promise = runFlush();
+     inFlightSaveRef.current = promise;
+     try {
+       return await promise;
+     } finally {
+       if (inFlightSaveRef.current === promise) {
+         inFlightSaveRef.current = null;
+       }
+     }
+   },
+   [proposal?.id, queryClient],
+ );
 
  const publishMutation = useMutation({
-   mutationFn: () => {
+   mutationFn: async () => {
+     const flushed = await flushPendingSaves();
+     if (!flushed) {
+       throw new Error("Salve as alterações pendentes antes de publicar a proposta.");
+     }
      const validUntil = proposal?.valid_until && Date.parse(proposal.valid_until) > Date.now()
        ? proposal.valid_until
        : new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
-     return updateTravelProposal({
+     const res = await updateTravelProposal({
        data: {
          id: proposal!.id,
          patch: { status: "sent", valid_until: validUntil },
        },
      });
+     return { res, validUntil };
    },
-   onSuccess: () => {
-     setProposal((current) => current ? { ...current, status: "sent" } : current);
+   onSuccess: ({ res, validUntil }) => {
+     setProposal((current) =>
+       current
+         ? {
+             ...current,
+             status: res?.status || "sent",
+             valid_until: res?.valid_until ?? validUntil,
+             ...(res?.snapshot_hash !== undefined ? { snapshot_hash: res.snapshot_hash } : {}),
+           }
+         : current,
+     );
      toast.success("Proposta publicada para aceite. Reserva e pagamento ainda dependem de confirmação separada.");
      void syncProposalCaches();
    },
@@ -191,7 +413,10 @@ function WorkspaceProposalStudioPage() {
  });
 
  const duplicateMutation = useMutation({
-   mutationFn: () => duplicateTravelProposal({ data: { id: proposal!.id } }),
+   mutationFn: async () => {
+     await flushPendingSaves();
+     return duplicateTravelProposal({ data: { id: proposal!.id } });
+   },
    onSuccess: async (res) => {
      toast.success("Proposta duplicada! Abrindo nova versão no Studio...");
      await syncProposalCaches();
@@ -205,6 +430,8 @@ function WorkspaceProposalStudioPage() {
  const deleteMutation = useMutation({
    mutationFn: () => deleteTravelProposal({ data: { id: proposal!.id } }),
    onSuccess: async () => {
+     pendingProposalPatchRef.current = {};
+     pendingWebPageRef.current = null;
      toast.success("Proposta excluída permanentemente!");
      await syncProposalCaches();
      navigate({ to: "/workspace/turismo/propostas" });
@@ -212,17 +439,70 @@ function WorkspaceProposalStudioPage() {
    onError: (err: any) => toast.error(err?.message || "Erro ao excluir proposta."),
  });
 
+ useEffect(() => {
+   const onKeyDown = (e: KeyboardEvent) => {
+     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+       e.preventDefault();
+       void flushPendingSaves({ showSuccessToast: true });
+     }
+   };
+   const onBeforeUnload = (e: BeforeUnloadEvent) => {
+     if (
+       Object.keys(pendingProposalPatchRef.current).length > 0 ||
+       pendingWebPageRef.current !== null ||
+       saveStatus === "error"
+     ) {
+       e.preventDefault();
+       e.returnValue = "";
+     }
+   };
+   window.addEventListener("keydown", onKeyDown);
+   window.addEventListener("beforeunload", onBeforeUnload);
+   return () => {
+     window.removeEventListener("keydown", onKeyDown);
+     window.removeEventListener("beforeunload", onBeforeUnload);
+   };
+ }, [flushPendingSaves, saveStatus]);
+
+ useEffect(() => {
+   return () => {
+     if (proposalSaveTimerRef.current) clearTimeout(proposalSaveTimerRef.current);
+     if (webPageSaveTimerRef.current) clearTimeout(webPageSaveTimerRef.current);
+   };
+ }, []);
+
  const handleChange = useCallback(
- (patch: Partial<TravelProposalDTO>) => {
- if (!proposal) return;
- const next = { ...proposal, ...patch };
- setProposal(next);
- const cleanPatch = toEditableProposalPatch(patch);
- if (Object.keys(cleanPatch).length > 0) {
-   saveMutation.mutate(patch);
- }
- },
- [proposal, saveMutation]
+   (patch: Partial<TravelProposalDTO>) => {
+     if (!proposal) return;
+     setProposal((current) => (current ? { ...current, ...patch } : current));
+
+     const cleanPatch = toEditableProposalPatch(patch);
+     if (Object.keys(cleanPatch).length > 0) {
+       pendingProposalPatchRef.current = mergePendingProposalPatches(
+         pendingProposalPatchRef.current,
+         cleanPatch,
+       );
+       setSaveStatus((prev) => (prev === "saving" ? prev : "dirty"));
+       if (proposalSaveTimerRef.current) {
+         clearTimeout(proposalSaveTimerRef.current);
+       }
+       proposalSaveTimerRef.current = setTimeout(() => {
+         void flushPendingSaves();
+       }, 550);
+     }
+
+     if (patch.web_page && proposal.id) {
+       pendingWebPageRef.current = patch.web_page;
+       setSaveStatus((prev) => (prev === "saving" ? prev : "dirty"));
+       if (webPageSaveTimerRef.current) {
+         clearTimeout(webPageSaveTimerRef.current);
+       }
+       webPageSaveTimerRef.current = setTimeout(() => {
+         void flushPendingSaves();
+       }, 750);
+     }
+   },
+   [proposal, flushPendingSaves],
  );
 
  const handlePublishForAcceptance = () => {
@@ -239,9 +519,12 @@ function WorkspaceProposalStudioPage() {
  if (!proposal) return;
  setIsCreatingContract(true);
  try {
+ await flushPendingSaves();
  const res = await createContractFromProposal({
  data: {
  proposalId: proposal.id,
+ clientDocument: contractClientDocument.trim() || undefined,
+ allowAdminOverride: true,
  },
  });
  if (res?.success) {
@@ -262,9 +545,11 @@ function WorkspaceProposalStudioPage() {
    if (!proposal) return;
    setIsCreatingContract(true);
    try {
+     await flushPendingSaves();
      const res = await issueCustomizedContractFromProposal({
        data: {
          proposalId: proposal.id,
+         allowAdminOverride: true,
          templateId: contractTemplateId || undefined,
          customTitle: contractCustomTitle.trim() || undefined,
          clientDocument: contractClientDocument.trim() || undefined,
@@ -287,9 +572,11 @@ function WorkspaceProposalStudioPage() {
  if (!proposal) return;
  setIsConvertingTrip(true);
  try {
+ await flushPendingSaves();
  const res = await convertProposalToTrip({
  data: {
  proposalId: proposal.id,
+ allowAdminOverride: true,
  },
  });
  if (res?.success && res.tripId) {
@@ -304,6 +591,62 @@ function WorkspaceProposalStudioPage() {
  setIsConvertingTrip(false);
  }
  };
+
+  const ensureCanvasReadyForExport = useCallback(async () => {
+    if (stageViewMode !== "canvas") {
+      setStageViewMode("canvas");
+    }
+    let el: HTMLElement | null = null;
+    for (let attempt = 0; attempt < 24; attempt++) {
+      el = typeof document !== "undefined" ? document.getElementById("proposal-canvas") : null;
+      if (el && el.offsetWidth > 0 && el.offsetHeight > 0) break;
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    }
+    if (el) {
+      await forceLoadElementImages(el, 4000);
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      );
+    }
+  }, [stageViewMode]);
+
+  const handleSidebarTabChange = useCallback((tab: string) => {
+    setSidebarTabOverride(tab);
+    if (tab === "web") setStageViewMode("web");
+  }, []);
+
+  const handleWebPageSaved = useCallback(
+    (
+      savedWebPage: ProposalWebPageDTO,
+      meta?: {
+        proposalStatus?: TravelProposalDTO["status"];
+        validUntil?: string | null;
+        snapshotHash?: string | null;
+      },
+    ) => {
+      if (webPageSaveTimerRef.current) {
+        clearTimeout(webPageSaveTimerRef.current);
+        webPageSaveTimerRef.current = null;
+      }
+      pendingWebPageRef.current = null;
+      setProposal((curr) =>
+        curr
+          ? {
+              ...curr,
+              web_page: savedWebPage,
+              ...(meta?.proposalStatus ? { status: meta.proposalStatus } : {}),
+              ...(meta?.validUntil !== undefined ? { valid_until: meta.validUntil } : {}),
+              ...(meta?.snapshotHash !== undefined ? { snapshot_hash: meta.snapshotHash } : {}),
+            }
+          : curr,
+      );
+      if (Object.keys(pendingProposalPatchRef.current).length === 0) {
+        setSaveStatus("saved");
+        setLastSaveError(null);
+      }
+    },
+    [],
+  );
 
  if (!proposal) {
  return (
@@ -327,6 +670,8 @@ function WorkspaceProposalStudioPage() {
      } catch {
        return;
      }
+   } else {
+     await flushPendingSaves();
    }
    if (typeof navigator !== "undefined") {
      await navigator.clipboard.writeText(publicUrl);
@@ -339,44 +684,46 @@ function WorkspaceProposalStudioPage() {
  };
 
  const handleExportPdf = async () => {
-  const check = validateProposalForExport(proposal);
-  if (!check.ok) {
-    toast.error(check.errors[0]);
-    return;
-  }
-  try {
-    setIsExportingPdf(true);
- if (stageViewMode !== "canvas") {
-   setStageViewMode("canvas");
-   await new Promise<void>((resolve) =>
-     requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-   );
- }
- await exportElementAsPdf("proposal-canvas", `${proposal.title.replace(/\s+/g, "_")}.pdf`);
- toast.success("PDF gerado e baixado com sucesso!");
- } catch (err: any) {
- toast.error(err?.message || "Erro ao exportar PDF.");
- } finally {
- setIsExportingPdf(false);
- }
+   const check = validateProposalForExport(proposal);
+   if (!check.ok) {
+     toast.error(check.errors[0]);
+     return;
+   }
+   try {
+     setIsExportingPdf(true);
+     await flushPendingSaves();
+     await ensureCanvasReadyForExport();
+     const isLandscape =
+       proposal.canvas_format === "a4-landscape" ||
+       proposal.canvas_format === "presentation-169";
+     await exportElementAsPdf(
+       "proposal-canvas",
+       sanitizeProposalFilename(proposal.title, "pdf"),
+       isLandscape ? "l" : "p",
+     );
+     toast.success("PDF gerado e baixado com sucesso!");
+   } catch (err: any) {
+     toast.error(err?.message || "Erro ao exportar PDF.");
+   } finally {
+     setIsExportingPdf(false);
+   }
  };
 
  const handleExportImage = async () => {
- try {
- setIsExportingImage(true);
- if (stageViewMode !== "canvas") {
-   setStageViewMode("canvas");
-   await new Promise<void>((resolve) =>
-     requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-   );
- }
- await exportElementAsImage("proposal-canvas", `${proposal.title.replace(/\s+/g, "_")}.png`);
- toast.success("Imagem PNG gerada e baixada com sucesso!");
- } catch (err: any) {
- toast.error(err?.message || "Erro ao exportar imagem.");
- } finally {
- setIsExportingImage(false);
- }
+   try {
+     setIsExportingImage(true);
+     await flushPendingSaves();
+     await ensureCanvasReadyForExport();
+     await exportElementAsImage(
+       "proposal-canvas",
+       sanitizeProposalFilename(proposal.title, "png"),
+     );
+     toast.success("Imagem PNG gerada e baixada com sucesso!");
+   } catch (err: any) {
+     toast.error(err?.message || "Erro ao exportar imagem.");
+   } finally {
+     setIsExportingImage(false);
+   }
  };
 
  const cleanWhatsapp = (proposal.client_whatsapp || "").replace(/\D/g, "");
@@ -425,10 +772,27 @@ function WorkspaceProposalStudioPage() {
  <Badge variant="outline" className="text-xs font-mono uppercase font-bold py-1 px-2">
  {proposal.status}
  </Badge>
- {isSaving ? (
+ {saveStatus === "saving" ? (
  <span className="flex items-center gap-1 text-xs text-muted-foreground font-mono">
  <Loader2 className="size-3 animate-spin motion-reduce:animate-none motion-reduce:transition-none text-primary" /> Salvando...
  </span>
+ ) : saveStatus === "error" ? (
+ <button
+   type="button"
+   onClick={() => void flushPendingSaves({ showSuccessToast: true })}
+   title={lastSaveError || "Falha ao salvar. Clique para tentar novamente."}
+   className="flex items-center gap-1 text-xs text-destructive font-mono hover:underline cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+ >
+   <AlertCircle className="size-3" /> Erro ao salvar
+ </button>
+ ) : saveStatus === "dirty" ? (
+ <button
+   type="button"
+   onClick={() => void flushPendingSaves({ showSuccessToast: true })}
+   className="flex items-center gap-1 text-xs text-warning-strong font-mono hover:underline cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+ >
+   <Save className="size-3" /> Salvar alterações
+ </button>
  ) : (
  <span className="flex items-center gap-1 text-xs text-emerald-600 font-mono">
  <Check className="size-3" /> Salvo
@@ -513,6 +877,19 @@ function WorkspaceProposalStudioPage() {
  <Button
  type="button"
  size="sm"
+ variant={saveStatus === "dirty" || saveStatus === "error" ? "default" : "outline"}
+ disabled={isSaving}
+ onClick={() => void flushPendingSaves({ showSuccessToast: true })}
+ className="rounded-lg text-xs font-bold gap-2 h-11 px-3 cursor-pointer"
+ title="Salvar alterações agora (Ctrl+S)"
+ >
+ {isSaving ? <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" /> : <Save className="size-3.5" />}
+ <span className="hidden waesy-expanded-flex">{isSaving ? "Salvando..." : "Salvar"}</span>
+ </Button>
+
+ <Button
+ type="button"
+ size="sm"
  variant="outline"
  disabled={isExportingImage}
  onClick={handleExportImage}
@@ -544,6 +921,10 @@ function WorkspaceProposalStudioPage() {
  elementId="proposal-canvas"
  markdownContent={proposalExportMarkdown}
  pageFormat={proposal.canvas_format}
+ onBeforeExport={async () => {
+   await flushPendingSaves();
+   await ensureCanvasReadyForExport();
+ }}
  compact
  />
 
@@ -696,10 +1077,8 @@ function WorkspaceProposalStudioPage() {
    proposal={proposal}
    onChange={handleChange}
    activeTabOverride={sidebarTabOverride}
-   onTabChange={(tab) => {
-     setSidebarTabOverride(tab);
-     if (tab === "web") setStageViewMode("web");
-   }}
+   onTabChange={handleSidebarTabChange}
+   onWebPageSaved={handleWebPageSaved}
  />
  </aside>
 
@@ -751,10 +1130,8 @@ function WorkspaceProposalStudioPage() {
    proposal={proposal}
    onChange={handleChange}
    activeTabOverride={sidebarTabOverride}
-   onTabChange={(tab) => {
-     setSidebarTabOverride(tab);
-     if (tab === "web") setStageViewMode("web");
-   }}
+   onTabChange={handleSidebarTabChange}
+   onWebPageSaved={handleWebPageSaved}
  />
  </div>
  </SheetContent>
@@ -763,6 +1140,8 @@ function WorkspaceProposalStudioPage() {
    isOpen={whatsappModalOpen}
    onClose={() => setWhatsappModalOpen(false)}
    proposal={proposal}
+   onExportPdf={handleExportPdf}
+   onExportPng={handleExportImage}
  />
  <HotOfferPublisherDialog
    open={isHotOfferDialogOpen}

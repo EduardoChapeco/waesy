@@ -75,6 +75,7 @@ import {
 } from "@/lib/classifieds/canonical-airports";
 import { uploadClassifiedMedia } from "@/lib/classifieds/upload-classified-media";
 import { formatMoney } from "@/lib/money";
+import { calcDepositAndBalancePlan } from "@/lib/pricing/price-calculator";
 import { CurrencyField } from "@/components/ui/currency-field";
 import { AirportCombobox } from "@/components/ui/airport-combobox";
 import { cn } from "@/lib/utils";
@@ -225,6 +226,15 @@ export function TravelPackageForm({
   );
   const pixDiscountPercent = paymentConditions.pix_discount_percent ?? 0;
   const depositPercent = paymentConditions.deposit_percent ?? 0;
+  const useDepositRule = Boolean(paymentConditions.use_store_deposit_rule || depositPercent > 0);
+  const fullPaymentBeforeDeparture = Boolean(paymentConditions.full_payment_before_departure);
+  const depositBalancePlan = calcDepositAndBalancePlan({
+    totalCents: priceCents,
+    depositPercent: useDepositRule ? (depositPercent || 10) : 0,
+    applyDepositRule: useDepositRule,
+    fullPaymentBeforeDeparture,
+    balanceDeadlineDays: paymentConditions.balance_deadline_days ?? 0,
+  });
   const acceptsBoleto = paymentConditions.accepts_boleto ?? true;
   const boletoInstallments = clampInstallments(paymentConditions.boleto_installments ?? 12, 12);
   const hasBoletoDownpayment = Boolean(paymentConditions.has_boleto_downpayment);
@@ -2421,18 +2431,89 @@ export function TravelPackageForm({
                 )}
               </div>
 
-              <div className="space-y-2 sm:col-span-2">
-                <Label className="text-xs text-foreground font-medium">Sinal Mínimo de Entrada (%)</Label>
-                <Input
-                  type="number"
-                  min={0}
-                  max={100}
-                  value={depositPercent}
-                  onChange={(e) => updatePaymentConditions("deposit_percent", Number(e.target.value))}
-                  placeholder="0 (Sem entrada obrigatória)"
-                  className="h-11 rounded-lg text-xs bg-background font-mono"
-                />
-                <p className="text-2xs text-muted-foreground">Percentual exigido no momento da confirmação da reserva.</p>
+              <div className="space-y-3 p-4 rounded-lg bg-muted/20 border border-border/50 sm:col-span-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="flex items-center gap-2 cursor-pointer select-none min-h-11">
+                    <input
+                      type="checkbox"
+                      checked={useDepositRule}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        onChange({
+                          ...value,
+                          payment_conditions: {
+                            ...value.payment_conditions,
+                            use_store_deposit_rule: checked,
+                            deposit_percent: checked ? (depositPercent > 0 ? depositPercent : 10) : 0,
+                            full_payment_before_departure: checked ? (paymentConditions.full_payment_before_departure ?? true) : false,
+                          },
+                        });
+                      }}
+                      className="size-4 rounded border-border text-primary cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                    />
+                    <span className="text-xs font-bold text-foreground">
+                      Aplicar Regra de Sinal Antecipado + Saldo neste pacote
+                    </span>
+                  </label>
+                  <span className="text-2xs text-muted-foreground">
+                    {useDepositRule ? "Ativo para este pacote" : "Opcional (não aplicado)"}
+                  </span>
+                </div>
+
+                {useDepositRule && (
+                  <div className="space-y-3 pt-2 border-t border-border/30">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="space-y-1">
+                        <Label className="text-xs text-foreground font-medium">Sinal Mínimo de Entrada (%)</Label>
+                        <Input
+                          type="number"
+                          min={5}
+                          max={90}
+                          value={depositPercent || 10}
+                          onChange={(e) =>
+                            updatePaymentConditions(
+                              "deposit_percent",
+                              Math.min(90, Math.max(5, Number(e.target.value) || 10))
+                            )
+                          }
+                          placeholder="10"
+                          className="h-11 rounded-lg text-xs bg-background font-mono"
+                        />
+                      </div>
+
+                      <div className="space-y-1 flex flex-col justify-end">
+                        <label className="flex items-center gap-2 cursor-pointer select-none min-h-11 px-3 rounded-lg border border-border/60 bg-background">
+                          <input
+                            type="checkbox"
+                            checked={fullPaymentBeforeDeparture}
+                            onChange={(e) => updatePaymentConditions("full_payment_before_departure", e.target.checked)}
+                            className="size-4 rounded border-border text-primary cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                          />
+                          <span className="text-xs font-medium text-foreground">
+                            Quitação total até a data do embarque
+                          </span>
+                        </label>
+                      </div>
+                    </div>
+
+                    {priceCents > 0 && (
+                      <div className="flex flex-wrap items-center gap-4 p-3 rounded-lg bg-card border border-border/50 text-2xs font-mono">
+                        <span>
+                          Entrada ({depositBalancePlan.depositPercent}%):{" "}
+                          <strong className="text-primary">{formatMoney(depositBalancePlan.depositCents)}</strong>
+                        </span>
+                        <span>
+                          Saldo Restante:{" "}
+                          <strong className="text-foreground">{formatMoney(depositBalancePlan.balanceCents)}</strong>
+                        </span>
+                        <span>
+                          Total Somado:{" "}
+                          <strong className="text-emerald-600">{formatMoney(depositBalancePlan.summedTotalCents)}</strong>
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Boleto Bancário Faturado */}

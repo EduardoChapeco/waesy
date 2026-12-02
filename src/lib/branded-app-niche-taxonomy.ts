@@ -16,7 +16,9 @@ export type PortalModuleKey =
   | "contracts"
   | "receivables"
   | "profile"
-  | "support_tickets";
+  | "support_tickets"
+  | "coupons"
+  | "gift_cards";
 
 export interface BrandedAppNicheTaxonomy {
   templateId: BrandedAppTemplateId;
@@ -141,6 +143,8 @@ export function resolveBrandedAppNicheTaxonomy(
         receivables: { title: "Financeiro & Parcelas", subtitle: "Boletos, carnês, PIX e comprovantes" },
         profile: { title: "Meu Perfil & Documentos", subtitle: "Dados do viajante, passaporte, RG/CNH e vistos" },
         support_tickets: { title: "Central de Ajuda", subtitle: "Chamados e suporte durante a viagem" },
+        coupons: { title: "Cupons de Desconto", subtitle: "Códigos promocionais ativos da agência" },
+        gift_cards: { title: "Vales-Presente", subtitle: "Resgatar e consultar saldo na agência" },
       },
       moduleOrder: [
         "trips",
@@ -149,6 +153,8 @@ export function resolveBrandedAppNicheTaxonomy(
         "receivables",
         "contracts",
         "tickets",
+        "coupons",
+        "gift_cards",
         "profile",
         "support_tickets",
       ],
@@ -194,8 +200,10 @@ export function resolveBrandedAppNicheTaxonomy(
         receivables: { title: "Financeiro & Pagamentos", subtitle: "Faturas, PIX e comprovantes" },
         profile: { title: "Meu Perfil & Endereço", subtitle: "Dados pessoais e documentos" },
         support_tickets: { title: "Ajuda com Pedido", subtitle: "Suporte direto com o estabelecimento" },
+        coupons: { title: "Cupons de Desconto", subtitle: "Descontos exclusivos para seus pedidos" },
+        gift_cards: { title: "Vales-Presente", subtitle: "Resgatar e consultar saldo na loja" },
       },
-      moduleOrder: ["orders", "receivables", "appointments", "profile", "support_tickets"],
+      moduleOrder: ["orders", "receivables", "coupons", "gift_cards", "appointments", "profile", "support_tickets"],
       documentTypes: [
         { value: "id_cnh", label: "RG ou CNH" },
         { value: "address_proof", label: "Comprovante de Endereço" },
@@ -238,6 +246,8 @@ export function resolveBrandedAppNicheTaxonomy(
         trips: { title: "Minhas Viagens", subtitle: "Deslocamentos vinculados" },
         tickets: { title: "Meus Ingressos", subtitle: "Workshops e eventos" },
         support_tickets: { title: "Central de Suporte", subtitle: "Chamados e dúvidas" },
+        coupons: { title: "Cupons de Desconto", subtitle: "Benefícios e códigos promocionais" },
+        gift_cards: { title: "Vales-Presente", subtitle: "Resgatar e consultar saldo na clínica" },
       },
       moduleOrder: [
         "appointments",
@@ -245,6 +255,8 @@ export function resolveBrandedAppNicheTaxonomy(
         "contracts",
         "receivables",
         "orders",
+        "coupons",
+        "gift_cards",
         "profile",
         "support_tickets",
       ],
@@ -288,8 +300,10 @@ export function resolveBrandedAppNicheTaxonomy(
         receivables: { title: "Financeiro", subtitle: "Parcelas e pagamentos" },
         profile: { title: "Meu Perfil & Documentos", subtitle: "Dados do participante e comprovantes" },
         support_tickets: { title: "Suporte do Evento", subtitle: "Dúvidas sobre ingressos e acesso" },
+        coupons: { title: "Cupons de Desconto", subtitle: "Códigos promocionais para ingressos" },
+        gift_cards: { title: "Vales-Presente", subtitle: "Resgatar e consultar saldo de vales" },
       },
-      moduleOrder: ["tickets", "orders", "receivables", "contracts", "profile", "support_tickets"],
+      moduleOrder: ["tickets", "orders", "receivables", "contracts", "coupons", "gift_cards", "profile", "support_tickets"],
       documentTypes: [
         { value: "id_cnh", label: "RG ou CNH" },
         { value: "student_id", label: "Comprovante Meia-Entrada" },
@@ -324,6 +338,8 @@ export function resolveBrandedAppNicheTaxonomy(
       tickets: { title: "Meus Ingressos", subtitle: "Eventos e convites" },
       profile: { title: "Meu Perfil & Documentos", subtitle: "Dados cadastrais e envio de documentos" },
       support_tickets: { title: "Central de Suporte", subtitle: "Chamados e atendimento" },
+      coupons: { title: "Cupons de Desconto", subtitle: "Códigos promocionais ativos da loja" },
+      gift_cards: { title: "Vales-Presente", subtitle: "Resgatar e consultar saldo na loja" },
     },
     moduleOrder: [
       "orders",
@@ -331,6 +347,8 @@ export function resolveBrandedAppNicheTaxonomy(
       "receivables",
       "contracts",
       "appointments",
+      "coupons",
+      "gift_cards",
       "profile",
       "support_tickets",
     ],

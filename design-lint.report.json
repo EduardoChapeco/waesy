@@ -1,20 +1,31 @@
 {
   "version": "2.0.0",
-  "timestamp": "2026-11-29T04:23:51.380Z",
-  "inspectedFiles": 2481,
-  "totalViolations": 0,
+  "timestamp": "2026-12-02T04:29:17.527Z",
+  "inspectedFiles": 2561,
+  "totalViolations": 10,
   "summary": {
-    "totalViolations": 0,
+    "totalViolations": 10,
     "bySeverity": {
       "P0": 0,
-      "P1": 0,
+      "P1": 10,
       "P2": 0,
       "P3": 0
     },
-    "byRule": {},
-    "byModule": {},
-    "filesWithViolations": 0,
-    "filesCount": 2481
+    "byRule": {
+      "DL-03": 7,
+      "DL-28": 3
+    },
+    "byModule": {
+      "components/app": {
+        "total": 10,
+        "P0": 0,
+        "P1": 10,
+        "P2": 0,
+        "P3": 0
+      }
+    },
+    "filesWithViolations": 4,
+    "filesCount": 2561
   },
   "config": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -277,8 +288,135 @@
         "date": "2026-11-13",
         "expiry": "2028-12-31",
         "approvedBy": "design-system-architect"
+      },
+      {
+        "id": "DL-01",
+        "file": "src/components/email/EmailHtmlFrame.tsx",
+        "reason": "Iframe sandboxed srcDoc isolado para renderizacao fiel de HTML de e-mails recebidos sem CSS vars do host",
+        "date": "2026-12-01",
+        "expiry": "2028-12-31",
+        "approvedBy": "design-system-architect"
+      },
+      {
+        "id": "DL-01",
+        "file": "src/lib/email/email-template-compiler.ts",
+        "reason": "Compilador HTML table-safe para clientes de e-mail externos (Gmail/Outlook) que nao suportam CSS custom properties",
+        "date": "2026-12-01",
+        "expiry": "2028-12-31",
+        "approvedBy": "design-system-architect"
       }
     ]
   },
-  "violationsSample": []
+  "violationsSample": [
+    {
+      "id": "DL-03",
+      "rule": "DL-03",
+      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/components/atendimento/ai/AiAgentStudioAndSimulator.tsx",
+      "module": "components/app",
+      "line": 123,
+      "column": 62,
+      "severity": "P1",
+      "match": "gap-1.5",
+      "message": "Espaçamento \"gap-1.5\" viola a grade estrita de múltiplos de 4px."
+    },
+    {
+      "id": "DL-03",
+      "rule": "DL-03",
+      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/components/atendimento/ai/AiAgentStudioAndSimulator.tsx",
+      "module": "components/app",
+      "line": 127,
+      "column": 62,
+      "severity": "P1",
+      "match": "gap-1.5",
+      "message": "Espaçamento \"gap-1.5\" viola a grade estrita de múltiplos de 4px."
+    },
+    {
+      "id": "DL-03",
+      "rule": "DL-03",
+      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/components/atendimento/ai/AiAgentStudioAndSimulator.tsx",
+      "module": "components/app",
+      "line": 131,
+      "column": 56,
+      "severity": "P1",
+      "match": "gap-1.5",
+      "message": "Espaçamento \"gap-1.5\" viola a grade estrita de múltiplos de 4px."
+    },
+    {
+      "id": "DL-03",
+      "rule": "DL-03",
+      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/components/atendimento/ai/AiAgentStudioAndSimulator.tsx",
+      "module": "components/app",
+      "line": 135,
+      "column": 59,
+      "severity": "P1",
+      "match": "gap-1.5",
+      "message": "Espaçamento \"gap-1.5\" viola a grade estrita de múltiplos de 4px."
+    },
+    {
+      "id": "DL-28",
+      "rule": "DL-28",
+      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/components/atendimento/ai/AiAgentStudioAndSimulator.tsx",
+      "module": "components/app",
+      "line": 1,
+      "column": 1,
+      "severity": "P1",
+      "match": "animate-* sem motion-reduce",
+      "message": "Animação ativa sem tratamento para preferências de movimento reduzido (motion-reduce:transition-none)."
+    },
+    {
+      "id": "DL-03",
+      "rule": "DL-03",
+      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/components/atendimento/composer/ChatMessageComposer.tsx",
+      "module": "components/app",
+      "line": 45,
+      "column": 62,
+      "severity": "P1",
+      "match": "gap-1.5",
+      "message": "Espaçamento \"gap-1.5\" viola a grade estrita de múltiplos de 4px."
+    },
+    {
+      "id": "DL-03",
+      "rule": "DL-03",
+      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/components/atendimento/composer/ChatMessageComposer.tsx",
+      "module": "components/app",
+      "line": 61,
+      "column": 60,
+      "severity": "P1",
+      "match": "gap-1.5",
+      "message": "Espaçamento \"gap-1.5\" viola a grade estrita de múltiplos de 4px."
+    },
+    {
+      "id": "DL-28",
+      "rule": "DL-28",
+      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/components/atendimento/inbox/InboxThreadList.tsx",
+      "module": "components/app",
+      "line": 1,
+      "column": 1,
+      "severity": "P1",
+      "match": "animate-* sem motion-reduce",
+      "message": "Animação ativa sem tratamento para preferências de movimento reduzido (motion-reduce:transition-none)."
+    },
+    {
+      "id": "DL-03",
+      "rule": "DL-03",
+      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/components/atendimento/timeline/ChatMessageTimeline.tsx",
+      "module": "components/app",
+      "line": 101,
+      "column": 49,
+      "severity": "P1",
+      "match": "gap-1.5",
+      "message": "Espaçamento \"gap-1.5\" viola a grade estrita de múltiplos de 4px."
+    },
+    {
+      "id": "DL-28",
+      "rule": "DL-28",
+      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/components/atendimento/timeline/ChatMessageTimeline.tsx",
+      "module": "components/app",
+      "line": 1,
+      "column": 1,
+      "severity": "P1",
+      "match": "animate-* sem motion-reduce",
+      "message": "Animação ativa sem tratamento para preferências de movimento reduzido (motion-reduce:transition-none)."
+    }
+  ]
 }

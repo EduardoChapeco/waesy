@@ -23,7 +23,7 @@ import { EmptyState, ErrorState } from "@/components/state/states";
 import { CatalogComplementsTab } from "@/components/commerce/catalog-complements-tab";
 import { ImportCatalogModal } from "@/components/admin/catalog/import-catalog-modal";
 import { listAdminProducts, duplicateProduct, toggleProductStatus, bulkUpdateProductStatus, updateProduct } from "@/services/admin-catalog.functions";
-import { getStoreSettings } from "@/services/store.functions";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { getNicheSemantics } from "@/lib/niches/niche-semantics";
 import { getNicheCatalogContext } from "@/lib/niches/catalog-niche-context";
 import { formatMoney } from "@/lib/money";
@@ -31,12 +31,14 @@ import { cn } from "@/lib/utils";
 import type { AdminProductRow } from "@/types/catalog";
 
 export const Route = createFileRoute("/workspace/catalogo/produtos/")({
+ staleTime: 60_000,
+ gcTime: 300_000,
  head: () => ({ meta: [{ title: "Produtos | Workspace Waesy" }] }),
- loader: async () => {
+ loader: async ({ context } = {} as any) => {
    try {
  const [products, store] = await Promise.all([
  listAdminProducts(),
- getStoreSettings(),
+ ensureWorkspaceStoreSettings((context as any)?.queryClient),
  ]);
  return {
  products: products || [],

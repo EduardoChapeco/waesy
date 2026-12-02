@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate, useRouter, Link } from "@tanstack/react-router";
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getActiveOrderBumpForCart, type OrderBumpOfferDTO } from "@/services/upsell.functions";
 import { cn } from "@/lib/utils";
@@ -7,12 +7,17 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { formatMoney } from "@/lib/money";
+import { resolveStorePaymentPolicy } from "@/lib/pricing/payment-policy";
+import { calcInstallmentScheduleCents } from "@/lib/pricing/price-calculator";
 import { getCart, getGlobalCarts, cancelCart, updateCartShipping, applyCouponToCart, updateCartContact } from "@/services/cart.functions";
 import { useCartContext } from "@/lib/cart-context";
 import { checkGiftCardBalance } from "@/services/giftcard.functions";
 import { getCheckoutWzAvailability } from "@/services/wz-engine.functions";
 import { formatWz } from "@/lib/wz-quote-engine";
-import { processCheckout, getStoreCheckoutConfig, type CheckoutDynamicConfig } from "@/services/checkout.functions";
+import { processCheckout, getStoreCheckoutConfig, captureCheckoutAbandonedCartFn, type CheckoutDynamicConfig } from "@/services/checkout.functions";
+import { StoreAnalyticsInjector } from "@/components/analytics/StoreAnalyticsInjector";
+import { trackInitiateCheckoutEvent } from "@/components/commerce/product-telemetry";
+import { collectClientAttribution } from "@/lib/attribution-collector";
 import { initiatePaymentTransaction, getPublicPaymentMethods, getGatewayStatus } from "@/services/payment.functions";
 import { calculateShipping } from "@/services/shipping.functions";
 import { getPublicStoreProfile } from "@/services/catalog.functions";
@@ -447,6 +452,58 @@ function CheckoutPageContent({ loaderData }: { loaderData: any }) {
  setCart(initialCart);
  }, [initialCart]);
 
+  // Telemetria InitiateCheckout (Meta Pixel + GA4 + CAPI com event_id determinístico)
+  const initiatedCheckoutCartRef = useRef<string | null>(null);
+  useEffect(() => {
+    const resolvedStoreId = storeProfile?.id || (cart as any)?.storeId || (cart as any)?.store_id || null;
+    if (cart?.id && Array.isArray(cart.items) && cart.items.length > 0 && initiatedCheckoutCartRef.current !== cart.id) {
+      initiatedCheckoutCartRef.current = cart.id;
+      trackInitiateCheckoutEvent({
+        storeId: resolvedStoreId,
+        cartId: cart.id,
+        totalCents: Number(cart.totalCents || cart.subtotalCents || 0),
+        items: cart.items.map((it: any) => ({
+          productId: it.productId || it.product_id || it.id,
+          productTitle: it.productTitle || it.title || "Item",
+          priceCents: Number(it.priceCents || it.unit_price_cents || 0),
+          quantity: Number(it.quantity || it.qty || 1),
+        })),
+      });
+    }
+  }, [cart?.id, cart?.items, cart?.totalCents, cart?.subtotalCents, storeProfile?.id]);
+
+  // Captura debounced de carrinho abandonado quando o comprador preenche telefone ou e-mail
+  useEffect(() => {
+    if (!cart?.id || !Array.isArray(cart.items) || cart.items.length === 0) return;
+    const cleanPhone = (formData.customerPhone || "").replace(/\D/g, "");
+    const hasEmail = Boolean(formData.customerEmail && formData.customerEmail.includes("@"));
+    if (cleanPhone.length < 10 && !hasEmail) return;
+
+    const timer = setTimeout(() => {
+      const attr = collectClientAttribution();
+      captureCheckoutAbandonedCartFn({
+        data: {
+          cartId: cart.id,
+          storeId: storeProfile?.id || (cart as any)?.storeId || (cart as any)?.store_id || undefined,
+          guestName: formData.customerName || undefined,
+          guestEmail: formData.customerEmail || undefined,
+          guestPhone: formData.customerPhone || undefined,
+          totalCents: Number(cart.totalCents || cart.subtotalCents || 0),
+          itemsSnapshot: cart.items.map((it: any) => ({
+            product_id: it.productId || it.product_id || it.id,
+            title: it.productTitle || it.title || "Item",
+            qty: Number(it.quantity || it.qty || 1),
+            unit_price_cents: Number(it.priceCents || it.unit_price_cents || 0),
+          })),
+          recoveryUrl: typeof window !== "undefined" ? window.location.pathname + window.location.search : undefined,
+          attribution: attr as unknown as Record<string, unknown>,
+        },
+      }).catch(() => {});
+    }, 1800);
+
+    return () => clearTimeout(timer);
+  }, [cart?.id, cart?.items, cart?.totalCents, cart?.subtotalCents, formData.customerName, formData.customerEmail, formData.customerPhone, storeProfile?.id]);
+
  // Pre-fill user profile info if logged in
  useEffect(() => {
  if (userProfile) {
@@ -698,11 +755,15 @@ function CheckoutPageContent({ loaderData }: { loaderData: any }) {
  return null as any;
     };
 
- const paymentSettings = storeProfile?.settings?.payment_settings || {};
- const pixDiscountPercent = Number(paymentSettings.pix_discount_percentage || 0);
- const maxInstallments = Number(paymentSettings.max_installments || 1);
- const interestFreeInstallments = Number(paymentSettings.interest_free_installments || 3);
- const installmentInterestRate = Number(paymentSettings.installment_interest_rate || 2.99);
+ const storePolicy = resolveStorePaymentPolicy(storeProfile);
+ const onlineMethods = storePolicy.channels.online_store.methods;
+ const isPixEnabledOnline = onlineMethods.pix.enabled;
+ const isCardEnabledOnline = onlineMethods.credit_card.enabled;
+
+ const pixDiscountPercent = Number((onlineMethods.pix.max_discount_bps / 100).toFixed(2));
+ const maxInstallments = Math.max(1, onlineMethods.credit_card.max_installments);
+ const interestFreeInstallments = Math.min(maxInstallments, Math.max(0, onlineMethods.credit_card.interest_free_installments));
+ const installmentInterestRate = Number((onlineMethods.credit_card.monthly_interest_rate_bps / 100).toFixed(2));
 
  const paymentInfo = getSelectedPaymentMethodInfo();
  let paymentSurchargeCents = 0;
@@ -710,33 +771,35 @@ function CheckoutPageContent({ loaderData }: { loaderData: any }) {
 
  if (paymentInfo) {
  if (Number(paymentInfo.discount_percentage) > 0) {
- paymentDiscountCents = Math.floor(
+ paymentDiscountCents = Math.round(
  cart.subtotalCents * (Number(paymentInfo.discount_percentage) / 100)
  );
  } else if (Number(paymentInfo.surcharge_percentage) > 0) {
- paymentSurchargeCents = Math.floor(
+ paymentSurchargeCents = Math.round(
  cart.subtotalCents * (Number(paymentInfo.surcharge_percentage) / 100)
  );
  }
  } else if (formData.paymentMethod === "pix" && pixDiscountPercent > 0) {
- paymentDiscountCents = Math.floor(cart.subtotalCents * (pixDiscountPercent / 100));
+ paymentDiscountCents = Math.round(cart.subtotalCents * (pixDiscountPercent / 100));
  }
 
  const calculateInstallmentOptions = (totalCents: number) => {
  const maxInst = maxInstallments;
  const freeInst = interestFreeInstallments;
  const monthlyRate = installmentInterestRate / 100;
+ const minInstallmentCents = onlineMethods.credit_card.min_installment_cents || 0;
 
  const options = [];
  for (let i = 1; i <= maxInst; i++) {
  if (i <= freeInst) {
- const installmentValue = Math.round(totalCents / i);
+ const schedule = calcInstallmentScheduleCents(totalCents, i);
+ if (i > 1 && minInstallmentCents > 0 && schedule.installmentCents < minInstallmentCents) continue;
  options.push({
  number: i,
- valueCents: installmentValue,
- totalCents: installmentValue * i,
+ valueCents: schedule.installmentCents,
+ totalCents: schedule.totalCents,
  interestFree: true,
- formattedText: `${i}x de ${formatMoney(installmentValue)} sem juros`,
+ formattedText: `${i}x de ${formatMoney(schedule.installmentCents)} sem juros`,
  });
  } else {
  const p = totalCents;
@@ -744,11 +807,12 @@ function CheckoutPageContent({ loaderData }: { loaderData: any }) {
  const n = i;
  let installmentValue = 0;
  if (r === 0) {
- installmentValue = Math.round(p / n);
+ installmentValue = calcInstallmentScheduleCents(p, n).installmentCents;
  } else {
  const factor = Math.pow(1 + r, n);
  installmentValue = Math.round((p * (r * factor)) / (factor - 1));
  }
+ if (i > 1 && minInstallmentCents > 0 && installmentValue < minInstallmentCents) continue;
  options.push({
  number: i,
  valueCents: installmentValue,
@@ -892,14 +956,17 @@ function CheckoutPageContent({ loaderData }: { loaderData: any }) {
  return;
  }
 
- // Required custom checkout fields validation
- const storeCustomFields: any[] = storeProfile?.settings?.custom_checkout_fields || [];
- for (const f of storeCustomFields) {
- const fieldKey = f.label || f.id;
- if (f.required && (!customFieldValues[fieldKey] || String(customFieldValues[fieldKey]).trim() === "")) {
- toast.error(`Preencha o campo obrigatório: "${f.label || "Pergunta da Loja"}"`);
- return;
- }
+ // Required onboarding & custom checkout fields validation (Política Global)
+ const { validateOnboardingFieldsServerSide } = await import("@/lib/pricing/payment-policy");
+ const onboardingValidation = validateOnboardingFieldsServerSide({
+  policy: storePolicy,
+  channel: "online_store",
+  customFields: customFieldValues,
+  cpf: cpfOnReceipt || formData.customerDocument,
+ });
+ if (!onboardingValidation.valid) {
+  toast.error(`Preencha os campos obrigatórios: ${onboardingValidation.missing.join(", ")}`);
+  return;
  }
 
  setIsSubmitting(true);
@@ -963,6 +1030,7 @@ function CheckoutPageContent({ loaderData }: { loaderData: any }) {
           utensilsRequested: utensilsRequested,
           itemNotes: Object.keys(itemNotes).length > 0 ? itemNotes : undefined,
           checkoutNicheMetadata: metamorphicNicheMetadata,
+          attribution: collectClientAttribution(),
         },
       });
 
@@ -1096,6 +1164,13 @@ function CheckoutPageContent({ loaderData }: { loaderData: any }) {
 
   return (
     <div className="w-full max-w-5xl mx-auto pb-32 sm:pb-16 space-y-6 px-0 sm:px-4 md:px-0 pt-4 sm:pt-0">
+      {(storeProfile?.id || (cart as any)?.storeId || (cart as any)?.store_id) && (
+        <StoreAnalyticsInjector
+          storeId={storeProfile?.id || (cart as any)?.storeId || (cart as any)?.store_id}
+          storeSettings={storeProfile?.settings}
+          pageContext="checkout"
+        />
+      )}
   {/* ── Sub-Header Clean (Silêncio Operacional) ── */}
  <div className="flex items-center justify-between gap-4 pb-2">
  <div className="flex items-center gap-3">
@@ -2407,7 +2482,9 @@ function CheckoutPageContent({ loaderData }: { loaderData: any }) {
  <Label className="text-xs font-bold text-foreground">Escolha a Forma de Pagamento</Label>
 
  <div className="space-y-3">
- {/* 1. PIX */}
+ {/* 1. PIX (habilitado pela Política Global Online) */}
+ {isPixEnabledOnline && (
+ <>
  <button
  type="button"
  onClick={() => setFormData({ ...formData, paymentMethod: "pix", paymentMethodId: "" })}
@@ -2461,9 +2538,11 @@ function CheckoutPageContent({ loaderData }: { loaderData: any }) {
  </p>
  </div>
  )}
+ </>
+ )}
 
- {/* 2. Cartão de Crédito Online (apenas se gateway ativo na plataforma ou configurado) */}
- {(isGatewayConfigured || storeProfile?.settings?.payment_processing_mode !== "direct_store") && (
+ {/* 2. Cartão de Crédito Online (habilitado pela Política Global Online) */}
+ {isCardEnabledOnline && (isGatewayConfigured || storeProfile?.settings?.payment_processing_mode !== "direct_store") && (
  <>
  <button
  type="button"

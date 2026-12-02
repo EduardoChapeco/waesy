@@ -245,6 +245,17 @@ function WorkspaceGroupTourDetailPage() {
 
  {/* ABA 1: MAPA DO ÔNIBUS */}
  <TabsContent value="onibus" className="space-y-4">
+ <div className="flex justify-end">
+ <Button
+ type="button"
+ variant="outline"
+ onClick={() => setFleetModalOpen(true)}
+ className="h-11 min-h-11 px-4 text-xs font-bold gap-2 rounded-lg"
+ >
+ <Bus className="size-4 text-primary" />
+ <span>Selecionar Veículo da Frota</span>
+ </Button>
+ </div>
  <BusSeatMap seats={tour.seats} onSeatsChange={handleSeatsChange} />
  </TabsContent>
 
@@ -399,6 +410,12 @@ function WorkspaceGroupTourDetailPage() {
  onOpenChange={setMagicLinkModalOpen}
  storeId={tour.store_id || ""}
  tourId={tour.id}
+ />
+
+ <BusFleetSelectorModal
+ open={fleetModalOpen}
+ onOpenChange={setFleetModalOpen}
+ onSelectVehicle={handleSelectFleetVehicle}
  />
  </div>
  );

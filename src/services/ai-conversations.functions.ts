@@ -540,47 +540,14 @@ const COPILOT_ATTACHMENT_MAX_BYTES = 8 * 1024 * 1024;
 const COPILOT_ATTACHMENT_MAX_COUNT = 4;
 
 export async function extractPdfTextBestEffort(buf: Buffer): Promise<string> {
-  const chunks: string[] = [];
-  const pushLiteralsFromString = (source: string) => {
-    const parenRegex = /\(([^()\\]{3,240})\)/g;
-    let m: RegExpExecArray | null = parenRegex.exec(source);
-    while (m && chunks.length < 3500) {
-      const cleaned = m[1].replace(/[^\x20-\x7E\xA0-\xFF]/g, " ").replace(/\s+/g, " ").trim();
-      if (cleaned.length >= 3 && /[a-zA-ZÀ-ÿ0-9]/.test(cleaned)) {
-        chunks.push(cleaned);
-      }
-      m = parenRegex.exec(source);
-    }
-  };
-
-  const rawLatin1 = buf.toString("latin1");
-  pushLiteralsFromString(rawLatin1);
-
-  if (chunks.join(" ").length < 80) {
-    try {
-      const zlib = await import("zlib");
-      const streamRegex = /stream\r?\n([\s\S]*?)\r?\n?endstream/g;
-      let sm: RegExpExecArray | null = streamRegex.exec(rawLatin1);
-      let inspectedStreams = 0;
-      while (sm && inspectedStreams < 48 && chunks.length < 3500) {
-        inspectedStreams += 1;
-        const compressedBytes = Buffer.from(sm[1], "latin1");
-        if (compressedBytes.length > 0 && compressedBytes.length <= 2 * 1024 * 1024) {
-          try {
-            const inflated = zlib.inflateSync(compressedBytes).toString("latin1");
-            pushLiteralsFromString(inflated);
-          } catch {
-            // Stream não comprimido com zlib/FlateDecode ou protegido
-          }
-        }
-        sm = streamRegex.exec(rawLatin1);
-      }
-    } catch {
-      // Ambiente sem zlib disponível
-    }
+  const { extractPdfTextPureNode, isMeaningfulExtractedText } = await import(
+    "./mechanical-document-extractor.server"
+  );
+  const extracted = extractPdfTextPureNode(buf);
+  if (!isMeaningfulExtractedText(extracted, 12)) {
+    return "";
   }
-
-  return chunks.join(" ").replace(/\s+/g, " ").trim().slice(0, 20_000);
+  return extracted.slice(0, 20_000);
 }
 
 /**
@@ -614,29 +581,88 @@ export async function resolveCopilotAttachments(
         result.notes.push("Anexo fora do armazenamento autorizado foi ignorado.");
         continue;
       }
-      const res = await fetchImpl(url, { signal: AbortSignal.timeout(10_000) });
-      if (!res.ok) {
-        result.notes.push(`Anexo indisponível (HTTP ${res.status}).`);
-        continue;
+
+      let mime = "";
+      let buf: Buffer | null = null;
+
+      const res = await fetchImpl(url, { signal: AbortSignal.timeout(10_000) }).catch(() => null);
+      if (res && res.ok) {
+        mime = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+        buf = Buffer.from(await res.arrayBuffer());
+      } else {
+        // Fallback para bucket privado (ex.: copilot-uploads) ou URL assinada expirada via Storage SDK server-side
+        const storageMatch = parsed.pathname.match(
+          /^\/storage\/v1\/object\/(?:public|sign|authenticated)\/([^/]+)\/(.+)$/,
+        );
+        if (storageMatch) {
+          const bucketName = decodeURIComponent(storageMatch[1]);
+          const objectPath = decodeURIComponent(storageMatch[2]);
+          try {
+            const db = getServerClient();
+            const { data: blobData } = await db.storage.from(bucketName).download(objectPath);
+            if (blobData) {
+              mime = (blobData.type || "").split(";")[0].trim().toLowerCase();
+              buf = Buffer.from(await blobData.arrayBuffer());
+            }
+          } catch {
+            // mantém tratamento abaixo
+          }
+        }
+        if (!buf) {
+          result.notes.push(`Anexo indisponível (HTTP ${res?.status || 403}).`);
+          continue;
+        }
       }
-      const mime = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
-      const buf = Buffer.from(await res.arrayBuffer());
+
+      if (!mime || mime === "application/octet-stream") {
+        const lowerPath = parsed.pathname.toLowerCase();
+        if (lowerPath.endsWith(".pdf")) mime = "application/pdf";
+        else if (lowerPath.endsWith(".png")) mime = "image/png";
+        else if (lowerPath.endsWith(".jpg") || lowerPath.endsWith(".jpeg")) mime = "image/jpeg";
+        else if (lowerPath.endsWith(".webp")) mime = "image/webp";
+        else if (lowerPath.endsWith(".csv")) mime = "text/csv";
+        else if (lowerPath.endsWith(".txt") || lowerPath.endsWith(".md")) mime = "text/plain";
+        else if (lowerPath.endsWith(".docx")) {
+          mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+        }
+      }
+
       if (buf.length === 0 || buf.length > COPILOT_ATTACHMENT_MAX_BYTES) {
         result.notes.push("Anexo vazio ou acima do limite de 8 MB ignorado.");
         continue;
       }
       if (mime.startsWith("image/")) {
         result.images.push({ mimeType: mime, base64: buf.toString("base64") });
-      } else if (mime === "text/plain" || mime === "text/csv" || mime === "application/json") {
+      } else if (mime === "text/plain" || mime === "text/csv" || mime === "application/json" || mime === "text/markdown") {
         result.textBlocks.push(buf.toString("utf-8").slice(0, 20_000));
+      } else if (mime === "application/vnd.openxmlformats-officedocument.wordprocessingml.document") {
+        const { extractZipEntryBytes, convertWordDocumentXmlToMarkdown } = await import(
+          "@/lib/contracts/document-file-parser"
+        );
+        const xmlBytes = await extractZipEntryBytes(new Uint8Array(buf), "word/document.xml");
+        if (xmlBytes) {
+          const { markdown } = convertWordDocumentXmlToMarkdown(new TextDecoder("utf-8").decode(xmlBytes));
+          if (markdown.trim()) result.textBlocks.push(markdown.slice(0, 20_000));
+        } else {
+          result.notes.push("Não foi possível extrair o conteúdo interno do arquivo .docx.");
+        }
       } else if (mime === "application/pdf") {
         const extractedPdf = await extractPdfTextBestEffort(buf);
         if (extractedPdf.length >= 12) {
           result.textBlocks.push(extractedPdf);
         } else {
-          result.notes.push(
-            "PDF recebido sem camada de texto selecionável (digitalizado ou protegido); envie capturas das páginas para leitura visual (OCR).",
+          const { extractAllEmbeddedJpegsFromPdf } = await import(
+            "./mechanical-document-extractor.server"
           );
+          const embeddedJpegs = extractAllEmbeddedJpegsFromPdf(buf, 4);
+          if (embeddedJpegs.length > 0) {
+            for (const jpegBuf of embeddedJpegs) {
+              result.images.push({ mimeType: "image/jpeg", base64: jpegBuf.toString("base64") });
+            }
+          } else {
+            // Encaminha o PDF nativo diretamente para modelos multimodais (Gemini, Anthropic, OpenRouter/OpenAI file)
+            result.images.push({ mimeType: "application/pdf", base64: buf.toString("base64") });
+          }
         }
       } else {
         result.notes.push(`Tipo de anexo não suportado: ${mime || "desconhecido"}.`);
@@ -1568,6 +1594,7 @@ Responda SEMPRE em formato JSON com os campos:
               ? `${userPrompt}\n\n[CONTEÚDO DOS ANEXOS]\n${attachmentPromptBlock}`
               : userPrompt,
             context: { city: context.city, storeId: context.storeId },
+            images: resolvedAttachments.images.length > 0 ? resolvedAttachments.images : undefined,
           },
           { userId: context.userId, storeId: context.storeId },
         );
@@ -2065,10 +2092,11 @@ export const createAiConversationThread = createServerFn({ method: "POST" })
     }
 
     // ISOLAMENTO ZERO-TRUST:
-    // Threads de Copilot / IA Pessoal são estritamente civis do usuário.
-    // NUNCA herdam store_id da loja do usuário para evitar vazamento para o SAC da loja.
-    const isCivilAi = ["ai_assistant", "copilot", "project"].includes(data.type);
-    const resolvedStoreId = isCivilAi ? null : (data.storeId || null);
+    // "ai_assistant" (chat pessoal civil) nunca recebe storeId da loja para evitar vazamento cruzado.
+    // Já "copilot", "project" e "store_chat" preservam data.storeId quando validado via assertAiStoreTarget,
+    // permitindo acionar todo o barramento Internal MCP da empresa a partir do Workspace Copilot.
+    const isPersonalAssistant = data.type === "ai_assistant";
+    const resolvedStoreId = isPersonalAssistant ? null : (data.storeId || null);
 
     if (resolvedStoreId) {
       assertAiStoreTarget(resolvedStoreId, identity);
@@ -3219,7 +3247,8 @@ export const renameAiConversationThread = createServerFn({ method: "POST" })
 // ============================================================
 
 export const executeGuestCopilotMessageSchema = z.object({
-  message: z.string().min(1, "Mensagem não pode ser vazia").max(2000),
+  message: z.string().min(1, "Mensagem não pode ser vazia").max(16000),
+  attachments: z.array(z.string().url()).max(4).optional().default([]),
   quickToolMode: z
     .enum(["default", "website_builder", "interactive_map", "document", "creative_post", "hot_offer"])
     .optional(),
@@ -3244,6 +3273,7 @@ export const executeGuestCopilotMessage = createServerFn({ method: "POST" })
         {},
         {
           quickToolMode: data.quickToolMode,
+          attachments: data.attachments || [],
           userLat: data.userLat,
           userLng: data.userLng,
           city: data.city,
@@ -3256,9 +3286,13 @@ export const executeGuestCopilotMessage = createServerFn({ method: "POST" })
     return execution;
   });
 
+export const executeDrawerCopilotMessageSchema = executeGuestCopilotMessageSchema.extend({
+  storeId: z.string().uuid().optional().nullable(),
+});
+
 /** Entrada canónica do drawer global, mantendo o pipeline no boundary server-side. */
 export const executeCopilotDrawerMessage = createServerFn({ method: "POST" })
-  .validator(executeGuestCopilotMessageSchema)
+  .validator(executeDrawerCopilotMessageSchema)
   .handler(async ({ data }) => {
     const identity = await getServerIdentity().catch(() => null);
     enforceRateLimit(identity?.id || "guest", "ai_generation");
@@ -3268,6 +3302,14 @@ export const executeCopilotDrawerMessage = createServerFn({ method: "POST" })
     ) {
       throw new Error("A busca avançada exige uma sessão autenticada.");
     }
+    let validatedStoreId: string | undefined;
+    if (data.storeId) {
+      if (!identity?.id) {
+        throw new Error("Contexto de loja restrito a usuários autenticados.");
+      }
+      assertAiStoreTarget(data.storeId, identity);
+      validatedStoreId = data.storeId;
+    }
     const copilotAbortController = new AbortController();
     return withCopilotTimeout(
       executeAiCopilotPipeline(
@@ -3275,6 +3317,8 @@ export const executeCopilotDrawerMessage = createServerFn({ method: "POST" })
         {},
         {
           userId: identity?.id || undefined,
+          storeId: validatedStoreId,
+          attachments: data.attachments || [],
           userLat: data.userLat,
           userLng: data.userLng,
           city: data.city,
@@ -3564,8 +3608,11 @@ export const uploadCopilotMultimodalAttachment = createServerFn({ method: "POST"
     const cleanMime = data.fileType.toLowerCase().split(";")[0].trim();
     const ALLOWED_COPILOT_MIMES = new Set([
       "application/pdf",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
       "text/plain",
+      "text/markdown",
       "text/csv",
+      "application/json",
       "image/jpeg",
       "image/png",
       "image/webp",
@@ -3574,7 +3621,7 @@ export const uploadCopilotMultimodalAttachment = createServerFn({ method: "POST"
     ]);
 
     if (!ALLOWED_COPILOT_MIMES.has(cleanMime)) {
-      throw new Error(`Tipo de arquivo '${data.fileType}' não permitido. Formatos aceitos: PDF, CSV, TXT e imagens.`);
+      throw new Error(`Tipo de arquivo '${data.fileType}' não permitido. Formatos aceitos: PDF, DOCX, CSV, TXT e imagens.`);
     }
 
     // Decodifica inline Base64
@@ -3593,8 +3640,11 @@ export const uploadCopilotMultimodalAttachment = createServerFn({ method: "POST"
 
     const tenantId = data.tenantId || identity?.store_id || identity?.id || "general";
     const ext = data.fileName.split(".").pop() || "bin";
-    const sanitizedName = data.fileName.replace(/[^a-zA-Z0-9.-]/g, "_").slice(0, 80);
-    const storagePath = `tenants/${tenantId}/copilot-uploads/${Date.now()}-${Math.random().toString(36).substring(2, 8)}-${sanitizedName}.${ext}`;
+    const baseNameNoExt = data.fileName
+      .replace(/\.[^.]+$/, "")
+      .replace(/[^a-zA-Z0-9.-]/g, "_")
+      .slice(0, 80);
+    const storagePath = `tenants/${tenantId}/copilot-uploads/${Date.now()}-${Math.random().toString(36).substring(2, 8)}-${baseNameNoExt || "anexo"}.${ext}`;
 
     const supabase = getServerClient();
     const bucket = "copilot-uploads";
@@ -3619,22 +3669,37 @@ export const uploadCopilotMultimodalAttachment = createServerFn({ method: "POST"
       const { data: fbUrl } = supabase.storage.from(fallbackBucket).getPublicUrl(storagePath);
       uploadUrl = fbUrl?.publicUrl || "";
     } else {
-      const { data: pubData } = supabase.storage.from(bucket).getPublicUrl(storagePath);
-      uploadUrl = pubData?.publicUrl || "";
+      // copilot-uploads é bucket privado (migration 20270623000000): gera signedUrl válida (24h) com fallback para getPublicUrl
+      const signed = await supabase.storage.from(bucket).createSignedUrl(storagePath, 86400).catch(() => null);
+      if (signed?.data?.signedUrl) {
+        uploadUrl = signed.data.signedUrl;
+      } else {
+        const { data: pubData } = supabase.storage.from(bucket).getPublicUrl(storagePath);
+        uploadUrl = pubData?.publicUrl || "";
+      }
     }
 
     if (!uploadUrl) {
-      throw new Error("Não foi possível obter a URL pública do anexo enviado.");
+      throw new Error("Não foi possível obter a URL do anexo enviado.");
     }
 
     // Processamento e extração inicial de texto/conteúdo
     let extractedText: string | undefined;
     let linesCount: number | undefined;
 
-    if (cleanMime === "text/plain" || cleanMime === "text/csv") {
+    if (cleanMime === "text/plain" || cleanMime === "text/csv" || cleanMime === "text/markdown" || cleanMime === "application/json") {
       const fullText = buffer.toString("utf-8");
       linesCount = fullText.split("\n").length;
       extractedText = fullText.slice(0, 30_000);
+    } else if (cleanMime === "application/vnd.openxmlformats-officedocument.wordprocessingml.document") {
+      const { extractZipEntryBytes, convertWordDocumentXmlToMarkdown } = await import(
+        "@/lib/contracts/document-file-parser"
+      );
+      const xmlBytes = await extractZipEntryBytes(new Uint8Array(buffer), "word/document.xml");
+      if (xmlBytes) {
+        const { markdown } = convertWordDocumentXmlToMarkdown(new TextDecoder("utf-8").decode(xmlBytes));
+        extractedText = markdown.slice(0, 30_000);
+      }
     } else if (cleanMime === "application/pdf") {
       const ascii = buffer.toString("latin1");
       const pageMatches = ascii.match(/\/Type\s*\/Page\b/g);
@@ -3643,7 +3708,7 @@ export const uploadCopilotMultimodalAttachment = createServerFn({ method: "POST"
       extractedText =
         pdfText.length >= 12
           ? pdfText.slice(0, 30_000)
-          : `[Documento PDF: ${data.fileName}, aprox. ${pagesCount} página(s), tamanho: ${(sizeBytes / 1024).toFixed(1)} KB — sem camada textual selecionável]`;
+          : `[Documento PDF: ${data.fileName}, aprox. ${pagesCount} página(s), tamanho: ${(sizeBytes / 1024).toFixed(1)} KB — será analisado via visão multimodal]`;
     } else if (cleanMime.startsWith("image/")) {
       extractedText = `[Imagem anexada: ${data.fileName}, formato ${cleanMime}, tamanho: ${(sizeBytes / 1024).toFixed(1)} KB. Pronta para leitura visual/OCR]`;
     }

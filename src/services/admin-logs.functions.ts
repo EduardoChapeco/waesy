@@ -320,6 +320,13 @@ export interface StoreAuditLogItem {
   payload_snapshot: any;
   created_at: string;
   user_name?: string;
+  actor_role?: string | null;
+  ip_address?: string | null;
+  user_agent?: string | null;
+  device_name?: string | null;
+  geo_city?: string | null;
+  description?: string | null;
+  route?: string | null;
 }
 
 /**
@@ -389,7 +396,14 @@ export const getStoreAuditLogs = createServerFn({ method: "GET" })
         entity_id: row.entity_id,
         payload_snapshot: row.payload_snapshot,
         created_at: row.created_at,
-        user_name: prof?.full_name || prof?.username || "Membro da Equipe",
+        user_name: row.actor_name || prof?.full_name || prof?.username || "Membro da Equipe",
+        actor_role: row.actor_role || null,
+        ip_address: row.ip_address || null,
+        user_agent: row.user_agent || null,
+        device_name: row.device_name || null,
+        geo_city: row.geo_city || null,
+        description: row.description || null,
+        route: row.route || null,
       };
     });
   });

@@ -104,8 +104,8 @@ describe("Proposal Studio Multi-Niche, Bento Grid & Workspace CRUD E2E", () => {
     });
   });
 
-  describe("1. 7 Paletas de Templates & Acessibilidade WCAG 2.2 AA", () => {
-    it("garante fundo sólido não-transparente, fonte correta para Bento Grid e contraste >= 4.5:1 nos 7 modelos", () => {
+  describe("1. 10 Paletas de Templates & Acessibilidade WCAG 2.2 AA", () => {
+    it("garante fundo sólido não-transparente, fonte correta para Bento Grid e contraste >= 4.5:1 nos 10 modelos", () => {
       const ids: ProposalTemplateCanonicalId[] = [
         "editorial-flat",
         "dark-premium",
@@ -114,9 +114,12 @@ describe("Proposal Studio Multi-Niche, Bento Grid & Workspace CRUD E2E", () => {
         "vertical-premium",
         "group-catalog",
         "bento-grid",
+        "magazine-split",
+        "resort-luxury",
+        "minimal-invoice",
       ];
 
-      expect(Object.keys(TEMPLATE_DEFAULT_PALETTES)).toHaveLength(7);
+      expect(Object.keys(TEMPLATE_DEFAULT_PALETTES)).toHaveLength(10);
       expect(normalizeCanonicalTemplateId("bento")).toBe("bento-grid");
 
       for (const id of ids) {

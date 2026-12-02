@@ -265,23 +265,26 @@ export const getPublicPageBySlug = createServerFn({ method: "GET" })
 
 export const getPublicStoreSettings = createServerFn({ method: "GET" }).handler(async () => {
   try {
-    const { resolveTenantStoreId } = await import("@/lib/tenant.server");
-    const storeId = await resolveTenantStoreId();
-    const cacheKey = "public_store_settings:" + (storeId || "root");
+    // Isolamento Zero-Leakage (W1-ISO-001): Vitrine pública global resolve loja apenas por subdomínio
+    // de host ou loja matriz da plataforma — NUNCA pelo cookie de workspace do usuário.
+    const { resolveTenantHostStoreId } = await import("@/lib/tenant.server");
+    const hostStoreId = await resolveTenantHostStoreId();
+    const cacheKey = "public_store_settings:" + (hostStoreId || "root");
 
     return await getOrSetMicroCache(
       cacheKey,
       async () => {
         const db = getServerClient();
         let store: any = null;
+        let resolvedByHost = false;
 
-        if (storeId) {
+        if (hostStoreId) {
           const { data, error } = await db
             .from("stores")
             .select(
-              "id, name, slug, email, phone, cnpj, address, city, state, zip_code, description, seo_title, seo_description, seo_keywords, logo_url, banner_url, settings",
+              "id, name, slug, email, phone, cnpj, address, city, state, zip_code, description, seo_title, seo_description, seo_keywords, logo_url, banner_url, settings, is_platform_root",
             )
-            .eq("id", storeId)
+            .eq("id", hostStoreId)
             .maybeSingle();
 
           if (!error && data) {
@@ -290,10 +293,11 @@ export const getPublicStoreSettings = createServerFn({ method: "GET" }).handler(
               ...data,
               type: stSettings.type || stSettings.segment || stSettings.niche || "general",
             };
+            resolvedByHost = true;
           }
         }
 
-        // Se não há store de tenant (ex: navegando na Home/SuperApp), resolve a loja matriz da plataforma
+        // Se não há subdomínio de tenant (ex: navegando na Home/SuperApp), resolve exclusivamente a loja matriz da plataforma
         if (!store) {
           const { resolvePlatformRootStore } = await import("@/services/master.functions");
           store = await resolvePlatformRootStore(db);
@@ -302,15 +306,18 @@ export const getPublicStoreSettings = createServerFn({ method: "GET" }).handler(
         if (!store) return { status: "not_found" as const };
 
         const settings = (store.settings as Record<string, any>) || {};
-        const logoUrl = settings.logoUrl || settings.logo_url || null;
+        const logoUrl = store.logo_url || settings.logoUrl || settings.logo_url || null;
         const faviconUrl = settings.faviconUrl || settings.favicon_url || null;
 
-        applyServerFnEdgeCache(setResponseHeader, "PUBLIC_STATIC", [
-          CACHE_TAGS.store(store.id),
-          CACHE_TAGS.theme(store.id),
-        ]);
-
-        return { status: "ok" as const, data: { ...store, logoUrl, faviconUrl } };
+        return {
+          status: "ok" as const,
+          data: {
+            ...store,
+            logoUrl,
+            faviconUrl,
+            resolved_by_host: resolvedByHost,
+          },
+        };
       },
       60_000,
     );

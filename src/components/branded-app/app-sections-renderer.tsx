@@ -2014,7 +2014,118 @@ export function AppSectionsRenderer({
           );
         }
 
-        // 10. Encartes & Panfletos
+        // 10. Cupons de Desconto Reais da Loja
+        if (section.section_type === "coupons_grid") {
+          const coupons = (bundle.coupons || []).slice(0, section.items_limit || 12);
+          if (coupons.length > 0) {
+            return (
+              <section key={section.id} aria-label={section.title || "Cupons de Desconto"} className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-lg font-extrabold text-foreground tracking-tight">
+                    {section.title || "Cupons de Desconto"}
+                  </h2>
+                  <Badge variant="outline">{coupons.length} ativos</Badge>
+                </div>
+                {renderItemsCollection(coupons, section.layout_mode, (coupon) => {
+                  const discountLabel =
+                    coupon.discount_type === "percentage"
+                      ? `${coupon.discount_value}% OFF`
+                      : coupon.discount_type === "free_shipping"
+                        ? "Frete Grátis"
+                        : `${formatMoney(Math.round(Number(coupon.discount_value || 0) * 100))} OFF`;
+                  return (
+                    <article className="rounded-2xl border border-border bg-card p-4 flex flex-col justify-between gap-3 h-full">
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <Badge variant="secondary" className="font-mono font-bold">
+                            {discountLabel}
+                          </Badge>
+                          {coupon.expires_at && (
+                            <span className="text-xs text-muted-foreground font-mono">
+                              Até {new Date(coupon.expires_at).toLocaleDateString("pt-BR")}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-sm font-black font-mono tracking-wider text-foreground">
+                          {coupon.code}
+                        </p>
+                        {coupon.min_order_cents && coupon.min_order_cents > 0 ? (
+                          <p className="text-xs text-muted-foreground">
+                            Pedido mínimo: {formatMoney(coupon.min_order_cents)}
+                          </p>
+                        ) : (
+                          <p className="text-xs text-muted-foreground">Válido no checkout deste app</p>
+                        )}
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(coupon.code);
+                            toast.success(`Cupom ${coupon.code} copiado!`);
+                          } catch {
+                            toast.info(`Código: ${coupon.code}`);
+                          }
+                        }}
+                        className="w-full h-11 min-h-11 rounded-lg text-xs font-bold gap-2 cursor-pointer"
+                      >
+                        <Ticket className="size-4" weight="bold" />
+                        <span>Copiar Cupom</span>
+                      </Button>
+                    </article>
+                  );
+                })}
+              </section>
+            );
+          }
+        }
+
+        // 10b. Vales-Presente (Gift Cards) da Empresa
+        if (section.section_type === "gift_cards") {
+          const giftCards = (bundle.giftCardProducts || []).slice(0, section.items_limit || 12);
+          if (giftCards.length === 0) return null;
+          return (
+            <section key={section.id} aria-label={section.title || "Vales-Presente"} className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-lg font-extrabold text-foreground tracking-tight">
+                  {section.title || "Vales-Presente"}
+                </h2>
+                <Badge variant="outline">{giftCards.length} opções</Badge>
+              </div>
+              {renderItemsCollection(giftCards, section.layout_mode, (gc) => (
+                <article className="rounded-2xl border border-border bg-card p-4 flex flex-col justify-between gap-3 h-full">
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <Badge variant="secondary">Vale-Presente</Badge>
+                      <CreditCard className="size-4 text-primary" weight="bold" />
+                    </div>
+                    <h3 className="text-sm font-extrabold text-foreground line-clamp-2">{gc.name}</h3>
+                    {gc.headline && (
+                      <p className="text-xs text-muted-foreground line-clamp-2">{gc.headline}</p>
+                    )}
+                    {Array.isArray(gc.fixed_denominations_wz) && gc.fixed_denominations_wz.length > 0 && (
+                      <p className="text-xs font-mono font-bold text-primary">
+                        A partir de {formatMoney(Math.round(gc.fixed_denominations_wz[0] / 10))}
+                      </p>
+                    )}
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => onOpenPortalModule?.("gift_cards")}
+                    className="w-full h-11 min-h-11 rounded-lg text-xs font-bold gap-2 cursor-pointer"
+                  >
+                    <CreditCard className="size-4" weight="bold" />
+                    <span>Resgatar ou Consultar</span>
+                  </Button>
+                </article>
+              ))}
+            </section>
+          );
+        }
+
+        // 10c. Encartes & Panfletos
         if (section.section_type === "promotional_flyers" || section.section_type === "coupons_grid") {
           const flyers = (bundle.flyers || []).slice(0, section.items_limit || 10);
           if (flyers.length === 0) return null;

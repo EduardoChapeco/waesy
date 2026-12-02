@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   QrCode,
   RefreshCw,
@@ -13,6 +13,7 @@ import {
   Copy,
   AlertTriangle,
   Clock,
+  AtSign,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -107,7 +108,7 @@ export function WhatsAppQrConnectModal({
     ? (instances || []).find((i) => i.id === initialSelection.selectedInstanceId) || instances[0] || null
     : null;
 
-  const [selectedMode, setSelectedMode] = useState<"qr_baileys" | "meta_official">("qr_baileys");
+  const [selectedMode, setSelectedMode] = useState<"qr_baileys" | "meta_official" | "instagram_official">("qr_baileys");
   const [isCreatingNew, setIsCreatingNew] = useState(initialSelection.isCreatingNew);
   const [selectedInstanceId, setSelectedInstanceId] = useState<string | null>(
     initialSelection.selectedInstanceId,
@@ -147,16 +148,29 @@ export function WhatsAppQrConnectModal({
   const [isSyncing, setIsSyncing] = useState(false);
   const [isDisconnecting, setIsDisconnecting] = useState(false);
 
-  // Campos API Oficial Meta
+  // Campos API Oficial Meta & Instagram Direct
   const [metaPhoneId, setMetaPhoneId] = useState("");
   const [metaWabaId, setMetaWabaId] = useState("");
   const [metaAccessToken, setMetaAccessToken] = useState("");
   const [metaVerifyToken, setMetaVerifyToken] = useState("");
+  const [igAccountId, setIgAccountId] = useState("");
+  const [igHandle, setIgHandle] = useState("");
+
+  const wasOpenRef = useRef(false);
+  const instancesRef = useRef(instances);
+  instancesRef.current = instances;
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      wasOpenRef.current = false;
+      return;
+    }
+    const justOpened = !wasOpenRef.current;
+    wasOpenRef.current = true;
+    if (!justOpened && !targetInstanceId) return;
+
     const nextSel = resolveWhatsAppQrModalInitialSelection({
-      instances: instances || [],
+      instances: instancesRef.current || [],
       targetInstanceId,
       initialMode,
     });
@@ -179,7 +193,7 @@ export function WhatsAppQrConnectModal({
       setIsCreatingNew(false);
       setSelectedInstanceId(nextSel.selectedInstanceId);
     }
-  }, [open, targetInstanceId, initialMode, instances]);
+  }, [open, targetInstanceId, initialMode]);
 
   const activeInstance = !isCreatingNew
     ? ((instances || []).find((item) => item.id === selectedInstanceId) ||
@@ -194,12 +208,22 @@ export function WhatsAppQrConnectModal({
       setDisplayName(activeInstance.display_name);
       setInstanceKey(activeInstance.instance_key);
       setDepartment(String(activeInstance.public_config?.department || "Atendimento Geral"));
-      setQrBase64((activeInstance.public_config?.qr_code_url as string) || null);
-      setPairingCode((activeInstance.public_config?.pairing_code as string) || null);
+      const serverQr = (activeInstance.public_config?.qr_code_url as string) || null;
+      setQrBase64((prev) => (activeInstance.status === "connected" ? null : serverQr || prev));
+      setPairingCode((prev) =>
+        activeInstance.status === "connected"
+          ? null
+          : (activeInstance.public_config?.pairing_code as string) || prev,
+      );
       setConnectionStatus(activeInstance.status);
-      setLastErrorMessage(activeInstance.last_error_message || (activeInstance.public_config?.last_error_message as string) || null);
-      setQrGeneratedAt((activeInstance.public_config?.last_qr_generated_at as string) || null);
-      setQrExpired(false);
+      setLastErrorMessage(
+        activeInstance.last_error_message ||
+          (activeInstance.public_config?.diagnostic_reason as string) ||
+          (activeInstance.public_config?.last_error_message as string) ||
+          null,
+      );
+      setQrGeneratedAt((prev) => (activeInstance.public_config?.last_qr_generated_at as string) || prev);
+      if (activeInstance.status === "connected") setQrExpired(false);
       setIsGlobalMaster(Boolean(activeInstance.public_config?.is_global_master));
       setAutoImportHistory(Boolean((activeInstance.public_config as any)?.auto_import_history));
     }
@@ -299,7 +323,7 @@ export function WhatsAppQrConnectModal({
     };
   }, [open, selectedInstanceId, connectionStatus]);
 
-  const handleGenerateQrCode = async () => {
+  const handleGenerateQrCode = async (forceNewQr = false) => {
     if (!canManageConnection) {
       toast.error("Apenas gestores autorizados podem conectar ou reconectar aparelhos.");
       return;
@@ -307,8 +331,18 @@ export function WhatsAppQrConnectModal({
     setIsGenerating(true);
     setLastErrorMessage(null);
     setQrExpired(false);
+    if (forceNewQr) {
+      setQrBase64(null);
+      setPairingCode(null);
+    }
     try {
       const nextFallbackKey = getNextFreeChannelKeyAndLabel(instances || []).instanceKey;
+      const shouldForceReset =
+        forceNewQr ||
+        connectionStatus === "disconnected" ||
+        connectionStatus === "revoked" ||
+        connectionStatus === "degraded" ||
+        connectionStatus === "error";
       const result = await connectWhatsAppQrCodeInstance({
         data: {
           mode: isCreatingNew ? "create" : "reconnect",
@@ -320,6 +354,7 @@ export function WhatsAppQrConnectModal({
           department: department.trim() || "Geral",
           isGlobalMaster: isPlatformMaster && isGlobalMaster,
           autoImportHistory,
+          forceNewQr: shouldForceReset,
         },
       });
       setIsCreatingNew(false);
@@ -389,12 +424,13 @@ export function WhatsAppQrConnectModal({
     if (!selectedInstanceId || !canManageConnection) return;
     setIsDisconnecting(true);
     try {
-      await disconnectWhatsAppInstance({ data: { id: selectedInstanceId } });
+      await disconnectWhatsAppInstance({ data: { id: selectedInstanceId, deepDisconnect: true } });
       setConnectionStatus("disconnected");
       setQrBase64(null);
+      setPairingCode(null);
       setQrExpired(false);
       setLastErrorMessage(null);
-      toast.success("Sessão do WhatsApp desconectada com segurança.");
+      toast.success("Sessão do WhatsApp encerrada e limpa na VPS. Gere um novo QR Code para parear novamente.");
       onInstancesUpdated();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Falha ao desconectar aparelho.");
@@ -453,6 +489,48 @@ export function WhatsAppQrConnectModal({
     }
   };
 
+  const handleSaveOfficialInstagram = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!igAccountId.trim() || !metaAccessToken.trim()) {
+      toast.error("Informe o Instagram Account ID e o Access Token Permanente.");
+      return;
+    }
+    setIsGenerating(true);
+    try {
+      const cleanHandle = igHandle.trim().replace(/^@+/, "");
+      const saved = await saveWorkspaceWhatsAppInstance({
+        data: {
+          displayName: displayName.trim() || (cleanHandle ? `Instagram @${cleanHandle}` : "Instagram Direct"),
+          provider: "instagram_graph_api",
+          connectionMode: "official",
+          instanceKey: instanceKey || `ig_${igAccountId.trim().slice(-8)}`,
+          isActive: true,
+          isDefault: false,
+          businessAccountId: igAccountId.trim(),
+          externalInstanceId: igAccountId.trim(),
+          publicConfig: {
+            department,
+            ig_account_id: igAccountId.trim(),
+            ...(cleanHandle ? { instagram_username: cleanHandle } : {}),
+          },
+          capabilities: { direct_messages: true, media: true, reactions: true, voice: true },
+          secretPayload: {
+            page_access_token: metaAccessToken.trim(),
+            ...(metaVerifyToken.trim() ? { webhook_verify_token: metaVerifyToken.trim() } : {}),
+          },
+        },
+      });
+      setSelectedInstanceId(saved.id);
+      setConnectionStatus("connected");
+      toast.success("Canal Oficial Instagram Direct configurado!");
+      onInstancesUpdated();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao salvar credenciais do Instagram Direct.");
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent size="xl" className="sm:max-w-4xl w-full p-6 space-y-5 rounded-2xl border-border/80">
@@ -486,11 +564,13 @@ export function WhatsAppQrConnectModal({
                 ? "Aparelho Conectado"
                 : connectionStatus === "revoked"
                   ? "Sessão Revogada"
-                  : connectionStatus === "error"
-                    ? "Falha de Conexão"
-                    : connectionStatus === "disconnected"
-                      ? "Desconectado"
-                      : "Aguardando Pareamento"}
+                  : connectionStatus === "degraded"
+                    ? "Oscilação / Reconectar"
+                    : connectionStatus === "error"
+                      ? "Falha de Conexão"
+                      : connectionStatus === "disconnected"
+                        ? "Desconectado"
+                        : "Aguardando Pareamento"}
             </Badge>
           </div>
         </DialogHeader>
@@ -548,8 +628,8 @@ export function WhatsAppQrConnectModal({
           )}
         </div>
 
-        {/* Escolha do Motor: QR Code Instantâneo (VPS) vs Meta Oficial */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {/* Escolha do Motor: QR Code Instantâneo (VPS) vs Meta Oficial vs Instagram Direct */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <button
             type="button"
             onClick={() => setSelectedMode("qr_baileys")}
@@ -563,12 +643,12 @@ export function WhatsAppQrConnectModal({
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold flex items-center gap-2">
                 <QrCode className="size-4 text-primary" />
-                Conexão via QR Code (Multi-Atendente)
+                WhatsApp QR Code
               </span>
               <Badge variant="outline" className="text-xs">VPS Waesy</Badge>
             </div>
             <p className="text-xs text-muted-foreground mt-1">
-              Escaneie o código com o WhatsApp ou WhatsApp Business. Sem taxas por mensagem.
+              Escaneie o código com o WhatsApp ou Business. Sem taxas por mensagem.
             </p>
           </button>
 
@@ -585,12 +665,34 @@ export function WhatsAppQrConnectModal({
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold flex items-center gap-2">
                 <ShieldCheck className="size-4 text-emerald-600" />
-                WhatsApp Cloud API (Meta Oficial)
+                WhatsApp Cloud API
+              </span>
+              <Badge variant="outline" className="text-xs">Meta Oficial</Badge>
+            </div>
+            <p className="text-xs text-muted-foreground mt-1">
+              Conexão oficial via WABA ID e Token Meta para templates aprovados.
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSelectedMode("instagram_official")}
+            className={cn(
+              "p-3 rounded-lg border text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              selectedMode === "instagram_official"
+                ? "border-primary bg-primary/5"
+                : "border-border bg-card hover:bg-muted/40",
+            )}
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold flex items-center gap-2">
+                <AtSign className="size-4 text-primary" />
+                Instagram Direct
               </span>
               <Badge variant="outline" className="text-xs">Graph API</Badge>
             </div>
             <p className="text-xs text-muted-foreground mt-1">
-              Conexão oficial via WABA ID e Token Meta para disparos de templates aprovados.
+              Receba DMs, menções de Story e áudios do Instagram na mesma caixa omnichannel.
             </p>
           </button>
         </div>
@@ -682,34 +784,46 @@ export function WhatsAppQrConnectModal({
               {/* Bloco de Ações do Aparelho */}
               <div className="pt-2">
                 {connectionStatus === "connected" ? (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={handleManualSync}
-                      disabled={isSyncing}
-                      className="h-11 min-h-11 text-xs font-medium gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
-                    >
-                      <RefreshCw className={cn("size-4", isSyncing && "animate-spin motion-reduce:animate-none")} />
-                      Sincronizar Status
-                    </Button>
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={handleManualSync}
+                        disabled={isSyncing}
+                        className="h-11 min-h-11 text-xs font-medium gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
+                      >
+                        <RefreshCw className={cn("size-4", isSyncing && "animate-spin motion-reduce:animate-none")} />
+                        Sincronizar Status
+                      </Button>
 
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={handleDisconnect}
+                        disabled={isDisconnecting}
+                        className="h-11 min-h-11 text-xs font-medium text-destructive hover:bg-destructive/10 gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-destructive"
+                      >
+                        <PowerOff className="size-4" />
+                        Desconectar
+                      </Button>
+                    </div>
                     <Button
                       type="button"
                       variant="outline"
-                      onClick={handleDisconnect}
-                      disabled={isDisconnecting}
-                      className="h-11 min-h-11 text-xs font-medium text-destructive hover:bg-destructive/10 gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-destructive"
+                      onClick={() => void handleGenerateQrCode(true)}
+                      disabled={isGenerating}
+                      className="w-full h-11 min-h-11 text-xs font-medium gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
                     >
-                      <PowerOff className="size-4" />
-                      Desconectar
+                      <QrCode className="size-4" />
+                      Forçar Novo QR Code / Trocar Aparelho
                     </Button>
                   </div>
                 ) : (
                   <div className="space-y-2">
                     <Button
                       type="button"
-                      onClick={handleGenerateQrCode}
+                      onClick={() => void handleGenerateQrCode(true)}
                       disabled={isGenerating}
                       className="w-full h-11 min-h-11 text-xs font-bold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
                     >
@@ -781,7 +895,7 @@ export function WhatsAppQrConnectModal({
                   <Button
                     type="button"
                     variant="outline"
-                    onClick={handleGenerateQrCode}
+                    onClick={() => void handleGenerateQrCode(true)}
                     disabled={isGenerating}
                     className="h-11 min-h-11 text-xs gap-2"
                   >
@@ -802,7 +916,7 @@ export function WhatsAppQrConnectModal({
                   </div>
                   <Button
                     type="button"
-                    onClick={handleGenerateQrCode}
+                    onClick={() => void handleGenerateQrCode(true)}
                     disabled={isGenerating}
                     className="h-11 min-h-11 text-xs font-bold gap-2"
                   >
@@ -875,6 +989,77 @@ export function WhatsAppQrConnectModal({
               )}
             </div>
           </div>
+        ) : selectedMode === "instagram_official" ? (
+          <form onSubmit={handleSaveOfficialInstagram} className="grid grid-cols-1 md:grid-cols-12 gap-6 pt-2">
+            <div className="md:col-span-7 space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <Label className="text-xs font-semibold">Nome da Conexão</Label>
+                  <Input
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    placeholder="Instagram Comercial"
+                    className="h-11 text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs font-semibold">@usuario do Instagram</Label>
+                  <Input
+                    value={igHandle}
+                    onChange={(e) => setIgHandle(e.target.value)}
+                    placeholder="@sualoja"
+                    className="h-11 text-xs font-mono"
+                  />
+                </div>
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Instagram Business Account ID *</Label>
+                <Input
+                  value={igAccountId}
+                  onChange={(e) => setIgAccountId(e.target.value)}
+                  placeholder="Ex.: 17841405793187218"
+                  className="h-11 text-xs font-mono"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Page / Instagram Access Token Permanente *</Label>
+                <Input
+                  type="password"
+                  value={metaAccessToken}
+                  onChange={(e) => setMetaAccessToken(e.target.value)}
+                  placeholder="IGAA... ou EAA..."
+                  className="h-11 text-xs font-mono"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Webhook Verify Token</Label>
+                <Input
+                  value={metaVerifyToken}
+                  onChange={(e) => setMetaVerifyToken(e.target.value)}
+                  placeholder="waesy_instagram_verify"
+                  className="h-11 text-xs font-mono"
+                />
+              </div>
+              <div className="pt-2 flex justify-end">
+                <Button type="submit" disabled={isGenerating} className="h-11 min-h-11 text-xs font-bold">
+                  {isGenerating ? "Vinculando..." : "Vincular Instagram Direct"}
+                </Button>
+              </div>
+            </div>
+
+            <div className="md:col-span-5 p-4 rounded-lg border border-border bg-muted/20 space-y-3">
+              <h4 className="text-xs font-bold flex items-center gap-2">
+                <AtSign className="size-4 text-primary" />
+                Requisitos Instagram Direct (Graph API)
+              </h4>
+              <ol className="text-xs text-muted-foreground space-y-2 list-decimal list-inside">
+                <li>Conta Instagram Profissional vinculada a uma Página do Facebook.</li>
+                <li>Permissões <strong>instagram_basic</strong> e <strong>instagram_manage_messages</strong> ativas no App Meta.</li>
+                <li>Permitir acesso às mensagens nas configurações do aplicativo Instagram.</li>
+                <li>Webhook assinado para o campo <code>messages</code> e <code>messaging_reactions</code> em <code>/api/webhooks/instagram</code>.</li>
+              </ol>
+            </div>
+          </form>
         ) : (
           /* Formulário Passo a Passo Meta Cloud API Oficial (Espelhando connect_ac.png) */
           <form onSubmit={handleSaveOfficialMeta} className="grid grid-cols-1 md:grid-cols-12 gap-6 pt-2">

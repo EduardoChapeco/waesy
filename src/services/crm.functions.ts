@@ -4,6 +4,7 @@ import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity, assertStoreAccess, assertManagerAccess } from "@/lib/server-access";
 import { enforceRateLimit } from "@/lib/rate-limiter";
 import { sanitizeCustomerEmail } from "@/lib/contact-sanitize";
+import { canonicalizeWhatsAppPhoneE164 } from "@/lib/whatsapp-canonical-phone";
 import { normalizeDateOnlyInput } from "@/lib/datetime";
 import { extensionForMime, resolveNormalizedMimeType } from "@/lib/chat-media-attachment";
 import { sendWhatsAppNotification } from "./integrations.functions";
@@ -15,12 +16,19 @@ import {
   normalizeRoomsFromLeadOrLegacy,
 } from "@/lib/travel/opportunity-matching-engine";
 import {
+  looksLikeRawImportedTranscript,
+  sanitizeConcisePeriodLabel,
+  sanitizeKanbanLeadDestination,
+  sanitizeKanbanLeadTitle,
+} from "@/lib/travel/lead-display-sanitizer";
+import {
   formatDynamicFieldLabel,
   formatFieldPrimitiveValue,
   getNicheContractBlueprint,
   normalizeCustomFieldMap,
 } from "@/lib/niches/unified-field-bridge";
 import {
+  isArchivedOrIgnoredLead,
   normalizeKanbanStageSlug,
   resolveKanbanStageSynonym,
 } from "@/lib/niches/kanban-niche-taxonomy";
@@ -30,17 +38,27 @@ async function resolveStoreStageContract(
   supabase: ReturnType<typeof getServerClient>,
   storeId: string | null | undefined,
   rawStage: string,
+  targetModule?: string | null,
 ) {
-  let stages: Array<{ stage_key: string; purpose?: string; title?: string }> | undefined;
+  let stages: Array<{
+    stage_key: string;
+    purpose?: string;
+    title?: string;
+    conversion_event_name?: string | null;
+    auto_cadence_workflow_id?: string | null;
+  }> | undefined;
   let storeHint: Record<string, any> | undefined;
   if (storeId) {
     try {
-      const [{ data: stageRows }, { data: storeRow }] = await Promise.all([
+      const modulesFilter = targetModule
+        ? [targetModule]
+        : ["commercial_crm", "turismo", "crm"];
+      const [stageQueryRes, { data: storeRow }] = await Promise.all([
         supabase
           .from("kanban_stage_configs")
-          .select("stage_key, title, purpose, sort_order")
+          .select("stage_key, title, purpose, sort_order, is_visible, module, conversion_event_name, auto_cadence_workflow_id")
           .eq("store_id", storeId)
-          .in("module", ["commercial_crm", "turismo", "crm"])
+          .in("module", modulesFilter)
           .order("sort_order", { ascending: true }),
         supabase
           .from("stores")
@@ -48,8 +66,25 @@ async function resolveStoreStageContract(
           .eq("id", storeId)
           .maybeSingle(),
       ]);
+      let stageRows = stageQueryRes.data as any[] | null;
+      if (stageQueryRes.error && /column/i.test(stageQueryRes.error.message || "")) {
+        const fallbackStageRes = await supabase
+          .from("kanban_stage_configs")
+          .select("stage_key, title, purpose, sort_order, is_visible, module")
+          .eq("store_id", storeId)
+          .in("module", modulesFilter)
+          .order("sort_order", { ascending: true });
+        stageRows = fallbackStageRes.data as any[] | null;
+      }
       if (Array.isArray(stageRows) && stageRows.length > 0) {
-        stages = stageRows as Array<{ stage_key: string; purpose?: string; title?: string }>;
+        const visibleRows = stageRows.filter((r: any) => r.is_visible !== false);
+        stages = (visibleRows.length > 0 ? visibleRows : stageRows) as Array<{
+          stage_key: string;
+          purpose?: string;
+          title?: string;
+          conversion_event_name?: string | null;
+          auto_cadence_workflow_id?: string | null;
+        }>;
       }
       if (storeRow) {
         storeHint = storeRow as Record<string, any>;
@@ -58,7 +93,13 @@ async function resolveStoreStageContract(
       // Ambientes enxutos usam fallback semantico puro
     }
   }
-  return resolveKanbanStageSynonym(rawStage, stages, storeHint);
+  const baseResolution = resolveKanbanStageSynonym(rawStage, stages, storeHint);
+  const matchedCfg = stages?.find((s) => s.stage_key === baseResolution.matchedStageKey);
+  return {
+    ...baseResolution,
+    conversionEventName: matchedCfg?.conversion_event_name || null,
+    autoCadenceWorkflowId: matchedCfg?.auto_cadence_workflow_id || null,
+  };
 }
 
 // ─── CARTEIRA DE CLIENTES (BFF CANÔNICO) ──────────────────────────────────────
@@ -393,26 +434,80 @@ export const getCustomer360 = createServerFn({ method: "GET" })
    events: t.events ? { ...t.events, date: t.events.event_date ?? null } : null,
  }));
 
-  // 6b. Busca Viagens Confirmadas do Turismo (tourism_trips)
+  // 6b. Busca Viagens Confirmadas do Turismo (tourism_trips) como Titular OU Passageiro/Acompanhante (multi-viagem sem duplicação)
   let confirmedTrips: any[] = [];
   try {
     const cleanPhone = customer.phone ? customer.phone.replace(/\D/g, "").slice(-8) : "";
+    const cleanCpf = customer.document ? String(customer.document).replace(/\D/g, "") : "";
+    const tripMap = new Map<string, any>();
+
     let tripQuery = supabase
       .from("tourism_trips")
-      .select("id, trip_number, title, destination_city, travel_start_date, travel_end_date, status, total_cents, adults_count, children_count, flights, hotels, created_at")
+      .select("id, trip_number, title, destination_city, travel_start_date, travel_end_date, status, total_cents, adults_count, children_count, flights, hotels, operator_name, created_at")
       .eq("store_id", identity.store_id);
 
     const tripOr: string[] = [];
     if (customerId) tripOr.push(`customer_id.eq.${customerId}`);
+    if (cleanCpf.length === 11) tripOr.push(`client_document.eq.${cleanCpf}`);
     if (customer.email) tripOr.push(`client_email.eq.${customer.email}`);
     if (cleanPhone) tripOr.push(`client_whatsapp.ilike.%${cleanPhone}%`);
 
     if (tripOr.length > 0) {
       tripQuery = tripQuery.or(tripOr.join(","));
+      const { data: tripsData } = await tripQuery.order("created_at", { ascending: false });
+      for (const t of tripsData || []) {
+        tripMap.set(t.id, t);
+      }
     }
 
-    const { data: tripsData } = await tripQuery.order("created_at", { ascending: false });
-    confirmedTrips = tripsData || [];
+    // Também agrega TODAS as viagens onde este viajante participou como acompanhante/passageiro em trip_passengers
+    const paxOr: string[] = [];
+    if (cleanCpf.length === 11) paxOr.push(`document.eq.${cleanCpf}`);
+    if (customer.email) paxOr.push(`email.eq.${customer.email}`);
+    if (cleanPhone) paxOr.push(`phone.ilike.%${cleanPhone}%`);
+    if (customerId) paxOr.push(`documents_metadata->>customer_id.eq.${customerId}`);
+
+    const companionTripIds = new Set<string>();
+    if (paxOr.length > 0) {
+      const { data: paxLinks } = await supabase
+        .from("trip_passengers")
+        .select("trip_id")
+        .eq("store_id", identity.store_id)
+        .or(paxOr.join(","));
+      for (const pl of paxLinks || []) {
+        if (pl?.trip_id && !tripMap.has(pl.trip_id)) companionTripIds.add(pl.trip_id);
+      }
+    }
+
+    // Inclui também trip_numbers salvos em custom_fields.linked_trip_numbers
+    const linkedNumbers = Array.isArray((customer as any).custom_fields?.linked_trip_numbers)
+      ? ((customer as any).custom_fields.linked_trip_numbers as string[])
+      : [];
+    if (linkedNumbers.length > 0) {
+      const { data: linkedByNum } = await supabase
+        .from("tourism_trips")
+        .select("id, trip_number, title, destination_city, travel_start_date, travel_end_date, status, total_cents, adults_count, children_count, flights, hotels, operator_name, created_at")
+        .eq("store_id", identity.store_id)
+        .in("trip_number", linkedNumbers);
+      for (const t of linkedByNum || []) {
+        tripMap.set(t.id, t);
+      }
+    }
+
+    if (companionTripIds.size > 0) {
+      const { data: extraTrips } = await supabase
+        .from("tourism_trips")
+        .select("id, trip_number, title, destination_city, travel_start_date, travel_end_date, status, total_cents, adults_count, children_count, flights, hotels, operator_name, created_at")
+        .eq("store_id", identity.store_id)
+        .in("id", Array.from(companionTripIds));
+      for (const t of extraTrips || []) {
+        tripMap.set(t.id, t);
+      }
+    }
+
+    confirmedTrips = Array.from(tripMap.values()).sort(
+      (a, b) => new Date(b.travel_start_date || b.created_at || 0).getTime() - new Date(a.travel_start_date || a.created_at || 0).getTime(),
+    );
   } catch (err) {
     console.warn("[crm] falha ao buscar tourism_trips vinculadas:", err);
   }
@@ -682,7 +777,10 @@ export const getCustomer360 = createServerFn({ method: "GET" })
     });
   });
 
-  (customerQuotes || []).forEach((q: any) => {
+  const proposalIdsSet = new Set((customerProposals || []).map((p: any) => p.id));
+  (customerQuotes || [])
+    .filter((q: any) => !proposalIdsSet.has(q.id))
+    .forEach((q: any) => {
     timeline.push({
       id: `hybrid_quote_${q.id}`,
       type: "commercial_quote",
@@ -903,21 +1001,56 @@ export const createCustomer = createServerFn({ method: "POST" })
  const identity = await getServerIdentity();
  assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
 
- // Deduplicação por documento no catálogo se fornecido
+ // Deduplicação por documento no catálogo se fornecido (com ou sem máscara)
  if (input.document && input.document.trim()) {
- const cleanDoc = input.document.replace(/[^\d]/g, "");
+ const rawDoc = input.document.trim();
+ const cleanDoc = rawDoc.replace(/[^\d]/g, "");
+ const docFilter =
+   cleanDoc.length > 0 && cleanDoc !== rawDoc
+     ? `document.eq.${rawDoc},document.eq.${cleanDoc}`
+     : `document.eq.${rawDoc}`;
  if (cleanDoc.length > 0) {
  const { data: existing } = await supabase
  .from("customers_crm")
  .select("id, full_name")
  .eq("store_id", identity.store_id)
- .eq("document", input.document.trim())
+ .or(docFilter)
  .is("deleted_at", null)
+ .limit(1)
  .maybeSingle();
 
  if (existing) {
  throw new Error(`Já existe um cliente cadastrado com este documento: ${existing.full_name}`);
  }
+ }
+ }
+
+ const cleanEmail = input.email?.trim().toLowerCase() || "";
+ if (cleanEmail && cleanEmail.includes("@")) {
+ const { data: existingByEmail } = await supabase
+ .from("customers_crm")
+ .select("id, full_name")
+ .eq("store_id", identity.store_id)
+ .ilike("email", cleanEmail)
+ .is("deleted_at", null)
+ .limit(1)
+ .maybeSingle();
+ if (existingByEmail) {
+ return existingByEmail;
+ }
+ }
+
+ const canonicalPhone = input.phone ? canonicalizeWhatsAppPhoneE164(input.phone) : null;
+ if (canonicalPhone) {
+ const { data: existingByPhone } = await supabase
+ .from("customers_crm")
+ .select("id, full_name")
+ .eq("store_id", identity.store_id)
+ .eq("canonical_phone_e164", canonicalPhone)
+ .is("deleted_at", null)
+ .maybeSingle();
+ if (existingByPhone) {
+ return existingByPhone;
  }
  }
 
@@ -932,6 +1065,7 @@ export const createCustomer = createServerFn({ method: "POST" })
  rg: input.rg?.trim() || null,
  email: input.email?.trim() || null,
  phone: input.phone?.trim() || null,
+ ...(canonicalPhone ? { canonical_phone_e164: canonicalPhone } : {}),
  birth_date: input.birthDate || null,
  status: input.status,
  channel: input.channel,
@@ -960,6 +1094,17 @@ export const createCustomer = createServerFn({ method: "POST" })
  })
  .select()
  .single();
+
+ if (error && String((error as any).code || "") === "23505" && canonicalPhone) {
+ const { data: recovered } = await supabase
+ .from("customers_crm")
+ .select("*")
+ .eq("store_id", identity.store_id)
+ .eq("canonical_phone_e164", canonicalPhone)
+ .is("deleted_at", null)
+ .maybeSingle();
+ if (recovered) return recovered;
+ }
 
  if (error) {
  console.error("[crm] error inserting customer:", error);
@@ -1265,19 +1410,35 @@ async function syncLeadToCustomerRecord(
  if (foundDoc?.id) customerId = foundDoc.id;
  }
 
- if (!customerId && rawPhone) {
- const digitsPhone = rawPhone.replace(/\D/g, "");
- const tail = digitsPhone.length >= 8 ? digitsPhone.slice(-8) : digitsPhone;
- const { data: foundPhone } = await supabase
- .from("customers_crm")
- .select("id")
- .eq("store_id", storeId)
- .ilike("phone", `%${tail}%`)
- .is("deleted_at", null)
- .limit(1)
- .maybeSingle();
- if (foundPhone?.id) customerId = foundPhone.id;
- }
+  const canonicalPhone = rawPhone ? canonicalizeWhatsAppPhoneE164(rawPhone) : null;
+
+  if (!customerId && canonicalPhone) {
+    const { data: foundCanonical } = await supabase
+      .from("customers_crm")
+      .select("id")
+      .eq("store_id", storeId)
+      .eq("canonical_phone_e164", canonicalPhone)
+      .is("deleted_at", null)
+      .limit(1)
+      .maybeSingle();
+    if (foundCanonical?.id) customerId = foundCanonical.id;
+  }
+
+  if (!customerId && rawPhone) {
+    const digitsPhone = rawPhone.replace(/\D/g, "");
+    const tail = digitsPhone.length >= 8 ? digitsPhone.slice(-8) : digitsPhone;
+    if (tail) {
+      const { data: foundPhone } = await supabase
+        .from("customers_crm")
+        .select("id")
+        .eq("store_id", storeId)
+        .ilike("phone", `%${tail}%`)
+        .is("deleted_at", null)
+        .limit(1)
+        .maybeSingle();
+      if (foundPhone?.id) customerId = foundPhone.id;
+    }
+  }
 
  if (!customerId && rawEmail) {
  const { data: foundEmail } = await supabase
@@ -1300,46 +1461,91 @@ async function syncLeadToCustomerRecord(
  if (cleanDoc) customerPatch.document = cleanDoc;
  if (overrides.rg) customerPatch.rg = overrides.rg.trim();
  if (birthIso) customerPatch.birth_date = birthIso;
- if (rawPhone) customerPatch.phone = rawPhone;
- if (rawEmail) customerPatch.email = rawEmail;
- if (overrides.address) {
- customerPatch.address = overrides.address.trim();
- customerPatch.address_line = overrides.address.trim();
- }
- if (overrides.city) customerPatch.city = overrides.city.trim();
- if (overrides.state) customerPatch.state = overrides.state.trim().toUpperCase();
- if (overrides.zipcode) customerPatch.zipcode = overrides.zipcode.trim();
- if (typeof overrides.lgpdAccepted === "boolean" && overrides.lgpdAccepted) {
- customerPatch.lgpd_accepted = true;
- }
- if (overrides.healthNotes) customerPatch.health_notes = overrides.healthNotes.trim();
+  if (rawPhone) {
+    customerPatch.phone = rawPhone;
+    if (canonicalPhone) {
+      customerPatch.canonical_phone_e164 = canonicalPhone;
+    }
+  }
+  if (rawEmail) customerPatch.email = rawEmail;
+  if (overrides.address) {
+    customerPatch.address = overrides.address.trim();
+    customerPatch.address_line = overrides.address.trim();
+  }
+  if (overrides.city) customerPatch.city = overrides.city.trim();
+  if (overrides.state) customerPatch.state = overrides.state.trim().toUpperCase();
+  if (overrides.zipcode) customerPatch.zipcode = overrides.zipcode.trim();
+  if (typeof overrides.lgpdAccepted === "boolean" && overrides.lgpdAccepted) {
+    customerPatch.lgpd_accepted = true;
+  }
+  if (overrides.healthNotes) customerPatch.health_notes = overrides.healthNotes.trim();
 
- if (customerId) {
- await supabase
- .from("customers_crm")
- .update(customerPatch)
- .eq("id", customerId)
- .eq("store_id", storeId);
- } else {
- const { data: inserted, error: insErr } = await supabase
- .from("customers_crm")
- .insert({
- store_id: storeId,
- kind: "individual",
- status: "active",
- channel: leadRow.source || "portal_passageiro",
- tags: ["Viajante CRM", "Portal do Passageiro"],
- created_at: nowIso,
- ...customerPatch,
- })
- .select("id")
- .maybeSingle();
- if (insErr) {
- console.warn("[crm] não foi possível criar cliente vinculado a partir do lead:", insErr.message);
- } else if (inserted?.id) {
- customerId = inserted.id;
- }
- }
+  if (customerId) {
+    const updRes = await supabase
+      .from("customers_crm")
+      .update(customerPatch)
+      .eq("id", customerId)
+      .eq("store_id", storeId);
+    if (updRes?.error && /canonical_phone_e164|42703/i.test(String(updRes.error.message || updRes.error.code || ""))) {
+      const { canonical_phone_e164: _cp, ...strippedPatch } = customerPatch;
+      await supabase.from("customers_crm").update(strippedPatch).eq("id", customerId).eq("store_id", storeId);
+    }
+  } else {
+    const insertPayload: Record<string, any> = {
+      store_id: storeId,
+      kind: "individual",
+      status: "active",
+      channel: leadRow.source || "portal_passageiro",
+      tags: ["Viajante CRM", "Portal do Passageiro"],
+      created_at: nowIso,
+      ...customerPatch,
+    };
+    let { data: inserted, error: insErr } = await supabase
+      .from("customers_crm")
+      .insert(insertPayload)
+      .select("id")
+      .maybeSingle();
+
+    if (insErr && /canonical_phone_e164|42703/i.test(String(insErr.message || insErr.code || ""))) {
+      const { canonical_phone_e164: _cp, ...strippedPayload } = insertPayload;
+      const retry = await supabase
+        .from("customers_crm")
+        .insert(strippedPayload)
+        .select("id")
+        .maybeSingle();
+      inserted = retry.data;
+      insErr = retry.error;
+    }
+
+    if (insErr) {
+      const isUniqueErr =
+        String((insErr as any).code || "") === "23505" ||
+        /duplicate key|unique constraint/i.test(String(insErr.message || ""));
+      if (isUniqueErr && canonicalPhone) {
+        const { data: racedCustomer } = await supabase
+          .from("customers_crm")
+          .select("id")
+          .eq("store_id", storeId)
+          .eq("canonical_phone_e164", canonicalPhone)
+          .is("deleted_at", null)
+          .limit(1)
+          .maybeSingle();
+        if (racedCustomer?.id) {
+          customerId = racedCustomer.id;
+          await supabase
+            .from("customers_crm")
+            .update(customerPatch)
+            .eq("id", customerId)
+            .eq("store_id", storeId);
+        }
+      }
+      if (!customerId) {
+        console.warn("[crm] não foi possível criar cliente vinculado a partir do lead:", insErr.message);
+      }
+    } else if (inserted?.id) {
+      customerId = inserted.id;
+    }
+  }
 
  if (customerId && customerId !== leadRow.customer_id) {
  await supabase
@@ -1744,9 +1950,30 @@ export const createLead = createServerFn({ method: "POST" })
    input.destinationTags as Array<Record<string, unknown>> | undefined,
    input.destination || undefined
  );
- const resolvedDestText =
+ const resolvedDestTextRaw =
    input.destination?.trim() ||
    (resolvedDestTags.length > 0 ? resolvedDestTags.map((d) => d.label).join(", ") : null);
+ const resolvedDestText =
+   resolvedDestTextRaw && looksLikeRawImportedTranscript(resolvedDestTextRaw)
+     ? resolvedDestTags.length > 0
+       ? resolvedDestTags.map((d) => d.label).join(", ")
+       : null
+     : resolvedDestTextRaw;
+ const resolvedPeriodText = sanitizeConcisePeriodLabel(input.interestPeriod);
+ const preservedRawIntent =
+   input.rawIntentMarkdown?.trim() ||
+   (looksLikeRawImportedTranscript(input.interestPeriod) ? input.interestPeriod?.trim() : null) ||
+   (looksLikeRawImportedTranscript(input.destination) ? input.destination?.trim() : null) ||
+   null;
+ const resolvedNotes =
+   input.notes?.trim() &&
+   !(preservedRawIntent && input.notes.trim() === preservedRawIntent && looksLikeRawImportedTranscript(input.notes))
+     ? input.notes.trim()
+     : null;
+ const safeLeadTitleDest = resolvedDestText
+   ? sanitizeKanbanLeadDestination(resolvedDestText, resolvedDestTags)
+   : null;
+ const safeLeadTitleName = sanitizeKanbanLeadTitle(input.fullName, input.phone);
  const resolvedStage = await resolveStoreStageContract(supabase, identity.store_id, input.status || "new");
 
  const baseCustomFields = {
@@ -1766,21 +1993,28 @@ export const createLead = createServerFn({ method: "POST" })
    ...(input.reminders && input.reminders.length > 0 ? { reminders: input.reminders } : {}),
    ...(input.followUpAt ? { next_followup_at: input.followUpAt } : {}),
    ...(normalizedRooms.rooms.length > 0 ? { room_occupancies: normalizedRooms.rooms } : {}),
-   ...(input.rawIntentMarkdown ? { raw_intent_markdown: input.rawIntentMarkdown } : {}),
+   ...(preservedRawIntent ? { raw_intent_markdown: preservedRawIntent } : {}),
  };
 
  const payload: Record<string, any> = {
  store_id: identity.store_id,
- full_name: input.fullName.trim(),
+ full_name: safeLeadTitleName,
  email: input.email ? input.email.trim() : null,
  phone: input.phone ? input.phone.trim() : null,
- title: input.title?.trim() || (resolvedDestText ? `Viagem para ${resolvedDestText}` : `Atendimento ${input.fullName}`),
+ title:
+   input.title?.trim() && !looksLikeRawImportedTranscript(input.title)
+     ? input.title.trim()
+     : safeLeadTitleDest && safeLeadTitleDest !== "Destino a definir"
+       ? `Viagem para ${safeLeadTitleDest}`
+       : `Atendimento ${safeLeadTitleName}`,
  destination: resolvedDestText,
+ destination_of_interest: safeLeadTitleDest,
  destination_tags: resolvedDestTags,
  origin_city: input.originCity?.trim() || null,
+ departure_city: input.originCity?.trim() || null,
  origin_iata: input.originIata?.trim() || null,
  interest_type: input.interestType || null,
- interest_period: input.interestPeriod?.trim() || null,
+ interest_period: resolvedPeriodText,
  period_tags: input.periodTags || [],
  target_months: input.targetMonths || [],
  flexibility_days: input.flexibilityDays ?? 3,
@@ -1795,7 +2029,7 @@ export const createLead = createServerFn({ method: "POST" })
  pax_children: derivedChildren,
  pax_infants: derivedInfants,
  pax_ages: derivedChildrenAges,
- raw_intent_markdown: input.rawIntentMarkdown?.trim() || null,
+ raw_intent_markdown: preservedRawIntent,
  estimated_value_cents: input.estimatedValueCents || 0,
  source: input.source || "whatsapp",
  lead_source_detail: input.leadSourceDetail || null,
@@ -1804,7 +2038,7 @@ export const createLead = createServerFn({ method: "POST" })
  follow_up_at: input.followUpAt || null,
  tags: input.tags || [],
  checklist: input.checklist || [],
- notes: input.notes?.trim() || null,
+ notes: resolvedNotes,
  custom_fields: baseCustomFields,
  last_contacted_at: new Date().toISOString(),
  };
@@ -1867,7 +2101,18 @@ export const createLead = createServerFn({ method: "POST" })
   if (!linkedCustomerId) {
    try {
     let existingCustomer: { id: string } | null = null;
-    if (payload.phone) {
+    const canonicalLeadPhone = payload.phone ? canonicalizeWhatsAppPhoneE164(payload.phone) : null;
+    if (canonicalLeadPhone) {
+     const { data: foundCanonical } = await supabase
+      .from("customers_crm")
+      .select("id")
+      .eq("store_id", identity.store_id)
+      .eq("canonical_phone_e164", canonicalLeadPhone)
+      .is("deleted_at", null)
+      .maybeSingle();
+     existingCustomer = foundCanonical;
+    }
+    if (!existingCustomer && payload.phone) {
      const { data: foundPhone } = await supabase
       .from("customers_crm")
       .select("id")
@@ -1891,13 +2136,14 @@ export const createLead = createServerFn({ method: "POST" })
     if (existingCustomer) {
      linkedCustomerId = existingCustomer.id;
     } else {
-     const { data: newCust } = await supabase
+     const { data: newCust, error: newCustErr } = await supabase
       .from("customers_crm")
       .insert({
        store_id: identity.store_id,
        full_name: payload.full_name,
        name: payload.full_name,
        phone: payload.phone || null,
+       ...(canonicalLeadPhone ? { canonical_phone_e164: canonicalLeadPhone } : {}),
        email: payload.email || null,
        kind: "individual",
        status: "active",
@@ -1908,7 +2154,18 @@ export const createLead = createServerFn({ method: "POST" })
       })
       .select("id")
       .maybeSingle();
-     if (newCust?.id) linkedCustomerId = newCust.id;
+     if (newCust?.id) {
+      linkedCustomerId = newCust.id;
+     } else if (newCustErr && String((newCustErr as any).code || "") === "23505" && canonicalLeadPhone) {
+      const { data: racedCust } = await supabase
+       .from("customers_crm")
+       .select("id")
+       .eq("store_id", identity.store_id)
+       .eq("canonical_phone_e164", canonicalLeadPhone)
+       .is("deleted_at", null)
+       .maybeSingle();
+      if (racedCust?.id) linkedCustomerId = racedCust.id;
+     }
     }
 
     if (linkedCustomerId) {
@@ -1958,20 +2215,25 @@ export const createLead = createServerFn({ method: "POST" })
  }
  });
 
-export const listLeads = createServerFn({ method: "GET" }).handler(async () => {
-  const supabase = getServerClient();
-  const identity = await getServerIdentity();
-  assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support"]);
+export const listLeads = createServerFn({ method: "GET" })
+  .validator(z.object({ includeArchived: z.boolean().optional() }).optional())
+  .handler(async ({ data: input }) => {
+    const supabase = getServerClient();
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support"]);
 
-  const { data, error } = await supabase
-    .from("leads_crm")
-    .select("*")
-    .eq("store_id", identity.store_id)
-    .order("created_at", { ascending: false });
+    const { data, error } = await supabase
+      .from("leads_crm")
+      .select("*")
+      .eq("store_id", identity.store_id)
+      .order("created_at", { ascending: false });
 
-  if (error) throw error;
-  return data || [];
-});
+    if (error) throw error;
+
+    const rows = data || [];
+    if (input?.includeArchived) return rows;
+    return rows.filter((row: any) => !isArchivedOrIgnoredLead(row));
+  });
 
 export const batchImportLeads = createServerFn({ method: "POST" })
   .validator(
@@ -2035,20 +2297,38 @@ export const batchImportLeads = createServerFn({ method: "POST" })
             ? normalizeDestinationTagList(undefined, l.destination)
             : [];
 
+      const safeBatchName = sanitizeKanbanLeadTitle(l.fullName, l.phone);
+      const safeBatchDest =
+        l.destination && !looksLikeRawImportedTranscript(l.destination)
+          ? l.destination.trim()
+          : destTags.length > 0
+            ? destTags.map((d) => d.label).join(", ")
+            : null;
+      const safeBatchPeriod = sanitizeConcisePeriodLabel(l.interestPeriod);
+      const safeBatchRaw =
+        l.rawIntentMarkdown?.trim() ||
+        (looksLikeRawImportedTranscript(l.notes) ? l.notes?.trim() : null) ||
+        null;
+      const safeBatchNotes =
+        l.notes?.trim() && !looksLikeRawImportedTranscript(l.notes) ? l.notes.trim() : null;
+
       return {
         store_id: identity.store_id,
-        full_name: l.fullName,
+        full_name: safeBatchName,
         email: sanitizeCustomerEmail(l.email),
         phone: l.phone || null,
-        title: l.title || `Oportunidade - ${l.fullName}`,
+        title:
+          l.title && !looksLikeRawImportedTranscript(l.title)
+            ? l.title
+            : `Oportunidade - ${safeBatchName}`,
         status: l.status || "new",
         estimated_value_cents: l.estimated_value_cents || 0,
-        destination: l.destination || (destTags.length > 0 ? destTags.map((d) => d.label).join(", ") : null),
+        destination: safeBatchDest,
         destination_tags: destTags,
-        destination_of_interest: l.destination || (destTags.length > 0 ? destTags[0].label : null),
+        destination_of_interest: safeBatchDest || (destTags.length > 0 ? destTags[0].label : null),
         travel_start: l.travelStart || null,
         travel_end: l.travelEnd || null,
-        interest_period: l.interestPeriod || null,
+        interest_period: safeBatchPeriod,
         target_months: Array.isArray(l.targetMonths) ? l.targetMonths : [],
         period_tags: Array.isArray(l.periodTags) ? l.periodTags : [],
         flexibility_days: l.flexibilityDays ?? 3,
@@ -2061,9 +2341,9 @@ export const batchImportLeads = createServerFn({ method: "POST" })
         pax_ages: ages,
         children_ages: ages,
         room_occupancies: rooms,
-        raw_intent_markdown: l.rawIntentMarkdown || null,
+        raw_intent_markdown: safeBatchRaw,
         acquisition_channel: l.acquisition_channel || "importacao_massa",
-        notes: l.notes || null,
+        notes: safeBatchNotes,
         source: "import_csv",
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
@@ -2198,12 +2478,13 @@ export const updateLeadStatus = createServerFn({ method: "POST" })
  if (error) throw error;
 
  const shouldDispatchConversion =
+   Boolean(resolved.conversionEventName) ||
    ["in_progress", "review", "won"].includes(resolved.purpose) ||
    ["contacted", "qualified", "proposal", "negotiation", "won", "converted"].includes(resolved.canonicalBucket);
 
- // Closed-Loop Meta CAPI e Google Ads: retroalimenta o Dataset quando o lead muda de estagio no CRM
+ // Closed-Loop Meta CAPI (Conversion Leads CRM) e Google Data Manager: retroalimenta o Dataset quando o lead muda de estagio
  if (shouldDispatchConversion && identity.store_id && existingLead) {
-   dispatchClosedLoopLeadQualification({
+   await dispatchClosedLoopLeadQualification({
      data: {
        storeId: identity.store_id,
        leadId: existingLead.id,
@@ -2211,20 +2492,61 @@ export const updateLeadStatus = createServerFn({ method: "POST" })
        stagePurpose: resolved.purpose,
        email: existingLead.email,
        phone: existingLead.phone,
-       fbp: mergedCf.fbp || null,
-       fbc: mergedCf.fbc || null,
-       gclid: mergedCf.gclid || null,
-       gbraid: mergedCf.gbraid || null,
-       wbraid: mergedCf.wbraid || null,
+       clientIpAddress: mergedCf.ip_address || mergedCf.client_ip_address || null,
+       clientUserAgent: mergedCf.user_agent || mergedCf.client_user_agent || null,
+       fbp: mergedCf.fbp || mergedCf.attribution?.fbp || null,
+       fbc: mergedCf.fbc || mergedCf.attribution?.fbc || null,
+       gclid: mergedCf.gclid || mergedCf.attribution?.gclid || null,
+       gbraid: mergedCf.gbraid || mergedCf.attribution?.gbraid || null,
+       wbraid: mergedCf.wbraid || mergedCf.attribution?.wbraid || null,
        ctwaClid: mergedCf.ctwa_clid || mergedCf.attribution?.ctwa_clid || null,
-       campaignId: mergedCf.campaign_id || mergedCf.attribution?.campaign_id || null,
-       adId: mergedCf.ad_id || mergedCf.attribution?.ad_id || null,
-       formId: mergedCf.form_id || mergedCf.attribution?.form_id || null,
+       campaignId: mergedCf.campaign_id || mergedCf.meta_campaign_id || mergedCf.attribution?.campaign_id || null,
+       adId: mergedCf.ad_id || mergedCf.meta_ad_id || mergedCf.attribution?.ad_id || null,
+       formId: mergedCf.form_id || mergedCf.meta_form_id || mergedCf.attribution?.form_id || null,
+       metaLeadgenId: mergedCf.meta_leadgen_id || mergedCf.attribution?.meta_leadgen_id || null,
        sourcePixelId: mergedCf.source_pixel_id || mergedCf.attribution?.source_pixel_id || null,
        deviceId: mergedCf.device_id || null,
        conversionValue: (existingLead.estimated_value_cents || 0) / 100,
+       customEventNameOverride: (resolved.conversionEventName as any) || null,
      },
    }).catch(() => {});
+ }
+
+ // Cadências Automatizadas de Nutrição e Pausa Inteligente por Mudança de Estágio
+ if (identity.store_id && existingLead) {
+   try {
+     const { enrollLeadInMatchingWorkflows, stopActiveCadencesForContact } = await import(
+       "@/services/marketing-cadence.server"
+     );
+     const isWonStage = resolved.purpose === "won" || ["won", "converted"].includes(resolved.canonicalBucket);
+     const isLostStage = resolved.purpose === "lost" || resolved.canonicalBucket === "lost";
+     if (isWonStage || isLostStage) {
+       await stopActiveCadencesForContact(supabase, {
+         storeId: identity.store_id,
+         leadId: existingLead.id,
+         phone: existingLead.phone,
+         reason: isWonStage ? "stopped_by_conversion" : "stopped_by_stage_change",
+       });
+       await enrollLeadInMatchingWorkflows(supabase, {
+         storeId: identity.store_id,
+         triggerType: isWonStage ? "lead_won" : "lead_lost",
+         leadId: existingLead.id,
+         recipientPhone: existingLead.phone,
+         recipientEmail: existingLead.email,
+         context: { stage_key: resolved.matchedStageKey, stage_title: resolved.title },
+       });
+     } else {
+       await enrollLeadInMatchingWorkflows(supabase, {
+         storeId: identity.store_id,
+         triggerType: "funnel_stage_changed",
+         leadId: existingLead.id,
+         specificWorkflowId: resolved.autoCadenceWorkflowId || null,
+         recipientPhone: existingLead.phone,
+         recipientEmail: existingLead.email,
+         context: { stage_key: resolved.matchedStageKey, stage_title: resolved.title },
+       });
+     }
+   } catch {}
  }
 
  return {
@@ -2297,30 +2619,45 @@ export const updateLeadDetails = createServerFn({ method: "POST" })
  last_contacted_at: new Date().toISOString(),
  };
 
- if (updates.title !== undefined) dbUpdates.title = updates.title;
- if (updates.fullName !== undefined) dbUpdates.full_name = updates.fullName;
+ if (updates.title !== undefined && !looksLikeRawImportedTranscript(updates.title)) {
+   dbUpdates.title = updates.title;
+ }
+ if (updates.fullName !== undefined) {
+   dbUpdates.full_name = sanitizeKanbanLeadTitle(updates.fullName, updates.phone);
+ }
  if (updates.email !== undefined) dbUpdates.email = updates.email;
  if (updates.phone !== undefined) dbUpdates.phone = updates.phone;
  if (updates.destination !== undefined) {
-   dbUpdates.destination = updates.destination;
-   if (updates.destinationTags === undefined) {
+   const isRawDest = looksLikeRawImportedTranscript(updates.destination);
+   if (!isRawDest) {
+     dbUpdates.destination = updates.destination;
+     dbUpdates.destination_of_interest = updates.destination;
+   }
+   if (updates.destinationTags === undefined && !isRawDest) {
      dbUpdates.destination_tags = normalizeDestinationTagList(undefined, updates.destination || undefined);
    }
  }
  if (updates.destinationTags !== undefined) {
    const normalizedTags = normalizeDestinationTagList(
      updates.destinationTags as Array<Record<string, unknown>>,
-     updates.destination ?? undefined
+     updates.destination && !looksLikeRawImportedTranscript(updates.destination) ? updates.destination : undefined
    );
    dbUpdates.destination_tags = normalizedTags;
-   if (updates.destination === undefined && normalizedTags.length > 0) {
-     dbUpdates.destination = normalizedTags.map((d) => d.label).join(", ");
+   if ((updates.destination === undefined || looksLikeRawImportedTranscript(updates.destination)) && normalizedTags.length > 0) {
+     const joined = normalizedTags.map((d) => d.label).join(", ");
+     dbUpdates.destination = joined;
+     dbUpdates.destination_of_interest = joined;
    }
  }
- if (updates.originCity !== undefined) dbUpdates.origin_city = updates.originCity;
+ if (updates.originCity !== undefined) {
+   dbUpdates.origin_city = updates.originCity;
+   dbUpdates.departure_city = updates.originCity;
+ }
  if (updates.originIata !== undefined) dbUpdates.origin_iata = updates.originIata;
  if (updates.interestType !== undefined) dbUpdates.interest_type = updates.interestType;
- if (updates.interestPeriod !== undefined) dbUpdates.interest_period = updates.interestPeriod;
+ if (updates.interestPeriod !== undefined) {
+   dbUpdates.interest_period = sanitizeConcisePeriodLabel(updates.interestPeriod);
+ }
  if (updates.periodTags !== undefined) dbUpdates.period_tags = updates.periodTags;
  if (updates.targetMonths !== undefined) dbUpdates.target_months = updates.targetMonths;
  if (updates.flexibilityDays !== undefined) dbUpdates.flexibility_days = updates.flexibilityDays;
@@ -2365,12 +2702,21 @@ export const updateLeadDetails = createServerFn({ method: "POST" })
  dbUpdates.closed_at = new Date().toISOString();
  }
  }
- if (updates.notes !== undefined) dbUpdates.notes = updates.notes;
+ if (updates.notes !== undefined) {
+   const isDuplicateRaw =
+     Boolean(updates.rawIntentMarkdown) &&
+     String(updates.notes || "").trim() === String(updates.rawIntentMarkdown || "").trim() &&
+     looksLikeRawImportedTranscript(updates.notes);
+   dbUpdates.notes = isDuplicateRaw || looksLikeRawImportedTranscript(updates.notes) ? null : updates.notes;
+ }
  if (updates.estimated_value_cents !== undefined) dbUpdates.estimated_value_cents = updates.estimated_value_cents;
  if (updates.source !== undefined) dbUpdates.source = updates.source;
  if (updates.lead_source_detail !== undefined) dbUpdates.lead_source_detail = updates.lead_source_detail;
  if (updates.assigned_to !== undefined) dbUpdates.assigned_to = updates.assigned_to;
- if (updates.follow_up_at !== undefined) dbUpdates.follow_up_at = updates.follow_up_at;
+ if (updates.follow_up_at !== undefined) {
+   dbUpdates.follow_up_at = updates.follow_up_at;
+   dbUpdates.follow_up_notified_at = null;
+ }
  if (updates.tags !== undefined) dbUpdates.tags = updates.tags;
  if (updates.checklist !== undefined) dbUpdates.checklist = updates.checklist;
  if (updates.pax_list !== undefined) dbUpdates.pax_list = updates.pax_list;
@@ -2431,12 +2777,54 @@ export const updateLeadDetails = createServerFn({ method: "POST" })
            p.custom_fields = { ...((p.custom_fields as Record<string, any>) || {}), next_followup_at: v };
          }
        },
+       raw_intent_markdown: (p, v, stripped) => {
+         if (!stripped.has("custom_fields")) {
+           p.custom_fields = { ...((p.custom_fields as Record<string, any>) || {}), raw_intent_markdown: v };
+         }
+       },
      },
    },
  );
  const error = updateAttempt.result.error;
 
  if (error) throw error;
+
+ // Sincroniza pets no cadastro do cliente (customers_crm.custom_fields) quando vinculado
+ if (dbUpdates.custom_fields && Array.isArray((dbUpdates.custom_fields as Record<string, any>).pets)) {
+   try {
+     const nextPets = (dbUpdates.custom_fields as Record<string, any>).pets;
+     const { data: leadLink } = await supabase
+       .from("leads_crm")
+       .select("customer_id")
+       .eq("id", leadId)
+       .eq("store_id", identity.store_id)
+       .maybeSingle();
+     if (leadLink?.customer_id) {
+       const { data: custRow } = await supabase
+         .from("customers_crm")
+         .select("custom_fields")
+         .eq("id", leadLink.customer_id)
+         .eq("store_id", identity.store_id)
+         .maybeSingle();
+       const prevCustCf = (custRow?.custom_fields && typeof custRow.custom_fields === "object")
+         ? (custRow.custom_fields as Record<string, any>)
+         : {};
+       await supabase
+         .from("customers_crm")
+         .update({
+           custom_fields: {
+             ...prevCustCf,
+             pets: nextPets,
+             pets_count: nextPets.length,
+           },
+         })
+         .eq("id", leadLink.customer_id)
+         .eq("store_id", identity.store_id);
+     }
+   } catch {
+     // Sincronização auxiliar não bloqueia atualização do lead
+   }
+ }
 
  const updatedStatusLower = String(dbUpdates.status || "").toLowerCase();
  const isClosedStage =
@@ -2593,28 +2981,61 @@ export const promoteLeadToCustomer = createServerFn({ method: "POST" })
       if (lead.destination) notesLines.push(`Destino de interesse: ${lead.destination}`);
       if (lead.notes) notesLines.push(lead.notes);
 
-      const { data: newCustomer, error: createError } = await supabase
-        .from("customers_crm")
-        .insert({
-          store_id: identity.store_id,
-          kind: "individual",
-          full_name: lead.full_name?.trim() || lead.title || "Cliente",
-          email: sanitizeCustomerEmail(lead.email),
-          phone: lead.phone?.trim() || null,
-          document: lead.document?.trim() || null,
-          birth_date: lead.birth_date || null,
-          status: "active",
-          channel: lead.source || "direct",
-          tags: tagsList,
-          notes: notesLines.length > 0 ? notesLines.join("\n") : null,
-          lifetime_lead_count: 1,
-          last_commercial_touch_at: new Date().toISOString(),
-        })
-        .select("id")
-        .single();
+      const canonicalConvertPhone = lead.phone ? canonicalizeWhatsAppPhoneE164(lead.phone) : null;
+      if (canonicalConvertPhone) {
+        const { data: existingCanonical } = await supabase
+          .from("customers_crm")
+          .select("id")
+          .eq("store_id", identity.store_id)
+          .eq("canonical_phone_e164", canonicalConvertPhone)
+          .is("deleted_at", null)
+          .maybeSingle();
+        if (existingCanonical?.id) {
+          customerId = existingCanonical.id;
+        }
+      }
 
-      if (createError) throw new Error("Erro ao criar cliente: " + createError.message);
-      customerId = newCustomer.id;
+      if (!customerId) {
+        const { data: newCustomer, error: createError } = await supabase
+          .from("customers_crm")
+          .insert({
+            store_id: identity.store_id,
+            kind: "individual",
+            full_name: lead.full_name?.trim() || lead.title || "Cliente",
+            email: sanitizeCustomerEmail(lead.email),
+            phone: lead.phone?.trim() || null,
+            ...(canonicalConvertPhone ? { canonical_phone_e164: canonicalConvertPhone } : {}),
+            document: lead.document?.trim() || null,
+            birth_date: lead.birth_date || null,
+            status: "active",
+            channel: lead.source || "direct",
+            tags: tagsList,
+            notes: notesLines.length > 0 ? notesLines.join("\n") : null,
+            lifetime_lead_count: 1,
+            last_commercial_touch_at: new Date().toISOString(),
+          })
+          .select("id")
+          .single();
+
+        if (createError && String((createError as any).code || "") === "23505" && canonicalConvertPhone) {
+          const { data: racedCust } = await supabase
+            .from("customers_crm")
+            .select("id")
+            .eq("store_id", identity.store_id)
+            .eq("canonical_phone_e164", canonicalConvertPhone)
+            .is("deleted_at", null)
+            .maybeSingle();
+          if (racedCust?.id) {
+            customerId = racedCust.id;
+          } else {
+            throw new Error("Erro ao criar cliente: " + createError.message);
+          }
+        } else if (createError) {
+          throw new Error("Erro ao criar cliente: " + createError.message);
+        } else {
+          customerId = newCustomer.id;
+        }
+      }
     }
   }
 
@@ -2640,10 +3061,10 @@ export const promoteLeadToCustomer = createServerFn({ method: "POST" })
     metadata: { customer_id: customerId },
   }).then(() => null, () => null);
 
-  // Closed-Loop Meta CAPI & Google Ads: dispara evento Purchase na conversão final do lead
+  // Closed-Loop Meta CAPI & Google Data Manager: dispara evento Purchase/QualifiedLead na conversão final do lead
   if (identity.store_id) {
     const cf = (lead.custom_fields as any) || {};
-    dispatchClosedLoopLeadQualification({
+    await dispatchClosedLoopLeadQualification({
       data: {
         storeId: identity.store_id,
         leadId: lead.id,
@@ -2651,15 +3072,31 @@ export const promoteLeadToCustomer = createServerFn({ method: "POST" })
         stagePurpose: "won",
         email: sanitizeCustomerEmail(lead.email),
         phone: lead.phone,
-        fbp: cf.fbp || null,
-        fbc: cf.fbc || null,
-        gclid: cf.gclid || null,
-        gbraid: cf.gbraid || null,
-        wbraid: cf.wbraid || null,
+        clientIpAddress: cf.ip_address || cf.client_ip_address || null,
+        clientUserAgent: cf.user_agent || cf.client_user_agent || null,
+        fbp: cf.fbp || cf.attribution?.fbp || null,
+        fbc: cf.fbc || cf.attribution?.fbc || null,
+        gclid: cf.gclid || cf.attribution?.gclid || null,
+        gbraid: cf.gbraid || cf.attribution?.gbraid || null,
+        wbraid: cf.wbraid || cf.attribution?.wbraid || null,
+        ctwaClid: cf.ctwa_clid || cf.attribution?.ctwa_clid || null,
+        campaignId: cf.campaign_id || cf.meta_campaign_id || cf.attribution?.campaign_id || null,
+        adId: cf.ad_id || cf.meta_ad_id || cf.attribution?.ad_id || null,
+        formId: cf.form_id || cf.meta_form_id || cf.attribution?.form_id || null,
+        metaLeadgenId: cf.meta_leadgen_id || cf.attribution?.meta_leadgen_id || null,
         deviceId: cf.device_id || null,
         conversionValue: (lead.estimated_value_cents || 0) / 100,
       },
     }).catch(() => {});
+    try {
+      const { stopActiveCadencesForContact } = await import("@/services/marketing-cadence.server");
+      await stopActiveCadencesForContact(supabase, {
+        storeId: identity.store_id,
+        leadId: lead.id,
+        phone: lead.phone,
+        reason: "stopped_by_conversion",
+      });
+    } catch {}
   }
 
   try {
@@ -2952,11 +3389,13 @@ export const updateLeadStaleness = createServerFn({ method: "POST" })
     const identity = await getServerIdentity();
     assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
 
+    const nowIso = new Date().toISOString();
     const { error } = await supabase
       .from("leads_crm")
       .update({
         staleness_status: stalenessStatus,
-        updated_at: new Date().toISOString(),
+        ...(stalenessStatus === "active" ? { last_contacted_at: nowIso } : {}),
+        updated_at: nowIso,
       })
       .eq("id", leadId)
       .eq("store_id", identity.store_id);
@@ -3016,6 +3455,7 @@ export const addLeadPassenger = createServerFn({ method: "POST" })
       .eq("store_id", identity.store_id);
 
     if (error) throw error;
+
     return { success: true, pax_list: updatedPaxList };
   });
 
@@ -3052,6 +3492,7 @@ export const removeLeadPassenger = createServerFn({ method: "POST" })
       .eq("store_id", identity.store_id);
 
     if (error) throw error;
+
     return { success: true, pax_list: updatedPaxList };
   });
 
@@ -3763,15 +4204,16 @@ export const persistLeadMove = createServerFn({ method: "POST" })
       leadId: z.string().uuid(),
       toStatus: z.string().min(1).max(80),
       reorderedIds: z.array(z.string().uuid()).default([]),
+      module: z.string().max(40).optional(),
     })
   )
-  .handler(async ({ data: { leadId, toStatus, reorderedIds } }) => {
+  .handler(async ({ data: { leadId, toStatus, reorderedIds, module } }) => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
     assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
 
     const normalizedStage = normalizeKanbanStageSlug(toStatus);
-    const resolved = await resolveStoreStageContract(supabase, identity.store_id, normalizedStage);
+    const resolved = await resolveStoreStageContract(supabase, identity.store_id, normalizedStage, module);
     const now = new Date().toISOString();
 
     const { data: leadRow } = await supabase
@@ -3781,7 +4223,8 @@ export const persistLeadMove = createServerFn({ method: "POST" })
       .eq("store_id", identity.store_id)
       .maybeSingle();
 
-    const existingCf = ((leadRow?.custom_fields as Record<string, any>) || {});
+    const existingCf = { ...((leadRow?.custom_fields as Record<string, any>) || {}) };
+    delete existingCf.ignored_as_non_lead;
     const mergedCf: Record<string, any> = {
       ...existingCf,
       kanban_stage_key: resolved.matchedStageKey,
@@ -3796,55 +4239,56 @@ export const persistLeadMove = createServerFn({ method: "POST" })
       _store_id: identity.store_id,
     });
 
-    if (error) {
-      const patch: Record<string, any> = {
-        status: resolved.matchedStageKey,
-        pipeline_stage: resolved.matchedStageKey,
-        custom_fields: mergedCf,
-        updated_at: now,
-        last_contacted_at: now,
-        closed_at:
-          resolved.purpose === "won" ||
-          resolved.purpose === "lost" ||
-          ["won", "lost", "converted"].includes(resolved.canonicalBucket)
-            ? now
-            : null,
-      };
+    const isClosedStage =
+      resolved.purpose === "won" ||
+      resolved.purpose === "lost" ||
+      ["won", "lost", "converted"].includes(resolved.canonicalBucket);
 
-      let { error: fallbackErr } = await supabase
+    // Garante sincronização integral de status, pipeline_stage e custom_fields.kanban_stage_key
+    // mesmo quando o banco possui versão legada da RPC persist_lead_move (zero snapback!).
+    const syncPatch: Record<string, any> = {
+      ...(error ? { status: resolved.matchedStageKey } : {}),
+      pipeline_stage: resolved.matchedStageKey,
+      custom_fields: mergedCf,
+      updated_at: now,
+      last_contacted_at: now,
+      closed_at: isClosedStage ? now : null,
+    };
+
+    let { error: syncErr } = await supabase
+      .from("leads_crm")
+      .update(syncPatch)
+      .eq("id", leadId)
+      .eq("store_id", identity.store_id);
+
+    if (syncErr && /pipeline_stage|column/i.test(syncErr.message || "")) {
+      delete syncPatch.pipeline_stage;
+      ({ error: syncErr } = await supabase
         .from("leads_crm")
-        .update(patch)
+        .update(syncPatch)
         .eq("id", leadId)
-        .eq("store_id", identity.store_id);
+        .eq("store_id", identity.store_id));
+    }
 
-      if (fallbackErr && /pipeline_stage|column/i.test(fallbackErr.message || "")) {
-        delete patch.pipeline_stage;
-        ({ error: fallbackErr } = await supabase
-          .from("leads_crm")
-          .update(patch)
-          .eq("id", leadId)
-          .eq("store_id", identity.store_id));
-      }
+    if (syncErr && /23514|leads_crm_status_check/i.test(`${syncErr.code || ""} ${syncErr.message || ""}`)) {
+      syncPatch.status = resolved.canonicalBucket;
+      ({ error: syncErr } = await supabase
+        .from("leads_crm")
+        .update(syncPatch)
+        .eq("id", leadId)
+        .eq("store_id", identity.store_id));
+    }
 
-      if (fallbackErr && /23514|leads_crm_status_check/i.test(`${fallbackErr.code || ""} ${fallbackErr.message || ""}`)) {
-        patch.status = resolved.canonicalBucket;
-        ({ error: fallbackErr } = await supabase
-          .from("leads_crm")
-          .update(patch)
-          .eq("id", leadId)
-          .eq("store_id", identity.store_id));
-      }
-
-      if (fallbackErr) {
-        throw new Error(`Não foi possível mover o card para ${resolved.title}: ${fallbackErr.message}`);
-      }
+    if (error && syncErr) {
+      throw new Error(`Não foi possível mover o card para ${resolved.title}: ${syncErr.message}`);
     }
 
     const shouldDispatchConversion =
+      Boolean(resolved.conversionEventName) ||
       ["in_progress", "review", "won"].includes(resolved.purpose) ||
       ["contacted", "qualified", "proposal", "negotiation", "won", "converted"].includes(resolved.canonicalBucket);
 
-    // Closed-Loop Meta CAPI e Google Ads: retroalimenta o Dataset quando o lead avança no funil
+    // Closed-Loop Meta CAPI (Conversion Leads CRM) e Google Data Manager: retroalimenta o Dataset quando o lead avança no funil
     if (shouldDispatchConversion && identity.store_id && leadRow) {
       await dispatchClosedLoopLeadQualification({
         data: {
@@ -3854,20 +4298,60 @@ export const persistLeadMove = createServerFn({ method: "POST" })
           stagePurpose: resolved.purpose,
           email: leadRow.email,
           phone: leadRow.phone,
-          fbp: mergedCf.fbp || null,
-          fbc: mergedCf.fbc || null,
-          gclid: mergedCf.gclid || null,
-          gbraid: mergedCf.gbraid || null,
-          wbraid: mergedCf.wbraid || null,
+          clientIpAddress: mergedCf.ip_address || mergedCf.client_ip_address || null,
+          clientUserAgent: mergedCf.user_agent || mergedCf.client_user_agent || null,
+          fbp: mergedCf.fbp || mergedCf.attribution?.fbp || null,
+          fbc: mergedCf.fbc || mergedCf.attribution?.fbc || null,
+          gclid: mergedCf.gclid || mergedCf.attribution?.gclid || null,
+          gbraid: mergedCf.gbraid || mergedCf.attribution?.gbraid || null,
+          wbraid: mergedCf.wbraid || mergedCf.attribution?.wbraid || null,
           ctwaClid: mergedCf.ctwa_clid || mergedCf.attribution?.ctwa_clid || null,
-          campaignId: mergedCf.campaign_id || mergedCf.attribution?.campaign_id || null,
-          adId: mergedCf.ad_id || mergedCf.attribution?.ad_id || null,
-          formId: mergedCf.form_id || mergedCf.attribution?.form_id || null,
+          campaignId: mergedCf.campaign_id || mergedCf.meta_campaign_id || mergedCf.attribution?.campaign_id || null,
+          adId: mergedCf.ad_id || mergedCf.meta_ad_id || mergedCf.attribution?.ad_id || null,
+          formId: mergedCf.form_id || mergedCf.meta_form_id || mergedCf.attribution?.form_id || null,
+          metaLeadgenId: mergedCf.meta_leadgen_id || mergedCf.attribution?.meta_leadgen_id || null,
           sourcePixelId: mergedCf.source_pixel_id || mergedCf.attribution?.source_pixel_id || null,
           deviceId: mergedCf.device_id || null,
           conversionValue: (leadRow.estimated_value_cents || 0) / 100,
+          customEventNameOverride: (resolved.conversionEventName as any) || null,
         },
       }).catch(() => {});
+    }
+
+    if (identity.store_id && leadRow) {
+      try {
+        const { enrollLeadInMatchingWorkflows, stopActiveCadencesForContact } = await import(
+          "@/services/marketing-cadence.server"
+        );
+        const isWonStage = resolved.purpose === "won" || ["won", "converted"].includes(resolved.canonicalBucket);
+        const isLostStage = resolved.purpose === "lost" || resolved.canonicalBucket === "lost";
+        if (isWonStage || isLostStage) {
+          await stopActiveCadencesForContact(supabase, {
+            storeId: identity.store_id,
+            leadId: leadRow.id,
+            phone: leadRow.phone,
+            reason: isWonStage ? "stopped_by_conversion" : "stopped_by_stage_change",
+          });
+          await enrollLeadInMatchingWorkflows(supabase, {
+            storeId: identity.store_id,
+            triggerType: isWonStage ? "lead_won" : "lead_lost",
+            leadId: leadRow.id,
+            recipientPhone: leadRow.phone,
+            recipientEmail: leadRow.email,
+            context: { stage_key: resolved.matchedStageKey, stage_title: resolved.title },
+          });
+        } else {
+          await enrollLeadInMatchingWorkflows(supabase, {
+            storeId: identity.store_id,
+            triggerType: "funnel_stage_changed",
+            leadId: leadRow.id,
+            specificWorkflowId: resolved.autoCadenceWorkflowId || null,
+            recipientPhone: leadRow.phone,
+            recipientEmail: leadRow.email,
+            context: { stage_key: resolved.matchedStageKey, stage_title: resolved.title },
+          });
+        }
+      } catch {}
     }
 
     return {
@@ -5479,17 +5963,33 @@ export const claimWhatsAppLead = createServerFn({ method: "POST" })
     const identity = await getServerIdentity();
     assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support"]);
 
-    const { data, error } = await supabase
-      .from("whatsapp_leads")
-      .update({
-        status: "claimed",
-        assigned_to: identity.id,
-        updated_at: new Date().toISOString(),
-      })
+    const nowIso = new Date().toISOString();
+    const canonicalPatch = {
+      assigned_to: identity.id,
+      owner_id: identity.id,
+      status: "contacted",
+      updated_at: nowIso,
+    };
+
+    let { data, error } = await supabase
+      .from("leads_crm")
+      .update(canonicalPatch)
       .eq("id", leadId)
       .eq("store_id", identity.store_id)
       .select()
       .maybeSingle();
+
+    if (!error && !data) {
+      const legacyLookup = await supabase
+        .from("leads_crm")
+        .update(canonicalPatch)
+        .eq("store_id", identity.store_id)
+        .filter("custom_fields->>legacy_whatsapp_lead_id", "eq", leadId)
+        .select()
+        .maybeSingle();
+      data = legacyLookup.data;
+      error = legacyLookup.error;
+    }
 
     if (error) {
       console.warn("[crm.functions] claimWhatsAppLead error:", error.message);
@@ -5691,64 +6191,227 @@ export const transferLead = createServerFn({ method: "POST" })
     return { success: true, unchanged: false, fromName, toName };
   });
 
-export const archiveLead = createServerFn({ method: "POST" })
-  .validator(
-    z.object({
-      leadId: z.string().uuid(),
-      reason: z.string().max(300).optional(),
+export const archiveLeadSchema = z.object({
+  leadId: z.string().uuid(),
+  reason: z.string().max(300).optional(),
+  scope: z.enum(["ignored", "internal_team", "stakeholder", "supplier"]).optional(),
+  suppressContactCapture: z.boolean().optional(),
+});
+
+export async function _archiveOrIgnoreLeadCore(
+  supabase: ReturnType<typeof getServerClient>,
+  identity: any,
+  input: z.infer<typeof archiveLeadSchema>,
+) {
+  const { leadId, reason, scope = "ignored", suppressContactCapture = true } = input;
+  const { data: leadRow, error: fetchErr } = await supabase
+    .from("leads_crm")
+    .select("id, store_id, full_name, phone, status, pipeline_stage, custom_fields")
+    .eq("id", leadId)
+    .maybeSingle();
+
+  if (fetchErr || !leadRow) {
+    throw new Error("Lead não encontrado.");
+  }
+  assertStoreAccess(identity, ["owner", "admin", "manager", "seller"], leadRow.store_id);
+
+  const nowIso = new Date().toISOString();
+  const prevCf = ((leadRow.custom_fields as Record<string, any>) || {});
+  const prevStatus =
+    prevCf.kanban_stage_key && prevCf.kanban_stage_key !== "archived"
+      ? String(prevCf.kanban_stage_key)
+      : leadRow.pipeline_stage && leadRow.pipeline_stage !== "archived"
+      ? String(leadRow.pipeline_stage)
+      : leadRow.status && leadRow.status !== "archived"
+      ? String(leadRow.status)
+      : "new";
+
+  const nextMeta = {
+    ...prevCf,
+    kanban_stage_key: "archived",
+    kanban_stage_purpose: "archived",
+    archived_from_status: prevStatus,
+    archived_at: nowIso,
+    archived_by: identity.id,
+    archived_reason: reason?.trim() || null,
+    ...(suppressContactCapture ? { ignored_as_non_lead: true, contact_scope: scope } : {}),
+  };
+
+  let { error: updErr } = await supabase
+    .from("leads_crm")
+    .update({
+      status: "archived",
+      pipeline_stage: "archived",
+      custom_fields: nextMeta as any,
+      updated_at: nowIso,
     })
-  )
-  .handler(async ({ data }) => {
-    const { leadId, reason } = data;
-    const supabase = getServerClient();
-    const identity = await getServerIdentity();
-    assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
+    .eq("id", leadId)
+    .eq("store_id", leadRow.store_id);
 
-    const { data: leadRow, error: fetchErr } = await supabase
-      .from("leads_crm")
-      .select("id, store_id, status, custom_fields")
-      .eq("id", leadId)
-      .maybeSingle();
-
-    if (fetchErr || !leadRow) {
-      throw new Error("Lead não encontrado.");
-    }
-    assertStoreAccess(identity, ["owner", "admin", "manager", "seller"], leadRow.store_id);
-
-    const prevStatus = leadRow.status && leadRow.status !== "archived" ? leadRow.status : "new";
-    const nextMeta = {
-      ...((leadRow.custom_fields as Record<string, unknown>) || {}),
-      archived_from_status: prevStatus,
-      archived_at: new Date().toISOString(),
-      archived_by: identity.id,
-      archived_reason: reason?.trim() || null,
-    };
-
-    const { error: updErr } = await supabase
+  if (updErr && /pipeline_stage|column/i.test(updErr.message || "")) {
+    ({ error: updErr } = await supabase
       .from("leads_crm")
       .update({
         status: "archived",
         custom_fields: nextMeta as any,
-        updated_at: new Date().toISOString(),
+        updated_at: nowIso,
       })
       .eq("id", leadId)
-      .eq("store_id", leadRow.store_id);
+      .eq("store_id", leadRow.store_id));
+  }
 
-    if (updErr) {
-      throw new Error(`Erro ao arquivar lead: ${updErr.message}`);
+  if (updErr) {
+    throw new Error(`Erro ao ocultar contato do funil: ${updErr.message}`);
+  }
+
+  // Sincroniza supressão permanente WhatsApp <-> CRM mantendo histórico de chat intacto
+  const siblingArchivedIds: string[] = [];
+  if (suppressContactCapture && leadRow.phone) {
+    try {
+      const { buildBrazilPhoneVariants, sanitizePhoneDigits } = await import("@/lib/phone-match");
+      const { buildCanonicalPhoneVariants } = await import("@/lib/whatsapp-canonical-phone");
+      const { upsertStoreCommercialIgnorePhone } = await import("@/lib/whatsapp-contact-suppression.server");
+
+      await upsertStoreCommercialIgnorePhone(supabase, leadRow.store_id, leadRow.phone, {
+        scope,
+        label: leadRow.full_name || reason?.trim() || "Contato Ignorado",
+        reason: reason?.trim() || null,
+        actorId: identity.id,
+      });
+
+      const variants = Array.from(
+        new Set([...buildBrazilPhoneVariants(leadRow.phone), ...buildCanonicalPhoneVariants(leadRow.phone)]),
+      );
+
+      if (variants.length > 0) {
+        await supabase
+          .from("whatsapp_contact_identities")
+          .update({
+            contact_scope: scope,
+            suppress_lead_capture: true,
+            internal_role_label: reason?.trim() || leadRow.full_name || null,
+            muted_at: nowIso,
+            lead_id: null,
+            updated_at: nowIso,
+          })
+          .eq("store_id", leadRow.store_id)
+          .in("phone_e164", variants)
+          .then(() => null, () => null);
+
+        await supabase
+          .from("whatsapp_lead_conversions")
+          .update({ status: "ignored" })
+          .eq("store_id", leadRow.store_id)
+          .in("phone_target", variants)
+          .then(() => null, () => null);
+
+        const threadOr = [
+          `lead_id.eq.${leadId}`,
+          ...variants.slice(0, 6).flatMap((v) => [`primary_phone_e164.eq.${v}`, `entity_id.eq.${v}`]),
+        ];
+        const { data: matchingThreads } = await supabase
+          .from("chat_threads")
+          .select("id, metadata")
+          .eq("store_id", leadRow.store_id)
+          .eq("context_type", "whatsapp")
+          .or(threadOr.join(","))
+          .limit(20);
+        for (const th of (matchingThreads as any[]) || []) {
+          const prevThMeta = (th?.metadata && typeof th.metadata === "object" ? th.metadata : {}) as Record<string, any>;
+          await supabase
+            .from("chat_threads")
+            .update({
+              lead_id: null,
+              metadata: {
+                ...prevThMeta,
+                contact_scope: scope,
+                suppress_lead_capture: true,
+                active_lead_id: null,
+                ...(reason?.trim() ? { internal_role_label: reason.trim() } : {}),
+              },
+              updated_at: nowIso,
+            })
+            .eq("id", th.id)
+            .eq("store_id", leadRow.store_id)
+            .then(() => null, () => null);
+        }
+
+        // Arquiva eventuais leads duplicados abertos do mesmo telefone
+        const last8 = sanitizePhoneDigits(leadRow.phone).slice(-8);
+        const dupOr = [
+          ...variants.slice(0, 6).map((v) => `phone.eq.${v}`),
+          ...(last8.length === 8 ? [`phone.ilike.%${last8.slice(0, 4)}%${last8.slice(4)}%`] : []),
+        ];
+        const { data: siblingLeads } = await supabase
+          .from("leads_crm")
+          .select("id, custom_fields")
+          .eq("store_id", leadRow.store_id)
+          .neq("id", leadId)
+          .not("status", "in", "(won,lost,archived)")
+          .or(dupOr.join(","))
+          .limit(15);
+        for (const sib of (siblingLeads as any[]) || []) {
+          const sibCf = ((sib.custom_fields as Record<string, any>) || {});
+          await supabase
+            .from("leads_crm")
+            .update({
+              status: "archived",
+              pipeline_stage: "archived",
+              custom_fields: {
+                ...sibCf,
+                kanban_stage_key: "archived",
+                kanban_stage_purpose: "archived",
+                ignored_as_non_lead: true,
+                contact_scope: scope,
+                archived_at: nowIso,
+              },
+              updated_at: nowIso,
+            })
+            .eq("id", sib.id)
+            .eq("store_id", leadRow.store_id)
+            .then(() => {
+              siblingArchivedIds.push(sib.id);
+            }, () => null);
+        }
+      }
+    } catch {
+      // Sem bloquear arquivamento principal em mocks enxutos
     }
+  }
 
-    await supabase.from("lead_activities").insert({
+  await supabase
+    .from("lead_activities")
+    .insert({
       lead_id: leadId,
       store_id: leadRow.store_id,
       author_id: identity.id,
       type: "stage_change",
-      content: reason?.trim() ? `Lead arquivado (${reason.trim()})` : "Lead arquivado",
-      metadata: { from: prevStatus, to: "archived" },
-    });
+      content: suppressContactCapture
+        ? `Contato ignorado no funil comercial (${scope}${reason?.trim() ? `: ${reason.trim()}` : ""})`
+        : reason?.trim()
+        ? `Lead arquivado (${reason.trim()})`
+        : "Lead arquivado",
+      metadata: { from: prevStatus, to: "archived", scope, suppressContactCapture },
+    })
+    .then(() => null, () => null);
 
-    return { success: true, archivedFromStatus: prevStatus };
+  return {
+    success: true,
+    archivedFromStatus: prevStatus,
+    siblingArchivedIds,
+  };
+}
+
+export const archiveLead = createServerFn({ method: "POST" })
+  .validator(archiveLeadSchema)
+  .handler(async ({ data }) => {
+    const supabase = getServerClient();
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
+    return _archiveOrIgnoreLeadCore(supabase, identity, data);
   });
+
+export const ignoreLeadInCommercialFunnel = archiveLead;
 
 export const listArchivedLeads = createServerFn({ method: "GET" }).handler(async () => {
   const supabase = getServerClient();
@@ -5759,7 +6422,7 @@ export const listArchivedLeads = createServerFn({ method: "GET" }).handler(async
     .from("leads_crm")
     .select("*")
     .eq("store_id", identity.store_id)
-    .eq("status", "archived")
+    .in("status", ["archived", "ignored", "disqualified"])
     .order("updated_at", { ascending: false })
     .limit(200);
 
@@ -5769,61 +6432,265 @@ export const listArchivedLeads = createServerFn({ method: "GET" }).handler(async
   return data || [];
 });
 
-export const restoreLead = createServerFn({ method: "POST" })
-  .validator(z.object({ leadId: z.string().uuid() }))
-  .handler(async ({ data }) => {
-    const { leadId } = data;
-    const supabase = getServerClient();
-    const identity = await getServerIdentity();
-    assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
+export const listIgnoredCommercialContacts = createServerFn({ method: "GET" }).handler(async () => {
+  const supabase = getServerClient();
+  const identity = await getServerIdentity();
+  assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support"]);
+  if (!identity.store_id) {
+    return { ignoredLeads: [], protectedTeamPhones: [] };
+  }
 
-    const { data: leadRow, error: fetchErr } = await supabase
+  const { listStoreProtectedTeamPhones } = await import("@/lib/whatsapp-contact-suppression.server");
+  const [{ data: rows }, protectedTeamPhones] = await Promise.all([
+    supabase
       .from("leads_crm")
-      .select("id, store_id, status, custom_fields")
-      .eq("id", leadId)
-      .maybeSingle();
+      .select("id, full_name, title, phone, email, status, pipeline_stage, source, custom_fields, updated_at, created_at")
+      .eq("store_id", identity.store_id)
+      .in("status", ["archived", "ignored", "disqualified"])
+      .order("updated_at", { ascending: false })
+      .limit(200),
+    listStoreProtectedTeamPhones(supabase, identity.store_id),
+  ]);
 
-    if (fetchErr || !leadRow) {
-      throw new Error("Lead não encontrado.");
-    }
-    assertStoreAccess(identity, ["owner", "admin", "manager", "seller"], leadRow.store_id);
+  return {
+    ignoredLeads: rows || [],
+    protectedTeamPhones,
+  };
+});
 
-    const meta = { ...((leadRow.custom_fields as Record<string, unknown>) || {}) };
-    const prev =
-      typeof meta.archived_from_status === "string" &&
-      meta.archived_from_status !== "archived"
-        ? meta.archived_from_status
-        : "new";
-    delete meta.archived_from_status;
-    delete meta.archived_at;
-    delete meta.archived_by;
-    delete meta.archived_reason;
+export async function _restoreLeadCore(
+  supabase: ReturnType<typeof getServerClient>,
+  identity: any,
+  leadId: string,
+) {
+  const { data: leadRow, error: fetchErr } = await supabase
+    .from("leads_crm")
+    .select("id, store_id, phone, status, custom_fields")
+    .eq("id", leadId)
+    .maybeSingle();
 
-    const { error: updErr } = await supabase
+  if (fetchErr || !leadRow) {
+    throw new Error("Lead não encontrado.");
+  }
+  assertStoreAccess(identity, ["owner", "admin", "manager", "seller"], leadRow.store_id);
+
+  const meta = { ...((leadRow.custom_fields as Record<string, any>) || {}) };
+  const prevRaw =
+    typeof meta.archived_from_status === "string" &&
+    !["archived", "ignored", "disqualified"].includes(meta.archived_from_status)
+      ? meta.archived_from_status
+      : "new";
+  const resolved = await resolveStoreStageContract(supabase, leadRow.store_id, prevRaw);
+  const restoredStage = resolved.matchedStageKey || "new";
+
+  delete meta.archived_from_status;
+  delete meta.archived_at;
+  delete meta.archived_by;
+  delete meta.archived_reason;
+  delete meta.ignored_as_non_lead;
+  delete meta.contact_scope;
+  meta.kanban_stage_key = restoredStage;
+  meta.kanban_stage_purpose = resolved.purpose;
+
+  const nowIso = new Date().toISOString();
+  let { error: updErr } = await supabase
+    .from("leads_crm")
+    .update({
+      status: restoredStage,
+      pipeline_stage: restoredStage,
+      custom_fields: meta as any,
+      updated_at: nowIso,
+    })
+    .eq("id", leadId)
+    .eq("store_id", leadRow.store_id);
+
+  if (updErr && /pipeline_stage|column/i.test(updErr.message || "")) {
+    ({ error: updErr } = await supabase
       .from("leads_crm")
       .update({
-        status: prev,
+        status: restoredStage,
         custom_fields: meta as any,
-        updated_at: new Date().toISOString(),
+        updated_at: nowIso,
       })
       .eq("id", leadId)
-      .eq("store_id", leadRow.store_id);
+      .eq("store_id", leadRow.store_id));
+  }
 
-    if (updErr) {
-      throw new Error(`Erro ao restaurar lead: ${updErr.message}`);
-    }
+  if (updErr) {
+    throw new Error(`Erro ao restaurar lead: ${updErr.message}`);
+  }
 
-    await supabase.from("lead_activities").insert({
+  // Reativa captura comercial em whatsapp_contact_identities, chat_threads e stores.settings
+  if (leadRow.phone) {
+    try {
+      const { buildBrazilPhoneVariants } = await import("@/lib/phone-match");
+      const { buildCanonicalPhoneVariants } = await import("@/lib/whatsapp-canonical-phone");
+      const { removeStoreCommercialIgnorePhone } = await import("@/lib/whatsapp-contact-suppression.server");
+
+      await removeStoreCommercialIgnorePhone(supabase, leadRow.store_id, leadRow.phone);
+      const variants = Array.from(
+        new Set([...buildBrazilPhoneVariants(leadRow.phone), ...buildCanonicalPhoneVariants(leadRow.phone)]),
+      );
+      if (variants.length > 0) {
+        await supabase
+          .from("whatsapp_contact_identities")
+          .update({
+            contact_scope: "lead",
+            suppress_lead_capture: false,
+            muted_at: null,
+            lead_id: leadId,
+            updated_at: nowIso,
+          })
+          .eq("store_id", leadRow.store_id)
+          .in("phone_e164", variants)
+          .then(() => null, () => null);
+
+        const threadOr = variants.slice(0, 6).flatMap((v) => [`primary_phone_e164.eq.${v}`, `entity_id.eq.${v}`]);
+        const { data: matchingThreads } = await supabase
+          .from("chat_threads")
+          .select("id, metadata")
+          .eq("store_id", leadRow.store_id)
+          .eq("context_type", "whatsapp")
+          .or(threadOr.join(","))
+          .limit(10);
+        for (const th of (matchingThreads as any[]) || []) {
+          const prevThMeta = (th?.metadata && typeof th.metadata === "object" ? th.metadata : {}) as Record<string, any>;
+          await supabase
+            .from("chat_threads")
+            .update({
+              lead_id: leadId,
+              metadata: {
+                ...prevThMeta,
+                contact_scope: "lead",
+                suppress_lead_capture: false,
+                active_lead_id: leadId,
+              },
+              updated_at: nowIso,
+            })
+            .eq("id", th.id)
+            .eq("store_id", leadRow.store_id)
+            .then(() => null, () => null);
+        }
+      }
+    } catch {}
+  }
+
+  await supabase
+    .from("lead_activities")
+    .insert({
       lead_id: leadId,
       store_id: leadRow.store_id,
       author_id: identity.id,
       type: "stage_change",
-      content: `Lead restaurado para "${prev}"`,
-      metadata: { from: "archived", to: prev },
-    });
+      content: `Lead restaurado para "${resolved.title || restoredStage}"`,
+      metadata: { from: "archived", to: restoredStage },
+    })
+    .then(() => null, () => null);
 
-    return { success: true, restoredStatus: prev };
+  return { success: true, restoredStatus: restoredStage };
+}
+
+export const restoreLead = createServerFn({ method: "POST" })
+  .validator(z.object({ leadId: z.string().uuid() }))
+  .handler(async ({ data }) => {
+    const supabase = getServerClient();
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
+    return _restoreLeadCore(supabase, identity, data.leadId);
   });
+
+export async function _cleanupTeamAndDuplicateLeadsCore(
+  supabase: ReturnType<typeof getServerClient>,
+  identity: any,
+) {
+  assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
+  const storeId = identity.store_id;
+  if (!storeId) return { suppressedTeamCount: 0, mergedDuplicatesCount: 0 };
+
+  const { canonicalizeWhatsAppPhoneDigits } = await import("@/lib/whatsapp-canonical-phone");
+  const { sanitizePhoneDigits } = await import("@/lib/phone-match");
+  const { resolveContactCaptureSuppression } = await import("@/lib/whatsapp-contact-suppression.server");
+
+  const { data: activeRows } = await supabase
+    .from("leads_crm")
+    .select("id, full_name, phone, status, pipeline_stage, estimated_value_cents, custom_fields, created_at")
+    .eq("store_id", storeId)
+    .order("created_at", { ascending: true });
+
+  const openLeads = ((activeRows as any[]) || []).filter((r) => !isArchivedOrIgnoredLead(r));
+  let suppressedTeamCount = 0;
+  let mergedDuplicatesCount = 0;
+  const nowIso = new Date().toISOString();
+
+  // 1. Suprime leads cujo telefone pertence à própria loja, canais WhatsApp ou membros da equipe
+  const remainingLeads: any[] = [];
+  for (const lead of openLeads) {
+    if (lead.phone && !["won", "closed", "converted"].includes(String(lead.status || "").toLowerCase())) {
+      const check = await resolveContactCaptureSuppression(supabase, {
+        storeId,
+        phone: lead.phone,
+      });
+      if (check.suppressed) {
+        await _archiveOrIgnoreLeadCore(supabase, identity, {
+          leadId: lead.id,
+          scope: check.contactScope === "lead" ? "internal_team" : check.contactScope,
+          reason: check.internalRoleLabel || "Higienização automática de equipe/loja",
+          suppressContactCapture: true,
+        });
+        suppressedTeamCount++;
+        continue;
+      }
+    }
+    remainingLeads.push(lead);
+  }
+
+  // 2. Consolida leads abertos duplicados com o mesmo telefone canônico BR (12 vs 13 dígitos)
+  const keeperByPhone = new Map<string, any>();
+  for (const lead of remainingLeads) {
+    const st = String(lead.status || "").toLowerCase();
+    if (["won", "closed", "lost", "converted"].includes(st)) continue;
+    const key = canonicalizeWhatsAppPhoneDigits(lead.phone) || sanitizePhoneDigits(lead.phone);
+    if (!key || key.length < 8) continue;
+    const existingKeeper = keeperByPhone.get(key);
+    if (!existingKeeper) {
+      keeperByPhone.set(key, lead);
+      continue;
+    }
+    const prevCf = ((lead.custom_fields as Record<string, any>) || {});
+    await supabase
+      .from("leads_crm")
+      .update({
+        status: "archived",
+        pipeline_stage: "archived",
+        custom_fields: {
+          ...prevCf,
+          kanban_stage_key: "archived",
+          kanban_stage_purpose: "archived",
+          merged_into_lead_id: existingKeeper.id,
+          archived_reason: "Duplicata consolidada pelo telefone canônico",
+          archived_at: nowIso,
+        },
+        updated_at: nowIso,
+      })
+      .eq("id", lead.id)
+      .eq("store_id", storeId);
+    await supabase
+      .from("chat_threads")
+      .update({ lead_id: existingKeeper.id, updated_at: nowIso })
+      .eq("store_id", storeId)
+      .eq("lead_id", lead.id)
+      .then(() => null, () => null);
+    mergedDuplicatesCount++;
+  }
+
+  return { suppressedTeamCount, mergedDuplicatesCount };
+}
+
+export const cleanupTeamAndDuplicateLeadsInStore = createServerFn({ method: "POST" }).handler(async () => {
+  const supabase = getServerClient();
+  const identity = await getServerIdentity();
+  return _cleanupTeamAndDuplicateLeadsCore(supabase, identity);
+});
 
 export const mergeCustomers = createServerFn({ method: "POST" })
   .validator(

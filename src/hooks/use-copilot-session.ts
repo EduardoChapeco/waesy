@@ -531,7 +531,7 @@ export function useCopilotSession(options: UseCopilotSessionOptions) {
             title: title || defaultTitle,
             folderId: opts?.folderId ?? undefined,
             projectId: opts?.projectId ?? undefined,
-            storeId: safeType === "project" ? undefined : options.storeId || undefined,
+            storeId: safeType === "ai_assistant" ? undefined : options.storeId || undefined,
           },
         });
         const normalized = normalizeThreadItem({
@@ -1703,7 +1703,8 @@ export function useCopilotSession(options: UseCopilotSessionOptions) {
       filename: string;
       fileType: string;
       fileSize: number;
-      contentText: string;
+      contentText?: string;
+      fileBase64?: string;
     }) => {
       try {
         const uploaded = await uploadCopilotProjectContextFile({ data: payload });

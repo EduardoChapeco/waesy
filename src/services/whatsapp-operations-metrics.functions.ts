@@ -7,6 +7,7 @@ import {
   extractGovernanceAgentPermission,
   resolveEffectiveConcurrencyLimit,
 } from "@/lib/atendimento/concurrency-limits";
+import { computeConversationVitality, isThreadExemptFromVitality } from "@/lib/conversation-vitality";
 
 export type OperationalWorkerHealthStatus = "healthy" | "degraded" | "inactive";
 
@@ -169,9 +170,10 @@ export async function _getAttendanceBusinessIntelligence(
     db
       .from("chat_threads")
       .select(
-        "id, status, assigned_to_profile_id, department, channel_instance_id, created_at, first_response_at, closed_at, satisfaction_rating",
+        "id, status, thread_type, context_type, entity_id, assigned_to_profile_id, department, channel_instance_id, created_at, first_response_at, closed_at, satisfaction_rating, last_customer_message_at, last_staff_reply_at, last_message_at, last_message_is_staff, metadata",
       )
       .eq("store_id", targetStoreId)
+      .neq("status", "archived")
       .order("created_at", { ascending: false })
       .limit(3000),
     db
@@ -198,7 +200,7 @@ export async function _getAttendanceBusinessIntelligence(
       .gte("created_at", new Date(sinceMs).toISOString()),
     Promise.resolve(
       typeof db.rpc === "function"
-        ? db.rpc("get_whatsapp_operations_metrics", { p_store_id: targetStoreId })
+        ? callWhatsAppOperationsMetricsRpc(db, targetStoreId, Math.max(24, parsed.rangeDays * 24))
         : { data: null, error: null },
     ).catch(() => ({ data: null, error: null })),
     (async () => {
@@ -261,6 +263,18 @@ export async function _getAttendanceBusinessIntelligence(
   });
 
   const filteredThreads = allThreads.filter((t) => {
+    const meta = (t.metadata && typeof t.metadata === "object" ? t.metadata : {}) as Record<string, any>;
+    if (
+      isThreadExemptFromVitality({
+        status: t.status === "closed" || t.status === "resolved" ? "open" : t.status, // fechadas/resolvidas entram nas métricas de resolução do período, mas grupos/IA/suprimidos não
+        threadType: t.thread_type,
+        contextType: t.context_type,
+        entityId: t.entity_id,
+        metadata: meta,
+      })
+    ) {
+      return false;
+    }
     if (parsed.channelInstanceId && t.channel_instance_id !== parsed.channelInstanceId) return false;
     if (parsed.departmentSlug && (t.department || "triagem") !== parsed.departmentSlug) return false;
     if (parsed.agentProfileId && t.assigned_to_profile_id !== parsed.agentProfileId) return false;
@@ -277,12 +291,25 @@ export async function _getAttendanceBusinessIntelligence(
       const closedMs = new Date(t.closed_at).getTime();
       return Number.isFinite(closedMs) && closedMs >= sinceMs;
     }
-    return t.status === "closed" && t.created_at && new Date(t.created_at).getTime() >= sinceMs;
+    return (t.status === "closed" || t.status === "resolved") && t.created_at && new Date(t.created_at).getTime() >= sinceMs;
   });
 
   const openThreadsList = filteredThreads.filter((t) => t.status === "open");
   const unassignedThreads = openThreadsList.filter((t) => !t.assigned_to_profile_id).length;
-  const awaitingFirstResponse = openThreadsList.filter((t) => !t.first_response_at).length;
+  const awaitingFirstResponse = openThreadsList.filter((t) => {
+    const v = computeConversationVitality({
+      status: t.status,
+      threadType: t.thread_type,
+      contextType: t.context_type,
+      entityId: t.entity_id,
+      lastCustomerMessageAt: t.last_customer_message_at,
+      lastStaffReplyAt: t.last_staff_reply_at,
+      lastMessageAt: t.last_message_at,
+      isLastReplyStaff: t.last_message_is_staff,
+      nowMs,
+    });
+    return !t.first_response_at && !t.last_staff_reply_at && v.waitingForTeamReply;
+  }).length;
 
   const firstResponseDurations: number[] = [];
   for (const t of threadsCreatedInPeriod) {
@@ -403,12 +430,27 @@ export async function _getAttendanceBusinessIntelligence(
     ).length;
     const slaMs = meta.slaMinutes * 60 * 1000;
     const breachedCount = periodMatches.filter((t) => {
-      if (!t.created_at) return false;
-      const createdMs = new Date(t.created_at).getTime();
-      if (t.first_response_at) {
-        return new Date(t.first_response_at).getTime() - createdMs > slaMs;
+      const effStaffAt = t.first_response_at || t.last_staff_reply_at;
+      const effCustAt = t.last_customer_message_at || t.created_at;
+      if (!effCustAt) return false;
+      const custMs = new Date(effCustAt).getTime();
+      if (effStaffAt) {
+        return new Date(effStaffAt).getTime() - custMs > slaMs;
       }
-      return t.status === "open" && nowMs - createdMs > slaMs;
+      if (t.last_message_is_staff === true) return false;
+      const v = computeConversationVitality({
+        status: t.status,
+        threadType: t.thread_type,
+        contextType: t.context_type,
+        entityId: t.entity_id,
+        lastCustomerMessageAt: t.last_customer_message_at,
+        lastStaffReplyAt: t.last_staff_reply_at,
+        lastMessageAt: t.last_message_at,
+        isLastReplyStaff: t.last_message_is_staff,
+        responseTargetMinutes: meta.slaMinutes,
+        nowMs,
+      });
+      return v.waitingForTeamReply && v.isTeamDelayed;
     }).length;
     return {
       slug: meta.slug,
@@ -517,6 +559,36 @@ export async function _getAttendanceBusinessIntelligence(
   };
 }
 
+export async function callWhatsAppOperationsMetricsRpc(
+  db: any,
+  storeId: string,
+  hours = 24,
+): Promise<{ data: any; error: any }> {
+  if (typeof db?.rpc !== "function") {
+    return { data: null, error: null };
+  }
+  const safeHours = Math.max(1, Math.min(Math.trunc(hours || 24), 720));
+  const primary = await db.rpc("get_whatsapp_operations_metrics", {
+    p_store_id: storeId,
+    p_hours: safeHours,
+  });
+  if (!primary?.error) {
+    return primary;
+  }
+  const msg = String(primary.error?.message || "");
+  const code = String(primary.error?.code || "");
+  if (
+    code === "PGRST202" ||
+    msg.includes("Could not find the function") ||
+    msg.includes("p_hours")
+  ) {
+    return await db.rpc("get_whatsapp_operations_metrics", {
+      p_store_id: storeId,
+    });
+  }
+  return primary;
+}
+
 export async function _getWhatsAppOperationsMetrics(
   input?: z.input<typeof WhatsAppOperationsMetricsSchema>,
   deps?: { db?: any; identity?: any },
@@ -539,7 +611,7 @@ export async function _getWhatsAppOperationsMetrics(
   assertStoreAccess(identity, [...STAFF_MEMBER_ROLES], storeId);
   const db = deps?.db ?? getServerClient();
   const [{ data: metrics, error }, instancesRes] = await Promise.all([
-    db.rpc("get_whatsapp_operations_metrics", { p_store_id: storeId }),
+    callWhatsAppOperationsMetricsRpc(db, storeId, 24),
     db
       .from("whatsapp_channel_instances")
       .select("id, status, is_active")

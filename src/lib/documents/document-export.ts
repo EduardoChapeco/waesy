@@ -237,8 +237,20 @@ function collectActiveDocumentStylesCss(): string {
 
 function sanitizeExportDomNode(source: HTMLElement): HTMLElement {
   const clone = source.cloneNode(true) as HTMLElement;
-  const ignored = clone.querySelectorAll('[data-export-ignore="true"], button[data-ui-only="true"]');
+  const ignored = clone.querySelectorAll(
+    '[data-export-ignore="true"], button[data-ui-only="true"], .no-print',
+  );
   ignored.forEach((node) => node.remove());
+  // Neutraliza escala visual/posicionamento absoluto herdado de frames de zoom (StudioFrame)
+  clone.style.transform = "none";
+  clone.style.transformOrigin = "top left";
+  clone.style.transition = "none";
+  if (clone.style.position === "absolute" || clone.style.position === "fixed") {
+    clone.style.position = "static";
+    clone.style.top = "auto";
+    clone.style.left = "auto";
+  }
+  clone.style.margin = "0 auto";
   return clone;
 }
 

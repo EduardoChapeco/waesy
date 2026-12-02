@@ -4,6 +4,8 @@
  * CDC, Lei do Inquilinato 8.245/91, LGPD Lei 13.709/18, CLT/Lei 13.467/17 e ANAC 400).
  */
 
+import { EXCELENCIA_TOUR_49_CLAUSES_TEMPLATE } from "./excelencia-tour-49-clauses-template";
+
 export interface ContractClause {
   order: number;
   title: string;
@@ -419,6 +421,7 @@ export const ADVANCED_CONTRACT_TEMPLATES: ContractTemplateDefinition[] = [
   },
 
   // ── 8. TURISMO, VIAGENS & PACOTES (CADASTUR & ANAC 400) ──
+  EXCELENCIA_TOUR_49_CLAUSES_TEMPLATE,
   {
     id: "template-turismo-pacote-viagem",
     title: "Contrato de Prestação de Serviços de Turismo, Intermediação de Viagens e Hospedagem",

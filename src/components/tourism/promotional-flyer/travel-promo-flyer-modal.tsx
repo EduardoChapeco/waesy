@@ -689,7 +689,7 @@ export function TravelPromoFlyerModal({
     const instMatch = cmd.match(/(\d{1,2})\s*x/i);
     if (instMatch) {
       const targetCount = parseInt(instMatch[1], 10);
-      if (targetCount >= 1 && targetCount <= 24) {
+      if (targetCount >= 1 && targetCount <= MAX_SUPPORTED_INSTALLMENTS) {
         const currentTotal =
           priceCents ||
           (effectiveInstallmentCents ? effectiveInstallmentCents * maxInstallments : 0);

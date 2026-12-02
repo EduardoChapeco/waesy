@@ -47,6 +47,9 @@ const tourWizardSchema = z
     includes: z.array(z.string()).default([]),
     excludes: z.array(z.string()).default([]),
     hasFlights: z.boolean().default(false),
+    departureCity: z.string().optional(),
+    departureTime: z.string().optional(),
+    returnTime: z.string().optional(),
     coverUrl: z.string().optional().nullable(),
     itinerary: z
       .array(
@@ -94,7 +97,9 @@ const tourWizardSchema = z
     feeFreeInstallments: z.number().min(1).max(36).default(12),
     acceptsBoleto: z.boolean().default(false),
     boletoInstallments: z.number().min(1).max(36).default(10),
+    applyDepositRule: z.boolean().default(false),
     depositPercent: z.number().min(0).max(100).default(0),
+    fullPaymentBeforeDeparture: z.boolean().default(true),
     allowOnlineGatewayPayment: z.boolean().default(false),
     paymentGatewayUrl: z.string().optional(),
     paymentTermsText: z.string().optional(),
@@ -223,7 +228,9 @@ export function NewGroupTourWizard({
   const watchPixDiscountPercent = watch("pixDiscountPercent") ?? 5;
   const watchAcceptsBoleto = watch("acceptsBoleto") ?? false;
   const watchBoletoInstallments = watch("boletoInstallments") || 10;
+  const watchApplyDepositRule = watch("applyDepositRule") ?? false;
   const watchDepositPercent = watch("depositPercent") ?? 0;
+  const watchFullPaymentBeforeDeparture = watch("fullPaymentBeforeDeparture") ?? true;
   const watchAllowOnlineGatewayPayment = watch("allowOnlineGatewayPayment") ?? false;
   const watchPaymentGatewayUrl = watch("paymentGatewayUrl") || "";
   const watchPaymentTermsText = watch("paymentTermsText");
@@ -335,8 +342,11 @@ export function NewGroupTourWizard({
       if (data.acceptsBoleto) {
         payParts.push(`Boleto bancário em até ${data.boletoInstallments || 10}x`);
       }
-      if (data.depositPercent && data.depositPercent > 0) {
+      if (data.applyDepositRule && data.depositPercent && data.depositPercent > 0) {
         payParts.push(`Entrada mínima de ${data.depositPercent}%`);
+        if (data.fullPaymentBeforeDeparture) {
+          payParts.push("Quitação total até a data do embarque");
+        }
       }
       if (data.paymentTermsText && data.paymentTermsText.trim()) {
         payParts.push(data.paymentTermsText.trim());
@@ -348,14 +358,17 @@ export function NewGroupTourWizard({
           title: data.title,
           slug: data.slug || slugify(data.title) + "-" + crypto.randomUUID(),
           destination: data.destination || "Destino",
-          departureCity: "São Miguel do Oeste",
+          departureCity: (data.departureCity || "").trim() || "A Definir",
           departureDate: data.departure || new Date().toISOString(),
-          departureTime: "06:00",
+          departureTime: (data.departureTime || "").trim() || "06:00",
           returnDate: data.ret || new Date().toISOString(),
-          returnTime: "20:00",
+          returnTime: (data.returnTime || "").trim() || "20:00",
           totalSeats: data.seats || 46,
           priceCents: Math.round((data.price || 0) * 100),
           paymentConditions,
+          applyDepositRule: Boolean(data.applyDepositRule),
+          depositPercent: data.applyDepositRule ? Number(data.depositPercent || 10) : 0,
+          fullPaymentBeforeDeparture: Boolean(data.applyDepositRule && data.fullPaymentBeforeDeparture),
           includedItems: data.includes || [],
           excludedItems: data.excludes || [],
           notes: data.hotelDescription || undefined,
@@ -1030,21 +1043,56 @@ export function NewGroupTourWizard({
                       </Field>
                     </div>
 
-                    <div className="space-y-1">
-                      <Field label="Sinal Mínimo de Entrada (%)">
-                        <Input
-                          type="number"
-                          min={0}
-                          max={100}
-                          value={watchDepositPercent}
-                          onChange={(e) =>
-                            setValue("depositPercent", Number(e.target.value), {
-                              shouldValidate: true,
-                            })
-                          }
-                          className="h-11 text-xs font-mono"
+                    <div className="space-y-2 sm:col-span-3 p-3 rounded-lg bg-muted/20 border border-border/50">
+                      <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer select-none min-h-11">
+                        <input
+                          type="checkbox"
+                          checked={watchApplyDepositRule}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setValue("applyDepositRule", checked, { shouldValidate: true });
+                            if (checked && watchDepositPercent <= 0) {
+                              setValue("depositPercent", 10, { shouldValidate: true });
+                            } else if (!checked) {
+                              setValue("depositPercent", 0, { shouldValidate: true });
+                            }
+                          }}
+                          className="rounded size-4 text-primary focus:ring-primary"
                         />
-                      </Field>
+                        <span>Aplicar Regra de Sinal Antecipado + Saldo neste grupo</span>
+                      </label>
+
+                      {watchApplyDepositRule && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-border/30">
+                          <Field label="Sinal Mínimo de Entrada (%)">
+                            <Input
+                              type="number"
+                              min={5}
+                              max={90}
+                              value={watchDepositPercent || 10}
+                              onChange={(e) =>
+                                setValue("depositPercent", Math.min(90, Math.max(5, Number(e.target.value) || 10)), {
+                                  shouldValidate: true,
+                                })
+                              }
+                              className="h-11 text-xs font-mono"
+                            />
+                          </Field>
+                          <div className="flex items-end">
+                            <label className="flex items-center gap-2 text-xs font-medium cursor-pointer select-none min-h-11 px-3 rounded-lg border border-border/60 bg-background w-full">
+                              <input
+                                type="checkbox"
+                                checked={watchFullPaymentBeforeDeparture}
+                                onChange={(e) =>
+                                  setValue("fullPaymentBeforeDeparture", e.target.checked, { shouldValidate: true })
+                                }
+                                className="rounded size-4 text-primary focus:ring-primary"
+                              />
+                              <span>Quitação total até a data do embarque</span>
+                            </label>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
 

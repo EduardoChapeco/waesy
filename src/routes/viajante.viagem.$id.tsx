@@ -63,6 +63,19 @@ import {
   ProposalItineraryMediaGrid,
 } from "@/components/tourism/proposals/templates/blocks/UI";
 import {
+  TripPoliciesAndPenaltyModal,
+  SectionPolicyInfoButton,
+  PenaltyMiniTimer,
+  type SectionPolicyPayload,
+} from "@/components/turismo/trip-policies-and-penalty-modal";
+import { TripPaymentReceiptCard } from "@/components/turismo/trip-payment-receipt-card";
+import {
+  FlightReaccommodationComparator,
+  DepartureDayVisualChecklistBanner,
+  TravelerOperationalPreBoardingSection,
+  TravelerAgencyCurationAndMapSection,
+} from "@/components/turismo/traveler-reaccommodation-and-curation";
+import {
   normalizeEntityMediaList,
   resolveTransferDisplayTitle,
   resolveTransferKindBadge,
@@ -103,6 +116,7 @@ export default function TripPortalPage() {
   const accessDeniedReason = loaderData?.accessDeniedReason ?? null;
 
   const [activeTab, setActiveTab] = useState<PortalTabKey>("resumo");
+  const [activePolicyModal, setActivePolicyModal] = useState<SectionPolicyPayload | null>(null);
 
   // Estado para suporte emergencial in-situ
   const [supportModalOpen, setSupportModalOpen] = useState(false);
@@ -239,8 +253,8 @@ export default function TripPortalPage() {
           fl.locator ||
           confirmationItems.find((c: any) => c.item_type === "flight")?.locator_code ||
           "",
-        handBaggageKg: fl.handBaggageKg ?? 10,
-        checkedBaggageCount: fl.checkedBaggageCount ?? 1,
+        handBaggageKg: fl.handBaggageKg ?? null,
+        checkedBaggageCount: fl.checkedBaggageCount ?? null,
       })),
       transferDetails: trip.transfers?.[0]?.description || "",
       transferConfirmationId:
@@ -278,7 +292,7 @@ export default function TripPortalPage() {
       fullName: leadPassenger?.full_name || trip.client_name || "Passageiro Principal",
       documentType: (meta.document_type as any) || (leadPassenger?.cpf ? "cpf" : "rg"),
       documentNumber: leadPassenger?.cpf || meta.document_number || "Não Informado",
-      birthDate: leadPassenger?.birth_date || meta.birth_date || "1990-01-01",
+      birthDate: leadPassenger?.birth_date || meta.birth_date || "",
       nationality: meta.nationality || "BRA",
       pcdAssistanceCodes: (meta.pcd_assistance_codes as any) || ["NONE"],
       requiresCompanion: Boolean(meta.requires_companion),
@@ -291,7 +305,7 @@ export default function TripPortalPage() {
         relationship: "Agência Emissora",
       },
       documentStatus: (meta.document_status as any) || "agent_homologated",
-      ocrConfidenceScore: meta.ocr_confidence_score ?? 99.8,
+      ocrConfidenceScore: meta.ocr_confidence_score ?? null,
       appleWalletPassUrl: meta.apple_wallet_pass_url || null,
       googleWalletPassUrl: meta.google_wallet_pass_url || null,
       updatedAt: leadPassenger?.updated_at || new Date().toISOString(),
@@ -693,8 +707,12 @@ export default function TripPortalPage() {
   const totalPaidCents = installments
     .filter((i) => i.status === "reconciled")
     .reduce((acc, i) => acc + i.amountCents, 0);
-  const totalTripCents = installments.reduce((acc, i) => acc + i.amountCents, 0);
-  const pendingCents = Math.max(0, totalTripCents - totalPaidCents);
+  const installmentsSumCents = installments.reduce((acc, i) => acc + i.amountCents, 0);
+  const totalTripCents =
+    installmentsSumCents > 0
+      ? installmentsSumCents
+      : Number(trip.total_cents || trip.financial_details?.total_amount_cents || 0);
+  const pendingCents = Math.max(0, installmentsSumCents > 0 ? totalTripCents - totalPaidCents : 0);
 
   return (
     <div className="min-h-dvh bg-background text-foreground flex flex-col items-center pb-24 pb-safe">
@@ -777,48 +795,17 @@ export default function TripPortalPage() {
         </div>
       </div>
 
-      {/* Alerta de Reacomodação de Voo Pendente */}
-      {flightChanges &&
-        flightChanges.length > 0 &&
-        flightChanges.some((c: any) => (c.workflow_status || c.status) === "pending_analysis" || (c.workflow_status || c.status) === "alternatives_sent" || (c.workflow_status || c.status) === "pending_customer") && (
+      {/* Alerta de Reacomodação de Voo Pendente (Múltiplas Opções + Reembolso ANAC/Voluntário) */}
+      {flightChanges && flightChanges.length > 0 && (
         <div className="max-w-5xl w-full px-4 sm:px-6 pt-4">
-          {flightChanges
-            .filter((c: any) => (c.workflow_status || c.status) === "pending_analysis" || (c.workflow_status || c.status) === "alternatives_sent" || (c.workflow_status || c.status) === "pending_customer")
-            .map((changeCase: any) => (
-              <div
-                key={changeCase.id}
-                className="p-4 rounded-lg border border-warning/30 bg-warning/10 space-y-3"
-              >
-                <div className="flex items-center gap-2 text-warning-strong  font-bold text-xs sm:text-sm">
-                  <AlertTriangle className="size-4 shrink-0" />
-                  <span>Alteração de Voo Compulsória pela Companhia Aérea (PNR: {changeCase.pnr})</span>
-                </div>
-                <p className="text-xs text-foreground/90 leading-relaxed">
-                  A companhia aérea ajustou a malha de voos. Revise o novo itinerário proposto e confirme o seu aceite para reemissão imediata sem taxas adicionais.
-                </p>
-                <div className="flex flex-wrap items-center gap-2 pt-1">
-                  <Button
-                    type="button"
-                    onClick={() => handleAcceptReaccommodation(changeCase.id)}
-                    className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold cursor-pointer"
-                  >
-                    Aceitar Novo Voo Proposto
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => {
-                      setActiveTab("emergencia");
-                      setSupportSummary(`Desejo opções alternativas para o voo alterado PNR ${changeCase.pnr}`);
-                      setSupportModalOpen(true);
-                    }}
-                    className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold cursor-pointer"
-                  >
-                    Solicitar Alternativas ao Consultor
-                  </Button>
-                </div>
-              </div>
-            ))}
+          <FlightReaccommodationComparator
+            flightChanges={flightChanges}
+            originalFlights={trip.flights}
+            totalPackageCents={totalTripCents}
+            departureDate={trip.travel_start_date}
+            issuedAt={trip.created_at}
+            agencyPenaltyPct={trip.tariff_rules?.agency_penalty_pct ?? 30}
+          />
         </div>
       )}
 
@@ -828,11 +815,11 @@ export default function TripPortalPage() {
           {[
             { id: "resumo", label: "Resumo & Documentos", icon: FileText },
             { id: "pre_embarque", label: "Guia de Embarque", icon: Calendar },
-            { id: "roteiro", label: `Roteiro Dia a Dia (${itineraryDays.length} Dias)`, icon: Compass },
-            ...(installments.length > 0
-              ? [{ id: "financeiro", label: "Financeiro & Pagamentos", icon: CreditCard }]
+            { id: "roteiro", label: `Roteiro & Mapa Curado`, icon: Compass },
+            ...(installments.length > 0 || Boolean(trip.financial_details) || totalTripCents > 0
+              ? [{ id: "financeiro", label: "Financeiro & Recibo", icon: CreditCard }]
               : []),
-            { id: "grupo", label: "Grupo & Mural da Excursão", icon: MessageSquare },
+            { id: "grupo", label: "Minhas Memórias & Grupo", icon: MessageSquare },
             { id: "copilot", label: "Assistente da Viagem", icon: MessageSquare },
             { id: "emergencia", label: "Plantão 24h & Emergência", icon: PhoneCall },
           ].map((tab) => {
@@ -865,16 +852,44 @@ export default function TripPortalPage() {
                 {/* Voos Confirmados (Renderizado estritamente quando há voos reais - Invariante B.33) */}
                 {tripContext.flights.length > 0 && tripContext.flights.some((f) => f.flightNumber || f.pnr) && (
                   <div className="p-5 rounded-xl border border-border bg-card space-y-4">
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2 text-foreground font-bold text-sm">
                         <Plane className="size-4 shrink-0 text-sky-500" />
                         <span>Passagens Aéreas Confirmadas</span>
                       </div>
-                      <Badge variant="secondary" className="text-xs font-mono font-bold">
-                        {tripContext.flights.find((f) => f.pnr)?.pnr
-                          ? `Código: ${tripContext.flights.find((f) => f.pnr)?.pnr}`
-                          : "Localizador em emissão"}
-                      </Badge>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge variant="secondary" className="text-xs font-mono font-bold">
+                          {tripContext.flights.find((f) => f.pnr)?.pnr
+                            ? `Código: ${tripContext.flights.find((f) => f.pnr)?.pnr}`
+                            : "Localizador em emissão"}
+                        </Badge>
+                        <SectionPolicyInfoButton
+                          label="Tarifas e Políticas Aéreas"
+                          onClick={() =>
+                            setActivePolicyModal({
+                              category: "flight",
+                              title: "Regras Tarifárias e Políticas Aéreas",
+                              subtitle: `Trechos confirmados · ${tripContext.destination}`,
+                              summaryText:
+                                trip.tariff_rules?.air_policies ||
+                                (trip.flights || []).map((f: any) => f.fare_rules).filter(Boolean).join("\n\n") ||
+                                trip.tariff_rules?.cancellation_penalty ||
+                                tripContext.cancellationRulesText,
+                              fullText: trip.tariff_rules?.general_operator_policies || null,
+                              baggageRules:
+                                trip.tariff_rules?.baggage_rules ||
+                                (trip.flights || []).map((f: any) => f.baggage).filter(Boolean).join(" · ") ||
+                                null,
+                              penaltyTiers: trip.tariff_rules?.penalty_tiers || null,
+                              totalPackageCents: totalTripCents,
+                              departureDate: trip.travel_start_date,
+                              issuedAt: trip.created_at,
+                              cancellationDeadline: trip.tariff_rules?.cancellation_deadline || null,
+                              agencyPenaltyPct: trip.tariff_rules?.agency_penalty_pct ?? 30,
+                            })
+                          }
+                        />
+                      </div>
                     </div>
 
                     <div className="divide-y divide-border/60">
@@ -997,18 +1012,54 @@ export default function TripPortalPage() {
                 {/* Hospedagens Confirmadas (Suporta Multi-Hotel / Split Stay com Galerias) */}
                 {hasHotel && (
                   <div className="p-5 rounded-xl border border-border bg-card space-y-4">
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2 text-foreground font-bold text-sm">
                         <Hotel className="size-4 shrink-0 text-rose-500" />
                         <span>
                           {hotelsList.length > 1 ? `Hospedagens Reservadas (${hotelsList.length})` : "Hospedagem Reservada"}
                         </span>
                       </div>
-                      {tripContext.hotelConfirmationId && (
-                        <Badge variant="outline" className="text-xs font-mono">
-                          Reserva: {tripContext.hotelConfirmationId}
-                        </Badge>
-                      )}
+                      <div className="flex flex-wrap items-center gap-2">
+                        {tripContext.hotelConfirmationId && (
+                          <Badge variant="outline" className="text-xs font-mono">
+                            Reserva: {tripContext.hotelConfirmationId}
+                          </Badge>
+                        )}
+                        <SectionPolicyInfoButton
+                          label="Políticas do Hotel"
+                          onClick={() =>
+                            setActivePolicyModal({
+                              category: "hotel",
+                              title: `Políticas de Hospedagem — ${hotel?.hotel_name || hotel?.name || "Hotel"}`,
+                              subtitle: hotel?.address || hotel?.city || tripContext.destination,
+                              summaryText:
+                                hotel?.cancellation_policy ||
+                                trip.tariff_rules?.hotel_policies ||
+                                tripContext.cancellationRulesText,
+                              fullText: [
+                                hotel?.description,
+                                hotel?.child_policy ? `Política de Crianças: ${hotel.child_policy}` : null,
+                                hotel?.no_show_policy ? `No-Show: ${hotel.no_show_policy}` : null,
+                                hotel?.general_policies,
+                              ]
+                                .filter(Boolean)
+                                .join("\n\n") || null,
+                              extraMeta: [
+                                hotel?.checkin_time ? { label: "Horário Check-in", value: hotel.checkin_time } : null,
+                                hotel?.checkout_time ? { label: "Horário Check-out", value: hotel.checkout_time } : null,
+                                hotel?.phone ? { label: "Telefone do Hotel", value: hotel.phone } : null,
+                                hotel?.meal_plan ? { label: "Regime", value: hotel.meal_plan } : null,
+                              ].filter(Boolean) as Array<{ label: string; value: string }>,
+                              penaltyTiers: trip.tariff_rules?.penalty_tiers || null,
+                              totalPackageCents: totalTripCents,
+                              departureDate: trip.travel_start_date,
+                              issuedAt: trip.created_at,
+                              cancellationDeadline: trip.tariff_rules?.cancellation_deadline || null,
+                              agencyPenaltyPct: trip.tariff_rules?.agency_penalty_pct ?? 30,
+                            })
+                          }
+                        />
+                      </div>
                     </div>
 
                     <div className="space-y-3">
@@ -1069,10 +1120,42 @@ export default function TripPortalPage() {
                   <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-4">
                     {Array.isArray(trip.transfers) && trip.transfers.length > 0 && (
                       <div className="p-5 rounded-xl border border-border bg-card space-y-3">
-                        <div className="flex items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="text-sm font-bold text-foreground">
                             Traslados e Receptivo ({trip.transfers.length})
                           </span>
+                          <SectionPolicyInfoButton
+                            label="Regras do Transfer"
+                            onClick={() => {
+                              const firstTr = trip.transfers[0] || {};
+                              setActivePolicyModal({
+                                category: "transfer",
+                                title: "Políticas e Regras de Traslados",
+                                subtitle: firstTr.supplier || "Receptivo Local",
+                                summaryText:
+                                  trip.tariff_rules?.transfer_tour_policies ||
+                                  firstTr.observations ||
+                                  tripContext.cancellationRulesText,
+                                fullText: trip.transfers
+                                  .map((t: any) => t.description || t.notes)
+                                  .filter(Boolean)
+                                  .join("\n\n") || null,
+                                baggageRules: firstTr.baggage_rules || null,
+                                included: firstTr.included || null,
+                                notIncluded: firstTr.not_included || null,
+                                whatToBring: firstTr.what_to_bring || null,
+                                extraMeta: [
+                                  firstTr.emergency_phone ? { label: "Plantão Receptivo", value: firstTr.emergency_phone } : null,
+                                  firstTr.address ? { label: "Endereço Base", value: firstTr.address } : null,
+                                ].filter(Boolean) as Array<{ label: string; value: string }>,
+                                penaltyTiers: trip.tariff_rules?.penalty_tiers || null,
+                                totalPackageCents: totalTripCents,
+                                departureDate: trip.travel_start_date,
+                                issuedAt: trip.created_at,
+                                agencyPenaltyPct: trip.tariff_rules?.agency_penalty_pct ?? 30,
+                              });
+                            }}
+                          />
                         </div>
                         <div className="space-y-2">
                           {trip.transfers.map((tr: any, tIdx: number) => (
@@ -1097,10 +1180,47 @@ export default function TripPortalPage() {
 
                     {Array.isArray(trip.tours) && trip.tours.length > 0 && (
                       <div className="p-5 rounded-xl border border-border bg-card space-y-3">
-                        <div className="flex items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="text-sm font-bold text-foreground">
                             Passeios e Experiências ({trip.tours.length})
                           </span>
+                          <SectionPolicyInfoButton
+                            label="Regras e Detalhes"
+                            onClick={() => {
+                              const firstTour = trip.tours[0] || {};
+                              setActivePolicyModal({
+                                category: "tour",
+                                title: "Detalhes e Políticas dos Passeios",
+                                subtitle: `${trip.tours.length} passeio(s) / combo(s) vinculados`,
+                                summaryText:
+                                  trip.tariff_rules?.transfer_tour_policies ||
+                                  firstTour.observations ||
+                                  tripContext.cancellationRulesText,
+                                fullText: trip.tours
+                                  .map((t: any) =>
+                                    [
+                                      t.title,
+                                      t.description,
+                                      Array.isArray(t.options) && t.options.length > 0
+                                        ? `Opções: ${t.options.join(" | ")}`
+                                        : null,
+                                      t.observations,
+                                    ]
+                                      .filter(Boolean)
+                                      .join("\n"),
+                                  )
+                                  .join("\n\n") || null,
+                                included: firstTour.included || null,
+                                notIncluded: firstTour.not_included || null,
+                                whatToBring: firstTour.what_to_bring || null,
+                                penaltyTiers: trip.tariff_rules?.penalty_tiers || null,
+                                totalPackageCents: totalTripCents,
+                                departureDate: trip.travel_start_date,
+                                issuedAt: trip.created_at,
+                                agencyPenaltyPct: trip.tariff_rules?.agency_penalty_pct ?? 30,
+                              });
+                            }}
+                          />
                         </div>
                         <div className="space-y-3">
                           {trip.tours.map((tu: any, tuIdx: number) => {
@@ -1256,6 +1376,15 @@ export default function TripPortalPage() {
           {/* ABA 2: APRESENTAÇÃO DE PRÉ-EMBARQUE & CHECKLIST DE MALA */}
           {activeTab === "pre_embarque" && (
             <div className="space-y-6">
+              <DepartureDayVisualChecklistBanner
+                departureDate={trip.travel_start_date}
+                voucherUrl={vouchers?.[0]?.public_token ? `/voucher/${vouchers[0].public_token}` : null}
+                officialDocuments={officialDocuments}
+              />
+              <TravelerOperationalPreBoardingSection
+                tripId={trip.id}
+                portalContent={trip.portal_content}
+              />
               <SmartPackingChecklist tripId={trip.id} destination={tripContext.destination} />
               <PreBoardingPresentationStudio
                 tripId={trip.id}
@@ -1304,6 +1433,11 @@ export default function TripPortalPage() {
           {/* ABA 3: ROTEIRO DIA A DIA */}
           {activeTab === "roteiro" && (
             <div className="space-y-4">
+              <TravelerAgencyCurationAndMapSection
+                destination={tripContext.destination}
+                portalContent={trip.portal_content}
+                agencyWhatsapp={agency?.phone}
+              />
               {/* Bloco de Paradas Técnicas e Pontos de Encontro (Excursão / Rodoviário) */}
               {roadStops.length > 0 && (
                 <div className="p-5 rounded-lg border border-primary/20 bg-primary/5 space-y-3">
@@ -1579,6 +1713,33 @@ export default function TripPortalPage() {
                   <p className="text-lg font-bold text-foreground">{formatMoney(pendingCents)}</p>
                 </div>
               </div>
+
+              <TripPaymentReceiptCard
+                financialDetails={trip.financial_details}
+                operatorName={trip.operator_name}
+                totalTripCents={totalTripCents}
+              />
+
+              <PenaltyMiniTimer
+                tiers={trip.tariff_rules?.penalty_tiers}
+                agencyPenaltyPct={trip.tariff_rules?.agency_penalty_pct ?? 30}
+                totalPackageCents={totalTripCents}
+                onSimulateCancel={() =>
+                  setActivePolicyModal({
+                    category: "general",
+                    title: "Simulador de Cancelamento e Multas",
+                    subtitle: tripContext.destination,
+                    summaryText: tripContext.cancellationRulesText,
+                    fullText: trip.tariff_rules?.general_operator_policies || null,
+                    penaltyTiers: trip.tariff_rules?.penalty_tiers || null,
+                    totalPackageCents: totalTripCents,
+                    departureDate: trip.travel_start_date,
+                    issuedAt: trip.created_at,
+                    cancellationDeadline: trip.tariff_rules?.cancellation_deadline || null,
+                    agencyPenaltyPct: trip.tariff_rules?.agency_penalty_pct ?? 30,
+                  })
+                }
+              />
 
               <div className="p-4 rounded-lg border border-border bg-card space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -2081,6 +2242,14 @@ export default function TripPortalPage() {
           </div>
         </div>
       )}
+
+      <TripPoliciesAndPenaltyModal
+        open={Boolean(activePolicyModal)}
+        onOpenChange={(open) => {
+          if (!open) setActivePolicyModal(null);
+        }}
+        policy={activePolicyModal}
+      />
     </div>
   );
 }

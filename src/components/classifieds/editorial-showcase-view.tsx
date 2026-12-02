@@ -24,6 +24,7 @@ import { cn } from "@/lib/utils";
 import { TravelBookingDossierModal } from "./travel-booking-dossier-modal";
 import { TravelPromoFlyerModal } from "@/components/tourism/promotional-flyer/travel-promo-flyer-modal";
 import { TravelFlightItineraryCard } from "./travel-flight-itinerary-card";
+import { formatFlightStopsSummary } from "@/lib/tourism/flight-connections";
 import { NicheSpecificationsDisplay } from "@/components/common/niche-specifications-display";
 import { resolveClassifiedDetailedSpecs } from "@/lib/classifieds/canonical-specs-resolver";
 import { evaluateOfferLifecycleState } from "@/lib/travel/excelencia-offer-engine";
@@ -593,7 +594,17 @@ export function EditorialShowcaseView({
   const handleOpenAction = async () => {
     if (ctaDisabled) return;
 
-    if (classified?.id && !isCustomOrUnlistedQuote) {
+    const willOpenLeadForm = Boolean(
+      classified?.lead_form || classified?.form_id || classified?.attributes?.inquiry_config?.enabled,
+    );
+    const willOpenBookingDossier = Boolean(
+      !willOpenLeadForm &&
+        !isCustomOrUnlistedQuote &&
+        isTravel &&
+        (transportType === "airplane" || transportType === "aereo" || transportType === "cruise" || transportType === "combo"),
+    );
+
+    if (classified?.id && !isCustomOrUnlistedQuote && !willOpenLeadForm && !willOpenBookingDossier) {
       try {
         registerClassifiedLead({
           data: {
@@ -605,7 +616,7 @@ export function EditorialShowcaseView({
       } catch {}
     }
 
-    if (classified?.lead_form || classified?.form_id || classified?.attributes?.inquiry_config?.enabled) {
+    if (willOpenLeadForm) {
       setIsLeadFormModalOpen(true);
       return;
     }
@@ -615,7 +626,7 @@ export function EditorialShowcaseView({
       return;
     }
 
-    if (isTravel && (transportType === "airplane" || transportType === "aereo" || transportType === "cruise" || transportType === "combo")) {
+    if (willOpenBookingDossier) {
       setIsBookingDossierOpen(true);
       return;
     }
@@ -2174,8 +2185,17 @@ export function EditorialShowcaseView({
                           <ChevronRight className="size-3.5 shrink-0" />
                           <span className="font-mono font-bold text-foreground">{flightDetails.arrival_iata}</span>
                           {flightDetails.airline && <span className="text-xs">• {flightDetails.airline}</span>}
-                          {flightDetails.connections === 0 && <span className="text-xs text-emerald-600">• Direto</span>}
-                          {(flightDetails.connections ?? 0) > 0 && <span className="text-xs text-warning-strong">• {flightDetails.connections} escala(s)</span>}
+                          {(Number(flightDetails.connections ?? 0) === 0 && !flightDetails.connection_airports?.length) ? (
+                            <span className="text-xs text-emerald-600">• Direto</span>
+                          ) : (
+                            <span className="text-xs text-warning-strong">
+                              • {formatFlightStopsSummary({
+                                  stops_count: flightDetails.connections,
+                                  connection_airports: flightDetails.connection_airports,
+                                  connection_wait: flightDetails.connection_wait,
+                                })}
+                            </span>
+                          )}
                         </div>
                       )}
                       {(flightDetails.departure_time || flightDetails.arrival_time) && (
@@ -3366,6 +3386,22 @@ export function EditorialShowcaseView({
           initialForm={classified.lead_form || null}
           classifiedId={classified.id}
           classifiedTitle={classified.title}
+          prefillContext={{
+            title: classified.title,
+            destination:
+              classified?.attributes?.destination_city ||
+              classified?.attributes?.destination ||
+              classified.city ||
+              classified.title,
+            departureDate:
+              classified?.attributes?.departure_date ||
+              classified?.attributes?.flight_details?.departure_date ||
+              null,
+            returnDate:
+              classified?.attributes?.return_date ||
+              classified?.attributes?.flight_details?.return_date ||
+              null,
+          }}
           nicheId={nicheId}
           isOpen={isLeadFormModalOpen}
           onOpenChange={setIsLeadFormModalOpen}

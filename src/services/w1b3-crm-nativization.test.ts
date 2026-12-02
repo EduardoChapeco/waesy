@@ -120,6 +120,8 @@ describe("W1.B3 CRM Nativization & Tenant Isolation Suite", () => {
         state.eqs[col] = val;
         return chain;
       },
+      in: () => chain,
+      neq: () => chain,
       order: () => chain,
       limit: () => chain,
       maybeSingle: async () => ({
@@ -276,7 +278,7 @@ describe("W1.B3 CRM Nativization & Tenant Isolation Suite", () => {
     const arch = await archiveLead({
       data: { leadId, reason: "Sem resposta há 30d" },
     });
-    expect(arch).toEqual({ success: true, archivedFromStatus: "proposal" });
+    expect(arch).toEqual({ success: true, archivedFromStatus: "proposal", siblingArchivedIds: [] });
     expect(updates[0]).toMatchObject({ status: "archived" });
 
     const archived = await listArchivedLeads();

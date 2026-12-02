@@ -66,10 +66,26 @@ const SKILL_EXCLUSIVE_TOOL_MAP: Record<string, string[]> = {
   "web-agent": ["browser_navigate_url"],
   outbound_communication_dispatcher: ["send_connector_email", "send_outbound_webhook"],
   wallet_token_governor: ["deduct_wz_tokens"],
-  catalog: ["search_catalog_products", "query_master_catalog"],
-  lead_qualifier_sdr: ["crm_sync_qualified_lead_conversion", "crm_list_leads", "crm_create_lead"],
+  catalog: ["search_catalog_products", "query_master_catalog", "catalog_manage_products"],
+  lead_qualifier_sdr: [
+    "crm_sync_qualified_lead_conversion",
+    "crm_list_leads",
+    "crm_create_lead",
+    "crm_update_lead_stage_or_details",
+    "vitality_audit_forgotten_and_cooling",
+    "vitality_diagnose_conversations_ai",
+  ],
   ad_copywriter: ["meta_ads_diagnose_tracking", "simlab_generate_seven_sins_copy"],
-  inventory_forecaster: ["search_catalog_products", "query_master_catalog"],
+  inventory_forecaster: ["search_catalog_products", "query_master_catalog", "catalog_manage_products"],
+  support_auto_responder: [
+    "support_list_active_threads",
+    "support_get_tickets_overview",
+    "attendance_get_sector_overview",
+    "attendance_get_thread_conversation",
+    "vitality_audit_forgotten_and_cooling",
+  ],
+  commercial_proposal: ["proposals_list_store_proposals", "tourism_list_proposals", "crm_list_leads", "copilot_build_data_table"],
+  receipt_organizer: ["sales_get_performance_report", "fiscal_get_invoice_status", "financial_get_cash_flow_summary"],
 };
 
 export const CreateCustomSkillInputSchema = z.object({

@@ -65,12 +65,33 @@ export async function processMultiDomainPaymentWebhook(
   if (proposalId) {
     const { data: proposal } = await db
       .from("travel_proposals")
-      .select("id, store_id, lead_id, customer_id, title, destination_city, pricing")
+      .select("id, store_id, lead_id, customer_id, title, destination_city, pricing, status, acceptance_status")
       .eq("id", proposalId)
       .maybeSingle();
 
     if (proposal) {
       if (isPaid) {
+        if (proposal.status === "approved" && proposal.acceptance_status === "accepted") {
+          return {
+            status: "already_processed",
+            domain: "travel_proposal",
+            entityId: proposal.id,
+            provider,
+            eventId,
+          };
+        }
+        const expectedTotalCents = Number((proposal.pricing as any)?.total_cents || 0);
+        const expectedDepositCents = Number((proposal.pricing as any)?.deposit_cents || 0);
+        const minAcceptableCents = expectedDepositCents > 0 ? expectedDepositCents : expectedTotalCents;
+        if (minAcceptableCents > 0 && amountCents < minAcceptableCents) {
+          return {
+            status: "ignored",
+            domain: "travel_proposal",
+            entityId: proposal.id,
+            provider,
+            eventId,
+          };
+        }
         // Marca proposta como aprovada e aceite confirmado
         await db
           .from("travel_proposals")
@@ -81,23 +102,27 @@ export async function processMultiDomainPaymentWebhook(
           })
           .eq("id", proposal.id);
 
-        // Se vinculado ao CRM, avança Lead para 'won'
+        // Se vinculado ao CRM, avança Lead para 'won' e dispara Purchase CAPI / Google Data Manager
         if (proposal.lead_id) {
           const { data: leadRow } = await db
             .from("leads_crm")
-            .select("custom_fields")
+            .select("email, phone, full_name, custom_fields")
             .eq("id", proposal.lead_id)
             .maybeSingle();
 
-          const prevCustom = leadRow?.custom_fields && typeof leadRow.custom_fields === "object" ? leadRow.custom_fields : {};
+          const prevCustom =
+            leadRow?.custom_fields && typeof leadRow.custom_fields === "object"
+              ? (leadRow.custom_fields as Record<string, any>)
+              : {};
           await db
             .from("leads_crm")
             .update({
               status: "won",
               pipeline_stage: "won",
-              kanban_stage_key: "won",
               custom_fields: {
                 ...prevCustom,
+                kanban_stage_key: "won",
+                kanban_stage_purpose: "won",
                 online_payment: {
                   provider,
                   provider_ref: providerRef,
@@ -108,6 +133,46 @@ export async function processMultiDomainPaymentWebhook(
               updated_at: new Date().toISOString(),
             })
             .eq("id", proposal.lead_id);
+
+          try {
+            const { dispatchServerSidePixelConversion } = await import("./omnichannel-attribution.server");
+            await dispatchServerSidePixelConversion(db, {
+              storeId: proposal.store_id,
+              eventName: "Purchase",
+              eventId: `purchase_proposal_${proposal.id}`,
+              eventSource: "payment_webhook_proposal",
+              actionSource: "system_generated",
+              metaLeadgenId: prevCustom.meta_leadgen_id || prevCustom.attribution?.meta_leadgen_id || null,
+              leadId: proposal.lead_id,
+              email: leadRow?.email || null,
+              phone: leadRow?.phone || null,
+              fullName: leadRow?.full_name || null,
+              fbp: prevCustom.fbp || prevCustom.attribution?.fbp || null,
+              fbc: prevCustom.fbc || prevCustom.attribution?.fbc || null,
+              gclid: prevCustom.gclid || prevCustom.attribution?.gclid || null,
+              gbraid: prevCustom.gbraid || prevCustom.attribution?.gbraid || null,
+              wbraid: prevCustom.wbraid || prevCustom.attribution?.wbraid || null,
+              ctwaClid: prevCustom.ctwa_clid || prevCustom.attribution?.ctwa_clid || null,
+              clientIpAddress: prevCustom.ip_address || prevCustom.client_ip_address || null,
+              clientUserAgent: prevCustom.user_agent || prevCustom.client_user_agent || null,
+              campaignId: prevCustom.campaign_id || prevCustom.meta_campaign_id || null,
+              adId: prevCustom.ad_id || prevCustom.meta_ad_id || null,
+              customData: {
+                value: amountCents / 100,
+                currency: "BRL",
+                proposal_id: proposal.id,
+              },
+            });
+            const { stopActiveCadencesForContact } = await import("./marketing-cadence.server");
+            await stopActiveCadencesForContact(db, {
+              storeId: proposal.store_id,
+              leadId: proposal.lead_id,
+              phone: leadRow?.phone || null,
+              reason: "stopped_by_conversion",
+            });
+          } catch {
+            // Telemetria e pausa de cadencia nao-bloqueantes na liquidacao financeira
+          }
         }
 
         // Atualiza contrato pendente para 'completed' (valor válido do CHECK de contracts)
@@ -188,12 +253,12 @@ export async function processMultiDomainPaymentWebhook(
   const isTripRef = ref.startsWith("trip:") || ref.startsWith("tour:") || ref.startsWith("EXC-");
   let tripId: string | null = null;
   if (isTripRef) {
-    const rawCode = ref.replace(/^(trip:|tour:)/, "");
-    const { data: tripFound } = await db
-      .from("tourism_trips")
-      .select("id")
-      .or(`id.eq.${rawCode},trip_number.eq.${rawCode}`)
-      .maybeSingle();
+    const rawCode = ref.replace(/^(trip:|tour:)/, "").replace(/[^a-zA-Z0-9_-]/g, "");
+    const isCodeUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawCode);
+    const tripQuery = db.from("tourism_trips").select("id");
+    const { data: tripFound } = isCodeUuid
+      ? await tripQuery.eq("id", rawCode).maybeSingle()
+      : await tripQuery.eq("trip_number", rawCode).maybeSingle();
     if (tripFound?.id) tripId = tripFound.id;
   } else if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ref)) {
     const { data: tripCheck } = await db
@@ -207,21 +272,43 @@ export async function processMultiDomainPaymentWebhook(
   if (tripId) {
     const { data: trip } = await db
       .from("tourism_trips")
-      .select("id, store_id, customer_id, title, trip_number, portal_content")
+      .select("id, store_id, customer_id, title, trip_number, total_cents, payment_status, portal_content")
       .eq("id", tripId)
       .maybeSingle();
 
     if (trip) {
       if (isPaid) {
+        if ((trip as any).payment_status === "paid") {
+          return {
+            status: "already_processed",
+            domain: "tourism_trip",
+            entityId: trip.id,
+            provider,
+            eventId,
+          };
+        }
         const portal = trip.portal_content && typeof trip.portal_content === "object" ? trip.portal_content : {};
+        const expectedDepositCents = Number((portal as any).deposit_cents || 0);
+        const expectedTotalCents = Number((trip as any).total_cents || 0);
+        const isPartialDeposit = expectedDepositCents > 0 && amountCents >= expectedDepositCents && amountCents < expectedTotalCents;
+        if (expectedTotalCents > 0 && amountCents < (expectedDepositCents > 0 ? expectedDepositCents : expectedTotalCents)) {
+          return {
+            status: "ignored",
+            domain: "tourism_trip",
+            entityId: trip.id,
+            provider,
+            eventId,
+          };
+        }
+        const nextPaymentStatus = isPartialDeposit ? "partial" : "paid";
         await db
           .from("tourism_trips")
           .update({
             status: "confirmed",
-            payment_status: "paid",
+            payment_status: nextPaymentStatus,
             portal_content: {
               ...portal,
-              payment_status: "paid",
+              payment_status: nextPaymentStatus,
               paid_amount_cents: amountCents,
               paid_at: new Date().toISOString(),
               gateway_ref: providerRef,
@@ -314,6 +401,107 @@ export async function processMultiDomainPaymentWebhook(
   });
 
   if (!rpcError && rpcData) {
+    if (isPaid && orderId) {
+      try {
+        const { data: ord } = await db
+          .from("orders")
+          .select(
+            "id, store_id, total_cents, customer_snapshot, fbp, fbc, gclid, gbraid, wbraid, ctwa_clid, client_ip_address, client_user_agent, external_campaign_id, external_ad_id, attribution_snapshot",
+          )
+          .eq("id", orderId)
+          .maybeSingle();
+
+        const resolvedOrd =
+          ord ||
+          (
+            await db
+              .from("orders")
+              .select("id, store_id, total_cents, customer_snapshot")
+              .eq("id", orderId)
+              .maybeSingle()
+          ).data;
+
+        if (resolvedOrd?.store_id) {
+          const custSnap =
+            (resolvedOrd as any).customer_snapshot && typeof (resolvedOrd as any).customer_snapshot === "object"
+              ? ((resolvedOrd as any).customer_snapshot as Record<string, any>)
+              : {};
+          const attrSnap =
+            (resolvedOrd as any).attribution_snapshot && typeof (resolvedOrd as any).attribution_snapshot === "object"
+              ? ((resolvedOrd as any).attribution_snapshot as Record<string, any>)
+              : {};
+
+          const nowIso = new Date().toISOString();
+          await db
+            .from("abandoned_carts_log")
+            .update({
+              status: "recovered",
+              recovered_order_id: resolvedOrd.id,
+              updated_at: nowIso,
+            })
+            .eq("store_id", resolvedOrd.store_id)
+            .in("status", ["pending", "contacted"])
+            .eq("recovered_order_id", resolvedOrd.id);
+
+          if (custSnap.phone || custSnap.email) {
+            let contactCartQuery = db
+              .from("abandoned_carts_log")
+              .update({
+                status: "recovered",
+                recovered_order_id: resolvedOrd.id,
+                updated_at: nowIso,
+              })
+              .eq("store_id", resolvedOrd.store_id)
+              .in("status", ["pending", "contacted"]);
+            if (custSnap.phone) {
+              contactCartQuery = contactCartQuery.eq("guest_phone", String(custSnap.phone));
+            } else if (custSnap.email) {
+              contactCartQuery = contactCartQuery.eq("guest_email", String(custSnap.email).trim().toLowerCase());
+            }
+            await contactCartQuery.then(() => null, () => null);
+          }
+
+          const { dispatchServerSidePixelConversion } = await import("./omnichannel-attribution.server");
+          await dispatchServerSidePixelConversion(db, {
+            storeId: resolvedOrd.store_id,
+            eventName: "Purchase",
+            eventId: `purchase_${resolvedOrd.id}`,
+            eventSource: "payment_webhook_order",
+            actionSource: attrSnap.meta_leadgen_id ? "system_generated" : "website",
+            metaLeadgenId: attrSnap.meta_leadgen_id || null,
+            email: custSnap.email || null,
+            phone: custSnap.phone || null,
+            fullName: custSnap.name || custSnap.full_name || null,
+            fbp: (resolvedOrd as any).fbp || attrSnap.fbp || null,
+            fbc: (resolvedOrd as any).fbc || attrSnap.fbc || null,
+            gclid: (resolvedOrd as any).gclid || attrSnap.gclid || null,
+            gbraid: (resolvedOrd as any).gbraid || attrSnap.gbraid || null,
+            wbraid: (resolvedOrd as any).wbraid || attrSnap.wbraid || null,
+            ctwaClid: (resolvedOrd as any).ctwa_clid || attrSnap.ctwaClid || null,
+            clientIpAddress: (resolvedOrd as any).client_ip_address || null,
+            clientUserAgent: (resolvedOrd as any).client_user_agent || null,
+            campaignId: (resolvedOrd as any).external_campaign_id || attrSnap.campaignId || null,
+            adId: (resolvedOrd as any).external_ad_id || attrSnap.adId || null,
+            sourceUrl: attrSnap.landingUrl || null,
+            customData: {
+              order_id: resolvedOrd.id,
+              value: Number(resolvedOrd.total_cents || amountCents || 0) / 100,
+              currency: "BRL",
+            },
+          });
+
+          const { stopActiveCadencesForContact } = await import("./marketing-cadence.server");
+          await stopActiveCadencesForContact(db, {
+            storeId: resolvedOrd.store_id,
+            phone: custSnap.phone || null,
+            reason: "stopped_by_conversion",
+          });
+        }
+      } catch {
+        // Telemetria server-side Purchase nao bloqueia confirmacao de pagamento
+      }
+    }
+
     return {
       status: "processed",
       domain: "orders",

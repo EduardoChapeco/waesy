@@ -7,6 +7,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { toast } from "sonner";
+import { formatMoney } from "@/lib/money";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -55,13 +56,6 @@ function MySalesErrorState({ reset }: { reset: () => void }) {
       </Button>
     </div>
   );
-}
-
-function formatMoney(cents?: number | null) {
-  return ((cents || 0) / 100).toLocaleString("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-  });
 }
 
 function MySalesAndAgencyDashboardPage() {

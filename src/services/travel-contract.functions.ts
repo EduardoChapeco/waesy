@@ -359,12 +359,36 @@ export const createContractFromProposal = createServerFn({ method: "POST" })
 	 z.object({
 	 proposalId: z.string().uuid(),
 	 clientDocument: z.string().max(32).optional(),
+	 allowAdminOverride: z.boolean().optional(),
 	})
 	)
 	.handler(async ({ data: input }): Promise<{ success: boolean; id: string; publicToken: string }> => {
 	 const supabase = getServerClient();
 	 const identity = await requireStaff();
 	 if (!identity.id || !identity.store_id) throw new Error("Sessão staff sem loja ativa.");
+
+	 if (input.allowAdminOverride) {
+	   const { data: propRow } = await supabase
+	     .from("travel_proposals")
+	     .select("*")
+	     .eq("id", input.proposalId)
+	     .eq("store_id", identity.store_id)
+	     .maybeSingle();
+	   if (propRow) {
+	     const { ensureStaffProposalAcceptanceForAction } = await import(
+	       "./travel-proposal-staff-acceptance.server"
+	     );
+	     await ensureStaffProposalAcceptanceForAction({
+	       supabase,
+	       storeId: identity.store_id,
+	       proposalId: input.proposalId,
+	       actorProfileId: identity.id,
+	       proposalRow: propRow as Record<string, any>,
+	       clientDocument: input.clientDocument ?? null,
+	       reason: "staff_direct_contract_emission",
+	     });
+	   }
+	 }
 
 	 const { data: result, error } = await supabase.rpc("create_staff_travel_contract_from_proposal", {
 	 p_proposal_id: input.proposalId,

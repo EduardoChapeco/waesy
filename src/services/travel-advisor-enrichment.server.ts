@@ -11,6 +11,8 @@ import type {
   TravelProposalOptionDTO,
 } from "./travel-proposal.functions";
 import { getActiveSecretForProvider } from "./secret-vault.functions";
+import { formatFlightStopsSummary } from "@/lib/tourism/flight-connections";
+import { resolveFlightSegmentDirection } from "@/lib/tourism/proposal-normalization";
 
 const PUBLIC_FETCH_USER_AGENT = "WaesyTravelAdvisor/1.0 (+https://waesy.com.br)";
 const DEFAULT_HTTP_TIMEOUT_MS = 3200;
@@ -696,22 +698,15 @@ function formatFlightSummary(flights: FlightSegmentDTO[]): string {
   if (!Array.isArray(flights) || flights.length === 0) return "Não especificado detalhadamente na cotação";
   return flights
     .map((f, idx) => {
-      const dir = f.leg || (f.type === "return" ? "Volta" : f.type === "outbound" ? "Ida" : `Trecho ${idx + 1}`);
+      const dir = resolveFlightSegmentDirection(f as any, idx, flights as any[]);
+      const dirLabel = dir === "ida" ? "Ida" : dir === "volta" ? "Volta" : `Trecho ${idx + 1}`;
       const airline = [f.airline_name || f.airline, f.flight_number].filter(Boolean).join(" ");
       const route = `${f.origin_iata || f.origin_city || f.origin || "Origem"} -> ${f.destination_iata || f.destination_city || f.destination || "Destino"}`;
       const timing = [f.departure_date, f.departure_time && f.arrival_time ? `${f.departure_time}-${f.arrival_time}` : f.departure_time]
         .filter(Boolean)
         .join(" ");
-      const stops =
-        typeof f.stops_count === "number"
-          ? f.stops_count === 0
-            ? "Voo direto"
-            : `${f.stops_count} parada(s)`
-          : typeof f.stops === "number"
-            ? f.stops === 0
-              ? "Voo direto"
-              : `${f.stops} parada(s)`
-            : "";
+      const stops = formatFlightStopsSummary(f);
+      const duration = f.total_duration || f.duration ? `Duração: ${f.total_duration || f.duration}` : "";
       const bag =
         f.baggage && typeof f.baggage === "string"
           ? `Bagagem: ${f.baggage}`
@@ -720,7 +715,7 @@ function formatFlightSummary(flights: FlightSegmentDTO[]): string {
             : typeof f.baggage_included === "string" && f.baggage_included
               ? `Bagagem: ${f.baggage_included}`
               : "";
-      return [dir, airline || "Companhia aérea cotada", route, timing, stops, f.cabin_class, bag].filter(Boolean).join(" | ");
+      return [dirLabel, airline || "Companhia aérea cotada", route, timing, stops, duration, f.cabin_class, bag].filter(Boolean).join(" | ");
     })
     .join("\n  ");
 }
@@ -891,6 +886,43 @@ export function buildFullProposalAdvisorContext(
     }
   }
 
+  const policyLines: string[] = [];
+  const pol = webPage?.policies_config;
+  const cf = (proposal.custom_fields && typeof proposal.custom_fields === "object" ? proposal.custom_fields : {}) as Record<string, any>;
+  if (pol?.agency_policies) policyLines.push(`Políticas da Agência: ${sanitizeUntrustedSnippet(pol.agency_policies, 1500)}`);
+  if (pol?.general_policies) policyLines.push(`Políticas Gerais da Viagem: ${sanitizeUntrustedSnippet(pol.general_policies, 1500)}`);
+  if (pol?.cancellation_rules || cf.cancellation_policy || (proposal as any).cancellation_policy) {
+    policyLines.push(
+      `Política de Cancelamento/Remarcação: ${sanitizeUntrustedSnippet(
+        pol?.cancellation_rules || cf.cancellation_policy || (proposal as any).cancellation_policy || "",
+        1200,
+      )}`,
+    );
+  }
+  if (pol?.baggage_rules) policyLines.push(`Regras de Bagagem: ${sanitizeUntrustedSnippet(pol.baggage_rules, 800)}`);
+  if (pol?.documentation_rules || cf.boarding_requirements || (proposal as any).boarding_requirements) {
+    policyLines.push(
+      `Documentação e Embarque: ${sanitizeUntrustedSnippet(
+        pol?.documentation_rules || cf.boarding_requirements || (proposal as any).boarding_requirements || "",
+        1000,
+      )}`,
+    );
+  }
+  if (pol?.payment_rules || proposal.pricing?.payment_terms) {
+    policyLines.push(
+      `Regras de Pagamento: ${sanitizeUntrustedSnippet(pol?.payment_rules || proposal.pricing?.payment_terms || "", 800)}`,
+    );
+  }
+
+  const knowledgeDocs = Array.isArray(webPage?.advisor_knowledge_docs) ? webPage.advisor_knowledge_docs : [];
+  const knowledgeLines = knowledgeDocs
+    .filter((d) => d && (d.extracted_text || d.name))
+    .slice(0, 8)
+    .map(
+      (d) =>
+        `[Documento Anexo (${d.category}): ${sanitizeUntrustedSnippet(d.name, 120)}]\n${sanitizeUntrustedSnippet(d.extracted_text || "", 2400)}`,
+    );
+
   return [
     `Título: ${proposal.title || "Proposta de Viagem"}`,
     `Destino: ${proposal.destination_city || proposal.destination || "Não informado"}`,
@@ -903,6 +935,8 @@ export function buildFullProposalAdvisorContext(
     transfers,
     tours,
     webPageLines.length > 0 ? `\nDetalhes Editoriais & Comerciais da Página Web:\n  ${webPageLines.join("\n  ")}` : "",
+    policyLines.length > 0 ? `\nPolíticas da Agência e Regras Gerais:\n  ${policyLines.join("\n  ")}` : "",
+    knowledgeLines.length > 0 ? `\nBase Documental Anexada (PDFs de Tarifas/Políticas/Infos):\n  ${knowledgeLines.join("\n  ")}` : "",
     proposal.special_notes ? `Observações da agência: ${sanitizeUntrustedSnippet(proposal.special_notes, 500)}` : "",
   ]
     .filter(Boolean)

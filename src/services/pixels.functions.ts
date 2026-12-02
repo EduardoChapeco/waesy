@@ -72,6 +72,8 @@ export interface StorePixelConfigDTO {
   meta_domain_verification?: string | null;
   google_ads_id?: string | null;
   google_ads_conversion_label?: string | null;
+  google_ads_conversion_action_id?: string | null;
+  google_login_customer_id?: string | null;
   google_analytics_id?: string | null;
   ga4_api_secret_configured?: boolean;
   google_site_verification?: string | null;
@@ -160,14 +162,14 @@ export const getStorePixelConfig = createServerFn({ method: "GET" })
     if (!targetStoreId) throw new Error("Identificador da loja não fornecido.");
 
     let { data: config, error } = await (supabase.from("store_pixel_configs") as any)
-      .select("id, store_id, meta_pixel_id, meta_capi_token, meta_test_event_code, google_ads_id, google_ads_conversion_label, ga4_measurement_id, gtm_id, tiktok_pixel_id, google_site_verification, meta_domain_verification, track_page_views, track_whatsapp_leads, track_catalog_views, track_quotes, track_purchases, updated_at")
+      .select("id, store_id, meta_pixel_id, meta_capi_token, meta_test_event_code, google_ads_id, google_ads_conversion_label, google_ads_conversion_action_id, google_login_customer_id, ga4_measurement_id, gtm_id, tiktok_pixel_id, google_site_verification, meta_domain_verification, track_page_views, track_whatsapp_leads, track_catalog_views, track_quotes, track_purchases, updated_at")
       .eq("store_id", targetStoreId)
       .maybeSingle();
 
     if (error && /column|does not exist|schema/i.test(error.message || "")) {
       ({ data: config, error } = await supabase
         .from("store_pixel_configs")
-        .select("id, store_id, meta_pixel_id, meta_capi_token, meta_test_event_code, google_ads_id, google_ads_conversion_label, ga4_measurement_id, track_page_views, track_whatsapp_leads, track_catalog_views, track_quotes, track_purchases, updated_at")
+        .select("id, store_id, meta_pixel_id, meta_capi_token, meta_test_event_code, google_ads_id, google_ads_conversion_label, ga4_measurement_id, gtm_id, tiktok_pixel_id, google_site_verification, meta_domain_verification, track_page_views, track_whatsapp_leads, track_catalog_views, track_quotes, track_purchases, updated_at")
         .eq("store_id", targetStoreId)
         .maybeSingle());
     }
@@ -248,6 +250,8 @@ export const getStorePixelConfig = createServerFn({ method: "GET" })
       meta_test_event_code_configured: Boolean(metaPayload?.test_event_code || (config as any).meta_test_event_code),
       ga4_api_secret_configured: Boolean(ga4Payload?.api_secret || legacyGa4SecretPresent),
       google_ads_id: publicGoogleAdsId || storeSettings.google_ads_id || null,
+      google_ads_conversion_action_id: (config as any).google_ads_conversion_action_id || null,
+      google_login_customer_id: (config as any).google_login_customer_id || null,
     };
   });
 
@@ -264,6 +268,8 @@ export const saveStorePixelConfig = createServerFn({ method: "POST" })
       meta_domain_verification: z.string().optional().nullable(),
       google_ads_id: z.string().optional().nullable(),
       google_ads_conversion_label: z.string().optional().nullable(),
+      google_ads_conversion_action_id: z.string().optional().nullable(),
+      google_login_customer_id: z.string().optional().nullable(),
       google_analytics_id: z.string().optional().nullable(),
       ga4_api_secret: z.string().optional().nullable(),
       google_site_verification: z.string().optional().nullable(),
@@ -355,6 +361,12 @@ export const saveStorePixelConfig = createServerFn({ method: "POST" })
       meta_test_event_code: null,
       google_ads_id: conversionId.trim() || null,
       google_ads_conversion_label: data.google_ads_conversion_label?.trim() || null,
+      ...(data.google_ads_conversion_action_id !== undefined
+        ? { google_ads_conversion_action_id: data.google_ads_conversion_action_id?.trim() || null }
+        : {}),
+      ...(data.google_login_customer_id !== undefined
+        ? { google_login_customer_id: data.google_login_customer_id?.replace(/\D/g, "") || null }
+        : {}),
       ga4_measurement_id: data.google_analytics_id?.trim() || null,
       gtm_id: data.gtm_id?.trim() || null,
       tiktok_pixel_id: data.tiktok_pixel_id?.trim() || null,
@@ -375,6 +387,8 @@ export const saveStorePixelConfig = createServerFn({ method: "POST" })
 
     if (error && /column|does not exist|schema/i.test(error.message || "")) {
       const corePayload = { ...fullPayload };
+      delete corePayload.google_ads_conversion_action_id;
+      delete corePayload.google_login_customer_id;
       delete corePayload.gtm_id;
       delete corePayload.tiktok_pixel_id;
       delete corePayload.google_site_verification;
@@ -535,6 +549,9 @@ export const dispatchMetaCapiEvent = createServerFn({ method: "POST" })
         "SubmitApplication",
       ]),
       eventId: z.string().min(1).max(200),
+      actionSource: z
+        .enum(["website", "system_generated", "business_messaging", "app", "physical_store", "other"])
+        .optional(),
       eventSourceUrl: z.string().optional(),
       testEventCode: z.string().optional(),
       sourcePixelId: z.string().uuid().optional().nullable(),
@@ -553,6 +570,7 @@ export const dispatchMetaCapiEvent = createServerFn({ method: "POST" })
           fbp: z.string().optional(),
           fbc: z.string().optional(),
           externalId: z.string().optional(),
+          metaLeadId: z.string().optional().nullable(),
         })
         .optional(),
     })
@@ -560,15 +578,33 @@ export const dispatchMetaCapiEvent = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const supabase = getServerClient();
     const identity = await getServerIdentity().catch(() => null);
-    const tenantStoreId = identity?.store_id || await resolveTenantStoreId();
-    if (tenantStoreId && tenantStoreId !== data.storeId) {
-      throw new Error("Contexto de loja inválido para o despacho CAPI.");
-    }
-    if (!tenantStoreId) {
+    const isAuthenticatedStoreMember = Boolean(identity?.store_id && identity.store_id === data.storeId);
+    const isPlatformAdmin = Boolean((identity as any)?.isPlatformAdmin || identity?.role === "platform_admin" || identity?.role === "master");
+
+    if (!isAuthenticatedStoreMember && !isPlatformAdmin) {
       const publicEvents = new Set(["PageView", "ViewContent", "AddToCart", "InitiateCheckout", "Contact", "Lead"]);
-      if (!publicEvents.has(data.eventName)) {
+      if (data.eventName === "Purchase") {
+        // Zero-Trust: Visitante civil/anônimo só pode disparar Purchase CAPI se apresentar order_id / order_token real da loja
+        const orderIdCandidate = String(data.customData?.order_id || "").trim();
+        const orderTokenCandidate = String(data.customData?.order_token || "").trim();
+        let verifiedOrder = false;
+        if (orderIdCandidate || orderTokenCandidate) {
+          const ordQuery = supabase
+            .from("orders")
+            .select("id, store_id, status")
+            .eq("store_id", data.storeId);
+          const { data: ordRow } = orderIdCandidate
+            ? await ordQuery.eq("id", orderIdCandidate).maybeSingle()
+            : await ordQuery.eq("public_token", orderTokenCandidate).maybeSingle();
+          verifiedOrder = Boolean(ordRow?.id);
+        }
+        if (!verifiedOrder) {
+          throw new Error("Evento CAPI Purchase público exige pedido real verificado na loja.");
+        }
+      } else if (!publicEvents.has(data.eventName)) {
         throw new Error("Evento CAPI transacional exige tenant autenticado ou contexto server-side.");
       }
+
       const { data: publicStore, error: publicStoreError } = await supabase
         .from("stores")
         .select("id, is_active")
@@ -688,38 +724,76 @@ export const dispatchMetaCapiEvent = createServerFn({ method: "POST" })
     if (data.userData?.externalId) {
       hashedUserData.external_id = [hashSha256(data.userData.externalId.trim().toLowerCase())];
     }
-    let req: Request | null = null;
-    try {
-      const { getRequest } = await import("@tanstack/start-server-core");
-      req = getRequest();
-    } catch {}
-    const requestUrl = req?.url ? new URL(req.url) : null;
-    const cookieHeader = req?.headers.get("cookie") || "";
-    const readCookie = (name: string) => cookieHeader.match(new RegExp(`(?:^|;\\s*)${name}=([^;]+)`))?.[1] || null;
-    const requestFbp = readCookie("_fbp");
-    const requestFbc = readCookie("_fbc") || (requestUrl?.searchParams.get("fbclid") ? `fb.1.${Date.now()}.${requestUrl.searchParams.get("fbclid")}` : null);
-    if (requestFbp || data.userData?.fbp) hashedUserData.fbp = (requestFbp || data.userData?.fbp || "").trim();
-    if (requestFbc || data.userData?.fbc) hashedUserData.fbc = (requestFbc || data.userData?.fbc || "").trim();
-    const { getRealClientIP } = await import("@/lib/network-telemetry.server");
-    const resolvedIp = (req ? getRealClientIP(req) : null) || data.userData?.clientIpAddress || null;
-    if (resolvedIp) {
-      hashedUserData.client_ip_address = resolvedIp;
+    // Determina action_source segundo especificacao Meta Conversions API + Conversion Leads CRM:
+    // Eventos originados no CRM/Kanban DEVEM usar "system_generated" e NUNCA ler cookies/IP do vendedor logado!
+    const isCrmBackendEvent =
+      data.actionSource === "system_generated" ||
+      data.customData?.lead_event_source === "crm_pipeline" ||
+      data.customData?.lead_event_source === "Waesy CRM" ||
+      data.eventName === "QualifiedLead";
+    const effectiveActionSource =
+      data.actionSource || (isCrmBackendEvent ? "system_generated" : "website");
+
+    // Meta Lead Ads CRM: `user_data.lead_id` DEVE ser enviado SEM hash (15-17 digitos)
+    const rawMetaLeadId = String(data.userData?.metaLeadId || "").replace(/\D/g, "");
+    if (rawMetaLeadId.length >= 10 && rawMetaLeadId.length <= 22) {
+      const asSafeInt = Number(rawMetaLeadId);
+      hashedUserData.lead_id = Number.isSafeInteger(asSafeInt) ? asSafeInt : rawMetaLeadId;
     }
-    const resolvedUa = req?.headers.get("user-agent") || data.userData?.clientUserAgent;
-    if (resolvedUa) {
-      hashedUserData.client_user_agent = resolvedUa;
+
+    let req: Request | null = null;
+    if (effectiveActionSource === "website") {
+      try {
+        const { getRequest } = await import("@tanstack/start-server-core");
+        req = getRequest();
+      } catch {}
+    }
+
+    if (effectiveActionSource === "website") {
+      const requestUrl = req?.url ? new URL(req.url) : null;
+      const cookieHeader = req?.headers.get("cookie") || "";
+      const readCookie = (name: string) => cookieHeader.match(new RegExp(`(?:^|;\\s*)${name}=([^;]+)`))?.[1] || null;
+      const requestFbp = readCookie("_fbp");
+      const requestFbc =
+        readCookie("_fbc") ||
+        (requestUrl?.searchParams.get("fbclid") ? `fb.1.${Date.now()}.${requestUrl.searchParams.get("fbclid")}` : null);
+      const resolvedFbp = (data.userData?.fbp || requestFbp || "").trim();
+      const resolvedFbc = (data.userData?.fbc || requestFbc || "").trim();
+      if (resolvedFbp) hashedUserData.fbp = resolvedFbp;
+      if (resolvedFbc) hashedUserData.fbc = resolvedFbc;
+
+      const { getRealClientIP } = await import("@/lib/network-telemetry.server");
+      const resolvedIp = data.userData?.clientIpAddress || (req ? getRealClientIP(req) : null) || null;
+      if (resolvedIp) hashedUserData.client_ip_address = resolvedIp;
+      const resolvedUa = data.userData?.clientUserAgent || req?.headers.get("user-agent");
+      if (resolvedUa) hashedUserData.client_user_agent = resolvedUa;
+    } else {
+      // Modo CRM / System-Generated / Business-Messaging: usa estritamente os dados persistidos do Lead/Comprador
+      if (data.userData?.fbp?.trim()) hashedUserData.fbp = data.userData.fbp.trim();
+      if (data.userData?.fbc?.trim()) hashedUserData.fbc = data.userData.fbc.trim();
+      if (data.userData?.clientIpAddress?.trim()) hashedUserData.client_ip_address = data.userData.clientIpAddress.trim();
+      if (data.userData?.clientUserAgent?.trim()) hashedUserData.client_user_agent = data.userData.clientUserAgent.trim();
     }
 
     const eventPayload: Record<string, any> = {
       event_name: data.eventName,
       event_id: data.eventId,
       event_time: Math.floor(Date.now() / 1000),
-      action_source: "website",
-      event_source_url: req?.url || data.eventSourceUrl || undefined,
+      action_source: effectiveActionSource,
+      ...(effectiveActionSource === "website"
+        ? { event_source_url: data.eventSourceUrl || req?.url || undefined }
+        : {}),
       user_data: hashedUserData,
       custom_data: {
         ...(data.customData || {}),
-        lead_event_source: data.eventName === "QualifiedLead" ? "crm_qualification" : (data.customData?.lead_event_source || "waesy_hub"),
+        ...(effectiveActionSource === "system_generated"
+          ? { event_source: "crm", lead_event_source: "Waesy CRM" }
+          : {
+              lead_event_source:
+                data.eventName === "QualifiedLead"
+                  ? "crm_qualification"
+                  : data.customData?.lead_event_source || "waesy_hub",
+            }),
       },
     };
 
@@ -738,7 +812,7 @@ export const dispatchMetaCapiEvent = createServerFn({ method: "POST" })
 
       try {
         const res = await fetch(
-          `https://graph.facebook.com/v19.0/${encodeURIComponent(target.externalPixelId)}/events?access_token=${encodeURIComponent(target.token)}`,
+          `https://graph.facebook.com/v22.0/${encodeURIComponent(target.externalPixelId)}/events?access_token=${encodeURIComponent(target.token)}`,
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -783,6 +857,27 @@ export const dispatchMetaCapiEvent = createServerFn({ method: "POST" })
     }
 
     if (sentCount === 0) {
+      if (targets.length > 0 && !isCrmBackendEvent) {
+        try {
+          const { recordMarketingOutboxEntry } = await import("@/services/marketing-credentials.server");
+          const firstTarget = targets[0];
+          const firstPayload: Record<string, any> = { data: [eventPayload] };
+          const tc = (data.testEventCode || firstTarget.testEventCode || "").trim();
+          if (tc) firstPayload.test_event_code = tc;
+          await recordMarketingOutboxEntry({
+            db: supabase,
+            storeId: data.storeId,
+            eventId: data.eventId,
+            eventName: data.eventName,
+            actionSource: effectiveActionSource,
+            targetChannel: "meta_capi",
+            payload: { pixel_id: firstTarget.externalPixelId, body: firstPayload },
+            delivered: false,
+            errorText: typeof perPixelResults[0]?.error === "string" ? perPixelResults[0].error : JSON.stringify(perPixelResults[0]?.error || "CAPI error"),
+            responseData: perPixelResults[0] || null,
+          });
+        } catch {}
+      }
       return {
         sent: false,
         error: perPixelResults[0]?.error || "CAPI error",
@@ -1030,12 +1125,28 @@ export const dispatchClosedLoopLeadQualification = createServerFn({ method: "POS
       adId: z.string().optional().nullable(),
       formId: z.string().optional().nullable(),
       nicheId: z.string().optional().nullable(),
+      metaLeadgenId: z.string().optional().nullable(),
+      customEventNameOverride: z
+        .enum([
+          "Lead",
+          "Contact",
+          "QualifiedLead",
+          "Schedule",
+          "InitiateCheckout",
+          "Purchase",
+          "SubmitApplication",
+        ])
+        .optional()
+        .nullable(),
     })
   )
   .handler(async ({ data }) => {
     const identity = await getServerIdentity();
-    assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "content"]);
-    if (identity.store_id !== data.storeId) throw new Error("Lead fora do tenant autenticado.");
+    const isPlatformAdmin = Boolean((identity as any)?.isPlatformAdmin || identity?.role === "platform_admin" || identity?.role === "master");
+    if (!isPlatformAdmin) {
+      assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "content"]);
+      if (identity.store_id !== data.storeId) throw new Error("Lead fora do tenant autenticado.");
+    }
 
     const stageResolution = resolveKanbanStageSynonym(data.stage);
     const effectivePurpose = data.stagePurpose || stageResolution.purpose;
@@ -1054,29 +1165,35 @@ export const dispatchClosedLoopLeadQualification = createServerFn({ method: "POS
 
     const hasPurchaseValue = (data.conversionValue || 0) > 0;
     const qualificationTier = isWon ? "won" : isSql ? "sql" : isMql ? "mql" : "raw";
-    const metaEventName = isWon && hasPurchaseValue
-      ? "Purchase"
-      : isWon || isSql
-        ? "QualifiedLead"
-        : "Lead";
-    const gaEventName = isWon && hasPurchaseValue
-      ? "purchase"
-      : isSql
-        ? "qualify_lead"
-        : "generate_lead";
+    const metaEventName =
+      data.customEventNameOverride ||
+      (isWon && hasPurchaseValue
+        ? "Purchase"
+        : isWon || isSql
+          ? "QualifiedLead"
+          : "Lead");
+    const gaEventName =
+      metaEventName === "Purchase" || (isWon && hasPurchaseValue)
+        ? "purchase"
+        : isSql || metaEventName === "QualifiedLead" || metaEventName === "Schedule"
+          ? "qualify_lead"
+          : "generate_lead";
     const eventId = data.eventId || `lead_${data.leadId}_${stageResolution.matchedStageKey}`;
 
-    const results: { meta?: any; google?: any } = {};
+    const results: { meta?: any; google?: any; googleDataManager?: any } = {};
     const supabase = getServerClient();
+    const { dispatchGoogleDataManagerConversion, recordMarketingOutboxEntry } = await import(
+      "@/services/marketing-credentials.server"
+    );
 
-    // 1. Disparo Meta CAPI (Multi-Pixel com roteamento por campanha/anuncio/formulario/nicho)
+    // 1. Disparo Meta CAPI (system_generated + user_data.lead_id sem hash conforme Meta Conversion Leads CRM)
     try {
       results.meta = await dispatchMetaCapiEvent({
         data: {
           storeId: data.storeId,
           eventName: metaEventName,
           eventId,
-          eventSourceUrl: data.sourceUrl || undefined,
+          actionSource: "system_generated",
           sourcePixelId: data.sourcePixelId || null,
           campaignId: data.campaignId || null,
           adId: data.adId || null,
@@ -1090,6 +1207,7 @@ export const dispatchClosedLoopLeadQualification = createServerFn({ method: "POS
             fbp: data.fbp || undefined,
             fbc: data.fbc || undefined,
             externalId: data.profileId || data.leadId,
+            metaLeadId: data.metaLeadgenId || undefined,
           },
           customData: {
             crm_stage: stageResolution.matchedStageKey,
@@ -1102,7 +1220,8 @@ export const dispatchClosedLoopLeadQualification = createServerFn({ method: "POS
             ...(data.formId ? { form_id: data.formId } : {}),
             value: data.conversionValue || 0,
             currency: "BRL",
-            lead_event_source: "crm_pipeline",
+            event_source: "crm",
+            lead_event_source: "Waesy CRM",
           },
         },
       });
@@ -1110,7 +1229,74 @@ export const dispatchClosedLoopLeadQualification = createServerFn({ method: "POS
       results.meta = { sent: false, error: err?.message };
     }
 
-    // 2. Disparo Google Ads Enhanced Conversions / GA4 Measurement Protocol
+    await recordMarketingOutboxEntry({
+      db: supabase,
+      storeId: data.storeId,
+      leadId: data.leadId,
+      eventId,
+      eventName: metaEventName,
+      actionSource: "system_generated",
+      targetChannel: "meta_capi",
+      payload: {
+        stage: stageResolution.matchedStageKey,
+        value: data.conversionValue || 0,
+        email: data.email || null,
+        phone: data.phone || null,
+        metaLeadgenId: data.metaLeadgenId || null,
+        fbp: data.fbp || null,
+        fbc: data.fbc || null,
+      },
+      delivered: Boolean(results.meta?.sent),
+      errorText: results.meta?.reason || (typeof results.meta?.error === "string" ? results.meta.error : null),
+      responseData: results.meta || null,
+    });
+
+    // 2. Disparo Oficial Google Data Manager API v1 (Offline Conversion Import + Enhanced Conversions for Leads)
+    if (data.gclid || data.gbraid || data.wbraid || data.email || data.phone) {
+      try {
+        results.googleDataManager = await dispatchGoogleDataManagerConversion({
+          db: supabase,
+          storeId: data.storeId,
+          eventId,
+          conversionValue: data.conversionValue || 0,
+          currency: "BRL",
+          gclid: data.gclid || null,
+          gbraid: data.gbraid || null,
+          wbraid: data.wbraid || null,
+          email: data.email || null,
+          phone: data.phone || null,
+          consentGranted: true,
+        });
+      } catch (dmErr: any) {
+        results.googleDataManager = { sent: false, status: "error", details: dmErr?.message };
+      }
+
+      if (results.googleDataManager && results.googleDataManager.status !== "not_configured") {
+        await recordMarketingOutboxEntry({
+          db: supabase,
+          storeId: data.storeId,
+          leadId: data.leadId,
+          eventId,
+          eventName: gaEventName,
+          actionSource: "system_generated",
+          targetChannel: "google_data_manager",
+          payload: {
+            gclid: data.gclid || null,
+            gbraid: data.gbraid || null,
+            wbraid: data.wbraid || null,
+            email: data.email || null,
+            phone: data.phone || null,
+            value: data.conversionValue || 0,
+            consentGranted: true,
+          },
+          delivered: Boolean(results.googleDataManager?.sent),
+          errorText: results.googleDataManager?.status || null,
+          responseData: results.googleDataManager || null,
+        });
+      }
+    }
+
+    // 3. Disparo paralelo GA4 Measurement Protocol (continuidade em relatorios GA4)
     try {
       results.google = await dispatchGoogleAdsConversion({
         storeId: data.storeId,

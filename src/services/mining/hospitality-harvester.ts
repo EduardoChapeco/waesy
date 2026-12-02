@@ -16,6 +16,10 @@ import { fetchWithRetry, sleep, cleanHtmlText } from "@/lib/mining/scraper-utils
 import { extractOpenGraph, extractJsonLd, extractBusinessData } from "@/lib/mining/continuous-crawler.engine";
 import { getDefaultCity, getDefaultState } from "@/lib/brand.config";
 import { resolveCityAndState } from "@/lib/mining/geo-resolver";
+import {
+  resolveCanonicalHotel,
+  upsertCanonicalHotelAndRooms,
+} from "@/services/hotel-canonical-resolver.server";
 
 export interface HospitalityHarvestResult {
   success: boolean;
@@ -289,17 +293,36 @@ export async function harvestHotelsAndResorts(params: {
       updated_at: new Date().toISOString(),
     };
 
-    let targetHotelId: string | null = null;
-    const { data: existingHotel } = await supabase
-      .from("hotels_bank")
-      .select("id")
-      .eq("name", place.businessName)
-      .eq("city", city)
-      .maybeSingle();
+    const canonicalExisting = await resolveCanonicalHotel(supabase, {
+      name: place.businessName,
+      city,
+      storeId: params.storeId || null,
+    });
 
-    if (existingHotel?.id) {
-      targetHotelId = existingHotel.id;
-      await supabase.from("hotels_bank").update(hotelPayload).eq("id", existingHotel.id);
+    let targetHotelId: string | null = canonicalExisting?.hotels_bank_id || null;
+    let isBankLocked = false;
+    if (!targetHotelId) {
+      const { data: existingHotel } = await supabase
+        .from("hotels_bank")
+        .select("id, is_locked_by_editor")
+        .eq("name", place.businessName)
+        .eq("city", city)
+        .maybeSingle();
+      targetHotelId = existingHotel?.id || null;
+      isBankLocked = Boolean(existingHotel?.is_locked_by_editor);
+    } else {
+      const { data: lockedRow } = await supabase
+        .from("hotels_bank")
+        .select("is_locked_by_editor")
+        .eq("id", targetHotelId)
+        .maybeSingle();
+      isBankLocked = Boolean(lockedRow?.is_locked_by_editor);
+    }
+
+    if (targetHotelId) {
+      if (!isBankLocked) {
+        await supabase.from("hotels_bank").update(hotelPayload).eq("id", targetHotelId);
+      }
     } else {
       const { data: insertedHotel } = await supabase.from("hotels_bank").insert({
         ...hotelPayload,
@@ -310,42 +333,28 @@ export async function harvestHotelsAndResorts(params: {
     }
 
     if (targetHotelId) {
-      // 3. Sincroniza espelho global em global_hotels
-      const slug = place.businessName
-        .toLowerCase()
-        .normalize("NFD")
-        .replace(/[\u0300-\u036f]/g, "")
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-|-$/g, "");
+      // 3. Sincroniza espelho global canônico sem duplicação e respeitando is_locked_by_editor
+      const canonicalSaved = await upsertCanonicalHotelAndRooms(supabase, {
+        name: place.businessName,
+        city,
+        state,
+        country: "Brasil",
+        address: place.address,
+        stars: 4,
+        official_website: websiteUrl,
+        phone: contactPhone,
+        description,
+        cover_photo_url: realCoverImage,
+        amenities: highlights,
+        sourceUrl: websiteUrl,
+        sourceType: "official_site",
+      });
 
-      const { data: globalRow } = await supabase
-        .from("global_hotels")
-        .upsert(
-          {
-            name: place.businessName,
-            canonical_slug: slug,
-            normalized_name: place.businessName.toLowerCase(),
-            city,
-            state,
-            country: "Brasil",
-            address: place.address,
-            stars: 4,
-            amenities: highlights,
-            latitude: place.latitude,
-            longitude: place.longitude,
-            verified_by_master: true,
-            hotel_score: 9.4,
-            destination_score: 9.6,
-            agency_service_score: 9.5,
-            updated_at: new Date().toISOString(),
-          },
-          { onConflict: "canonical_slug" }
-        )
-        .select("id")
-        .single();
-
-      if (globalRow?.id) {
-        await supabase.from("hotels_bank").update({ global_hotel_id: globalRow.id }).eq("id", targetHotelId);
+      if (canonicalSaved?.global_hotel_id) {
+        await supabase
+          .from("hotels_bank")
+          .update({ global_hotel_id: canonicalSaved.global_hotel_id })
+          .eq("id", targetHotelId);
       }
 
       // 4. Inserção defensiva de comodidades canônicas

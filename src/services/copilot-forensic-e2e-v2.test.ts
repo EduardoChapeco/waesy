@@ -77,6 +77,10 @@ const {
   const storagePublicUrlMock = vi.fn((p: string) => ({
     data: { publicUrl: `https://example.supabase.co/storage/v1/object/public/copilot-uploads/${p}` },
   }));
+  const storageSignedUrlMock = vi.fn(async (p: string) => ({
+    data: { signedUrl: `https://example.supabase.co/storage/v1/object/sign/copilot-uploads/${p}?token=sig` },
+    error: null,
+  }));
 
   const dbMock = {
     from: (table: string) => createBuilder(table),
@@ -85,6 +89,7 @@ const {
       from: () => ({
         upload: storageUploadMock,
         getPublicUrl: storagePublicUrlMock,
+        createSignedUrl: storageSignedUrlMock,
       }),
     },
   };
@@ -96,7 +101,7 @@ const {
     mockExecuteAiCoreGatewayStream: vi.fn(),
     mockGenerateRealEmbedding: vi.fn(),
     mockGetActiveSecretForProvider: vi.fn(),
-    mockFinalizeAiMediaJob: vi.fn(),
+    mockFinalizeAiMediaJob: vi.fn().mockResolvedValue({ success: true }),
     mockScrapeUrl: vi.fn(),
     mockExecuteMcpToolCall: vi.fn(),
     mockPrepareCopilotExchangeContext: vi.fn(),

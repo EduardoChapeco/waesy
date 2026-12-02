@@ -52,6 +52,7 @@ export interface AppTravelQuoteCrmInput {
   childrenAges?: number[];
   roomOccupancies?: Array<{ adults?: number; adultsCount?: number; childrenAges?: number[] }>;
   roomsDistribution?: Array<{ adults?: number; adultsCount?: number; childrenAges?: number[] }>;
+  pets?: Array<Record<string, unknown>>;
   tripType?: string | null;
   mealPlan?: string | null;
   tripReason?: string | null;
@@ -241,6 +242,9 @@ export async function captureAppTravelQuoteToCrm(db: any, input: AppTravelQuoteC
       children_ages: allChildrenAges,
       room_occupancies: roomsDistribution,
       rooms_distribution: roomsDistribution,
+      ...(Array.isArray(input.pets) && input.pets.length > 0
+        ? { pets: input.pets, pets_count: input.pets.length }
+        : {}),
       is_group_excursion: isGroupExcursion,
       sondagem_checklist: sondagemChecklist,
       trip_type: input.tripType || 'air_package',

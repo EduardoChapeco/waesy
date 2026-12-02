@@ -90,6 +90,12 @@ export default function AgencyCorporateCockpitPage() {
   const [linkCompanyOpen, setLinkCompanyOpen] = useState(false);
   const [targetCompanyId, setTargetCompanyId] = useState("");
   const [isLinking, setIsLinking] = useState(false);
+  const [configuringAccount, setConfiguringAccount] = useState<any | null>(null);
+  const [configWhatsapp, setConfigWhatsapp] = useState("");
+  const [configEmail, setConfigEmail] = useState("");
+  const [configAutonomyAir, setConfigAutonomyAir] = useState("SELF_BOOK");
+  const [configStatus, setConfigStatus] = useState<"active" | "suspended" | "pending">("active");
+  const [isSavingConfig, setIsSavingConfig] = useState(false);
   const [isRefreshingSupport, setIsRefreshingSupport] = useState(false);
   const [isRecipientDialogOpen, setIsRecipientDialogOpen] = useState(false);
   const [isScheduleWhatsAppOpen, setIsScheduleWhatsAppOpen] = useState(false);
@@ -120,11 +126,11 @@ export default function AgencyCorporateCockpitPage() {
       await updateAgencyCorporateCapability({
         data: {
           storeId: agencyId,
-          status: "approved",
+          status: "pending",
           allowedCapabilities: ["flight", "hotel", "car", "bus", "transfer", "insurance", "package"],
         },
       });
-      toast.success("Capacidade corporativa homologada com sucesso!");
+      toast.success("Solicitação de homologação corporativa enviada para análise!");
     } catch (err: any) {
       toast.error("Erro ao solicitar homologação: " + (err?.message || "Falha desconhecida"));
     }
@@ -454,7 +460,13 @@ export default function AgencyCorporateCockpitPage() {
                             <Button
                               variant="outline"
                               size="sm"
-                              onClick={() => toast.info(`Conta Corporativa: ${acc.company_name || "Empresa"} | Autonomia: ${acc.autonomy_matrix?.air_domestic || "SELF_BOOK"}`)}
+                              onClick={() => {
+                                setConfiguringAccount(acc);
+                                setConfigWhatsapp(acc.support_whatsapp || "");
+                                setConfigEmail(acc.support_email || "");
+                                setConfigAutonomyAir(acc.autonomy_matrix?.air_domestic || "SELF_BOOK");
+                                setConfigStatus((acc.status as any) || "active");
+                              }}
                               className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer"
                             >
                               Configurar
@@ -887,6 +899,101 @@ export default function AgencyCorporateCockpitPage() {
         onOpenChange={setRfpSheetOpen}
         storeId={agencyId}
       />
+
+      {/* Modal Configurar Conta Corporativa (updateCorporateAccount BFF real) */}
+      <Dialog open={Boolean(configuringAccount)} onOpenChange={(v) => !v && setConfiguringAccount(null)}>
+        <DialogContent className="sm:max-w-md bg-card text-foreground border border-border rounded-xl">
+          <DialogHeader>
+            <DialogTitle className="text-sm font-bold">
+              Configurar Conta: {configuringAccount?.company_name || "Empresa"}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3 py-2 text-xs">
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold">Status da Conta</Label>
+              <select
+                value={configStatus}
+                onChange={(e) => setConfigStatus(e.target.value as any)}
+                className="w-full h-11 min-h-11 px-3 rounded-lg border border-border bg-background text-xs"
+              >
+                <option value="active">Ativa</option>
+                <option value="pending">Pendente</option>
+                <option value="suspended">Suspensa</option>
+              </select>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold">Autonomia Aéreo Nacional</Label>
+              <select
+                value={configAutonomyAir}
+                onChange={(e) => setConfigAutonomyAir(e.target.value)}
+                className="w-full h-11 min-h-11 px-3 rounded-lg border border-border bg-background text-xs"
+              >
+                <option value="SELF_BOOK">Self-Booking (Viajante emite direto)</option>
+                <option value="APPROVAL_REQUIRED">Requer Aprovação do Gestor</option>
+                <option value="CONCIERGE_ONLY">Somente Concierge da Agência</option>
+              </select>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold">WhatsApp de Suporte Dedicado</Label>
+              <Input
+                value={configWhatsapp}
+                onChange={(e) => setConfigWhatsapp(e.target.value)}
+                placeholder="(00) 90000-0000"
+                className="h-11 min-h-11 text-xs"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold">E-mail de Suporte / Faturamento</Label>
+              <Input
+                value={configEmail}
+                onChange={(e) => setConfigEmail(e.target.value)}
+                placeholder="corporativo@empresa.com.br"
+                className="h-11 min-h-11 text-xs"
+              />
+            </div>
+          </div>
+          <DialogFooter className="gap-2 pt-2 border-t border-border/50">
+            <Button
+              variant="outline"
+              onClick={() => setConfiguringAccount(null)}
+              disabled={isSavingConfig}
+              className="h-11 min-h-11 px-4 text-xs"
+            >
+              Cancelar
+            </Button>
+            <Button
+              disabled={isSavingConfig || !configuringAccount}
+              onClick={async () => {
+                if (!configuringAccount) return;
+                setIsSavingConfig(true);
+                try {
+                  await updateCorporateAccount({
+                    data: {
+                      accountId: configuringAccount.id,
+                      status: configStatus,
+                      supportWhatsapp: configWhatsapp.trim() || null,
+                      supportEmail: configEmail.trim() || null,
+                      autonomyMatrix: {
+                        ...(configuringAccount.autonomy_matrix || {}),
+                        air_domestic: configAutonomyAir,
+                      },
+                    },
+                  });
+                  toast.success("Configurações da conta corporativa salvas!");
+                  setConfiguringAccount(null);
+                } catch (err: any) {
+                  toast.error(err?.message || "Erro ao salvar conta corporativa.");
+                } finally {
+                  setIsSavingConfig(false);
+                }
+              }}
+              className="h-11 min-h-11 px-5 text-xs font-semibold"
+            >
+              {isSavingConfig ? "Salvando..." : "Salvar Alterações"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

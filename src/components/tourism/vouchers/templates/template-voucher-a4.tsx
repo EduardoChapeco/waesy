@@ -1,5 +1,5 @@
 import React from 'react';
-import { Plane, Building2, Car, ShieldCheck, CheckCircle2 } from 'lucide-react';
+import { Plane, Building2, Car, CheckCircle2, Calendar, Ticket } from 'lucide-react';
 import type { TravelVoucherDTO } from '@/types/travel-vouchers';
 import { generateQrCodeDataUri } from '@/lib/qr-code';
 
@@ -13,9 +13,17 @@ export function TemplateVoucherA4({
   voucher,
   agencyName = 'Agência Emissora',
 }: TemplateVoucherA4Props) {
-  const isFlight = voucher.voucher_type === 'flight';
-  const isHotel = voucher.voucher_type === 'hotel';
-  const isTransfer = voucher.voucher_type === 'transfer';
+  const flightsList = Array.isArray(voucher.flights_data) && voucher.flights_data.length > 0
+    ? voucher.flights_data
+    : (voucher.flight_data && Object.keys(voucher.flight_data).length > 0 ? [voucher.flight_data] : []);
+  const hotelsList = Array.isArray(voucher.hotels_data) && voucher.hotels_data.length > 0
+    ? voucher.hotels_data
+    : (voucher.hotel_data && Object.keys(voucher.hotel_data).length > 0 ? [voucher.hotel_data] : []);
+  const transfersList = Array.isArray(voucher.transfers_data) && voucher.transfers_data.length > 0
+    ? voucher.transfers_data
+    : (voucher.transfer_data && Object.keys(voucher.transfer_data).length > 0 ? [voucher.transfer_data] : []);
+  const toursList = Array.isArray(voucher.tours_data) ? voucher.tours_data : [];
+  const itineraryList = Array.isArray(voucher.itinerary_data) ? voucher.itinerary_data : [];
   const voucherCode = voucher.voucher_number || 'VCH-2026-0001';
   const qrUri = generateQrCodeDataUri(voucherCode, { border: 1 });
 
@@ -63,121 +71,186 @@ export function TemplateVoucherA4({
         </div>
       </div>
 
-      {/* ── 3. SEÇÃO ESPECÍFICA: VOO ── */}
-      {isFlight && (
-        <div className="space-y-4 my-auto">
+      {/* ── 3. VOOS E TRECHOS AÉREOS (1:N) ── */}
+      {flightsList.length > 0 && (
+        <div className="space-y-3 my-4">
           <div className="flex items-center gap-2 text-primary font-bold text-xs uppercase tracking-wider">
-            <Plane className="size-4" /> Dados do Voo e Trecho Aéreo
+            <Plane className="size-4" /> Dados dos Voos e Trechos Aéreos ({flightsList.length})
           </div>
+          {flightsList.map((f, idx) => (
+            <div key={idx} className="p-5 rounded-lg bg-card border-2 border-dashed border-border/80 space-y-4">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
+                <div>
+                  <span className="text-xs text-muted-foreground block">COMPANHIA</span>
+                  <p className="font-bold text-sm text-foreground">{f.airline || 'Companhia Aérea'}</p>
+                </div>
+                <div>
+                  <span className="text-xs text-muted-foreground block">Nº VOO</span>
+                  <p className="font-mono font-bold text-sm text-foreground">{f.flightNumber || f.flight_number || '-'}</p>
+                </div>
+                <div>
+                  <span className="text-xs text-muted-foreground block">ORIGEM</span>
+                  <p className="font-mono font-bold text-sm text-foreground">{f.origin || '-'}</p>
+                </div>
+                <div>
+                  <span className="text-xs text-muted-foreground block">DESTINO</span>
+                  <p className="font-mono font-bold text-sm text-foreground">{f.destination || '-'}</p>
+                </div>
+              </div>
 
-          <div className="p-6 rounded-lg bg-card border-2 border-dashed border-border/80 space-y-4">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
-              <div>
-                <span className="text-xs text-muted-foreground block">COMPANHIA</span>
-                <p className="font-bold text-sm text-foreground">{voucher.flight_data?.airline || 'Companhia Aérea'}</p>
-              </div>
-              <div>
-                <span className="text-xs text-muted-foreground block">Nº VOO</span>
-                <p className="font-mono font-bold text-sm text-foreground">{voucher.flight_data?.flightNumber || '-'}</p>
-              </div>
-              <div>
-                <span className="text-xs text-muted-foreground block">ORIGEM</span>
-                <p className="font-mono font-bold text-sm text-foreground">{voucher.flight_data?.origin || '-'}</p>
-              </div>
-              <div>
-                <span className="text-xs text-muted-foreground block">DESTINO</span>
-                <p className="font-mono font-bold text-sm text-foreground">{voucher.flight_data?.destination || '-'}</p>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs border-t border-border/60 pt-4">
+                <div>
+                  <span className="text-xs text-muted-foreground block">EMBARQUE / SAÍDA</span>
+                  <p className="font-mono font-bold text-sm text-foreground">
+                    {(f.departureDate || f.date) ? `${f.departureDate || f.date} ` : ''}{f.departureTime || f.departure_time || '-'}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-xs text-muted-foreground block">PORTÃO / TERMINAL</span>
+                  <p className="font-mono font-bold text-sm text-foreground">
+                    {f.gate || '-'} / T{f.terminal || '-'}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-xs text-muted-foreground block">ASSENTO / LOC</span>
+                  <p className="font-mono font-bold text-sm text-primary">{f.locator || f.seat || '-'}</p>
+                </div>
+                <div>
+                  <span className="text-xs text-muted-foreground block">FRANQUIA BAGAGEM</span>
+                  <p className="font-medium text-xs text-foreground">{f.baggage || 'Sob Consulta'}</p>
+                </div>
               </div>
             </div>
+          ))}
+        </div>
+      )}
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs border-t border-border/60 pt-4">
-              <div>
-                <span className="text-xs text-muted-foreground block">EMBARQUE / SAÍDA</span>
-                <p className="font-mono font-bold text-sm text-foreground">{voucher.flight_data?.departureTime || '-'}</p>
+      {/* ── 4. HOSPEDAGENS E CHECK-IN (1:N) ── */}
+      {hotelsList.length > 0 && (
+        <div className="space-y-3 my-4">
+          <div className="flex items-center gap-2 text-primary font-bold text-xs uppercase tracking-wider">
+            <Building2 className="size-4" /> Hospedagens Confirmadas ({hotelsList.length})
+          </div>
+          {hotelsList.map((h, idx) => (
+            <div key={idx} className="p-5 rounded-lg bg-card border-2 border-dashed border-border/80 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+                <div>
+                  <span className="text-xs text-muted-foreground block">HOTEL / RESORT</span>
+                  <p className="font-bold text-sm text-foreground">{h.hotelName || h.name || 'Hospedagem Confirmada'}</p>
+                  {h.city && <p className="text-xs text-muted-foreground">{h.city}</p>}
+                </div>
+                <div>
+                  <span className="text-xs text-muted-foreground block">CATEGORIA QUARTO</span>
+                  <p className="font-medium text-xs text-foreground">{h.roomType || h.room_type || 'Sob Consulta'}</p>
+                </div>
+                <div>
+                  <span className="text-xs text-muted-foreground block">REGIME DE ALIMENTAÇÃO</span>
+                  <p className="font-bold text-xs text-primary">{h.boardBasis || h.meal_plan || 'Sob Consulta'}</p>
+                </div>
               </div>
-              <div>
-                <span className="text-xs text-muted-foreground block">PORTÃO / TERMINAL</span>
-                <p className="font-mono font-bold text-sm text-foreground">
-                  {voucher.flight_data?.gate || '-'} / T{voucher.flight_data?.terminal || '-'}
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs border-t border-border/60 pt-4">
+                <div>
+                  <span className="text-xs text-muted-foreground block">CHECK-IN</span>
+                  <p className="font-mono font-bold text-sm text-foreground">{h.checkInDate || h.checkIn || h.checkin || '-'}</p>
+                </div>
+                <div>
+                  <span className="text-xs text-muted-foreground block">CHECK-OUT</span>
+                  <p className="font-mono font-bold text-sm text-foreground">{h.checkOutDate || h.checkOut || h.checkout || '-'}</p>
+                </div>
+                <div>
+                  <span className="text-xs text-muted-foreground block">CÓDIGO DE RESERVA HOTEL</span>
+                  <p className="font-mono font-bold text-sm text-foreground">
+                    {h.confirmationCode || h.confirmation || voucherCode}
+                  </p>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* ── 5. TRANSFERS & RECEPTIVOS (1:N) ── */}
+      {transfersList.length > 0 && (
+        <div className="space-y-3 my-4">
+          <div className="flex items-center gap-2 text-primary font-bold text-xs uppercase tracking-wider">
+            <Car className="size-4" /> Transfers e Receptivos ({transfersList.length})
+          </div>
+          {transfersList.map((t, idx) => (
+            <div key={idx} className="p-4 rounded-lg bg-card border-2 border-dashed border-border/80">
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
+                <div>
+                  <span className="text-xs text-muted-foreground block">SERVIÇO / VEÍCULO</span>
+                  <p className="font-bold text-sm text-foreground">{t.name || t.type || t.vehicleType || 'Transfer'}</p>
+                </div>
+                <div>
+                  <span className="text-xs text-muted-foreground block">ORIGEM</span>
+                  <p className="font-medium text-xs text-foreground">{t.pickupLocation || t.origin || '-'}</p>
+                </div>
+                <div>
+                  <span className="text-xs text-muted-foreground block">DESTINO</span>
+                  <p className="font-medium text-xs text-foreground">{t.dropoffLocation || t.destination || '-'}</p>
+                </div>
+                <div>
+                  <span className="text-xs text-muted-foreground block">DATA / HORÁRIO</span>
+                  <p className="font-mono font-bold text-xs text-primary">
+                    {t.date ? `${t.date} ` : ''}{t.pickupTime || t.pickup_time || 'A combinar'}
+                  </p>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* ── 5.1 PASSEIOS & INGRESSOS (1:N) ── */}
+      {toursList.length > 0 && (
+        <div className="space-y-2 my-4">
+          <div className="flex items-center gap-2 text-primary font-bold text-xs uppercase tracking-wider">
+            <Ticket className="size-4" /> Passeios e Experiências ({toursList.length})
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {toursList.map((tour, idx) => (
+              <div key={idx} className="p-3 rounded-lg bg-muted/30 border border-border/80 text-xs">
+                <p className="font-bold text-foreground">{tour.title}</p>
+                <p className="text-muted-foreground">
+                  {[tour.date, tour.location, tour.duration].filter(Boolean).join(' · ') || 'Confirmado'}
                 </p>
               </div>
-              <div>
-                <span className="text-xs text-muted-foreground block">ASSENTO</span>
-                <p className="font-mono font-bold text-sm text-primary">{voucher.flight_data?.seat || '-'}</p>
-              </div>
-              <div>
-                <span className="text-xs text-muted-foreground block">FRANQUIA BAGAGEM</span>
-                <p className="font-medium text-xs text-foreground">{voucher.flight_data?.baggage || 'Sob Consulta'}</p>
-              </div>
-            </div>
+            ))}
           </div>
         </div>
       )}
 
-      {/* ── 4. SEÇÃO ESPECÍFICA: HOTEL ── */}
-      {isHotel && (
-        <div className="space-y-4 my-auto">
+      {/* ── 5.2 ROTEIRO DIA A DIA DO CIRCUITO ── */}
+      {itineraryList.length > 0 && (
+        <div className="space-y-3 my-4">
           <div className="flex items-center gap-2 text-primary font-bold text-xs uppercase tracking-wider">
-            <Building2 className="size-4" /> Voucher de Hospedagem e Check-in
+            <Calendar className="size-4" /> Cronograma Dia a Dia ({itineraryList.length} dias)
           </div>
-
-          <div className="p-6 rounded-lg bg-card border-2 border-dashed border-border/80 space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
-              <div>
-                <span className="text-xs text-muted-foreground block">HOTEL / RESORT</span>
-                <p className="font-bold text-sm text-foreground">{voucher.hotel_data?.hotelName || 'Hospedagem Confirmada'}</p>
+          <div className="space-y-2">
+            {itineraryList.map((day, idx) => (
+              <div key={idx} className="p-3 rounded-lg bg-muted/20 border border-border/80 text-xs space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-foreground">
+                    Dia {day.day_number || idx + 1}: {day.title}
+                  </span>
+                  {(day.date || day.city) && (
+                    <span className="font-mono text-muted-foreground">
+                      {[day.city, day.date].filter(Boolean).join(' · ')}
+                    </span>
+                  )}
+                </div>
+                {day.description && <p className="text-muted-foreground whitespace-pre-line">{day.description}</p>}
+                {(day.hotel_name || (day.included_meals && day.included_meals.length > 0)) && (
+                  <p className="text-xs font-medium text-primary">
+                    {day.hotel_name ? `Pernoite: ${day.hotel_name}` : ''}
+                    {day.hotel_name && day.included_meals?.length ? ' · ' : ''}
+                    {day.included_meals?.length ? `Refeições: ${day.included_meals.join(', ')}` : ''}
+                  </p>
+                )}
               </div>
-              <div>
-                <span className="text-xs text-muted-foreground block">CATEGORIA QUARTO</span>
-                <p className="font-medium text-xs text-foreground">{voucher.hotel_data?.roomType || 'Sob Consulta'}</p>
-              </div>
-              <div>
-                <span className="text-xs text-muted-foreground block">REGIME DE ALIMENTAÇÃO</span>
-                <p className="font-bold text-xs text-primary">{voucher.hotel_data?.boardBasis || 'Sob Consulta'}</p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs border-t border-border/60 pt-4">
-              <div>
-                <span className="text-xs text-muted-foreground block">CHECK-IN</span>
-                <p className="font-mono font-bold text-sm text-foreground">{voucher.hotel_data?.checkInDate || '-'}</p>
-              </div>
-              <div>
-                <span className="text-xs text-muted-foreground block">CHECK-OUT</span>
-                <p className="font-mono font-bold text-sm text-foreground">{voucher.hotel_data?.checkOutDate || '-'}</p>
-              </div>
-              <div>
-                <span className="text-xs text-muted-foreground block">CÓDIGO DE RESERVA HOTEL</span>
-                <p className="font-mono font-bold text-sm text-foreground">
-                  {voucher.hotel_data?.confirmationCode || (voucher.voucher_number ? voucher.voucher_number.toUpperCase() : '-')}
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ── 5. SEÇÃO ESPECÍFICA: TRANSFER ── */}
-      {isTransfer && (
-        <div className="space-y-4 my-auto">
-          <div className="flex items-center gap-2 text-primary font-bold text-xs uppercase tracking-wider">
-            <Car className="size-4" /> Voucher de Transfer & Receptivo
-          </div>
-          <div className="p-6 rounded-lg bg-card border-2 border-dashed border-border/80 space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
-              <div>
-                <span className="text-xs text-muted-foreground block">TIPO DE SERVIÇO</span>
-                <p className="font-bold text-sm text-foreground">Transfer Privativo Executivo</p>
-              </div>
-              <div>
-                <span className="text-xs text-muted-foreground block">PONTO DE ENCONTRO</span>
-                <p className="font-bold text-sm text-foreground">Saguão de Desembarque Principal</p>
-              </div>
-              <div>
-                <span className="text-xs text-muted-foreground block">PLANTÃO LOCAL</span>
-                <p className="font-mono font-bold text-sm text-primary">0800 900 1234</p>
-              </div>
-            </div>
+            ))}
           </div>
         </div>
       )}

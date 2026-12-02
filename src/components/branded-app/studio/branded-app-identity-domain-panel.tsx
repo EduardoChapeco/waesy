@@ -85,9 +85,9 @@ export function BrandedAppIdentityDomainPanel({
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-1 gap-4">
-        <div className="rounded-2xl border border-border bg-card p-4 space-y-4">
-          <h2 className="text-sm font-semibold text-foreground">
+      <div className="space-y-6">
+        <section className="space-y-4">
+          <h2 className="text-sm font-bold text-foreground">
             Logotipo &amp; Capa do App
           </h2>
           <ImageUpload
@@ -112,20 +112,20 @@ export function BrandedAppIdentityDomainPanel({
               label="Enviar Capa do Topo"
             />
           </div>
-        </div>
+        </section>
 
-        <div className="rounded-2xl border border-border bg-card p-4 space-y-4">
-          <h2 className="text-sm font-semibold text-foreground">
+        <section className="space-y-4 pt-6 border-t border-border/60">
+          <h2 className="text-sm font-bold text-foreground">
             Identidade &amp; Comportamento
           </h2>
 
-          <div className="grid grid-cols-1 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
               <Label className="text-xs font-semibold">Nome do App</Label>
               <Input
                 value={appName}
                 onChange={(e) => onAppNameChange(e.target.value)}
-                className="h-11 min-h-11 rounded-xl text-xs"
+                className="h-11 min-h-11 rounded-xl text-xs bg-background"
               />
             </div>
             <div className="space-y-1">
@@ -134,7 +134,7 @@ export function BrandedAppIdentityDomainPanel({
                 value={shortName}
                 onChange={(e) => onShortNameChange(e.target.value)}
                 maxLength={24}
-                className="h-11 min-h-11 rounded-xl text-xs"
+                className="h-11 min-h-11 rounded-xl text-xs bg-background"
               />
             </div>
           </div>
@@ -145,7 +145,7 @@ export function BrandedAppIdentityDomainPanel({
               value={description}
               onChange={(e) => onDescriptionChange(e.target.value)}
               placeholder="Ex: Catálogo oficial, pedidos e atendimento direto."
-              className="h-11 min-h-11 rounded-xl text-xs"
+              className="h-11 min-h-11 rounded-xl text-xs bg-background"
             />
           </div>
 
@@ -163,7 +163,7 @@ export function BrandedAppIdentityDomainPanel({
                 <Input
                   value={themeColor}
                   onChange={(e) => onThemeColorChange(e.target.value)}
-                  className="h-11 min-h-11 rounded-xl text-xs font-mono"
+                  className="h-11 min-h-11 rounded-xl text-xs font-mono bg-background"
                 />
               </div>
             </div>
@@ -181,7 +181,7 @@ export function BrandedAppIdentityDomainPanel({
                 <Input
                   value={backgroundColor}
                   onChange={(e) => onBackgroundColorChange(e.target.value)}
-                  className="h-11 min-h-11 rounded-xl text-xs font-mono"
+                  className="h-11 min-h-11 rounded-xl text-xs font-mono bg-background"
                 />
               </div>
             </div>
@@ -194,7 +194,7 @@ export function BrandedAppIdentityDomainPanel({
                 value={entryAnimation}
                 onValueChange={(v) => onEntryAnimationChange(v as AppEntryAnimation)}
               >
-                <SelectTrigger className="h-11 min-h-11 rounded-xl text-xs">
+                <SelectTrigger className="h-11 min-h-11 rounded-xl text-xs bg-background">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -213,7 +213,7 @@ export function BrandedAppIdentityDomainPanel({
                 value={displayMode}
                 onValueChange={(v) => onDisplayModeChange(v as any)}
               >
-                <SelectTrigger className="h-11 min-h-11 rounded-xl text-xs">
+                <SelectTrigger className="h-11 min-h-11 rounded-xl text-xs bg-background">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -232,7 +232,7 @@ export function BrandedAppIdentityDomainPanel({
               value={omniPageId || "__none__"}
               onValueChange={(val) => onOmniPageIdChange(val === "__none__" ? null : val)}
             >
-              <SelectTrigger className="h-11 min-h-11 rounded-xl text-xs">
+              <SelectTrigger className="h-11 min-h-11 rounded-xl text-xs bg-background">
                 <SelectValue placeholder="Usar apenas seções modulares" />
               </SelectTrigger>
               <SelectContent>
@@ -270,11 +270,11 @@ export function BrandedAppIdentityDomainPanel({
               />
             </div>
           </div>
-        </div>
+        </section>
       </div>
 
       {/* Domínio Próprio (Sem Card envolvendo HostingDomainConnectContent — DL-31) */}
-      <section className="space-y-4 pt-2 border-t border-border/60">
+      <section className="space-y-4 pt-6 border-t border-border/60">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
             <Globe className="size-4 text-primary" weight="bold" />

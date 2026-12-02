@@ -916,3 +916,55 @@ export function assertStoreModuleAccess(
     );
   }
 }
+
+/**
+ * Retorna apenas os planos verticais pertinentes ao contexto da empresa:
+ * o sistema da sua vertical ativa e, quando aplicável, o upgrade Ecossistema Full.
+ * Evita vazamento cross-vertical (ex: exibir planos de Salão/Oficina para Agência de Turismo).
+ */
+export function getScopedVerticalPlansForStore(
+  store: StoreGovernanceSubject | null | undefined
+): VerticalPlanSkuDefinition[] {
+  const resolved = resolveStoreWorkspaceCapabilities(store);
+  if (resolved.verticalSku === "waesy_bundle_pro") {
+    return [VERTICAL_PLAN_CATALOG.waesy_bundle_pro];
+  }
+  const plans: VerticalPlanSkuDefinition[] = [resolved.verticalPlan];
+  if (resolved.verticalPlan.sku !== "waesy_bundle_pro") {
+    plans.push(VERTICAL_PLAN_CATALOG.waesy_bundle_pro);
+  }
+  return plans;
+}
+
+/**
+ * Filtra os módulos comerciais aplicáveis à vertical/nichos da empresa,
+ * mantendo módulos universais ("all"), inclusos no SKU vertical ou já assinados.
+ */
+export function getScopedCommercialModulesForStore(
+  store: StoreGovernanceSubject | null | undefined
+): CommercialModuleDefinition[] {
+  const resolved = resolveStoreWorkspaceCapabilities(store);
+  const allModules = Object.values(COMMERCIAL_MODULE_CATALOG);
+  if (resolved.verticalSku === "waesy_bundle_pro") {
+    return allModules;
+  }
+
+  const activeAddons: string[] = Array.isArray(store?.settings?.active_modules)
+    ? store.settings.active_modules
+    : [];
+  const explicitNiches = Array.isArray(store?.enabled_niches)
+    ? store.enabled_niches.filter((n): n is string => typeof n === "string" && n.trim().length > 0)
+    : [];
+  const storeNiches = new Set<string>([
+    resolved.primaryNicheId,
+    ...explicitNiches,
+    ...resolved.verticalPlan.nicheIds,
+  ]);
+
+  return allModules.filter((mod) => {
+    if (mod.applicableVerticals === "all") return true;
+    if (resolved.verticalPlan.includedModules.includes(mod.id)) return true;
+    if (activeAddons.includes(mod.id)) return true;
+    return mod.applicableVerticals.some((niche) => storeNiches.has(niche));
+  });
+}

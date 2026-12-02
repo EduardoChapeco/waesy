@@ -32,6 +32,7 @@ import {
   Link as LinkIcon,
 } from "lucide-react";
 import { formatMoney } from "@/lib/money";
+import { calcDepositAndBalancePlan } from "@/lib/pricing/price-calculator";
 import {
   bookGroupTourReservation,
   type BusSeatDTO,
@@ -47,6 +48,10 @@ interface SmartTravelBookingModalProps {
   allowSharedRooms?: boolean;
   singleSupplementCents?: number;
   maxInstallments?: number;
+  applyDepositRule?: boolean;
+  depositPercent?: number;
+  fullPaymentBeforeDeparture?: boolean;
+  departureDate?: string | null;
   seats?: BusSeatDTO[];
   onSuccess?: (result: any) => void;
 }
@@ -61,6 +66,10 @@ export function SmartTravelBookingModal({
   allowSharedRooms = true,
   singleSupplementCents = 0,
   maxInstallments = 12,
+  applyDepositRule = false,
+  depositPercent = 0,
+  fullPaymentBeforeDeparture = false,
+  departureDate = null,
   seats = [],
   onSuccess,
 }: SmartTravelBookingModalProps) {
@@ -89,6 +98,8 @@ export function SmartTravelBookingModal({
 
   // 5. Forma de Pagamento
   const [paymentMethod, setPaymentMethod] = useState<"pix" | "credit_card" | "carne" | "whatsapp">("pix");
+  const hasDepositOption = Boolean(applyDepositRule && depositPercent > 0);
+  const [paymentMode, setPaymentMode] = useState<"deposit" | "full">(hasDepositOption ? "deposit" : "full");
 
   // Resultado
   const [bookingResult, setBookingResult] = useState<any>(null);
@@ -141,6 +152,13 @@ export function SmartTravelBookingModal({
   };
 
   const totalCents = basePathPrice() + singleSupplementTotal();
+  const depositPlan = calcDepositAndBalancePlan({
+    totalCents,
+    depositPercent: hasDepositOption && paymentMode === "deposit" ? depositPercent : 0,
+    applyDepositRule: hasDepositOption && paymentMode === "deposit",
+    fullPaymentBeforeDeparture,
+    departureDate,
+  });
 
   // Validação do Passo
   const canProceed = useMemo(() => {
@@ -165,11 +183,13 @@ export function SmartTravelBookingModal({
           tourId,
           primaryContact: { name: contactName, email: contactEmail || "", phone: contactPhone || "", document: contactDoc || undefined },
           adultsCount,
+          childrenCount,
           childrenAges,
           roomPreference,
           selectedSeats,
           delegateCompanionForms: delegateForms,
           paymentMethod,
+          paymentMode: hasDepositOption ? paymentMode : "full",
         },
       });
 
@@ -207,8 +227,10 @@ export function SmartTravelBookingModal({
               <CheckCircle2 className="size-10 text-emerald-600 mx-auto" />
               <h3 className="text-sm font-bold text-foreground">Reserva Confirmada!</h3>
               <p className="text-xs text-muted-foreground">
-                Inscrição registrada. Código da fatura:{" "}
-                <span className="font-mono font-bold text-foreground">{bookingResult.invoiceToken}</span>
+                Inscrição registrada. Código da reserva:{" "}
+                <span className="font-mono font-bold text-foreground">
+                  {bookingResult.reservationCode || bookingResult.invoiceToken}
+                </span>
               </p>
             </div>
 
@@ -223,10 +245,11 @@ export function SmartTravelBookingModal({
                 </p>
                 <div className="space-y-2">
                   {bookingResult.companionTokens.map((item: any, idx: number) => {
-                    const url = `${typeof window !== "undefined" ? window.location.origin : ""}/m/excursao/${item.token}`;
+                    const tokenValue = typeof item === "string" ? item : item?.token;
+                    const url = `${typeof window !== "undefined" ? window.location.origin : ""}/m/excursao/${tokenValue}`;
                     return (
                       <div
-                        key={item.token}
+                        key={tokenValue || idx}
                         className="flex items-center justify-between p-2 rounded-md bg-background border border-border text-xs"
                       >
                         <span className="font-medium text-foreground truncate pr-2">
@@ -767,6 +790,36 @@ export function SmartTravelBookingModal({
                   </div>
                 </div>
 
+                {hasDepositOption && (
+                  <div className="space-y-2">
+                    <Label className="text-xs font-semibold text-foreground">Condição de Entrada e Saldo</Label>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setPaymentMode("deposit")}
+                        className={`p-3 rounded-lg border text-left transition-colors cursor-pointer min-h-11 focus-visible:ring-2 focus-visible:ring-ring ${
+                          paymentMode === "deposit" ? "border-primary bg-primary/5" : "border-border hover:bg-muted/30"
+                        }`}
+                      >
+                        <span className="text-xs font-bold block text-foreground">Sinal Antecipado ({depositPercent}%) + Saldo</span>
+                        <span className="text-2xs text-muted-foreground block">
+                          Entrada agora e saldo {fullPaymentBeforeDeparture ? "até a data do embarque" : "combinado"}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPaymentMode("full")}
+                        className={`p-3 rounded-lg border text-left transition-colors cursor-pointer min-h-11 focus-visible:ring-2 focus-visible:ring-ring ${
+                          paymentMode === "full" ? "border-primary bg-primary/5" : "border-border hover:bg-muted/30"
+                        }`}
+                      >
+                        <span className="text-xs font-bold block text-foreground">Pagamento Integral (100%)</span>
+                        <span className="text-2xs text-muted-foreground block">Quitação total imediata</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 {/* Resumo da Contratação */}
                 <div className="p-4 rounded-lg bg-card border border-border/80 space-y-2 text-xs">
                   <div className="flex justify-between text-muted-foreground">
@@ -785,9 +838,21 @@ export function SmartTravelBookingModal({
                       <span>Isenção de Taxa Single</span>
                     </div>
                   )}
+                  {hasDepositOption && paymentMode === "deposit" && (
+                    <>
+                      <div className="flex justify-between text-primary font-semibold border-t border-border/50 pt-2">
+                        <span>Entrada / Sinal ({depositPlan.depositPercent}%):</span>
+                        <span className="font-mono">{formatMoney(depositPlan.depositCents)}</span>
+                      </div>
+                      <div className="flex justify-between text-muted-foreground">
+                        <span>Saldo Restante{fullPaymentBeforeDeparture ? " (até o embarque)" : ""}:</span>
+                        <span className="font-mono font-medium text-foreground">{formatMoney(depositPlan.balanceCents)}</span>
+                      </div>
+                    </>
+                  )}
                   <div className="border-t border-border pt-2 flex justify-between font-bold text-sm">
                     <span className="text-foreground">Total da Viagem:</span>
-                    <span className="font-mono text-primary">{formatMoney(totalCents)}</span>
+                    <span className="font-mono text-primary">{formatMoney(depositPlan.summedTotalCents)}</span>
                   </div>
                 </div>
               </div>

@@ -9,6 +9,11 @@ import { z } from "zod";
 import { executeUnifiedAiCall } from "./api-orchestrator.functions";
 import { extractDocumentMechanically } from "./mechanical-document-extractor.server";
 import {
+  extractJsonFromAiText,
+  inferMimeTypeFromFileName,
+  normalizeMultimodalMedia,
+} from "@/lib/ai/multimodal-payload";
+import {
   extractOperatorQuoteDeterministically,
   normalizeExtractedQuoteResult,
   parseMoneyToCents,
@@ -18,6 +23,8 @@ import { reconcileFlightDates, sanitizeTripRange } from "@/lib/travel/trip-dates
 // ─── CONTRATOS DE DADOS DE COTAÇÃO DE OPERADORA B2B ─────────────────────────
 
 export const OperatorFlightItemSchema = z.object({
+  leg: z.string().optional(),
+  type: z.enum(["outbound", "return", "round_trip"]).optional(),
   airline: z.string().optional(),
   airline_name: z.string().optional(),
   flight_number: z.string().optional(),
@@ -36,7 +43,37 @@ export const OperatorFlightItemSchema = z.object({
   stops_count: z.number().int().optional(),
   cabin_class: z.string().optional(),
   duration: z.string().optional(),
+  total_duration: z.string().optional(),
   connection_wait: z.string().optional(),
+  layover_duration: z.string().optional(),
+  connection_airports: z.array(z.string()).optional(),
+  connection_details: z
+    .array(
+      z.object({
+        iata: z.string(),
+        city: z.string().optional(),
+        layover_duration: z.string().optional(),
+        notes: z.string().optional(),
+      }),
+    )
+    .optional(),
+  legs: z
+    .array(
+      z.object({
+        from_iata: z.string().optional(),
+        from_city: z.string().optional(),
+        departure_time: z.string().optional(),
+        to_iata: z.string().optional(),
+        to_city: z.string().optional(),
+        arrival_time: z.string().optional(),
+        duration_text: z.string().optional(),
+        airline: z.string().optional(),
+        flight_number: z.string().optional(),
+        layover_duration_after: z.string().optional(),
+        layover_notes: z.string().optional(),
+      }),
+    )
+    .optional(),
 });
 
 export const OperatorHotelItemSchema = z.object({
@@ -81,6 +118,19 @@ export const OperatorTourItemSchema = z.object({
   notes: z.string().optional(),
 });
 
+export const OperatorItineraryDaySchema = z.object({
+  day_number: z.coerce.number().int().min(1),
+  date: z.string().optional().nullable(),
+  city: z.string().optional().nullable(),
+  title: z.string().min(1),
+  description: z.string().default(""),
+  hotel_name: z.string().optional().nullable(),
+  overnight_city: z.string().optional().nullable(),
+  included_meals: z.array(z.string()).optional().nullable(),
+  transfers: z.array(z.string()).optional().nullable(),
+  activities: z.array(z.string()).optional().nullable(),
+});
+
 export const OperatorQuoteExtractionResultSchema = z.object({
   client_name: z.string().optional().nullable(),
   client_phone: z.string().optional().nullable(),
@@ -118,8 +168,38 @@ export const OperatorQuoteExtractionResultSchema = z.object({
   boleto_installments: z.coerce.number().int().optional().nullable(),
   currency: z.string().optional().nullable(),
   cancellation_rules: z.string().optional().nullable(),
+  hotel_policies: z.string().optional().nullable(),
+  air_policies: z.string().optional().nullable(),
+  transfer_tour_policies: z.string().optional().nullable(),
+  general_policies: z.string().optional().nullable(),
+  agency_penalty_pct: z.coerce.number().optional().nullable(),
+  penalty_tiers: z
+    .array(
+      z.object({
+        label: z.string(),
+        scope: z.string().optional().nullable(),
+        starts_at: z.string().optional().nullable(),
+        ends_at: z.string().optional().nullable(),
+        penalty_type: z.enum(["free", "fixed", "percent", "full"]),
+        penalty_cents: z.coerce.number().optional().nullable(),
+        penalty_pct: z.coerce.number().optional().nullable(),
+        description: z.string().optional().nullable(),
+      }),
+    )
+    .optional()
+    .nullable(),
+  faq_items: z
+    .array(
+      z.object({
+        question: z.string(),
+        answer: z.string(),
+      }),
+    )
+    .optional()
+    .nullable(),
   notes: z.string().optional().nullable(),
   raw_itinerary_lines: z.array(z.string()).optional().nullable(),
+  itinerary_days: z.array(OperatorItineraryDaySchema).optional().nullable(),
   confidence_by_field: z.record(z.string(), z.number()).optional().nullable(),
   review_flags: z.array(z.string()).optional().nullable(),
 });
@@ -175,20 +255,27 @@ DIRETRIZES FUNDAMENTAIS (ZERO ALUCINAÇÃO):
    - children_count: Quantidade de crianças
    - children_ages: Array de números com as idades das crianças (ex: [4, 8])
 7. Extraia os voos com precisão:
+   - Direção do trecho: "leg": "ida" | "volta" e "type": "outbound" | "return"
    - Cia aérea (GOL, LATAM, Azul, TAP, Copa, etc.)
    - Número do voo, origem (IATA e cidade), destino (IATA e cidade)
    - Datas e horários de partida/chegada
+   - Paradas / Conexões: "stops_count" e "connections_count" (0 para voo direto, 1 para 1 parada, etc.)
+   - Aeroportos de conexão em "connection_airports" (array de IATAs, ex: ["GRU"] ou ["VCP", "REC"])
+   - Tempo de conexão/espera em "connection_wait" (ex: "2h 15m") e "connection_details": [{ "iata": "GRU", "city": "São Paulo", "layover_duration": "2h 15m" }]
+   - Duração total do trecho em "total_duration" (ex: "6h 40m")
+   - Se o documento detalhar as pernas separadas (ex: XAP->GRU e GRU->MCZ), preencha "legs" com cada perna e "layover_duration_after"
    - Bagagem inclusa (se mala despachada 23kg ou apenas mão 10kg)
 8. Extraia TODOS os hotéis/resorts listados (mesmo que haja 2 ou 3 hospedagens na mesma viagem, cada uma com suas datas de check-in/check-out, cidade, categoria do quarto, regime e price_cents individual).
 9. Extraia TODOS os traslados/serviços terrestres como objetos individuais (NUNCA descarte nenhum trecho ou serviço adicional como Cadeirinha para Crianças, Transfer 4x4 ou Intermunicipal):
    - "name": nome completo descritivo do traslado/serviço (ex: "Transfer Aeroporto Fortaleza / Hotel", "Transfer Fortaleza / Jericoacoara 4x4", "Serviço Cadeirinha para Crianças").
    - "kind": "arrival" | "departure" | "round_trip" | "intercity" | "service" | "bus".
-   - "vehicle_type": tipo real do veículo ("Veículo 4x4", "Van Executiva", "Transfer Regular", "Ônibus Leito DD", etc.).
-   - "is_private": boolean.
+   - "vehicle_type": tipo real do veículo ("Transfer Regular", "Veículo 4x4", "Van Executiva", "Ônibus Leito DD", etc.). Se o documento não especificar veículo privativo, use "Transfer Regular".
+   - "is_private": boolean. O PADRÃO DAS OPERADORAS É REGULAR/COMPARTILHADO (false). Defina is_private = false por padrão e só marque true quando o documento disser EXPLICITAMENTE "privativo", "privado", "exclusivo", "particular" ou "VIP". Termos como "van", "4x4", "executivo" ou "in/out" sozinhos NÃO significam privativo.
    - "date": YYYY-MM-DD se houver data.
    - "price_cents": valor individual em centavos (ex: BRL 243,06 -> 24306). Se um traslado tiver "+ Passeio City Tour ...", separe o passeio também no array "tours"!
 10. Extraia TODOS os passeios, ingressos e experiências listados em "tours" como objetos estruturados (title, date em YYYY-MM-DD se informada, duration se houver, included: true, price_cents em centavos).
-11. Se o documento contiver roteiro dia a dia descrito ("Dia 1...", "Dia 2..."), capture cada linha em "raw_itinerary_lines".
+11. Se o documento contiver roteiro dia a dia ou circuito multi-cidades ("Dia 1...", "Dia 2...", etc.), extraia TANTO as linhas em "raw_itinerary_lines" QUANTO o array estruturado "itinerary_days" com:
+    - "day_number" (1, 2, 3...), "date" (YYYY-MM-DD se houver), "city" (cidade principal do dia), "title" (título curto do dia), "description" (descrição completa das atividades, deslocamentos e visitas), "hotel_name" (hotel de pernoite naquele dia, se houver), "overnight_city" (cidade de pernoite), "included_meals" (ex: ["Café da manhã", "Jantar"]), "transfers" (traslados do dia) e "activities" (passeios/visitas do dia).
 12. Extraia a composição financeira completa (todos valores em centavos inteiros: R$ 243,06 -> 24306; R$ 10.491,33 -> 1049133):
    - products_subtotal_cents (Tarifa/Produtos), taxes_cents (Impostos e taxas), gross_price_cents (Total com taxas),
    - operator_net_cents (valor líquido operadora se houver), suggested_commission_cents,
@@ -208,6 +295,8 @@ Retorne ESTRITAMENTE um JSON compatível com o schema OperatorQuoteExtractionRes
   "infants_count": 0,
   "flights": [
     {
+      "leg": "ida",
+      "type": "outbound",
       "airline": "LATAM",
       "flight_number": "LA3412",
       "origin_iata": "XAP",
@@ -218,7 +307,12 @@ Retorne ESTRITAMENTE um JSON compatível com o schema OperatorQuoteExtractionRes
       "arrival_time": "16:20",
       "date": "2027-01-09",
       "baggage": "1x Mala de mão 10kg + 1x Despachada 23kg",
-      "connections_count": 1
+      "connections_count": 1,
+      "stops_count": 1,
+      "total_duration": "6h 40m",
+      "connection_wait": "1h 50m",
+      "connection_airports": ["GRU"],
+      "connection_details": [{ "iata": "GRU", "city": "São Paulo", "layover_duration": "1h 50m" }]
     }
   ],
   "hotels": [
@@ -260,16 +354,37 @@ Retorne ESTRITAMENTE um JSON compatível com o schema OperatorQuoteExtractionRes
   "suggested_commission_cents": 110000,
   "max_installments": 10,
   "installment_cents": 89000,
-  "currency": "BRL"
+  "currency": "BRL",
+  "cancellation_rules": "Resumo das regras de cancelamento e prazos",
+  "hotel_policies": "Políticas específicas do hotel (check-in/out, crianças, não reembolsável)",
+  "air_policies": "Regras tarifárias aéreas (24h ANAC, alteração, reembolso, no-show, bagagem)",
+  "transfer_tour_policies": "Regras de traslados e passeios (inclusos, horários, bagagem)",
+  "general_policies": "Condições gerais da operadora",
+  "agency_penalty_pct": 30,
+  "penalty_tiers": [
+    { "label": "Gratuito até 30 dias antes", "scope": "hotel", "ends_at": "2027-01-17T20:59:59", "penalty_type": "free" },
+    { "label": "Multa fixa após 17/01/2027", "scope": "hotel", "starts_at": "2027-01-17T21:00:00", "penalty_type": "fixed", "penalty_cents": 124950 }
+  ],
+  "faq_items": [
+    { "question": "O que acontece se eu cancelar após a emissão?", "answer": "Incide multa de 30% da agência + multas dos fornecedores conforme política tarifária." }
+  ]
 }`;
 
-    const cleanB64 = data.fileBase64
-      ? (data.fileBase64.includes(",") ? data.fileBase64.split(",")[1].trim() : data.fileBase64.trim())
-      : undefined;
+    const normalizedInputMedia = data.fileBase64
+      ? normalizeMultimodalMedia({
+          base64: data.fileBase64,
+          mimeType: inferMimeTypeFromFileName(data.fileName, data.fileMime || "application/pdf"),
+          filename: data.fileName,
+        })
+      : null;
+    const cleanB64 = normalizedInputMedia?.base64;
 
     let extractedMechanicalText = "";
     let effectiveBase64 = cleanB64;
-    let effectiveMime = data.fileMime || "application/pdf";
+    let effectiveMime = normalizedInputMedia?.mimeType || inferMimeTypeFromFileName(data.fileName, data.fileMime || "application/pdf");
+    let effectiveImages: Array<{ mimeType: string; base64: string }> = cleanB64
+      ? [{ mimeType: effectiveMime, base64: cleanB64 }]
+      : [];
 
     if (cleanB64) {
       try {
@@ -281,9 +396,14 @@ Retorne ESTRITAMENTE um JSON compatível com o schema OperatorQuoteExtractionRes
         if (mech && mech.text && mech.text.trim().length >= 40) {
           extractedMechanicalText = mech.text.trim();
         }
-        if (mech && mech.imageBase64) {
+        if (mech?.imagePages && mech.imagePages.length > 0) {
+          effectiveImages = mech.imagePages;
+          effectiveBase64 = mech.imagePages[0].base64;
+          effectiveMime = mech.imagePages[0].mimeType;
+        } else if (mech && mech.imageBase64) {
           effectiveBase64 = mech.imageBase64;
           effectiveMime = mech.imageMime || "image/jpeg";
+          effectiveImages = [{ mimeType: effectiveMime, base64: effectiveBase64 }];
         }
       } catch (mechErr) {
         console.warn("[travel-operator-ocr] Extração mecânica indisponível:", mechErr);
@@ -301,7 +421,7 @@ Retorne ESTRITAMENTE um JSON compatível com o schema OperatorQuoteExtractionRes
       userPrompt = `Analise o seguinte texto estruturado de cotação/orçamento da operadora (${data.fileName || "cotação"}) e extraia todos os dados no formato JSON:\n\n${data.rawText!.trim().slice(0, 30000)}`;
     } else {
       userPrompt = `Analise o documento anexo de cotação/proposta da operadora (${data.fileName || "cotação"}) e extraia todos os dados estruturados no formato JSON.${
-        extractedMechanicalText ? `\n\nTexto auxiliar pré-extraído do arquivo:\n${extractedMechanicalText.slice(0, 15000)}` : ""
+        extractedMechanicalText ? `\n\nTexto auxiliar pré-extraído do arquivo:\n${extractedMechanicalText.slice(0, 30000)}` : ""
       }`;
     }
 
@@ -309,32 +429,31 @@ Retorne ESTRITAMENTE um JSON compatível com o schema OperatorQuoteExtractionRes
     let ocrSource: "llm_text" | "llm_multimodal" | "deterministic_fallback" = "deterministic_fallback";
     let ocrWarning: string | null = null;
 
-    // Estratégia Otimizada: Se já possuímos texto mecânico decodificado do PDF (>= 80 caracteres) ou texto puro,
+    // Estratégia Otimizada: Se já possuímos texto mecânico decodificado do PDF (>= 40 caracteres) ou texto puro,
     // priorizamos Groq em modo texto (sub-segundo). Se for imagem/scan ou falhar, recorremos a Gemini/Anthropic multimodal.
-    const hasRichExtractedText = (hasRawTextOnly || (extractedMechanicalText && extractedMechanicalText.length >= 80));
+    const hasRichExtractedText = (hasRawTextOnly || (extractedMechanicalText && extractedMechanicalText.length >= 40));
 
     if (hasRichExtractedText) {
       try {
         const textPayloadPrompt = `Analise o seguinte texto estruturado da cotação/orçamento da operadora (${data.fileName || "cotação"}) e extraia todos os dados no formato JSON:\n\n${(data.rawText?.trim() || extractedMechanicalText).slice(0, 30000)}`;
         const textAiResponse = await executeUnifiedAiCall({
           preferredProvider: "groq",
+          taskType: "fast_json",
           feature: "ocr_operator_quote_fast_text",
-          storeId: data.storeId || undefined,
+          storeId: data.storeId || identity.store_id || undefined,
           systemPrompt,
           userPrompt: textPayloadPrompt,
           responseFormat: "json_object",
           temperature: 0.1,
         });
 
-        try {
-          rawJson = JSON.parse(textAiResponse.text);
-        } catch {
-          const match = textAiResponse.text.match(/\{[\s\S]*\}/);
-          if (match) {
-            rawJson = JSON.parse(match[0]);
-          }
+        const parsedTextJson =
+          textAiResponse.parsedJson ??
+          extractJsonFromAiText(textAiResponse.text || textAiResponse.content || "");
+        if (parsedTextJson && typeof parsedTextJson === "object") {
+          rawJson = parsedTextJson;
+          ocrSource = "llm_text";
         }
-        if (rawJson) ocrSource = "llm_text";
       } catch (fastTextErr) {
         console.warn("[travel-operator-ocr] Extração rápida via texto Groq falhou, tentando multimodal:", fastTextErr);
       }
@@ -346,25 +465,24 @@ Retorne ESTRITAMENTE um JSON compatível com o schema OperatorQuoteExtractionRes
         const effectiveStoreId = data.storeId || identity.store_id || undefined;
         const aiResponse = await executeUnifiedAiCall({
           preferredProvider: "gemini",
+          taskType: "ocr",
           feature: "ocr_operator_quote_multimodal",
           storeId: effectiveStoreId,
           systemPrompt,
           userPrompt,
-          fileBase64: effectiveBase64,
-          fileMime: effectiveMime,
+          images: effectiveImages,
           responseFormat: "json_object",
+          expectJson: true,
           temperature: 0.1,
         });
 
-        try {
-          rawJson = JSON.parse(aiResponse.text);
-        } catch {
-          const match = aiResponse.text.match(/\{[\s\S]*\}/);
-          if (match) {
-            rawJson = JSON.parse(match[0]);
-          }
+        const parsedVisionJson =
+          aiResponse.parsedJson ??
+          extractJsonFromAiText(aiResponse.text || aiResponse.content || "");
+        if (parsedVisionJson && typeof parsedVisionJson === "object") {
+          rawJson = parsedVisionJson;
+          ocrSource = "llm_multimodal";
         }
-        if (rawJson) ocrSource = "llm_multimodal";
       } catch (aiErr) {
         console.warn("[travel-operator-ocr] Chamada IA multimodal falhou:", aiErr);
       }
@@ -395,9 +513,15 @@ Retorne ESTRITAMENTE um JSON compatível com o schema OperatorQuoteExtractionRes
         throw new Error("Não foi possível decodificar os dados do documento. Tente outro arquivo ou use o modo Colar Texto.");
       }
     } else if (deterministicBase && typeof deterministicBase === "object") {
-      // Mesclagem defensiva: preenche campos omitidos pela IA com a extração determinística
+      // Mesclagem defensiva: preenche campos omitidos ou arrays vazios retornados pela IA com a extração determinística
       for (const [k, v] of Object.entries(deterministicBase)) {
-        if (v !== undefined && v !== null && (rawJson[k] === undefined || rawJson[k] === null || rawJson[k] === "")) {
+        const currentVal = rawJson[k];
+        const isEmpty =
+          currentVal === undefined ||
+          currentVal === null ||
+          currentVal === "" ||
+          (Array.isArray(currentVal) && currentVal.length === 0);
+        if (v !== undefined && v !== null && isEmpty) {
           rawJson[k] = v;
         }
       }
@@ -539,6 +663,8 @@ Retorne ESTRITAMENTE um JSON compatível com o schema OperatorQuoteExtractionRes
 
       if (Array.isArray(rawJson.flights)) {
         rawJson.flights = rawJson.flights.map((f: any) => ({
+          leg: f.leg || f.trecho || (f.type === "return" ? "volta" : undefined),
+          type: f.type || (f.leg === "volta" ? "return" : f.leg === "ida" ? "outbound" : undefined),
           airline: f.airline || f.airline_name || f.cia || f.companhia,
           airline_name: f.airline_name || f.airline || f.cia || f.companhia,
           flight_number: f.flight_number || f.numero_voo || f.flight || f.voo,
@@ -553,11 +679,36 @@ Retorne ESTRITAMENTE um JSON compatível com o schema OperatorQuoteExtractionRes
           arrival_date: f.arrival_date || f.data_chegada,
           baggage: f.baggage || f.bagagem || f.baggage_included,
           baggage_included: f.baggage_included || f.baggage || f.bagagem,
+          cabin_class: f.cabin_class || f.classe || f.cabin,
           connections_count: f.connections_count ?? f.stops_count ?? f.conexoes ?? f.stops,
           stops_count: f.stops_count ?? f.connections_count ?? f.conexoes ?? f.stops,
+          duration: f.total_duration || f.duration || f.duracao_total || f.duracao,
+          total_duration: f.total_duration || f.duration || f.duracao_total || f.duracao,
+          connection_wait:
+            f.connection_wait ||
+            f.layover_duration ||
+            f.tempo_conexao ||
+            f.tempo_espera ||
+            f.duracao_conexao ||
+            f.layover,
+          layover_duration:
+            f.layover_duration ||
+            f.connection_wait ||
+            f.tempo_conexao ||
+            f.tempo_espera ||
+            f.duracao_conexao,
+          connection_airports:
+            f.connection_airports ||
+            f.aeroportos_conexao ||
+            f.conexoes_iata ||
+            f.escalas,
+          connection_details: f.connection_details || f.conexoes_detalhes,
+          legs: Array.isArray(f.legs) ? f.legs : Array.isArray(f.pernas) ? f.pernas : undefined,
         }));
       } else if (rawJson.flight && typeof rawJson.flight === "object") {
         rawJson.flights = [{
+          leg: rawJson.flight.leg,
+          type: rawJson.flight.type,
           airline: rawJson.flight.airline || rawJson.flight.airline_name,
           airline_name: rawJson.flight.airline_name || rawJson.flight.airline,
           flight_number: rawJson.flight.flight_number,
@@ -567,6 +718,15 @@ Retorne ESTRITAMENTE um JSON compatível com o schema OperatorQuoteExtractionRes
           arrival_time: rawJson.flight.arrival_time,
           date: rawJson.flight.date || rawJson.flight.departure_date,
           departure_date: rawJson.flight.departure_date || rawJson.flight.date,
+          connections_count: rawJson.flight.connections_count ?? rawJson.flight.stops_count,
+          stops_count: rawJson.flight.stops_count ?? rawJson.flight.connections_count,
+          duration: rawJson.flight.total_duration || rawJson.flight.duration,
+          total_duration: rawJson.flight.total_duration || rawJson.flight.duration,
+          connection_wait: rawJson.flight.connection_wait || rawJson.flight.layover_duration,
+          layover_duration: rawJson.flight.layover_duration || rawJson.flight.connection_wait,
+          connection_airports: rawJson.flight.connection_airports,
+          connection_details: rawJson.flight.connection_details,
+          legs: rawJson.flight.legs,
         }];
       }
 
@@ -735,33 +895,89 @@ Retorne ESTRITAMENTE um JSON compatível com o schema BoletoExtractionResult:
   ]
 }`;
 
-    const userPrompt = data.fileBase64
-      ? `Analise este documento de carnê/boleto (${data.fileName || "carnê"}) e extraia todas as parcelas estruturadas no formato JSON.`
-      : `Analise o texto do boleto e extraia as informações no formato JSON:\n\n${data.rawText || ""}`;
-
     const effectiveStoreId = data.storeId || identity.store_id || undefined;
-    const aiResponse = await executeUnifiedAiCall({
-      preferredProvider: "gemini",
-      feature: "ocr_boleto",
-      storeId: effectiveStoreId,
-      systemPrompt,
-      userPrompt,
-      fileBase64: data.fileBase64,
-      fileMime: data.fileMime || "application/pdf",
-      responseFormat: "json_object",
-      temperature: 0.1,
-    });
+    let extractedBoletoText = data.rawText?.trim() || "";
+    const normalizedBoletoMedia = data.fileBase64
+      ? normalizeMultimodalMedia({
+          base64: data.fileBase64,
+          mimeType: inferMimeTypeFromFileName(data.fileName, data.fileMime || "application/pdf"),
+          filename: data.fileName,
+        })
+      : null;
+    let effectiveFileBase64 = normalizedBoletoMedia?.base64;
+    let effectiveFileMime = normalizedBoletoMedia?.mimeType || inferMimeTypeFromFileName(data.fileName, data.fileMime || "application/pdf");
+    let effectiveBoletoImages: Array<{ mimeType: string; base64: string }> = effectiveFileBase64
+      ? [{ mimeType: effectiveFileMime, base64: effectiveFileBase64 }]
+      : [];
+    let needsVision = Boolean(effectiveFileBase64);
 
-    let rawJson: any;
-    try {
-      rawJson = JSON.parse(aiResponse.text);
-    } catch {
-      const match = aiResponse.text.match(/\{[\s\S]*\}/);
-      if (match) {
-        rawJson = JSON.parse(match[0]);
-      } else {
-        throw new Error("Não foi possível decodificar os dados do boleto.");
+    if (effectiveFileBase64 && !extractedBoletoText) {
+      try {
+        const mech = await extractDocumentMechanically({
+          base64: effectiveFileBase64,
+          mimeType: effectiveFileMime,
+          name: data.fileName,
+        });
+        if (mech && !mech.needsVisionModel && mech.text && mech.text.trim().length >= 40) {
+          extractedBoletoText = mech.text.trim();
+          needsVision = false;
+        } else if (mech?.imagePages && mech.imagePages.length > 0) {
+          effectiveBoletoImages = mech.imagePages;
+          effectiveFileBase64 = mech.imagePages[0].base64;
+          effectiveFileMime = mech.imagePages[0].mimeType;
+        } else if (mech?.imageBase64) {
+          effectiveFileBase64 = mech.imageBase64;
+          effectiveFileMime = mech.imageMime || "image/jpeg";
+          effectiveBoletoImages = [{ mimeType: effectiveFileMime, base64: effectiveFileBase64 }];
+        }
+      } catch (mechErr) {
+        console.warn("[ocr_boleto] Extração mecânica indisponível:", mechErr);
       }
+    } else if (extractedBoletoText) {
+      needsVision = false;
+    }
+
+    let aiResponse: Awaited<ReturnType<typeof executeUnifiedAiCall>> | null = null;
+    if (!needsVision && extractedBoletoText) {
+      try {
+        aiResponse = await executeUnifiedAiCall({
+          preferredProvider: "groq",
+          taskType: "fast_json",
+          feature: "ocr_boleto_fast_text",
+          storeId: effectiveStoreId,
+          systemPrompt,
+          userPrompt: `Analise o texto extraído do carnê/boleto (${data.fileName || "carnê"}) e extraia todas as parcelas estruturadas no formato JSON:\n\n${extractedBoletoText.slice(0, 30000)}`,
+          responseFormat: "json_object",
+          temperature: 0.1,
+        });
+      } catch (fastErr) {
+        console.warn("[ocr_boleto] Extração rápida via texto falhou, tentando visão:", fastErr);
+      }
+    }
+
+    if (!aiResponse) {
+      const userPrompt = effectiveFileBase64
+        ? `Analise este documento de carnê/boleto (${data.fileName || "carnê"}) e extraia todas as parcelas estruturadas no formato JSON.`
+        : `Analise o texto do boleto e extraia as informações no formato JSON:\n\n${extractedBoletoText}`;
+      aiResponse = await executeUnifiedAiCall({
+        preferredProvider: "gemini",
+        taskType: effectiveBoletoImages.length > 0 ? "ocr" : "fast_json",
+        feature: "ocr_boleto",
+        storeId: effectiveStoreId,
+        systemPrompt,
+        userPrompt,
+        images: effectiveBoletoImages,
+        responseFormat: "json_object",
+        expectJson: true,
+        temperature: 0.1,
+      });
+    }
+
+    const rawJson =
+      aiResponse.parsedJson ??
+      extractJsonFromAiText(aiResponse.text || aiResponse.content || "");
+    if (!rawJson || typeof rawJson !== "object") {
+      throw new Error("Não foi possível decodificar os dados do boleto.");
     }
 
     const validated = BoletoExtractionResultSchema.parse(rawJson);

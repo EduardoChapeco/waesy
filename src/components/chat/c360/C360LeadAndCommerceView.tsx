@@ -25,6 +25,12 @@ import { searchStoreCrmLeads } from "@/services/chat-quick-actions.functions";
 import type { QuickComposerModalKind } from "@/components/chat/ChatQuickComposerModals";
 import { toast } from "sonner";
 import { isC360TourismNiche, resolveC360EffectiveNiche } from "@/components/chat/c360/C360ContractsFinanceFormsView";
+import { HiddenRawIntentDisclosure } from "@/components/tourism/shared/hidden-raw-intent-disclosure";
+import {
+  looksLikeRawImportedTranscript,
+  sanitizeKanbanLeadDestination,
+  sanitizeKanbanLeadTitle,
+} from "@/lib/travel/lead-display-sanitizer";
 
 export function resolveChecklistItemLabel(item: any): string {
   return (
@@ -217,7 +223,9 @@ export function C360LeadAndCommerceView({
                     Lead Vinculado no CRM
                   </span>
                   <h4 className="text-sm font-semibold text-foreground truncate">
-                    {activeLead.title || activeLead.full_name || activeLead.destination_of_interest || "Oportunidade"}
+                    {activeLead.title && !looksLikeRawImportedTranscript(activeLead.title)
+                      ? activeLead.title
+                      : sanitizeKanbanLeadTitle(activeLead.full_name, activeLead.phone)}
                   </h4>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
@@ -299,13 +307,16 @@ export function C360LeadAndCommerceView({
                         : formatCents(0)}
                   </span>
                 </div>
-                {activeLead.destination_of_interest && (
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">Interesse / Destino</span>
-                    <span className="font-medium text-foreground">{activeLead.destination_of_interest}</span>
-                  </div>
-                )}
-                {activeLead.notes && (
+                {activeLead.destination_of_interest &&
+                  !looksLikeRawImportedTranscript(activeLead.destination_of_interest) && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-muted-foreground">Interesse / Destino</span>
+                      <span className="font-medium text-foreground text-right line-clamp-2">
+                        {sanitizeKanbanLeadDestination(activeLead.destination_of_interest, activeLead.destination_tags)}
+                      </span>
+                    </div>
+                  )}
+                {activeLead.notes && !looksLikeRawImportedTranscript(activeLead.notes) && (
                   <div className="pt-2 border-t border-border/60 space-y-1">
                     <span className="text-muted-foreground font-medium block">Anotações do Lead</span>
                     <p className="text-foreground whitespace-pre-line break-words leading-relaxed">
@@ -313,6 +324,14 @@ export function C360LeadAndCommerceView({
                     </p>
                   </div>
                 )}
+                <HiddenRawIntentDisclosure
+                  rawText={
+                    activeLead.raw_intent_markdown ||
+                    activeLead.custom_fields?.raw_intent_markdown ||
+                    (looksLikeRawImportedTranscript(activeLead.notes) ? activeLead.notes : null)
+                  }
+                  className="mt-2"
+                />
               </div>
             )}
 

@@ -6,6 +6,14 @@ import { getServerIdentity, assertStoreAccess, requireAdmin } from "@/lib/server
 import { inspectPromptSecurity, buildSandboxedPromptPayload, sanitizeAiOutput } from "@/lib/ai/prompt-shield";
 import { logOperationalEvent } from "@/lib/telemetry/operational-logger";
 import { getRequestScopedInflightMap } from "@/lib/request-inflight";
+import {
+  buildAnthropicUserContent,
+  buildOpenAiCompatibleUserContent,
+  extractJsonFromAiText,
+  hasPdfInMedia,
+  isKeyQuarantineWorthyStatus,
+  normalizeMultimodalMedia,
+} from "@/lib/ai/multimodal-payload";
 import * as apiOrchestrator from "./api-orchestrator.functions";
 import {
   embedSingleWithProvider,
@@ -264,6 +272,8 @@ export const CANONICAL_TASK_ROUTES: Record<AITaskType, RouteCandidate[]> = {
   ocr: [
     { provider: "gemini", model: "gemini-2.5-flash" },
     { provider: "openai", model: "gpt-4o-mini" },
+    { provider: "anthropic", model: "claude-sonnet-4-20250514" },
+    { provider: "openrouter", model: "google/gemini-2.5-flash" },
   ],
   codigo: [
     { provider: "gemini", model: "gemini-2.5-pro" },
@@ -338,11 +348,22 @@ function generateFingerprint(req: AIGatewayRequest): string {
 // Execução do Provedor de Baixo Nível (Isolada da Porta)
 // ============================================================
 
+const VISION_CAPABLE_PROVIDERS = new Set(["gemini", "openai", "anthropic", "openrouter"]);
+
 export function resolveCandidatesWithModelPreference(
   task: AITaskType,
   modelPreference?: string | null,
+  hasMedia = false,
 ): RouteCandidate[] {
-  const base = CANONICAL_TASK_ROUTES[task] || CANONICAL_TASK_ROUTES.chat;
+  const rawBase = CANONICAL_TASK_ROUTES[task] || CANONICAL_TASK_ROUTES.chat;
+  const base = hasMedia
+    ? [
+        ...rawBase.filter((c) => VISION_CAPABLE_PROVIDERS.has(c.provider)),
+        ...CANONICAL_TASK_ROUTES.ocr.filter(
+          (o) => !rawBase.some((c) => c.provider === o.provider && c.model === o.model),
+        ),
+      ]
+    : rawBase;
   const rawPref = typeof modelPreference === "string" ? modelPreference.trim() : "";
   if (!rawPref || task === "embedding" || task === "imagem" || task === "video") {
     return base;
@@ -370,6 +391,7 @@ export function resolveCandidatesWithModelPreference(
   }
 
   if (!provider || !model) return base;
+  if (hasMedia && !VISION_CAPABLE_PROVIDERS.has(provider)) return base;
   const preferred: RouteCandidate = { provider, model };
   return [preferred, ...base.filter((c) => !(c.provider === preferred.provider && c.model === preferred.model))];
 }
@@ -425,17 +447,7 @@ export function buildProviderStreamRequest(params: {
       if (idx === lastUserIdx && m.role === "user" && images && images.length > 0) {
         return {
           role: "user" as const,
-          content: [
-            ...images.map((img) => ({
-              type: "image" as const,
-              source: {
-                type: "base64" as const,
-                media_type: img.mimeType || "image/png",
-                data: img.base64.replace(/^data:[^;]+;base64,/, ""),
-              },
-            })),
-            { type: "text" as const, text: m.content },
-          ],
+          content: buildAnthropicUserContent(m.content, images),
         };
       }
       return { role: m.role as "user" | "assistant", content: m.content };
@@ -463,10 +475,11 @@ export function buildProviderStreamRequest(params: {
       const parts: any[] = [];
       if (idx === lastUserIdx && m.role === "user" && images && images.length > 0) {
         for (const img of images) {
+          const norm = normalizeMultimodalMedia(img);
           parts.push({
             inline_data: {
-              mime_type: img.mimeType || "image/png",
-              data: img.base64.replace(/^data:[^;]+;base64,/, ""),
+              mime_type: norm.mimeType,
+              data: norm.base64,
             },
           });
         }
@@ -520,17 +533,7 @@ export function buildProviderStreamRequest(params: {
     if (supportsVision && idx === lastGlobalUserIdx && m.role === "user" && images && images.length > 0) {
       return {
         role: "user",
-        content: [
-          { type: "text", text: m.content },
-          ...images.map((img) => ({
-            type: "image_url",
-            image_url: {
-              url: img.base64.startsWith("data:")
-                ? img.base64
-                : `data:${img.mimeType || "image/png"};base64,${img.base64}`,
-            },
-          })),
-        ],
+        content: buildOpenAiCompatibleUserContent(m.content, images),
       };
     }
     return m;
@@ -544,6 +547,9 @@ export function buildProviderStreamRequest(params: {
       messages: formattedMessages,
       temperature: temperature ?? 0.7,
       max_tokens: maxTokens || 1024,
+      ...(provider === "openrouter" && hasPdfInMedia(images)
+        ? { plugins: [{ id: "file-parser", pdf: { engine: "pdf-text" } }] }
+        : {}),
       stream: true,
     },
   };
@@ -568,7 +574,10 @@ async function callProviderLowLevel(
     consumeRetrySubrequest?: () => boolean;
   }
 ): Promise<{ text: string; inputTokens: number; outputTokens: number; rawJson?: any }> {
-  const timeout = options?.timeoutMs || (options?.task === "imagem" ? 30000 : 15000);
+  const hasImages = Boolean(options?.images && options.images.length > 0);
+  const timeout =
+    options?.timeoutMs ||
+    (options?.task === "imagem" || options?.task === "ocr" || hasImages ? 35000 : 15000);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
   const abortParent = () => controller.abort();
@@ -775,10 +784,11 @@ async function callProviderLowLevel(
       const currentParts: any[] = [];
       if (options?.images && options.images.length > 0) {
         for (const img of options.images) {
+          const norm = normalizeMultimodalMedia(img);
           currentParts.push({
             inline_data: {
-              mime_type: img.mimeType,
-              data: img.base64.replace(/^data:[^;]+;base64,/, ""),
+              mime_type: norm.mimeType,
+              data: norm.base64,
             },
           });
         }
@@ -833,9 +843,22 @@ async function callProviderLowLevel(
     }
 
     if (provider === "anthropic") {
-      const messages = openAiCompatibleMessages
-        .filter((m) => m.role !== "system")
-        .map((m) => ({ role: m.role as "user" | "assistant", content: m.content }));
+      const nonSystem = openAiCompatibleMessages.filter((m) => m.role !== "system");
+      const lastUserIdx = (() => {
+        for (let i = nonSystem.length - 1; i >= 0; i--) {
+          if (nonSystem[i].role === "user") return i;
+        }
+        return -1;
+      })();
+      const messages = nonSystem.map((m, idx) => {
+        if (idx === lastUserIdx && m.role === "user" && options?.images && options.images.length > 0) {
+          return {
+            role: "user" as const,
+            content: buildAnthropicUserContent(m.content, options.images),
+          };
+        }
+        return { role: m.role as "user" | "assistant", content: m.content };
+      });
       const res = await fetch("https://api.anthropic.com/v1/messages", {
         method: "POST",
         headers: {
@@ -851,10 +874,7 @@ async function callProviderLowLevel(
       const content = json.content?.filter((part: any) => part.type === "text").map((part: any) => part.text || "").join("") || "";
       const inTokens = json.usage?.input_tokens || Math.ceil((prompt.length + (systemPrompt?.length || 0)) / 4);
       const outTokens = json.usage?.output_tokens || Math.ceil(content.length / 4);
-      let parsed: any;
-      if (options?.responseFormat === "json_object") {
-        try { parsed = JSON.parse(content); } catch { /* preserve raw text */ }
-      }
+      const parsed = options?.responseFormat === "json_object" ? extractJsonFromAiText(content) : undefined;
       return { text: content, inputTokens: inTokens, outputTokens: outTokens, rawJson: parsed };
     }
 
@@ -909,16 +929,37 @@ async function callProviderLowLevel(
         headers["X-Title"] = "Waesy AI Core";
       }
 
+      const supportsVision = provider === "openai" || provider === "openrouter";
+      const lastUserMsgIdx = (() => {
+        for (let i = openAiCompatibleMessages.length - 1; i >= 0; i--) {
+          if (openAiCompatibleMessages[i].role === "user") return i;
+        }
+        return -1;
+      })();
+      const formattedOpenAiMessages = openAiCompatibleMessages.map((m, idx) => {
+        if (supportsVision && idx === lastUserMsgIdx && m.role === "user" && options?.images && options.images.length > 0) {
+          return {
+            role: "user",
+            content: buildOpenAiCompatibleUserContent(m.content, options.images),
+          };
+        }
+        return m;
+      });
+      const containsPdf = Boolean(supportsVision && hasPdfInMedia(options?.images));
+
       const tryOpenAiCompatible = async (targetModel: string) => {
         return fetch(endpoint, {
           method: "POST",
           headers,
           body: JSON.stringify({
             model: targetModel,
-            messages: openAiCompatibleMessages,
+            messages: formattedOpenAiMessages,
             temperature: options?.temperature ?? 0.7,
             max_tokens: options?.maxTokens || 1024,
             ...(options?.responseFormat === "json_object" ? { response_format: { type: "json_object" } } : {}),
+            ...(provider === "openrouter" && containsPdf
+              ? { plugins: [{ id: "file-parser", pdf: { engine: "pdf-text" } }] }
+              : {}),
           }),
           signal: controller.signal,
         });
@@ -926,11 +967,15 @@ async function callProviderLowLevel(
 
       let res = await tryOpenAiCompatible(model);
       if (!res.ok && provider === "openrouter" && res.status !== 401 && res.status !== 402 && res.status !== 403) {
-        const fallbackOrModels = [
-          "meta-llama/llama-3.3-70b-instruct:free",
-          "qwen/qwen3-235b-a22b:free",
-          "deepseek/deepseek-chat-v3-0324:free",
-        ].filter((m) => m !== model);
+        const fallbackOrModels = (
+          options?.images && options.images.length > 0
+            ? ["google/gemini-2.5-flash", "google/gemini-2.0-flash-001", "openai/gpt-4o-mini"]
+            : [
+                "meta-llama/llama-3.3-70b-instruct:free",
+                "qwen/qwen3-235b-a22b:free",
+                "deepseek/deepseek-chat-v3-0324:free",
+              ]
+        ).filter((m) => m !== model);
 
         for (const altModel of fallbackOrModels) {
           if (options?.consumeRetrySubrequest && !options.consumeRetrySubrequest()) break;
@@ -950,18 +995,10 @@ async function callProviderLowLevel(
       const inTokens = json.usage?.prompt_tokens || Math.ceil(prompt.length / 4);
       const outTokens = json.usage?.completion_tokens || Math.ceil(content.length / 4);
 
-      let parsed: any;
-      if (options?.responseFormat === "json_object" || content.startsWith("{") || content.startsWith("[")) {
-        const cleanJson = content.replace(/```json\s*|\s*```/gi, "").trim();
-        try {
-          parsed = JSON.parse(cleanJson);
-        } catch {
-          const match = cleanJson.match(/\{[\s\S]*\}|\[[\s\S]*\]/);
-          if (match) {
-            try { parsed = JSON.parse(match[0]); } catch { /* ignore */ }
-          }
-        }
-      }
+      const parsed =
+        options?.responseFormat === "json_object" || content.startsWith("{") || content.startsWith("[")
+          ? extractJsonFromAiText(content)
+          : undefined;
 
       return { text: content, inputTokens: inTokens, outputTokens: outTokens, rawJson: parsed };
     }
@@ -991,13 +1028,20 @@ async function persistGeneratedMediaToStorage(
     const ownerFolder = authContext?.storeId || authContext?.userId || "platform";
     const filePath = `copilot/${ownerFolder}/${Date.now()}-${crypto.randomBytes(4).toString("hex")}.${ext}`;
 
-    for (const bucket of ["copilot-uploads", "store-assets"] as const) {
+    for (const bucket of ["store-assets", "copilot-uploads"] as const) {
       const { error } = await supabase.storage
         .from(bucket)
         .upload(filePath, buffer, { contentType: mimeType || "image/png", upsert: false });
       if (!error) {
-        const { data: pub } = supabase.storage.from(bucket).getPublicUrl(filePath);
-        if (pub?.publicUrl) return pub.publicUrl;
+        if (bucket === "copilot-uploads") {
+          const { data: signed } = await supabase.storage
+            .from(bucket)
+            .createSignedUrl(filePath, 60 * 60 * 24 * 7);
+          if (signed?.signedUrl) return signed.signedUrl;
+        } else {
+          const { data: pub } = supabase.storage.from(bucket).getPublicUrl(filePath);
+          if (pub?.publicUrl) return pub.publicUrl;
+        }
       }
     }
     return undefined;
@@ -1173,6 +1217,7 @@ export async function executeAiCoreGateway(request: AIGatewayRequest): Promise<A
   const candidates: RouteCandidate[] = resolveCandidatesWithModelPreference(
     request.task,
     request.context?.modelPreference,
+    Boolean(request.images && request.images.length > 0),
   );
 
   const executionPromise = (async (): Promise<AIGatewayResponse> => {
@@ -1397,7 +1442,7 @@ export async function executeAiCoreGateway(request: AIGatewayRequest): Promise<A
           const errMessage = err instanceof Error ? err.message : String(err);
           const statusMatch = errMessage.match(/\b(401|402|403|429|500|502|503|504)\b/);
           const parsedStatus = (err as any)?.status ?? (statusMatch ? Number(statusMatch[1]) : undefined);
-          if (errorReportSubrequests < MAX_GATEWAY_ERROR_REPORT_SUBREQUESTS) {
+          if (isKeyQuarantineWorthyStatus(parsedStatus) && errorReportSubrequests < MAX_GATEWAY_ERROR_REPORT_SUBREQUESTS) {
             errorReportSubrequests++;
             safeMarkKeyError(activeKey.id, errMessage, parsedStatus);
           }
@@ -1654,6 +1699,7 @@ export async function executeAiCoreGatewayStream(
   const candidates: RouteCandidate[] = resolveCandidatesWithModelPreference(
     request.task,
     request.context?.modelPreference,
+    Boolean(request.images && request.images.length > 0),
   );
   const targetOwnerId = request.authContext?.userId || request.authContext?.storeId;
   const candidateProviders = Array.from(new Set(candidates.map((c) => c.provider)));
@@ -1706,7 +1752,7 @@ export async function executeAiCoreGatewayStream(
         if (!response.ok || !response.body) {
           const errStatus = response.status;
           const errText = await response.text().catch(() => "");
-          if (errStatus === 401 || errStatus === 402 || errStatus === 403 || errStatus === 429) {
+          if (isKeyQuarantineWorthyStatus(errStatus)) {
             safeMarkKeyError(activeKey.id, `${candidate.provider} HTTP ${errStatus}`, errStatus);
           }
           throw new Error(`${candidate.provider} HTTP ${errStatus}${errText ? `: ${errText.slice(0, 120)}` : ""}`);

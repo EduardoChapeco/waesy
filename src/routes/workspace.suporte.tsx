@@ -33,7 +33,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { TaskMediaAttachmentsPanel } from "@/components/tasks/task-media-and-links";
 import type { TaskAttachmentItem } from "@/lib/tasks/pipe-engine";
 
-import { getStoreSettings } from "@/services/store.functions";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { getIdentity } from "@/services/identity.functions";
 import {
   listSupportTickets,
@@ -77,14 +77,16 @@ import { WorkspaceDashboardSheet } from "@/components/workspace/workspace-dashbo
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/workspace/suporte")({
+  staleTime: 60_000,
+  gcTime: 300_000,
   head: () => ({ meta: [{ title: "Suporte & Helpdesk | Workspace Waesy" }] }),
   validateSearch: (search: Record<string, unknown>): { ticketId?: string } => ({
     ticketId: typeof search.ticketId === "string" ? search.ticketId : undefined,
   }),
-  loader: async () => {
+  loader: async ({ context }) => {
     try {
       const [store, identity] = await Promise.all([
-        getStoreSettings(),
+        ensureWorkspaceStoreSettings((context as any)?.queryClient),
         getIdentity(),
       ]);
       const storeId = store?.id || "";
@@ -546,9 +548,12 @@ function WorkspaceSupportPage() {
               { key: "in_progress" as TicketStatus, title: "Em Atendimento", badge: "bg-info/15 text-info" },
               { key: "waiting_customer" as TicketStatus, title: "Aguardando Cliente", badge: "bg-muted text-muted-foreground" },
               { key: "resolved" as TicketStatus, title: "Resolvidos", badge: "bg-success/15 text-success" },
-            ]).map((col) => {
+            ]).map((col, colIdx) => {
+              const knownTicketStatuses = new Set(["open", "in_progress", "waiting_customer", "resolved", "closed"]);
               const colItems = filteredTickets.filter((t) =>
-                col.key === "resolved" ? t.status === "resolved" || t.status === "closed" : t.status === col.key,
+                col.key === "resolved"
+                  ? t.status === "resolved" || t.status === "closed"
+                  : t.status === col.key || (colIdx === 0 && !knownTicketStatuses.has(t.status)),
               );
               return (
                 <div key={col.key} className="rounded-xl bg-muted/30 p-3 flex flex-col gap-2 min-h-80">

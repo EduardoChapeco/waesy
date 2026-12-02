@@ -340,6 +340,38 @@ export const VoucherBoardingCard = forwardRef<HTMLDivElement, VoucherBoardingCar
   </div>
   )}
 
+  {/* ── 4.1 ROTEIRO DIA A DIA DO CIRCUITO ── */}
+  {Array.isArray(voucher.itinerary) && voucher.itinerary.length > 0 && (
+  <div className="space-y-3">
+  <div className="flex items-center gap-2 pb-2 border-b border-neutral-200">
+  <Calendar className="size-4 text-neutral-500" />
+  <span className="text-xs font-bold uppercase tracking-wider text-neutral-600">
+  Roteiro Dia a Dia ({voucher.itinerary.length} dias)
+  </span>
+  </div>
+  <div className="space-y-2">
+  {voucher.itinerary.map((day: any, idx: number) => (
+  <div key={idx} className="p-3 rounded-lg border border-neutral-200 bg-neutral-50/60 space-y-1 text-xs">
+  <div className="flex items-center justify-between gap-2 font-bold text-neutral-900">
+  <span>Dia {day.day_number || day.day || idx + 1}: {day.title}</span>
+  {(day.city || day.location || day.date) && (
+  <span className="font-mono text-neutral-500">{[day.city || day.location, day.date].filter(Boolean).join(" · ")}</span>
+  )}
+  </div>
+  {day.description && <p className="text-neutral-600 whitespace-pre-line">{day.description}</p>}
+  {(day.hotel_name || (Array.isArray(day.included_meals) && day.included_meals.length > 0)) && (
+  <p className="text-neutral-700 font-medium">
+  {day.hotel_name ? `Pernoite: ${day.hotel_name}` : ""}
+  {day.hotel_name && day.included_meals?.length ? " · " : ""}
+  {day.included_meals?.length ? `Refeições: ${day.included_meals.join(", ")}` : ""}
+  </p>
+  )}
+  </div>
+  ))}
+  </div>
+  </div>
+  )}
+
  {/* ── 5. SEGURO VIAGEM & ASSISTÊNCIA ── */}
  {voucher.insurance && voucher.insurance.policy_number && (
  <div className="p-4 rounded-lg border border-emerald-200 bg-emerald-50/40 space-y-2">

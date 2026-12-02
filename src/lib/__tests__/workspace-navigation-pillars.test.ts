@@ -33,7 +33,7 @@ const ALL_NICHES = [
 const REQUIRED_MASTER_PILLAR_IDS = [...CANONICAL_SUPERMODULE_IDS];
 
 describe("Workspace Master Sidebar Pillars & Multi-Niche Completeness", () => {
-  it("provides all 9 cohesive Supermodules across every business niche without duplicates", () => {
+  it("provides all 10 cohesive Supermodules across every business niche without duplicates", () => {
     for (const niche of ALL_NICHES) {
       const storeCtx = { niche, category: niche, settings: { onboarding_completed: true } };
       const groups = resolveWorkspaceNavigation(storeCtx);
@@ -295,6 +295,24 @@ describe("Workspace Master Sidebar Pillars & Multi-Niche Completeness", () => {
       expect(teamPaths).toContain("/workspace/configuracoes/equipe");
       expect(teamPaths).toContain("/workspace/rh/folha");
       expect(teamPaths).toContain("/workspace/financeiro/funcionarios");
+
+      const rhPillar = pillars.find((p) => p.id === "rh");
+      expect(rhPillar, `Niche "${niche}" missing Gente & RH supermodule`).toBeDefined();
+      const rhPillarPaths = rhPillar?.items.map((i) => i.path) ?? [];
+      expect(rhPillarPaths).toContain("/workspace/rh");
+      expect(rhPillarPaths).toContain("/workspace/rh/ponto");
+      expect(rhPillarPaths).toContain("/workspace/rh/folha");
+      expect(rhPillarPaths).toContain("/workspace/rh/compliance");
+      expect(rhPillarPaths).toContain("/workspace/configuracoes/equipe");
+
+      const settingsPillar = pillars.find((p) => p.id === "configuracoes");
+      const settingsPillarPaths = settingsPillar?.items.map((i) => i.path) ?? [];
+      expect(settingsPillarPaths).not.toContain("/workspace/rh");
+      expect(settingsPillarPaths).not.toContain("/workspace/rh/ponto");
+      expect(settingsPillarPaths).not.toContain("/workspace/rh/folha");
+      expect(settingsPillarPaths).not.toContain("/workspace/rh/compliance");
+      expect(settingsPillarPaths).not.toContain("/workspace/configuracoes/equipe");
+      expect(settingsPillarPaths).toContain("/workspace/configuracoes/sessoes");
 
       const intelGroup = groups.find((g) => g.id === "intelligence-squads");
       const intelPaths = intelGroup?.items.map((i) => i.path) ?? [];

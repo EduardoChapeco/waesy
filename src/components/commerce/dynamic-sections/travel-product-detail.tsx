@@ -86,7 +86,7 @@ export const TravelProductDetail: React.FC<TravelProductDetailProps> = ({
       );
       window.open(`https://wa.me/${cleanPhone}?text=${msg}`, "_blank");
     } else {
-      toast.success("Iniciando fluxo de reserva...");
+      toast.error("Canal de reserva ou WhatsApp da agência não configurado.");
     }
   };
 
@@ -106,9 +106,13 @@ export const TravelProductDetail: React.FC<TravelProductDetailProps> = ({
               </span>
               <h3 className="text-xs font-bold text-foreground truncate">{hotelName}</h3>
               <div className="flex items-center gap-1 text-xs text-muted-foreground">
-                <span className="font-bold text-foreground">{(reviewScore ?? 5).toFixed(1)}</span>
-                <span>/ 5</span>
-                <span>• {nightsCount} noites</span>
+                {reviewScore != null && reviewScore > 0 && (
+                  <>
+                    <span className="font-bold text-foreground">{reviewScore.toFixed(1)}</span>
+                    <span>/ 5 •</span>
+                  </>
+                )}
+                <span>{nightsCount} noites</span>
               </div>
             </div>
           </div>

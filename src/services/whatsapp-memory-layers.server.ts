@@ -364,8 +364,8 @@ export async function updateLeadStructuredDossierWithAi(params: {
     return det.dossier;
   }
 
-  // Usa fast_json apenas quando a mensagem traz contexto substantivo (> 22 chars)
-  if (params.latestMessageText.trim().length < 22) {
+  // Usa fast_json apenas quando a mensagem traz contexto substantivo (> 22 chars) e não foi resolvida deterministicamente
+  if (det.changed || params.latestMessageText.trim().length < 22) {
     return det.dossier;
   }
 

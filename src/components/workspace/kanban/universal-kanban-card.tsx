@@ -15,6 +15,7 @@ import {
   Flame,
   Bell,
   Share2,
+  EyeOff,
 } from "lucide-react";
 import { type KanbanCardVariant } from "@/services/kanban-config.functions";
 import { Badge } from "@/components/ui/badge";
@@ -42,6 +43,7 @@ export interface UniversalKanbanCardProps {
   metadata?: Record<string, any>;
   onSelect?: () => void;
   onAdvance?: () => void;
+  onIgnore?: () => void;
   advanceLabel?: string;
   className?: string;
 }
@@ -64,6 +66,7 @@ export function UniversalKanbanCard({
   metadata = {},
   onSelect,
   onAdvance,
+  onIgnore,
   advanceLabel,
   className,
 }: UniversalKanbanCardProps) {
@@ -121,6 +124,23 @@ export function UniversalKanbanCard({
           </h4>
         </div>
 
+        <div className="flex items-center gap-1 shrink-0">
+          {onIgnore && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="iconSm"
+              title="Ignorar no Funil Comercial (Não é Lead)"
+              aria-label="Ignorar no Funil Comercial"
+              onClick={(e) => {
+                e.stopPropagation();
+                onIgnore();
+              }}
+              className="size-11 min-h-11 min-w-11 sm:size-8 sm:min-h-8 sm:min-w-8 rounded-lg text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <EyeOff className="size-4" />
+            </Button>
+          )}
         {/* Badges de Destaque conforme a Variante */}
         {variant === "kds" && elapsedMinutes !== undefined && (
           <Badge
@@ -159,6 +179,7 @@ export function UniversalKanbanCard({
               : "Baixa"}
           </Badge>
         )}
+        </div>
       </div>
 
       {/* ── 2. CONTEÚDO ESPECÍFICO POR VARIANTE ── */}

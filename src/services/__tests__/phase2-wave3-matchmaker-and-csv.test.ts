@@ -85,7 +85,8 @@ describe("Phase 2 — Wave 3: Active Opportunity Matchmaker, OmniMatch Unificati
     expect(campaignSrc).toContain('"evolution_api"');
     expect(campaignSrc).toContain("CAMPAIGN_PAUSED");
 
-    expect(leadCardSrc).toContain("(staleness.isStale || staleness.isCold)");
+    expect(leadCardSrc).toContain("computeLeadVitality");
+    expect(leadCardSrc).toContain("staleness.label");
     expect(leadCardSrc).toContain("Proposta Enviada");
     expect(leadCardSrc).toContain("Sem Proposta");
   });

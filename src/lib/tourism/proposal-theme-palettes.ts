@@ -14,7 +14,10 @@ export type ProposalTemplateCanonicalId =
   | "landscape-presentation"
   | "vertical-premium"
   | "group-catalog"
-  | "bento-grid";
+  | "bento-grid"
+  | "magazine-split"
+  | "resort-luxury"
+  | "minimal-invoice";
 
 export type ProposalFontPresetId =
   | "editorial"
@@ -466,6 +469,30 @@ export const TEMPLATE_DEFAULT_PALETTES: Record<
     fontPreset: "geometric",
     tone: "light",
   },
+  "magazine-split": {
+    id: "magazine-split",
+    label: "Revista Split & Mídia",
+    canvasBg: hex("FAF8F5"),
+    brandColor: hex("0F2942"),
+    fontPreset: "editorial",
+    tone: "light",
+  },
+  "resort-luxury": {
+    id: "resort-luxury",
+    label: "Resort & Experiências",
+    canvasBg: hex("F3F1ED"),
+    brandColor: hex("9A3412"),
+    fontPreset: "luxury",
+    tone: "light",
+  },
+  "minimal-invoice": {
+    id: "minimal-invoice",
+    label: "Fatura & Orçamento Executivo",
+    canvasBg: hex("FFFFFF"),
+    brandColor: hex("18181B"),
+    fontPreset: "corporate",
+    tone: "light",
+  },
 };
 
 export interface ColorPresetOption {
@@ -570,6 +597,9 @@ export function normalizeCanonicalTemplateId(raw?: string | null): ProposalTempl
     "group-catalog": "group-catalog",
     bento: "bento-grid",
     "bento-grid": "bento-grid",
+    "magazine-split": "magazine-split",
+    "resort-luxury": "resort-luxury",
+    "minimal-invoice": "minimal-invoice",
   };
   return map[raw || ""] || "editorial-flat";
 }

@@ -4,6 +4,12 @@ import { z } from "zod";
 import { getServerClient, getAnonServerClient } from "@/lib/supabase";
 import { getServerIdentity } from "@/lib/server-access";
 import { logSystemError } from "@/lib/logger";
+import {
+  extractJsonFromAiText,
+  inferMimeTypeFromFileName,
+  normalizeMultimodalMedia,
+  parseSupabaseStorageUrl,
+} from "@/lib/ai/multimodal-payload";
 
 // Helper para gerar slug único e limpo
 function generateSlug(text: string): string {
@@ -88,6 +94,75 @@ export const getOnboardingSession = createServerFn({ method: "GET" })
 // ---------------------------------------------------------------------------
 
 
+async function resolveOnboardingSourceMedia(
+  urls: string[],
+): Promise<{ images: Array<{ mimeType: string; base64: string }>; extractedText: string }> {
+  const images: Array<{ mimeType: string; base64: string }> = [];
+  const textParts: string[] = [];
+  const db = getServerClient();
+
+  for (const rawUrl of urls.slice(0, 5)) {
+    try {
+      let base64 = "";
+      let mimeType = "";
+
+      if (rawUrl.startsWith("data:")) {
+        const norm = normalizeMultimodalMedia({ base64: rawUrl });
+        base64 = norm.base64;
+        mimeType = norm.mimeType;
+      } else if (/^https?:\/\//i.test(rawUrl)) {
+        const storageRef = parseSupabaseStorageUrl(rawUrl);
+        if (storageRef) {
+          const { data: blob } = await db.storage
+            .from(storageRef.bucket)
+            .download(storageRef.path)
+            .catch(() => ({ data: null }));
+          if (blob) {
+            const buf = Buffer.from(await blob.arrayBuffer());
+            base64 = buf.toString("base64");
+            mimeType = inferMimeTypeFromFileName(storageRef.path, blob.type);
+          }
+        }
+        if (!base64) {
+          const resp = await fetch(rawUrl, { signal: AbortSignal.timeout(25000) });
+          if (resp.ok) {
+            const buf = Buffer.from(await resp.arrayBuffer());
+            base64 = buf.toString("base64");
+            mimeType = inferMimeTypeFromFileName(rawUrl, resp.headers.get("content-type") || undefined);
+          }
+        }
+      }
+
+      if (!base64) continue;
+      const norm = normalizeMultimodalMedia({ base64, mimeType });
+      if (norm.isPdf) {
+        const { extractDocumentMechanically } = await import("./mechanical-document-extractor.server");
+        const mech = await extractDocumentMechanically({
+          base64: norm.base64,
+          mimeType: "application/pdf",
+          name: norm.filename,
+        });
+        if (mech.text && !mech.needsVisionModel && mech.text.trim().length >= 30) {
+          textParts.push(mech.text.trim());
+        } else if (mech.imagePages && mech.imagePages.length > 0) {
+          images.push(...mech.imagePages);
+        } else {
+          images.push({ mimeType: "application/pdf", base64: norm.base64 });
+        }
+      } else {
+        images.push({ mimeType: norm.mimeType, base64: norm.base64 });
+      }
+    } catch {
+      // ignora fonte ilegível e continua com as demais
+    }
+  }
+
+  return {
+    images: images.slice(0, 6),
+    extractedText: textParts.join("\n\n").slice(0, 30000),
+  };
+}
+
 /**
  * Extração de Cardápio/Catálogo via IA Real Multimodal (OpenRouter / Groq / Gemini / OpenAI)
  */
@@ -96,7 +171,7 @@ async function extractMenuWithRealAI(
   textHint?: string
 ): Promise<{ categories: string[]; products: any[]; business_profile: any } | null> {
   const systemInstruction = `Você é o Agente The Visual Parser da Plataforma Waesy.
-Sua missão é ler e transcrever com máxima precisão fotos de cardápio, listas de preços ou descrições em JSON estruturado:
+Sua missão é ler e transcrever com máxima precisão fotos ou PDFs de cardápio, listas de preços ou descrições em JSON estruturado:
 {
   "categories": ["Entradas", "Pratos Principais", "Bebidas", "Sobremesas"],
   "business_profile": {
@@ -118,20 +193,35 @@ Sua missão é ler e transcrever com máxima precisão fotos de cardápio, lista
   ]
 }`;
 
-  const prompt = `Analise os dados deste cardápio/catálogo:
-Pistas textuais / OCR bruto: ${textHint || "Nenhuma pista textual"}
-Imagens disponíveis: ${imageUrls.join(", ") || "Sem URLs externas"}
+  const resolvedMedia = await resolveOnboardingSourceMedia(imageUrls);
+  const combinedHint = [textHint, resolvedMedia.extractedText].filter(Boolean).join("\n\n").trim();
+
+  if (resolvedMedia.images.length === 0 && !combinedHint) {
+    return null;
+  }
+
+  const prompt = `Analise os documentos/imagens anexados deste cardápio/catálogo:
+Pistas textuais / OCR bruto: ${combinedHint || "Leia diretamente das imagens/PDFs anexados."}
 Extraia todos os itens, preços em centavos (ex: R$ 45,00 -> 4500) e organize por categorias.`;
 
   try {
+    const isVision = resolvedMedia.images.length > 0;
     const aiResult = await executeUnifiedAiCall({
       systemPrompt: systemInstruction,
       userPrompt: prompt,
+      images: resolvedMedia.images,
+      taskType: isVision ? "ocr" : "fast_json",
+      preferredProvider: isVision ? "gemini" : "groq",
+      feature: "multimodal_onboarding_menu_ocr",
       responseFormat: "json_object",
+      expectJson: true,
       temperature: 0.1,
     });
 
-    const parsed = aiResult.parsedJson || (aiResult.content ? JSON.parse(aiResult.content) : null);
+    const parsed = (
+      aiResult.parsedJson ??
+      extractJsonFromAiText(aiResult.content || aiResult.text || "")
+    ) as any;
     if (parsed && parsed.products && Array.isArray(parsed.products) && parsed.products.length > 0) {
       return {
         categories: parsed.categories || ["Geral"],

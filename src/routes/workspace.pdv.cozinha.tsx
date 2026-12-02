@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 import { playNewOrderAlert } from "@/lib/audio-chimes";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { getStoreSettings } from "@/services/store.functions";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 import { KdsStationsSheet } from "@/components/pos/kds-stations-sheet";
 
@@ -68,10 +68,12 @@ function playKitchenChime() {
 }
 
 export const Route = createFileRoute("/workspace/pdv/cozinha")({
+ staleTime: 60_000,
+ gcTime: 300_000,
  head: () => ({ meta: [{ title: "KDS Cozinha — Estação de Preparo | Waesy" }] }),
- loader: async () => {
+ loader: async ({ context }) => {
  try {
- const store = await getStoreSettings().catch(() => null);
+ const store = await ensureWorkspaceStoreSettings((context as any)?.queryClient);
  return { store };
  } catch {
  return { store: null };

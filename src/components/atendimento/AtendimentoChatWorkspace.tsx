@@ -1,23 +1,39 @@
 import { cn } from "@/lib/utils";
 import { readFileAsDataUrl } from "@/lib/media-utils";
 import { Link as RouterLink } from "@tanstack/react-router";
-import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import React, { Suspense, lazy, useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { WhatsAppMarkdownText } from "@/components/atendimento/WhatsAppMarkdownText";
-import { CopilotDossierPanel } from "@/components/atendimento/copilot-dossier-panel";
 import {
   createCoalescedController,
   patchThreadListOnMessageInsert,
   patchThreadListOnThreadUpdate,
 } from "@/lib/chat-thread-realtime";
-import { TransferChatThreadModal } from "@/components/chat/TransferChatThreadModal";
-import { QuickAnswersManagerModal } from "@/components/chat/QuickAnswersManagerModal";
-import {
-  ChatEmbeddedEmailPanel,
-  ChatEmbeddedSettingsPanel,
-} from "@/components/atendimento/chat-embedded-panels";
-import { ScheduleWhatsAppMessageModal } from "@/components/chat/ScheduleWhatsAppMessageModal";
-import { WhatsAppVoiceStudioModal } from "@/components/chat/WhatsAppVoiceStudioModal";
+
+const CopilotDossierPanel = lazy(() =>
+  import("@/components/atendimento/copilot-dossier-panel").then((m) => ({ default: m.CopilotDossierPanel })),
+);
+const TransferChatThreadModal = lazy(() =>
+  import("@/components/chat/TransferChatThreadModal").then((m) => ({ default: m.TransferChatThreadModal })),
+);
+const QuickAnswersManagerModal = lazy(() =>
+  import("@/components/chat/QuickAnswersManagerModal").then((m) => ({ default: m.QuickAnswersManagerModal })),
+);
+const ChatEmbeddedEmailPanel = lazy(() =>
+  import("@/components/atendimento/chat-embedded-panels").then((m) => ({ default: m.ChatEmbeddedEmailPanel })),
+);
+const ChatEmbeddedSettingsPanel = lazy(() =>
+  import("@/components/atendimento/chat-embedded-panels").then((m) => ({ default: m.ChatEmbeddedSettingsPanel })),
+);
+const ScheduleWhatsAppMessageModal = lazy(() =>
+  import("@/components/chat/ScheduleWhatsAppMessageModal").then((m) => ({ default: m.ScheduleWhatsAppMessageModal })),
+);
+const WhatsAppVoiceStudioModal = lazy(() =>
+  import("@/components/chat/WhatsAppVoiceStudioModal").then((m) => ({ default: m.WhatsAppVoiceStudioModal })),
+);
+const WhatsAppQrConnectModal = lazy(() =>
+  import("@/components/chat/whatsapp-qr-connect-modal").then((m) => ({ default: m.WhatsAppQrConnectModal })),
+);
 import {
   analyzeChatMediaWithAi,
   transcribeWhatsAppAudioMessage,
@@ -42,6 +58,7 @@ import {
   updateTicketStatus,
   archiveChatThread,
   clearChatThreadMessagesLocal,
+  retryFailedChatMessage,
   deleteChatThreadLocal,
   deleteChatContactPermanently,
   requestChatContactDeletion,
@@ -54,6 +71,9 @@ import {
   detectStaffFollowUpPromise,
   toggleChatThreadStaffVisibility,
   getWhatsAppMediaBase64,
+  syncContactProfileFromWhatsApp as syncWhatsAppContactProfile,
+  reactToChatMessageFn,
+  runConversationVitalityAiAudit,
 } from "@/services/chat.functions";
 import {
   createIntranetChannel,
@@ -131,6 +151,8 @@ import {
   Pause,
   Maximize2,
   Minimize2,
+  ThumbsUp,
+  Heart,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -179,6 +201,7 @@ import {
   getCachedThreadList,
   getCachedThreadMessages,
   getLatestMessageCursor,
+  getLatestMessageSeqCursor,
   mergeMessagesIncremental,
   setCachedThreadList,
   setCachedThreadMessages,
@@ -205,6 +228,11 @@ import {
   X,
   Mail,
   Settings,
+  MapPin,
+  User,
+  Square,
+  AtSign,
+  CornerUpLeft,
 } from "lucide-react";
 
 type ChatAttachmentDraft = {
@@ -429,7 +457,7 @@ export function AtendimentoChatWorkspace({
   const [channelFilter, setChannelFilter] = useState<string>(
     (searchParams as any)?.channelInstanceId || "all",
   );
-  const [statusFilter, setStatusFilter] = useState<"all" | "direct" | "groups" | "open" | "waiting" | "forgotten" | "archived">("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "direct" | "groups" | "open" | "waiting" | "forgotten" | "cooling" | "archived">("all");
   const [forgottenLeadsCount, setForgottenLeadsCount] = useState<number>(initialSlaAlerts?.forgottenLeadsCount || 0);
   const [deptFilter, setDeptFilter] = useState("all");
   const [selectedTagFilter, setSelectedTagFilter] = useState<string>("all");
@@ -445,7 +473,53 @@ export function AtendimentoChatWorkspace({
   const [whatsappInstances, setWhatsappInstances] = useState<WhatsAppChannelInstanceDTO[]>(
     initialInstances || [],
   );
+  const [qrConnectModalOpen, setQrConnectModalOpen] = useState(false);
+  const [qrConnectTargetId, setQrConnectTargetId] = useState<string | null>(null);
   const [isSyncingWhatsApp, setIsSyncingWhatsApp] = useState(false);
+
+  const whatsAppConnectionAlert = useMemo(() => {
+    const waOnly = (whatsappInstances || []).filter((i) => i.provider !== "instagram_graph_api");
+    if (waOnly.length === 0) {
+      return {
+        disconnected: true,
+        targetId: null as string | null,
+        title: "Nenhum WhatsApp conectado",
+        detail: "Conecte um aparelho via QR Code para receber e responder clientes em tempo real.",
+      };
+    }
+    const scoped =
+      channelFilter !== "all"
+        ? waOnly.filter((i) => i.id === channelFilter)
+        : waOnly;
+    const activeConnected = scoped.some(
+      (i) =>
+        i.is_active !== false &&
+        String(i.status || "").toLowerCase() === "connected" &&
+        i.public_config?.session_revoked !== true,
+    );
+    if (activeConnected) return null;
+    const primary = scoped.find((i) => i.is_default) || scoped[0] || waOnly[0];
+    const st = String(primary?.status || "disconnected").toLowerCase();
+    const detail =
+      primary?.last_error_message ||
+      (typeof primary?.public_config?.diagnostic_reason === "string" && primary.public_config.diagnostic_reason) ||
+      (st === "revoked"
+        ? "Sessão revogada no aparelho celular. Gere um novo QR Code para reconectar."
+        : st === "degraded"
+          ? "Conexão WhatsApp instável. Reconecte via QR Code para retomar os envios."
+          : "Aparelho desconectado. Pareie via QR Code para enviar e receber mensagens.");
+    return {
+      disconnected: true,
+      targetId: primary?.id || null,
+      title:
+        st === "revoked"
+          ? `WhatsApp "${primary?.display_name || "Principal"}" com sessão revogada`
+          : st === "degraded"
+            ? `WhatsApp "${primary?.display_name || "Principal"}" em oscilação`
+            : `WhatsApp "${primary?.display_name || "Principal"}" desconectado`,
+      detail,
+    };
+  }, [whatsappInstances, channelFilter]);
   const [isDeltaSyncing, setIsDeltaSyncing] = useState(false);
   const [realtimeStatus, setRealtimeStatus] = useState<"connecting" | "live" | "reconnecting">("connecting");
   const realtimeStatusRef = useRef(realtimeStatus);
@@ -624,6 +698,27 @@ export function AtendimentoChatWorkspace({
 
   const [deleteThreadModalOpen, setDeleteThreadModalOpen] = useState(false);
   const [isDeletingThread, setIsDeletingThread] = useState(false);
+  const [retryingMessageId, setRetryingMessageId] = useState<string | null>(null);
+
+  const handleRetryFailedMessage = async (messageId: string) => {
+    if (!activeThread?.id || !store?.id || retryingMessageId) return;
+    setRetryingMessageId(messageId);
+    try {
+      const res = await retryFailedChatMessage({
+        data: { threadId: activeThread.id, messageId, storeId: store.id },
+      });
+      await reloadActiveMessages(activeThread.id);
+      if (res?.success) {
+        toast.success("Mensagem reenviada com sucesso.");
+      } else {
+        toast.error(res?.message?.error_message || "A instância WhatsApp ainda está oscilando. Tente novamente em instantes.");
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "Falha ao reenviar mensagem.");
+    } finally {
+      setRetryingMessageId(null);
+    }
+  };
 
   const handleDeleteThread = async () => {
     if (!activeThread?.id || !store?.id) return;
@@ -819,6 +914,7 @@ export function AtendimentoChatWorkspace({
     if (!aiAudioPreviewUrl || !activeThread?.id || isSending) return;
     setIsSending(true);
     try {
+      const targetChannel = activeThread.context_type === "instagram" ? "instagram" : "whatsapp";
       const sentMsg = await sendChatMessage({
         data: {
           threadId: activeThread.id,
@@ -828,7 +924,8 @@ export function AtendimentoChatWorkspace({
           is_internal: false,
           payload: {
             is_ptt: true,
-            channel: "whatsapp",
+            voice_note: true,
+            channel: targetChannel,
             origin: "waesy_ai_voice",
           },
         },
@@ -836,17 +933,162 @@ export function AtendimentoChatWorkspace({
       if ((sentMsg as any)?.delivery_status === "failed") {
         toast.error(
           (sentMsg as any)?.error_message ||
-            "O áudio não pôde ser enviado: verifique se o WhatsApp está conectado.",
+            "O áudio não pôde ser enviado: verifique se o canal está conectado.",
         );
         return;
       }
       setAiAudioPreviewUrl(null);
       setText("");
-      toast.success("Nota de voz enviada no WhatsApp!");
+      toast.success(targetChannel === "instagram" ? "Nota de voz enviada no Instagram!" : "Nota de voz enviada no WhatsApp!");
     } catch (err: any) {
       toast.error(err?.message || "Erro ao enviar áudio.");
     } finally {
       setIsSending(false);
+    }
+  };
+
+  // Gravação direta pelo microfone do atendente (PTT Nativo)
+  const [isRecordingMic, setIsRecordingMic] = useState(false);
+  const [micRecordingSecs, setMicRecordingSecs] = useState(0);
+  const [isSendingMicAudio, setIsSendingMicAudio] = useState(false);
+  const micRecorderRef = useRef<MediaRecorder | null>(null);
+  const micChunksRef = useRef<Blob[]>([]);
+  const micStreamRef = useRef<MediaStream | null>(null);
+  const micTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const micDiscardOnStopRef = useRef(false);
+
+  const stopMicStreamTracks = useCallback(() => {
+    if (micTimerRef.current) {
+      clearInterval(micTimerRef.current);
+      micTimerRef.current = null;
+    }
+    if (micStreamRef.current) {
+      micStreamRef.current.getTracks().forEach((tr) => tr.stop());
+      micStreamRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      micDiscardOnStopRef.current = true;
+      try {
+        if (micRecorderRef.current && micRecorderRef.current.state !== "inactive") {
+          micRecorderRef.current.stop();
+        }
+      } catch {
+        // noop
+      }
+      stopMicStreamTracks();
+    };
+  }, [stopMicStreamTracks]);
+
+  const startDirectMicRecording = async () => {
+    if (!activeThread?.id || isRecordingMic || isSendingMicAudio) return;
+    if (typeof window === "undefined" || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      toast.error("Microfone ou gravador não disponível neste navegador.");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      micStreamRef.current = stream;
+      micChunksRef.current = [];
+      micDiscardOnStopRef.current = false;
+
+      const preferredMime = MediaRecorder.isTypeSupported("audio/ogg;codecs=opus")
+        ? "audio/ogg;codecs=opus"
+        : MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+          ? "audio/webm;codecs=opus"
+          : MediaRecorder.isTypeSupported("audio/webm")
+            ? "audio/webm"
+            : "";
+
+      const recorder = preferredMime
+        ? new MediaRecorder(stream, { mimeType: preferredMime })
+        : new MediaRecorder(stream);
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) micChunksRef.current.push(ev.data);
+      };
+
+      recorder.onstop = async () => {
+        stopMicStreamTracks();
+        setIsRecordingMic(false);
+        const shouldDiscard = micDiscardOnStopRef.current;
+        micDiscardOnStopRef.current = false;
+        const recordedMime = recorder.mimeType || preferredMime || "audio/webm";
+        const chunks = [...micChunksRef.current];
+        micChunksRef.current = [];
+        if (shouldDiscard || chunks.length === 0 || !activeThread?.id) return;
+
+        const blob = new Blob(chunks, { type: recordedMime });
+        if (blob.size < 256) return;
+
+        setIsSendingMicAudio(true);
+        try {
+          const ext = recordedMime.includes("ogg") ? "ogg" : "webm";
+          const file = new File([blob], `nota-voz-${Date.now()}.${ext}`, { type: recordedMime });
+          const base64Data = await readFileAsDataUrl(file);
+          const uploaded = await uploadMediaUniversal({
+            data: {
+              fileName: file.name,
+              fileType: recordedMime,
+              base64Data,
+              bucket: "post-media",
+              folder: "atendimento-chat",
+            },
+          });
+          const targetChannel = activeThread.context_type === "instagram" ? "instagram" : "whatsapp";
+          const sentMsg = await sendChatMessage({
+            data: {
+              threadId: activeThread.id,
+              message: "[Áudio]",
+              message_type: "audio",
+              attachments: [uploaded.url],
+              is_internal: false,
+              payload: {
+                is_ptt: true,
+                voice_note: true,
+                channel: targetChannel,
+                mimetype: uploaded.mimeType || recordedMime,
+                mime_type: uploaded.mimeType || recordedMime,
+                origin: "waesy_human_mic",
+              },
+            },
+          });
+          if ((sentMsg as any)?.delivery_status === "failed") {
+            toast.error((sentMsg as any)?.error_message || "Falha ao enviar áudio gravado.");
+          } else {
+            toast.success("Nota de voz gravada e enviada!");
+          }
+        } catch (err: any) {
+          toast.error(err?.message || "Erro ao enviar áudio gravado.");
+        } finally {
+          setIsSendingMicAudio(false);
+          setMicRecordingSecs(0);
+        }
+      };
+
+      micRecorderRef.current = recorder;
+      setMicRecordingSecs(0);
+      setIsRecordingMic(true);
+      micTimerRef.current = setInterval(() => {
+        setMicRecordingSecs((s) => s + 1);
+      }, 1000);
+      recorder.start(250);
+    } catch (err: any) {
+      stopMicStreamTracks();
+      setIsRecordingMic(false);
+      toast.error(err?.message || "Permissão de microfone negada ou indisponível.");
+    }
+  };
+
+  const finishDirectMicRecording = (discard: boolean) => {
+    micDiscardOnStopRef.current = discard;
+    if (micRecorderRef.current && micRecorderRef.current.state !== "inactive") {
+      micRecorderRef.current.stop();
+    } else {
+      stopMicStreamTracks();
+      setIsRecordingMic(false);
     }
   };
 
@@ -1077,12 +1319,21 @@ export function AtendimentoChatWorkspace({
           : getCachedThreadMessages(effectiveStoreId, targetThreadId)) ||
         [];
       const hasBaseline = snapshotBaseline.length > 0;
+      const seqCursor =
+        !options?.forceFull && hasBaseline ? getLatestMessageSeqCursor(snapshotBaseline) : undefined;
       const cursor =
-        !options?.forceFull && hasBaseline ? getLatestMessageCursor(snapshotBaseline) : undefined;
+        !options?.forceFull && hasBaseline && !seqCursor
+          ? getLatestMessageCursor(snapshotBaseline)
+          : undefined;
+      const hasAnyCursor = typeof seqCursor === "number" || Boolean(cursor);
 
       try {
         const res: any = await getChatMessages({
-          data: cursor ? { threadId: targetThreadId, afterCreatedAt: cursor } : { threadId: targetThreadId },
+          data: typeof seqCursor === "number"
+            ? { threadId: targetThreadId, afterSeq: seqCursor }
+            : cursor
+              ? { threadId: targetThreadId, afterCreatedAt: cursor }
+              : { threadId: targetThreadId },
         });
         if (options?.isCancelled?.() || !res?.messages) return;
 
@@ -1093,7 +1344,7 @@ export function AtendimentoChatWorkspace({
             : getCachedThreadMessages(effectiveStoreId, targetThreadId)) || snapshotBaseline;
 
         const merged =
-          cursor || liveBaseline.length > 0
+          hasAnyCursor || liveBaseline.length > 0
             ? mergeMessagesIncremental(liveBaseline, res.messages)
             : res.messages;
 
@@ -1105,7 +1356,7 @@ export function AtendimentoChatWorkspace({
         }
         if (activeThreadIdRef.current === targetThreadId && !options?.isCancelled?.()) {
           setMessages((prev) =>
-            cursor || prev.length > 0 ? mergeMessagesIncremental(prev, res.messages) : merged,
+            hasAnyCursor || prev.length > 0 ? mergeMessagesIncremental(prev, res.messages) : merged,
           );
           setMessagesError(null);
         }
@@ -1270,6 +1521,36 @@ export function AtendimentoChatWorkspace({
     }
   };
 
+  const handleQuickReact = async (msg: any, emoji: string) => {
+    if (!activeThread?.id || !msg?.id || !msg?.external_message_id) return;
+    const currentReactions = Array.isArray(msg.payload?.reactions)
+      ? (msg.payload.reactions as Array<Record<string, any>>)
+      : [];
+    const alreadyReacted = currentReactions.some((r) => r?.actor === "staff" && r?.emoji === emoji);
+    const nextEmoji = alreadyReacted ? "" : emoji;
+    try {
+      const res = await reactToChatMessageFn({
+        data: {
+          storeId: store?.id || undefined,
+          threadId: activeThread.id,
+          messageId: msg.id,
+          emoji: nextEmoji,
+        },
+      });
+      if (res?.reactions) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === msg.id
+              ? { ...m, payload: { ...(m.payload || {}), reactions: res.reactions } }
+              : m,
+          ),
+        );
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao reagir à mensagem.");
+    }
+  };
+
   const [analyzingMediaMap, setAnalyzingMediaMap] = useState<Record<string, boolean>>({});
   const handleAnalyzeMediaVision = async (msg: any) => {
     if (!activeThread?.id || !msg?.id) return;
@@ -1327,6 +1608,7 @@ export function AtendimentoChatWorkspace({
     applied: boolean;
   } | null>(null);
   const [showForgottenTray, setShowForgottenTray] = useState(false);
+  const [isAuditingVitality, setIsAuditingVitality] = useState(false);
   const [copilotOpen, setCopilotOpen] = useState<boolean>(false);
   const [toolsBarOpen, setToolsBarOpen] = useState<boolean>(false);
 
@@ -1499,28 +1781,94 @@ export function AtendimentoChatWorkspace({
     }
   };
 
-  const liveSlaAlerts = useMemo(() => {
-    const recalculated = threads.map((t) => {
-      if (t.status === "closed" || t.status === "archived") return t;
+  const { liveVitalityByThreadId, liveSlaAlerts } = useMemo(() => {
+    const vitalityMap = new Map<string, ReturnType<typeof computeThreadSlaStatus>>();
+    const scopedForSummary: any[] = [];
+    for (const t of threads) {
       const evalRes = computeThreadSlaStatus({
         status: t.status,
+        threadType: t.is_group ? "group" : t.is_channel ? "channel" : t.thread_type,
+        contextType: t.context_type,
+        entityId: t.entity_id,
+        isGroup: t.is_group,
+        isChannel: t.is_channel,
+        metadata: t.metadata,
+        totalMessages: t.total_messages,
         lastCustomerMessageAt: t.last_customer_message_at || null,
         lastStaffReplyAt: t.last_staff_reply_at || null,
         lastMessageAt: t.last_message_at || t.updated_at || null,
         isLastReplyStaff: t.is_last_reply_staff,
         departmentSlaMinutes: t.sla_minutes || 15,
+        vitalityAi: t.vitality_ai_summary || t.metadata?.vitality_ai || null,
         nowMs: slaTickMs,
       });
-      return {
+      vitalityMap.set(t.id, evalRes);
+
+      if (t.status === "closed" || t.status === "resolved" || t.status === "archived") continue;
+      if (channelFilter !== "all" && t.channel_instance_id !== channelFilter) continue;
+      if (deptFilter !== "all" && t.department !== deptFilter) continue;
+
+      scopedForSummary.push({
         ...t,
         waiting_for_reply: evalRes.waitingForReply,
         waiting_minutes: evalRes.waitingMinutes,
         sla_status: evalRes.slaStatus,
         is_forgotten_today: evalRes.isForgottenToday,
-      };
-    });
-    return computeSlaAlertsSummary(recalculated, forgottenLeadsCount);
-  }, [threads, forgottenLeadsCount, slaTickMs]);
+        vitality: evalRes.vitality,
+      });
+    }
+    return {
+      liveVitalityByThreadId: vitalityMap,
+      liveSlaAlerts: computeSlaAlertsSummary(scopedForSummary, forgottenLeadsCount),
+    };
+  }, [threads, forgottenLeadsCount, slaTickMs, channelFilter, deptFilter]);
+
+  const handleRunVitalityAiAudit = async () => {
+    if (!store?.id || isAuditingVitality) return;
+    setIsAuditingVitality(true);
+    try {
+      const candidateIds = liveSlaAlerts.forgottenThreads
+        .concat(liveSlaAlerts.coolingThreads)
+        .slice(0, 12)
+        .map((x) => x.id);
+      const res = await runConversationVitalityAiAudit({
+        data: {
+          storeId: store.id,
+          ...(candidateIds.length > 0 ? { threadIds: candidateIds } : {}),
+          maxThreads: 12,
+          useAi: true,
+        },
+      });
+      if (res?.items?.length) {
+        const byId = new Map(res.items.map((item) => [item.threadId, item]));
+        setThreads((prev) =>
+          prev.map((t) => {
+            const diagnosed = byId.get(t.id);
+            if (!diagnosed) return t;
+            return {
+              ...t,
+              vitality_state: diagnosed.deterministicState,
+              vitality_ai_summary: diagnosed.aiDiagnosis,
+              metadata: {
+                ...(t.metadata || {}),
+                vitality_ai: diagnosed.aiDiagnosis,
+              },
+            };
+          }),
+        );
+        setShowForgottenTray(true);
+        toast.success(
+          `IA analisou ${res.analyzedCount} conversa(s): quem parou de responder foi atualizado no painel.`,
+        );
+      } else {
+        toast.info("Nenhuma conversa pendente de resposta ou esfriando para analisar.");
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "Não foi possível auditar a vitalidade das conversas.");
+    } finally {
+      setIsAuditingVitality(false);
+    }
+  };
 
   // Recarregar threads ao alternar statusFilter preservando channelFilter ativo (ignora mount inicial pois o loader ja hidratou "all")
   const isFirstStatusFilterMountRef = useRef(true);
@@ -1566,6 +1914,53 @@ export function AtendimentoChatWorkspace({
   }, [messages, whatsappInstances]);
 
   // Carregamento Cache-First + Incremental de Mensagens (troca instantânea entre conversas sem zerar estado)
+  const [replyingToMsg, setReplyingToMsg] = useState<any | null>(null);
+  const autoSyncedAvatarThreadsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    setReplyingToMsg(null);
+  }, [activeThreadId]);
+
+  useEffect(() => {
+    if (!activeThreadId || !store?.id) return;
+    const current = threadsRef.current.find((t) => t.id === activeThreadId);
+    if (!current || current.context_type !== "whatsapp") return;
+    if (autoSyncedAvatarThreadsRef.current.has(activeThreadId)) return;
+
+    const currentAvatar = String(current.avatar_url || current.customer?.avatar_url || "").trim();
+    const needsAvatarSync =
+      !currentAvatar ||
+      /pps\.whatsapp\.net|mmg\.whatsapp\.net|oe=/i.test(currentAvatar);
+    if (!needsAvatarSync) {
+      autoSyncedAvatarThreadsRef.current.add(activeThreadId);
+      return;
+    }
+
+    autoSyncedAvatarThreadsRef.current.add(activeThreadId);
+    void syncWhatsAppContactProfile({
+      data: { threadId: activeThreadId, storeId: store.id },
+    })
+      .then((res) => {
+        if (!res?.success || (!res.avatarUrl && !res.fullName)) return;
+        setThreads((prev) =>
+          prev.map((t) =>
+            t.id === activeThreadId
+              ? {
+                  ...t,
+                  avatar_url: res.avatarUrl || t.avatar_url,
+                  customer: {
+                    ...(t.customer || {}),
+                    ...(res.avatarUrl ? { avatar_url: res.avatarUrl } : {}),
+                    ...(res.fullName ? { full_name: res.fullName } : {}),
+                  },
+                }
+              : t,
+          ),
+        );
+      })
+      .catch(() => null);
+  }, [activeThreadId, store?.id]);
+
   useEffect(() => {
     if (!activeThreadId) {
       setMessages([]);
@@ -1577,6 +1972,7 @@ export function AtendimentoChatWorkspace({
     let cancelled = false;
     const targetThreadId = activeThreadId;
     const effectiveStoreId = store?.id || (typeof window !== "undefined" ? getClientActiveTenant() : null);
+    if (!effectiveStoreId) return;
     const cached = getCachedThreadMessages(effectiveStoreId, targetThreadId);
 
     if (cached && cached.length > 0) {
@@ -1589,17 +1985,34 @@ export function AtendimentoChatWorkspace({
         isCancelled: () => cancelled,
       });
     } else {
-      setMessages([]);
       setMessagesError(null);
       setLoadingMessages(true);
-      void syncThreadMessagesIncremental(targetThreadId, {
-        silent: false,
-        isCancelled: () => cancelled,
-      }).finally(() => {
-        if (!cancelled && activeThreadIdRef.current === targetThreadId) {
-          setLoadingMessages(false);
-        }
-      });
+      void import("@/lib/chat-indexeddb-store")
+        .then((idb) => idb.loadThreadMessagesFromIndexedDb(effectiveStoreId, targetThreadId))
+        .then((idbCached) => {
+          if (cancelled || activeThreadIdRef.current !== targetThreadId) return null;
+          if (idbCached && idbCached.length > 0) {
+            setCachedThreadMessages(effectiveStoreId, targetThreadId, idbCached);
+            setMessages(idbCached);
+            setLoadingMessages(false);
+            return idbCached;
+          }
+          return null;
+        })
+        .catch(() => null)
+        .then((baseline) => {
+          if (cancelled || activeThreadIdRef.current !== targetThreadId) return;
+          return syncThreadMessagesIncremental(targetThreadId, {
+            silent: Boolean(baseline && baseline.length > 0),
+            initialBaseline: baseline,
+            isCancelled: () => cancelled,
+          });
+        })
+        .finally(() => {
+          if (!cancelled && activeThreadIdRef.current === targetThreadId) {
+            setLoadingMessages(false);
+          }
+        });
     }
 
     return () => {
@@ -2421,6 +2834,14 @@ export function AtendimentoChatWorkspace({
     if (!trimmedText && readyDrafts.length === 0) return;
 
     const optimisticTempId = `opt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const activeReplyQuote = replyingToMsg
+      ? {
+          quotedMessageId: replyingToMsg.external_message_id || replyingToMsg.id,
+          quotedParticipant: replyingToMsg.is_staff_reply ? null : activeThread?.customer?.full_name || null,
+          quotedText: String(replyingToMsg.message || "").slice(0, 200) || "[Mensagem]",
+        }
+      : null;
+
     const optimisticBubble = {
       id: optimisticTempId,
       thread_id: activeThreadId,
@@ -2432,6 +2853,7 @@ export function AtendimentoChatWorkspace({
       attachments: readyDrafts.length > 0 ? [readyDrafts[0].uploadedUrl!] : [],
       payload: {
         ...(isWhisperMode ? { is_whisper: true, is_internal: true } : {}),
+        ...(activeReplyQuote ? { quoted_message: activeReplyQuote } : {}),
         optimistic: true,
       },
     };
@@ -2439,6 +2861,7 @@ export function AtendimentoChatWorkspace({
     try {
       setIsSending(true);
       setText("");
+      setReplyingToMsg(null);
       setMessages((prev) => [...prev, optimisticBubble]);
       const dispatchedMessages: any[] = [];
 
@@ -2449,6 +2872,12 @@ export function AtendimentoChatWorkspace({
           const resolvedMime = draft.uploadedMimeType || draft.classification.mimeType;
           const payload: Record<string, any> = {
             ...(isWhisperMode ? { is_whisper: true } : {}),
+            ...(idx === 0 && activeReplyQuote
+              ? {
+                  quoted_message: activeReplyQuote,
+                  ...(replyingToMsg?.external_message_id ? { reply_to_external_id: replyingToMsg.external_message_id } : {}),
+                }
+              : {}),
             file_name: draft.file.name,
             mimetype: resolvedMime,
             mime_type: resolvedMime,
@@ -2480,7 +2909,14 @@ export function AtendimentoChatWorkspace({
         }
         setPendingAttachments((prev) => prev.filter((d) => !readyDrafts.some((sentItem) => sentItem.id === d.id)));
       } else {
-        const payload: Record<string, any> = {};
+        const payload: Record<string, any> = {
+          ...(activeReplyQuote
+            ? {
+                quoted_message: activeReplyQuote,
+                ...(replyingToMsg?.external_message_id ? { reply_to_external_id: replyingToMsg.external_message_id } : {}),
+              }
+            : {}),
+        };
         let messageType: any = "text";
 
         if (isWhisperMode) {
@@ -2529,6 +2965,24 @@ export function AtendimentoChatWorkspace({
       setThreads((prev) => {
         const target = prev.find((t) => t.id === activeThreadId);
         if (!target) return prev;
+        const sentNowIso = new Date().toISOString();
+        const nextEval = !isWhisperMode
+          ? computeThreadSlaStatus({
+              status: target.status,
+              threadType: target.is_group ? "group" : target.is_channel ? "channel" : target.thread_type,
+              contextType: target.context_type,
+              entityId: target.entity_id,
+              isGroup: target.is_group,
+              isChannel: target.is_channel,
+              metadata: target.metadata,
+              totalMessages: Math.max(1, Number(target.total_messages || 0) + 1),
+              lastCustomerMessageAt: target.last_customer_message_at || null,
+              lastStaffReplyAt: sentNowIso,
+              lastMessageAt: sentNowIso,
+              isLastReplyStaff: true,
+              departmentSlaMinutes: target.sla_minutes || 15,
+            })
+          : null;
         const updatedTarget = {
           ...target,
           ...(isWhisperMode
@@ -2536,8 +2990,16 @@ export function AtendimentoChatWorkspace({
             : {
                 last_message: lastSentPreview,
                 is_last_reply_staff: true,
+                last_message_is_staff: true,
+                last_staff_reply_at: sentNowIso,
+                last_message_at: sentNowIso,
+                waiting_for_reply: nextEval?.waitingForReply ?? false,
+                waiting_minutes: nextEval?.waitingMinutes ?? 0,
+                sla_status: nextEval?.slaStatus ?? "ok",
+                is_forgotten_today: nextEval?.isForgottenToday ?? false,
+                vitality: nextEval?.vitality ?? target.vitality,
               }),
-          updated_at: new Date().toISOString(),
+          updated_at: sentNowIso,
         };
         return [updatedTarget, ...prev.filter((t) => t.id !== activeThreadId)];
       });
@@ -2677,8 +3139,13 @@ export function AtendimentoChatWorkspace({
       if (statusFilter === "groups" && !isGrp) return false;
       if (statusFilter === "open" && t.status !== "open") return false;
       if (statusFilter === "archived" && t.status !== "archived") return false;
-      if (statusFilter === "waiting" && (t.status === "archived" || t.status === "closed" || t.status === "resolved" || !(t.waiting_for_reply ?? !t.is_last_reply_staff))) return false;
-      if (statusFilter === "forgotten" && !t.is_forgotten_today) return false;
+      const liveEval = liveVitalityByThreadId.get(t.id);
+      const isWaitingLive = liveEval ? liveEval.waitingForReply : Boolean(t.waiting_for_reply);
+      const isForgottenLive = liveEval ? liveEval.isForgottenToday : Boolean(t.is_forgotten_today);
+      const isCoolingLive = Boolean(liveEval?.vitality?.isLeadCooling || liveEval?.vitality?.isClientNoReturn);
+      if (statusFilter === "waiting" && !isWaitingLive) return false;
+      if (statusFilter === "forgotten" && !isForgottenLive) return false;
+      if (statusFilter === "cooling" && !isCoolingLive) return false;
       if ((statusFilter === "all" || statusFilter === "direct" || statusFilter === "groups") && t.status === "archived") return false;
       const matchDept = deptFilter === "all" || t.department === deptFilter;
 
@@ -2710,7 +3177,7 @@ export function AtendimentoChatWorkspace({
         (Array.isArray(t.tags) && t.tags.some((tg: string) => String(tg).toLowerCase().includes(searchTerm.toLowerCase())));
       return matchDept && matchSearch;
     });
-  }, [threads, channelFilter, statusFilter, deptFilter, selectedTagFilter, storeTagCatalog?.tags, searchTerm]);
+  }, [threads, channelFilter, statusFilter, deptFilter, selectedTagFilter, storeTagCatalog?.tags, searchTerm, liveVitalityByThreadId]);
 
   // Filtros SDR
   const filteredSdrSessions = useMemo(() => {
@@ -3091,6 +3558,34 @@ export function AtendimentoChatWorkspace({
         </div>
       </header>
 
+      {activeHubTab === "live" && whatsAppConnectionAlert && (
+        <div
+          role="status"
+          className="shrink-0 border-b border-destructive/30 bg-destructive/10 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+        >
+          <div className="flex items-center gap-2 min-w-0 text-destructive">
+            <AlertTriangle className="size-4 shrink-0" />
+            <div className="min-w-0">
+              <span className="font-semibold">{whatsAppConnectionAlert.title}: </span>
+              <span className="text-foreground/80">{whatsAppConnectionAlert.detail}</span>
+            </div>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setQrConnectTargetId(whatsAppConnectionAlert.targetId);
+              setQrConnectModalOpen(true);
+            }}
+            className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg text-xs font-semibold gap-2 border-destructive/40 bg-background text-foreground hover:bg-muted shrink-0 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            <QrCode className="size-4" />
+            <span>Reconectar QR Code</span>
+          </Button>
+        </div>
+      )}
+
       {activeHubTab === "live" && (
         <div className="flex-1 flex overflow-hidden">
           {/* COLUNA 1: Lista de Conversas (Sidebar estilo WhatsApp Web) */}
@@ -3160,7 +3655,7 @@ export function AtendimentoChatWorkspace({
               </div>
 
               
-              {/* Chips Rápidos de Abas: Todas / Individuais / Grupos / Abertas / Aguardando / Esquecidos / Arquivadas */}
+              {/* Chips Rápidos de Abas: Todas / Individuais / Grupos / Abertas / Aguardando / Esquecidos / Esfriando / Arquivadas */}
               <div className="flex items-center gap-1 overflow-x-auto tab-list no-scrollbar py-1">
                 {[
                   { id: "all", label: "Todas" },
@@ -3175,6 +3670,13 @@ export function AtendimentoChatWorkspace({
                     id: "forgotten",
                     label: liveSlaAlerts.forgottenTodayCount > 0 ? `Esquecidos (${liveSlaAlerts.forgottenTodayCount})` : "Esquecidos",
                   },
+                  {
+                    id: "cooling",
+                    label:
+                      liveSlaAlerts.coolingCount + liveSlaAlerts.noReturnCount > 0
+                        ? `Esfriando (${liveSlaAlerts.coolingCount + liveSlaAlerts.noReturnCount})`
+                        : "Esfriando",
+                  },
                   { id: "archived", label: "Arquivadas" },
                 ].map((chip) => (
                   <button
@@ -3186,8 +3688,10 @@ export function AtendimentoChatWorkspace({
                       statusFilter === chip.id
                         ? "bg-foreground text-background font-bold shadow-2xs"
                         : chip.id === "forgotten" && liveSlaAlerts.forgottenTodayCount > 0
-                          ? "bg-warning/15 text-warning-strong border border-warning/40 hover:bg-warning/25"
-                          : "bg-muted/60 text-muted-foreground hover:text-foreground border border-border/50"
+                          ? "bg-destructive/10 text-destructive border border-destructive/30 hover:bg-destructive/20"
+                          : chip.id === "cooling" && liveSlaAlerts.coolingCount + liveSlaAlerts.noReturnCount > 0
+                            ? "bg-warning/15 text-warning-strong border border-warning/40 hover:bg-warning/25"
+                            : "bg-muted/60 text-muted-foreground hover:text-foreground border border-border/50"
                     )}
                   >
                     {chip.label}
@@ -3195,40 +3699,49 @@ export function AtendimentoChatWorkspace({
                 ))}
               </div>
 
-              {(liveSlaAlerts.breachedCount > 0 || liveSlaAlerts.forgottenTodayCount > 0 || liveSlaAlerts.forgottenLeadsCount > 0) && (
+              {(liveSlaAlerts.forgottenTodayCount > 0 || liveSlaAlerts.coolingCount > 0 || liveSlaAlerts.noReturnCount > 0 || liveSlaAlerts.forgottenLeadsCount > 0) && (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2 px-2 py-1 rounded-md bg-warning/10 border border-warning/30 text-xs text-warning-strong">
                     <div className="flex items-center gap-2 min-w-0">
                       <AlertTriangle className="size-3.5 shrink-0" />
                       <span className="truncate font-semibold">
-                        {liveSlaAlerts.breachedCount > 0
-                          ? `${liveSlaAlerts.breachedCount} SLA estourado(s)`
-                          : `${liveSlaAlerts.forgottenTodayCount} sem retorno hoje`}
-                        {liveSlaAlerts.forgottenLeadsCount > 0 ? ` · ${liveSlaAlerts.forgottenLeadsCount} lead(s) sem contato` : ""}
+                        {liveSlaAlerts.forgottenTodayCount > 0
+                          ? `${liveSlaAlerts.forgottenTodayCount} cliente(s) sem resposta`
+                          : `${liveSlaAlerts.coolingCount + liveSlaAlerts.noReturnCount} lead(s) esfriando`}
+                        {liveSlaAlerts.forgottenLeadsCount > 0 ? ` · ${liveSlaAlerts.forgottenLeadsCount} novo(s) sem abordagem` : ""}
                       </span>
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
-                      {liveSlaAlerts.forgottenThreads.length > 0 && (
+                      <button
+                        type="button"
+                        disabled={isAuditingVitality}
+                        onClick={() => void handleRunVitalityAiAudit()}
+                        className="min-h-11 sm:min-h-8 px-2 py-1 rounded text-xs font-semibold hover:bg-warning/20 shrink-0 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
+                        title="Identificar via IA se o cliente parou de responder ou se a equipe esqueceu"
+                      >
+                        {isAuditingVitality ? "Analisando..." : "Auditar IA"}
+                      </button>
+                      {(liveSlaAlerts.forgottenThreads.length > 0 || liveSlaAlerts.coolingThreads.length > 0) && (
                         <button
                           type="button"
                           onClick={() => setShowForgottenTray((v) => !v)}
                           className="min-h-11 sm:min-h-8 px-2 py-1 rounded text-xs font-bold hover:bg-warning/20 shrink-0 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
                         >
-                          {showForgottenTray ? "Ocultar" : `Esquecidos (${liveSlaAlerts.forgottenThreads.length})`}
+                          {showForgottenTray ? "Ocultar" : "Detalhes"}
                         </button>
                       )}
                       <button
                         type="button"
-                        onClick={() => setStatusFilter("forgotten")}
+                        onClick={() => setStatusFilter(liveSlaAlerts.forgottenTodayCount > 0 ? "forgotten" : "cooling")}
                         className="min-h-11 sm:min-h-8 px-2 py-1 rounded text-xs font-bold hover:bg-warning/20 shrink-0 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
                       >
                         Ver fila
                       </button>
                     </div>
                   </div>
-                  {showForgottenTray && liveSlaAlerts.forgottenThreads.length > 0 && (
-                    <div className="rounded-md border border-warning/30 bg-background/95 p-2 space-y-1 max-h-40 overflow-y-auto">
-                      {liveSlaAlerts.forgottenThreads.slice(0, 6).map((item) => (
+                  {showForgottenTray && (liveSlaAlerts.forgottenThreads.length > 0 || liveSlaAlerts.coolingThreads.length > 0) && (
+                    <div className="rounded-md border border-warning/30 bg-background/95 p-2 space-y-2 max-h-52 overflow-y-auto">
+                      {[...liveSlaAlerts.forgottenThreads, ...liveSlaAlerts.coolingThreads].slice(0, 8).map((item) => (
                         <button
                           key={item.id}
                           type="button"
@@ -3236,12 +3749,22 @@ export function AtendimentoChatWorkspace({
                             setActiveThreadId(item.id);
                             setShowForgottenTray(false);
                           }}
-                          className="w-full h-11 min-h-11 sm:h-8 sm:min-h-8 px-2 rounded hover:bg-muted/70 flex items-center justify-between gap-2 text-left text-2xs cursor-pointer focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
+                          className="w-full min-h-11 sm:min-h-9 px-2 py-1 rounded hover:bg-muted/70 flex flex-col gap-1 text-left text-2xs cursor-pointer focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
                         >
-                          <span className="font-semibold text-foreground truncate">{item.guestName}</span>
-                          <span className="font-mono text-destructive shrink-0">
-                            {item.waitingMinutes}m / SLA {item.slaMinutes}m
-                          </span>
+                          <div className="flex items-center justify-between gap-2 w-full">
+                            <span className="font-semibold text-foreground truncate">{item.guestName}</span>
+                            <span
+                              className={cn(
+                                "font-mono shrink-0",
+                                item.owner === "team" ? "text-destructive" : "text-warning-strong",
+                              )}
+                            >
+                              {item.badgeLabel || item.elapsedLabel}
+                            </span>
+                          </div>
+                          {item.aiReason && (
+                            <span className="text-2xs text-muted-foreground line-clamp-1">{item.aiReason}</span>
+                          )}
                         </button>
                       ))}
                     </div>
@@ -3332,6 +3855,7 @@ export function AtendimentoChatWorkspace({
                   const isActive = t.id === activeThreadId;
                   const isDragHovered = dragHoverThreadId === t.id;
                   const isWhatsApp = t.channel === "whatsapp" || t.context_type === "whatsapp";
+                  const isInstagram = t.channel === "instagram" || t.context_type === "instagram";
                   const isGrp = Boolean(t.is_group || t.thread_type === "group");
                   const isChan = Boolean(t.is_channel || t.thread_type === "channel");
                   const avatarSrc = t.avatar_url || t.customer?.avatar_url;
@@ -3417,6 +3941,14 @@ export function AtendimentoChatWorkspace({
                               <Radio className="size-3" />
                               <span>Canal</span>
                             </Badge>
+                          ) : isInstagram ? (
+                            <Badge
+                              variant="outline"
+                              className="text-xs px-2 py-0 h-4 bg-primary/10 text-primary border-primary/30 gap-1 font-semibold"
+                            >
+                              <AtSign className="size-3 text-primary" />
+                              <span>Instagram</span>
+                            </Badge>
                           ) : isWhatsApp ? (
                             <Badge
                               variant="outline"
@@ -3446,23 +3978,26 @@ export function AtendimentoChatWorkspace({
                             {departmentLabels[t.department] || t.department}
                           </Badge>
 
-                          {t.waiting_for_reply && (
-                            <Badge
-                              variant="outline"
-                              className={cn(
-                                "text-2xs px-2 py-0 h-4 font-semibold",
-                                t.sla_status === "breached"
-                                  ? "bg-destructive/10 text-destructive border-destructive/30"
-                                  : t.sla_status === "at_risk"
-                                    ? "bg-warning/15 text-warning-strong border-warning/30"
-                                    : "bg-muted text-muted-foreground border-border/60",
-                              )}
-                            >
-                              {t.sla_status === "breached"
-                                ? `SLA +${t.waiting_minutes || 0}m`
-                                : `Aguarda ${t.waiting_minutes || 0}m`}
-                            </Badge>
-                          )}
+                          {(() => {
+                            const liveV = liveVitalityByThreadId.get(t.id)?.vitality || t.vitality;
+                            if (!liveV?.badgeLabel) return null;
+                            return (
+                              <Badge
+                                variant="outline"
+                                title={liveV.aiDiagnosis?.reason || liveV.description}
+                                className={cn(
+                                  "text-2xs px-2 py-0 h-4 font-semibold",
+                                  liveV.tone === "danger"
+                                    ? "bg-destructive/10 text-destructive border-destructive/30"
+                                    : liveV.tone === "warning"
+                                      ? "bg-warning/15 text-warning-strong border-warning/30"
+                                      : "bg-muted text-muted-foreground border-border/60",
+                                )}
+                              >
+                                {liveV.badgeLabel}
+                              </Badge>
+                            );
+                          })()}
 
                           {isContactScopeSuppressed(
                             t.metadata?.contact_scope,
@@ -3591,6 +4126,11 @@ export function AtendimentoChatWorkspace({
                           <Radio className="size-3 text-emerald-600" />
                           <span>Canal</span>
                         </span>
+                      ) : activeThread.channel === "instagram" || activeThread.context_type === "instagram" ? (
+                        <span className="inline-flex items-center gap-2 px-2 py-1 rounded-md text-xs font-semibold bg-primary/10 text-primary shrink-0 border border-primary/20">
+                          <AtSign className="size-3 text-primary" />
+                          <span>Instagram Direct</span>
+                        </span>
                       ) : activeThread.channel === "whatsapp" && (
                         <span className="inline-flex items-center gap-2 px-2 py-1 rounded-md text-xs font-semibold bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 shrink-0 border border-emerald-500/20">
                           <span
@@ -3620,13 +4160,17 @@ export function AtendimentoChatWorkspace({
                         ? (activeThread.participants_count > 0
                             ? `${activeThread.participants_count} participantes • Grupo WhatsApp`
                             : "Grupo WhatsApp")
-                        : activeThread.customer?.phone &&
-                            !isSyntheticMetaLid(activeThread.entity_id, activeThread.customer.phone, activeThread.metadata)
-                          ? activeThread.customer.phone
-                          : activeThread.is_lid ||
-                              isSyntheticMetaLid(activeThread.entity_id, activeThread.customer?.phone, activeThread.metadata)
-                            ? "Contato Meta (Identificador Privado)"
-                            : activeThread.customer?.email || "Atendimento Direto"}
+                        : activeThread.channel === "instagram" || activeThread.context_type === "instagram"
+                          ? activeThread.metadata?.instagram_username
+                            ? `@${String(activeThread.metadata.instagram_username).replace(/^@/, "")}`
+                            : "Instagram Direct"
+                          : activeThread.customer?.phone &&
+                              !isSyntheticMetaLid(activeThread.entity_id, activeThread.customer.phone, activeThread.metadata)
+                            ? activeThread.customer.phone
+                            : activeThread.is_lid ||
+                                isSyntheticMetaLid(activeThread.entity_id, activeThread.customer?.phone, activeThread.metadata)
+                              ? "Contato Meta (Identificador Privado)"
+                              : activeThread.customer?.email || "Atendimento Direto"}
                     </p>
                     {/* Tags Semânticas Coloridas (Whaticket / CRM Parity) */}
                     <div className="pt-1">
@@ -3713,7 +4257,7 @@ export function AtendimentoChatWorkspace({
                         <span>Transferir Atendimento</span>
                       </DropdownMenuItem>
 
-                      {activeThread.channel === "whatsapp" && (
+                      {(activeThread.channel === "whatsapp" || activeThread.channel === "instagram") && (
                         <DropdownMenuItem
                           onClick={() => setScheduleModalOpen(true)}
                           className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer flex items-center gap-2"
@@ -3898,7 +4442,7 @@ export function AtendimentoChatWorkspace({
                       </span>
                       <div className="flex-1 min-w-0">
                         <p className="font-semibold text-foreground">
-                          Início do atendimento ({activeThread.channel === "whatsapp" ? "WhatsApp" : "Chat Web"})
+                          Início do atendimento ({activeThread.channel === "instagram" ? "Instagram Direct" : activeThread.channel === "whatsapp" ? "WhatsApp" : "Chat Web"})
                         </p>
                         <p className="text-muted-foreground">
                           Setor: {departmentLabels[activeThread.department] || activeThread.department}
@@ -4208,7 +4752,47 @@ export function AtendimentoChatWorkspace({
                       );
                     }
                     const isRevoked = Boolean(msg.is_revoked_by_sender || msg.payload?.is_revoked_by_sender);
-                    const isFromDevice = Boolean(msg.payload?.origin === "whatsapp_device");
+                    const msgOrigin = String(msg.payload?.origin || "");
+                    const isFromDevice = msgOrigin === "whatsapp_device" || msgOrigin === "instagram_device";
+                    const staffSenderLabel =
+                      msgOrigin === "ai_autonomous" || msgOrigin === "ai_autonomous_voice"
+                        ? "IA SDR"
+                        : msgOrigin === "ai_sandbox" || msgOrigin === "ai_sandbox_voice"
+                          ? "IA SDR (Sandbox)"
+                          : msgOrigin === "instagram_device"
+                            ? "Instagram App"
+                            : msgOrigin === "whatsapp_device"
+                              ? "Celular WhatsApp"
+                              : msgOrigin === "waesy_voice_studio" || msgOrigin === "waesy_ai_voice"
+                                ? "Voz IA"
+                                : msgOrigin === "waesy_human_mic"
+                                  ? "Voz (Você)"
+                                  : isFromDevice
+                                    ? "Celular WhatsApp"
+                                    : "Você";
+                    const quotedMsg =
+                      msg.payload?.quoted_message && typeof msg.payload.quoted_message === "object"
+                        ? (msg.payload.quoted_message as Record<string, any>)
+                        : null;
+                    const locationPayload =
+                      msg.payload?.location && typeof msg.payload.location === "object"
+                        ? (msg.payload.location as Record<string, any>)
+                        : null;
+                    const contactCards = Array.isArray(msg.payload?.contacts)
+                      ? (msg.payload.contacts as Array<Record<string, any>>)
+                      : [];
+                    const reactionPills: Array<Record<string, any>> = Array.isArray(msg.payload?.reactions)
+                      ? (msg.payload.reactions as Array<Record<string, any>>).filter((r) => Boolean(r?.emoji))
+                      : msg.payload?.reactions && typeof msg.payload.reactions === "object"
+                        ? Object.entries(msg.payload.reactions as Record<string, any>)
+                            .map(([actorKey, val]) => ({
+                              actor: (typeof val === "object" && val?.actor) || actorKey,
+                              emoji: typeof val === "object" ? String(val?.emoji || "") : String(val || ""),
+                              at: typeof val === "object" ? val?.at : undefined,
+                            }))
+                            .filter((r) => Boolean(r.emoji))
+                        : [];
+                    const isEdited = Boolean(msg.payload?.is_edited);
                     const msgErrorText = msg.error_message || msg.payload?.last_error_message || null;
                     return (
                       <div
@@ -4225,6 +4809,18 @@ export function AtendimentoChatWorkspace({
                               : "bg-card border border-border/80 text-foreground rounded-tl-xs",
                           )}
                         >
+                          {quotedMsg && (
+                            <div className="mb-2 rounded-md border-l-2 border-primary/70 bg-background/40 px-2 py-1 text-2xs opacity-90">
+                              <span className="block font-bold truncate">
+                                {quotedMsg.quotedParticipant || quotedMsg.participant
+                                  ? String(quotedMsg.quotedParticipant || quotedMsg.participant).replace(/@.*$/, "")
+                                  : "Resposta à mensagem"}
+                              </span>
+                              <span className="block truncate opacity-80">
+                                {quotedMsg.quotedText || "[Mensagem referenciada]"}
+                              </span>
+                            </div>
+                          )}
                           {isRevoked && (
                             <div className="flex items-center gap-1 text-xs font-semibold mb-1 pb-1 border-b border-border/40 opacity-80">
                               <Ban className="size-3.5 shrink-0" />
@@ -4383,6 +4979,73 @@ export function AtendimentoChatWorkspace({
                             </div>
                           )}
 
+                          {/* Cartão de Localização GPS */}
+                          {locationPayload &&
+                            typeof locationPayload.latitude === "number" &&
+                            typeof locationPayload.longitude === "number" && (
+                              <div className="mb-2 p-2 rounded-md bg-background/25 border border-border/40 space-y-1">
+                                <div className="flex items-center gap-2 font-semibold text-xs">
+                                  <MapPin className="size-4 shrink-0" />
+                                  <span className="truncate">
+                                    {locationPayload.name || locationPayload.address || "Localização compartilhada"}
+                                  </span>
+                                </div>
+                                <a
+                                  href={`https://www.google.com/maps?q=${locationPayload.latitude},${locationPayload.longitude}`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1 text-2xs underline font-semibold focus-visible:ring-2 focus-visible:ring-primary rounded"
+                                >
+                                  <ExternalLink className="size-3 shrink-0" />
+                                  <span>Abrir no mapa</span>
+                                </a>
+                              </div>
+                            )}
+
+                          {/* Cartões de Contato vCard */}
+                          {contactCards.length > 0 && (
+                            <div className="mb-2 space-y-2">
+                              {contactCards.slice(0, 4).map((vc, vcIdx) => {
+                                const vcName = String(vc.displayName || vc.fullName || "").trim();
+                                const vcPhone = String(
+                                  (Array.isArray(vc.phones) ? vc.phones[0] : null) || vc.phone || "",
+                                ).trim();
+                                return (
+                                <div
+                                  key={`vc-${msg.id}-${vcIdx}`}
+                                  className="p-2 rounded-md bg-background/25 border border-border/40 flex items-center justify-between gap-2"
+                                >
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <User className="size-4 shrink-0" />
+                                    <div className="min-w-0">
+                                      <p className="font-semibold text-xs truncate">
+                                        {vcName || vcPhone || "Contato"}
+                                      </p>
+                                      {vcPhone && (
+                                        <p className="text-2xs font-mono opacity-80 truncate">{vcPhone}</p>
+                                      )}
+                                    </div>
+                                  </div>
+                                  {vcPhone && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void handleStartWhatsAppThread({
+                                          phone: vcPhone,
+                                          contactName: vcName || undefined,
+                                        })
+                                      }
+                                      className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded bg-background/40 hover:bg-background/70 text-2xs font-semibold shrink-0 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
+                                    >
+                                      Chamar
+                                    </button>
+                                  )}
+                                </div>
+                                );
+                              })}
+                            </div>
+                          )}
+
                           {/* Texto da mensagem */}
                           {Boolean(
                             msg.message &&
@@ -4416,18 +5079,45 @@ export function AtendimentoChatWorkspace({
                                   }
                                 />
                               )}
+                              {isEdited && (
+                                <span className="ml-2 text-2xs opacity-70 italic">(editada)</span>
+                              )}
                             </p>
                           )}
                           {isStaff && msg.delivery_status === "failed" && msgErrorText && (
-                            <div className="mt-2 pt-2 border-t border-destructive/30 text-destructive text-xs flex items-center gap-1">
-                              <AlertTriangle className="size-3.5 shrink-0" />
-                              <span>{String(msgErrorText)}</span>
+                            <div className="mt-2 pt-2 border-t border-destructive/30 text-destructive text-xs space-y-2">
+                              <div className="flex items-center gap-1">
+                                <AlertTriangle className="size-3.5 shrink-0" />
+                                <span>{String(msgErrorText)}</span>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={retryingMessageId === msg.id}
+                                onClick={() => handleRetryFailedMessage(msg.id)}
+                                className="inline-flex items-center justify-center gap-1 h-11 min-h-11 px-3 rounded-lg border border-destructive/40 bg-background text-destructive hover:bg-destructive/10 text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                              >
+                                <RefreshCw className={cn("size-3.5", retryingMessageId === msg.id && "animate-spin")} />
+                                <span>{retryingMessageId === msg.id ? "Reenviando..." : "Tentar novamente"}</span>
+                              </button>
                             </div>
                           )}
                         </div>
+                        {reactionPills.length > 0 && (
+                          <div className="flex flex-wrap gap-1 mt-1 px-1">
+                            {reactionPills.slice(0, 6).map((rx, rIdx) => (
+                              <span
+                                key={`rx-${msg.id}-${rIdx}`}
+                                className="inline-flex items-center px-2 py-0 rounded-full bg-card border border-border/80 text-xs shadow-2xs"
+                                title={rx.actor ? `Reação de ${rx.actor}` : "Reação"}
+                              >
+                                {String(rx.emoji || "")}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                         <span className="text-xs text-muted-foreground mt-1 px-1 flex items-center gap-1 font-mono">
                           {isStaff
-                            ? (isFromDevice ? "Celular WhatsApp" : "Você")
+                            ? staffSenderLabel
                             : (() => {
                                 const sName = msg.metadata?.sender_name || msg.payload?.sender_name;
                                 const sPhone = msg.metadata?.sender_phone || msg.payload?.sender_phone;
@@ -4448,6 +5138,42 @@ export function AtendimentoChatWorkspace({
                               deliveryState={msg.payload?.delivery_state}
                               errorMessage={msgErrorText}
                             />
+                          )}
+                          {!isRevoked && (
+                            <div className="ml-1 inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => setReplyingToMsg(msg)}
+                                className="h-11 min-h-11 sm:h-6 sm:min-h-6 px-2 rounded text-2xs font-sans text-muted-foreground hover:text-foreground hover:bg-muted inline-flex items-center gap-1 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
+                                title="Responder citando esta mensagem"
+                                aria-label="Responder citando esta mensagem"
+                              >
+                                <CornerUpLeft className="size-3 shrink-0" />
+                                <span>Responder</span>
+                              </button>
+                              {msg.external_message_id && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleQuickReact(msg, "\u{1F44D}")}
+                                    className="size-11 rounded text-muted-foreground hover:text-foreground hover:bg-muted inline-flex items-center justify-center cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
+                                    title="Reagir com curtida"
+                                    aria-label="Reagir com curtida"
+                                  >
+                                    <ThumbsUp className="size-3 shrink-0" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleQuickReact(msg, "\u{2764}\u{FE0F}")}
+                                    className="size-11 rounded text-muted-foreground hover:text-foreground hover:bg-muted inline-flex items-center justify-center cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
+                                    title="Reagir com coração"
+                                    aria-label="Reagir com coração"
+                                  >
+                                    <Heart className="size-3 shrink-0" />
+                                  </button>
+                                </>
+                              )}
+                            </div>
                           )}
                         </span>
                       </div>
@@ -4623,15 +5349,17 @@ export function AtendimentoChatWorkspace({
                     </div>
                   )}
                   {copilotOpen && (
-                  <CopilotDossierPanel
-                    dossier={(activeThread?.metadata as any)?.structured_dossier || null}
-                    sondagemChecklist={(activeThread?.metadata as any)?.sondagem_checklist || null}
-                    handoffSummary={
-                      (activeThread as any)?.handoff_executive_summary ||
-                      (activeThread?.metadata as any)?.handoff_executive_summary ||
-                      null
-                    }
-                  />
+                  <Suspense fallback={null}>
+                    <CopilotDossierPanel
+                      dossier={(activeThread?.metadata as any)?.structured_dossier || null}
+                      sondagemChecklist={(activeThread?.metadata as any)?.sondagem_checklist || null}
+                      handoffSummary={
+                        (activeThread as any)?.handoff_executive_summary ||
+                        (activeThread?.metadata as any)?.handoff_executive_summary ||
+                        null
+                      }
+                    />
+                  </Suspense>
                   )}
                   {autoFillPreview?.preview && (
                     <div className="pt-2 border-t border-border/60 space-y-2">
@@ -4900,6 +5628,29 @@ export function AtendimentoChatWorkspace({
                   </div>
                 )}
 
+                {/* Preview de Mensagem Citada (Responder / Quote) */}
+                {replyingToMsg && (
+                  <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg border-l-4 border-primary bg-muted/40 border border-border/70 text-xs">
+                    <div className="min-w-0 flex-1">
+                      <span className="font-semibold text-primary block text-2xs">
+                        Respondendo a {replyingToMsg.is_staff_reply ? "Você" : activeThread?.customer?.full_name || "Cliente"}
+                      </span>
+                      <p className="text-muted-foreground truncate text-xs">
+                        {String(replyingToMsg.message || "[Mídia]").slice(0, 140)}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setReplyingToMsg(null)}
+                      className="size-11 min-h-11 min-w-11 sm:size-8 sm:min-h-8 sm:min-w-8 inline-flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer focus-visible:ring-2 focus-visible:ring-primary shrink-0"
+                      aria-label="Cancelar resposta citada"
+                      title="Cancelar resposta citada"
+                    >
+                      <X className="size-4" />
+                    </button>
+                  </div>
+                )}
+
                 <form onSubmit={handleSend} className="space-y-2">
                   <input
                     ref={fileInputRef}
@@ -5021,6 +5772,51 @@ export function AtendimentoChatWorkspace({
                       <Paperclip className="size-4" />
                     </Button>
 
+                    {/* Botão Gravar Nota de Voz Nativa (Microfone Direto) */}
+                    {isRecordingMic ? (
+                      <div className="flex items-center gap-2 rounded-lg border border-destructive/50 bg-destructive/10 px-3 h-11 shrink-0">
+                        <span className="size-2 rounded-full bg-destructive animate-pulse motion-reduce:animate-none" />
+                        <span className="text-xs font-mono font-bold text-destructive">
+                          {String(Math.floor(micRecordingSecs / 60)).padStart(2, "0")}:
+                          {String(micRecordingSecs % 60).padStart(2, "0")}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => finishDirectMicRecording(true)}
+                          className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-2 rounded text-xs font-semibold text-muted-foreground hover:text-foreground cursor-pointer focus-visible:ring-2 focus-visible:ring-destructive"
+                          aria-label="Cancelar gravação de voz"
+                        >
+                          Cancelar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => finishDirectMicRecording(false)}
+                          className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-2 rounded bg-destructive text-destructive-foreground text-xs font-semibold inline-flex items-center gap-1 cursor-pointer focus-visible:ring-2 focus-visible:ring-destructive"
+                          aria-label="Parar e enviar nota de voz"
+                        >
+                          <Square className="size-3 fill-current" />
+                          <span>Enviar</span>
+                        </button>
+                      </div>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon"
+                        disabled={isSendingMicAudio}
+                        onClick={startDirectMicRecording}
+                        className="size-11 rounded-lg shrink-0 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
+                        title="Gravar nota de voz pelo microfone"
+                        aria-label="Gravar nota de voz"
+                      >
+                        {isSendingMicAudio ? (
+                          <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
+                        ) : (
+                          <Mic className="size-4" />
+                        )}
+                      </Button>
+                    )}
+
                     {/* Botão Estúdio de Voz IA (Personas, Sotaques e Ambientes Acústicos) */}
                     <Button
                       type="button"
@@ -5031,7 +5827,7 @@ export function AtendimentoChatWorkspace({
                       title="Estúdio de Voz IA (Personas, Sotaques e Ambientes Acústicos)"
                       aria-label="Estúdio de Voz IA"
                     >
-                      <Mic className="size-4" />
+                      <Volume2 className="size-4" />
                     </Button>
 
                     <div className="flex-1 relative">
@@ -6047,16 +6843,22 @@ export function AtendimentoChatWorkspace({
         </div>
       )}
 
-      {activeHubTab === "email" && <ChatEmbeddedEmailPanel storeId={store?.id} />}
+      {activeHubTab === "email" && (
+        <Suspense fallback={null}>
+          <ChatEmbeddedEmailPanel storeId={store?.id} />
+        </Suspense>
+      )}
 
       {activeHubTab === "settings" && (
-        <ChatEmbeddedSettingsPanel
-          whatsappInstances={whatsappInstances}
-          quickReplies={quickReplies}
-          chatDepartments={chatDepartments}
-          focusSection={settingsFocus}
-          onOpenQuickAnswersModal={() => setQuickAnswersModalOpen(true)}
-        />
+        <Suspense fallback={null}>
+          <ChatEmbeddedSettingsPanel
+            whatsappInstances={whatsappInstances}
+            quickReplies={quickReplies}
+            chatDepartments={chatDepartments}
+            focusSection={settingsFocus}
+            onOpenQuickAnswersModal={() => setQuickAnswersModalOpen(true)}
+          />
+        </Suspense>
       )}
 
       {/* DRAWER / MODAL DA SESSÃO SDR SELECIONADA */}
@@ -6256,19 +7058,21 @@ export function AtendimentoChatWorkspace({
       )}
 
       {/* MODAIS DE OPERAÇÕES AVANÇADAS WHATICKET / OMNICHANNEL */}
-      {activeThread?.id && (
-        <TransferChatThreadModal
-          isOpen={transferModalOpen}
-          onClose={() => setTransferModalOpen(false)}
-          threadId={activeThread.id}
-          currentDepartment={activeThread.department || "geral"}
-          currentAgentId={activeThread.assigned_to_profile_id || null}
-          departmentLabels={departmentLabels}
-          teamMembers={teamMembers}
-          onSuccess={() => {
-            void reloadThreads();
-          }}
-        />
+      {activeThread?.id && transferModalOpen && (
+        <Suspense fallback={null}>
+          <TransferChatThreadModal
+            isOpen={transferModalOpen}
+            onClose={() => setTransferModalOpen(false)}
+            threadId={activeThread.id}
+            currentDepartment={activeThread.department || "geral"}
+            currentAgentId={activeThread.assigned_to_profile_id || null}
+            departmentLabels={departmentLabels}
+            teamMembers={teamMembers}
+            onSuccess={() => {
+              void reloadThreads();
+            }}
+          />
+        </Suspense>
       )}
 
       {/* Modal Inline: Abrir Ticket de Suporte sem sair da aba do Chat */}
@@ -6404,22 +7208,28 @@ export function AtendimentoChatWorkspace({
           </div>
         </DialogContent>
       </Dialog>
-      <QuickAnswersManagerModal
-        isOpen={quickAnswersModalOpen}
-        onClose={() => setQuickAnswersModalOpen(false)}
-        customerName={activeThread?.customer?.full_name}
-        customerPhone={activeThread?.customer?.phone}
-        storeName={store?.name}
-        onSelectAnswer={(msg) => setText(msg)}
-      />
-      {activeThread?.id && (
-        <ScheduleWhatsAppMessageModal
-          isOpen={scheduleModalOpen}
-          onClose={() => setScheduleModalOpen(false)}
-          threadId={activeThread.id}
-          recipientPhone={activeThread.customer?.phone || ""}
-          recipientName={activeThread.customer?.full_name || "Cliente"}
-        />
+      {quickAnswersModalOpen && (
+        <Suspense fallback={null}>
+          <QuickAnswersManagerModal
+            isOpen={quickAnswersModalOpen}
+            onClose={() => setQuickAnswersModalOpen(false)}
+            customerName={activeThread?.customer?.full_name}
+            customerPhone={activeThread?.customer?.phone}
+            storeName={store?.name}
+            onSelectAnswer={(msg) => setText(msg)}
+          />
+        </Suspense>
+      )}
+      {activeThread?.id && scheduleModalOpen && (
+        <Suspense fallback={null}>
+          <ScheduleWhatsAppMessageModal
+            isOpen={scheduleModalOpen}
+            onClose={() => setScheduleModalOpen(false)}
+            threadId={activeThread.id}
+            recipientPhone={activeThread.customer?.phone || ""}
+            recipientName={activeThread.customer?.full_name || "Cliente"}
+          />
+        </Suspense>
       )}
 
       {/* Modais Rápidos no Atendimento ao Cliente (Live) */}
@@ -6889,19 +7699,23 @@ export function AtendimentoChatWorkspace({
       </Dialog>
 
       {/* Estúdio de Voz IA (Personas, Sotaques Regionais, Ambientes Acústicos e PTT) */}
-      <WhatsAppVoiceStudioModal
-        open={voiceStudioModalOpen}
-        onOpenChange={setVoiceStudioModalOpen}
-        threadId={activeThread?.id || ""}
-        storeId={store?.id}
-        initialText={text}
-        onVoiceSent={() => {
-          setText("");
-          if (activeThreadId) {
-            void syncThreadMessagesIncremental(activeThreadId, { silent: true });
-          }
-        }}
-      />
+      {voiceStudioModalOpen && (
+        <Suspense fallback={null}>
+          <WhatsAppVoiceStudioModal
+            open={voiceStudioModalOpen}
+            onOpenChange={setVoiceStudioModalOpen}
+            threadId={activeThread?.id || ""}
+            storeId={store?.id}
+            initialText={text}
+            onVoiceSent={() => {
+              setText("");
+              if (activeThreadId) {
+                void syncThreadMessagesIncremental(activeThreadId, { silent: true });
+              }
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Modal Nova Conversa WhatsApp Manual (EARS-WA-03) */}
       <Dialog open={newWhatsAppModalOpen} onOpenChange={setNewWhatsAppModalOpen}>
@@ -7002,6 +7816,27 @@ export function AtendimentoChatWorkspace({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Modal Direto de Pareamento / Reconexão QR Code */}
+      {qrConnectModalOpen && (
+        <Suspense fallback={null}>
+          <WhatsAppQrConnectModal
+            open={qrConnectModalOpen}
+            onOpenChange={setQrConnectModalOpen}
+            instances={whatsappInstances}
+            targetInstanceId={qrConnectTargetId}
+            initialMode={qrConnectTargetId ? "manage" : "create"}
+            canManageConnection={isSupervisor}
+            onInstancesUpdated={() => {
+              if (store?.id) {
+                listWorkspaceWhatsAppInstances({ data: { store_id: store.id } })
+                  .then((list) => setWhatsappInstances(list))
+                  .catch(() => {});
+              }
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Lightbox para Mídia / Imagens / Figurinhas Expandidas */}
       <Dialog open={Boolean(lightboxUrl)} onOpenChange={() => setLightboxUrl(null)}>

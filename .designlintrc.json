@@ -259,6 +259,22 @@
       "date": "2026-11-13",
       "expiry": "2028-12-31",
       "approvedBy": "design-system-architect"
+    },
+    {
+      "id": "DL-01",
+      "file": "src/components/email/EmailHtmlFrame.tsx",
+      "reason": "Iframe sandboxed srcDoc isolado para renderizacao fiel de HTML de e-mails recebidos sem CSS vars do host",
+      "date": "2026-12-01",
+      "expiry": "2028-12-31",
+      "approvedBy": "design-system-architect"
+    },
+    {
+      "id": "DL-01",
+      "file": "src/lib/email/email-template-compiler.ts",
+      "reason": "Compilador HTML table-safe para clientes de e-mail externos (Gmail/Outlook) que nao suportam CSS custom properties",
+      "date": "2026-12-01",
+      "expiry": "2028-12-31",
+      "approvedBy": "design-system-architect"
     }
   ]
 }

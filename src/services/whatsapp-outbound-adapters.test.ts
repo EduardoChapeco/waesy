@@ -73,4 +73,34 @@ describe("WhatsApp outbound adapters", () => {
   it("não inventa adapter para providers sem contrato confirmado", async () => {
     await expect(sendWithWhatsAppAdapter(baseInstance("render_bridge", {}), { recipientPhone: "+5511999999999", messageType: "text", payload: { text: "Olá" } })).rejects.toMatchObject({ code: "UNSUPPORTED_PROVIDER", retryable: false });
   });
+
+  it("recupera automaticamente Connection Closed em envio de PDF após sondar connectionState", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ status: 400, response: { message: "Connection Closed" } }), { status: 400 }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ instance: { state: "open" } }), { status: 200 }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ key: { id: "EVO-PDF-RETRY-OK" } }), { status: 200 }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    const res = await sendWithWhatsAppAdapter(
+      baseInstance("evolution_api", { api_key: "evo-secret", base_url: "https://evolution.example" }),
+      {
+        recipientPhone: "+5551998318986",
+        messageType: "document",
+        payload: {
+          media_url: "https://cdn.example/confirmacao.pdf",
+          mime_type: "application/pdf",
+          file_name: "confirmacao.pdf",
+          __allowConnectionClosedRetry: true,
+        },
+      },
+    );
+    expect(res.externalMessageId).toBe("EVO-PDF-RETRY-OK");
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
 });

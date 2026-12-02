@@ -7,7 +7,6 @@ import type {
   TravelProposalDTO,
 } from "@/services/travel-proposal.functions";
 import type {
-  BaggageAllowanceConfig,
   FlightDirectionSegment,
 } from "@/components/classifieds/travel-flight-itinerary-card";
 import {
@@ -25,9 +24,15 @@ import {
   normalizeHotelsList,
   normalizeToursList,
   normalizeTransfersList,
+  resolveFlightSegmentDirection,
   resolveTransferDisplayTitle,
   resolveTransferKindBadge,
+  sanitizeRichTextToPlain,
 } from "@/lib/tourism/proposal-normalization";
+import {
+  parseFlightBaggageConfig,
+  resolveFlightStopsCount,
+} from "@/lib/tourism/flight-connections";
 
 function isValidMediaUrl(url: unknown): url is string {
   if (typeof url !== "string") return false;
@@ -88,49 +93,12 @@ function computeDateDiffDays(startDate?: string | null, endDate?: string | null)
   return Math.round(diffMs / (1000 * 60 * 60 * 24));
 }
 
-function parseBaggageConfig(seg: FlightSegmentDTO): BaggageAllowanceConfig | undefined {
-  const raw = seg.baggage ?? seg.baggage_included;
-  if (raw === undefined || raw === null || raw === "") return undefined;
-  if (typeof raw === "boolean") {
-    return raw
-      ? { personal_item_count: 1, carry_on_count: 1, checked_bag_count: 1, carry_on_weight_kg: 10, checked_bag_weight_kg: 23 }
-      : { personal_item_count: 1, carry_on_count: 1, checked_bag_count: 0 };
-  }
-  const text = String(raw).trim();
-  const lower = text.toLowerCase();
-  const hasChecked =
-    lower.includes("23") ||
-    lower.includes("despach") ||
-    lower.includes("porão") ||
-    lower.includes("porao") ||
-    lower.includes("mala grande");
-  const carryOnly =
-    lower.includes("10") ||
-    lower.includes("mão") ||
-    lower.includes("mao") ||
-    lower.includes("bordo");
-
-  return {
-    personal_item_count: 1,
-    carry_on_count: hasChecked || carryOnly ? 1 : 0,
-    carry_on_weight_kg: hasChecked || carryOnly ? 10 : undefined,
-    checked_bag_count: hasChecked ? 1 : 0,
-    checked_bag_weight_kg: hasChecked ? 23 : undefined,
-    notes: text,
-  };
-}
-
 function mapFlightDirection(
   seg: FlightSegmentDTO,
   idx: number,
-  totalSegments: number,
+  allSegments: FlightSegmentDTO[] = [],
 ): "ida" | "volta" | "trecho" {
-  const legLower = (seg.leg || "").toLowerCase();
-  if (seg.type === "return" || legLower.includes("volt")) return "volta";
-  if (seg.type === "outbound" || legLower.includes("id")) return "ida";
-  if (idx === 0) return "ida";
-  if (idx === 1 && totalSegments === 2) return "volta";
-  return "trecho";
+  return resolveFlightSegmentDirection(seg as any, idx, allSegments as any[]);
 }
 
 function normalizeMealTag(raw: string): string {
@@ -215,7 +183,9 @@ export function proposalToEditorialClassified(proposal: TravelProposalDTO) {
   const feedMedia = images.map((url) => ({ url, type: "image" }));
 
   const mappedFlightSegments: FlightDirectionSegment[] = flights.map((seg, idx) => {
-    const direction = mapFlightDirection(seg, idx, flights.length);
+    const direction = mapFlightDirection(seg, idx, flights);
+    const stopsCount = resolveFlightStopsCount(seg);
+    const waitText = seg.connection_wait || seg.layover_duration || undefined;
     return {
       direction,
       label: direction === "ida" ? "Voo de Ida" : direction === "volta" ? "Voo de Volta" : `Trecho ${idx + 1}`,
@@ -229,8 +199,14 @@ export function proposalToEditorialClassified(proposal: TravelProposalDTO) {
       arrival_iata: extractAirportIata(seg.destination_iata, seg.destination_city || seg.destination),
       arrival_city: seg.destination_city || seg.destination || undefined,
       arrival_time: seg.arrival_time || undefined,
-      stops_count: seg.stops_count ?? seg.stops ?? 0,
-      baggage: parseBaggageConfig(seg),
+      total_duration: seg.total_duration || seg.duration || undefined,
+      stops_count: stopsCount,
+      connection_wait: waitText,
+      layover_duration: waitText,
+      connection_airports: Array.isArray(seg.connection_airports) ? seg.connection_airports : undefined,
+      connection_details: Array.isArray(seg.connection_details) ? seg.connection_details : undefined,
+      legs: Array.isArray(seg.legs) ? (seg.legs as FlightDirectionSegment["legs"]) : undefined,
+      baggage: parseFlightBaggageConfig(seg.baggage ?? seg.baggage_included),
     };
   });
 
@@ -278,6 +254,9 @@ export function proposalToEditorialClassified(proposal: TravelProposalDTO) {
           return_arrival_time: inboundSeg?.arrival_time,
           include_return: Boolean(inboundSeg),
           connections: outboundSeg?.stops_count ?? 0,
+          connection_airports: outboundSeg?.connection_airports,
+          connection_wait: outboundSeg?.connection_wait || outboundSeg?.layover_duration,
+          connection_city: outboundSeg?.connection_airports?.join(", "),
           duration_text: durationText,
           segments: mappedFlightSegments,
         }
@@ -469,6 +448,7 @@ export function proposalToEditorialClassified(proposal: TravelProposalDTO) {
   });
   const customFieldEntries = buildVisibleProposalCustomFieldEntries(sanitizedCustomFields);
 
+  const cleanPaymentTerms = sanitizeRichTextToPlain(proposal.pricing?.payment_terms);
   const descriptionLines: string[] = [];
   if (cleanSubtitle) {
     descriptionLines.push(cleanSubtitle);
@@ -476,8 +456,8 @@ export function proposalToEditorialClassified(proposal: TravelProposalDTO) {
   if (proposal.client_name) {
     descriptionLines.push(`Proposta personalizada elaborada para ${proposal.client_name}.`);
   }
-  if (proposal.pricing?.payment_terms) {
-    descriptionLines.push(`Condições comerciais: ${proposal.pricing.payment_terms}`);
+  if (cleanPaymentTerms) {
+    descriptionLines.push(`Condições comerciais: ${cleanPaymentTerms}`);
   }
 
   const resolvedNiche = normalizeProposalNicheId(customFields.proposal_niche);
@@ -563,11 +543,11 @@ export function proposalToEditorialClassified(proposal: TravelProposalDTO) {
       card_interest_free: cardInterestFree,
       installments_interest_free: cardInterestFree,
       accepts_pix: true,
-      accepts_card: maxInstallments > 1 || Boolean(proposal.pricing?.payment_terms),
+      accepts_card: maxInstallments > 1 || Boolean(cleanPaymentTerms),
       accepts_cash: true,
       pricing_type: "fixed",
-      price_disclaimer: proposal.pricing?.payment_terms ? "custom" : "subject_to_availability",
-      custom_disclaimer: proposal.pricing?.payment_terms || "",
+      price_disclaimer: cleanPaymentTerms ? "custom" : "subject_to_availability",
+      custom_disclaimer: cleanPaymentTerms || "",
       cancellation_policy:
         proposal.cancellation_policy?.trim() ||
         (typeof customFields.cancellation_policy === "string" ? customFields.cancellation_policy.trim() : undefined) ||

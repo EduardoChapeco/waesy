@@ -359,7 +359,8 @@ describe("Extensions End-to-End Integration", () => {
 
       expect(summary.success).toBe(true);
       expect(summary.reconciledTripsCount).toBe(1);
-      expect(summary.reconciledCustomersCount).toBe(1);
+      expect(summary.reconciledCustomersCount).toBe(2);
+      expect(summary.reconciledLeadsCount).toBe(2);
       expect(summary.totalPax).toBe(2);
       expect(summary.errors).toHaveLength(0);
 
@@ -369,6 +370,11 @@ describe("Extensions End-to-End Integration", () => {
         full_name: "Mariana Costa",
         email: "mariana@costa.com",
       });
+      expect(writes.customers_crm[1]).toMatchObject({
+        store_id: "store-uuid-1",
+        full_name: "Lucas Costa",
+      });
+      expect(writes.leads_crm).toHaveLength(2);
       expect(writes.tourism_trips[0]).toMatchObject({
         store_id: "store-uuid-1",
         trip_number: "OP-INCOMUM-13998877",
@@ -396,6 +402,256 @@ describe("Extensions End-to-End Integration", () => {
         primary_operator: "INCOMUM",
         locator_code: "LOC998",
       });
+    });
+
+    it("deduplica viajante em viagens distintas com outros acompanhantes, importa boletos/contratos e não fabrica datas sintéticas", async () => {
+      const db: Record<string, any[]> = {
+        customers_crm: [],
+        leads_crm: [],
+        tourism_trips: [],
+        trip_passengers: [],
+        travel_operator_sync_runs: [],
+        travel_trip_installment_boletos: [],
+        travel_trip_official_documents: [],
+        trip_confirmation_items: [],
+        travel_departures_kanban: [],
+        travel_sale_financial_sheets: [],
+        travel_operator_integrations: [],
+      };
+      let seq = 1;
+
+      const makeStatefulChain = (table: string) => {
+        const filters: Array<(row: any) => boolean> = [];
+        const chain: any = {
+          eq: vi.fn((col: string, val: any) => {
+            filters.push((r) => String(r[col] ?? "") === String(val ?? ""));
+            return chain;
+          }),
+          or: vi.fn((expr: string) => {
+            const clauses = expr.split(",").map((c) => c.trim());
+            filters.push((r) =>
+              clauses.some((cl) => {
+                const eqM = cl.match(/^([a-z0-9_]+)\.eq\.(.+)$/i);
+                if (eqM) return String(r[eqM[1]] ?? "") === eqM[2];
+                const ilikeM = cl.match(/^([a-z0-9_]+)\.ilike\.%(.+)%$/i);
+                if (ilikeM) return String(r[ilikeM[1]] ?? "").toLowerCase().includes(ilikeM[2].toLowerCase());
+                return false;
+              }),
+            );
+            return chain;
+          }),
+          limit: vi.fn(() => chain),
+          maybeSingle: vi.fn(async () => {
+            const found = (db[table] || []).find((r) => filters.every((f) => f(r))) || null;
+            return { data: found, error: null };
+          }),
+          single: vi.fn(async () => {
+            const found = (db[table] || []).find((r) => filters.every((f) => f(r))) || null;
+            return { data: found, error: null };
+          }),
+          then: (resolve: any) => {
+            const list = (db[table] || []).filter((r) => filters.every((f) => f(r)));
+            return resolve({ data: list, error: null });
+          },
+        };
+        return chain;
+      };
+
+      const mockSupabase: any = {
+        from: vi.fn((table: string) => ({
+          select: vi.fn(() => makeStatefulChain(table)),
+          insert: vi.fn((payload: any) => {
+            const rows = (Array.isArray(payload) ? payload : [payload]).map((r) => ({
+              id: `${table}-${seq++}`,
+              ...r,
+            }));
+            if (!db[table]) db[table] = [];
+            db[table].push(...rows);
+            return {
+              select: vi.fn(() => ({
+                maybeSingle: vi.fn().mockResolvedValue({ data: rows[0], error: null }),
+                single: vi.fn().mockResolvedValue({ data: rows[0], error: null }),
+              })),
+              error: null,
+            };
+          }),
+          upsert: vi.fn(async (payload: any) => {
+            const rows = Array.isArray(payload) ? payload : [payload];
+            if (!db[table]) db[table] = [];
+            for (const r of rows) {
+              const idx = db[table].findIndex(
+                (ex) => ex.trip_id === r.trip_id && ex.installment_number === r.installment_number,
+              );
+              if (idx >= 0) db[table][idx] = { ...db[table][idx], ...r };
+              else db[table].push({ id: `${table}-${seq++}`, ...r });
+            }
+            return { error: null };
+          }),
+          update: vi.fn((payload: any) => {
+            const uFilters: Array<(row: any) => boolean> = [];
+            const uChain: any = {
+              eq: vi.fn((col: string, val: any) => {
+                uFilters.push((r) => String(r[col] ?? "") === String(val ?? ""));
+                return uChain;
+              }),
+              then: (resolve: any) => {
+                for (let i = 0; i < (db[table] || []).length; i++) {
+                  if (uFilters.every((f) => f(db[table][i]))) {
+                    db[table][i] = { ...db[table][i], ...payload };
+                  }
+                }
+                return resolve({ error: null });
+              },
+            };
+            return uChain;
+          }),
+        })),
+      };
+      vi.spyOn(supabaseMod, "getServerClient").mockReturnValue(mockSupabase);
+
+      // Viagem 1: Maria (acompanhante) viaja com João (titular), com boletos e contrato
+      const res1 = await reconcileOperatorSyncBatch({
+        storeId: "store-uuid-1",
+        operatorCode: "orinter",
+        sourceKind: "browser_extension",
+        items: [
+          {
+            id: "20001001",
+            operatorSlug: "orinter",
+            status: "Confirmada",
+            criacao: "01/11/2026",
+            checkIn: "10/03/2027",
+            checkOut: "17/03/2027",
+            contato: "João Pedro",
+            email: "joao@teste.com",
+            telefone: "(49) 99911-2233",
+            hotel: "Resort Gramado",
+            destino: "Gramado",
+            localizador: "ORN001",
+            valorTotal: "6.000,00",
+            taxas: "200,00",
+            impostos: "0,00",
+            comissao: "600,00",
+            formaPagto: "Boleto Faturado",
+            statusPagto: "Aprovado",
+            scoreConfianca: 95,
+            bancoEmissor: "Santander",
+            parcelamento: "2x",
+            passageiros: [
+              { nome: "João Pedro", cpf: "11122233344", birthDate: "01/02/1985", tipo: "ADT", titular: true },
+              { nome: "Maria Souza", cpf: "55566677788", birthDate: "15/07/1988", tipo: "ADT", titular: false },
+            ],
+            boletos: [
+              {
+                numeroParcela: 1,
+                totalParcelas: 2,
+                vencimento: "10/12/2026",
+                valor: "3.000,00",
+                linhaDigitavel: "03399.63290 64000.000006 00125.201020 4 99990000300000",
+                pdfUrl: "https://online.orinter.com.br/boleto/1.pdf",
+                status: "pending",
+              },
+              {
+                numeroParcela: 2,
+                totalParcelas: 2,
+                vencimento: "10/01/2027",
+                valor: "3.000,00",
+                pdfUrl: "https://online.orinter.com.br/boleto/2.pdf",
+                status: "pending",
+              },
+            ],
+            documentos: [
+              {
+                categoria: "signed_contract",
+                titulo: "Contrato de Prestação Orinter",
+                url: "https://online.orinter.com.br/contrato/20001001.pdf",
+              },
+              {
+                categoria: "hotel_voucher",
+                titulo: "Voucher Resort Gramado",
+                url: "https://online.orinter.com.br/voucher/20001001.pdf",
+              },
+            ],
+          } as any,
+        ],
+      });
+
+      expect(res1.reconciledTripsCount).toBe(1);
+      expect(res1.reconciledCustomersCount).toBe(2);
+      expect(res1.reconciledLeadsCount).toBe(2);
+      expect(res1.boletosUpserted).toBe(2);
+      expect(res1.documentsUpserted).toBe(2);
+      expect(db.travel_trip_installment_boletos).toHaveLength(2);
+      expect(db.travel_trip_official_documents).toHaveLength(2);
+
+      // Viagem 2: MESMA Maria viaja depois com Pedro (outra pessoa) e SEM datas preenchidas
+      const res2 = await reconcileOperatorSyncBatch({
+        storeId: "store-uuid-1",
+        operatorCode: "frt",
+        sourceKind: "local_miner",
+        items: [
+          {
+            id: "30002002",
+            operatorSlug: "frt",
+            status: "Confirmada",
+            criacao: "02/11/2026",
+            checkIn: "",
+            checkOut: "",
+            contato: "Pedro Lima",
+            email: "pedro@teste.com",
+            telefone: "(49) 98822-3344",
+            hotel: "Hotel Maceió",
+            destino: "Maceió",
+            localizador: "FRT002",
+            valorTotal: "4.500,00",
+            passageiros: [
+              { nome: "Pedro Lima", cpf: "99988877766", birthDate: "20/04/1980", tipo: "ADT", titular: true },
+              { nome: "Maria Souza", cpf: "55566677788", birthDate: "15/07/1988", tipo: "ADT", titular: false },
+            ],
+          } as any,
+        ],
+      });
+
+      expect(res2.reconciledTripsCount).toBe(1);
+      // Apenas Pedro foi criado; Maria foi reutilizada SEM duplicar!
+      expect(res2.reconciledCustomersCount).toBe(1);
+      expect(res2.reusedCustomersCount).toBe(1);
+      expect(db.customers_crm).toHaveLength(3); // João, Maria (única!), Pedro
+      expect(db.leads_crm).toHaveLength(3); // 1 lead por viajante sem duplicar Maria
+
+      const maria = db.customers_crm.find((c) => c.document === "55566677788");
+      expect(maria.custom_fields.linked_trip_numbers).toEqual([
+        "OP-ORINTER-20001001",
+        "OP-FRT-30002002",
+      ]);
+
+      // Viagem sem check-in/check-out NÃO fabrica datas sintéticas (+14d/+5d)
+      const trip2 = db.tourism_trips.find((t) => t.trip_number === "OP-FRT-30002002");
+      expect(trip2.travel_start_date).toBeNull();
+      expect(trip2.travel_end_date).toBeNull();
+    });
+
+    it("garante contratos alinhados em miner.mjs e popup.js/background.js sem chaves divergentes", async () => {
+      const minerEntry = EMBEDDED_EXTENSION_BUNDLES.infotravel_miner.find((e) => e.path === "miner.mjs");
+      const popupEntry = EMBEDDED_EXTENSION_BUNDLES.infotravel_extension.find((e) => e.path === "popup.js");
+      const bgEntry = EMBEDDED_EXTENSION_BUNDLES.infotravel_extension.find((e) => e.path === "background.js");
+      expect(minerEntry && popupEntry && bgEntry).toBeTruthy();
+
+      const minerSrc = Buffer.from(minerEntry!.base64, "base64").toString("utf-8");
+      const popupSrc = Buffer.from(popupEntry!.base64, "base64").toString("utf-8");
+      const bgSrc = Buffer.from(bgEntry!.base64, "base64").toString("utf-8");
+
+      // miner.mjs envia schema canônico (não mais externalReservationCode/valorTotalRaw)
+      expect(minerSrc).toContain("operatorCode:");
+      expect(minerSrc).toContain("sourceKind: 'local_miner'");
+      expect(minerSrc).toContain("passageiros:");
+      expect(minerSrc).not.toContain("externalReservationCode");
+
+      // popup.js e background.js compartilham autoSyncCloud e totalSent/reconciledTripsCount
+      expect(popupSrc).toContain("autoSyncCloud");
+      expect(bgSrc).toContain("autoSyncCloud");
+      expect(popupSrc).toContain("reconciledTripsCount");
+      expect(popupSrc).toContain("boletosUpserted");
     });
   });
 

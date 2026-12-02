@@ -1,5 +1,7 @@
 import React, { useState, useMemo, useRef, useEffect, useId } from "react";
+import { CustomerEmailHistoryPanel } from "@/components/email/CustomerEmailHistoryPanel";
 import { sanitizeCustomerEmail } from "@/lib/contact-sanitize";
+import { sanitizeRichTextToPlain } from "@/lib/tourism/proposal-normalization";
 import { computeCustomerTouchpointJourney } from "@/lib/attribution-journey";
 import { Link, useRouter } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -30,6 +32,7 @@ import {
   X,
   Send,
   Eye,
+  EyeOff,
   CheckSquare,
   Square,
   Edit3,
@@ -177,7 +180,10 @@ import { updateCustomer } from "@/services/crm.functions";
 import { DestinationTagsPicker } from "@/components/tourism/shared/destination-tags-picker";
 import { TravelPeriodTagsPicker } from "@/components/tourism/shared/travel-period-tags-picker";
 import { RoomOccupancyBuilder } from "@/components/tourism/shared/room-occupancy-builder";
+import { TravelPetsEditor } from "@/components/tourism/shared/TravelPetsEditor";
+import { normalizeTravelPetsList, type TravelPetDTO } from "@/lib/tourism/pets";
 import { TravelIntentAiImporter } from "@/components/tourism/shared/travel-intent-ai-importer";
+import { HiddenRawIntentDisclosure } from "@/components/tourism/shared/hidden-raw-intent-disclosure";
 import { autoFillLeadDossierFromChatAi } from "@/services/chat.functions";
 import { checkStoreWhatsAppStatus } from "@/services/whatsapp-messaging.functions";
 
@@ -197,6 +203,10 @@ import {
   type StructuredPeriodSpec,
   type StructuredRoomOccupancy,
 } from "@/lib/travel/opportunity-matching-engine";
+import {
+  looksLikeRawImportedTranscript,
+  sanitizeConcisePeriodLabel,
+} from "@/lib/travel/lead-display-sanitizer";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -205,76 +215,21 @@ import {
   type OperatorQuoteExtractionResult,
 } from "@/services/travel-operator-ocr.functions";
 
-export interface TourismStageConfig {
-  id: string;
-  title: string;
-  dotColor: string;
-  description: string;
-}
+import {
+  TOURISM_DOSSIER_INTEREST_TYPES as INTEREST_TYPES,
+  TOURISM_DOSSIER_POPULAR_TAGS as POPULAR_TAGS,
+  type TourismStageConfig,
+  type DynamicChecklistItem,
+  type DynamicChecklistGroup,
+  type TourismPipeCardDossierProps,
+} from "./tourism-pipe-dossier.types";
 
-export interface DynamicChecklistItem {
-  id: string;
-  text: string;
-  done: boolean;
-}
-
-export interface DynamicChecklistGroup {
-  id: string;
-  title: string;
-  items: DynamicChecklistItem[];
-}
-
-export interface TourismPipeCardDossierProps {
-  lead: any;
-  stages: TourismStageConfig[];
-  team: Array<{ profile_id?: string; id?: string; name?: string; full_name?: string }>;
-  proposals: any[];
-  onClose: () => void;
-  onMoveStage: (leadId: string, newStage: string) => void;
-  onSaveLead: (updatedData: any) => Promise<void>;
-  onPromoteToCustomer: (leadId: string) => Promise<any> | void;
-  onGenerateProposal: (leadData: any) => void;
-  onScheduleMeeting: (meetingData: {
-    leadId: string;
-    title: string;
-    description: string | null;
-    scheduledAt: string;
-    meetingType: "call" | "video" | "in_person";
-    durationMinutes: number;
-  }) => Promise<void>;
-  onToggleChecklist?: (itemId: string) => Promise<void>;
-  onIssueContract?: (contractData: {
-    leadId: string;
-    contractTitle: string;
-    packageSummary: string;
-    totalValueCents: number;
-    paymentConditions: string;
-  }) => Promise<any>;
-  onCopyContractLink?: (publicToken: string) => void;
-  onOpenInternalWhatsAppChat?: (leadId: string) => Promise<void> | void;
-  customer360Data?: any;
-  activeOnboardingForm?: any;
-}
-
-const INTEREST_TYPES = [
-  { value: "package_flight", label: "Pacote Aéreo Completo" },
-  { value: "hotel", label: "Somente Hospedagem / Resort" },
-  { value: "package_ground", label: "Excursão Rodoviária / Terrestre" },
-  { value: "flights", label: "Passagens Aéreas" },
-  { value: "cruise", label: "Cruzeiro Marítimo" },
-  { value: "visa", label: "Visto e Passaporte" },
-  { value: "corporate", label: "Corporativo / Negócios" },
-];
-
-const POPULAR_TAGS = [
-  { name: "Família", color: "bg-blue-500" },
-  { name: "Lua de Mel", color: "bg-rose-500" },
-  { name: "Cruzeiro", color: "bg-cyan-500" },
-  { name: "EUA/Disney", color: "bg-indigo-500" },
-  { name: "Europa", color: "bg-emerald-500" },
-  { name: "Nordeste", color: "bg-warning" },
-  { name: "Alta Renda", color: "bg-violet-500" },
-];
+export type {
+  TourismStageConfig,
+  DynamicChecklistItem,
+  DynamicChecklistGroup,
+  TourismPipeCardDossierProps,
+};
 
 export function TourismPipeCardDossier({
   lead,
@@ -291,6 +246,7 @@ export function TourismPipeCardDossier({
   onIssueContract,
   onCopyContractLink,
   onOpenInternalWhatsAppChat,
+  onIgnoreLead,
   customer360Data,
   activeOnboardingForm,
 }: TourismPipeCardDossierProps) {
@@ -443,7 +399,7 @@ export function TourismPipeCardDossier({
   const handleConvertDossierProposalToTrip = async (proposalId: string) => {
     try {
       setBusyProposalId(proposalId);
-      const res = await convertProposalToTrip({ data: { proposalId } });
+      const res = await convertProposalToTrip({ data: { proposalId, allowAdminOverride: true } });
       toast.success(`Viagem gerada com sucesso! Código: ${res.tripNumber}`);
       await queryClient.invalidateQueries({ queryKey: ["tourism-trips"] });
       await syncProposalCaches();
@@ -489,14 +445,14 @@ export function TourismPipeCardDossier({
     lead.full_name,
   ]);
 
-  // Inatividade (Staleness Quiz)
+  // Inatividade real usando last_contacted_at (corrige typo last_contact_at)
   const diffDays = useMemo(() => {
-    const dateStr = lead.last_contact_at || lead.updated_at || lead.created_at;
+    const dateStr = lead.last_contacted_at || lead.updated_at || lead.created_at;
     if (!dateStr) return 0;
     const ms = Date.parse(dateStr);
     if (isNaN(ms)) return 0;
     return Math.max(0, Math.floor((Date.now() - ms) / (1000 * 60 * 60 * 24)));
-  }, [lead.last_contact_at, lead.updated_at, lead.created_at]);
+  }, [lead.last_contacted_at, lead.updated_at, lead.created_at]);
 
   // Contratos Digitais State & Sincronização Reativa (DocuSign / ClickSign Tier)
   const [localContracts, setLocalContracts] = useState<any[]>([]);
@@ -691,10 +647,12 @@ export function TourismPipeCardDossier({
 
     // Geração dinâmica e rica de termos contratuais sem hardcode
     let formattedNotes = "";
-    if (pricing.payment_terms) {
-      formattedNotes = pricing.payment_terms;
-    } else if (prop.conditions?.payment_terms) {
-      formattedNotes = prop.conditions.payment_terms;
+    const cleanPricingTerms = sanitizeRichTextToPlain(pricing.payment_terms);
+    const cleanConditionTerms = sanitizeRichTextToPlain(prop.conditions?.payment_terms);
+    if (cleanPricingTerms) {
+      formattedNotes = cleanPricingTerms;
+    } else if (cleanConditionTerms) {
+      formattedNotes = cleanConditionTerms;
     } else if (detectedMethod === "pix_cash") {
       const pixDiscount = Number(pricing.pix_discount_percent ?? 5);
       const pixTotal = Math.round(totalCents * (1 - pixDiscount / 100));
@@ -789,7 +747,10 @@ export function TourismPipeCardDossier({
   }, [paymentPlan, paymentPlanNiche, effectiveProposals, lead.estimated_value_cents]);
 
   const [destinationTags, setDestinationTags] = useState<StructuredDestinationTag[]>(() =>
-    normalizeDestinationTagList(lead.destination_tags || lead.custom_fields?.destination_tags, lead.destination)
+    normalizeDestinationTagList(
+      lead.destination_tags || lead.custom_fields?.destination_tags,
+      looksLikeRawImportedTranscript(lead.destination) ? undefined : lead.destination,
+    )
   );
   const [periodSpec, setPeriodSpec] = useState<StructuredPeriodSpec>(() =>
     normalizePeriodSpec({
@@ -815,18 +776,29 @@ export function TourismPipeCardDossier({
   const [roomOccupancies, setRoomOccupancies] = useState<StructuredRoomOccupancy[]>(
     () => initialRoomsNormalized.rooms,
   );
-  const [rawIntentMarkdown, setRawIntentMarkdown] = useState<string>(
-    lead.raw_intent_markdown || lead.custom_fields?.raw_intent_markdown || ""
+  const [pets, setPets] = useState<TravelPetDTO[]>(() =>
+    normalizeTravelPetsList(lead.custom_fields?.pets),
   );
+  const initialPreservedRawText =
+    lead.raw_intent_markdown ||
+    lead.custom_fields?.raw_intent_markdown ||
+    (looksLikeRawImportedTranscript(lead.notes) ? lead.notes : "") ||
+    (looksLikeRawImportedTranscript(lead.full_name) ? lead.full_name : "") ||
+    (looksLikeRawImportedTranscript(lead.destination) ? lead.destination : "") ||
+    (looksLikeRawImportedTranscript(lead.interest_period) ? lead.interest_period : "") ||
+    "";
+  const [rawIntentMarkdown, setRawIntentMarkdown] = useState<string>(initialPreservedRawText);
 
   // Form State
   const [formData, setFormData] = useState({
-    name: lead.full_name || "",
+    name: looksLikeRawImportedTranscript(lead.full_name) ? (lead.phone || "Contato importado") : (lead.full_name || ""),
     phone: lead.phone || "",
     email: sanitizeCustomerEmail(lead.email) || "",
-    destination: lead.destination || "",
+    destination: looksLikeRawImportedTranscript(lead.destination)
+      ? ""
+      : (lead.destination || ""),
     interest_type: lead.interest_type || "package_flight",
-    interest_period: lead.interest_period || "",
+    interest_period: sanitizeConcisePeriodLabel(lead.interest_period) || "",
     travel_start: lead.travel_start || "",
     travel_end: lead.travel_end || "",
     pax_adults: initialRoomsNormalized.adultsCount,
@@ -836,9 +808,9 @@ export function TourismPipeCardDossier({
     source: (lead.source as any) || "balcao",
     lead_source_detail: (lead as any).lead_source_detail || lead.custom_fields?.lead_source_detail || "",
     estimated_value_cents: lead.estimated_value_cents || 0,
-    status: lead.status || "new",
+    status: lead.custom_fields?.kanban_stage_key || lead.pipeline_stage || lead.status || "new",
     assigned_to: lead.assigned_to || "",
-    notes: lead.notes || "",
+    notes: looksLikeRawImportedTranscript(lead.notes) ? "" : (lead.notes || ""),
     pcd: Boolean((lead as any).pcd ?? lead.custom_fields?.pcd),
     reduced_mobility: Boolean((lead as any).reduced_mobility ?? lead.custom_fields?.reduced_mobility),
     autism_spectrum: Boolean((lead as any).autism ?? lead.custom_fields?.autism_spectrum),
@@ -919,7 +891,7 @@ export function TourismPipeCardDossier({
   useEffect(() => {
     const nextDestTags = normalizeDestinationTagList(
       lead.destination_tags || lead.custom_fields?.destination_tags,
-      lead.destination
+      looksLikeRawImportedTranscript(lead.destination) ? undefined : lead.destination
     );
     const nextPeriod = normalizePeriodSpec({
       startDate: lead.travel_start,
@@ -943,15 +915,25 @@ export function TourismPipeCardDossier({
     setDestinationTags(nextDestTags);
     setPeriodSpec(nextPeriod);
     setRoomOccupancies(nextRoomsData.rooms);
-    setRawIntentMarkdown(lead.raw_intent_markdown || lead.custom_fields?.raw_intent_markdown || "");
+    const nextRawPreserved =
+      lead.raw_intent_markdown ||
+      lead.custom_fields?.raw_intent_markdown ||
+      (looksLikeRawImportedTranscript(lead.notes) ? lead.notes : "") ||
+      (looksLikeRawImportedTranscript(lead.full_name) ? lead.full_name : "") ||
+      (looksLikeRawImportedTranscript(lead.destination) ? lead.destination : "") ||
+      (looksLikeRawImportedTranscript(lead.interest_period) ? lead.interest_period : "") ||
+      "";
+    setRawIntentMarkdown(nextRawPreserved);
     setFormData((prev) => ({
       ...prev,
-      name: lead.full_name || "",
+      name: looksLikeRawImportedTranscript(lead.full_name) ? (lead.phone || "Contato importado") : (lead.full_name || ""),
       phone: lead.phone || "",
       email: sanitizeCustomerEmail(lead.email) || "",
-      destination: lead.destination || "",
+      destination: looksLikeRawImportedTranscript(lead.destination)
+        ? nextDestTags.map((d) => d.label).join(", ")
+        : (lead.destination || ""),
       interest_type: lead.interest_type || "package_flight",
-      interest_period: lead.interest_period || "",
+      interest_period: sanitizeConcisePeriodLabel(lead.interest_period) || "",
       travel_start: lead.travel_start || "",
       travel_end: lead.travel_end || "",
       pax_adults: nextRoomsData.adultsCount,
@@ -961,9 +943,9 @@ export function TourismPipeCardDossier({
       source: (lead.source as any) || "balcao",
       lead_source_detail: (lead as any).lead_source_detail || lead.custom_fields?.lead_source_detail || "",
       estimated_value_cents: lead.estimated_value_cents || 0,
-      status: lead.status || "new",
+      status: lead.custom_fields?.kanban_stage_key || lead.pipeline_stage || lead.status || "new",
       assigned_to: lead.assigned_to || "",
-      notes: lead.notes || "",
+      notes: looksLikeRawImportedTranscript(lead.notes) ? "" : (lead.notes || ""),
     }));
     if (Array.isArray(lead.custom_fields?.inspiration_photos)) {
       setInspirationPhotos(lead.custom_fields.inspiration_photos);
@@ -1011,9 +993,12 @@ export function TourismPipeCardDossier({
       childrenCount: formData.pax_children || 0,
       childrenAges: formData.pax_ages || [],
       rooms: roomOccupancies,
+      pets,
       notes: formData.notes || "",
       customFields: {
         ...safeProposalCustomFields,
+        pets,
+        pets_count: pets.length,
         quote_flights: customFields.quote_flights || customFields.ocr_extracted_quote?.flights || [],
         quote_hotels: customFields.quote_hotels || customFields.ocr_extracted_quote?.hotels || [],
         quote_transfers: customFields.quote_transfers || customFields.ocr_extracted_quote?.transfers || [],
@@ -1780,6 +1765,8 @@ export function TourismPipeCardDossier({
           period_tags: periodSpec.seasonTags,
           room_occupancies: roomOccupancies,
           rooms_distribution: roomOccupancies,
+          pets,
+          pets_count: pets.length,
           reminders,
           next_followup_at: followUpAt,
           anamnese_data: anamneseData,
@@ -2348,14 +2335,24 @@ export function TourismPipeCardDossier({
   const handleQuoteOcrFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.size > 15 * 1024 * 1024) {
+      toast.error("O arquivo da cotação deve ter no máximo 15 MB.");
+      e.target.value = "";
+      return;
+    }
     setQuoteOcrFile(file);
     setQuoteOcrFileName(file.name);
-    setQuoteOcrFileMime(file.type || "application/pdf");
+    const inferredMime =
+      file.type || (file.name.toLowerCase().endsWith(".pdf") ? "application/pdf" : "image/jpeg");
+    setQuoteOcrFileMime(inferredMime);
     const reader = new FileReader();
     reader.onload = () => {
       const raw = String(reader.result || "");
       const b64 = raw.includes(",") ? raw.split(",")[1] : raw;
       setQuoteOcrBase64(b64);
+    };
+    reader.onerror = () => {
+      toast.error(`Falha ao ler o arquivo "${file.name}".`);
     };
     reader.readAsDataURL(file);
   };
@@ -2366,7 +2363,7 @@ export function TourismPipeCardDossier({
       return;
     }
     setIsScanningQuoteOcr(true);
-    const toastId = toast.loading("Extraindo cotação da operadora via OCR inteligente...");
+    const toastId = toast.loading("Extraindo dados da cotação...");
     try {
       const res = await processOperatorQuoteOcr({
         data: {
@@ -2451,21 +2448,7 @@ export function TourismPipeCardDossier({
         nextFormData.estimated_value_cents = q.gross_price_cents;
       }
 
-      // Notas e Observações Operacionais
-      const quoteNotes: string[] = [];
-      if (q.operator_name) quoteNotes.push(`Operadora: ${q.operator_name}`);
-      if (q.quote_reference_number) quoteNotes.push(`Ref Cotação: #${q.quote_reference_number}`);
-      if (q.hotels?.[0]?.hotel_name) {
-        quoteNotes.push(`Hotel: ${q.hotels[0].hotel_name}${q.hotels[0].meal_plan ? ` (${q.hotels[0].meal_plan})` : ""}`);
-      }
-      if (Array.isArray(q.flights) && q.flights.length > 0) {
-        const flSummary = q.flights.map((f) => `${f.airline || ""} ${f.flight_number || ""} (${f.origin_iata || ""} > ${f.destination_iata || ""})`).filter(Boolean).join(", ");
-        if (flSummary) quoteNotes.push(`Voos: ${flSummary}`);
-      }
-      if (quoteNotes.length > 0) {
-        const combinedNotes = nextFormData.notes ? `${nextFormData.notes}\n\n[OCR Cotação]: ${quoteNotes.join(" · ")}` : `[OCR Cotação]: ${quoteNotes.join(" · ")}`;
-        nextFormData.notes = combinedNotes;
-      }
+      // Dados estruturados da operadora são armazenados em customFields e payment_plan (sem poluir notes com prefixo OCR).
 
       // 2. Atualiza Passageiro Titular em Acompanhantes e no Lead
       let nextTravelers = [...travelerDossiers];
@@ -2517,9 +2500,13 @@ export function TourismPipeCardDossier({
         setPaymentPlan(nextPaymentPlan);
       }
 
-      // 4. Anexa o documento original ao card
+      // 4. Anexa o documento original ao card (sem duplicar se já anexado)
       let updatedAttachments = [...cardAttachments];
-      if (ocrApplyOptions.attachFileToCard && quoteOcrBase64 && quoteOcrFileName) {
+      const alreadyAttachedOcr = updatedAttachments.some(
+        (att: any) =>
+          att?.name === quoteOcrFileName && att?.tag === "Cotação Operadora (OCR)",
+      );
+      if (ocrApplyOptions.attachFileToCard && quoteOcrBase64 && quoteOcrFileName && !alreadyAttachedOcr) {
         try {
           const uploaded = await uploadStoreMedia({
             data: {
@@ -3096,8 +3083,24 @@ export function TourismPipeCardDossier({
               title="Importar Cotação ou Orçamento da Operadora via OCR (PDF ou Imagem)"
             >
               <FileSearch className="size-3.5" />
-              <span>Importar OCR</span>
+              <span>Importar Documento</span>
             </Button>
+
+            {onIgnoreLead && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={async () => {
+                  await onIgnoreLead(lead.id, "ignored");
+                  onClose();
+                }}
+                className="min-h-11 sm:min-h-8 sm:h-8 px-3 rounded-lg text-xs font-medium gap-1 border-border/60 text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                title="Ocultar contato do funil comercial sem afetar o WhatsApp"
+              >
+                <EyeOff className="size-4" />
+                <span>Ignorar no Funil</span>
+              </Button>
+            )}
 
             {/* CTA Primário Soberano: Nova Cotação */}
             <Button
@@ -3229,7 +3232,9 @@ export function TourismPipeCardDossier({
             )}
           >
             {/* ALERTA INTELIGENTE DE INATIVIDADE (STALENESS QUIZ) */}
-            {diffDays >= 3 && lead?.status !== "won" && lead?.status !== "lost" && (
+            {diffDays >= 3 &&
+              !["won", "lost", "converted", "archived"].includes(String(lead?.status || "").toLowerCase()) &&
+              (!lead?.staleness_status || lead.staleness_status === "active") && (
               <div className="p-4 rounded-xl border border-warning/40 bg-warning/10 space-y-3 shrink-0 mb-4">
                 <div className="flex items-center gap-2 text-warning font-bold text-xs">
                   <AlertCircle className="size-4 shrink-0" />
@@ -3481,7 +3486,8 @@ export function TourismPipeCardDossier({
                               parsed.destinations.length > 0
                                 ? parsed.destinations.map((d) => d.label).join(", ")
                                 : prev.destination,
-                            interest_period: parsed.period.displayLabel || prev.interest_period,
+                            interest_period:
+                              sanitizeConcisePeriodLabel(parsed.period.displayLabel) || prev.interest_period,
                             travel_start: parsed.period.startDate || prev.travel_start,
                             travel_end: parsed.period.endDate || prev.travel_end,
                             pax_adults: parsed.adultsCount,
@@ -3493,6 +3499,8 @@ export function TourismPipeCardDossier({
                           toast.success("Campos estruturados preenchidos a partir do texto!");
                         }}
                       />
+
+                      <HiddenRawIntentDisclosure rawText={rawIntentMarkdown} />
 
                       <div className="dossier-field-pair">
                         <div className="space-y-1 min-w-0">
@@ -3587,6 +3595,10 @@ export function TourismPipeCardDossier({
                             }));
                           }}
                         />
+                      )}
+
+                      {unifiedNiche === "tourism" && (
+                        <TravelPetsEditor value={pets} onChange={setPets} />
                       )}
 
                       {/* Alerta de Taxas Regulatórias & Requisitos de Destino (Turismo) */}
@@ -7090,6 +7102,13 @@ export function TourismPipeCardDossier({
                 </div>
               </div>
             </div>
+
+            <CustomerEmailHistoryPanel
+              storeId={storeId}
+              customerId={lead.id}
+              customerEmail={formData.email || lead.email || null}
+              pnrLocator={lead.custom_fields?.pnr_locator || null}
+            />
 
             {/* RESUMO DA VIAGEM */}
             <div className="p-4 rounded-xl border border-border/60 bg-card space-y-3">

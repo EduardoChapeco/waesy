@@ -15,6 +15,10 @@ import { requirePlatformAdmin } from "@/lib/server-access";
 import { harvestHotelsAndResorts } from "./mining/hospitality-harvester";
 import { harvestLocalPlaces } from "./mining/places-harvester";
 import { GLOBAL_MASTER_PRODUCTS_CATALOG, type MasterProductRecord } from "@/lib/data/master-products-catalog";
+import {
+  cleanCnpjDigits,
+  upsertCanonicalHotelAndRooms,
+} from "./hotel-canonical-resolver.server";
 
 // ─── 1. GESTÃO MASTER DE HOTÉIS, RESORTS, POUSADAS, HOSTELS E CLUBES ─────────
 
@@ -115,18 +119,24 @@ export const upsertMasterHotel = createServerFn({ method: "POST" })
       description: z.string().optional().default(""),
       bioBullets: z.array(z.string()).default([]),
       regimeOptions: z.array(z.string()).default(["Café da Manhã"]),
-      coverPhotoUrl: z.string().url("URL de capa inválida"),
-      photos: z.array(z.string().url()).default([]),
+      coverPhotoUrl: z.string().optional().default(""),
+      photos: z.array(z.string()).default([]),
       phone: z.string().optional(),
       website: z.string().optional(),
-      address: z.string().min(3, "Endereço é obrigatório"),
-      locationLat: z.number().optional(),
-      locationLng: z.number().optional(),
+      cnpj: z.string().optional().nullable(),
+      instagramHandle: z.string().optional().nullable(),
+      whyChoose: z.array(z.string()).default([]),
+      operatingHours: z.record(z.string(), z.string()).default({}),
+      customSections: z.array(z.any()).default([]),
+      isLockedByEditor: z.boolean().default(true),
+      address: z.string().optional().default(""),
+      locationLat: z.number().optional().nullable(),
+      locationLng: z.number().optional().nullable(),
       airportDistance: z.string().optional(),
       googleMapsUrl: z.string().optional(),
-      internalRating: z.number().min(0).max(10).default(9.0),
+      internalRating: z.number().min(0).max(5).nullable().optional().default(null),
       maxInstallments: z.number().int().min(1).max(24).default(12),
-      roomCategories: z.record(z.string(), z.any()).default({}),
+      roomCategories: z.array(z.any()).default([]),
       policies: z.record(z.string(), z.any()).default({}),
       structure: z.record(z.string(), z.any()).default({}),
       tags: z.array(z.string()).default([]),
@@ -147,30 +157,72 @@ export const upsertMasterHotel = createServerFn({ method: "POST" })
     const supabase = getServerClient();
 
     // Sanitização anti-Unsplash estrita (Invariante B.8 e B.33)
-    if (data.coverPhotoUrl.includes("unsplash.com")) {
-      throw new Error("Proibido salvar fotos da Unsplash. Utilize mídias reais ou oficiais.");
+    if (data.coverPhotoUrl.includes("unsplash.com") || data.coverPhotoUrl.includes("pexels.com")) {
+      throw new Error("Proibido salvar fotos de estoque (Unsplash/Pexels). Utilize mídias reais ou oficiais.");
     }
-    const cleanPhotos = data.photos.filter((p) => !p.includes("unsplash.com"));
+    const cleanPhotos = data.photos.filter((p) => !p.includes("unsplash.com") && !p.includes("pexels.com"));
+    const cnpjClean = cleanCnpjDigits(data.cnpj);
+
+    // 1. Sincronização canônica global anti-duplicação (`global_hotels` + `hotel_rooms` + `hotel_aliases`)
+    const canonical = await upsertCanonicalHotelAndRooms(supabase, {
+      name: data.name.trim(),
+      city: data.city.trim(),
+      state: data.state.trim().toUpperCase(),
+      country: data.country.trim(),
+      address: data.address.trim() || null,
+      stars: data.stars,
+      cnpj: cnpjClean.length === 14 ? cnpjClean : null,
+      instagram_handle: data.instagramHandle?.trim() || null,
+      official_website: data.website?.trim() || null,
+      phone: data.phone?.trim() || null,
+      description: data.description.trim() || null,
+      cover_photo_url: data.coverPhotoUrl.trim() || null,
+      why_choose: data.whyChoose.length > 0 ? data.whyChoose : data.bioBullets,
+      operating_hours: data.operatingHours,
+      policies: data.policies,
+      structure: data.structure,
+      room_categories: data.roomCategories,
+    });
+
+    if (canonical?.global_hotel_id) {
+      await supabase
+        .from("global_hotels")
+        .update({
+          custom_sections: data.customSections,
+          is_locked_by_editor: data.isLockedByEditor,
+          latitude: data.locationLat ?? undefined,
+          longitude: data.locationLng ?? undefined,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", canonical.global_hotel_id);
+    }
 
     const payload = {
+      global_hotel_id: canonical?.global_hotel_id || null,
       name: data.name.trim(),
       city: data.city.trim(),
       state: data.state.trim().toUpperCase(),
       country: data.country.trim(),
       stars: data.stars,
-      description: data.description.trim(),
+      description: data.description.trim() || null,
       bio_bullets: data.bioBullets,
+      why_choose: data.whyChoose.length > 0 ? data.whyChoose : data.bioBullets,
+      operating_hours: data.operatingHours,
+      custom_sections: data.customSections,
+      cnpj: cnpjClean.length === 14 ? cnpjClean : null,
+      instagram_handle: data.instagramHandle?.trim() || null,
+      is_locked_by_editor: data.isLockedByEditor,
       regime_options: data.regimeOptions,
-      cover_photo_url: data.coverPhotoUrl.trim(),
+      cover_photo_url: data.coverPhotoUrl.trim() || null,
       photos: cleanPhotos,
       phone: data.phone?.trim() || null,
       website: data.website?.trim() || null,
-      address: data.address.trim(),
+      address: data.address.trim() || null,
       location_lat: data.locationLat ?? null,
       location_lng: data.locationLng ?? null,
       airport_distance: data.airportDistance?.trim() || null,
       google_maps_url: data.googleMapsUrl?.trim() || null,
-      internal_rating: data.internalRating,
+      internal_rating: data.internalRating ?? null,
       max_installments: data.maxInstallments,
       room_categories: data.roomCategories,
       policies: data.policies,
@@ -191,75 +243,41 @@ export const upsertMasterHotel = createServerFn({ method: "POST" })
       hotelId = inserted.id;
     }
 
-    // Sincronização canônica com `global_hotels`
-    const canonicalSlug = data.name
-      .toLowerCase()
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "");
-
-    await supabase.from("global_hotels").upsert(
-      {
-        canonical_slug: canonicalSlug,
-        name: data.name.trim(),
-        city: data.city.trim(),
-        state: data.state.trim().toUpperCase(),
-        stars: data.stars,
-        description: data.description.trim(),
-        cover_image_url: data.coverPhotoUrl.trim(),
-        images: cleanPhotos,
-        regimes: data.regimeOptions,
-        phone: data.phone?.trim() || null,
-        email: null,
-        website_url: data.website?.trim() || null,
-        full_address: data.address.trim(),
-        latitude: data.locationLat ?? null,
-        longitude: data.locationLng ?? null,
-        is_verified: true,
-        source_crawler: "master_admin_catalog",
-        metadata: {
-          airportDistance: data.airportDistance,
-          internalRating: data.internalRating,
-          roomCategories: data.roomCategories,
-          policies: data.policies,
-          structure: data.structure,
-        },
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "canonical_slug" }
-    );
-
-    // Sincronização de Comodidades
+    // 2. Sincronização de Comodidades (colunas canônicas reais: name, is_highlight)
     if (data.amenityKeys && data.amenityKeys.length > 0) {
       await supabase.from("hotel_amenities").delete().eq("hotel_id", hotelId);
       const amenitiesRows = data.amenityKeys.map((key) => ({
         hotel_id: hotelId,
         amenity_key: key,
-        label: key.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()),
-        is_featured: true,
+        name: key.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()),
+        is_highlight: true,
       }));
       await supabase.from("hotel_amenities").insert(amenitiesRows);
     }
 
-    // Sincronização de Mídias
+    // 3. Sincronização de Mídias (colunas canônicas reais: url, display_order)
     if (data.mediaGallery && data.mediaGallery.length > 0) {
       await supabase.from("hotel_media").delete().eq("hotel_id", hotelId);
       const mediaRows = data.mediaGallery
-        .filter((m) => !m.media_url.includes("unsplash.com"))
+        .filter((m) => !m.media_url.includes("unsplash.com") && !m.media_url.includes("pexels.com"))
         .map((m, idx) => ({
           hotel_id: hotelId,
-          media_url: m.media_url,
+          url: m.media_url,
           category: m.category,
           caption: m.caption || null,
-          sort_order: m.sort_order ?? idx,
+          display_order: m.sort_order ?? idx,
         }));
       if (mediaRows.length > 0) {
         await supabase.from("hotel_media").insert(mediaRows);
       }
     }
 
-    return { success: true, hotelId };
+    return {
+      success: true,
+      hotelId,
+      globalHotelId: canonical?.global_hotel_id || null,
+      canonicalSlug: canonical?.canonical_slug || null,
+    };
   });
 
 export const deleteMasterHotel = createServerFn({ method: "POST" })

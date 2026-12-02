@@ -9,6 +9,7 @@ vi.mock("@/services/storage.functions", () => ({
 }));
 
 import { ContractMarkdownRenderer } from "@/components/contracts/contract-markdown-renderer";
+import { ContractVariablePicker } from "@/components/contracts/contract-variable-picker";
 import { SignaturePositionerCanvas } from "@/components/contracts/signature-positioner-canvas";
 import {
   WaesyDocumentEditor,
@@ -204,5 +205,22 @@ describe("Contract Word/Docs Header Editor & Safe HTML A4 Rendering (DEC-589)", 
       "utf8",
     );
     expect(universalSource).toContain('toolbarVariant="compact"');
+  });
+
+  it("enforces minimal non-duplicated ContractWorkspaceStudio header and flat ContractVariablePicker without AI-smell or containeritis", () => {
+    const studioSource = fs.readFileSync(
+      path.resolve(process.cwd(), "src/components/contracts/contract-workspace-studio.tsx"),
+      "utf8",
+    );
+    expect(studioSource).not.toContain("Barra Rápida de Origem");
+    expect(studioSource).not.toContain("Seletor Contextual de 4 Etapas");
+    expect(studioSource).toContain('aria-label="Etapas do contrato"');
+
+    const pickerMarkup = renderToStaticMarkup(
+      <ContractVariablePicker onInsertVariable={vi.fn()} />,
+    );
+    expect(pickerMarkup).not.toContain("Preenchimento Inteligente");
+    expect(pickerMarkup).not.toContain("O sistema preenche na hora da venda");
+    expect(pickerMarkup).not.toContain("shadow-xs");
   });
 });

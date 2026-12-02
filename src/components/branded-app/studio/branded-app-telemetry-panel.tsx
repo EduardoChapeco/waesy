@@ -28,13 +28,14 @@ export function BrandedAppTelemetryPanel({
   if (isLoading) {
     return (
       <div className="space-y-4">
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <Skeleton className="h-24 w-full rounded-2xl" />
-          <Skeleton className="h-24 w-full rounded-2xl" />
-          <Skeleton className="h-24 w-full rounded-2xl" />
-          <Skeleton className="h-24 w-full rounded-2xl" />
+        <div className="grid grid-cols-2 gap-3">
+          <Skeleton className="h-24 w-full rounded-xl" />
+          <Skeleton className="h-24 w-full rounded-xl" />
+          <Skeleton className="h-24 w-full rounded-xl" />
+          <Skeleton className="h-24 w-full rounded-xl" />
         </div>
-        <Skeleton className="h-64 w-full rounded-2xl" />
+        <Skeleton className="h-56 w-full rounded-xl" />
+        <Skeleton className="h-44 w-full rounded-xl" />
       </div>
     );
   }
@@ -72,43 +73,52 @@ export function BrandedAppTelemetryPanel({
   };
 
   return (
-    <div className="space-y-6">
-      {/* KPIs reais sem dados sintéticos */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="rounded-2xl border border-border bg-card p-5 space-y-1">
-          <span className="text-xs font-medium text-muted-foreground">Instalações Confirmadas</span>
+    <div className="space-y-5">
+      {/* KPIs reais sem dados sintéticos — grade 2x2 container-safe (nunca espremida em 4 colunas) */}
+      <div className="grid grid-cols-2 gap-3">
+        <div className="rounded-xl border border-border bg-background p-4 space-y-1 min-w-0">
+          <span className="text-xs font-medium text-muted-foreground block leading-snug">
+            Instalações Confirmadas
+          </span>
           <p className="text-2xl font-black font-mono tabular-nums text-foreground">
             {telemetry?.totalInstalls ?? 0}
           </p>
         </div>
-        <div className="rounded-2xl border border-border bg-card p-5 space-y-1">
-          <span className="text-xs font-medium text-muted-foreground">Convites Exibidos</span>
+        <div className="rounded-xl border border-border bg-background p-4 space-y-1 min-w-0">
+          <span className="text-xs font-medium text-muted-foreground block leading-snug">
+            Convites Exibidos
+          </span>
           <p className="text-2xl font-black font-mono tabular-nums text-foreground">
             {telemetry?.promptsShown ?? 0}
           </p>
         </div>
-        <div className="rounded-2xl border border-border bg-card p-5 space-y-1">
-          <span className="text-xs font-medium text-muted-foreground">Aberturas em Modo App</span>
+        <div className="rounded-xl border border-border bg-background p-4 space-y-1 min-w-0">
+          <span className="text-xs font-medium text-muted-foreground block leading-snug">
+            Aberturas em Modo App
+          </span>
           <p className="text-2xl font-black font-mono tabular-nums text-foreground">
             {telemetry?.appOpens ?? 0}
           </p>
         </div>
-        <div className="rounded-2xl border border-border bg-card p-5 space-y-1">
-          <span className="text-xs font-medium text-muted-foreground">Conversão do Convite</span>
+        <div className="rounded-xl border border-border bg-background p-4 space-y-1 min-w-0">
+          <span className="text-xs font-medium text-muted-foreground block leading-snug">
+            Conversão do Convite
+          </span>
           <p className="text-2xl font-black font-mono tabular-nums text-foreground">
             {telemetry?.conversionRatePct ?? 0}%
           </p>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      {/* Seções em pilha vertical limpa (100% da largura da gaveta, zero colisão de colunas) */}
+      <div className="space-y-4">
         {/* Distribuição por Plataforma */}
-        <section className="lg:col-span-5 rounded-2xl border border-border bg-card p-5 space-y-4">
+        <section className="rounded-xl border border-border bg-background p-4 space-y-4 min-w-0">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="text-sm font-extrabold text-foreground">
+            <h3 className="text-sm font-bold text-foreground">
               Plataformas dos Clientes
             </h3>
-            <Badge variant="outline" className="font-mono tabular-nums">
+            <Badge variant="outline" className="font-mono tabular-nums shrink-0">
               {totalPlatformEvents} eventos
             </Badge>
           </div>
@@ -117,12 +127,12 @@ export function BrandedAppTelemetryPanel({
               const pct = totalPlatformEvents > 0 ? Math.round((count / totalPlatformEvents) * 100) : 0;
               return (
                 <div key={key} className="space-y-2">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="flex items-center gap-2 font-semibold text-foreground">
-                      <Icon className="size-4 text-primary" weight="bold" />
-                      <span>{label}</span>
+                  <div className="flex items-center justify-between gap-3 text-xs">
+                    <span className="flex items-center gap-2 font-semibold text-foreground min-w-0">
+                      <Icon className="size-4 text-primary shrink-0" weight="bold" />
+                      <span className="break-words">{label}</span>
                     </span>
-                    <span className="font-mono tabular-nums font-bold text-muted-foreground">
+                    <span className="font-mono tabular-nums font-bold text-muted-foreground shrink-0">
                       {count} ({pct}%)
                     </span>
                   </div>
@@ -138,9 +148,39 @@ export function BrandedAppTelemetryPanel({
           </div>
         </section>
 
+        {/* Kit de Distribuição QR Code */}
+        <section className="rounded-xl border border-border bg-background p-4 space-y-4 min-w-0">
+          <div className="flex items-center gap-2 text-sm font-bold text-foreground">
+            <QrCode className="size-4 text-primary shrink-0" weight="bold" />
+            <span>Kit de Balcão &amp; QR</span>
+          </div>
+          <div className="flex flex-col sm:flex-row items-center gap-4">
+            <div className="p-2 rounded-xl border border-border bg-card shrink-0">
+              <img
+                src={generateQrCodeDataUri(appUrl)}
+                alt={`QR Code oficial do App de ${storeName}`}
+                className="size-28 block"
+              />
+            </div>
+            <div className="flex-1 min-w-0 w-full space-y-3">
+              <p className="text-xs font-mono text-muted-foreground bg-muted/40 border border-border/60 rounded-lg px-3 py-2 break-all">
+                {appUrl}
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleCopyShareUrl}
+                className="w-full h-11 min-h-11 rounded-lg text-xs font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Copiar Link Oficial
+              </Button>
+            </div>
+          </div>
+        </section>
+
         {/* Timeline de Eventos Reais */}
-        <section className="lg:col-span-4 rounded-2xl border border-border bg-card p-5 space-y-4">
-          <h3 className="text-sm font-extrabold text-foreground">
+        <section className="rounded-xl border border-border bg-background p-4 space-y-4 min-w-0">
+          <h3 className="text-sm font-bold text-foreground">
             Atividade Recente
           </h3>
           {Array.isArray(telemetry?.recentEvents) && telemetry.recentEvents.length > 0 ? (
@@ -166,30 +206,6 @@ export function BrandedAppTelemetryPanel({
               description="Assim que clientes abrirem ou instalarem seu App, os eventos aparecerão aqui."
             />
           )}
-        </section>
-
-        {/* Kit de Distribuição QR Code */}
-        <section className="lg:col-span-3 rounded-2xl border border-border bg-card p-5 space-y-3 flex flex-col items-center text-center">
-          <div className="flex items-center gap-2 text-sm font-extrabold text-foreground">
-            <QrCode className="size-4 text-primary" weight="bold" />
-            <span>Kit de Balcão &amp; QR</span>
-          </div>
-          <div className="p-3 rounded-2xl border border-border bg-background">
-            <img
-              src={generateQrCodeDataUri(appUrl)}
-              alt={`QR Code oficial do App de ${storeName}`}
-              className="size-36"
-            />
-          </div>
-          <p className="text-xs font-mono text-muted-foreground break-all">{appUrl}</p>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={handleCopyShareUrl}
-            className="w-full h-11 min-h-11 rounded-lg text-xs font-bold cursor-pointer"
-          >
-            Copiar Link Oficial
-          </Button>
         </section>
       </div>
     </div>

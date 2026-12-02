@@ -8,6 +8,7 @@ import {
   resolveChannelMarkupPercent,
 } from "@/services/infotravel";
 import { assertSafeOperatorBaseUrl, normalizeOperatorBaseUrl } from "@/lib/security/operator-url-guard";
+import { buildTravelGdsDiagnosticHint, extractGdsEgressIp } from "@/lib/travel/gds-diagnostics";
 import { calculateNormalizedPricing, resolveSupplierChannelMarkup } from "@/lib/travel-pricing";
 import { loadSupplierMarkupPolicyForStore } from "@/services/travel-suppliers.functions";
 import {
@@ -368,5 +369,46 @@ describe("Onda 1 — InfoTravel /api/v1/authenticate, Operadoras Customizadas, M
     expect(mergedPolicy?.agency_markup_percent).toBe(15);
     expect(mergedPolicy?.corporate_markup_percent).toBe(9);
     expect(mergedPolicy?.fare_pricing_mode).toBe("net");
+  });
+
+  it("preserva httpStatus 400 + exceptionCode 2109 na falha de /api/v1/authenticate e gera diagnóstico com IP de saída", async () => {
+    const mock400 = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          exceptionCode: 2109,
+          message: "Requisition must be revised! Usuário/senha inválidos! IP: 2a06:98c0:3600::103",
+        }),
+        { status: 400, headers: { "Content-Type": "application/json" } },
+      );
+    }) as unknown as typeof fetch;
+
+    let caughtErr: (Error & { exceptionCode?: string; httpStatus?: number }) | null = null;
+    try {
+      await authenticateInfotravelV1Token({
+        baseUrl: "https://api.infotravel.com.br",
+        username: "usuario_teste",
+        password: "senha_errada",
+        client: "CLIENT",
+        agency: "2",
+        forceRefresh: true,
+        fetchImpl: mock400,
+      });
+    } catch (err) {
+      caughtErr = err as Error & { exceptionCode?: string; httpStatus?: number };
+    }
+
+    expect(caughtErr).not.toBeNull();
+    expect(caughtErr?.httpStatus).toBe(400);
+    expect(caughtErr?.exceptionCode).toBe("2109");
+    expect(extractGdsEgressIp(caughtErr?.message)).toBe("2a06:98c0:3600::103");
+
+    const hint = buildTravelGdsDiagnosticHint({
+      exceptionCode: caughtErr?.exceptionCode,
+      httpStatus: caughtErr?.httpStatus,
+      message: caughtErr?.message,
+    });
+    expect(hint?.egressIp).toBe("2a06:98c0:3600::103");
+    expect(hint?.steps.some((s) => s.includes("2a06:98c0:3600::103"))).toBe(true);
+    expect(hint?.steps.some((s) => s.includes("CLIENT"))).toBe(true);
   });
 });

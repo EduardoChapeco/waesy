@@ -21,18 +21,12 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { toast } from "sonner";
+import { formatMoney } from "@/lib/money";
 import {
   createOperatorBillingBatchFn,
   getOperatorBillingSummaryFn,
   reconcileOperatorReceivableFn,
 } from "@/services/travel-operator-billing.functions";
-
-function formatMoney(cents?: number | null) {
-  return ((cents || 0) / 100).toLocaleString("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-  });
-}
 
 interface OperatorBillingPanelProps {
   competenceMonth: string;

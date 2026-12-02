@@ -23,6 +23,8 @@ import { TourismProposalAiDrawer } from "@/components/tourism/shared/TourismProp
 import type { CommercialPaymentPreference } from "@/components/tourism/shared/ProposalCommercialPanel";
 import { normalizeProposalOptionsAndHotels } from "@/lib/tourism/proposal-normalization";
 import { exportElementAsPdf } from "@/lib/pdf-export";
+import { forceLoadElementImages } from "@/lib/canvas/cors-safe-image";
+import { sanitizeProposalFilename } from "@/lib/tourism/proposal-export";
 import { formatMoney } from "@/lib/money";
 
 export const Route = createFileRoute("/_store/proposta/$token")({
@@ -62,10 +64,14 @@ function PublicTravelProposalPage() {
   const [isUnlocking, setIsUnlocking] = useState(false);
   const router = useRouter();
   const queryClient = useQueryClient();
-  const [viewMode, setViewMode] = useState<"web" | "studio">("web");
+  const [viewMode, setViewMode] = useState<"web" | "studio">(() =>
+    loaderProposal?.web_page && loaderProposal.web_page.is_published === false ? "studio" : "web",
+  );
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [isAccepted, setIsAccepted] = useState(proposal?.acceptance_status === "accepted");
   const [localStatus, setLocalStatus] = useState<string>(proposal?.status || "sent");
+  const [localValidUntil, setLocalValidUntil] = useState<string | null>(proposal?.valid_until || null);
+  const [localSnapshotHash, setLocalSnapshotHash] = useState<string | null>(proposal?.snapshot_hash || null);
   const [isCheckoutModalOpen, setIsCheckoutModalOpen] = useState(false);
   const [prefilledPreference, setPrefilledPreference] = useState<CommercialPaymentPreference | null>(null);
   const [prefilledInstallments, setPrefilledInstallments] = useState<number>(1);
@@ -78,10 +84,23 @@ function PublicTravelProposalPage() {
     setUnlockedProposal(null);
     setIsAccepted(loaderProposal?.acceptance_status === "accepted");
     setLocalStatus(loaderProposal?.status || "sent");
+    setLocalValidUntil(loaderProposal?.valid_until || null);
+    setLocalSnapshotHash(loaderProposal?.snapshot_hash || null);
+    setViewMode(
+      loaderProposal?.web_page && loaderProposal.web_page.is_published === false ? "studio" : "web",
+    );
     const acceptedIndex =
       loaderProposal?.options?.findIndex((option: { id?: string }) => option.id === loaderProposal?.accepted_option_id) ?? -1;
     setSelectedOptionIndex(acceptedIndex >= 0 ? acceptedIndex : 0);
-  }, [loaderProposal?.id, loaderProposal?.updated_at, loaderProposal?.status, loaderProposal?.acceptance_status, loaderProposal?.accepted_option_id]);
+  }, [
+    loaderProposal?.id,
+    loaderProposal?.updated_at,
+    loaderProposal?.status,
+    loaderProposal?.acceptance_status,
+    loaderProposal?.accepted_option_id,
+    loaderProposal?.valid_until,
+    loaderProposal?.snapshot_hash,
+  ]);
 
   // ── AI Sales Advisor (SDR) Drawer State ──
   const [isAdvisorOpen, setIsAdvisorOpen] = useState(false);
@@ -135,15 +154,26 @@ function PublicTravelProposalPage() {
   }, [proposal, normalizedPackage.hotels, options, selectedOptionIndex, localStatus]);
 
   const publishMutation = useMutation({
-    mutationFn: () =>
-      updateTravelProposal({
+    mutationFn: () => {
+      const currentValidMs = proposal?.valid_until ? Date.parse(proposal.valid_until) : Number.NaN;
+      const ensuredValidUntil =
+        Number.isFinite(currentValidMs) && currentValidMs > Date.now()
+          ? proposal!.valid_until!
+          : new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+      return updateTravelProposal({
         data: {
           id: proposal!.id || proposal!.public_token,
-          patch: { status: "sent" },
+          patch: {
+            status: "sent",
+            valid_until: ensuredValidUntil,
+          },
         },
-      }),
-    onSuccess: async () => {
-      setLocalStatus("sent");
+      });
+    },
+    onSuccess: async (updated: any) => {
+      setLocalStatus(updated?.status || "sent");
+      if (updated?.valid_until) setLocalValidUntil(updated.valid_until);
+      if (updated?.snapshot_hash) setLocalSnapshotHash(updated.snapshot_hash);
       toast.success("Proposta publicada! O cliente já pode visualizar e aceitar online.");
       await queryClient.invalidateQueries({ queryKey: ["agency-proposals"] });
       await router.invalidate();
@@ -169,6 +199,11 @@ function PublicTravelProposalPage() {
       setUnlockedProposal(res.proposal);
       setIsAccepted(res.proposal.acceptance_status === "accepted");
       setLocalStatus(res.proposal.status || "sent");
+      setLocalValidUntil(res.proposal.valid_until || null);
+      setLocalSnapshotHash(res.proposal.snapshot_hash || null);
+      setViewMode(
+        res.proposal.web_page && res.proposal.web_page.is_published === false ? "studio" : "web",
+      );
       const acceptedIdx =
         res.proposal.options?.findIndex(
           (opt: { id?: string }) => opt.id === res.proposal?.accepted_option_id,
@@ -345,7 +380,19 @@ function PublicTravelProposalPage() {
   const handleExportPdf = async () => {
     try {
       setIsExportingPdf(true);
-      await exportElementAsPdf("public-proposal-canvas", `${proposal.title.replace(/\s+/g, "_")}.pdf`);
+      const canvasEl = document.getElementById("public-proposal-canvas");
+      if (canvasEl) {
+        await forceLoadElementImages(canvasEl);
+      }
+      const isLandscape =
+        proposal.canvas_format === "a4-landscape" ||
+        proposal.canvas_format === "presentation-169";
+      const filename = sanitizeProposalFilename(proposal.title, "pdf");
+      await exportElementAsPdf(
+        "public-proposal-canvas",
+        filename,
+        isLandscape ? "l" : "p",
+      );
       toast.success("PDF da proposta baixado com sucesso!");
     } catch (err: any) {
       toast.error(err?.message || "Erro ao gerar PDF.");
@@ -356,10 +403,12 @@ function PublicTravelProposalPage() {
 
   const whatsappDigits = (proposal.agency_whatsapp || "").replace(/\D/g, "");
   const cleanWhatsapp = whatsappDigits ? (whatsappDigits.startsWith("55") ? whatsappDigits : `55${whatsappDigits}`) : "";
-  const proposalValidUntil = proposal.valid_until ? Date.parse(proposal.valid_until) : Number.NaN;
+  const effectiveValidUntil = localValidUntil ?? proposal.valid_until;
+  const effectiveSnapshotHash = localSnapshotHash ?? proposal.snapshot_hash;
+  const proposalValidUntil = effectiveValidUntil ? Date.parse(effectiveValidUntil) : Number.NaN;
   const isProposalExpired = !Number.isFinite(proposalValidUntil) || proposalValidUntil <= Date.now();
   const currentStatus = localStatus || proposal.status;
-  const cannotAccept = isAccepted || currentStatus !== "sent" || !proposal.snapshot_hash || isProposalExpired;
+  const cannotAccept = isAccepted || currentStatus !== "sent" || !effectiveSnapshotHash || isProposalExpired;
   const waConfirmMessage = encodeURIComponent(
     `Olá! Gostei da proposta #${proposal.public_token} para ${proposal.destination_city} e quero conversar sobre os próximos passos. Entendo que reserva, disponibilidade e emissão ainda dependem da confirmação da agência.`
   );
@@ -461,43 +510,47 @@ function PublicTravelProposalPage() {
         </div>
       )}
 
-      {/* ── 2. BARRA DE AÇÕES PRINCIPAL (DESKTOP E TABLET) ── */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 p-3 sm:p-4 rounded-xl bg-card border border-border sticky top-3 z-20">
-        <div className="space-y-1 min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs sm:text-sm font-bold text-foreground break-words">
+      {/* ── 2. HEADER MINIMALISTA (DESKTOP E TABLET) ── */}
+      <header className="sticky top-0 z-30 -mx-3 sm:-mx-4 px-3 sm:px-4 py-3 bg-background/85 backdrop-blur-md border-b border-border/50 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="min-w-0 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <div className="flex items-center gap-2 min-w-0">
+            <span
+              className={`size-2 rounded-full shrink-0 ${
+                isAccepted
+                  ? "bg-success"
+                  : isProposalExpired || currentStatus !== "sent" || !proposal.snapshot_hash
+                    ? "bg-warning"
+                    : "bg-primary"
+              }`}
+              aria-hidden="true"
+            />
+            <span className="text-sm font-semibold text-foreground truncate">
               {activeOption ? `${activeOption.name} · ${proposal.destination_city}` : proposal.title}
             </span>
-            {isAccepted ? (
-              <Badge variant="secondary" className="text-2xs font-bold">
-                Aceite registrado
-              </Badge>
-            ) : (
-              <Badge variant="outline" className="text-2xs font-mono font-bold">
-                {isProposalExpired
-                  ? "Validade encerrada"
-                  : currentStatus !== "sent"
-                    ? "Aguardando publicação"
-                    : proposal.snapshot_hash
-                      ? "Aguardando decisão"
-                      : "Revisão necessária"}
-              </Badge>
-            )}
           </div>
-          <p className="text-2xs text-muted-foreground">
-            Consultoria por: <span className="font-bold text-foreground">{proposal.agency_name}</span>
-          </p>
+          <span className="text-xs text-muted-foreground">
+            {proposal.agency_name} ·{" "}
+            {isAccepted
+              ? "Aceite registrado"
+              : isProposalExpired
+                ? "Validade encerrada"
+                : currentStatus !== "sent"
+                  ? "Aguardando publicação"
+                  : proposal.snapshot_hash
+                    ? "Aguardando decisão"
+                    : "Revisão necessária"}
+          </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           {/* Alternador Página Web vs Lâmina PDF */}
-          <div className="inline-flex items-center rounded-lg border border-border bg-muted/40 p-1 gap-1">
+          <div className="inline-flex items-center rounded-full bg-muted/60 p-1 gap-1">
             <Button
               type="button"
               size="sm"
               variant={viewMode === "web" ? "secondary" : "ghost"}
               onClick={() => setViewMode("web")}
-              className="h-11 min-h-11 px-3 rounded-md text-xs font-bold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-11 min-h-11 px-4 rounded-full text-xs font-semibold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Globe className="size-3.5" />
               <span>Página Web</span>
@@ -507,20 +560,19 @@ function PublicTravelProposalPage() {
               size="sm"
               variant={viewMode === "studio" ? "secondary" : "ghost"}
               onClick={() => setViewMode("studio")}
-              className="h-11 min-h-11 px-3 rounded-md text-xs font-bold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-11 min-h-11 px-4 rounded-full text-xs font-semibold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
             >
               <FileText className="size-3.5" />
               <span>Lâmina PDF</span>
             </Button>
           </div>
 
-          {/* Botão do Consultor IA (SDR) */}
           <Button
             type="button"
             size="sm"
-            variant="outline"
+            variant="ghost"
             onClick={() => setIsAdvisorOpen(true)}
-            className="rounded-lg text-xs font-bold gap-2 h-11 min-h-11 px-3 border-warning/40 text-warning-strong bg-warning/20 hover:bg-warning/30 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+            className="rounded-full text-xs font-semibold gap-2 h-11 min-h-11 px-3 text-warning-strong hover:bg-warning/15 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Star className="size-3.5 text-warning-strong" />
             <span>Consultor IA</span>
@@ -529,10 +581,10 @@ function PublicTravelProposalPage() {
           <Button
             type="button"
             size="sm"
-            variant="outline"
+            variant="ghost"
             disabled={isExportingPdf}
             onClick={handleExportPdf}
-            className="rounded-lg text-xs font-bold gap-2 h-11 min-h-11 px-3 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+            className="rounded-full text-xs font-semibold gap-2 h-11 min-h-11 px-3 text-muted-foreground hover:text-foreground cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Download className="size-3.5" />
             <span>{isExportingPdf ? "Gerando..." : "Baixar PDF"}</span>
@@ -542,8 +594,8 @@ function PublicTravelProposalPage() {
             <Button
               asChild
               size="sm"
-              variant="outline"
-              className="rounded-lg text-xs font-bold gap-2 h-11 min-h-11 px-3 border-emerald-500/40 text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+              variant="ghost"
+              className="rounded-full text-xs font-semibold gap-2 h-11 min-h-11 px-3 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-400 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
             >
               <a
                 href={`https://wa.me/${cleanWhatsapp}?text=${waConfirmMessage}`}
@@ -561,13 +613,13 @@ function PublicTravelProposalPage() {
             size="sm"
             onClick={() => setIsCheckoutModalOpen(true)}
             disabled={cannotAccept}
-            className="rounded-lg text-xs font-bold gap-2 min-h-11 h-11 px-4 bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+            className="rounded-full text-xs font-bold gap-2 min-h-11 h-11 px-4 bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
           >
             <ShieldCheck className="size-4" />
             <span>{isAccepted ? "Aceite registrado" : "Registrar aceite"}</span>
           </Button>
         </div>
-      </div>
+      </header>
 
       {!proposal.snapshot_hash && !isAccepted && (
         <p role="status" className="text-xs text-muted-foreground px-1">

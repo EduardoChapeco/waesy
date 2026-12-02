@@ -11,6 +11,8 @@ import {
   VERTICAL_PLAN_CATALOG,
   CommercialModuleId,
   StorePlanTier,
+  getScopedCommercialModulesForStore,
+  getScopedVerticalPlansForStore,
   isStoreModuleActive,
   isStorePlanExempt,
   calculateStoreMonthlyPlanTotalCents,
@@ -91,7 +93,7 @@ export const getStorePlanOverview = createServerFn({ method: "GET" })
     const exempt = isStorePlanExempt(store);
     const resolved = resolveStoreWorkspaceCapabilities(store);
 
-    const modulesStatus = Object.values(COMMERCIAL_MODULE_CATALOG).map((mod) => {
+    const modulesStatus = getScopedCommercialModulesForStore(store).map((mod) => {
       const isIncludedInPlan =
         currentPlan.includedModules.includes(mod.id) ||
         resolved.verticalPlan.includedModules.includes(mod.id);
@@ -137,7 +139,7 @@ export const getStorePlanOverview = createServerFn({ method: "GET" })
       invoices: invoicesRes.data || [],
       modules: modulesStatus,
       availablePlans: Object.values(STORE_PLANS),
-      availableVerticalPlans: Object.values(VERTICAL_PLAN_CATALOG),
+      availableVerticalPlans: getScopedVerticalPlansForStore(store),
     };
   });
 

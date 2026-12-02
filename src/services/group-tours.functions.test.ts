@@ -56,6 +56,13 @@ vi.mock("@/services/identity.functions", () => ({
   getServerIdentity: () => Promise.resolve({ id: "agent-123", email: "agente@waesy.com" }),
 }));
 
+vi.mock("@/lib/server-access", () => ({
+  getServerIdentity: () =>
+    Promise.resolve({ id: "agent-123", email: "agente@waesy.com", store_id: "store-123" }),
+  requireStaff: () =>
+    Promise.resolve({ id: "agent-123", email: "agente@waesy.com", store_id: "store-123" }),
+}));
+
 import {
   generateDefaultBusSeats,
   validateGroupTourAccessPassword,

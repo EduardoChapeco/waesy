@@ -11,7 +11,7 @@ import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-cano
 import { WorkspaceDashboardSheet, type MetricCardItem } from "@/components/workspace/workspace-dashboard-sheet";
 import { toast } from "sonner";
 import { listAgencyGroupTours, duplicateGroupTour, deleteGroupTour, type GroupTourDTO } from "@/services/group-tours.functions";
-import { getStoreSettings } from "@/services/store.functions";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { listVehicleLayouts } from "@/services/vehicle-layouts.functions";
 import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 import { NewGroupTourWizard } from "@/components/tourism/group-tours/NewGroupTourWizard";
@@ -21,9 +21,9 @@ export const Route = createFileRoute("/workspace/turismo/grupos/")({
   head: () => ({
     meta: [{ title: "Excursões | Workspace Waesy" }],
   }),
-  loader: async () => {
+  loader: async ({ context }) => {
     try {
-    const store = await getStoreSettings().catch(() => null);
+    const store = await ensureWorkspaceStoreSettings((context as any)?.queryClient);
     const storeId = store?.id || "";
     const [tours, layouts] = await Promise.all([
       listAgencyGroupTours().catch(() => []),
@@ -122,8 +122,8 @@ export default function WorkspaceGroupToursIndexPage() {
   }, [toursList, selectedStatus, search]);
 
   const defaultDepartureCity = store?.city
-    ? `${store.city}, ${store.state || "SC"}`
-    : "São Miguel do Oeste, SC";
+    ? (store.state ? `${store.city}, ${store.state}` : store.city)
+    : "";
 
   const metricsItems: MetricCardItem[] = [
     {

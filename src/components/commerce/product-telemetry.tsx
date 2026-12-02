@@ -267,6 +267,80 @@ export function trackAddToCartEvent({
 }
 
 /**
+ * Disparador unificado de evento InitiateCheckout ao abrir o checkout com itens reais
+ */
+export function trackInitiateCheckoutEvent({
+  storeId,
+  cartId,
+  totalCents,
+  items = [],
+  currency = "BRL",
+}: {
+  storeId?: string | null;
+  cartId: string;
+  totalCents: number;
+  items?: Array<{
+    productId?: string;
+    productTitle?: string;
+    priceCents?: number;
+    quantity?: number;
+  }>;
+  currency?: string;
+}) {
+  if (!cartId) return;
+  const valueNum = totalCents ? totalCents / 100 : 0;
+  const eventId = `initiate_checkout_${cartId}`;
+  const contentIds = items.map((it) => it.productId).filter(Boolean) as string[];
+  const numItems = items.reduce((acc, it) => acc + (it.quantity || 1), 0);
+
+  if (typeof (window as any).fbq === "function") {
+    (window as any).fbq(
+      "track",
+      "InitiateCheckout",
+      {
+        content_ids: contentIds,
+        content_type: "product",
+        value: valueNum,
+        currency,
+        num_items: numItems,
+      },
+      { eventID: eventId },
+    );
+  }
+
+  if (typeof (window as any).gtag === "function") {
+    (window as any).gtag("event", "begin_checkout", {
+      currency,
+      value: valueNum,
+      items: items.map((it) => ({
+        item_id: it.productId || cartId,
+        item_name: it.productTitle || "Item",
+        price: it.priceCents ? it.priceCents / 100 : 0,
+        quantity: it.quantity || 1,
+      })),
+    });
+  }
+
+  if (storeId) {
+    dispatchMetaCapiEvent({
+      data: {
+        storeId,
+        eventName: "InitiateCheckout",
+        eventId,
+        eventSourceUrl: typeof window !== "undefined" ? window.location.href : undefined,
+        customData: {
+          content_ids: contentIds,
+          content_type: "product",
+          value: valueNum,
+          currency,
+          num_items: numItems,
+        },
+      },
+    }).catch(() => {});
+  }
+}
+
+/**
  * Disparador unificado de evento Purchase para telas de confirmação de pedido e gateways de pagamento
  */
 export function trackPurchaseEvent({
@@ -309,10 +383,23 @@ export function trackPurchaseEvent({
     }, { eventID: eventId });
   }
 
-  // 2. Browser Google Analytics 4 (purchase)
+  // 2. Browser Google Analytics 4 (purchase) + Google Ads Enhanced Conversions
   if (typeof (window as any).gtag === "function") {
+    if (customerEmail || customerPhone) {
+      const cleanDigits = customerPhone ? customerPhone.replace(/\D/g, "") : "";
+      const e164Phone =
+        cleanDigits.length === 10 || cleanDigits.length === 11
+          ? `+55${cleanDigits}`
+          : cleanDigits.startsWith("55") && cleanDigits.length >= 12
+            ? `+${cleanDigits}`
+            : undefined;
+      (window as any).gtag("set", "user_data", {
+        ...(customerEmail ? { email: customerEmail.trim().toLowerCase() } : {}),
+        ...(e164Phone ? { phone_number: e164Phone } : {}),
+      });
+    }
     (window as any).gtag("event", "purchase", {
-      transaction_id: orderToken || orderId,
+      transaction_id: orderId,
       value: valueNum,
       currency,
       items: items.map((it) => ({
@@ -322,6 +409,15 @@ export function trackPurchaseEvent({
         quantity: it.quantity || 1,
       })),
     });
+    const sendTo = typeof window !== "undefined" ? (window as any).__WAESY_GOOGLE_ADS_SEND_TO__ : undefined;
+    if (sendTo) {
+      (window as any).gtag("event", "conversion", {
+        send_to: sendTo,
+        value: valueNum,
+        currency,
+        transaction_id: orderId,
+      });
+    }
   }
 
   // 3. Browser TikTok Pixel

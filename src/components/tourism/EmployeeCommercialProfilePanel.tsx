@@ -20,19 +20,13 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { toast } from "sonner";
+import { formatMoney } from "@/lib/money";
 import { getEmployeeCommercialPerformanceFn } from "@/services/travel-commissions-unified.functions";
 import { createOffPayrollAwardReceiptFn } from "@/services/travel-commission-payouts.functions";
 import {
   CommissionAwardReceiptModal,
   type OffPayrollReceiptRecord,
 } from "./CommissionAwardReceiptModal";
-
-function formatMoney(cents?: number | null) {
-  return ((cents || 0) / 100).toLocaleString("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-  });
-}
 
 interface EmployeeCommercialProfilePanelProps {
   employeeId?: string;

@@ -4,8 +4,16 @@ import {
   buildDefaultWebPageConfig,
   normalizeEntityMediaList,
   normalizeTransfersList,
+  resolveFlightSegmentDirection,
   resolveHeroSlotAspectPreset,
 } from "./proposal-normalization";
+import {
+  computeLayoverDurationText,
+  formatFlightStopsSummary,
+  resolveConnectionLayoverText,
+  resolveFlightStopsCount,
+  syncFlightConnectionDetails,
+} from "./flight-connections";
 import {
   buildGreatCircleArc,
   buildSvgProjectionForRoute,
@@ -259,6 +267,55 @@ describe("Proposal Web & Studio E2E Contracts (EARS-01 .. EARS-07)", () => {
       expect(def.show_flight_route_map).toBe(true);
       expect(def.countdown_config?.enabled).toBe(false);
       expect(def.payment_display_config?.show_installment_simulator).toBe(true);
+    });
+  });
+
+  describe("EARS-07: Flight Stops, Connections, Layover Times & Direction Consistency", () => {
+    it("never reports 'Voo direto' when stops_count > 0 even if connection_airports is empty", () => {
+      const segWithoutIata = { stops_count: 1, connection_airports: [] as string[] };
+      expect(resolveFlightStopsCount(segWithoutIata)).toBe(1);
+      expect(formatFlightStopsSummary(segWithoutIata)).toBe("1 parada");
+      expect(formatFlightStopsSummary(segWithoutIata)).not.toMatch(/direto/i);
+
+      const segWithWaitOnly = { stops_count: 1, connection_wait: "2h 15m" };
+      expect(formatFlightStopsSummary(segWithWaitOnly)).toBe("1 parada (2h 15m)");
+
+      const segWithIataAndWait = {
+        stops_count: 1,
+        connection_airports: ["GRU"],
+        connection_details: [{ iata: "GRU", layover_duration: "1h 45m" }],
+      };
+      expect(formatFlightStopsSummary(segWithIataAndWait)).toBe("1 parada (GRU · 1h 45m)");
+    });
+
+    it("computes and resolves per-connection layover durations and keeps connection_details in sync", () => {
+      expect(computeLayoverDurationText("11:45", "13:55")).toBe("2h 10min");
+      expect(computeLayoverDurationText("23:10", "01:30")).toBe("2h 20min");
+
+      const synced = syncFlightConnectionDetails(["GRU", "VCP"], [{ iata: "GRU", layover_duration: "1h 30m" }], "2h");
+      expect(synced).toEqual([
+        { iata: "GRU", layover_duration: "1h 30m" },
+        { iata: "VCP" },
+      ]);
+      expect(resolveConnectionLayoverText(0, { connection_details: synced })).toBe("1h 30m");
+      expect(
+        resolveConnectionLayoverText(0, {
+          legs: [
+            { from_iata: "XAP", to_iata: "GRU", arrival_time: "11:45" },
+            { from_iata: "GRU", to_iata: "MCZ", departure_time: "14:00" },
+          ],
+        }),
+      ).toBe("2h 15min");
+    });
+
+    it("resolves ida vs volta direction cleanly when type is missing or origin/dest reverses", () => {
+      const segments = [
+        { leg: "ida", origin_iata: "XAP", destination_iata: "MCZ" },
+        { origin_iata: "MCZ", destination_iata: "XAP" },
+      ];
+      expect(resolveFlightSegmentDirection(segments[0], 0, segments)).toBe("ida");
+      expect(resolveFlightSegmentDirection(segments[1], 1, segments)).toBe("volta");
+      expect(resolveFlightSegmentDirection({ leg: "trecho", origin_iata: "MCZ", destination_iata: "REC" }, 1, segments)).toBe("trecho");
     });
   });
 });

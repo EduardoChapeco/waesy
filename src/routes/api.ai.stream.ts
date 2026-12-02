@@ -12,7 +12,7 @@ import { loadCopilotExecutionForContinue } from "@/services/copilot-execution-pe
 import { createAiSseHeaders, encodeAiSseEvent, type AiSseEvent } from "@/lib/ai/sse";
 import { normalizeActiveCity, resolveActiveCity } from "@/lib/city-helper";
 import { enforceRateLimit } from "@/lib/rate-limiter";
-import { getServerIdentity } from "@/lib/server-access";
+import { assertStoreAccess, getServerIdentity, STAFF_ROLES } from "@/lib/server-access";
 import { getServerClient } from "@/lib/supabase";
 import { searchPlatformForCopilot, shouldSearchPlatform } from "@/services/copilot-internal-search";
 
@@ -33,13 +33,22 @@ const streamRequestSchema = z
       ])
       .default("chat"),
     prompt: z.string().optional(),
-    message: z.string().min(1).max(4000).optional(),
+    message: z.string().min(1).max(16000).optional(),
     copilotMode: z.boolean().optional(),
     guest: z.boolean().optional(),
     threadId: z.string().uuid().optional(),
     clientMessageId: z.string().uuid().optional(),
     replyToId: z.string().uuid().optional(),
     attachments: z.array(z.string().url()).optional(),
+    images: z
+      .array(
+        z.object({
+          mimeType: z.string().max(120),
+          base64: z.string().min(1),
+        }),
+      )
+      .max(6)
+      .optional(),
     quickToolMode: z
       .enum(["default", "website_builder", "interactive_map", "document", "creative_post"])
       .optional(),
@@ -104,6 +113,12 @@ export async function handleAiStreamRequest(
           } else {
             if (!identity?.id) throw new Error("Autenticação necessária para usar o Copilot.");
             enforceRateLimit(identity.id, "ai_generation");
+          }
+          if (input.storeId) {
+            if (!identity?.id || input.guest) {
+              throw new Error("Acesso negado: loja restrita a membros autenticados.");
+            }
+            assertStoreAccess(identity, STAFF_ROLES, input.storeId);
           }
         } catch (error) {
           return new Response(
@@ -473,6 +488,7 @@ export async function handleAiStreamRequest(
                     mode: "stream",
                     prompt: effectivePrompt,
                     systemPrompt: input.systemPrompt,
+                    images: input.images,
                     constraints: input.constraints,
                     module: input.module,
                     promptVersion: input.promptVersion,

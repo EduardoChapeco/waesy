@@ -215,11 +215,12 @@ const EXTENSION_CATALOG: Record<
       "Acesso ativo ao portal Infotravel da operadora",
     ],
     steps: [
+      "ATENÇÃO: Este pacote é um script Node.js (não é extensão do Chrome e não possui manifest.json — não carregue em chrome://extensions).",
       "Baixe e extraia o arquivo ZIP em uma pasta permanente (ex: C:\\waesy-miner).",
       "Execute 'npm install' na pasta (ou dê dois cliques em iniciar_teste_piloto.bat).",
       "Para espelhar a extensão Chrome no disco, execute iniciar_coletor_local.bat.",
       "Para mineração em lote, execute iniciar_teste_piloto.bat ou iniciar_extracao_completa.bat e faça login no portal.",
-      "Importe o CSV gerado em output/ na tela Turismo > Operadoras Infotravel.",
+      "Para instalar no chrome://extensions, baixe o pacote 'Waesy Sync • InfoTravel (Extensão Chrome)'.",
     ],
   },
 };

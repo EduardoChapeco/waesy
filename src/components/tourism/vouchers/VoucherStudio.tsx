@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
  *   - isEdit: modo edição vs. criação
  */
 import { useState, useRef } from "react";
-import { ArrowLeft, Download, Plane, Hotel, Bus, User, Phone, Umbrella, ChevronDown, ChevronRight, Instagram, Upload, Save, Eye, SlidersHorizontal } from "lucide-react";
+import { ArrowLeft, Download, Plane, Hotel, Bus, User, Phone, Umbrella, ChevronDown, ChevronRight, Instagram, Upload, Save, Eye, SlidersHorizontal, Calendar } from "lucide-react";
 import { toast } from "sonner";
 import { exportElementAsPdf, exportElementAsImage } from "@/lib/pdf-export";
 import { type Voucher, type VoucherFlight, type VoucherAccommodation, type VoucherTransfer } from "@/services/vouchers";
@@ -33,6 +33,7 @@ type TabId =
   | "flights"
   | "accommodation"
   | "transfers"
+  | "itinerary"
   | "emergency"
   | "observations";
 
@@ -651,6 +652,100 @@ export function VoucherStudio({
         </Button>
       </AccordionSection>
 
+      {/* Itinerary */}
+      <AccordionSection
+        id="itinerary"
+        label="Roteiro Dia a Dia"
+        icon={<Calendar className="h-3.5 w-3.5 text-muted-foreground" />}
+        count={itinerary.length}
+        openId={openSection}
+        setOpenId={setOpenSection}
+      >
+        {itinerary.map((day: any, i: number) => (
+          <div key={i} className="space-y-2 rounded-xl border border-border p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-foreground">Dia {day.day_number || i + 1}</span>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() =>
+                  upd(
+                    "itinerary",
+                    itinerary.filter((_: any, x: number) => x !== i).map((d: any, idx: number) => ({ ...d, day_number: idx + 1 })),
+                  )
+                }
+                className="ds-meta text-danger hover:underline min-h-11"
+              >
+                Remover dia
+              </Button>
+            </div>
+            <Lbl label="Título do Dia">
+              <Input
+                className={SMALL}
+                value={day.title ?? ""}
+                onChange={(e) => {
+                  const arr = [...itinerary];
+                  arr[i] = { ...day, title: e.target.value };
+                  upd("itinerary", arr);
+                }}
+                placeholder="Chegada e City Tour"
+              />
+            </Lbl>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <Lbl label="Cidade">
+                <Input
+                  className={SMALL}
+                  value={day.city ?? day.location ?? ""}
+                  onChange={(e) => {
+                    const arr = [...itinerary];
+                    arr[i] = { ...day, city: e.target.value, location: e.target.value };
+                    upd("itinerary", arr);
+                  }}
+                  placeholder="Lisboa"
+                />
+              </Lbl>
+              <Lbl label="Hotel da Pernoite">
+                <Input
+                  className={SMALL}
+                  value={day.hotel_name ?? ""}
+                  onChange={(e) => {
+                    const arr = [...itinerary];
+                    arr[i] = { ...day, hotel_name: e.target.value };
+                    upd("itinerary", arr);
+                  }}
+                  placeholder="Nome do Hotel"
+                />
+              </Lbl>
+            </div>
+            <Lbl label="Descrição">
+              <Textarea
+                rows={2}
+                className="w-full rounded-lg border-border/60 bg-surface-alt/50 px-3 focus:border-border-strong resize-none text-xs"
+                value={day.description ?? ""}
+                onChange={(e) => {
+                  const arr = [...itinerary];
+                  arr[i] = { ...day, description: e.target.value };
+                  upd("itinerary", arr);
+                }}
+                placeholder="Atividades, traslados e refeições do dia..."
+              />
+            </Lbl>
+          </div>
+        ))}
+        <Button
+          type="button"
+          onClick={() =>
+            upd("itinerary", [
+              ...itinerary,
+              { day_number: itinerary.length + 1, title: `Dia ${itinerary.length + 1}`, city: "", hotel_name: "", description: "" },
+            ])
+          }
+          className="flex w-full min-h-11 items-center justify-center gap-1 rounded border border-dashed border-border py-2 text-xs text-muted-foreground hover:bg-surface-alt"
+        >
+          + Dia do Roteiro
+        </Button>
+      </AccordionSection>
+
       {/* Emergency */}
       <AccordionSection
         id="emergency"
@@ -749,6 +844,7 @@ export function VoucherStudio({
   const accommodation = draft.accommodation ?? [];
   const transfers = draft.transfers ?? [];
   const passengers = draft.passengers ?? [];
+  const itinerary = (draft as any).itinerary ?? [];
   const emergency = draft.emergency_contacts ?? [];
 
   function upd<K extends keyof Voucher>(key: K, value: any) {
@@ -816,6 +912,16 @@ export function VoucherStudio({
       text += `\n`;
     }
 
+    if (itinerary.length > 0) {
+      text += `*Roteiro Dia a Dia:*\n`;
+      itinerary.forEach((d: any, idx: number) => {
+        text += `*Dia ${d.day_number || idx + 1}:* ${d.title || ""}${d.city ? ` (${d.city})` : ""}\n`;
+        if (d.description) text += `${d.description}\n`;
+        if (d.hotel_name) text += `Pernoite: ${d.hotel_name}\n`;
+      });
+      text += `\n`;
+    }
+
     if (draft.observations) {
       text += `*Observações Importantes:*\n${draft.observations}\n\n`;
     }
@@ -868,6 +974,7 @@ export function VoucherStudio({
     accommodation,
     transfers,
     tours: draft.tours ?? [],
+    itinerary,
     insurance: draft.insurance ?? {},
     emergency_contacts: emergency,
     pdf_url: null,

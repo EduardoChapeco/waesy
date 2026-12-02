@@ -80,14 +80,21 @@ async function uploadBrowserScreenshotBuffer(
     const safeTenant = tenantScope.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48) || "public";
     const storagePath = `tenants/${safeTenant}/browser-shots/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.png`;
 
-    for (const bucket of ["copilot-uploads", "store-assets"] as const) {
+    for (const bucket of ["store-assets", "copilot-uploads"] as const) {
       const { error } = await db.storage.from(bucket).upload(storagePath, buffer, {
         contentType: "image/png",
         upsert: false,
       });
       if (!error) {
-        const { data } = db.storage.from(bucket).getPublicUrl(storagePath);
-        if (data?.publicUrl) return data.publicUrl;
+        if (bucket === "copilot-uploads") {
+          const { data: signed } = await db.storage
+            .from(bucket)
+            .createSignedUrl(storagePath, 60 * 60 * 24 * 7);
+          if (signed?.signedUrl) return signed.signedUrl;
+        } else {
+          const { data } = db.storage.from(bucket).getPublicUrl(storagePath);
+          if (data?.publicUrl) return data.publicUrl;
+        }
       }
     }
     return null;

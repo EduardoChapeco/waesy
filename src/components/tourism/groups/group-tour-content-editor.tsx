@@ -24,6 +24,8 @@ import {
   type ProposalWebPageDTO,
 } from "@/lib/tourism/proposal-normalization";
 import { updateGroupTourContent, type GroupTourDTO } from "@/services/group-tours.functions";
+import { formatMoney } from "@/lib/money";
+import { calcDepositAndBalancePlan } from "@/lib/pricing/price-calculator";
 
 interface GroupTourContentEditorProps {
   tour: GroupTourDTO;
@@ -48,6 +50,11 @@ export function GroupTourContentEditor({
   const [coverImageUrl, setCoverImageUrl] = useState(tour.cover_image_url || "");
   const [notes, setNotes] = useState(tour.notes || "");
   const [paymentConditions, setPaymentConditions] = useState(tour.payment_conditions || "");
+  const [applyDepositRule, setApplyDepositRule] = useState<boolean>(Boolean((tour as any).apply_deposit_rule));
+  const [depositPercent, setDepositPercent] = useState<number>(Number((tour as any).deposit_percent) || 10);
+  const [fullPaymentBeforeDeparture, setFullPaymentBeforeDeparture] = useState<boolean>(
+    (tour as any).full_payment_before_departure !== undefined ? Boolean((tour as any).full_payment_before_departure) : true
+  );
 
   const [media, setMedia] = useState<ProposalMediaItem[]>(
     Array.isArray(tour.media) ? tour.media : [],
@@ -190,6 +197,9 @@ export function GroupTourContentEditor({
           itinerary,
           media,
           paymentConditions: paymentConditions.trim() || null,
+          applyDepositRule,
+          depositPercent: applyDepositRule ? depositPercent : 0,
+          fullPaymentBeforeDeparture: applyDepositRule && fullPaymentBeforeDeparture,
           webPageConfig: nextWeb,
         },
       });
@@ -353,6 +363,63 @@ export function GroupTourContentEditor({
                 placeholder="Ex: 10x sem juros no cartão ou 5% desconto no PIX"
                 className="h-11 text-xs rounded-lg"
               />
+            </div>
+
+            <div className="p-3 rounded-lg bg-muted/20 border border-border/50 space-y-3">
+              <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer select-none min-h-11">
+                <input
+                  type="checkbox"
+                  checked={applyDepositRule}
+                  onChange={(e) => setApplyDepositRule(e.target.checked)}
+                  className="rounded size-4 text-primary focus:ring-primary"
+                />
+                <span>Aplicar Regra de Sinal Antecipado + Saldo neste grupo</span>
+              </label>
+
+              {applyDepositRule && (() => {
+                const plan = calcDepositAndBalancePlan({
+                  totalCents: priceCents,
+                  depositPercent,
+                  applyDepositRule: true,
+                  fullPaymentBeforeDeparture,
+                  departureDate,
+                });
+                return (
+                  <div className="space-y-3 pt-2 border-t border-border/30">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="space-y-1">
+                        <Label className="text-xs font-medium">Percentual de Sinal (%)</Label>
+                        <Input
+                          type="number"
+                          min={5}
+                          max={90}
+                          value={depositPercent}
+                          onChange={(e) => setDepositPercent(Math.min(90, Math.max(5, Number(e.target.value) || 10)))}
+                          className="h-11 text-xs rounded-lg font-mono"
+                        />
+                      </div>
+                      <div className="flex items-end">
+                        <label className="flex items-center gap-2 text-xs font-medium cursor-pointer select-none min-h-11 px-3 rounded-lg border border-border/60 bg-background w-full">
+                          <input
+                            type="checkbox"
+                            checked={fullPaymentBeforeDeparture}
+                            onChange={(e) => setFullPaymentBeforeDeparture(e.target.checked)}
+                            className="rounded size-4 text-primary focus:ring-primary"
+                          />
+                          <span>Quitação total até o embarque</span>
+                        </label>
+                      </div>
+                    </div>
+                    {priceCents > 0 && (
+                      <div className="flex flex-wrap items-center gap-4 p-3 rounded-lg bg-card border border-border/50 text-2xs font-mono">
+                        <span>Entrada ({plan.depositPercent}%): <strong className="text-primary">{formatMoney(plan.depositCents)}</strong></span>
+                        <span>Saldo: <strong className="text-foreground">{formatMoney(plan.balanceCents)}</strong></span>
+                        <span>Total: <strong className="text-emerald-600">{formatMoney(plan.summedTotalCents)}</strong></span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           </div>
 

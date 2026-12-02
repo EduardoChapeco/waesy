@@ -118,12 +118,20 @@ export function parseOperatorCsvToSyncItems(
   const idxTelefone = colIdx(["telefone"], 5);
   const idxPaxNome = colIdx(["nome passageiro", "nome completo"], 6);
   const idxPaxCpf = colIdx(["cpf passageiro", "cpf"], 7);
+  const idxPaxRg = colIdx(["rg passageiro", "rg"], -1);
+  const idxPaxPassaporte = colIdx(["passaporte"], -1);
+  const idxPaxEmail = colIdx(["email passageiro"], -1);
+  const idxPaxTelefone = colIdx(["telefone passageiro"], -1);
   const idxPaxNasc = colIdx(["nascimento"], 8);
+  const idxPaxIdade = colIdx(["idade"], -1);
   const idxPaxTipo = colIdx(["tipo ("], 10);
   const idxPaxTitular = colIdx(["titular?"], 11);
   const idxHotel = colIdx(["hotel / destino", "destino / hotel", "destino"], 12);
   const idxAcomodacao = colIdx(["acomodacao", "acomodação", "quarto"], -1);
+  const idxRegime = colIdx(["regime alimentar", "regime"], -1);
   const idxLocalizador = colIdx(["localizador", "locator"], -1);
+  const idxVendedor = colIdx(["vendedor", "atendente"], -1);
+  const idxUnidade = colIdx(["unidade"], -1);
   const idxTotal = colIdx(["valor total"], -1);
   const idxTaxas = colIdx(["taxas"], -1);
   const idxImpostos = colIdx(["impostos"], -1);
@@ -163,7 +171,10 @@ export function parseOperatorCsvToSyncItems(
         telefone: cols[idxTelefone] || "",
         hotel: cols[idxHotel] || "",
         acomodacao: idxAcomodacao >= 0 ? cols[idxAcomodacao] || "Standard" : "Standard",
+        regimeAlimentar: idxRegime >= 0 ? cols[idxRegime] || "" : "",
         localizador: idxLocalizador >= 0 ? cols[idxLocalizador] || "" : "",
+        vendedor: idxVendedor >= 0 ? cols[idxVendedor] || "" : "",
+        unidade: idxUnidade >= 0 ? cols[idxUnidade] || "" : "",
         valorTotal: idxTotal >= 0 ? cols[idxTotal] || "0,00" : "0,00",
         taxas: idxTaxas >= 0 ? cols[idxTaxas] || "0,00" : "0,00",
         impostos: idxImpostos >= 0 ? cols[idxImpostos] || "0,00" : "0,00",
@@ -183,7 +194,12 @@ export function parseOperatorCsvToSyncItems(
       current.passageiros.push({
         nome: paxName,
         cpf: cols[idxPaxCpf] || "",
+        rg: idxPaxRg >= 0 ? cols[idxPaxRg] || "" : "",
+        passaporte: idxPaxPassaporte >= 0 ? cols[idxPaxPassaporte] || "" : "",
+        email: idxPaxEmail >= 0 ? cols[idxPaxEmail] || "" : "",
+        telefone: idxPaxTelefone >= 0 ? cols[idxPaxTelefone] || "" : "",
         birthDate: cols[idxPaxNasc] || "",
+        idade: idxPaxIdade >= 0 ? cols[idxPaxIdade] || "" : "",
         tipo: cols[idxPaxTipo] || "ADT",
         titular: (cols[idxPaxTitular] || "").toLowerCase() === "sim" || current.passageiros.length === 0,
       });
@@ -299,7 +315,9 @@ function asString(value: unknown): string | null {
 }
 
 function asNumber(value: unknown): number | null {
-  return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null;
+  const num = typeof value === "number" ? value : Number(value);
+  if (typeof value === "boolean" || value === null || value === undefined || value === "") return null;
+  return Number.isFinite(num) && num >= 0 ? Math.round(num) : null;
 }
 
 function asArray(value: unknown): UnknownRecord[] {
@@ -388,12 +406,22 @@ export function normalizeOperatorDocument(input: {
       tours: asArray(raw.tours),
     },
     financial: {
-      gross_cents: asNumber(raw.gross_price_cents) || asNumber(raw.total_amount_cents),
+      gross_cents:
+        asNumber(raw.gross_price_cents) ||
+        asNumber(raw.total_amount_cents) ||
+        asNumber(asRecord(raw.financial_details).total_amount_cents),
       net_cents: asNumber(raw.operator_net_cents),
       paid_cents: asNumber(raw.paid_amount_cents),
-      installment_count: asNumber(raw.max_installments) || asNumber(raw.total_installments),
+      installment_count:
+        asNumber(raw.max_installments) ||
+        asNumber(raw.total_installments) ||
+        asNumber(raw.card_installments) ||
+        asNumber(raw.boleto_installments) ||
+        asNumber(asRecord(raw.financial_details).installments_count),
       installment_cents: asNumber(raw.installment_cents),
-      payment_method: asString(raw.payment_method),
+      payment_method:
+        asString(raw.payment_method) ||
+        asString(asRecord(raw.financial_details).payment_method),
     },
     contacts: {
       commercial_phone: asString(contacts.commercial_phone),

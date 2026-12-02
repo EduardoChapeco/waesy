@@ -38,7 +38,7 @@ const SUBMODULE_TABS: Array<{
   },
   {
     key: "whatsapp",
-    label: "Canais WhatsApp",
+    label: "Canais",
     to: "/workspace/atendimento/whatsapp",
     icon: Smartphone,
   },

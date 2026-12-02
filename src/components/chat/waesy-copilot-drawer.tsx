@@ -46,7 +46,9 @@ interface DrawerMessage {
   structuredPayload?: Record<string, any>;
 }
 
-export function WaesyCopilotDrawer(_props: { session?: { id?: string; user?: { id?: string } } }) {
+export function WaesyCopilotDrawer(_props: {
+  session?: { id?: string; store_id?: string | null; user?: { id?: string; store_id?: string | null } };
+}) {
   const location = useLocation();
   const navigate = useNavigate();
   const { isCompact } = useWindowSizeClass();
@@ -140,8 +142,9 @@ export function WaesyCopilotDrawer(_props: { session?: { id?: string; user?: { i
     if ((!text && !attachment) || isSending) return;
 
     let messagePrompt = text || (attachment ? `Analise o arquivo anexado: ${attachment.fileName}` : "");
-    if (attachment?.extractedText) {
-      messagePrompt += `\n\n[Contexto do Arquivo Anexado (${attachment.fileName})]:\n${attachment.extractedText}`;
+    const attachmentsToSend = attachment?.url ? [attachment.url] : [];
+    if (attachment?.extractedText && !attachment.extractedText.startsWith("[")) {
+      messagePrompt += `\n\n[Contexto do Arquivo Anexado (${attachment.fileName})]:\n${attachment.extractedText.slice(0, 12000)}`;
     }
 
     const currentAttachment = attachment;
@@ -159,9 +162,19 @@ export function WaesyCopilotDrawer(_props: { session?: { id?: string; user?: { i
     setIsSending(true);
 
     try {
+      const workspaceStoreId =
+        location.pathname.startsWith("/workspace")
+          ? _props.session?.store_id || _props.session?.user?.store_id || undefined
+          : undefined;
       // O drawer usa o mesmo boundary server-side dos restantes shells.
       const execution: AiExecutionResult = await executeCopilotDrawerMessage({
-        data: { message: messagePrompt, userLat: userCoords.lat, userLng: userCoords.lng },
+        data: {
+          message: messagePrompt,
+          storeId: workspaceStoreId,
+          attachments: attachmentsToSend,
+          userLat: userCoords.lat,
+          userLng: userCoords.lng,
+        },
       });
 
       const assistantMsg: DrawerMessage = {
@@ -400,7 +413,7 @@ export function WaesyCopilotDrawer(_props: { session?: { id?: string; user?: { i
               type="file"
               onChange={handleFileSelect}
               className="hidden"
-              accept=".pdf,.csv,.txt,image/*"
+              accept=".pdf,.docx,.csv,.txt,image/*"
             />
             <Button
               type="button"

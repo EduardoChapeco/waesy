@@ -434,6 +434,64 @@ function PersonalFinancePage() {
     else handlePeriodChange(month + 1, year);
   };
 
+  // Leitura OCR de Comprovante (PDF ou Foto) para preenchimento automático do lançamento
+  const handleReceiptOcrUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (file.size > 9 * 1024 * 1024) {
+      toast.error("O comprovante deve ter no máximo 9 MB.");
+      return;
+    }
+    setIsAnalyzingOcr(true);
+    const toastId = toast.loading("Lendo comprovante com IA...");
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ""));
+        reader.onerror = () => reject(reader.error || new Error("Falha ao ler arquivo local."));
+        reader.readAsDataURL(file);
+      });
+      const mime =
+        file.type || (file.name.toLowerCase().endsWith(".pdf") ? "application/pdf" : "image/jpeg");
+      const parsed = await analyzeReceiptWithAI({
+        data: {
+          fileBase64: dataUrl,
+          fileMime: mime,
+          fileName: file.name,
+        },
+      });
+      if (parsed.amountCents && parsed.amountCents > 0) {
+        setAmountStr((parsed.amountCents / 100).toFixed(2).replace(".", ","));
+      }
+      const descParts = [parsed.description, parsed.establishmentName]
+        .filter((s): s is string => typeof s === "string" && s.trim().length > 0);
+      if (descParts.length > 0) {
+        setDescription(Array.from(new Set(descParts)).join(" — "));
+      }
+      if (parsed.entryDate && /^\d{4}-\d{2}-\d{2}$/.test(parsed.entryDate)) {
+        setEntryDate(parsed.entryDate);
+      }
+      if (parsed.suggestedCategory) {
+        const matchCat = availableCategories.find(
+          (c: any) => String(c.name || "").toLowerCase() === parsed.suggestedCategory!.toLowerCase(),
+        );
+        if (matchCat?.id) setSelectedCategoryId(matchCat.id);
+      }
+      if (parsed.cnpj || parsed.rawText) {
+        const extra = [parsed.cnpj ? `CNPJ: ${parsed.cnpj}` : "", parsed.rawText || ""]
+          .filter(Boolean)
+          .join(" · ");
+        if (extra) setNotes(extra);
+      }
+      toast.success("Dados do comprovante preenchidos via OCR!", { id: toastId });
+    } catch (err: any) {
+      toast.error(err?.message || "Não foi possível ler o comprovante.", { id: toastId });
+    } finally {
+      setIsAnalyzingOcr(false);
+    }
+  };
+
   // Submissão de Lançamento Manual (Livro Pessoal)
   const handleCreateEntry = (e: React.FormEvent) => {
     e.preventDefault();
@@ -1793,6 +1851,32 @@ function PersonalFinancePage() {
             </div>
 
             <form onSubmit={handleCreateEntry} className="space-y-4">
+              {/* Leitor Automático de Comprovante via OCR (PDF ou Foto) */}
+              <div className="p-3 rounded-2xl border border-primary/30 bg-primary/5 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-foreground flex items-center gap-2">
+                    <Receipt className="size-4 text-primary shrink-0" />
+                    <span>Escanear Comprovante (OCR)</span>
+                  </p>
+                  <p className="text-2xs text-muted-foreground">
+                    PDF, NF-e ou foto para preencher valor e data
+                  </p>
+                </div>
+                <label className="shrink-0">
+                  <input
+                    type="file"
+                    accept="image/*,application/pdf,.pdf"
+                    disabled={isAnalyzingOcr}
+                    onChange={handleReceiptOcrUpload}
+                    className="sr-only"
+                  />
+                  <span className="inline-flex items-center gap-2 h-11 min-h-11 px-3 rounded-xl border border-primary/30 bg-card hover:bg-muted text-xs font-bold text-primary cursor-pointer focus-within:ring-2 focus-within:ring-ring">
+                    <Upload className="size-3.5" />
+                    <span>{isAnalyzingOcr ? "Lendo..." : "Enviar"}</span>
+                  </span>
+                </label>
+              </div>
+
               {/* Toggle Despesa / Receita */}
               <div className="grid grid-cols-2 gap-2 bg-zinc-100 p-1 rounded-2xl">
                 <button

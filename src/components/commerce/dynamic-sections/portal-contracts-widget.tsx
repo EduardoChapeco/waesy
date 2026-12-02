@@ -40,30 +40,17 @@ export function PortalContractsWidget({ content, design_tokens }: PortalContract
 
   const handleSign = () => {
     if (!signatureName.trim()) {
-      toast.error("Por favor, digite seu nome completo para assinar.");
+      toast.error("Por favor, digite seu nome completo para continuar.");
+      return;
+    }
+    if (!selectedContract?.id) {
+      toast.error("Contrato inválido para assinatura.");
       return;
     }
     setIsSubmitting(true);
     try {
-      const timestamp = new Date().toISOString();
-      const generatedHash = Array.from(crypto.getRandomValues(new Uint8Array(16)))
-        .map((b) => b.toString(16).padStart(2, "0"))
-        .join("");
-
-      setContractsList((prev) =>
-        prev.map((c) =>
-          c.id === selectedContract?.id
-            ? {
-                ...c,
-                status: "signed",
-                signed_at: timestamp,
-                sha256_hash: generatedHash,
-              }
-            : c,
-        ),
-      );
       setIsSigningModalOpen(false);
-      toast.success("Contrato assinado eletronicamente com sucesso! Hash criptográfico registrado.");
+      window.location.assign(`/contrato/${encodeURIComponent(selectedContract.id)}`);
     } finally {
       setIsSubmitting(false);
     }

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { formatMoney } from "@/lib/money";
 import {
   Dialog,
   DialogContent,
@@ -58,13 +59,6 @@ export interface OffPayrollReceiptRecord {
     agent_over_commission_cents?: number;
     agent_commission_total_cents?: number;
   }>;
-}
-
-function formatMoney(cents?: number | null) {
-  return ((cents || 0) / 100).toLocaleString("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-  });
 }
 
 function resolveNatureLabel(nature: string): string {

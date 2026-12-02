@@ -173,11 +173,46 @@ describe("DEC-575 — Wix Branded App Studio, Click-to-Edit & Templates Turismo 
     expect(editorSrc).toContain("Exibir Buscador de Viagens OTA");
   });
 
-  it("3. BrandedAppWorkspaceEditor usa layout Split Wix (Rail 4 ícones + Drawer 340-380px + Stage SEMPRE visível) e Click-to-Edit bidirecional", () => {
+  it("3. BrandedAppWorkspaceEditor usa layout Fullpage estilo OmniBuilder (Imersão sem WorkspaceShell + Rail + Drawer espaçoso + Stage SEMPRE visível) e Click-to-Edit bidirecional", () => {
     const editorSrc = readRepoFile("src/components/branded-app/branded-app-workspace-editor.tsx");
     const stageSrc = readRepoFile("src/components/branded-app/branded-app-device-stage.tsx");
+    const telemetrySrc = readRepoFile("src/components/branded-app/studio/branded-app-telemetry-panel.tsx");
+    const workspaceRouteSrc = readRepoFile("src/routes/workspace.tsx");
+    const pwaRouteSrc = readRepoFile("src/routes/workspace.configuracoes.pwa.tsx");
     const previewRouteSrc = readRepoFile("src/routes/app.preview.$slug.tsx");
     const stylesSrc = readRepoFile("src/styles.css");
+
+    // Imersão fullpage em workspace.tsx (como OmniBuilder) + guarda de hidratação auth antes da imersão + rota h-dvh
+    expect(workspaceRouteSrc).toContain("isAppStudio");
+    expect(workspaceRouteSrc).toContain('pathname === "/workspace/configuracoes/pwa"');
+    const authGuardIdx = workspaceRouteSrc.indexOf("if (isHydratingAuth || !session?.user)");
+    const immersiveIdx = workspaceRouteSrc.indexOf("if (isImmersiveEditor)");
+    expect(authGuardIdx).toBeGreaterThan(-1);
+    expect(immersiveIdx).toBeGreaterThan(authGuardIdx);
+    expect(pwaRouteSrc).toContain("lg:h-dvh");
+    expect(pwaRouteSrc).not.toContain("p-4 sm:p-6 pb-24");
+
+    // SSOT de defaults + telemetria multi-tenant + editor completo de seções/abas/termos
+    const defaultsSrc = readRepoFile("src/lib/branded-app-defaults.ts");
+    const brandedFnSrc = readRepoFile("src/services/branded-app.functions.ts");
+    const pwaFnSrc = readRepoFile("src/services/pwa.functions.ts");
+    expect(defaultsSrc).toContain("export function buildDefaultTabsForTemplate");
+    expect(defaultsSrc).toContain("export function buildDefaultSectionsForTemplate");
+    expect(brandedFnSrc).toContain('from "@/lib/branded-app-defaults"');
+    expect(editorSrc).toContain('from "@/lib/branded-app-defaults"');
+    expect(editorSrc).toContain("resolveDefaultSourceForSectionType");
+    expect(editorSrc).toContain("target_url");
+    expect(editorSrc).toContain("legalAccepted");
+    expect(editorSrc).toContain("items_limit");
+    expect(editorSrc).toContain("/workspace/catalogo/produtos");
+    expect(editorSrc).not.toContain('to="/workspace/catalogo"');
+    expect(pwaFnSrc).toContain("storeId: z.string().uuid().optional()");
+    expect(editorSrc).toContain("getPwaTelemetryMetrics({ data: { storeId: setup?.store?.id } })");
+
+    // Scroll e anti-navegação no preview + escala fixa para splash
+    expect(previewRouteSrc).toContain("scrollIntoView");
+    expect(previewRouteSrc).toContain("e.preventDefault()");
+    expect(stageSrc).toContain('const effectiveDevice = previewMode === "splash" ? "mobile" : previewDevice');
 
     expect(editorSrc).toContain("waesy-app-studio-split");
     expect(editorSrc).toContain("waesy-app-studio-rail");
@@ -193,7 +228,13 @@ describe("DEC-575 — Wix Branded App Studio, Click-to-Edit & Templates Turismo 
     expect(editorSrc).toContain('variant="default"');
     expect(editorSrc).toContain("selectedSectionId={selectedSectionId}");
     expect(editorSrc).toContain("onSelectSection={handlePreviewSectionSelected}");
+    expect(editorSrc).toContain('to="/workspace"');
     expect(editorSrc).not.toContain("Sparkles");
+
+    // Prova negativa anti-compressão: Telemetria jamais usa grades viewport lg:grid-cols-4 ou lg:grid-cols-12 dentro do drawer
+    expect(telemetrySrc).toContain("grid-cols-2");
+    expect(telemetrySrc).not.toContain("lg:grid-cols-4");
+    expect(telemetrySrc).not.toContain("lg:grid-cols-12");
 
     // Palco BrandedAppDeviceStage permanece montado fora de qualquer condicional activeTool === ...
     const asideCloseIdx = editorSrc.indexOf("</aside>");
@@ -208,8 +249,10 @@ describe("DEC-575 — Wix Branded App Studio, Click-to-Edit & Templates Turismo 
     expect(previewRouteSrc).toContain("payload.selectedSectionId !== undefined");
     expect(previewRouteSrc).toContain("selectedSectionId={selectedSectionId}");
 
-    // CSS Split 340-380px (21.25rem - 23.75rem)
-    expect(stylesSrc).toContain("minmax(21.25rem, 23.75rem)");
+    // CSS Split Fullpage espaçoso (25rem-36rem) com suporte a modo wide e recolhimento
+    expect(stylesSrc).toContain("minmax(25rem, 29rem)");
+    expect(stylesSrc).toContain('data-drawer-mode="wide"');
+    expect(stylesSrc).toContain('data-drawer-collapsed="true"');
   });
 
   it("4. Ausência de cabeçalho triplo e zero badge 'Waesy' visível em BrandedAppShell e PwaSplashPreview", () => {

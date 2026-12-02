@@ -100,6 +100,7 @@ export const getRankedStoriesFeed = createServerFn({ method: "GET" })
  .from("stories")
  .select(`
  id, store_id, author_profile_id, creator_id, media_url, link_url, link_cta,
+ story_kind, hot_offer_id, source_proposal_id, offer_badge_label, offer_price_cents, flame_style,
  duration_seconds, is_long_format, niche, hashtags, seo_keywords,
  product_id, is_sponsored, campaign_id, created_at, expires_at,
  stores ( id, name, slug, logo_url, rating, city ),
@@ -147,6 +148,12 @@ export const getRankedStoriesFeed = createServerFn({ method: "GET" })
  media_url: row.media_url,
  link_url: row.link_url,
  link_cta: row.link_cta,
+ story_kind: row.story_kind || "standard",
+ hot_offer_id: row.hot_offer_id || null,
+ source_proposal_id: row.source_proposal_id || null,
+ offer_badge_label: row.offer_badge_label || null,
+ offer_price_cents: row.offer_price_cents != null ? Number(row.offer_price_cents) : null,
+ flame_style: row.flame_style || null,
  duration_seconds: row.duration_seconds || 15,
  is_long_format: !!row.is_long_format || (row.duration_seconds > 60),
  niche: row.niche || "geral",

@@ -185,8 +185,13 @@ export const upsertLeadQualification = createServerFn({ method: "POST" })
       }
       const { internalEvaluateDemandAgainstAllSupply } = await import("./opportunity-radar.functions");
       await internalEvaluateDemandAgainstAllSupply({ storeId: identity.store_id, leadId: data.leadId });
-    } catch {
-      // Sincronização auxiliar não bloqueia qualificação principal
+    } catch (syncError: any) {
+      console.error("[upsertLeadQualification] Falha na sincronização do lead/radar:", syncError);
+      return {
+        success: true,
+        id: String(savedId),
+        syncWarning: `Qualificação salva, porém a sincronização com o CRM/radar falhou: ${syncError?.message || "erro desconhecido"}`,
+      };
     }
 
     return { success: true, id: String(savedId) };

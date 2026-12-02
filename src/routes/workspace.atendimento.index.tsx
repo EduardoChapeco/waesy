@@ -5,7 +5,7 @@ import { getRealtimeChannel } from "@/services/realtime-channel";
 import { AtendimentoOverviewView } from "@/components/atendimento/AtendimentoOverviewView";
 import { ErrorState } from "@/components/state/states";
 import { Button } from "@/components/ui/button";
-import { getStoreSettings } from "@/services/store.functions";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { listMarketplaceExternalOrders } from "@/services/marketplace-hub.functions";
 import { reconcileExternalIFoodOrder } from "@/services/ifood-reconciliation.functions";
 import {
@@ -93,9 +93,9 @@ export const Route = createFileRoute("/workspace/atendimento/")({
     departmentSlug: search.departmentSlug,
     agentProfileId: search.agentProfileId,
   }),
-  loader: async ({ deps }) => {
+  loader: async ({ deps, context }) => {
     try {
-      const store = await getStoreSettings({ data: { store_id: deps?.storeId } });
+      const store = await ensureWorkspaceStoreSettings((context as any)?.queryClient, deps?.storeId);
       const storeId = store?.id || deps?.storeId || undefined;
       const bi = await getAttendanceBusinessIntelligence({
         data: {

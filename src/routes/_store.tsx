@@ -271,12 +271,14 @@ function StoreLayout() {
   }, [activeSession]);
 
  const storeData = store?.data || store;
- const storeName = brand?.platform_name || storeData?.name || "Waesy Local Marketplace";
+ const isExplicitPublicStore = Boolean(storeData?.resolved_by_host || storeData?.is_platform_root);
+ const scopedStoreData = isExplicitPublicStore ? storeData : null;
+ const storeName = brand?.platform_name || scopedStoreData?.name || "Waesy Local Marketplace";
  const logoUrl =
  brand?.logo_url ||
- storeData?.logoUrl ||
- storeData?.settings?.logoUrl ||
- storeData?.settings?.logo_url;
+ scopedStoreData?.logoUrl ||
+ scopedStoreData?.settings?.logoUrl ||
+ scopedStoreData?.settings?.logo_url;
  const baseUrl = typeof window !== "undefined" ? window.location.origin : "https://waesy.com.br";
 
  // JSON-LD Structured Data (Organization + WebSite with SearchAction — Ora Checks #5, #16, #18)
@@ -347,11 +349,11 @@ function StoreLayout() {
 
  const verticalLanding = hostVertical?.landing || null;
  const brandSettings = {
- logo_url: verticalLanding?.logo_url || brand?.logo_url || storeData?.logoUrl || storeData?.settings?.logoUrl || null,
- favicon_url: brand?.favicon_url || storeData?.faviconUrl || storeData?.settings?.faviconUrl || null,
- show_logo: brand?.show_logo !== false && storeData?.settings?.show_logo !== false,
- show_name: brand?.show_name !== false && storeData?.settings?.show_name !== false,
- platform_name: verticalLanding?.display_name || brand?.platform_name || storeData?.name || "Waesy",
+ logo_url: verticalLanding?.logo_url || brand?.logo_url || scopedStoreData?.logoUrl || scopedStoreData?.settings?.logoUrl || null,
+ favicon_url: brand?.favicon_url || scopedStoreData?.faviconUrl || scopedStoreData?.settings?.faviconUrl || null,
+ show_logo: brand?.show_logo !== false && (scopedStoreData ? scopedStoreData?.settings?.show_logo !== false : true),
+ show_name: brand?.show_name !== false && (scopedStoreData ? scopedStoreData?.settings?.show_name !== false : true),
+ platform_name: verticalLanding?.display_name || brand?.platform_name || scopedStoreData?.name || "Waesy",
  root_experience_mode: verticalLanding ? "landing_vendas" : (brand?.root_experience_mode || "landing_vendas"),
  };
 
@@ -361,7 +363,7 @@ function StoreLayout() {
 
   return (
     <AppShell session={activeSession} brandSettings={brandSettings}>
-      <StoreAnalyticsInjector storeId={storeData?.id || null} storeSettings={storeData?.settings} />
+      <StoreAnalyticsInjector storeId={scopedStoreData?.id || null} storeSettings={scopedStoreData?.settings} />
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}

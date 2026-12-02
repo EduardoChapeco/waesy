@@ -442,6 +442,7 @@ export function AppCheckoutSheet({
 
   const handleSubmitOrder = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     if (!activeCart?.id || selectedItems.length === 0) {
       toast.error("Selecione ao menos um item na sacola.");
       return;

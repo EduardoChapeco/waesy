@@ -676,52 +676,67 @@ export const escalateSdrToHuman = createServerFn({ method: "POST" })
       }
     } catch { /* visitante anônimo */ }
 
-    // Localizar thread existente ou criar nova thread na tabela chat_threads
-    let threadQuery = db
-      .from("chat_threads")
-      .select("id")
-      .eq("store_id", data.storeId)
-      .eq("status", "open");
-
+    // Localizar thread existente ou criar nova thread canonica na tabela chat_threads
+    let threadId: string | undefined;
     if (userId) {
-      threadQuery = threadQuery.eq("customer_id", userId);
+      const { data: existing } = await db
+        .from("chat_threads")
+        .select("id")
+        .eq("store_id", data.storeId)
+        .eq("status", "open")
+        .eq("customer_id", userId)
+        .maybeSingle();
+      threadId = existing?.id;
     }
 
-    const { data: existing } = await threadQuery.maybeSingle();
-
-    let threadId = existing?.id;
-
     if (!threadId) {
-      const { data: newThread, error } = await db
-        .from("chat_threads")
-        .insert({
-          store_id: data.storeId,
-          customer_id: userId,
-          guest_name: userName,
-          guest_email: userEmail,
-          subject: data.itemTitle ? `Interesse: ${data.itemTitle}` : data.subject,
-          department: "vendas",
-          thread_type: "store",
-          status: "open",
-        })
-        .select()
-        .single();
-
-      if (error || !newThread) {
-        throw new Error(error?.message || "Falha ao iniciar canal com atendente da loja.");
-      }
-      threadId = newThread.id;
+      const { upsertCanonicalChatThreadSafe } = await import(
+        "@/services/whatsapp-thread-canonical.server"
+      );
+      const sdrInsertFields = {
+        customer_id: userId,
+        guest_name: userName,
+        guest_email: userEmail,
+        subject: data.itemTitle ? `Interesse: ${data.itemTitle}` : data.subject,
+        department: "vendas",
+        thread_type: "store",
+        context_type: "web",
+        status: "open",
+      };
+      const canonicalSdr = await upsertCanonicalChatThreadSafe(db, {
+        storeId: data.storeId,
+        channel: "web",
+        externalChatId: userId || `sdr:${data.storeId}:${userEmail || Date.now()}`,
+        contactName: userName,
+        isGroup: false,
+        metadata: {
+          channel: "web",
+          sdr_escalation: true,
+        },
+        selectFields: "id, customer_id",
+        createInsertExtra: sdrInsertFields,
+        postRpcUpdate: ({ created, thread }) =>
+          created
+            ? sdrInsertFields
+            : !thread?.customer_id && userId
+              ? { customer_id: userId }
+              : null,
+      });
+      threadId = canonicalSdr.thread_id;
     }
 
     // Inserir mensagem de contexto inicial da escalada
     const escalationMessage = `[Transferência do Assistente SDR]\n${data.summary}${data.lastQuestion ? `\nÚltima dúvida do cliente: "${data.lastQuestion}"` : ""}`;
+    const nowSdrIso = new Date().toISOString();
 
     await db.from("chat_messages").insert({
+      store_id: data.storeId,
       thread_id: threadId,
       sender_id: userId,
       message: escalationMessage,
       message_type: "text",
       is_staff_reply: false,
+      occurred_at: nowSdrIso,
     });
 
     await db.from("chat_threads").update({

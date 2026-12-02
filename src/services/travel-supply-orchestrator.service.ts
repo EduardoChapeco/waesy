@@ -182,7 +182,7 @@ export async function executeMultiProviderSearch(
         const resolvedSupplierMarkup = resolveSupplierChannelMarkup({
           channel: pricingChannel,
           supplier: supplierPolicy,
-          fallbackPercent: Number(provider.default_markup_percent ?? 10),
+          fallbackPercent: Number(provider.default_markup_percent ?? 0),
         });
         const markupPct = resolvedSupplierMarkup.effectiveMarkupPercent;
         const farePricingMode = resolvedSupplierMarkup.farePricingMode;
@@ -447,7 +447,7 @@ export async function executeMultiProviderSearch(
           for (const route of busRoutes) {
             const pricing = calculateNormalizedPricing({
               netAmountCents: route.netPriceCents,
-              agencyMarkupPercent: Number(provider.default_markup_percent ?? 10),
+              agencyMarkupPercent: Number(provider.default_markup_percent ?? 0),
             });
             offers.push({
               offer_id: `wooba_bus_${route.tripScheduleId}`,

@@ -99,12 +99,31 @@ export const STAFF_ROLES = [
   "seller",
   "cashier",
   "finance",
+  "accounting",
+  "contador",
+  "contabilidade",
+  "rh",
+  "dp",
+  "operations",
+  "operacional",
   "content",
   "support",
   "stock",
   "waiter",
   "driver",
   "collaborator",
+] as const;
+
+export const ACCOUNTING_ROLES = [
+  "owner",
+  "store_owner",
+  "proprietario",
+  "admin",
+  "manager",
+  "gerente",
+  "accounting",
+  "contador",
+  "contabilidade",
 ] as const;
 
 export function hasWorkspaceAccessSession(session: any): boolean {

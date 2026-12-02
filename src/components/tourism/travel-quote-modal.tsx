@@ -25,6 +25,8 @@ import {
   type GuestRoomOccupancy,
 } from "@/components/tourism/tourism-multi-room-picker";
 import { requestTravelQuote, type TravelTripType } from "@/services/tourism.functions";
+import { TravelPetsEditor } from "@/components/tourism/shared/TravelPetsEditor";
+import { formatTravelPetsSummary, type TravelPetDTO } from "@/lib/tourism/pets";
 import { buildAttributionCustomFields, collectClientAttribution } from "@/lib/attribution-collector";
 import { toast } from "sonner";
 
@@ -93,6 +95,7 @@ export function TravelQuoteModal({
   const [roomsList, setRoomsList] = useState<GuestRoomOccupancy[]>([
     { adults: 2, childrenAges: [] },
   ]);
+  const [pets, setPets] = useState<TravelPetDTO[]>([]);
   const [mealPlan, setMealPlan] = useState<string>("breakfast");
   const [tripReason, setTripReason] = useState<string>("leisure");
   const [estimatedBudget, setEstimatedBudget] = useState<string>("");
@@ -146,9 +149,11 @@ export function TravelQuoteModal({
       const mealLabel = MEAL_PLAN_LABELS[mealPlan] || mealPlan;
       const reasonLabel = TRIP_REASON_LABELS[tripReason] || tripReason;
       const roomsSummary = formatDetailedRoomsSummary(roomsList);
+      const petsSummary = formatTravelPetsSummary(pets);
       const notesParts = [
         specialNotes.trim(),
         `Distribuição: ${roomsSummary}`,
+        petsSummary ? `Pets: ${petsSummary}` : "",
         mealLabel ? `Regime: ${mealLabel}` : "",
         reasonLabel ? `Motivo: ${reasonLabel}` : "",
         flexibleDates && flexibleDuration ? `Duração flexível: ${flexibleDuration.replace(/_/g, " ")}` : "",
@@ -178,6 +183,7 @@ export function TravelQuoteModal({
           contact_name: contactName.trim(),
           contact_whatsapp: contactWhatsapp.trim(),
           special_notes: notesParts.join(" · ") || undefined,
+          pets: pets.length > 0 ? pets : undefined,
           attribution: buildAttributionCustomFields(collectClientAttribution()),
         },
       });
@@ -373,6 +379,8 @@ export function TravelQuoteModal({
                       onChange={setRoomsList}
                     />
                   </div>
+
+                  <TravelPetsEditor compact value={pets} onChange={setPets} />
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1">

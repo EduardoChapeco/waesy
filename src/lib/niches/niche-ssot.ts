@@ -2922,6 +2922,8 @@ export interface WhatsAppNicheTemplatePreset {
   category: string;
   body: string;
   buttons: WhatsAppTypedButton[];
+  format?: "standard" | "carousel";
+  carouselHint?: string;
 }
 
 export interface WhatsAppNicheCatalog {
@@ -3029,23 +3031,73 @@ export function getWhatsAppNicheCatalog(
       defaultFooter: safeStoreName,
       variables: [
         "{{nome_cliente}}",
+        "{{pacote}}",
         "{{destino}}",
         "{{data_embarque}}",
+        "{{data_retorno}}",
+        "{{valor}}",
         "{{localizador}}",
+        "{{link_pacote}}",
         "{{link_proposta}}",
         "{{link_voucher}}",
       ],
       sampleValues: {
         nome_cliente: "Maria Silva",
+        pacote: "Cancún All-Inclusive 7 Noites",
         destino: "Cancún",
         data_embarque: "15/07/2026",
+        data_retorno: "22/07/2026",
+        valor: "R$ 6.890,00",
         localizador: "WX48KL",
+        link_pacote: "https://app.agencia.com/classificados/cancun-7-noites",
         link_proposta: "https://app.agencia.com/proposta/cancun",
         link_voucher: "https://app.agencia.com/voucher/wx48kl",
       },
       flowVariablesHint:
-        "{{nome_cliente}}, {{destino}}, {{data_embarque}}, {{localizador}}, {{link_proposta}}, {{link_voucher}}",
+        "{{nome_cliente}}, {{pacote}}, {{destino}}, {{data_embarque}}, {{data_retorno}}, {{valor}}, {{localizador}}, {{link_pacote}}, {{link_proposta}}, {{link_voucher}}",
       templates: [
+        {
+          shortcut: "cadastro_cliente_boas_vindas",
+          header: "Cadastro Confirmado",
+          category: "boas_vindas",
+          body: "Olá {{nome_cliente}}, seu cadastro na {{loja}} foi confirmado! A partir de agora você recebe cotações, roteiros exclusivos e o link das suas propostas direto por aqui.",
+          buttons: [
+            { type: "quick_reply", label: "Pedir Cotação" },
+            { type: "quick_reply", label: "Ver Roteiros" },
+          ],
+        },
+        {
+          shortcut: "inscricao_roteiro_recebida",
+          header: "Interesse em Roteiro",
+          category: "orcamento",
+          body: "Olá {{nome_cliente}}! Recebemos sua solicitação para o pacote *{{pacote}}* ({{destino}}) com saída prevista em {{data_embarque}}. Nossa equipe já está preparando sua cotação personalizada. Confira os detalhes do roteiro: {{link_pacote}}",
+          buttons: [
+            { type: "url", label: "Ver Roteiro", value: "{{link_pacote}}" },
+            { type: "quick_reply", label: "Ajustar Datas" },
+          ],
+        },
+        {
+          shortcut: "cotacao_automatica_gds",
+          header: "Cotação Pronta em Tempo Real",
+          category: "orcamento",
+          body: "Olá {{nome_cliente}}! Consultamos disponibilidade em tempo real na {{loja}} para *{{pacote}}* ({{destino}} · {{data_embarque}} a {{data_retorno}}). Valor estimado a partir de *{{valor}}*. Veja a página interativa completa e aprove online: {{link_proposta}}",
+          buttons: [
+            { type: "url", label: "Abrir Página da Cotação", value: "{{link_proposta}}" },
+            { type: "quick_reply", label: "Aprovar e Reservar" },
+          ],
+        },
+        {
+          shortcut: "carrossel_pacote_viagem",
+          header: "Destaques do Pacote",
+          category: "orcamento",
+          format: "carousel",
+          carouselHint: "Envia carrossel com as imagens do pacote geradas no Builder/Editor + link web da proposta.",
+          body: "Olá {{nome_cliente}}, preparamos uma seleção visual do pacote *{{pacote}}* para {{destino}} ({{data_embarque}} a {{data_retorno}}). Deslize os cards para ver hotel, roteiro e valores a partir de *{{valor}}* ou acesse a página completa: {{link_proposta}}",
+          buttons: [
+            { type: "url", label: "Ver Página Completa", value: "{{link_proposta}}" },
+            { type: "quick_reply", label: "Quero Reservar" },
+          ],
+        },
         {
           shortcut: "boas_vindas_viagem",
           header: "Atendimento de Viagens",

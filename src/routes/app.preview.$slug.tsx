@@ -89,6 +89,16 @@ function BrandedAppPreviewRoute() {
     };
   }, [slug]);
 
+  useEffect(() => {
+    if (!selectedSectionId || typeof document === "undefined") return;
+    const escaped =
+      typeof CSS !== "undefined" && typeof CSS.escape === "function"
+        ? CSS.escape(selectedSectionId)
+        : selectedSectionId.replace(/["\\]/g, "\\$&");
+    const targetEl = document.querySelector<HTMLElement>(`[data-section-id="${escaped}"]`);
+    targetEl?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [selectedSectionId]);
+
   if (!liveBundle) {
     return (
       <div className="min-h-dvh bg-background flex items-center justify-center p-6">
@@ -103,6 +113,10 @@ function BrandedAppPreviewRoute() {
   const handlePreviewSectionClick = (e: React.MouseEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement | null;
     if (!target) return;
+    const anchorEl = target.closest<HTMLAnchorElement>("a[href]");
+    if (anchorEl) {
+      e.preventDefault();
+    }
     const sectionEl = target.closest<HTMLElement>("[data-section-id]");
     const sectionId = sectionEl?.getAttribute("data-section-id");
     if (!sectionId) return;

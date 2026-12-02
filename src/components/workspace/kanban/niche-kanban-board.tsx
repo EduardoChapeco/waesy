@@ -11,15 +11,16 @@
 import React from "react";
 import { FullViewportKanban, KanbanColumnDefinition } from "@/components/workspace/kanban/full-viewport-kanban";
 import { NicheId, NicheStageConfig, getNicheManifest } from "@/lib/niches/niche-manifest";
-import { doesLeadBelongToStage } from "@/lib/niches/kanban-niche-taxonomy";
+import { doesLeadBelongToStage, partitionLeadsIntoKanbanColumns } from "@/lib/niches/kanban-niche-taxonomy";
 import { StateMachineEntity, getAllowedTransitions, getStatusMeta } from "@/lib/state-machines";
 import { cn } from "@/lib/utils";
-import { ArrowRight, Clock, User, Phone, DollarSign, Bell, Share2 } from "lucide-react";
+import { ArrowRight, Clock, User, Phone, DollarSign, Bell, Share2, EyeOff } from "lucide-react";
 
 export interface NicheKanbanCardData {
   id: string;
   title: string;
   status: string;
+  pipeline_stage?: string | null;
   value?: number;
   contactName?: string;
   contactPhone?: string;
@@ -38,6 +39,7 @@ export interface NicheKanbanBoardProps {
   items: NicheKanbanCardData[];
   onTransitionStatus: (itemId: string, nextStatus: string) => Promise<void> | void;
   onCardClick?: (item: NicheKanbanCardData) => void;
+  onIgnoreItem?: (item: NicheKanbanCardData) => void;
   className?: string;
 }
 
@@ -47,6 +49,7 @@ export function NicheKanbanBoard({
   items,
   onTransitionStatus,
   onCardClick,
+  onIgnoreItem,
   className,
 }: NicheKanbanBoardProps) {
   const manifest = getNicheManifest(nicheId);
@@ -58,19 +61,22 @@ export function NicheKanbanBoard({
     synonyms: s.synonyms,
   }));
 
-  // Monta as colunas a partir do manifesto do nicho com correspondência semântica e sinônimos
-  const columns: KanbanColumnDefinition<NicheKanbanCardData>[] = stages.map((stage: NicheStageConfig) => {
-    const stageItems = items.filter((item: NicheKanbanCardData) =>
-      doesLeadBelongToStage(
-        {
-          status: item.status,
+  const partitioned = React.useMemo(
+    () =>
+      partitionLeadsIntoKanbanColumns(
+        items.map((item) => ({
+          ...item,
           custom_fields: item.custom_fields || item.metadata || null,
-        },
-        stage.key,
+        })),
         stageDescriptors,
         nicheId,
       ),
-    );
+    [items, stageDescriptors, nicheId],
+  );
+
+  // Monta as colunas a partir do manifesto do nicho com correspondência semântica e sinônimos
+  const columns: KanbanColumnDefinition<NicheKanbanCardData>[] = stages.map((stage: NicheStageConfig, stageIdx: number) => {
+    const stageItems = partitioned.byStageKey[stage.key] || [];
 
     return {
       id: stage.key,
@@ -79,7 +85,18 @@ export function NicheKanbanBoard({
       count: stageItems.length,
       items: stageItems,
       renderItem: (item: NicheKanbanCardData) => {
-        const allowedTransitions = getAllowedTransitions(entity, item.status);
+        const smTransitions = getAllowedTransitions(entity, item.status);
+        const fallbackNextStages = stages
+          .filter((_, idx) => idx === stageIdx + 1 || stages[idx]?.purpose === "won")
+          .filter((s) => s.key !== stage.key)
+          .map((s) => ({ key: s.key, label: s.label }));
+        const transitionTargets =
+          smTransitions.length > 0
+            ? smTransitions.slice(0, 2).map((nextStatus) => ({
+                key: nextStatus,
+                label: getStatusMeta(entity, nextStatus).label,
+              }))
+            : fallbackNextStages.slice(0, 2);
         const rawFollowUp = item.followUpAt || item.metadata?.follow_up_at;
         const reminderMeta = rawFollowUp
           ? (() => {
@@ -125,19 +142,35 @@ export function NicheKanbanBoard({
               item.status === "lost" && "opacity-70"
             )}
           >
-            {/* Linha Superior: Título e Tags */}
+            {/* Linha Superior: Título, Valor e Ocultar */}
             <div className="flex items-start justify-between gap-2">
-              <h4 className="text-xs font-semibold text-foreground line-clamp-2 leading-snug">
+              <h4 className="text-xs font-semibold text-foreground line-clamp-2 leading-snug flex-1 min-w-0">
                 {item.title}
               </h4>
-              {item.value !== undefined && item.value > 0 && (
-                <span className="shrink-0 text-xs font-mono tabular-nums font-bold text-emerald-600 dark:text-emerald-400">
-                  {new Intl.NumberFormat("pt-BR", {
-                    style: "currency",
-                    currency: "BRL",
-                  }).format(item.value)}
-                </span>
-              )}
+              <div className="flex items-center gap-1 shrink-0">
+                {item.value !== undefined && item.value > 0 && (
+                  <span className="shrink-0 text-xs font-mono tabular-nums font-bold text-emerald-600 dark:text-emerald-400">
+                    {new Intl.NumberFormat("pt-BR", {
+                      style: "currency",
+                      currency: "BRL",
+                    }).format(item.value)}
+                  </span>
+                )}
+                {onIgnoreItem && (
+                  <button
+                    type="button"
+                    title="Ignorar no Funil (Não é Lead)"
+                    aria-label="Ignorar no Funil"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onIgnoreItem(item);
+                    }}
+                    className="size-11 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <EyeOff className="size-4" />
+                  </button>
+                )}
+              </div>
             </div>
 
             {/* Linha de Contato / Atributos */}
@@ -208,27 +241,24 @@ export function NicheKanbanBoard({
             )}
 
             {/* Linha de Ações de Transição Rápida */}
-            {allowedTransitions.length > 0 && (
+            {transitionTargets.length > 0 && (
               <div /* design-lint-ignore DL-15 reason:"Conteiner nao interativo; onClick apenas isola propagacao de evento" expiry:"2027-12-31" */
                 className="flex items-center gap-1 pt-1 border-t border-border/40 mt-1"
                 onClick={(e) => e.stopPropagation()}
               >
                 <span className="text-2xs text-muted-foreground mr-1">Mover:</span>
                 <div className="flex flex-wrap gap-1">
-                  {allowedTransitions.slice(0, 2).map((nextStatus) => {
-                    const meta = getStatusMeta(entity, nextStatus);
-                    return (
-                      <button
-                        key={nextStatus}
-                        type="button"
-                        onClick={() => onTransitionStatus(item.id, nextStatus)}
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-2xs font-medium bg-secondary text-secondary-foreground hover:bg-secondary/80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring transition-colors"
-                      >
-                        <span>{meta.label}</span>
-                        <ArrowRight className="h-2.5 w-2.5" />
-                      </button>
-                    );
-                  })}
+                  {transitionTargets.map((target) => (
+                    <button
+                      key={target.key}
+                      type="button"
+                      onClick={() => onTransitionStatus(item.id, target.key)}
+                      className="inline-flex items-center gap-1 min-h-11 sm:min-h-7 px-2 py-1 rounded-md text-2xs font-medium bg-secondary text-secondary-foreground hover:bg-secondary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors"
+                    >
+                      <span>{target.label}</span>
+                      <ArrowRight className="size-3" />
+                    </button>
+                  ))}
                 </div>
               </div>
             )}

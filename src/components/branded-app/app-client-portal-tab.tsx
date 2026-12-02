@@ -44,6 +44,7 @@ import {
   unlockClientStorePortalByCodeFn,
 } from "@/services/branded-app.functions";
 import { submitInstallmentProof } from "@/services/receivables.functions";
+import { checkGiftCardBalance, claimGiftCard } from "@/services/giftcard.functions";
 import { formatMoney } from "@/lib/money";
 import { formatDate } from "@/lib/datetime";
 import { generateQrCodeDataUri } from "@/lib/qr-code";
@@ -54,7 +55,15 @@ import {
   type PortalModuleKey,
 } from "@/lib/branded-app-niche-taxonomy";
 import { cn } from "@/lib/utils";
-import type { BrandedAppTemplateId } from "@/types/branded-app";
+import type { BrandedAppRuntimeBundleDTO, BrandedAppTemplateId } from "@/types/branded-app";
+import {
+  TripPoliciesAndPenaltyModal,
+  SectionPolicyInfoButton,
+  PenaltyMiniTimer,
+  type SectionPolicyPayload,
+} from "@/components/turismo/trip-policies-and-penalty-modal";
+import { TripPaymentReceiptCard } from "@/components/turismo/trip-payment-receipt-card";
+import { AppTravelerFullTripDialog } from "@/components/turismo/traveler-reaccommodation-and-curation";
 
 export interface AppClientPortalTabProps {
   storeId: string;
@@ -69,6 +78,8 @@ export interface AppClientPortalTabProps {
   allowSelfSignup?: boolean;
   onOpenDirectChat?: () => void;
   onAccessTokenChange?: (token: string | null) => void;
+  coupons?: BrandedAppRuntimeBundleDTO["coupons"];
+  giftCardProducts?: BrandedAppRuntimeBundleDTO["giftCardProducts"];
   className?: string;
 }
 
@@ -103,6 +114,8 @@ export function AppClientPortalTab({
   allowSelfSignup = true,
   onOpenDirectChat,
   onAccessTokenChange,
+  coupons = [],
+  giftCardProducts = [],
   className,
 }: AppClientPortalTabProps) {
   const taxonomy = useMemo(
@@ -127,6 +140,7 @@ export function AppClientPortalTab({
   const [ticketQrState, setTicketQrState] = useState<{ title: string; code: string } | null>(null);
   const [inspectedOrder, setInspectedOrder] = useState<any | null>(null);
   const [inspectedTrip, setInspectedTrip] = useState<any | null>(null);
+  const [activeTripPolicy, setActiveTripPolicy] = useState<SectionPolicyPayload | null>(null);
   const [embeddedViewer, setEmbeddedViewer] = useState<{ title: string; url: string } | null>(null);
   const [selectedModule, setSelectedModule] = useState<PortalFilterKey | null>(initialModule || null);
   const filter = selectedModule;
@@ -135,6 +149,28 @@ export function AppClientPortalTab({
   const [selectedInstallmentLabel, setSelectedInstallmentLabel] = useState<string>("");
   const [proofUrl, setProofUrl] = useState("");
   const [proofNotes, setProofNotes] = useState("");
+  const [giftCardCodeInput, setGiftCardCodeInput] = useState("");
+  const [giftCardBalanceResult, setGiftCardBalanceResult] = useState<{
+    status?: string;
+    wz_remaining?: number;
+    brl_reference_cents?: number;
+    message?: string;
+  } | null>(null);
+  const [ticketPrefill, setTicketPrefill] = useState<{
+    ticketType: string;
+    orderId?: string;
+    title: string;
+    openForm: boolean;
+  } | null>(null);
+
+  const openPrefilledSupportTicket = (prefill: {
+    ticketType: string;
+    orderId?: string;
+    title: string;
+  }) => {
+    setTicketPrefill({ ...prefill, openForm: true });
+    setSelectedModule("support_tickets");
+  };
 
   useEffect(() => {
     setSelectedModule(initialModule || null);
@@ -227,6 +263,8 @@ export function AppClientPortalTab({
       receivables: data.receivables.length,
       profile: docsCount,
       support_tickets: Number(data.support_tickets_count || 0),
+      coupons: coupons.length,
+      gift_cards: giftCardProducts.length,
     };
     const iconMap: Record<PortalModuleKey, React.ReactNode> = {
       orders: <ShoppingBag className="size-5" weight="bold" />,
@@ -238,6 +276,8 @@ export function AppClientPortalTab({
       receivables: <CreditCard className="size-5" weight="bold" />,
       profile: <UserCircle className="size-5" weight="bold" />,
       support_tickets: <Lifebuoy className="size-5" weight="bold" />,
+      coupons: <Ticket className="size-5" weight="bold" />,
+      gift_cards: <CreditCard className="size-5" weight="bold" />,
     };
 
     return taxonomy.moduleOrder.map((key) => ({
@@ -592,30 +632,31 @@ export function AppClientPortalTab({
                   ) : (
                     <span className="text-xs text-muted-foreground">Atendimento da agência</span>
                   )}
-                  {trip.voucher_url ? (
+                  <div className="flex flex-wrap items-center gap-2">
                     <Button
                       type="button"
-                      variant="outline"
-                      onClick={() =>
-                        setEmbeddedViewer({
-                          title: trip.title || "Voucher da Viagem",
-                          url: trip.voucher_url!,
-                        })
-                      }
-                      className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold cursor-pointer"
-                    >
-                      Abrir Voucher
-                    </Button>
-                  ) : (
-                    <Button
-                      type="button"
-                      variant="outline"
+                      variant="default"
                       onClick={() => setInspectedTrip(trip)}
                       className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold cursor-pointer"
                     >
-                      Ver Detalhes
+                      Minha Viagem
                     </Button>
-                  )}
+                    {trip.voucher_url && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() =>
+                          setEmbeddedViewer({
+                            title: trip.title || "Voucher da Viagem",
+                            url: trip.voucher_url!,
+                          })
+                        }
+                        className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold cursor-pointer"
+                      >
+                        Voucher
+                      </Button>
+                    )}
+                  </div>
                 </div>
               </article>
             ))}
@@ -649,6 +690,23 @@ export function AppClientPortalTab({
                 </p>
                 {typeof apt.price_cents === "number" && apt.price_cents > 0 && (
                   <p className="text-xs font-bold text-foreground">{formatMoney(apt.price_cents)}</p>
+                )}
+                {apt.status !== "cancelled" && apt.status !== "completed" && (
+                  <div className="pt-2 border-t border-border/60">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() =>
+                        openPrefilledSupportTicket({
+                          ticketType: "delivery_issue",
+                          title: `Remarcar/Cancelar: ${apt.service_title}`,
+                        })
+                      }
+                      className="w-full h-11 min-h-11 rounded-lg text-xs font-bold cursor-pointer"
+                    >
+                      Remarcar / Cancelar
+                    </Button>
+                  </div>
                 )}
               </article>
             ))}
@@ -858,14 +916,185 @@ export function AppClientPortalTab({
         </section>
       )}
 
+      {/* 7b. Cupons de Desconto da Empresa */}
+      {filter === "coupons" && (
+        <section aria-label={taxonomy.moduleLabels.coupons.title} className="space-y-3">
+          <h3 className="text-sm font-extrabold text-foreground">{taxonomy.moduleLabels.coupons.title}</h3>
+          {coupons.length === 0 ? (
+            <EmptyState
+              title="Nenhum cupom ativo no momento"
+              description={`Quando ${storeName} liberar códigos promocionais, eles aparecerão aqui.`}
+            />
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {coupons.map((coupon) => {
+                const discountLabel =
+                  coupon.discount_type === "percentage"
+                    ? `${coupon.discount_value}% OFF`
+                    : coupon.discount_type === "free_shipping"
+                      ? "Frete Grátis"
+                      : `${formatMoney(Math.round(Number(coupon.discount_value || 0) * 100))} OFF`;
+                return (
+                  <article
+                    key={coupon.id}
+                    className="rounded-2xl border border-border bg-card p-4 flex flex-col justify-between gap-3"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <Badge variant="secondary" className="font-mono font-bold">
+                          {discountLabel}
+                        </Badge>
+                        {coupon.expires_at && (
+                          <span className="text-xs text-muted-foreground font-mono">
+                            Até {formatDate(coupon.expires_at)}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-base font-black font-mono tracking-wider text-foreground">
+                        {coupon.code}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {coupon.min_order_cents && coupon.min_order_cents > 0
+                          ? `Pedido mínimo: ${formatMoney(coupon.min_order_cents)}`
+                          : "Aplicável diretamente no checkout deste aplicativo"}
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(coupon.code);
+                          toast.success(`Cupom ${coupon.code} copiado!`);
+                        } catch {
+                          toast.info(`Cupom: ${coupon.code}`);
+                        }
+                      }}
+                      className="w-full h-11 min-h-11 rounded-lg text-xs font-bold gap-2 cursor-pointer"
+                    >
+                      <Copy className="size-4" />
+                      <span>Copiar Código</span>
+                    </Button>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* 7c. Vales-Presente (Gift Cards) da Empresa */}
+      {filter === "gift_cards" && (
+        <section aria-label={taxonomy.moduleLabels.gift_cards.title} className="space-y-4">
+          <h3 className="text-sm font-extrabold text-foreground">{taxonomy.moduleLabels.gift_cards.title}</h3>
+
+          <div className="rounded-2xl border border-border bg-card p-4 space-y-3">
+            <div className="space-y-1">
+              <h4 className="text-xs font-extrabold text-foreground">Resgatar ou Consultar Saldo de Vale-Presente</h4>
+              <p className="text-xs text-muted-foreground">
+                Informe o código do seu vale-presente emitido por {storeName}.
+              </p>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <Input
+                value={giftCardCodeInput}
+                onChange={(e) => setGiftCardCodeInput(e.target.value.toUpperCase())}
+                placeholder="Ex.: WGC-XXXX-XXXX-XXXX"
+                aria-label="Código do vale-presente"
+                className="h-11 min-h-11 font-mono text-xs flex-1"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                onClick={async () => {
+                  const clean = giftCardCodeInput.trim();
+                  if (!clean) {
+                    toast.error("Informe o código do vale-presente.");
+                    return;
+                  }
+                  try {
+                    const res = await checkGiftCardBalance({ data: { code: clean } });
+                    setGiftCardBalanceResult(res as any);
+                    toast.success("Saldo consultado!");
+                  } catch (err: any) {
+                    toast.error(err?.message || "Não foi possível consultar o vale.");
+                  }
+                }}
+                className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold cursor-pointer"
+              >
+                Consultar Saldo
+              </Button>
+              <Button
+                type="button"
+                onClick={async () => {
+                  const clean = giftCardCodeInput.trim();
+                  if (!clean) {
+                    toast.error("Informe o código para resgatar.");
+                    return;
+                  }
+                  try {
+                    await claimGiftCard({ data: { code: clean } });
+                    toast.success("Vale-presente resgatado com sucesso!");
+                    setGiftCardCodeInput("");
+                    setGiftCardBalanceResult(null);
+                  } catch (err: any) {
+                    toast.error(err?.message || "Não foi possível resgatar o vale.");
+                  }
+                }}
+                className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold cursor-pointer"
+              >
+                Resgatar Vale
+              </Button>
+            </div>
+            {giftCardBalanceResult && (
+              <div className="rounded-xl border border-border bg-muted/40 p-3 flex items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-foreground">
+                  Status: {giftCardBalanceResult.status || "Ativo"}
+                </span>
+                {typeof giftCardBalanceResult.brl_reference_cents === "number" && (
+                  <span className="font-mono font-black text-primary">
+                    Saldo: {formatMoney(giftCardBalanceResult.brl_reference_cents)}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+
+          {giftCardProducts.length === 0 ? (
+            <EmptyState
+              title="Nenhum modelo de vale-presente publicado"
+              description={`Você ainda pode resgatar ou consultar códigos recebidos de ${storeName} acima.`}
+            />
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {giftCardProducts.map((gc) => (
+                <article key={gc.id} className="rounded-2xl border border-border bg-card p-4 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="text-sm font-bold text-foreground">{gc.name}</h4>
+                    <Badge variant="secondary">Vale-Presente</Badge>
+                  </div>
+                  {gc.headline && <p className="text-xs text-muted-foreground">{gc.headline}</p>}
+                  {gc.description && <p className="text-xs text-muted-foreground line-clamp-2">{gc.description}</p>}
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
       {/* 8. Chamados de Suporte / SAC Escopados */}
       {filter === "support_tickets" && (
         <section aria-label={taxonomy.moduleLabels.support_tickets.title} className="space-y-3">
           <AppClientPortalTicketsView
+            key={ticketPrefill ? `${ticketPrefill.ticketType}-${ticketPrefill.title}` : "default"}
             storeId={storeId}
             storeName={storeName}
             accessToken={accessToken}
             orders={data.orders?.map((o) => ({ id: o.id, order_number: o.order_number ?? undefined }))}
+            initialTicketType={ticketPrefill?.ticketType}
+            initialOrderId={ticketPrefill?.orderId}
+            initialTitle={ticketPrefill?.title}
+            initialOpenForm={ticketPrefill?.openForm}
           />
         </section>
       )}
@@ -1008,58 +1237,43 @@ export function AppClientPortalTab({
                   {formatMoney(Number(inspectedOrder.total_cents || 0))}
                 </span>
               </div>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  const num = inspectedOrder.order_number || String(inspectedOrder.id || "").slice(0, 8).toUpperCase();
+                  setInspectedOrder(null);
+                  openPrefilledSupportTicket({
+                    ticketType: "return_exchange",
+                    orderId: inspectedOrder.id,
+                    title: `Troca/Devolução Pedido #${num}`,
+                  });
+                }}
+                className="w-full h-11 min-h-11 rounded-lg text-xs font-bold cursor-pointer"
+              >
+                Solicitar Troca ou Devolução
+              </Button>
             </div>
           )}
         </DialogContent>
       </Dialog>
 
       {/* Modal Inline Detalhes da Viagem dentro do App da Empresa */}
-      <Dialog open={Boolean(inspectedTrip)} onOpenChange={() => setInspectedTrip(null)}>
-        <DialogContent className="max-w-md rounded-2xl">
-          <DialogHeader>
-            <DialogTitle className="text-base font-bold">{inspectedTrip?.title || "Viagem"}</DialogTitle>
-            <DialogDescription className="text-xs text-muted-foreground">
-              {inspectedTrip?.destination || storeName}
-            </DialogDescription>
-          </DialogHeader>
-          {inspectedTrip && (
-            <div className="space-y-3 text-xs">
-              <div className="rounded-xl border border-border bg-muted/30 p-3 space-y-2">
-                {inspectedTrip.locator_code && (
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-muted-foreground">Localizador</span>
-                    <span className="font-mono font-bold text-foreground">{inspectedTrip.locator_code}</span>
-                  </div>
-                )}
-                {inspectedTrip.departure_date && (
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-muted-foreground">Embarque</span>
-                    <span className="font-mono text-foreground">{formatDate(inspectedTrip.departure_date)}</span>
-                  </div>
-                )}
-                {inspectedTrip.return_date && (
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-muted-foreground">Retorno</span>
-                    <span className="font-mono text-foreground">{formatDate(inspectedTrip.return_date)}</span>
-                  </div>
-                )}
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-muted-foreground">Status</span>
-                  <Badge variant="outline">{STATUS_LABELS[inspectedTrip.status] || inspectedTrip.status}</Badge>
-                </div>
-              </div>
-              {typeof inspectedTrip.total_cents === "number" && inspectedTrip.total_cents > 0 && (
-                <div className="flex items-center justify-between pt-2 border-t border-border/60">
-                  <span className="font-semibold text-muted-foreground">Valor</span>
-                  <span className="text-base font-black font-mono text-foreground">
-                    {formatMoney(inspectedTrip.total_cents)}
-                  </span>
-                </div>
-              )}
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
+      <AppTravelerFullTripDialog
+        trip={inspectedTrip}
+        storeName={storeName}
+        storeWhatsapp={storeWhatsapp}
+        open={Boolean(inspectedTrip)}
+        onOpenChange={(o) => {
+          if (!o) setInspectedTrip(null);
+        }}
+        onOpenSupport={(title) =>
+          openPrefilledSupportTicket({
+            ticketType: "delivery_issue",
+            title,
+          })
+        }
+      />
 
       {/* Modal Integrado para Visualização de Propostas, Contratos & Vouchers sem sair do App */}
       <Dialog open={Boolean(embeddedViewer)} onOpenChange={() => setEmbeddedViewer(null)}>
@@ -1081,6 +1295,14 @@ export function AppClientPortalTab({
           )}
         </DialogContent>
       </Dialog>
+
+      <TripPoliciesAndPenaltyModal
+        open={Boolean(activeTripPolicy)}
+        onOpenChange={(open) => {
+          if (!open) setActiveTripPolicy(null);
+        }}
+        policy={activeTripPolicy}
+      />
     </div>
   );
 }

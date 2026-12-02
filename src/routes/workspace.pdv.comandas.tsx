@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ArrowLeft, Receipt, Check, CreditCard, Banknote, QrCode, Printer, Download, UtensilsCrossed, Clock, Plus, ShoppingBag, AlertTriangle, Users, LayoutGrid, ListFilter, ExternalLink, Columns, UserPlus, Search, Calendar, CalendarDays } from "lucide-react";
 import { getSalonTablesOverview, closePdvComanda, openTableComanda, requestTableBill } from "@/services/order.functions";
-import { getStoreSettings } from "@/services/store.functions";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { listCustomers } from "@/services/crm.functions";
 import { getStoreFloorPlan, listStoreReservations, createStoreReservation, updateReservationStatus } from "@/services/reservations.functions";
 import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
@@ -24,12 +24,14 @@ import { FiscalActionCluster } from "@/components/workspace/FiscalActionCluster"
 import TableReservationsPage from "@/components/reservations/table-reservations-manager";
 
 export const Route = createFileRoute("/workspace/pdv/comandas")({
+ staleTime: 60_000,
+ gcTime: 300_000,
  head: () => ({ meta: [{ title: "Comandas | PDV | Workspace Waesy" }] }),
- loader: async () => {
+ loader: async ({ context }) => {
  try {
  const [tables, store] = await Promise.all([
  getSalonTablesOverview().catch(() => null),
- getStoreSettings().catch(() => null),
+ ensureWorkspaceStoreSettings((context as any)?.queryClient),
  ]);
  return { tables: tables || null, store };
  } catch {

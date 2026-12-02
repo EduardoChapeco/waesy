@@ -1,4 +1,33 @@
-import type { Flight } from "@/services/proposals";
+import { resolveFlightSegmentDirection } from "@/lib/tourism/proposal-normalization";
+
+export interface FlightConnectionSegmentLike {
+  origin?: string;
+  destination?: string;
+  date?: string;
+  departure_time?: string;
+  arrival_time?: string;
+  flight_number?: string;
+}
+
+/**
+ * Resolve direção canônica de um trecho aéreo (`ida` | `volta` | `trecho`).
+ */
+export function resolveFlightDirection(
+  seg: Record<string, any> | null | undefined,
+  idx: number,
+  totalOrList: number | Array<Record<string, any>> = [],
+): "ida" | "volta" | "trecho" {
+  const list = Array.isArray(totalOrList) ? totalOrList : [];
+  const dir = resolveFlightSegmentDirection(seg, idx, list);
+  if (!Array.isArray(totalOrList) && totalOrList > 2 && idx > 0 && idx < totalOrList - 1) {
+    const rawType = String(seg?.type || "").trim().toLowerCase();
+    const legLower = String(seg?.leg || "").trim().toLowerCase();
+    if (rawType !== "return" && rawType !== "outbound" && !/\b(?:ida|volta|retorno|outbound|return)\b/.test(legLower)) {
+      return "trecho";
+    }
+  }
+  return dir;
+}
 
 /**
  * Converte horário HH:MM em minutos desde 00:00.
@@ -14,8 +43,8 @@ export function parseTimeToMinutes(t?: string): number | null {
  * Detecta conexões aéreas apertadas (< 45 min), inconsistentes (< 0) ou muito longas (>= 6h).
  */
 export function getConnectionWarning(
-  prev?: Flight,
-  curr?: Flight,
+  prev?: FlightConnectionSegmentLike,
+  curr?: FlightConnectionSegmentLike,
 ): { type: "tight" | "negative" | "long"; message: string } | null {
   if (!prev || !curr) return null;
   if (!prev.destination || !curr.origin) return null;
@@ -317,5 +346,192 @@ export function analyzeFlightDifferences(
     risk_score: riskScore,
     warnings,
     deterministic_summary: deterministicSummary,
+  };
+}
+
+// ─── Normalização Canônica de Paradas, Conexões, Direção e Tempos de Espera ────
+
+export interface FlightConnectionDetail {
+  iata: string;
+  city?: string;
+  layover_duration?: string;
+  notes?: string;
+}
+
+export interface FlightStopsResolvable {
+  stops_count?: number | string | null;
+  stops?: number | string | null;
+  connections_count?: number | string | null;
+  connection_airports?: string[] | null;
+  connection_details?: FlightConnectionDetail[] | null;
+  connection_wait?: string | null;
+  layover_duration?: string | null;
+  legs?: Array<{
+    from_iata?: string;
+    to_iata?: string;
+    arrival_time?: string;
+    departure_time?: string;
+    layover_duration_after?: string;
+  }> | null;
+}
+
+/**
+ * Resolve o número real de paradas/conexões a partir de todas as fontes disponíveis,
+ * impedindo que trechos com `stops_count > 0` sem IATA preenchido sejam tratados como diretos.
+ */
+export function resolveFlightStopsCount(segment?: FlightStopsResolvable | null): number {
+  if (!segment || typeof segment !== "object") return 0;
+  const rawExplicit = Number(segment.stops_count ?? segment.stops ?? segment.connections_count ?? 0);
+  const explicitStops = Number.isFinite(rawExplicit) && rawExplicit > 0 ? Math.round(rawExplicit) : 0;
+  const airportsCount = Array.isArray(segment.connection_airports)
+    ? segment.connection_airports.filter((c) => String(c || "").trim().length >= 2).length
+    : 0;
+  const detailsCount = Array.isArray(segment.connection_details)
+    ? segment.connection_details.filter((d) => String(d?.iata || "").trim().length >= 2).length
+    : 0;
+  const legsStops = Array.isArray(segment.legs) && segment.legs.length > 1 ? segment.legs.length - 1 : 0;
+  return Math.max(explicitStops, airportsCount, detailsCount, legsStops);
+}
+
+/**
+ * Calcula duração formatada (`Xh Ymin`) entre chegada de uma perna e partida da próxima.
+ */
+export function computeLayoverDurationText(arrivalTime?: string | null, departureTime?: string | null): string | undefined {
+  const arrMin = parseTimeToMinutes(arrivalTime || undefined);
+  const depMin = parseTimeToMinutes(departureTime || undefined);
+  if (arrMin === null || depMin === null) return undefined;
+  let diff = depMin - arrMin;
+  if (diff < 0) diff += 24 * 60;
+  if (diff <= 0 || diff >= 24 * 60) return undefined;
+  const hours = Math.floor(diff / 60);
+  const mins = diff % 60;
+  if (hours > 0 && mins > 0) return `${hours}h ${mins}min`;
+  if (hours > 0) return `${hours}h`;
+  return `${mins}min`;
+}
+
+/**
+ * Resolve o texto de tempo de conexão para o índice de escala informado.
+ */
+export function resolveConnectionLayoverText(
+  idx: number,
+  segment?: FlightStopsResolvable | null,
+): string | undefined {
+  if (!segment) return undefined;
+  const fromDetail = segment.connection_details?.[idx]?.layover_duration?.trim();
+  if (fromDetail) return fromDetail;
+  const fromLeg = segment.legs?.[idx]?.layover_duration_after?.trim();
+  if (fromLeg) return fromLeg;
+  const legComputed =
+    segment.legs?.[idx] && segment.legs?.[idx + 1]
+      ? computeLayoverDurationText(segment.legs[idx].arrival_time, segment.legs[idx + 1].departure_time)
+      : undefined;
+  if (legComputed) return legComputed;
+  const fallbackWait = (segment.connection_wait || segment.layover_duration || "").trim();
+  return idx === 0 && fallbackWait ? fallbackWait : undefined;
+}
+
+/**
+ * Mantém `connection_details` sincronizado com a lista de códigos IATA de conexão.
+ */
+export function syncFlightConnectionDetails(
+  airports: string[],
+  existingDetails?: FlightConnectionDetail[] | null,
+  fallbackWait?: string | null,
+): FlightConnectionDetail[] {
+  const cleanAirports = airports
+    .map((code) => String(code || "").trim().toUpperCase())
+    .filter((code) => code.length >= 2);
+  const byIata = new Map<string, FlightConnectionDetail>();
+  for (const item of existingDetails || []) {
+    const key = String(item?.iata || "").trim().toUpperCase();
+    if (key) byIata.set(key, item);
+  }
+  return cleanAirports.map((iata, idx) => {
+    const prev = byIata.get(iata);
+    const wait =
+      prev?.layover_duration?.trim() ||
+      (idx === 0 && fallbackWait ? String(fallbackWait).trim() : undefined);
+    return {
+      iata,
+      ...(prev?.city ? { city: prev.city } : {}),
+      ...(wait ? { layover_duration: wait } : {}),
+      ...(prev?.notes ? { notes: prev.notes } : {}),
+    };
+  });
+}
+
+/**
+ * Formata resumo curto e honesto de paradas, aeroportos e tempo de conexão para badges e PDFs.
+ */
+export function formatFlightStopsSummary(
+  segment?: FlightStopsResolvable | null,
+  options?: { compactDirectLabel?: boolean },
+): string {
+  const stopsCount = resolveFlightStopsCount(segment);
+  if (stopsCount === 0) {
+    return options?.compactDirectLabel ? "Direto" : "Voo direto";
+  }
+
+  const conns = Array.isArray(segment?.connection_airports)
+    ? segment!.connection_airports.map((c) => String(c || "").trim().toUpperCase()).filter(Boolean)
+    : [];
+  const waitTexts = Array.from({ length: Math.max(1, conns.length) })
+    .map((_, idx) => resolveConnectionLayoverText(idx, segment))
+    .filter((t): t is string => Boolean(t));
+
+  const baseLabel = `${stopsCount} ${stopsCount === 1 ? "parada" : "paradas"}`;
+  if (conns.length > 0) {
+    const connParts = conns.map((iata, idx) => {
+      const wait = resolveConnectionLayoverText(idx, segment);
+      return wait ? `${iata} · ${wait}` : iata;
+    });
+    return `${baseLabel} (${connParts.join(", ")})`;
+  }
+  if (waitTexts.length > 0) {
+    return `${baseLabel} (${waitTexts[0]})`;
+  }
+  return baseLabel;
+}
+
+/**
+ * Converte texto ou boolean de bagagem em configuração estruturada de franquia.
+ */
+export function parseFlightBaggageConfig(raw: unknown): {
+  personal_item_count?: number;
+  carry_on_count?: number;
+  carry_on_weight_kg?: number;
+  checked_bag_count?: number;
+  checked_bag_weight_kg?: number;
+  notes?: string;
+} | undefined {
+  if (raw === undefined || raw === null || raw === "") return undefined;
+  if (typeof raw === "boolean") {
+    return raw
+      ? { personal_item_count: 1, carry_on_count: 1, checked_bag_count: 1, carry_on_weight_kg: 10, checked_bag_weight_kg: 23 }
+      : { personal_item_count: 1, carry_on_count: 1, checked_bag_count: 0 };
+  }
+  const text = String(raw).trim();
+  if (!text) return undefined;
+  const lower = text.toLowerCase();
+  const hasChecked =
+    lower.includes("23") ||
+    lower.includes("despach") ||
+    lower.includes("porão") ||
+    lower.includes("porao") ||
+    lower.includes("mala grande");
+  const carryOnly =
+    lower.includes("10") ||
+    lower.includes("mão") ||
+    lower.includes("mao") ||
+    lower.includes("bordo");
+
+  return {
+    personal_item_count: 1,
+    carry_on_count: hasChecked || carryOnly ? 1 : 0,
+    carry_on_weight_kg: hasChecked || carryOnly ? 10 : undefined,
+    checked_bag_count: hasChecked ? 1 : 0,
+    checked_bag_weight_kg: hasChecked ? 23 : undefined,
+    notes: text,
   };
 }

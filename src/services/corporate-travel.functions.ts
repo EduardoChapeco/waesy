@@ -7,7 +7,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
-import { getServerIdentity, requireStaff, assertStoreAccess } from "@/lib/server-access";
+import { getServerIdentity, requireStaff, assertStoreAccess, requirePlatformAdmin } from "@/lib/server-access";
 import type {
   AgencyCorporateCapabilityDTO,
   CorporateTravelAccountDTO,
@@ -54,7 +54,15 @@ export const updateAgencyCorporateCapability = createServerFn({ method: "POST" }
     })
   )
   .handler(async ({ data }): Promise<{ success: boolean; capability: AgencyCorporateCapabilityDTO }> => {
-    const identity = await requireStaff();
+    const identity = data.status === "pending"
+      ? await getServerIdentity()
+      : await requirePlatformAdmin();
+    if (data.status === "pending") {
+      assertStoreAccess(identity);
+      if (identity.role !== "platform_admin" && identity.store_id !== data.storeId) {
+        throw new Error("Acesso negado: você só pode solicitar homologação para sua própria agência.");
+      }
+    }
     const supabase = getServerClient();
 
     const { data: upserted, error } = await supabase
@@ -152,7 +160,11 @@ export const listAgencyCorporateAccounts = createServerFn({ method: "GET" })
   .validator(z.object({ agencyId: z.string().uuid() }))
   .handler(async ({ data }): Promise<CorporateTravelAccountDTO[]> => {
     const supabase = getServerClient();
-    await requireStaff();
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity);
+    if (identity.role !== "platform_admin" && identity.store_id !== data.agencyId) {
+      throw new Error("Acesso negado às contas corporativas de outra agência.");
+    }
 
     const { data: rows, error } = await supabase
       .from("corporate_travel_accounts")
@@ -185,7 +197,25 @@ export const updateCorporateAccount = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }): Promise<{ success: boolean }> => {
     const supabase = getServerClient();
-    await requireStaff();
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity);
+
+    const { data: targetAccount } = await supabase
+      .from("corporate_travel_accounts")
+      .select("id, agency_id, company_id")
+      .eq("id", data.accountId)
+      .maybeSingle();
+
+    if (!targetAccount) {
+      throw new Error("Conta corporativa não encontrada.");
+    }
+    if (
+      identity.role !== "platform_admin" &&
+      identity.store_id !== targetAccount.agency_id &&
+      identity.store_id !== targetAccount.company_id
+    ) {
+      throw new Error("Acesso negado: conta corporativa pertence a outro tenant.");
+    }
 
     const payload: Record<string, any> = { updated_at: new Date().toISOString() };
     if (data.status) payload.status = data.status;
@@ -271,7 +301,25 @@ export const saveCorporateMember = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }): Promise<{ success: boolean; id: string }> => {
     const supabase = getServerClient();
-    await requireStaff();
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity);
+
+    const { data: targetAccount } = await supabase
+      .from("corporate_travel_accounts")
+      .select("id, agency_id, company_id")
+      .eq("id", data.accountId)
+      .maybeSingle();
+
+    if (!targetAccount) {
+      throw new Error("Conta corporativa não encontrada.");
+    }
+    if (
+      identity.role !== "platform_admin" &&
+      identity.store_id !== targetAccount.agency_id &&
+      identity.store_id !== targetAccount.company_id
+    ) {
+      throw new Error("Acesso negado: membro corporativo pertence a outro tenant.");
+    }
 
     const { data: member, error } = await supabase
       .from("corporate_travel_members")
@@ -338,7 +386,25 @@ export const saveTravelerProfile = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }): Promise<{ success: boolean; id: string }> => {
     const supabase = getServerClient();
-    await requireStaff();
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity);
+
+    const { data: targetAccount } = await supabase
+      .from("corporate_travel_accounts")
+      .select("id, agency_id, company_id")
+      .eq("id", data.accountId)
+      .maybeSingle();
+
+    if (!targetAccount) {
+      throw new Error("Conta corporativa não encontrada.");
+    }
+    if (
+      identity.role !== "platform_admin" &&
+      identity.store_id !== targetAccount.agency_id &&
+      identity.store_id !== targetAccount.company_id
+    ) {
+      throw new Error("Acesso negado: membro corporativo pertence a outro tenant.");
+    }
 
     const payload = {
       company_id: data.companyId,
@@ -423,7 +489,25 @@ export const saveTravelerDocument = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }): Promise<{ success: boolean; id: string }> => {
     const supabase = getServerClient();
-    await requireStaff();
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity);
+
+    const { data: targetAccount } = await supabase
+      .from("corporate_travel_accounts")
+      .select("id, agency_id, company_id")
+      .eq("id", data.accountId)
+      .maybeSingle();
+
+    if (!targetAccount) {
+      throw new Error("Conta corporativa não encontrada.");
+    }
+    if (
+      identity.role !== "platform_admin" &&
+      identity.store_id !== targetAccount.agency_id &&
+      identity.store_id !== targetAccount.company_id
+    ) {
+      throw new Error("Acesso negado: membro corporativo pertence a outro tenant.");
+    }
 
     const { data: doc, error } = await supabase
       .from("traveler_documents")

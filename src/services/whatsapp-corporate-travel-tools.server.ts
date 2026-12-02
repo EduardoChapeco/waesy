@@ -324,17 +324,64 @@ export async function toolIngestWhatsAppExpenseReceipt(params: {
 }> {
   const supabase = getServerClient();
 
+  // Carrega bytes reais do comprovante (HTTP URL ou Data URI) antes do OCR
+  let fileBase64 = params.imageUrl;
+  let mimeType: "application/pdf" | "image/jpeg" | "image/png" | "image/webp" | "image/tiff" = "image/jpeg";
+  if (params.imageUrl.startsWith("data:")) {
+    const match = /^data:([^;,]+);base64,(.+)$/i.exec(params.imageUrl);
+    if (match) {
+      const m = match[1].toLowerCase();
+      if (m === "application/pdf" || m === "image/png" || m === "image/webp" || m === "image/tiff") {
+        mimeType = m;
+      }
+      fileBase64 = match[2];
+    }
+  } else if (/^https?:\/\//i.test(params.imageUrl)) {
+    const res = await fetch(params.imageUrl, { signal: AbortSignal.timeout(15_000) }).catch(() => null);
+    if (!res || !res.ok) {
+      throw new Error("Não foi possível baixar o arquivo do comprovante enviado no WhatsApp.");
+    }
+    const ct = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+    if (ct === "application/pdf" || ct === "image/png" || ct === "image/webp" || ct === "image/tiff") {
+      mimeType = ct;
+    } else if (params.imageUrl.toLowerCase().includes(".pdf")) {
+      mimeType = "application/pdf";
+    }
+    fileBase64 = Buffer.from(await res.arrayBuffer()).toString("base64");
+  }
+
   // Executar OCR Multimodal Canônico (DL-11/12)
   const ocrResult = await parseUniversalDocumentOCR({
     data: {
-      files: [{ base64: params.imageUrl }],
+      files: [{ base64: fileBase64, mimeType }],
       nicheHint: "tourism",
+      contextHint: params.notes || "Comprovante de despesa corporativa",
     },
   });
 
-  const amountCents = Number((ocrResult as any)?.totalAmountCents);
-  const merchant = String((ocrResult as any)?.merchantName || (ocrResult as any)?.hotelName || (ocrResult as any)?.airlineName || "").trim();
-  const category = String((ocrResult as any)?.expenseCategory || ((ocrResult as any)?.hotelName ? "hospedagem" : (ocrResult as any)?.airlineName ? "transporte_aereo" : "")).trim();
+  const amountCents = Number(
+    ocrResult.financials?.totalCents ??
+      ocrResult.financial?.totalAmountCents ??
+      (ocrResult.rawExtracted as any)?.totalAmountCents ??
+      0,
+  );
+  const merchant = String(
+    (ocrResult.companyName && ocrResult.companyName !== "Não identificado" ? ocrResult.companyName : "") ||
+      ocrResult.hotel?.name ||
+      ocrResult.flightSegments?.[0]?.airline ||
+      ocrResult.title ||
+      "",
+  ).trim();
+  const category = String(
+    (ocrResult.rawExtracted as any)?.expenseCategory ||
+      (ocrResult.hotel?.name
+        ? "hospedagem"
+        : ocrResult.flightSegments?.length
+          ? "transporte_aereo"
+          : ocrResult.niche === "tourism"
+            ? "viagem_corporativa"
+            : "despesa_geral"),
+  ).trim();
   if (!Number.isFinite(amountCents) || amountCents <= 0 || !merchant || !category) {
     throw new Error("O comprovante não retornou valor, estabelecimento e categoria suficientes para lançamento.");
   }

@@ -93,6 +93,8 @@ export async function _getStoreSettings(input?: { store_id?: string | null }) {
     weighable_pricing_mode: settings.weighable_pricing_mode || "bands",
     service_payment_policy: settings.service_payment_policy || "online_full",
     service_deposit_percentage: settings.service_deposit_percentage ?? 30,
+    service_full_payment_before_departure: settings.service_full_payment_before_departure ?? true,
+    service_balance_deadline_days: settings.service_balance_deadline_days ?? 0,
     wholesale_enabled: !!(
       settings.wholesale_enabled ||
       settings.wholesale_mode ||
@@ -156,6 +158,10 @@ export const saveStoreSettingsSchema = z.object({
  delivery: z.boolean().default(true),
  takeout: z.boolean().default(true),
  dine_in: z.boolean().default(true),
+ in_person: z.boolean().optional(),
+ remote_online: z.boolean().optional(),
+ auto_checkout: z.boolean().optional(),
+ corporate_b2b: z.boolean().optional(),
  })
  .optional(),
  orderTypes: z
@@ -163,6 +169,10 @@ export const saveStoreSettingsSchema = z.object({
  delivery: z.boolean().default(true),
  takeout: z.boolean().default(true),
  dine_in: z.boolean().default(true),
+ in_person: z.boolean().optional(),
+ remote_online: z.boolean().optional(),
+ auto_checkout: z.boolean().optional(),
+ corporate_b2b: z.boolean().optional(),
  })
  .optional(),
  checkout_config: z.record(z.any()).optional(),
@@ -176,6 +186,8 @@ export const saveStoreSettingsSchema = z.object({
   weighable_pricing_mode: z.string().optional(),
   service_payment_policy: z.string().optional(),
   service_deposit_percentage: z.number().optional(),
+  service_full_payment_before_departure: z.boolean().optional(),
+  service_balance_deadline_days: z.number().int().min(0).max(180).optional(),
 });
 
 export async function _saveStoreSettings(data: z.infer<typeof saveStoreSettingsSchema>) {
@@ -219,6 +231,8 @@ export async function _saveStoreSettings(data: z.infer<typeof saveStoreSettingsS
   weighable_pricing_mode,
   service_payment_policy,
   service_deposit_percentage,
+  service_full_payment_before_departure,
+  service_balance_deadline_days,
   latitude,
   longitude,
   zipCode,
@@ -352,6 +366,8 @@ export async function _saveStoreSettings(data: z.infer<typeof saveStoreSettingsS
   weighable_pricing_mode: weighable_pricing_mode !== undefined ? weighable_pricing_mode : currentStore?.settings?.weighable_pricing_mode,
   service_payment_policy: service_payment_policy !== undefined ? service_payment_policy : currentStore?.settings?.service_payment_policy,
   service_deposit_percentage: service_deposit_percentage !== undefined ? service_deposit_percentage : currentStore?.settings?.service_deposit_percentage,
+  service_full_payment_before_departure: service_full_payment_before_departure !== undefined ? service_full_payment_before_departure : currentStore?.settings?.service_full_payment_before_departure,
+  service_balance_deadline_days: service_balance_deadline_days !== undefined ? service_balance_deadline_days : currentStore?.settings?.service_balance_deadline_days,
  };
 
  const { error } = await db
@@ -911,6 +927,87 @@ export const savePaymentSettings = createServerFn({ method: "POST" })
 
  return { status: "success" as const };
  });
+
+export const getGlobalPaymentPolicy = createServerFn({ method: "GET" })
+  .handler(async () => {
+    const { resolveStorePaymentPolicy } = await import("@/lib/pricing/payment-policy");
+    const identity = await getServerIdentity();
+    if (!identity?.store_id) {
+      return resolveStorePaymentPolicy(null);
+    }
+    const db = getServerClient();
+    const { data: store } = await db
+      .from("stores")
+      .select("id, pix_key, payment_instructions, settings")
+      .eq("id", identity.store_id)
+      .maybeSingle();
+
+    return resolveStorePaymentPolicy(store);
+  });
+
+export const saveGlobalPaymentPolicy = createServerFn({ method: "POST" })
+  .validator(async (raw: unknown) => {
+    const { GlobalPaymentPolicySchema } = await import("@/lib/pricing/payment-policy");
+    return GlobalPaymentPolicySchema.parse(raw);
+  })
+  .handler(async ({ data: policy }) => {
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "finance"]);
+
+    const db = getServerClient();
+    const { data: store } = await db
+      .from("stores")
+      .select("id, settings")
+      .eq("id", identity.store_id)
+      .single();
+
+    const currentSettings = (store?.settings || {}) as Record<string, any>;
+    const onlineCard = policy.channels.online_store.methods.credit_card;
+    const onlinePix = policy.channels.online_store.methods.pix;
+
+    // Espelha campos legados para retrocompatibilidade 100% sem quebrar consumidores antigos
+    const updatedSettings = {
+      ...currentSettings,
+      payment_policy_v2: policy,
+      payment_processing_mode: policy.processing_mode,
+      service_payment_policy: policy.channels.online_store.methods.deposit_and_balance.enabled
+        ? "deposit_and_balance"
+        : "online_full",
+      service_deposit_percentage: Math.round(policy.deposit_policy.default_deposit_bps / 100),
+      service_full_payment_before_departure: policy.deposit_policy.require_full_payment_before_departure,
+      service_balance_deadline_days: policy.deposit_policy.default_balance_deadline_days,
+      payment_settings: {
+        ...(currentSettings.payment_settings || {}),
+        pix_discount_percentage: Number((onlinePix.max_discount_bps / 100).toFixed(2)),
+        max_installments: onlineCard.max_installments,
+        interest_free_installments: onlineCard.interest_free_installments,
+        installment_interest_rate: Number((onlineCard.monthly_interest_rate_bps / 100).toFixed(2)),
+      },
+      custom_checkout_fields: policy.onboarding_requirements.custom_fields,
+      checkout_config: {
+        ...(currentSettings.checkout_config || {}),
+        cpf_on_receipt: {
+          ...(currentSettings.checkout_config?.cpf_on_receipt || {}),
+          required: policy.onboarding_requirements.require_cpf_on_checkout,
+        },
+      },
+    };
+
+    const { error } = await db
+      .from("stores")
+      .update({
+        pix_key: policy.pix_key || null,
+        payment_instructions: policy.payment_instructions || null,
+        settings: updatedSettings,
+      })
+      .eq("id", identity.store_id);
+
+    if (error) {
+      throw new Error(`Falha ao salvar política global de pagamento: ${error.message}`);
+    }
+
+    return { status: "success" as const, policy };
+  });
 
 /**
  * Public-facing: Returns PIX key and payment instructions for a specific order.

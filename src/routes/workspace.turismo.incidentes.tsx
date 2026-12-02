@@ -10,7 +10,7 @@ import { Badge } from '@/components/ui/badge';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { WorkspaceCanonicalToolbar } from '@/components/workspace/workspace-canonical-toolbar';
 import { EmptyState } from '@/components/state/states';
-import { getStoreSettings } from '@/services/store.functions';
+import { ensureWorkspaceStoreSettings } from '@/lib/workspace-route-cache';
 import { listTourismIncidents, createTourismIncident, getIncidentDetail, addIncidentEvent, updateIncidentStatus, INCIDENT_TYPE_LABELS, INCIDENT_STATUS_LABELS, type TourismIncidentItem, type TourismIncidentEvent, type TourismIncidentType, type TourismIncidentPriority, type TourismIncidentStatus, type TourismEventType } from '@/services/tourism-incidents.functions';
 import { useWorkspaceStore } from '@/lib/store-context';
 
@@ -18,9 +18,9 @@ export const Route = createFileRoute('/workspace/turismo/incidentes')({
   head: () => ({
     meta: [{ title: 'Incidentes Turísticos | Workspace' }],
   }),
-  loader: async () => {
+  loader: async ({ context }) => {
     try {
-    const store = await getStoreSettings().catch(() => null);
+    const store = await ensureWorkspaceStoreSettings((context as any)?.queryClient);
     return { store };
     } catch (err) {
       console.error("[loader:workspace.turismo.incidentes] Unhandled error:", err);

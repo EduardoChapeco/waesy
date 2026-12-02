@@ -320,6 +320,11 @@ export function CommercialBudgetPadSheet({
 
   // Salvar Orçamento no Banco
   const handleSaveInvoice = async () => {
+    if (isSaving) return;
+    if (savedInvoice?.id) {
+      toast.info(`Orçamento ${savedInvoice.invoice_code} já está salvo.`);
+      return;
+    }
     if (!clientName.trim()) {
       toast.error("Informe o nome do cliente.");
       return;

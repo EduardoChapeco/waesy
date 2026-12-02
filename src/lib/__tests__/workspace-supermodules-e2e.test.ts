@@ -56,7 +56,7 @@ describe("DEC-577 — Workspace Supermodules, Auto-Hiding Activation & Zero-404 
     const activationPillar = incompletePillars.find((p) => p.id === "ativacao");
     expect(activationPillar).toBeDefined();
     expect(activationPillar?.badge).toBe("60%");
-    expect(incompletePillars.length).toBe(10); // 9 supermódulos + Ativação temporária
+    expect(incompletePillars.length).toBe(11); // 10 supermódulos + Ativação temporária
 
     // 1. Oculta ao atingir 100% (onboarding_progress >= 100)
     const progress100Store = {
@@ -69,7 +69,7 @@ describe("DEC-577 — Workspace Supermodules, Auto-Hiding Activation & Zero-404 
       progress100Store,
     );
     expect(completedPillars.some((p) => p.id === "ativacao")).toBe(false);
-    expect(completedPillars.length).toBe(9);
+    expect(completedPillars.length).toBe(10);
 
     // 2. Oculta quando marcado onboarding_completed = true
     const flagCompletedStore = {
@@ -95,7 +95,7 @@ describe("DEC-577 — Workspace Supermodules, Auto-Hiding Activation & Zero-404 
       dismissedStore,
     );
     expect(dismissedPillars.some((p) => p.id === "ativacao")).toBe(false);
-    expect(dismissedPillars.length).toBe(9);
+    expect(dismissedPillars.length).toBe(10);
 
     // 4. Preserva acesso discreto a /workspace/onboarding dentro de Configurações
     const settingsPillar = dismissedPillars.find((p) => p.id === "configuracoes");
@@ -180,8 +180,8 @@ describe("DEC-577 — Workspace Supermodules, Auto-Hiding Activation & Zero-404 
       };
       const pillars = getMasterSidebarPillars(getSidebarConfig(store), store);
 
-      // Máximo de 9 supermódulos principais quando Ativação concluída
-      expect(pillars.length, `Nicho "${niche}" excedeu 9 supermódulos`).toBeLessThanOrEqual(9);
+      // Máximo de 10 supermódulos principais quando Ativação concluída
+      expect(pillars.length, `Nicho "${niche}" excedeu 10 supermódulos`).toBeLessThanOrEqual(10);
       expect(pillars.map((p) => p.id)).toEqual([...CANONICAL_SUPERMODULE_IDS]);
 
       for (const pillar of pillars) {

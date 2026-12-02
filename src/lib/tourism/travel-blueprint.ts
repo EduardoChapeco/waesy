@@ -12,9 +12,11 @@ import {
   normalizeHotelsList,
   normalizeToursList,
   normalizeTransfersList,
+  resolveFlightSegmentDirection,
   type ProposalMediaItem,
   type ProposalWebPageDTO,
 } from "./proposal-normalization";
+import { resolveFlightStopsCount } from "./flight-connections";
 
 export interface SanitizedPublicSeat {
   seat_number: number;
@@ -188,31 +190,53 @@ export function blueprintFromPackage(
   ).trim() || null;
 
   let flights: any[] = Array.isArray(pkg.flights)
-    ? pkg.flights.map((f: any, idx: number) => ({
-        id: f.id || `pkg-fl-${idx + 1}`,
-        type: f.type === "return" || f.leg === "volta" ? "return" : "outbound",
-        airline_name: f.airline_name || f.airline || "Companhia Aérea",
-        airline_code: f.airline_code || undefined,
-        flight_number: f.flight_number || undefined,
-        origin_iata: f.origin_iata || "",
-        origin_city: f.origin_city || originCity || "",
-        destination_iata: f.destination_iata || "",
-        destination_city: f.destination_city || destinationCity,
-        departure_time: f.departure_time || undefined,
-        arrival_time: f.arrival_time || undefined,
-        stops_count: f.stops_count ?? f.stops ?? 0,
-        cabin_class: f.cabin_class || undefined,
-        baggage_included: f.baggage_included ? String(f.baggage_included) : undefined,
-      }))
+    ? pkg.flights.map((f: any, idx: number, all: any[]) => {
+        const dir = resolveFlightSegmentDirection(f, idx, all);
+        const stopsCount = resolveFlightStopsCount(f);
+        const waitText = f.connection_wait || f.layover_duration || undefined;
+        const totalDur = f.total_duration || f.duration || undefined;
+        return {
+          id: f.id || `pkg-fl-${idx + 1}`,
+          type: dir === "volta" ? "return" : "outbound",
+          leg: dir,
+          airline_name: f.airline_name || f.airline || "Companhia Aérea",
+          airline_code: f.airline_code || undefined,
+          flight_number: f.flight_number || undefined,
+          origin_iata: f.origin_iata || "",
+          origin_city: f.origin_city || originCity || "",
+          destination_iata: f.destination_iata || "",
+          destination_city: f.destination_city || destinationCity,
+          departure_time: f.departure_time || undefined,
+          arrival_time: f.arrival_time || undefined,
+          stops_count: stopsCount,
+          stops: stopsCount,
+          ...(Array.isArray(f.connection_airports) && f.connection_airports.length > 0
+            ? { connection_airports: f.connection_airports }
+            : {}),
+          ...(Array.isArray(f.connection_details) && f.connection_details.length > 0
+            ? { connection_details: f.connection_details }
+            : {}),
+          ...(waitText ? { connection_wait: waitText, layover_duration: waitText } : {}),
+          ...(totalDur ? { total_duration: totalDur, duration: totalDur } : {}),
+          ...(Array.isArray(f.legs) && f.legs.length > 0 ? { legs: f.legs } : {}),
+          cabin_class: f.cabin_class || undefined,
+          baggage_included: f.baggage_included ? String(f.baggage_included) : undefined,
+        };
+      })
     : [];
 
   if (
     flights.length === 0 &&
     (flightDetails.airline_name || flightDetails.airline_partner || flightDetails.departure_iata || flightDetails.origin_airport || flightDetails.bus_company)
   ) {
+    const fdStops = resolveFlightStopsCount({
+      stops_count: flightDetails.stops_count ?? flightDetails.connections,
+      connection_airports: flightDetails.connection_airports,
+    });
     flights.push({
       id: "pkg-outbound",
       type: "outbound",
+      leg: "ida",
       airline_name: flightDetails.airline_name || flightDetails.airline_partner || flightDetails.bus_company || flightDetails.cruise_line || "Transporte Principal",
       flight_number: flightDetails.flight_number_out || undefined,
       origin_iata: flightDetails.departure_iata || flightDetails.origin_airport || "",
@@ -221,6 +245,13 @@ export function blueprintFromPackage(
       destination_city: destinationCity,
       departure_time: flightDetails.departure_time_out || flightDetails.bus_departure_time_out || undefined,
       arrival_time: flightDetails.arrival_time_out || flightDetails.bus_arrival_time_out || undefined,
+      stops_count: fdStops,
+      stops: fdStops,
+      ...(Array.isArray(flightDetails.connection_airports) && flightDetails.connection_airports.length > 0
+        ? { connection_airports: flightDetails.connection_airports }
+        : {}),
+      ...(flightDetails.connection_wait ? { connection_wait: flightDetails.connection_wait, layover_duration: flightDetails.connection_wait } : {}),
+      ...(flightDetails.duration_text ? { total_duration: flightDetails.duration_text, duration: flightDetails.duration_text } : {}),
       baggage_included: flightDetails.baggage_included ? "Sim" : undefined,
     });
   }

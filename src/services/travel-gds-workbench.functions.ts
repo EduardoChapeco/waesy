@@ -9,6 +9,10 @@ import {
   type TravelSalesChannel,
 } from "@/lib/travel-pricing";
 import { assertSafeOperatorBaseUrl } from "@/lib/security/operator-url-guard";
+import {
+  buildTravelGdsDiagnosticHint,
+  type TravelGdsDiagnosticHint,
+} from "@/lib/travel/gds-diagnostics";
 import { loadSupplierMarkupPolicyForStore } from "@/services/travel-suppliers.functions";
 import { logAuditAction } from "@/services/audit.functions";
 import {
@@ -324,17 +328,8 @@ export const saveTravelGdsIntegrationFn = createServerFn({ method: "POST" })
     let encryptedVault = "";
     let configPayload: Record<string, unknown> = {};
 
-    const preservedDiagnostics: Record<string, unknown> = {
-      ...(typeof existingCfg.last_test_ok === "boolean" ? { last_test_ok: existingCfg.last_test_ok } : {}),
-      ...(typeof existingCfg.last_test_at === "string" ? { last_test_at: existingCfg.last_test_at } : {}),
-      ...(typeof existingCfg.last_test_latency_ms === "number"
-        ? { last_test_latency_ms: existingCfg.last_test_latency_ms }
-        : {}),
-      ...(typeof existingCfg.last_test_message === "string" ? { last_test_message: existingCfg.last_test_message } : {}),
-      ...(typeof existingCfg.last_test_exception_code === "string"
-        ? { last_test_exception_code: existingCfg.last_test_exception_code }
-        : {}),
-    };
+    // Ao salvar novas credenciais, o diagnóstico anterior é invalidado até novo teste explícito
+    const preservedDiagnostics: Record<string, unknown> = {};
 
     if (data.providerCode === "wooba") {
       const woobaPayload = WoobaCredentialsSchema.parse({
@@ -490,6 +485,7 @@ export const testTravelGdsIntegrationFn = createServerFn({ method: "POST" })
       httpStatus?: number;
       exceptionCode?: string;
       message: string;
+      diagnosticHint?: TravelGdsDiagnosticHint | null;
     }> => {
       const identity = await getServerIdentity();
       assertStoreAccess(identity);
@@ -535,8 +531,19 @@ export const testTravelGdsIntegrationFn = createServerFn({ method: "POST" })
           httpStatus?: number;
           exceptionCode?: string;
           message: string;
+          diagnosticHint?: TravelGdsDiagnosticHint | null;
         },
       ) => {
+        const diagnosticHint =
+          result.diagnosticHint !== undefined
+            ? result.diagnosticHint
+            : result.ok
+              ? null
+              : buildTravelGdsDiagnosticHint({
+                  exceptionCode: result.exceptionCode,
+                  httpStatus: result.httpStatus,
+                  message: result.message,
+                });
         try {
           const codes =
             targetCode === "infotravel_default"
@@ -570,7 +577,10 @@ export const testTravelGdsIntegrationFn = createServerFn({ method: "POST" })
         } catch {
           // Diagnóstico persistido é best-effort e não interrompe resposta
         }
-        return result;
+        return {
+          ...result,
+          diagnosticHint,
+        };
       };
 
       if (data.providerCode === "wooba") {
@@ -684,7 +694,7 @@ export const testTravelGdsIntegrationFn = createServerFn({ method: "POST" })
           ok: false,
           configured: true,
           latencyMs: Date.now() - startedAt,
-          httpStatus: 401,
+          httpStatus: typeof authErr?.httpStatus === "number" ? authErr.httpStatus : 401,
           exceptionCode: typeof authErr?.exceptionCode === "string" ? authErr.exceptionCode : undefined,
           message: authErr?.message || `Falha ao autenticar InfoTravel (${opSlug.toUpperCase()}) em /api/v1/authenticate.`,
         });
@@ -778,6 +788,9 @@ export interface PassHubFlightResultItem {
   departureTime: string;
   arrivalTime: string;
   stopsCount: number;
+  connectionAirports?: string[];
+  connectionWait?: string;
+  totalDuration?: string;
   cabinClass?: string;
   baggageSummary?: string;
   isRefundable?: boolean;
@@ -1065,6 +1078,13 @@ export const searchPassHubLiveQuoteFn = createServerFn({ method: "POST" })
                   departureTime: String(det.departure_time || ""),
                   arrivalTime: String(det.arrival_time || ""),
                   stopsCount: Number(det.stops_count ?? 0),
+                  connectionAirports: Array.isArray(det.connection_airports) ? det.connection_airports : undefined,
+                  connectionWait: det.connection_wait ? String(det.connection_wait) : undefined,
+                  totalDuration: det.total_duration
+                    ? String(det.total_duration)
+                    : typeof det.duration_minutes === "number" && det.duration_minutes > 0
+                      ? `${Math.floor(det.duration_minutes / 60)}h ${det.duration_minutes % 60}min`
+                      : undefined,
                   cabinClass: data.cabinClass,
                   baggageSummary: det.baggage_summary ? String(det.baggage_summary) : undefined,
                   isRefundable: offer.rules?.is_refundable,

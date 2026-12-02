@@ -58,7 +58,8 @@ export type BrandedAppSectionType =
   | "custom_domain_cta"
   | "jobs_board"
   | "news_feed"
-  | "reviews_showcase";
+  | "reviews_showcase"
+  | "gift_cards";
 
 export type AppEntryAnimation = "none" | "pulse" | "bounce" | "fade" | "slide_up";
 
@@ -271,6 +272,26 @@ export interface BrandedAppRuntimeBundleDTO {
   stories?: any[];
   hotOffers?: any[];
   omniDocuments?: PublishedOmniDocumentDTO[];
+  coupons?: Array<{
+    id: string;
+    code: string;
+    discount_type: string;
+    discount_value: number;
+    min_order_cents?: number | null;
+    expires_at?: string | null;
+  }>;
+  giftCardProducts?: Array<{
+    id: string;
+    store_id: string | null;
+    name: string;
+    slug: string;
+    headline?: string | null;
+    description?: string | null;
+    min_amount_wz: number;
+    max_amount_wz: number;
+    fixed_denominations_wz: number[];
+    allow_custom_amount?: boolean;
+  }>;
 }
 
 export interface CustomerAppMagicAccessDTO {

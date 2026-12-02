@@ -16,7 +16,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { EmptyState, ErrorState } from "@/components/state/states";
 import { listCustomers, archiveCustomer } from "@/services/crm.functions";
 import { listTeamMembers } from "@/services/admin-team.functions";
-import { getStoreSettings } from "@/services/store.functions";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { checkStoreWhatsAppStatus } from "@/services/whatsapp-messaging.functions";
 import { formatMoney } from "@/lib/money";
 import { NewClientWizard } from "@/components/crm/NewClientWizard";
@@ -25,8 +25,10 @@ import { CustomerDrawer360 } from "@/components/workspace/CustomerDrawer360";
 import { useNicheTranslation } from "@/hooks/use-niche-translation";
 
 export const Route = createFileRoute("/workspace/clientes/")({
+ staleTime: 60_000,
+ gcTime: 300_000,
  head: () => ({ meta: [{ title: "Clientes | Workspace Waesy" }] }),
- loader: async () => {
+ loader: async ({ context }) => {
    try {
  let loadError: string | null = null;
  const [customers, teamRes, store, whatsAppStatus] = await Promise.all([
@@ -35,7 +37,7 @@ export const Route = createFileRoute("/workspace/clientes/")({
    return [];
  }),
  listTeamMembers().catch(() => []),
- getStoreSettings().catch(() => null),
+ ensureWorkspaceStoreSettings((context as any)?.queryClient),
  checkStoreWhatsAppStatus().catch(() => ({ isConfigured: false })),
  ]);
  return {

@@ -15,8 +15,11 @@ import { getAllActiveKeysForProvider } from "@/services/api-orchestrator.functio
 import {
   extractMediaAndChatToLeadAndKnowledge,
   resolveVoiceProviderKey,
+  synthesizeHumanPtBrVoiceServer,
   transcribeAudioMediaServer,
 } from "@/services/whatsapp-media-intelligence.server";
+
+export { resolveVoiceProviderKey };
 
 export const voicePersonaSchema = z.object({
   gender: z.enum(["female", "male"]).default("female"),
@@ -164,81 +167,23 @@ export const generateAiVoiceAudio = createServerFn({ method: "POST" })
       assertStoreAccess(identity);
     }
 
-    // 1. Mapeamento de voz neural OpenAI de acordo com Gênero e Idade
-    let mappedVoice = "nova";
-    if (persona.gender === "female") {
-      mappedVoice = persona.age === "young" ? "nova" : "shimmer";
-    } else {
-      if (persona.age === "young") mappedVoice = "alloy";
-      else if (persona.age === "adult") mappedVoice = "echo";
-      else mappedVoice = "onyx";
-    }
-
-    // 2. Pré-processamento prosódico de acordo com o Sotaque
-    let speechInput = text.trim();
-    if (persona.accent === "paulista") {
-      speechInput = speechInput.replace(/\b(tudo bem|ola|olá)\b/gi, "$1, então");
-    } else if (persona.accent === "mineiro") {
-      speechInput = speechInput.replace(/\b(beleza|bom dia|boa tarde)\b/gi, "$1, uai");
-    } else if (persona.accent === "gaucho") {
-      speechInput = speechInput.replace(/\b(ola|olá)\b/gi, "Bah, olá");
-    } else if (persona.accent === "carioca") {
-      speechInput = speechInput.replace(/\b(beleza|ola|olá)\b/gi, "Fala aí, $1");
-    }
-
-    // 3. Síntese via OpenAI TTS API (Pool / BYOK + fallback ENV)
-    const openaiKey = await resolveVoiceProviderKey("openai", identity.id, identity.store_id ?? undefined);
-    if (!openaiKey) {
-      throw new Error(
-        "Síntese de voz IA indisponível: configure uma chave OpenAI válida no Pool Master ou Cofre IA (BYOK)."
-      );
-    }
-
-    let audioDataUri = "";
-    try {
-      const ttsRes = await fetch("https://api.openai.com/v1/audio/speech", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${openaiKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          model: "tts-1",
-          voice: mappedVoice,
-          input: speechInput,
-          response_format: "opus",
-        }),
-        signal: AbortSignal.timeout(15000),
-      });
-
-      if (!ttsRes.ok) {
-        const errBody = await ttsRes.text().catch(() => "");
-        throw new Error(`OpenAI TTS HTTP ${ttsRes.status}${errBody ? `: ${errBody.slice(0, 120)}` : ""}`);
-      }
-
-      const buffer = await ttsRes.arrayBuffer();
-      const base64Audio = Buffer.from(buffer).toString("base64");
-      audioDataUri = `data:audio/ogg;codecs=opus;base64,${base64Audio}`;
-    } catch (err: any) {
-      throw new Error(
-        err instanceof Error
-          ? `Falha na síntese de voz IA: ${err.message}`
-          : "Falha ao gerar áudio via OpenAI TTS."
-      );
-    }
-
-    if (!audioDataUri) {
-      throw new Error("A API TTS retornou áudio vazio.");
-    }
-
-    const durationSeconds = Math.max(2, Math.ceil(speechInput.split(" ").length * 0.4));
+    const synthesized = await synthesizeHumanPtBrVoiceServer({
+      text,
+      ownerId: identity.id,
+      storeId: identity.store_id ?? undefined,
+      gender: persona.gender,
+      age: persona.age,
+      accent: persona.accent,
+      environment: persona.environment,
+    });
 
     return {
-      audioDataUri,
-      durationSeconds,
-      mappedVoice,
+      audioDataUri: synthesized.audioDataUri,
+      durationSeconds: synthesized.durationSeconds,
+      mappedVoice: synthesized.mappedVoice,
+      providerUsed: synthesized.providerUsed,
       persona,
-      speechInput,
+      speechInput: synthesized.speechInput,
     };
   });
 
@@ -266,38 +211,49 @@ export const sendAiVoiceNoteToWhatsApp = createServerFn({ method: "POST" })
     const db = getServerClient();
     const { data: thread } = await db
       .from("chat_threads")
-      .select("id, store_id, channel_instance_id, entity_id, primary_phone_e164, metadata")
+      .select("id, store_id, channel_instance_id, context_type, entity_id, primary_phone_e164, metadata")
       .eq("id", threadId)
       .eq("store_id", storeId)
       .single();
 
     if (!thread) throw new Error("Conversa não encontrada.");
 
+    const isInstagramThread = thread.context_type === "instagram";
     const threadMeta = ((thread.metadata as any) || {}) as Record<string, any>;
     const waAlt = typeof threadMeta.whatsapp_jid_alt === "string" ? threadMeta.whatsapp_jid_alt.trim() : "";
     const waJid = typeof threadMeta.whatsapp_jid === "string" ? threadMeta.whatsapp_jid.trim() : "";
-    const recipientPhone =
-      (waAlt && !waAlt.endsWith("@lid") ? waAlt.replace(/@.*$/, "") : null) ||
-      threadMeta.customer_phone ||
-      threadMeta.phone ||
-      (waJid.endsWith("@lid") || waJid.endsWith("@g.us") ? waJid : null) ||
-      (thread as any).primary_phone_e164 ||
-      thread.entity_id ||
-      null;
+    const recipientPhone = isInstagramThread
+      ? (typeof threadMeta.instagram_scoped_id === "string" && threadMeta.instagram_scoped_id.trim()) ||
+        thread.entity_id ||
+        null
+      : (waAlt && !waAlt.endsWith("@lid") ? waAlt.replace(/@.*$/, "") : null) ||
+        threadMeta.customer_phone ||
+        threadMeta.phone ||
+        (waJid.endsWith("@lid") || waJid.endsWith("@g.us") ? waJid : null) ||
+        (thread as any).primary_phone_e164 ||
+        thread.entity_id ||
+        null;
 
-    if (!recipientPhone) throw new Error("Número de telefone do destinatário não disponível.");
+    if (!recipientPhone) {
+      throw new Error(
+        isInstagramThread
+          ? "Identificador do destinatário no Instagram não disponível."
+          : "Número de telefone do destinatário não disponível.",
+      );
+    }
 
     // Faz upload do áudio para o bucket privado `chat-media-private` para obter URL HTTPS assinada
     // (compatível com Meta Cloud API e Evolution API v2 sem estourar payload de banco)
     let resolvedAudioUrl = audioDataUri;
     let storagePath: string | null = null;
+    const detectedMime = audioDataUri.startsWith("data:audio/mpeg") ? "audio/mpeg" : "audio/ogg; codecs=opus";
     if (audioDataUri.startsWith("data:")) {
       const { uploadVoiceAudioToPrivateStorage } = await import("./whatsapp-ai-orchestrator.server");
       const uploaded = await uploadVoiceAudioToPrivateStorage({
         db,
         storeId,
         audioDataUriOrBuffer: audioDataUri,
-        mimeType: "audio/mpeg",
+        mimeType: detectedMime,
       });
       if (uploaded?.signedUrl) {
         resolvedAudioUrl = uploaded.signedUrl;
@@ -305,16 +261,21 @@ export const sendAiVoiceNoteToWhatsApp = createServerFn({ method: "POST" })
       }
     }
 
+    const recordingDelayMs = Math.min(4800, Math.max(1400, text.trim().length * 24));
     const payloadObj = {
       media: {
         type: "audio",
         url: resolvedAudioUrl,
+        storage_bucket: storagePath ? "chat-media-private" : null,
         storage_path: storagePath,
-        mimetype: "audio/mpeg",
+        mimetype: detectedMime,
         caption: text,
+        hydrated_at: new Date().toISOString(),
       },
       voice_note: true,
+      ptt: true,
       encoding: true,
+      recording_delay_ms: recordingDelayMs,
       transcript: text,
       persona: persona || null,
       origin: "waesy_voice_studio",
@@ -329,19 +290,38 @@ export const sendAiVoiceNoteToWhatsApp = createServerFn({ method: "POST" })
     );
     await requireStoreModuleAccess("module_omnichannel_whatsapp", storeId, { db, identity });
     await requireStoreModuleAccess("module_ai_copilot_voice", storeId, { db, identity });
+
+    let preferredInstanceId: string | null = thread.channel_instance_id || null;
+    if (isInstagramThread && !preferredInstanceId) {
+      const { data: igInst } = await db
+        .from("whatsapp_channel_instances")
+        .select("id")
+        .eq("store_id", storeId)
+        .eq("provider", "instagram_graph_api")
+        .eq("is_active", true)
+        .order("updated_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (igInst?.id) preferredInstanceId = igInst.id;
+    }
+
     const connectedInstance = await requireStoreConnectedWhatsApp(
       db,
       storeId,
-      thread.channel_instance_id || null,
+      preferredInstanceId,
     );
     const resolvedInstanceId = connectedInstance.id;
-    const resolvedProvider = connectedInstance.provider || "evolution_api";
+    const resolvedProvider =
+      connectedInstance.provider || (isInstagramThread ? "instagram_graph_api" : "evolution_api");
 
     // 1. Grava a mensagem em chat_messages
     const { data: insertedMsg, error: msgErr } = await db
       .from("chat_messages")
       .insert({
+        store_id: storeId,
         thread_id: threadId,
+        channel: isInstagramThread ? "instagram" : "whatsapp",
+        provider_name: resolvedProvider,
         message: text,
         message_type: "audio",
         is_staff_reply: true,
@@ -368,9 +348,15 @@ export const sendAiVoiceNoteToWhatsApp = createServerFn({ method: "POST" })
         message_type: "audio",
         payload: {
           media_url: resolvedAudioUrl,
+          storage_path: storagePath,
+          mimetype: detectedMime,
           voice_note: true,
+          ptt: true,
           encoding: true,
+          simulate_presence: true,
+          recording_delay_ms: recordingDelayMs,
           text,
+          transcript: text,
           chat_message_id: insertedMsg.id,
         },
         status: "pending",
@@ -405,13 +391,16 @@ export const sendAiVoiceNoteToWhatsApp = createServerFn({ method: "POST" })
       }
     }
 
+    const voiceNowIso = new Date().toISOString();
     await db
       .from("chat_threads")
       .update({
-        updated_at: new Date().toISOString(),
+        updated_at: voiceNowIso,
         last_message_text: `[Nota de voz]: ${text.slice(0, 50)}...`,
-        last_message_at: new Date().toISOString(),
-      })
+        last_message_at: voiceNowIso,
+        last_staff_reply_at: voiceNowIso,
+        last_message_is_staff: true,
+      } as any)
       .eq("id", threadId);
 
     return {

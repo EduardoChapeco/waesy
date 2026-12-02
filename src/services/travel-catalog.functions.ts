@@ -9,6 +9,11 @@ import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity } from "@/lib/server-access";
 import { searchHotelsCatalog, getHotelByNameOrSlug, normalizeHotelName, type HotelRecord } from "@/lib/data/hotels-resorts-catalog";
 import { CANONICAL_DESTINATIONS } from "@/lib/tourism/destinations-catalog";
+import {
+  cleanCnpjDigits,
+  enrichHotelCnpjOfficial,
+  upsertCanonicalHotelAndRooms,
+} from "./hotel-canonical-resolver.server";
 
 // ─── DTOs Canônicos de Destinos & Hotelaria ─────────────────────────────────
 
@@ -139,6 +144,7 @@ export interface HotelBankDTO {
  id: string;
  store_id: string | null;
  global_hotel_id?: string | null;
+ canonical_slug?: string | null;
  destination_id?: string | null;
  destination_name?: string | null;
  name: string;
@@ -165,6 +171,12 @@ export interface HotelBankDTO {
  room_categories?: HotelRoomCategory[];
  policies?: HotelPolicies;
  structure?: HotelStructure;
+ cnpj?: string | null;
+ instagram_handle?: string | null;
+ why_choose?: string[];
+ operating_hours?: Record<string, string>;
+ custom_sections?: DestinationSection[];
+ is_locked_by_editor?: boolean;
  tags?: string[];
  is_active: boolean;
  created_at: string;
@@ -321,6 +333,15 @@ export const createDestination = createServerFn({ method: "POST" })
 
  const city = data.city?.trim() || data.name.trim();
  const state = data.state?.trim() || data.region?.trim() || "SC";
+
+ const { data: existingDest } = await db
+ .from("destinations")
+ .select("*")
+ .eq("store_id", store_id)
+ .eq("slug", slug)
+ .limit(1)
+ .maybeSingle();
+ if (existingDest) return existingDest;
 
  const { data: inserted, error } = await db
  .from("destinations")
@@ -575,6 +596,12 @@ export const createHotel = createServerFn({ method: "POST" })
  room_categories: z.array(z.any()).optional(),
  policies: z.record(z.any()).optional(),
  structure: z.record(z.any()).optional(),
+ cnpj: z.string().optional().nullable(),
+ instagram_handle: z.string().optional().nullable(),
+ why_choose: z.array(z.string()).optional(),
+ operating_hours: z.record(z.string()).optional(),
+ custom_sections: z.array(z.any()).optional(),
+ is_locked_by_editor: z.boolean().optional(),
  })
  )
  .handler(async ({ data }) => {
@@ -582,12 +609,84 @@ export const createHotel = createServerFn({ method: "POST" })
  const { store_id, id: profile_id } = await getServerIdentity();
  if (!store_id) throw new Error("Nenhuma loja ativa selecionada.");
 
+ const cnpjClean = cleanCnpjDigits(data.cnpj);
+ const canonical = await upsertCanonicalHotelAndRooms(db, {
+   name: data.name.trim(),
+   city: data.city.trim(),
+   state: data.state?.trim() || null,
+   country: data.country.trim(),
+   address: data.address?.trim() || null,
+   stars: data.stars,
+   cnpj: cnpjClean.length === 14 ? cnpjClean : null,
+   instagram_handle: data.instagram_handle?.trim() || null,
+   official_website: data.website?.trim() || null,
+   phone: data.phone?.trim() || null,
+   description: data.description?.trim() || null,
+   cover_photo_url: data.cover_photo_url || (data.photos && data.photos[0]) || null,
+   why_choose: data.why_choose || data.bio_bullets || [],
+   operating_hours: data.operating_hours || {},
+   policies: data.policies || {},
+   structure: data.structure || {},
+   room_categories: data.room_categories || [],
+   profileId: profile_id,
+ });
+
+ const resolvedGlobalId = data.global_hotel_id || canonical?.global_hotel_id || null;
+
+ if (resolvedGlobalId) {
+   const { data: existingBank } = await db
+     .from("hotels_bank")
+     .select("id")
+     .eq("store_id", store_id)
+     .eq("global_hotel_id", resolvedGlobalId)
+     .limit(1)
+     .maybeSingle();
+
+   if (existingBank) {
+     const { data: updatedExisting, error: updErr } = await db
+       .from("hotels_bank")
+       .update({
+         name: data.name.trim(),
+         city: data.city.trim(),
+         state: data.state?.trim() || null,
+         country: data.country.trim(),
+         stars: data.stars,
+         regime_options: data.regime_options,
+         description: data.description?.trim() || null,
+         bio_bullets: data.bio_bullets || [],
+         highlights: data.highlights || [],
+         badges: data.badges || ["Eco-friendly", "Pé na Areia"],
+         photos: data.photos || [],
+         cover_photo_url: data.cover_photo_url || (data.photos && data.photos[0]) || null,
+         website: data.website?.trim() || null,
+         phone: data.phone?.trim() || null,
+         address: data.address?.trim() || null,
+         cnpj: cnpjClean.length === 14 ? cnpjClean : null,
+         instagram_handle: data.instagram_handle?.trim() || null,
+         why_choose: data.why_choose || [],
+         operating_hours: data.operating_hours || {},
+         custom_sections: data.custom_sections || [],
+         is_locked_by_editor: data.is_locked_by_editor ?? true,
+         room_categories: data.room_categories || [],
+         policies: data.policies || {},
+         structure: data.structure || {},
+         updated_at: new Date().toISOString(),
+       })
+       .eq("id", existingBank.id)
+       .eq("store_id", store_id)
+       .select()
+       .single();
+     if (updErr) throw new Error(updErr.message);
+     return updatedExisting as HotelBankDTO;
+   }
+ }
+
  const { data: inserted, error } = await db
 	 .from("hotels_bank")
 	 .insert({
 	 store_id,
 	 created_by_profile_id: profile_id,
-	 global_hotel_id: data.global_hotel_id || null,
+	 global_hotel_id: resolvedGlobalId,
 	 destination_id: data.destination_id || null,
  name: data.name.trim(),
  city: data.city.trim(),
@@ -605,6 +704,12 @@ export const createHotel = createServerFn({ method: "POST" })
  phone: data.phone?.trim() || null,
  internal_rating: data.internal_rating ?? null,
  address: data.address?.trim() || null,
+ cnpj: cnpjClean.length === 14 ? cnpjClean : null,
+ instagram_handle: data.instagram_handle?.trim() || null,
+ why_choose: data.why_choose || [],
+ operating_hours: data.operating_hours || {},
+ custom_sections: data.custom_sections || [],
+ is_locked_by_editor: data.is_locked_by_editor ?? false,
  airport_distance: data.airport_distance?.trim() || null,
  google_maps_url: data.google_maps_url?.trim() || null,
  location_lat: data.location_lat ?? null,
@@ -652,6 +757,12 @@ export const updateHotel = createServerFn({ method: "POST" })
  room_categories: z.array(z.any()).optional(),
  policies: z.record(z.any()).optional(),
  structure: z.record(z.any()).optional(),
+ cnpj: z.string().optional().nullable(),
+ instagram_handle: z.string().optional().nullable(),
+ why_choose: z.array(z.string()).optional(),
+ operating_hours: z.record(z.string()).optional(),
+ custom_sections: z.array(z.any()).optional(),
+ is_locked_by_editor: z.boolean().optional(),
  is_active: z.boolean().optional(),
  })
  )
@@ -669,8 +780,42 @@ export const updateHotel = createServerFn({ method: "POST" })
  .single();
 
  if (error) throw new Error(error.message);
+
+ if (updated?.global_hotel_id) {
+   await upsertCanonicalHotelAndRooms(db, {
+     name: updated.name,
+     city: updated.city,
+     state: updated.state,
+     country: updated.country,
+     address: updated.address,
+     stars: updated.stars,
+     cnpj: updated.cnpj,
+     instagram_handle: updated.instagram_handle,
+     official_website: updated.website,
+     phone: updated.phone,
+     description: updated.description,
+     cover_photo_url: updated.cover_photo_url,
+     why_choose: updated.why_choose || updated.bio_bullets || [],
+     operating_hours: updated.operating_hours || {},
+     policies: updated.policies || {},
+     structure: updated.structure || {},
+     room_categories: updated.room_categories || [],
+   });
+ }
+
  return updated as HotelBankDTO;
  });
+
+export const lookupHotelCnpjOfficial = createServerFn({ method: "POST" })
+  .validator(z.object({ cnpj: z.string().min(14) }))
+  .handler(async ({ data }) => {
+    await getServerIdentity();
+    const enriched = await enrichHotelCnpjOfficial(data.cnpj);
+    if (!enriched) {
+      throw new Error("CNPJ não localizado ou indisponível nas bases oficiais (BrasilAPI/ReceitaWS).");
+    }
+    return enriched;
+  });
 
 export const duplicateHotel = createServerFn({ method: "POST" })
  .validator(z.object({ id: z.string().uuid() }))
@@ -773,7 +918,7 @@ export const saveHotelMedia = createServerFn({ method: "POST" })
       if (error) throw new Error(`Erro ao atualizar mídia: ${error.message}`);
       return updated as HotelMediaDTO;
     } else {
-      const { data: inserted, error } = await db
+ const { data: inserted, error } = await db
         .from("hotel_media")
         .insert({
           hotel_id: data.hotel_id,
@@ -966,6 +1111,19 @@ export interface PublicHotelViewDTO extends HotelBankDTO {
   destination?: DestinationDTO | null;
   media_items?: HotelMediaDTO[];
   amenities_list?: HotelAmenityDTO[];
+  reviews?: Array<{
+    id: string;
+    source: string;
+    author_name: string | null;
+    hotel_rating: number | null;
+    comment: string;
+    created_at: string;
+  }>;
+  why_choose?: string[];
+  operating_hours?: Record<string, string>;
+  custom_sections?: DestinationSection[];
+  instagram_handle?: string | null;
+  cnpj?: string | null;
   related_packages?: any[];
   is_verified_canonical: boolean;
 }
@@ -976,48 +1134,76 @@ export const getPublicHotelBySlug = createServerFn({ method: "GET" })
     const db = getServerClient();
     const cleanSlug = slug.trim().toLowerCase();
 
-    // 1. Busca em hotels_bank
+    // 1. Busca prioritária em global_hotels por canonical_slug ou id
     let hotel: any = null;
-    const { data: dbHotel } = await db
-      .from("hotels_bank")
-      .select("*, destinations(*)")
-      .or("id.eq." + (cleanSlug.length === 36 ? cleanSlug : "00000000-0000-0000-0000-000000000000") + ",name.ilike.%" + cleanSlug.replace(/-/g, " ") + "%")
+    const { data: gh } = await db
+      .from("global_hotels")
+      .select("*")
+      .or("canonical_slug.eq." + cleanSlug + ",id.eq." + (cleanSlug.length === 36 ? cleanSlug : "00000000-0000-0000-0000-000000000000"))
       .limit(1)
       .maybeSingle();
 
-    if (dbHotel) {
-      hotel = dbHotel;
-    }
-
-    // 2. Busca em global_hotels se não achar
-    if (!hotel) {
-      const { data: gh } = await db
-        .from("global_hotels")
-        .select("*")
-        .or("canonical_slug.eq." + cleanSlug + ",id.eq." + (cleanSlug.length === 36 ? cleanSlug : "00000000-0000-0000-0000-000000000000"))
+    if (gh) {
+      const { data: linkedBank } = await db
+        .from("hotels_bank")
+        .select("*, destinations(*)")
+        .eq("global_hotel_id", gh.id)
+        .eq("is_active", true)
         .limit(1)
         .maybeSingle();
 
-      if (gh) {
-        hotel = {
-          id: gh.id,
-          name: gh.name,
-          city: gh.city,
-          state: gh.state,
-          country: gh.country,
-          stars: gh.stars || null,
-          regime_options: ["All Inclusive"],
-          description: "Resort de excelência cadastrado no catálogo central canônico.",
-          internal_rating: null,
-          is_active: true,
-          cover_photo_url: null,
-          photos: [],
-          badges: ["Verificado Oficial", "Resort Canônico"],
-          bio_bullets: [],
-          room_categories: [],
-          policies: {},
-          structure: {},
-        };
+      hotel = linkedBank
+        ? {
+            ...linkedBank,
+            global_hotel_id: gh.id,
+            canonical_slug: gh.canonical_slug,
+            location_lat: linkedBank.location_lat ?? gh.latitude ?? null,
+            location_lng: linkedBank.location_lng ?? gh.longitude ?? null,
+          }
+        : {
+            id: gh.id,
+            global_hotel_id: gh.id,
+            canonical_slug: gh.canonical_slug,
+            name: gh.name,
+            city: gh.city,
+            state: gh.state,
+            country: gh.country,
+            address: gh.address || null,
+            location_lat: gh.latitude ?? null,
+            location_lng: gh.longitude ?? null,
+            stars: gh.stars || null,
+            regime_options: gh.regime_options || ["Café da Manhã"],
+            description: gh.description || null,
+            internal_rating: null,
+            is_active: true,
+            cover_photo_url: gh.cover_photo_url || null,
+            photos: [],
+            badges: gh.verified_by_master ? ["Verificado Oficial"] : [],
+            bio_bullets: Array.isArray(gh.why_choose) ? gh.why_choose : [],
+            why_choose: Array.isArray(gh.why_choose) ? gh.why_choose : [],
+            operating_hours: gh.operating_hours || {},
+            custom_sections: Array.isArray(gh.custom_sections) ? gh.custom_sections : [],
+            instagram_handle: gh.instagram_handle || null,
+            website: gh.official_website || null,
+            phone: gh.phone || null,
+            cnpj: gh.cnpj || null,
+            room_categories: [],
+            policies: gh.policies || {},
+            structure: gh.structure || {},
+          };
+    }
+
+    // 2. Fallback em hotels_bank por id ou nome
+    if (!hotel) {
+      const { data: dbHotel } = await db
+        .from("hotels_bank")
+        .select("*, destinations(*)")
+        .or("id.eq." + (cleanSlug.length === 36 ? cleanSlug : "00000000-0000-0000-0000-000000000000") + ",name.ilike.%" + cleanSlug.replace(/-/g, " ") + "%")
+        .limit(1)
+        .maybeSingle();
+
+      if (dbHotel) {
+        hotel = dbHotel;
       }
     }
 
@@ -1066,8 +1252,11 @@ export const getPublicHotelBySlug = createServerFn({ method: "GET" })
       throw new Error("Hotel não encontrado para o identificador \"" + slug + "\".");
     }
 
-    // Mídias adicionais
+    // Mídias adicionais, quartos normalizados e avaliações
     let mediaItems: HotelMediaDTO[] = [];
+    let canonicalReviews: PublicHotelViewDTO["reviews"] = [];
+    const globalHotelIdForLookup = hotel.global_hotel_id || (hotel.id && hotel.id.length === 36 ? hotel.id : null);
+
     if (hotel.id && hotel.id.length === 36) {
       const { data: media } = await db
         .from("hotel_media")
@@ -1075,6 +1264,62 @@ export const getPublicHotelBySlug = createServerFn({ method: "GET" })
         .eq("hotel_id", hotel.id)
         .order("display_order", { ascending: true });
       if (media) mediaItems = media as HotelMediaDTO[];
+    }
+
+    if (globalHotelIdForLookup) {
+      const [{ data: ghSync }, { data: canonicalRooms }, { data: ghReviews }] = await Promise.all([
+        db
+          .from("global_hotels")
+          .select("description, cover_photo_url, why_choose, operating_hours, custom_sections, instagram_handle, official_website, phone, cnpj, policies, structure")
+          .eq("id", globalHotelIdForLookup)
+          .maybeSingle(),
+        db
+          .from("hotel_rooms")
+          .select("*")
+          .eq("global_hotel_id", globalHotelIdForLookup)
+          .eq("is_active", true)
+          .order("display_order", { ascending: true }),
+        db
+          .from("hotel_reviews")
+          .select("id, source, author_name, hotel_rating, comment, created_at")
+          .eq("global_hotel_id", globalHotelIdForLookup)
+          .eq("classifier_status", "classified")
+          .order("created_at", { ascending: false })
+          .limit(30),
+      ]);
+
+      if (ghSync) {
+        if (!hotel.description && ghSync.description) hotel.description = ghSync.description;
+        if (!hotel.cover_photo_url && ghSync.cover_photo_url) hotel.cover_photo_url = ghSync.cover_photo_url;
+        if ((!hotel.why_choose || hotel.why_choose.length === 0) && Array.isArray(ghSync.why_choose)) hotel.why_choose = ghSync.why_choose;
+        if ((!hotel.operating_hours || Object.keys(hotel.operating_hours).length === 0) && ghSync.operating_hours) hotel.operating_hours = ghSync.operating_hours;
+        if ((!hotel.custom_sections || hotel.custom_sections.length === 0) && Array.isArray(ghSync.custom_sections)) hotel.custom_sections = ghSync.custom_sections;
+        if (!hotel.instagram_handle && ghSync.instagram_handle) hotel.instagram_handle = ghSync.instagram_handle;
+        if (!hotel.website && ghSync.official_website) hotel.website = ghSync.official_website;
+        if (!hotel.phone && ghSync.phone) hotel.phone = ghSync.phone;
+        if (!hotel.cnpj && ghSync.cnpj) hotel.cnpj = ghSync.cnpj;
+      }
+
+      if (Array.isArray(canonicalRooms) && canonicalRooms.length > 0 && (!Array.isArray(hotel.room_categories) || hotel.room_categories.length === 0)) {
+        hotel.room_categories = canonicalRooms.map((r: any) => ({
+          id: r.id,
+          name: r.name,
+          description: r.description || "",
+          capacity_adults: r.capacity_adults || 2,
+          capacity_children: r.capacity_children || 0,
+          max_guests: r.max_guests || 2,
+          bedding: r.bedding || "",
+          size_m2: r.size_m2 || 0,
+          daily_rate_reference_cents: r.daily_rate_reference_cents || 0,
+          amenities: Array.isArray(r.amenities) ? r.amenities : [],
+          cover_photo_url: r.cover_photo_url || null,
+          photos: Array.isArray(r.photos) ? r.photos : [],
+        }));
+      }
+
+      if (Array.isArray(ghReviews)) {
+        canonicalReviews = ghReviews;
+      }
     }
 
     // Pacotes ativos da plataforma relacionados
@@ -1107,6 +1352,7 @@ export const getPublicHotelBySlug = createServerFn({ method: "GET" })
       ...hotel,
       destination: hotel.destinations || null,
       media_items: mediaItems,
+      reviews: canonicalReviews,
       related_packages: relatedPackages,
       is_verified_canonical: Boolean(hotel.global_hotel_id || hotel.badges?.includes("Verificado Oficial")),
     } as PublicHotelViewDTO;
@@ -1184,4 +1430,142 @@ export const getPublicDestinationBySlug = createServerFn({ method: "GET" })
       hotels: hotelsInDest || [],
       related_packages: [],
     } as PublicDestinationViewDTO;
+  });
+
+export interface RelatedTravelOfferCardDTO {
+  id: string;
+  source: "experience" | "classified";
+  title: string;
+  destination: string;
+  subtitle?: string | null;
+  image_url?: string | null;
+  price_cents: number;
+  href?: string | null;
+  badge?: string | null;
+}
+
+export const getRelatedRealTravelOffersFn = createServerFn({ method: "GET" })
+  .validator(
+    z.object({
+      storeId: z.string().uuid().optional().nullable(),
+      destination: z.string().optional().nullable(),
+      targetPriceCents: z.number().nonnegative().optional().nullable(),
+      excludeTitle: z.string().optional().nullable(),
+      limit: z.number().int().min(1).max(8).default(4),
+    }),
+  )
+  .handler(async ({ data }): Promise<RelatedTravelOfferCardDTO[]> => {
+    const db = getServerClient();
+    const norm = (v?: string | null) =>
+      String(v || "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .trim();
+
+    const targetDest = norm(data.destination);
+    const excludeLower = norm(data.excludeTitle);
+    const targetPrice = Number(data.targetPriceCents || 0);
+    const candidates: Array<{ score: number; item: RelatedTravelOfferCardDTO }> = [];
+
+    const scoreCandidate = (
+      title: string,
+      dest: string,
+      priceCents: number,
+      hasImage: boolean,
+    ): number => {
+      let score = hasImage ? 10 : 0;
+      const tNorm = norm(title);
+      const dNorm = norm(dest);
+      if (targetDest && (dNorm.includes(targetDest) || targetDest.includes(dNorm) || tNorm.includes(targetDest))) {
+        score += 50;
+      }
+      if (targetPrice > 0 && priceCents > 0) {
+        const ratio = Math.abs(priceCents - targetPrice) / Math.max(priceCents, targetPrice);
+        score += Math.max(0, Math.round((1 - ratio) * 40));
+      }
+      return score;
+    };
+
+    try {
+      let expQuery = db
+        .from("tourism_experiences")
+        .select("id, title, destination, summary, cover_image_url, price_cents, slug, status, is_active, store_id")
+        .eq("is_active", true)
+        .limit(20);
+      if (data.storeId) {
+        expQuery = expQuery.eq("store_id", data.storeId);
+      }
+      const { data: expRows } = await expQuery;
+      for (const row of expRows || []) {
+        const title = String((row as any).title || "").trim();
+        if (!title || (excludeLower && norm(title) === excludeLower)) continue;
+        const dest = String((row as any).destination || "").trim();
+        const priceCents = Number((row as any).price_cents || 0);
+        const img = (row as any).cover_image_url ? String((row as any).cover_image_url) : null;
+        candidates.push({
+          score: scoreCandidate(title, dest, priceCents, Boolean(img)),
+          item: {
+            id: `exp-${(row as any).id}`,
+            source: "experience",
+            title,
+            destination: dest || "Experiência",
+            subtitle: (row as any).summary ? String((row as any).summary).slice(0, 120) : null,
+            image_url: img,
+            price_cents: priceCents,
+            href: (row as any).slug ? `/experiencias/${(row as any).slug}` : null,
+            badge: "Roteiro & Experiência",
+          },
+        });
+      }
+    } catch {
+      // Tabela opcional ou consulta tolerada defensivamente
+    }
+
+    try {
+      let clsQuery = db
+        .from("classifieds")
+        .select("id, title, city, state, description, cover_image_url, images, price_cents, slug, status, niche_id, store_id")
+        .eq("niche_id", "tourism")
+        .eq("status", "active")
+        .limit(20);
+      if (data.storeId) {
+        clsQuery = clsQuery.eq("store_id", data.storeId);
+      }
+      const { data: clsRows } = await clsQuery;
+      for (const row of clsRows || []) {
+        const title = String((row as any).title || "").trim();
+        if (!title || (excludeLower && norm(title) === excludeLower)) continue;
+        const dest = [
+          (row as any).city ? String((row as any).city).trim() : "",
+          (row as any).state ? String((row as any).state).trim() : "",
+        ].filter(Boolean).join(" - ");
+        const priceCents = Number((row as any).price_cents || 0);
+        const firstImg = Array.isArray((row as any).images) && (row as any).images[0]
+          ? String((row as any).images[0])
+          : null;
+        const img = (row as any).cover_image_url ? String((row as any).cover_image_url) : firstImg;
+        candidates.push({
+          score: scoreCandidate(title, dest, priceCents, Boolean(img)),
+          item: {
+            id: `cls-${(row as any).id}`,
+            source: "classified",
+            title,
+            destination: dest || "Pacote de Viagem",
+            subtitle: (row as any).description ? String((row as any).description).slice(0, 120) : null,
+            image_url: img,
+            price_cents: priceCents,
+            href: `/classificados/${(row as any).slug || (row as any).id}`,
+            badge: "Pacote do Catálogo",
+          },
+        });
+      }
+    } catch {
+      // Consulta tolerada defensivamente
+    }
+
+    return candidates
+      .sort((a, b) => b.score - a.score)
+      .slice(0, data.limit)
+      .map((c) => c.item);
   });

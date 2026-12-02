@@ -5,8 +5,9 @@
 import type React from "react";
 import { type Proposal } from "@/services/proposals";
 import { formatCurrency, formatDate } from "@/lib/formatters";
-import { buildBaseViewModel } from "@/lib/adapters";
+import { buildBaseViewModel } from "@/lib/tourism/adapters";
 import { resolveProposalCanvasTheme } from "@/lib/tourism/proposal-theme-palettes";
+import { formatFlightStopsSummary, resolveFlightStopsCount } from "@/lib/tourism/flight-connections";
 import {
   getTourMetaLine,
   getTransferBadgeLabel,
@@ -195,11 +196,13 @@ export default function TemplateDarkPremium({ proposal: p, agency }: TemplatePro
                     <div className="flex-1 w-full px-4 relative flex flex-col items-center justify-center">
                       <div className="w-full border-t border-dashed p-border-main" />
                       <div className="-mt-3 p-surface-subtle border p-border-main px-4 py-1 rounded-full text-xs font-bold p-text-muted uppercase tracking-widest">
-                        {f.departure_date
-                          ? formatDate(f.departure_date)
-                          : f.date
-                            ? formatDate(f.date)
-                            : "Direto"}
+                        {resolveFlightStopsCount(f) > 0
+                          ? formatFlightStopsSummary(f, { compactDirectLabel: true })
+                          : f.departure_date
+                            ? formatDate(f.departure_date)
+                            : f.date
+                              ? formatDate(f.date)
+                              : "Direto"}
                       </div>
                       {f.baggage_rules && (
                         <div className="text-xs p-text-faint mt-2">{f.baggage_rules}</div>

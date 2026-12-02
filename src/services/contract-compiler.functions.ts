@@ -505,6 +505,7 @@ export const issueCustomizedContractFromProposal = createServerFn({ method: "POS
       customTitle: z.string().optional(),
       sectionConfig: SectionConfigSchema,
       customVariables: z.record(z.string(), z.string()).optional(),
+      allowAdminOverride: z.boolean().optional(),
     }),
   )
   .handler(
@@ -520,6 +521,29 @@ export const issueCustomizedContractFromProposal = createServerFn({ method: "POS
       const identity = await getServerIdentity();
       assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
       const storeId = identity.store_id;
+
+      if (input.allowAdminOverride) {
+        const { data: propForOverride } = await supabase
+          .from("travel_proposals")
+          .select("*")
+          .eq("id", input.proposalId)
+          .eq("store_id", storeId)
+          .maybeSingle();
+        if (propForOverride) {
+          const { ensureStaffProposalAcceptanceForAction } = await import(
+            "./travel-proposal-staff-acceptance.server"
+          );
+          await ensureStaffProposalAcceptanceForAction({
+            supabase,
+            storeId,
+            proposalId: input.proposalId,
+            actorProfileId: identity.id,
+            proposalRow: propForOverride as Record<string, any>,
+            clientDocument: input.clientDocument ?? null,
+            reason: "staff_direct_tabular_contract_emission",
+          });
+        }
+      }
 
       // Garante TODAS as travas P0 de snapshot, aceite e autorizacao no RPC oficial antes de personalizar a minuta
       const { data: rpcRes, error: rpcErr } = await (supabase.rpc as any)(

@@ -37,6 +37,58 @@ export const listFlightItineraries = createServerFn({ method: 'GET' })
     return (rows as any[]) || [];
   });
 
+const FlightSegmentInputSchema = z.object({
+  airline_code: z.string().min(2),
+  airline_name: z.string().optional().nullable(),
+  flight_number: z.string().min(1),
+  origin_iata: z.string().length(3),
+  origin_city: z.string().optional().nullable(),
+  destination_iata: z.string().length(3),
+  destination_city: z.string().optional().nullable(),
+  departure_at: z.string(),
+  arrival_at: z.string(),
+  cabin: z.enum(['economy', 'premium_economy', 'business', 'first']).default('economy'),
+  baggage: z.string().default('1x 23kg'),
+  record_locator: z.string().optional().nullable(),
+  ticket_number: z.string().optional().nullable(),
+  airport_terminal: z.string().optional().nullable(),
+});
+
+function buildFlightSegmentDbRow(
+  storeId: string,
+  itineraryId: string,
+  seg: z.infer<typeof FlightSegmentInputSchema>,
+  idx: number,
+) {
+  const depMs = Date.parse(seg.departure_at);
+  const arrMs = Date.parse(seg.arrival_at);
+  const durationMinutes =
+    Number.isFinite(depMs) && Number.isFinite(arrMs) && arrMs > depMs
+      ? Math.round((arrMs - depMs) / 60000)
+      : null;
+
+  return {
+    store_id: storeId,
+    itinerary_id: itineraryId,
+    segment_order: idx + 1,
+    airline_code: seg.airline_code.toUpperCase(),
+    airline_name: seg.airline_name,
+    flight_number: seg.flight_number.toUpperCase(),
+    origin_iata: seg.origin_iata.toUpperCase(),
+    origin_city: seg.origin_city,
+    destination_iata: seg.destination_iata.toUpperCase(),
+    destination_city: seg.destination_city,
+    departure_at: seg.departure_at,
+    arrival_at: seg.arrival_at,
+    ...(durationMinutes !== null ? { duration_minutes: durationMinutes } : {}),
+    cabin: seg.cabin,
+    baggage: seg.baggage,
+    record_locator: seg.record_locator?.toUpperCase(),
+    ticket_number: seg.ticket_number?.trim(),
+    airport_terminal: seg.airport_terminal,
+  };
+}
+
 export const createFlightItinerary = createServerFn({ method: 'POST' })
   .validator(
     z.object({
@@ -46,24 +98,7 @@ export const createFlightItinerary = createServerFn({ method: 'POST' })
       itinerary_type: z.enum(['original', 'operator_suggestion', 'customer_selected', 'confirmed']),
       status: z.enum(['draft', 'active', 'archived']).default('draft'),
       notes: z.string().optional().nullable(),
-      segments: z.array(
-        z.object({
-          airline_code: z.string().min(2),
-          airline_name: z.string().optional().nullable(),
-          flight_number: z.string().min(1),
-          origin_iata: z.string().length(3),
-          origin_city: z.string().optional().nullable(),
-          destination_iata: z.string().length(3),
-          destination_city: z.string().optional().nullable(),
-          departure_at: z.string(),
-          arrival_at: z.string(),
-          cabin: z.enum(['economy', 'premium_economy', 'business', 'first']).default('economy'),
-          baggage: z.string().default('1x 23kg'),
-          record_locator: z.string().optional().nullable(),
-          ticket_number: z.string().optional().nullable(),
-          airport_terminal: z.string().optional().nullable(),
-        })
-      ),
+      segments: z.array(FlightSegmentInputSchema),
     })
   )
   .handler(async ({ data }): Promise<TravelFlightItinerary> => {
@@ -102,25 +137,9 @@ export const createFlightItinerary = createServerFn({ method: 'POST' })
     if (itError) throw new Error(`Erro ao criar itinerário: ${itError.message}`);
 
     if (data.segments && data.segments.length > 0) {
-      const segmentsToInsert = data.segments.map((seg, idx) => ({
-        store_id: effectiveStoreId,
-        itinerary_id: newItinerary.id,
-        segment_order: idx + 1,
-        airline_code: seg.airline_code.toUpperCase(),
-        airline_name: seg.airline_name,
-        flight_number: seg.flight_number.toUpperCase(),
-        origin_iata: seg.origin_iata.toUpperCase(),
-        origin_city: seg.origin_city,
-        destination_iata: seg.destination_iata.toUpperCase(),
-        destination_city: seg.destination_city,
-        departure_at: seg.departure_at,
-        arrival_at: seg.arrival_at,
-        cabin: seg.cabin,
-        baggage: seg.baggage,
-        record_locator: seg.record_locator?.toUpperCase(),
-        ticket_number: seg.ticket_number?.trim(),
-        airport_terminal: seg.airport_terminal,
-      }));
+      const segmentsToInsert = data.segments.map((seg, idx) =>
+        buildFlightSegmentDbRow(effectiveStoreId, newItinerary.id, seg, idx),
+      );
 
       const { error: segError } = await db.from('travel_flight_segments').insert(segmentsToInsert);
       if (segError) {
@@ -174,23 +193,6 @@ export const deleteFlightItinerary = createServerFn({ method: 'POST' })
     return { success: true };
   });
 
-const FlightSegmentInputSchema = z.object({
-  airline_code: z.string().min(2),
-  airline_name: z.string().optional().nullable(),
-  flight_number: z.string().min(1),
-  origin_iata: z.string().length(3),
-  origin_city: z.string().optional().nullable(),
-  destination_iata: z.string().length(3),
-  destination_city: z.string().optional().nullable(),
-  departure_at: z.string(),
-  arrival_at: z.string(),
-  cabin: z.enum(['economy', 'premium_economy', 'business', 'first']).default('economy'),
-  baggage: z.string().default('1x 23kg'),
-  record_locator: z.string().optional().nullable(),
-  ticket_number: z.string().optional().nullable(),
-  airport_terminal: z.string().optional().nullable(),
-});
-
 export const updateFlightItinerary = createServerFn({ method: 'POST' })
   .validator(
     z.object({
@@ -242,25 +244,9 @@ export const updateFlightItinerary = createServerFn({ method: 'POST' })
         .eq('itinerary_id', data.id);
       if (delSegErr) throw new Error(`Erro ao atualizar trechos: ${delSegErr.message}`);
 
-      const segmentsToInsert = data.segments.map((seg, idx) => ({
-        store_id: itinerary.store_id,
-        itinerary_id: data.id,
-        segment_order: idx + 1,
-        airline_code: seg.airline_code.toUpperCase(),
-        airline_name: seg.airline_name,
-        flight_number: seg.flight_number.toUpperCase(),
-        origin_iata: seg.origin_iata.toUpperCase(),
-        origin_city: seg.origin_city,
-        destination_iata: seg.destination_iata.toUpperCase(),
-        destination_city: seg.destination_city,
-        departure_at: seg.departure_at,
-        arrival_at: seg.arrival_at,
-        cabin: seg.cabin,
-        baggage: seg.baggage,
-        record_locator: seg.record_locator?.toUpperCase(),
-        ticket_number: seg.ticket_number?.trim(),
-        airport_terminal: seg.airport_terminal,
-      }));
+      const segmentsToInsert = data.segments.map((seg, idx) =>
+        buildFlightSegmentDbRow(itinerary.store_id, data.id, seg, idx),
+      );
       const { error: segInsErr } = await db.from('travel_flight_segments').insert(segmentsToInsert);
       if (segInsErr) throw new Error(`Erro ao gravar trechos atualizados: ${segInsErr.message}`);
     }
@@ -363,6 +349,7 @@ export const setFlightItineraryActive = createServerFn({ method: 'POST' })
     z.object({
       itineraryId: z.string().uuid(),
       tripId: z.string().uuid().optional().nullable(),
+      segments: z.array(FlightSegmentInputSchema),
     })
   )
   .handler(async ({ data }) => {

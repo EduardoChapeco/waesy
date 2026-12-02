@@ -421,18 +421,18 @@ export function AtendimentoOverviewView({
             variant="outline"
             className="w-full h-11 min-h-11 rounded-lg text-xs font-medium border-border/60 focus-visible:ring-2 focus-visible:ring-primary"
           >
-            <Link to="/workspace/atendimento/whatsapp">Gerenciar Canais WhatsApp</Link>
+            <Link to="/workspace/atendimento/whatsapp">Gerenciar Canais</Link>
           </Button>
         </div>
       </section>
 
-      {/* Volume por Canal WhatsApp + SLA por Setor */}
+      {/* Volume por Canal + SLA por Setor */}
       <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="rounded-xl border border-border/60 bg-card p-4 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
               <Smartphone className="size-4 text-muted-foreground" />
-              <span>Canais WhatsApp</span>
+              <span>Canais</span>
             </h2>
             <Link
               to={"/workspace/atendimento/whatsapp" as any}
@@ -516,7 +516,7 @@ export function AtendimentoOverviewView({
                   <div className="min-w-0">
                     <p className="font-medium text-foreground truncate">{dept.name}</p>
                     <p className="text-xs text-muted-foreground">
-                      Meta SLA: {dept.slaMinutes} min • {dept.openCount} abertas
+                      Tempo alvo de resposta: {dept.slaMinutes} min • {dept.openCount} abertas
                     </p>
                   </div>
                   <div className="text-right shrink-0 font-mono">
@@ -527,7 +527,7 @@ export function AtendimentoOverviewView({
                         dept.slaBreachedCount > 0 ? "text-destructive" : "text-muted-foreground",
                       )}
                     >
-                      {dept.slaBreachedCount} fora SLA
+                      {dept.slaBreachedCount} sem retorno no prazo
                       {dept.slaBreachedRate !== null ? ` (${dept.slaBreachedRate}%)` : ""}
                     </p>
                   </div>

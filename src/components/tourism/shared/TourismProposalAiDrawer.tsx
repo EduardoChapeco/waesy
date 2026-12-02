@@ -1,18 +1,15 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Bot,
-  ExternalLink,
+  Compass,
   MessageCircle,
-  MessageSquare,
   Send,
-  User,
   X,
   Loader2,
-  ShieldCheck,
   Plane,
   Hotel,
   Ship,
-  HelpCircle,
+  RotateCcw,
 } from "lucide-react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
@@ -31,12 +28,14 @@ export interface TourismProposalAiDrawerProps {
   agencyName?: string;
   agencyLogoUrl?: string | null;
   publicToken?: string;
+  currentOptionId?: string;
   whatsappHref?: string | null;
   agencyPhone?: string | null;
   customPrompt?: string | null;
   hotelsCount?: number;
   flightsCount?: number;
   transfersCount?: number;
+  toursCount?: number;
   cruisesCount?: number;
 }
 
@@ -49,18 +48,18 @@ export function TourismProposalAiDrawer({
   agencyName: agencyNameProp,
   agencyLogoUrl: agencyLogoUrlProp,
   publicToken: publicTokenProp,
+  currentOptionId,
   whatsappHref: whatsappHrefProp,
   agencyPhone,
-  customPrompt,
   hotelsCount: hotelsCountProp,
   flightsCount: flightsCountProp,
   transfersCount: transfersCountProp,
+  toursCount: toursCountProp,
   cruisesCount: cruisesCountProp,
 }: TourismProposalAiDrawerProps) {
-  const proposalTitle = proposal?.title || proposalTitleProp || "Proposta de Viagem";
   const destinationCity = proposal?.destination_city || destinationCityProp || "";
-  const agencyName = (proposal as any)?.store_name || agencyNameProp || "Agência";
-  const agencyLogoUrl = (proposal as any)?.store_logo_url || agencyLogoUrlProp || null;
+  const agencyName = (proposal as any)?.store_name || (proposal as any)?.agency_name || agencyNameProp || "Agência";
+  const agencyLogoUrl = (proposal as any)?.store_logo_url || (proposal as any)?.agency_logo_url || agencyLogoUrlProp || null;
   const publicToken = proposal?.public_token || publicTokenProp || "";
   const effectiveWhatsappPhone = agencyPhone || (proposal as any)?.agency_whatsapp || (proposal as any)?.client_whatsapp;
   const whatsappHref =
@@ -72,15 +71,27 @@ export function TourismProposalAiDrawer({
   const hotelsCount = hotelsCountProp ?? (proposal?.hotels?.length ?? 0);
   const flightsCount = flightsCountProp ?? (proposal?.flights?.length ?? 0);
   const transfersCount = transfersCountProp ?? (proposal?.transfers?.length ?? 0);
+  const toursCount = toursCountProp ?? (proposal?.tours?.length ?? 0);
   const cruisesCount = cruisesCountProp ?? ((proposal as any)?.cruises?.length ?? 0);
 
   const initialGreeting = `Olá! Sou o Consultor Virtual com Inteligência Artificial da ${agencyName || "agência"}. Estou aqui para tirar qualquer dúvida sobre seu roteiro para ${destinationCity || "este destino"}, voos, hospedagem, passeios, bagagem, documentação e formas de pagamento. Como posso te ajudar agora?`;
 
-  const [messages, setMessages] = useState<Array<{ role: "user" | "assistant"; content: string }>>([
-    { role: "assistant", content: initialGreeting },
-  ]);
+  const [messages, setMessages] = useState<
+    Array<{ role: "user" | "assistant"; content: string; isError?: boolean; retryQuestion?: string }>
+  >([{ role: "assistant", content: initialGreeting }]);
   const [inputVal, setInputVal] = useState("");
   const [isPending, setIsPending] = useState(false);
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setMessages([{ role: "assistant", content: initialGreeting }]);
+  }, [proposal?.id, initialGreeting]);
+
+  useEffect(() => {
+    if (isOpen) {
+      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [messages, isPending, isOpen]);
 
   const QUICK_QUESTIONS = [
     "Preciso de passaporte ou visto?",
@@ -93,29 +104,44 @@ export function TourismProposalAiDrawer({
   const handleSend = async (questionText?: string) => {
     const q = (questionText || inputVal).trim();
     if (!q || isPending) return;
+    if (!publicToken && !proposal?.id) {
+      toast.error("Proposta ainda não salva para consulta do Assistente IA.");
+      return;
+    }
 
     const userMsg = { role: "user" as const, content: q };
+    const priorHistory = messages
+      .slice(1)
+      .filter((m) => !m.isError)
+      .slice(-10)
+      .map((m) => ({ role: m.role, content: m.content.slice(0, 1500) }));
+
     setMessages((prev) => [...prev, userMsg]);
-    setInputVal("");
+    if (!questionText) setInputVal("");
     setIsPending(true);
 
     try {
       const res = await askProposalSalesAdvisorAI({
         data: {
-          token: publicToken,
+          token: publicToken || "",
+          proposalId: proposal?.id || undefined,
+          currentOptionId,
           question: q,
-          conversationHistory: messages.concat(userMsg),
+          conversationHistory: priorHistory,
         },
       });
       setMessages((prev) => [...prev, { role: "assistant", content: res.reply }]);
-    } catch {
-      toast.error("O consultor IA teve uma instabilidade momentânea.");
+    } catch (err: any) {
+      const errMsg = err?.message || "O consultor IA teve uma instabilidade momentânea.";
+      toast.error(errMsg);
       setMessages((prev) => [
         ...prev,
         {
           role: "assistant",
+          isError: true,
+          retryQuestion: q,
           content:
-            "Tive uma pequena oscilação de conexão com a central de dados. Se preferir resposta imediata, você pode falar diretamente com o consultor humano pelo botão de WhatsApp abaixo!",
+            "Não consegui concluir sua pergunta agora. Clique em tentar novamente ou fale diretamente pelo WhatsApp abaixo.",
         },
       ]);
     } finally {
@@ -144,7 +170,7 @@ export function TourismProposalAiDrawer({
                   <Bot className="size-5" />
                 </div>
               )}
-              <span className="absolute bottom-0 right-0 size-3 rounded-full bg-emerald-500 border-2 border-card" />
+              <span className="absolute bottom-0 right-0 size-3 rounded-full bg-success border-2 border-card" />
             </div>
             <div className="min-w-0">
               <SheetTitle className="text-sm font-bold text-foreground flex items-center gap-2 leading-snug">
@@ -190,6 +216,11 @@ export function TourismProposalAiDrawer({
               Receptivo
             </span>
           )}
+          {toursCount > 0 && (
+            <span className="inline-flex items-center gap-1 bg-background px-2 py-1 rounded-md border border-border/50 shrink-0">
+              <Compass className="size-3 text-primary" /> {toursCount} passeio(s)
+            </span>
+          )}
         </div>
 
         {/* Área de Mensagens / Conversa */}
@@ -206,10 +237,27 @@ export function TourismProposalAiDrawer({
                     "p-3 rounded-2xl text-xs leading-relaxed whitespace-pre-wrap break-words",
                     isUser
                       ? "bg-primary text-primary-foreground rounded-br-sm"
-                      : "bg-muted/70 text-foreground border border-border/60 rounded-bl-sm",
+                      : m.isError
+                        ? "bg-destructive/10 text-destructive border border-destructive/30 rounded-bl-sm"
+                        : "bg-muted/70 text-foreground border border-border/60 rounded-bl-sm",
                   )}
                 >
                   {m.content}
+                  {m.isError && m.retryQuestion && (
+                    <div className="mt-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={isPending}
+                        onClick={() => handleSend(m.retryQuestion)}
+                        className="h-11 min-h-11 text-xs gap-1"
+                      >
+                        <RotateCcw className="size-3" />
+                        <span>Tentar novamente</span>
+                      </Button>
+                    </div>
+                  )}
                 </div>
                 <span className="text-3xs text-muted-foreground mt-1 px-1">
                   {isUser ? "Você" : "Consultor Virtual"}
@@ -224,6 +272,7 @@ export function TourismProposalAiDrawer({
               <span>Consultor IA digitando...</span>
             </div>
           )}
+          <div ref={messagesEndRef} />
         </div>
 
         {/* Sugestões Rápidas de 1 Toque */}
@@ -240,7 +289,7 @@ export function TourismProposalAiDrawer({
                 size="sm"
                 disabled={isPending}
                 onClick={() => handleSend(q)}
-                className="shrink-0 text-2xs px-3 rounded-lg bg-card hover:bg-primary/10 hover:border-primary/40 font-medium"
+                className="shrink-0 h-11 min-h-11 sm:h-9 sm:min-h-0 text-2xs px-3 rounded-lg bg-card hover:bg-primary/10 hover:border-primary/40 font-medium focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {q}
               </Button>
@@ -283,7 +332,7 @@ export function TourismProposalAiDrawer({
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 text-primary font-bold hover:underline"
               >
-                <MessageCircle className="size-3 text-emerald-600" />
+                <MessageCircle className="size-3 text-success" />
                 <span>WhatsApp da Agência</span>
               </a>
             </div>

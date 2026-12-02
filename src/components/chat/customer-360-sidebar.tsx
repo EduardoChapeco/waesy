@@ -20,6 +20,7 @@ import {
   FileText,
   AlertTriangle,
   ArrowUpRight,
+  ExternalLink,
   Plane,
   UserCheck,
   X,
@@ -1552,7 +1553,10 @@ export const Customer360Sidebar: React.FC<Customer360SidebarProps> = ({
                   id="c360-contact-scope"
                   value={activeScope}
                   disabled={isUpdatingContactScope}
-                  onChange={(e) => void handleUpdateContactScope(e.target.value as WhatsAppContactScope, false)}
+                  onChange={(e) => {
+                    const nextScope = e.target.value as WhatsAppContactScope;
+                    void handleUpdateContactScope(nextScope, nextScope !== "lead");
+                  }}
                   className="h-11 sm:h-8 max-w-44 rounded-lg border border-border/70 bg-background px-2 text-2xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer"
                 >
                   {WHATSAPP_CONTACT_SCOPE_OPTIONS.map((opt) => (
@@ -2720,12 +2724,24 @@ export const Customer360Sidebar: React.FC<Customer360SidebarProps> = ({
                       </span>
                     </div>
                     <span className="text-2xs font-mono text-muted-foreground shrink-0">
+                      {eml.trace_hash ? `${eml.trace_hash} · ` : ""}
                       {eml.pnr_locator ? `PNR ${eml.pnr_locator}` : eml.operator_package_id ? `#${eml.operator_package_id}` : formatDate(eml.created_at)}
                     </span>
                   </div>
                   <p className="text-xs font-bold text-foreground truncate">{eml.clean_subject || eml.subject}</p>
                   <p className="text-2xs text-muted-foreground truncate">Para: {eml.recipient_email}</p>
                   <p className="text-2xs text-muted-foreground line-clamp-2">{eml.body_text}</p>
+                  {eml.email_thread_id && (
+                    <a
+                      href={`/workspace/atendimento/email?threadId=${eml.email_thread_id}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-2xs font-semibold text-primary hover:underline pt-1"
+                    >
+                      <span>Abrir conversa no E-mail</span>
+                      <ExternalLink className="size-3" />
+                    </a>
+                  )}
                 </div>
                 );
               })}

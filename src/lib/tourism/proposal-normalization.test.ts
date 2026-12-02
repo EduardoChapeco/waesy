@@ -7,7 +7,9 @@ import {
   normalizeProposalOptionsAndHotels,
   normalizeToursList,
   normalizeTransfersList,
+  resolveFlightSegmentDirection,
   resolveTransferDisplayTitle,
+  sanitizeRichTextToPlain,
 } from "./proposal-normalization";
 import { CORPUS_FORTALEZA_JERI_MULTI_TRANSFER_AND_LEGACY_OPTIONS } from "./__tests__/quote-corpus-fixtures";
 
@@ -114,5 +116,30 @@ describe("proposal-normalization (D1–D5 Root Causes)", () => {
     expect(webCfg.blocks.some((b) => b.type === "hotels")).toBe(true);
     expect(webCfg.blocks.some((b) => b.type === "transfers")).toBe(true);
     expect(webCfg.blocks.some((b) => b.type === "tours")).toBe(true);
+  });
+
+  it("não infere privativo a partir de 'Executivo' quando is_private não é booleano e higieniza HTML vazio", () => {
+    const normalized = normalizeTransfersList([
+      { name: "Traslado Aeroporto / Hotel", vehicle: "Van Executiva" },
+      { name: "Traslado Privativo VIP Aeroporto / Hotel", vehicle: "Carro Executivo" },
+    ]);
+
+    expect(normalized[0].is_private).toBe(false);
+    expect(normalized[1].is_private).toBe(true);
+
+    expect(sanitizeRichTextToPlain("<p></p>")).toBe("");
+    expect(sanitizeRichTextToPlain("<p><br>&nbsp;</p>")).toBe("");
+    expect(sanitizeRichTextToPlain("<p>10x sem juros</p><p>PIX 6% off</p>")).toBe(
+      "10x sem juros\nPIX 6% off",
+    );
+  });
+
+  it("identifica corretamente Voo de Volta quando rota inverte origem/destino mesmo com type='outbound' ou leg='Saída'", () => {
+    const segs = [
+      { type: "outbound", leg: "Saída", origin_iata: "XAP", destination_iata: "MCZ" },
+      { type: "outbound", leg: "Saída retorno", origin_iata: "MCZ", destination_iata: "XAP" },
+    ];
+    expect(resolveFlightSegmentDirection(segs[0], 0, segs)).toBe("ida");
+    expect(resolveFlightSegmentDirection(segs[1], 1, segs)).toBe("volta");
   });
 });

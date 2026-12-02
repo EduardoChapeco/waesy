@@ -21,11 +21,15 @@ export const Route = createFileRoute("/api/cron/meta-ads-sync")({
 
         if (storeId) {
           const summary = await syncStoreMetaAdsHierarchy({ storeId });
-          return json({ ok: true, mode: "single_store", summary });
+          const { processDueCadencesAndFollowUpsAndOutbox } = await import("@/services/marketing-cadence.server");
+          const cadenceSummary = await processDueCadencesAndFollowUpsAndOutbox(undefined, { storeId, batchLimit: 25 }).catch(() => null);
+          return json({ ok: true, mode: "single_store", summary, cadenceSummary });
         }
 
         const result = await runGlobalMetaAdsTwiceDailySync();
-        return json({ ok: true, mode: "global_twice_daily", ...result });
+        const { processDueCadencesAndFollowUpsAndOutbox } = await import("@/services/marketing-cadence.server");
+        const cadenceSummary = await processDueCadencesAndFollowUpsAndOutbox(undefined, { batchLimit: 50 }).catch(() => null);
+        return json({ ok: true, mode: "global_twice_daily", ...result, cadenceSummary });
       },
     },
   },

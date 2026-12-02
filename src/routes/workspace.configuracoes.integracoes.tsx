@@ -40,6 +40,7 @@ import {
   type TravelGdsIntegrationStatusItem,
 } from "@/services/travel-gds-workbench.functions";
 import { TravelGdsConnectorsPanel } from "@/components/settings/travel-gds-connectors-panel";
+import { MarketingByokVaultPanel } from "@/components/marketing/MarketingByokVaultPanel";
 
 export const Route = createFileRoute("/workspace/configuracoes/integracoes")({
   head: () => ({ meta: [{ title: "Integrações | Workspace Waesy" }] }),
@@ -1500,6 +1501,20 @@ function UnifiedIntegrationsHubPage() {
 
         {/* GDS InfoTravel & Wooba: credenciais cifradas AES-256-GCM */}
         <TabsContent value="travel_gds" className="space-y-6 outline-none">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-3 border-b border-border/60">
+            <div className="space-y-1">
+              <h3 className="text-sm font-semibold text-foreground">Extensões Chrome e Minerador Local</h3>
+              <p className="text-xs text-muted-foreground">
+                Baixe a extensão Waesy Sync (Infotravel), o minerador Playwright ou a extensão WhatsApp.
+              </p>
+            </div>
+            <a
+              href="/workspace/extensoes"
+              className="inline-flex items-center justify-center h-11 min-h-11 px-4 rounded-lg border border-border bg-background text-xs font-semibold text-foreground hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring shrink-0"
+            >
+              Abrir Central de Extensões
+            </a>
+          </div>
           <TravelGdsConnectorsPanel
             initialItems={travelGdsItems as TravelGdsIntegrationStatusItem[]}
             onRefresh={() => router.invalidate()}
@@ -2151,6 +2166,7 @@ function UnifiedIntegrationsHubPage() {
 
         {/* 6. ABA PIXELS & GROWTH */}
         <TabsContent value="growth_pixels" className="space-y-4 outline-none">
+          <MarketingByokVaultPanel onSaved={() => router.invalidate()} />
           <div className="grid lg:grid-cols-2 gap-6">
             {/* Google Ads & Meta Ads MCP 1-Click OAuth 2.0 Card */}
             <Card className="bg-card rounded-lg border border-border/70 shadow-none flex flex-col justify-between lg:col-span-2">

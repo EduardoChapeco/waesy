@@ -10,6 +10,7 @@ import {
   Trash2,
   ArrowUp,
   ArrowDown,
+  ArrowLeft,
   ExternalLink,
   Copy,
   CheckCircle2,
@@ -17,6 +18,10 @@ import {
   EyeOff,
   LayoutTemplate,
   RefreshCw,
+  Home,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Smartphone,
 } from "lucide-react";
 import { toast } from "sonner";
 import { EmptyState, ErrorState } from "@/components/state/states";
@@ -42,7 +47,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { type AppIconBundleUrls } from "@/components/ui/image-upload";
+import { ImageUpload, type AppIconBundleUrls } from "@/components/ui/image-upload";
+import { Textarea } from "@/components/ui/textarea";
 import { PwaLegalDisclaimer } from "@/components/pwa/PwaLegalDisclaimer";
 import {
   getWorkspaceBrandedAppSetupFn,
@@ -57,6 +63,10 @@ import {
   type BrandedAppThemeChoiceId,
   type WixVisualThemeId,
 } from "@/lib/branded-app-studio-themes";
+import {
+  buildDefaultSectionsForTemplate,
+  buildDefaultTabsForTemplate,
+} from "@/lib/branded-app-defaults";
 import { TOKEN_HEX } from "@/lib/design-tokens";
 import { cn } from "@/lib/utils";
 import type {
@@ -65,6 +75,7 @@ import type {
   AppNavTabKind,
   AppSectionLayoutMode,
   AppSectionSourceType,
+  BrandedAppCustomCard,
   BrandedAppNicheFeatures,
   BrandedAppRuntimeBundleDTO,
   BrandedAppSectionDTO,
@@ -97,6 +108,7 @@ const SECTION_TYPE_OPTIONS: Array<{ value: BrandedAppSectionType; label: string 
   { value: "infinite_feed", label: "Catálogo com Scroll Infinito" },
   { value: "banner_carousel", label: "Carrossel de Banners" },
   { value: "highlight_cards", label: "Cards Editoriais / Destaques" },
+  { value: "custom_text_block", label: "Bloco de Texto & CTA" },
   { value: "lead_form", label: "Formulário de Captura (Lead)" },
   { value: "survey_form", label: "Pesquisa / Enquete no App" },
   { value: "tourism_cvc_dock", label: "Barra Rápida de Viagens" },
@@ -105,7 +117,10 @@ const SECTION_TYPE_OPTIONS: Array<{ value: BrandedAppSectionType; label: string 
   { value: "events_rail", label: "Agenda de Eventos" },
   { value: "delivery_menu", label: "Cardápio Completo (Delivery)" },
   { value: "promotional_flyers", label: "Encartes e Tabloides" },
+  { value: "coupons_grid", label: "Cupons de Desconto" },
+  { value: "gift_cards", label: "Vales-Presente (Gift Cards)" },
   { value: "contact_hours", label: "Sobre, Horários & Como Chegar" },
+  { value: "brand_story", label: "História da Marca & Contato" },
   { value: "omni_block", label: "Bloco Avançado do Omni Builder" },
   { value: "omni_document", label: "Página Completa do Omni Builder" },
   { value: "jobs_board", label: "Mural de Vagas da Empresa" },
@@ -122,235 +137,44 @@ const LAYOUT_MODE_OPTIONS: Array<{ value: AppSectionLayoutMode; label: string }>
   { value: "infinite", label: "Scroll Infinito" },
 ];
 
-function buildStarterTemplateData(
-  storeId: string,
-  templateId: BrandedAppTemplateId,
-  features: BrandedAppNicheFeatures,
-): { tabs: AppNavTabConfig[]; sections: BrandedAppSectionDTO[] } {
-  const catalogLabel =
-    templateId === "tourism_cvc"
-      ? "Pacotes"
-      : templateId === "delivery_ifood"
-        ? "Cardápio"
-        : templateId === "events_sympla"
-          ? "Eventos"
-          : templateId === "services_agenda"
-            ? "Serviços"
-            : "Catálogo";
-
-  const tabs: AppNavTabConfig[] = [
-    { id: "home", label: "Início", icon: "Home", kind: "home", enabled: true, order: 0, show_in_bottom_nav: true },
-    { id: "catalogo", label: catalogLabel, icon: "LayoutGrid", kind: "catalog", enabled: true, order: 1, show_in_bottom_nav: true },
-  ];
-
-  if (templateId === "tourism_cvc") {
-    const otaEnabled = isTourismOtaEnabled(features);
-    tabs.push({
-      id: "cotar",
-      label: "Cotar OTA",
-      icon: "Search",
-      kind: "quoter",
-      enabled: otaEnabled,
-      order: 2,
-      show_in_bottom_nav: true,
-    });
-    tabs.push({
-      id: "corporativo",
-      label: "Corporativo",
-      icon: "Briefcase",
-      kind: "corporate",
-      enabled: features.enableCorporateTravel !== false,
-      order: 3,
-      show_in_bottom_nav: false,
-    });
+function resolveDefaultSourceForSectionType(
+  sectionType: BrandedAppSectionType,
+  fallback: AppSectionSourceType,
+): AppSectionSourceType {
+  switch (sectionType) {
+    case "featured_services":
+      return "services";
+    case "category_items":
+      return "category";
+    case "collection_items":
+      return "collection";
+    case "lead_form":
+    case "survey_form":
+      return "form";
+    case "travel_api_quoter":
+      return "api_quoter";
+    case "corporate_travel_cta":
+      return "corporate_cta";
+    case "tourism_cvc_dock":
+      return "tourism";
+    case "events_rail":
+      return "events";
+    case "omni_block":
+    case "omni_document":
+      return "omni";
+    case "jobs_board":
+      return "jobs";
+    case "news_feed":
+      return "news";
+    case "reviews_showcase":
+      return "reviews";
+    case "highlight_cards":
+    case "custom_text_block":
+    case "custom_domain_cta":
+      return "custom";
+    default:
+      return fallback;
   }
-
-  tabs.push({
-    id: "formularios",
-    label: "Formulários",
-    icon: "ClipboardText",
-    kind: "forms",
-    enabled: false,
-    order: 4,
-    show_in_bottom_nav: false,
-  });
-  tabs.push({
-    id: "minha_area",
-    label: "Minha Conta",
-    icon: "User",
-    kind: "client_portal",
-    enabled: features.enableClientPortal !== false,
-    order: 5,
-    show_in_bottom_nav: true,
-  });
-  tabs.push({
-    id: "omnimatch",
-    label: "Match",
-    icon: "Flame",
-    kind: "omni_match",
-    enabled: true,
-    order: 6,
-    show_in_bottom_nav: true,
-  });
-  tabs.push({
-    id: "empresa",
-    label: "Empresa",
-    icon: "Info",
-    kind: "about",
-    enabled: true,
-    order: 7,
-    show_in_bottom_nav: true,
-  });
-
-  const sections: BrandedAppSectionDTO[] = [];
-  if (templateId === "tourism_cvc") {
-    const otaEnabled = isTourismOtaEnabled(features);
-    sections.push(
-      {
-        id: `tpl-${Date.now()}-1`,
-        store_id: storeId,
-        section_type: "tourism_cvc_dock",
-        section_order: 0,
-        title: "Canais de Viagem",
-        is_active: true,
-        layout_mode: "carousel",
-        source_type: "tourism",
-        tab_id: "home",
-        items_limit: 9,
-        config: {},
-      },
-      {
-        id: `tpl-${Date.now()}-2`,
-        store_id: storeId,
-        section_type: "travel_api_quoter",
-        section_order: 1,
-        title: "Buscador de Viagens OTA",
-        is_active: otaEnabled,
-        layout_mode: "grid",
-        source_type: "api_quoter",
-        tab_id: "home",
-        items_limit: 6,
-        config: {},
-      },
-      {
-        id: `tpl-${Date.now()}-banners`,
-        store_id: storeId,
-        section_type: "banner_carousel",
-        section_order: 2,
-        title: "Destaques e Campanhas",
-        is_active: true,
-        layout_mode: "carousel",
-        source_type: "all",
-        tab_id: "home",
-        items_limit: 6,
-        config: {},
-      },
-      {
-        id: `tpl-${Date.now()}-offers`,
-        store_id: storeId,
-        section_type: "product_rail",
-        section_order: 3,
-        title: "Ofertas e Excursões",
-        is_active: true,
-        layout_mode: "carousel",
-        source_type: "tourism",
-        tab_id: "home",
-        items_limit: 10,
-        config: {},
-      },
-      {
-        id: `tpl-${Date.now()}-3`,
-        store_id: storeId,
-        section_type: "corporate_travel_cta",
-        section_order: 4,
-        title: "Viagens Corporativas",
-        is_active: features.enableCorporateTravel !== false,
-        layout_mode: "list",
-        source_type: "corporate_cta",
-        tab_id: "home",
-        items_limit: 1,
-        config: { ctaLabel: features.corporateAppLabel || "Acessar Viagens Corporativas" },
-      },
-    );
-  } else if (templateId === "events_sympla") {
-    sections.push({
-      id: `tpl-${Date.now()}-1`,
-      store_id: storeId,
-      section_type: "events_rail",
-      section_order: 0,
-      title: "Próximos Eventos",
-      is_active: true,
-      layout_mode: "grid",
-      source_type: "events",
-      tab_id: "home",
-      items_limit: 12,
-      config: {},
-    });
-  } else if (templateId === "services_agenda") {
-    sections.push({
-      id: `tpl-${Date.now()}-1`,
-      store_id: storeId,
-      section_type: "featured_services",
-      section_order: 0,
-      title: "Serviços & Agendamentos",
-      is_active: true,
-      layout_mode: "grid",
-      source_type: "services",
-      tab_id: "home",
-      items_limit: 12,
-      config: {},
-    });
-  } else {
-    sections.push({
-      id: `tpl-${Date.now()}-1`,
-      store_id: storeId,
-      section_type: "banner_carousel",
-      section_order: 0,
-      title: "Destaques",
-      is_active: true,
-      layout_mode: "carousel",
-      source_type: "all",
-      tab_id: "home",
-      items_limit: 6,
-      config: {},
-    });
-    sections.push({
-      id: `tpl-${Date.now()}-2`,
-      store_id: storeId,
-      section_type: templateId === "delivery_ifood" ? "delivery_menu" : "product_rail",
-      section_order: 1,
-      title: templateId === "delivery_ifood" ? "Cardápio Digital" : "Mais Procurados",
-      is_active: true,
-      layout_mode: templateId === "delivery_ifood" ? "list" : "carousel",
-      source_type: "featured",
-      tab_id: "home",
-      items_limit: 12,
-      config: {},
-    });
-  }
-
-  sections.push({
-    id: `tpl-${Date.now()}-inf`,
-    store_id: storeId,
-    section_type: "infinite_feed",
-    section_order: sections.length,
-    title: "Explorar Tudo",
-    is_active: true,
-    layout_mode: "infinite",
-    source_type:
-      templateId === "tourism_cvc"
-        ? "tourism"
-        : templateId === "events_sympla"
-          ? "events"
-          : templateId === "services_agenda"
-            ? "services"
-            : "all",
-    tab_id: "home",
-    items_limit: 12,
-    config: {},
-  });
-
-  return { tabs, sections };
 }
 
 type WixStudioToolId = "design" | "sections" | "tabs" | "domain";
@@ -389,6 +213,8 @@ export function BrandedAppWorkspaceEditor({
 
   const [activeTool, setActiveTool] = useState<WixStudioToolId>(initialStudio.tool);
   const [domainSubTab, setDomainSubTab] = useState<DomainSubTabId>(initialStudio.domainSub);
+  const [drawerCollapsed, setDrawerCollapsed] = useState(false);
+  const [mobilePane, setMobilePane] = useState<"editor" | "preview">("editor");
   const [previewMode, setPreviewMode] = useState<"app" | "splash">("app");
   const [previewDevice, setPreviewDevice] = useState<"mobile" | "desktop">("mobile");
   const [activePreviewTabId, setActivePreviewTabId] = useState<string | undefined>(undefined);
@@ -411,8 +237,9 @@ export function BrandedAppWorkspaceEditor({
     isError: telemetryError,
     refetch: refetchTelemetry,
   } = useQuery({
-    queryKey: ["store-pwa-telemetry"],
-    queryFn: () => getPwaTelemetryMetrics(),
+    queryKey: ["store-pwa-telemetry", setup?.store?.id || "active"],
+    queryFn: () => getPwaTelemetryMetrics({ data: { storeId: setup?.store?.id } }),
+    enabled: Boolean(setup?.store?.id),
   });
 
   // Form states
@@ -460,6 +287,8 @@ export function BrandedAppWorkspaceEditor({
     const hydratedBodyFont =
       (savedSettings.themeBodyFont as string) || setup.brandKit?.bodyFont || "";
 
+    const hydratedLegalAccepted = savedSettings.legalAccepted !== false;
+
     setAppName(appConfig.app_name || store?.name || "Meu App");
     setShortName(appConfig.short_name || (store?.name || "App").slice(0, 16));
     setDescription(appConfig.description || "");
@@ -487,6 +316,7 @@ export function BrandedAppWorkspaceEditor({
     setNicheFeatures(appConfig.niche_features || {});
     setNavigationTabs(appConfig.navigation_tabs || []);
     setSections(dbSections || []);
+    setLegalAccepted(hydratedLegalAccepted);
     setSavedFingerprint(
       JSON.stringify({
         appName: appConfig.app_name || store?.name || "Meu App",
@@ -509,11 +339,15 @@ export function BrandedAppWorkspaceEditor({
         omniPageId: appConfig.omni_page_id || null,
         allowCustomerSelfSignup: appConfig.allow_customer_self_signup !== false,
         cityTargetingEnabled: Boolean(appConfig.city_targeting_enabled),
+        legalAccepted: hydratedLegalAccepted,
         nicheFeatures: appConfig.niche_features || {},
-        tabs: (appConfig.navigation_tabs || []).map((t: any) => `${t.id}:${t.label}:${t.enabled}:${t.order ?? ""}`),
+        tabs: (appConfig.navigation_tabs || []).map(
+          (t: any) =>
+            `${t.id}:${t.label}:${t.kind}:${t.enabled}:${t.order ?? ""}:${t.show_in_bottom_nav !== false}:${t.target_url ?? ""}:${t.target_category_id ?? ""}:${t.target_form_id ?? ""}`,
+        ),
         sections: (dbSections || []).map(
           (s: any, idx: number) =>
-            `${s.id}:${idx}:${s.section_type}:${s.title}:${s.is_active}:${s.layout_mode}:${s.source_type}:${s.source_id ?? ""}:${s.tab_id || "home"}:${s.city_filter ?? ""}`,
+            `${s.id}:${idx}:${s.section_type}:${s.title}:${s.is_active}:${s.layout_mode}:${s.source_type}:${s.source_id ?? ""}:${s.tab_id || "home"}:${s.city_filter ?? ""}:${s.items_limit ?? 12}:${JSON.stringify(s.config || {})}`,
         ),
       }),
     );
@@ -542,11 +376,15 @@ export function BrandedAppWorkspaceEditor({
         omniPageId,
         allowCustomerSelfSignup,
         cityTargetingEnabled,
+        legalAccepted,
         nicheFeatures,
-        tabs: navigationTabs.map((t) => `${t.id}:${t.label}:${t.enabled}:${t.order ?? ""}`),
+        tabs: navigationTabs.map(
+          (t) =>
+            `${t.id}:${t.label}:${t.kind}:${t.enabled}:${t.order ?? ""}:${t.show_in_bottom_nav !== false}:${t.target_url ?? ""}:${t.target_category_id ?? ""}:${t.target_form_id ?? ""}`,
+        ),
         sections: sections.map(
           (s, idx) =>
-            `${s.id}:${idx}:${s.section_type}:${s.title}:${s.is_active}:${s.layout_mode}:${s.source_type}:${s.source_id ?? ""}:${s.tab_id || "home"}:${s.city_filter ?? ""}`,
+            `${s.id}:${idx}:${s.section_type}:${s.title}:${s.is_active}:${s.layout_mode}:${s.source_type}:${s.source_id ?? ""}:${s.tab_id || "home"}:${s.city_filter ?? ""}:${s.items_limit ?? 12}:${JSON.stringify(s.config || {})}`,
         ),
       }),
     [
@@ -570,6 +408,7 @@ export function BrandedAppWorkspaceEditor({
       omniPageId,
       allowCustomerSelfSignup,
       cityTargetingEnabled,
+      legalAccepted,
       nicheFeatures,
       navigationTabs,
       sections,
@@ -600,6 +439,14 @@ export function BrandedAppWorkspaceEditor({
   });
 
   const handleSave = () => {
+    if (!legalAccepted) {
+      setActiveTool("domain");
+      setDomainSubTab("governance");
+      setDrawerCollapsed(false);
+      setMobilePane("editor");
+      toast.error("Aceite os Termos Gerais e a Política de Privacidade antes de publicar.");
+      return;
+    }
     pendingSavedFingerprintRef.current = currentFingerprint;
     saveAll({
       data: {
@@ -636,6 +483,8 @@ export function BrandedAppWorkspaceEditor({
           textColor,
           themeHeadingFont,
           themeBodyFont,
+          legalAccepted: true,
+          legalAcceptedAt: new Date().toISOString(),
         },
         sections: sections.map((s, idx) => ({
           id: s.id,
@@ -686,18 +535,25 @@ export function BrandedAppWorkspaceEditor({
 
   const handleApplyTemplatePreset = () => {
     if (!setup?.store?.id) return;
-    const starter = buildStarterTemplateData(setup.store.id, templateId, nicheFeatures);
-    setNavigationTabs(starter.tabs);
-    setSections(starter.sections);
-    toast.success("Abas e seções padrão do modelo carregadas. Clique em Publicar para aplicar.");
+    const defaultTabs = buildDefaultTabsForTemplate(templateId, nicheFeatures);
+    const defaultSections = buildDefaultSectionsForTemplate(
+      setup.store.id,
+      templateId,
+      nicheFeatures,
+    );
+    setNavigationTabs(defaultTabs);
+    setSections(defaultSections);
+    toast.success("Abas e seções padrão do modelo carregadas. Clique em Salvar para aplicar.");
   };
 
   const handleAddSection = () => {
     if (!setup?.store?.id) return;
+    const newSecId = `new-sec-${Date.now()}`;
+    const targetTabId = activePreviewTabId || "home";
     setSections((prev) => [
       ...prev,
       {
-        id: `new-sec-${Date.now()}`,
+        id: newSecId,
         store_id: setup.store.id,
         section_type: "product_rail",
         section_order: prev.length,
@@ -706,11 +562,19 @@ export function BrandedAppWorkspaceEditor({
         layout_mode: "carousel",
         source_type: "all",
         source_id: null,
-        tab_id: "home",
+        tab_id: targetTabId,
         items_limit: 12,
         config: {},
       },
     ]);
+    setSelectedSectionId(newSecId);
+    setPreviewMode("app");
+    setTimeout(() => {
+      sectionCardRefs.current[newSecId]?.scrollIntoView({
+        behavior: "smooth",
+        block: "nearest",
+      });
+    }, 60);
   };
 
   const moveSection = (index: number, delta: -1 | 1) => {
@@ -826,6 +690,8 @@ export function BrandedAppWorkspaceEditor({
   const handlePreviewSectionSelected = (secId: string) => {
     setSelectedSectionId(secId);
     setActiveTool("sections");
+    setDrawerCollapsed(false);
+    setMobilePane("editor");
     const found = sections.find((s) => s.id === secId);
     if (found?.title) {
       toast.info(`Editando seção: ${found.title}`);
@@ -972,20 +838,54 @@ export function BrandedAppWorkspaceEditor({
 
   if (isLoading) {
     return (
-      <div className="space-y-4">
-        <Skeleton className="h-24 w-full rounded-2xl" />
-        <Skeleton className="h-64 w-full rounded-2xl" />
+      <div className="w-full min-h-dvh bg-background flex flex-col">
+        <div className="h-14 border-b border-border px-4 flex items-center justify-between gap-4 shrink-0">
+          <div className="flex items-center gap-3">
+            <Skeleton className="size-9 rounded-lg" />
+            <Skeleton className="h-6 w-40 rounded-lg" />
+          </div>
+          <div className="flex items-center gap-2">
+            <Skeleton className="h-11 w-28 rounded-lg" />
+            <Skeleton className="h-11 w-24 rounded-lg" />
+          </div>
+        </div>
+        <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-0 overflow-hidden">
+          <div className="lg:col-span-5 border-r border-border p-6 space-y-4">
+            <Skeleton className="h-24 w-full rounded-2xl" />
+            <Skeleton className="h-48 w-full rounded-2xl" />
+            <Skeleton className="h-48 w-full rounded-2xl" />
+          </div>
+          <div className="lg:col-span-7 bg-muted/25 p-8 flex items-center justify-center">
+            <Skeleton className="h-96 w-80 rounded-3xl" />
+          </div>
+        </div>
       </div>
     );
   }
 
   if (isError || !setup) {
     return (
-      <ErrorState
-        title="Não foi possível carregar o configurador do App"
-        description="Tente recarregar suas configurações da loja e do catálogo."
-        onRetry={() => refetch()}
-      />
+      <div className="w-full min-h-dvh bg-background flex flex-col">
+        <header className="h-14 border-b border-border px-4 flex items-center gap-3 shrink-0">
+          <Link
+            to="/workspace"
+            aria-label="Voltar ao painel"
+            className="size-11 min-h-11 min-w-11 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <ArrowLeft className="size-4" />
+          </Link>
+          <span className="text-sm font-bold text-foreground">App Studio</span>
+        </header>
+        <div className="flex-1 flex items-center justify-center p-6">
+          <div className="max-w-md w-full">
+            <ErrorState
+              title="Não foi possível carregar o configurador do App"
+              description="Tente recarregar suas configurações da loja e do catálogo."
+              onRetry={() => refetch()}
+            />
+          </div>
+        </div>
+      </div>
     );
   }
 
@@ -1001,20 +901,73 @@ export function BrandedAppWorkspaceEditor({
   const safeTextColor = safeHex(textColor, TOKEN_HEX.neutral900);
   const safeBackgroundColor = safeHex(backgroundColor, TOKEN_HEX.white);
 
+  const activeToolTitle =
+    activeTool === "design"
+      ? "Design & Tema"
+      : activeTool === "sections"
+        ? "Seções do App"
+        : activeTool === "tabs"
+          ? "Abas & Navegação"
+          : "Domínio & Config";
+
   return (
-    <div className="space-y-4 pb-8">
-      {/* Barra Superior Compacta estilo Wix Studio (Salvar sempre visível) */}
-      <div className="sticky top-0 z-30 bg-background border-b border-border py-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <h1 className="text-lg font-semibold tracking-tight text-foreground truncate">
-            App Oficial
-          </h1>
-          <Badge variant={hasUnsavedChanges ? "outline" : "secondary"} className="text-xs shrink-0">
-            {hasUnsavedChanges ? "Alterações não salvas" : "Salvo"}
-          </Badge>
+    <div className="relative w-full flex-1 min-h-0 flex flex-col bg-background text-foreground lg:h-dvh lg:overflow-hidden">
+      {/* Barra Superior Fullpage estilo OmniBuilder (Salvar sempre visível) */}
+      <header className="h-14 sticky top-0 z-30 bg-background border-b border-border px-3 sm:px-4 flex items-center justify-between gap-2 shrink-0 min-w-0">
+        <div className="flex-1 flex items-center gap-2 min-w-0 overflow-hidden">
+          <Link
+            to="/workspace"
+            aria-label="Voltar ao painel"
+            title="Voltar ao painel"
+            className="size-11 min-h-11 min-w-11 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <ArrowLeft className="size-4" />
+          </Link>
+
+          <div className="hidden sm:flex items-center gap-2 px-3 py-1 rounded-lg bg-muted text-foreground border border-border text-xs font-bold tracking-tight shrink-0">
+            <Smartphone className="size-3.5 text-primary" />
+            <span>App Studio</span>
+          </div>
+
+          <div className="flex items-center gap-2 min-w-0">
+            <h1 className="text-sm font-bold tracking-tight text-foreground truncate max-w-36 sm:max-w-56">
+              {appName || "App Oficial"}
+            </h1>
+            {storeSlug && (
+              <span className="hidden xl:inline text-xs font-mono text-muted-foreground truncate max-w-44">
+                {publicAppPath}
+              </span>
+            )}
+          </div>
+
+          <div className="hidden md:flex items-center gap-2 px-2 py-1 rounded-md bg-muted/40 border border-border/50 text-xs font-medium shrink-0">
+            <span
+              className={cn(
+                "size-2 rounded-full",
+                isSaving
+                  ? "bg-primary animate-pulse motion-reduce:animate-none"
+                  : hasUnsavedChanges
+                    ? "bg-warning"
+                    : "bg-success",
+              )}
+            />
+            <span className="text-muted-foreground">
+              {isSaving ? "Salvando..." : hasUnsavedChanges ? "Alterações não salvas" : "Salvo"}
+            </span>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setMobilePane((prev) => (prev === "editor" ? "preview" : "editor"))}
+            className="lg:hidden h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Eye className="size-4" />
+            <span>{mobilePane === "editor" ? "Prévia" : "Editar"}</span>
+          </Button>
+
           {storeSlug && (
             <>
               <Button
@@ -1024,15 +977,16 @@ export function BrandedAppWorkspaceEditor({
                   navigator.clipboard.writeText(fullAppUrl);
                   toast.success("Link do App Oficial copiado!");
                 }}
-                className="h-11 min-h-11 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                aria-label="Copiar Link do App"
+                className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <Copy className="size-4" />
-                <span>Copiar Link</span>
+                <span className="hidden sm:inline">Copiar Link</span>
               </Button>
               <Button
                 asChild
                 variant="outline"
-                className="h-11 min-h-11 rounded-lg text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="hidden sm:inline-flex h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <a href={publicAppPath} target="_blank" rel="noopener noreferrer">
                   <ExternalLink className="size-4" />
@@ -1046,61 +1000,128 @@ export function BrandedAppWorkspaceEditor({
             variant="default"
             disabled={isSaving}
             onClick={handleSave}
-            className="h-11 min-h-11 px-5 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-11 min-h-11 px-4 sm:px-5 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <CheckCircle2 className="size-4" />
             <span>{isSaving ? "Salvando..." : "Salvar"}</span>
           </Button>
         </div>
-      </div>
+      </header>
 
-      {/* WIX BRANDED APP STUDIO — SPLIT FIXO FULL-HEIGHT (Rail Esquerda 4 Ícones + Drawer 340-380px + Celular SEMPRE Visível) */}
-      <div className="waesy-app-studio-split">
-        {/* 1. Rail Fina Esquerda (4 ferramentas limpas) */}
+      {/* WAESY APP STUDIO — FULLPAGE SPLIT ESTILO OMNIBUILDER (Rail Acoplada + Inspector Espaçoso + Palco Full-Bleed) */}
+      <div
+        className="waesy-app-studio-split"
+        data-drawer-mode={activeTool === "domain" ? "wide" : "default"}
+        data-drawer-collapsed={drawerCollapsed ? "true" : "false"}
+      >
+        {/* 1. Rail Acoplada Esquerda (Padrão OmniBuilder Docked Rail) */}
         <nav
           aria-label="Ferramentas do Studio do App"
-          className="waesy-app-studio-rail rounded-2xl border border-border bg-card p-2"
+          className="waesy-app-studio-rail bg-rail border-b lg:border-b-0 lg:border-r border-sidebar-border px-2 py-2 lg:px-1 lg:py-3 items-center lg:justify-between shrink-0 select-none z-20"
         >
-          {(
-            [
-              { id: "design", label: "Design & Tema", shortLabel: "Design", icon: Palette },
-              { id: "sections", label: "Seções", shortLabel: "Seções", icon: Layers },
-              { id: "tabs", label: "Abas", shortLabel: "Abas", icon: LayoutGrid },
-              { id: "domain", label: "Domínio & Config", shortLabel: "Domínio", icon: Globe },
-            ] as const
-          ).map((tool) => {
-            const Icon = tool.icon;
-            const isSelected = activeTool === tool.id;
-            return (
-              <Button
-                key={tool.id}
-                type="button"
-                variant={isSelected ? "secondary" : "ghost"}
-                aria-label={tool.label}
-                aria-pressed={isSelected}
-                onClick={() => setActiveTool(tool.id)}
-                className={cn(
-                  "h-auto min-h-14 px-3 py-2 lg:w-full lg:px-1 rounded-lg flex flex-row lg:flex-col items-center justify-center gap-2 lg:gap-1 shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  isSelected
-                    ? "bg-primary/10 text-primary hover:bg-primary/15 border border-primary/30"
-                    : "text-muted-foreground hover:text-foreground hover:bg-muted/60",
-                )}
-              >
-                <Icon className="size-5 shrink-0" />
-                <span className="text-xs font-semibold leading-tight text-center">
-                  <span className="lg:hidden">{tool.label}</span>
-                  <span className="hidden lg:inline">{tool.shortLabel}</span>
-                </span>
-              </Button>
-            );
-          })}
+          <div className="flex flex-row lg:flex-col items-center gap-1 lg:w-full">
+            {(
+              [
+                { id: "design", label: "Design & Tema", shortLabel: "Design", icon: Palette },
+                { id: "sections", label: "Seções", shortLabel: "Seções", icon: Layers },
+                { id: "tabs", label: "Abas", shortLabel: "Abas", icon: LayoutGrid },
+                { id: "domain", label: "Domínio & Config", shortLabel: "Domínio", icon: Globe },
+              ] as const
+            ).map((tool) => {
+              const Icon = tool.icon;
+              const isSelected = activeTool === tool.id && !drawerCollapsed;
+              return (
+                <Button
+                  key={tool.id}
+                  type="button"
+                  variant={isSelected ? "secondary" : "ghost"}
+                  aria-label={tool.label}
+                  aria-pressed={isSelected}
+                  onClick={() => {
+                    if (activeTool === tool.id && drawerCollapsed) {
+                      setDrawerCollapsed(false);
+                    } else {
+                      setActiveTool(tool.id);
+                      setDrawerCollapsed(false);
+                    }
+                    setMobilePane("editor");
+                  }}
+                  className={cn(
+                    "h-auto min-h-12 px-3 py-2 lg:w-full lg:px-1 rounded-xl flex flex-row lg:flex-col items-center justify-center gap-2 lg:gap-1 shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    isSelected
+                      ? "bg-rail-active text-foreground border border-border/80 hover:bg-rail-active"
+                      : "text-muted-foreground hover:text-foreground hover:bg-rail-hover",
+                  )}
+                >
+                  <Icon className="size-5 shrink-0" />
+                  <span className="text-xs font-semibold leading-tight text-center">
+                    <span className="lg:hidden">{tool.label}</span>
+                    <span className="hidden lg:inline">{tool.shortLabel}</span>
+                  </span>
+                </Button>
+              );
+            })}
+          </div>
+
+          <div className="hidden lg:flex flex-col items-center gap-1 pt-2 border-t border-sidebar-border w-full shrink-0">
+            <button
+              type="button"
+              onClick={() => setDrawerCollapsed((prev) => !prev)}
+              aria-label={drawerCollapsed ? "Expandir painel lateral" : "Recolher painel lateral"}
+              title={drawerCollapsed ? "Expandir painel lateral" : "Recolher painel lateral"}
+              className="size-11 min-h-11 min-w-11 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-rail-hover transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {drawerCollapsed ? (
+                <PanelLeftOpen className="size-5" />
+              ) : (
+                <PanelLeftClose className="size-5" />
+              )}
+            </button>
+            <Link
+              to="/workspace/builder"
+              search={{ doc: undefined }}
+              aria-label="Abrir Omni Builder"
+              title="Abrir Omni Builder"
+              className="size-11 min-h-11 min-w-11 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-rail-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <LayoutTemplate className="size-5" />
+            </Link>
+            <Link
+              to="/workspace"
+              aria-label="Painel Workspace"
+              title="Painel Workspace"
+              className="size-11 min-h-11 min-w-11 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-rail-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Home className="size-5" />
+            </Link>
+          </div>
         </nav>
 
-        {/* 2. Painel Contextual de Edição (340–380px no desktop) */}
+        {/* 2. Painel Contextual de Edição (Espaçoso 400px–576px, zero compressão) */}
         <aside
           aria-label="Painel contextual do editor"
-          className="waesy-app-studio-drawer space-y-6 pb-8"
+          className={cn(
+            "waesy-app-studio-drawer bg-card lg:border-r border-border flex flex-col",
+            drawerCollapsed && "lg:hidden",
+            mobilePane === "preview" && "hidden lg:flex",
+          )}
         >
+          <div className="sticky top-0 z-10 bg-card border-b border-border/70 px-4 lg:px-6 py-3 flex items-center justify-between gap-2 shrink-0">
+            <div className="min-w-0">
+              <h2 className="text-sm font-bold text-foreground truncate">{activeToolTitle}</h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDrawerCollapsed(true)}
+              aria-label="Recolher painel de edição"
+              title="Recolher painel"
+              className="hidden lg:flex size-11 min-h-11 min-w-11 rounded-lg items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <PanelLeftClose className="size-4" />
+            </button>
+          </div>
+
+          <div className="p-4 lg:p-6 space-y-6 pb-12">
           {activeTool === "design" && (
             <div className="space-y-6">
               {/* Seletor Visual de Temas (Padrão Wix Studio) */}
@@ -1127,7 +1148,7 @@ export function BrandedAppWorkspaceEditor({
                           "min-h-16 p-3 rounded-xl border text-left space-y-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                           isActive
                             ? "border-primary bg-primary/5 ring-1 ring-primary/30"
-                            : "border-border bg-card hover:bg-muted/40",
+                            : "border-border bg-background hover:bg-muted/40",
                         )}
                       >
                         <span className={cn("text-sm text-foreground block truncate", preset.fontClass)}>
@@ -1156,7 +1177,7 @@ export function BrandedAppWorkspaceEditor({
                       "min-h-16 p-3 rounded-xl border text-left space-y-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:cursor-not-allowed",
                       themeId === "brand_kit"
                         ? "border-primary bg-primary/5 ring-1 ring-primary/30"
-                        : "border-border bg-card hover:bg-muted/40",
+                        : "border-border bg-background hover:bg-muted/40",
                     )}
                   >
                     <span className="text-xs font-semibold text-foreground block truncate">
@@ -1259,7 +1280,7 @@ export function BrandedAppWorkspaceEditor({
                           "p-3 rounded-xl border text-left space-y-2 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                           selected
                             ? "border-primary bg-primary/5"
-                            : "border-border bg-card hover:bg-muted/40",
+                            : "border-border bg-background hover:bg-muted/40",
                         )}
                       >
                         <TemplateWireframePreview id={tpl.id} selected={selected} />
@@ -1282,7 +1303,7 @@ export function BrandedAppWorkspaceEditor({
                 <section className="space-y-3 pb-5 border-b border-border/60">
                   <h2 className="text-sm font-semibold text-foreground">Turismo OTA</h2>
 
-                  <div className="divide-y divide-border/60 rounded-xl border border-border bg-card px-3">
+                  <div className="divide-y divide-border/60 rounded-xl border border-border bg-background px-3">
                     <div className="py-3 flex items-center justify-between gap-3">
                       <span className="text-xs font-semibold text-foreground">
                         Exibir Buscador de Viagens OTA
@@ -1342,7 +1363,7 @@ export function BrandedAppWorkspaceEditor({
                             }))
                           }
                           placeholder="Acessar Viagens Corporativas"
-                          className="h-11 min-h-11 rounded-xl text-xs bg-card"
+                          className="h-11 min-h-11 rounded-xl text-xs bg-background"
                         />
                       </div>
                       <div className="space-y-1">
@@ -1356,7 +1377,7 @@ export function BrandedAppWorkspaceEditor({
                             }))
                           }
                           placeholder="https://corporativo.suaagencia.com.br"
-                          className="h-11 min-h-11 rounded-xl text-xs bg-card"
+                          className="h-11 min-h-11 rounded-xl text-xs bg-background"
                         />
                       </div>
                     </div>
@@ -1450,7 +1471,7 @@ export function BrandedAppWorkspaceEditor({
                         sectionCardRefs.current[sec.id] = el;
                       }}
                       className={cn(
-                        "p-3 rounded-xl border bg-card space-y-3 transition-colors",
+                        "p-3 rounded-xl border bg-background space-y-3 transition-colors",
                         isFocused
                           ? "border-primary ring-2 ring-primary/30"
                           : "border-border hover:border-foreground/30",
@@ -1480,7 +1501,11 @@ export function BrandedAppWorkspaceEditor({
                           <Button
                             type="button"
                             variant={isFocused ? "secondary" : "ghost"}
-                            onClick={() => setSelectedSectionId(sec.id)}
+                            onClick={() => {
+                              setSelectedSectionId(sec.id);
+                              setActivePreviewTabId(sec.tab_id || "home");
+                              setPreviewMode("app");
+                            }}
                             className="h-11 min-h-11 px-2 rounded-lg text-xs font-mono cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             #{idx + 1}{isFocused ? " · Editando" : ""}
@@ -1542,15 +1567,24 @@ export function BrandedAppWorkspaceEditor({
                             <Label className="text-xs font-semibold">Bloco</Label>
                             <Select
                               value={sec.section_type}
-                              onValueChange={(val) =>
+                              onValueChange={(val) => {
+                                const nextType = val as BrandedAppSectionType;
                                 setSections((prev) =>
                                   prev.map((s) =>
                                     s.id === sec.id
-                                      ? { ...s, section_type: val as BrandedAppSectionType }
+                                      ? {
+                                          ...s,
+                                          section_type: nextType,
+                                          source_type: resolveDefaultSourceForSectionType(
+                                            nextType,
+                                            s.source_type,
+                                          ),
+                                          source_id: null,
+                                        }
                                       : s,
                                   ),
-                                )
-                              }
+                                );
+                              }}
                             >
                               <SelectTrigger className="h-11 min-h-11 rounded-xl text-xs">
                                 <SelectValue />
@@ -1628,6 +1662,7 @@ export function BrandedAppWorkspaceEditor({
                                 <SelectItem value="jobs">Vagas</SelectItem>
                                 <SelectItem value="news">Notícias / Blog</SelectItem>
                                 <SelectItem value="reviews">Avaliações</SelectItem>
+                                <SelectItem value="custom">Conteúdo Editorial</SelectItem>
                               </SelectContent>
                             </Select>
                           </div>
@@ -1636,11 +1671,13 @@ export function BrandedAppWorkspaceEditor({
                             <Label className="text-xs font-semibold">Aba</Label>
                             <Select
                               value={sec.tab_id || "home"}
-                              onValueChange={(val) =>
+                              onValueChange={(val) => {
                                 setSections((prev) =>
                                   prev.map((s) => (s.id === sec.id ? { ...s, tab_id: val } : s)),
-                                )
-                              }
+                                );
+                                setActivePreviewTabId(val);
+                                setPreviewMode("app");
+                              }}
                             >
                               <SelectTrigger className="h-11 min-h-11 rounded-xl text-xs">
                                 <SelectValue />
@@ -1654,6 +1691,31 @@ export function BrandedAppWorkspaceEditor({
                               </SelectContent>
                             </Select>
                           </div>
+                        </div>
+
+                        <div className="space-y-1">
+                          <Label className="text-xs font-semibold">Limite de Itens</Label>
+                          <Select
+                            value={String(sec.items_limit || 12)}
+                            onValueChange={(val) =>
+                              setSections((prev) =>
+                                prev.map((s) =>
+                                  s.id === sec.id ? { ...s, items_limit: Number(val) || 12 } : s,
+                                ),
+                              )
+                            }
+                          >
+                            <SelectTrigger className="h-11 min-h-11 rounded-xl text-xs">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {[4, 6, 8, 10, 12, 16, 24, 36].map((qty) => (
+                                <SelectItem key={qty} value={String(qty)}>
+                                  {qty} itens
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
                         </div>
 
                         {sec.source_type === "category" && (
@@ -1734,7 +1796,7 @@ export function BrandedAppWorkspaceEditor({
                         )}
 
                         {sec.section_type === "omni_document" && (
-                          <div className="space-y-1">
+                          <div className="space-y-2">
                             <Label className="text-xs font-semibold">Página Omni Builder</Label>
                             <Select
                               value={sec.source_id || String(sec.config?.omni_document_id || "")}
@@ -1764,6 +1826,26 @@ export function BrandedAppWorkspaceEditor({
                                 ))}
                               </SelectContent>
                             </Select>
+                            {(sec.source_id || sec.config?.omni_document_id) && (
+                              <Button
+                                asChild
+                                variant="outline"
+                                className="w-full h-11 min-h-11 rounded-lg text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              >
+                                <Link
+                                  to="/workspace/builder/$documentId/editor"
+                                  params={{
+                                    documentId: String(
+                                      sec.source_id || sec.config?.omni_document_id || "",
+                                    ),
+                                  }}
+                                  search={{ from: "pwa" }}
+                                >
+                                  <ExternalLink className="size-4" />
+                                  <span>Editar no Omni Builder</span>
+                                </Link>
+                              </Button>
+                            )}
                           </div>
                         )}
 
@@ -1803,6 +1885,280 @@ export function BrandedAppWorkspaceEditor({
                           </div>
                         )}
 
+                        {(sec.section_type === "highlight_cards" ||
+                          sec.section_type === "custom_text_block") && (() => {
+                          const cards: BrandedAppCustomCard[] = Array.isArray(sec.config?.cards)
+                            ? sec.config.cards
+                            : [];
+                          const updateSectionConfig = (
+                            patch: Record<string, unknown>,
+                          ) =>
+                            setSections((prev) =>
+                              prev.map((s) =>
+                                s.id === sec.id
+                                  ? { ...s, config: { ...(s.config || {}), ...patch } }
+                                  : s,
+                              ),
+                            );
+
+                          return (
+                            <div className="space-y-3 pt-2 border-t border-border/60">
+                              <div className="space-y-1">
+                                <Label className="text-xs font-semibold">Subtítulo / Texto</Label>
+                                <Textarea
+                                  value={String(sec.config?.subtitle || "")}
+                                  onChange={(e) =>
+                                    updateSectionConfig({
+                                      subtitle: e.target.value || undefined,
+                                    })
+                                  }
+                                  placeholder="Mensagem editorial ou resumo do bloco"
+                                  rows={2}
+                                  className="rounded-xl text-xs"
+                                />
+                              </div>
+
+                              {cards.length === 0 && (
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                  <div className="space-y-1">
+                                    <Label className="text-xs font-semibold">Texto do Botão</Label>
+                                    <Input
+                                      value={String(sec.config?.ctaLabel || "")}
+                                      onChange={(e) =>
+                                        updateSectionConfig({
+                                          ctaLabel: e.target.value || undefined,
+                                        })
+                                      }
+                                      placeholder="Ex: Saiba Mais"
+                                      className="h-11 min-h-11 rounded-xl text-xs"
+                                    />
+                                  </div>
+                                  <div className="space-y-1">
+                                    <Label className="text-xs font-semibold">Link do Botão</Label>
+                                    <Input
+                                      value={String(sec.config?.ctaUrl || "")}
+                                      onChange={(e) =>
+                                        updateSectionConfig({
+                                          ctaUrl: e.target.value || undefined,
+                                        })
+                                      }
+                                      placeholder="https://... ou /app/..."
+                                      className="h-11 min-h-11 rounded-xl text-xs"
+                                    />
+                                  </div>
+                                </div>
+                              )}
+
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-semibold text-foreground">
+                                  Cards do Bloco ({cards.length})
+                                </span>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  onClick={() =>
+                                    updateSectionConfig({
+                                      cards: [
+                                        ...cards,
+                                        {
+                                          id: `card-${Date.now()}`,
+                                          title: `Destaque ${cards.length + 1}`,
+                                          subtitle: null,
+                                          tag: null,
+                                          imageUrl: null,
+                                          linkUrl: null,
+                                        },
+                                      ],
+                                    })
+                                  }
+                                  className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                >
+                                  <Plus className="size-4" />
+                                  <span>Adicionar Card</span>
+                                </Button>
+                              </div>
+
+                              {cards.map((card, cardIdx) => (
+                                <div
+                                  key={card.id || cardIdx}
+                                  className="space-y-2 pt-3 border-t border-border/60"
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-xs font-semibold text-muted-foreground">
+                                      Card #{cardIdx + 1}
+                                    </span>
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      aria-label={`Remover card ${cardIdx + 1}`}
+                                      onClick={() =>
+                                        updateSectionConfig({
+                                          cards: cards.filter((_, i) => i !== cardIdx),
+                                        })
+                                      }
+                                      className="size-11 min-h-11 min-w-11 p-0 text-destructive hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                    >
+                                      <Trash2 className="size-4" />
+                                    </Button>
+                                  </div>
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                    <Input
+                                      value={card.title || ""}
+                                      onChange={(e) =>
+                                        updateSectionConfig({
+                                          cards: cards.map((c, i) =>
+                                            i === cardIdx ? { ...c, title: e.target.value } : c,
+                                          ),
+                                        })
+                                      }
+                                      placeholder="Título do card"
+                                      className="h-11 min-h-11 rounded-xl text-xs font-semibold"
+                                    />
+                                    <Input
+                                      value={card.tag || ""}
+                                      onChange={(e) =>
+                                        updateSectionConfig({
+                                          cards: cards.map((c, i) =>
+                                            i === cardIdx
+                                              ? { ...c, tag: e.target.value || null }
+                                              : c,
+                                          ),
+                                        })
+                                      }
+                                      placeholder="Selo (opcional)"
+                                      className="h-11 min-h-11 rounded-xl text-xs"
+                                    />
+                                  </div>
+                                  <Input
+                                    value={card.subtitle || ""}
+                                    onChange={(e) =>
+                                      updateSectionConfig({
+                                        cards: cards.map((c, i) =>
+                                          i === cardIdx
+                                            ? { ...c, subtitle: e.target.value || null }
+                                            : c,
+                                        ),
+                                      })
+                                    }
+                                    placeholder="Descrição curta"
+                                    className="h-11 min-h-11 rounded-xl text-xs"
+                                  />
+                                  <Input
+                                    value={card.linkUrl || ""}
+                                    onChange={(e) =>
+                                      updateSectionConfig({
+                                        cards: cards.map((c, i) =>
+                                          i === cardIdx
+                                            ? { ...c, linkUrl: e.target.value || null }
+                                            : c,
+                                        ),
+                                      })
+                                    }
+                                    placeholder="Link do card (https://...)"
+                                    className="h-11 min-h-11 rounded-xl text-xs"
+                                  />
+                                  <ImageUpload
+                                    value={card.imageUrl || ""}
+                                    onChange={(url) =>
+                                      updateSectionConfig({
+                                        cards: cards.map((c, i) =>
+                                          i === cardIdx ? { ...c, imageUrl: url || null } : c,
+                                        ),
+                                      })
+                                    }
+                                    bucket="store-assets"
+                                    aspectPreset="banner"
+                                    label="Imagem do Card"
+                                  />
+                                </div>
+                              ))}
+                            </div>
+                          );
+                        })()}
+
+                        {(sec.section_type === "custom_domain_cta" ||
+                          sec.section_type === "corporate_travel_cta") && (
+                          <div className="space-y-2 pt-2 border-t border-border/60">
+                            <div className="space-y-1">
+                              <Label className="text-xs font-semibold">Descrição do Chamado</Label>
+                              <Input
+                                value={String(sec.config?.subtitle || "")}
+                                onChange={(e) =>
+                                  setSections((prev) =>
+                                    prev.map((s) =>
+                                      s.id === sec.id
+                                        ? {
+                                            ...s,
+                                            config: {
+                                              ...(s.config || {}),
+                                              subtitle: e.target.value || undefined,
+                                            },
+                                          }
+                                        : s,
+                                    ),
+                                  )
+                                }
+                                placeholder="Subtítulo exibido ao cliente"
+                                className="h-11 min-h-11 rounded-xl text-xs"
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <Label className="text-xs font-semibold">Rótulo do Botão</Label>
+                              <Input
+                                value={String(sec.config?.ctaLabel || "")}
+                                onChange={(e) =>
+                                  setSections((prev) =>
+                                    prev.map((s) =>
+                                      s.id === sec.id
+                                        ? {
+                                            ...s,
+                                            config: {
+                                              ...(s.config || {}),
+                                              ctaLabel: e.target.value || undefined,
+                                            },
+                                          }
+                                        : s,
+                                    ),
+                                  )
+                                }
+                                placeholder={
+                                  sec.section_type === "custom_domain_cta"
+                                    ? "Acessar Minha Área"
+                                    : "Acessar Viagens Corporativas"
+                                }
+                                className="h-11 min-h-11 rounded-xl text-xs"
+                              />
+                            </div>
+                            {sec.section_type === "corporate_travel_cta" && (
+                              <div className="space-y-1">
+                                <Label className="text-xs font-semibold">
+                                  Link Externo Corporativo (opcional)
+                                </Label>
+                                <Input
+                                  value={String(sec.config?.ctaUrl || "")}
+                                  onChange={(e) =>
+                                    setSections((prev) =>
+                                      prev.map((s) =>
+                                        s.id === sec.id
+                                          ? {
+                                              ...s,
+                                              config: {
+                                                ...(s.config || {}),
+                                                ctaUrl: e.target.value || undefined,
+                                              },
+                                            }
+                                          : s,
+                                      ),
+                                    )
+                                  }
+                                  placeholder="https://portal.suaempresa.com.br"
+                                  className="h-11 min-h-11 rounded-xl text-xs"
+                                />
+                              </div>
+                            )}
+                          </div>
+                        )}
+
                         {cityTargetingEnabled && (
                           <div className="space-y-1">
                             <Label className="text-xs font-semibold">Cidade Alvo</Label>
@@ -1832,7 +2188,17 @@ export function BrandedAppWorkspaceEditor({
           {activeTool === "tabs" && (
             <section className="space-y-4">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="text-sm font-semibold text-foreground">Abas</h2>
+                <div className="space-y-1 min-w-0">
+                  <h2 className="text-sm font-semibold text-foreground">Abas</h2>
+                  <p className="text-xs text-muted-foreground">
+                    {
+                      navigationTabs.filter(
+                        (t) => t.enabled !== false && t.show_in_bottom_nav !== false,
+                      ).length
+                    }
+                    /5 na barra inferior
+                  </p>
+                </div>
                 <Button
                   type="button"
                   variant="outline"
@@ -1861,10 +2227,10 @@ export function BrandedAppWorkspaceEditor({
                 {navigationTabs.map((tab, idx) => (
                   <div
                     key={tab.id}
-                    className="p-3 rounded-xl border border-border bg-card space-y-3"
+                    className="p-3 rounded-xl border border-border bg-background space-y-3"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <label className="flex items-center gap-2 text-xs font-semibold text-foreground cursor-pointer">
+                      <label className="flex items-center gap-2 text-xs font-semibold text-foreground cursor-pointer min-w-0">
                         <Switch
                           checked={tab.enabled !== false}
                           onCheckedChange={(v) =>
@@ -1908,6 +2274,27 @@ export function BrandedAppWorkspaceEditor({
                         >
                           <ArrowDown className="size-4" />
                         </Button>
+                        {tab.id !== "home" && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            aria-label={`Remover aba ${tab.label}`}
+                            onClick={() => {
+                              setNavigationTabs((prev) => prev.filter((t) => t.id !== tab.id));
+                              setSections((prev) =>
+                                prev.map((s) =>
+                                  s.tab_id === tab.id ? { ...s, tab_id: "home" } : s,
+                                ),
+                              );
+                              if (activePreviewTabId === tab.id) {
+                                setActivePreviewTabId("home");
+                              }
+                            }}
+                            className="size-11 min-h-11 min-w-11 p-0 text-destructive hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            <Trash2 className="size-4" />
+                          </Button>
+                        )}
                       </div>
                     </div>
 
@@ -1972,6 +2359,100 @@ export function BrandedAppWorkspaceEditor({
                       </Select>
                     </div>
 
+                    {(tab.kind === "external_url" || tab.kind === "custom_section") && (
+                      <div className="space-y-1">
+                        <Label className="text-xs font-semibold">
+                          {tab.kind === "external_url"
+                            ? "URL de Destino"
+                            : "URL de Redirecionamento (opcional)"}
+                        </Label>
+                        <Input
+                          value={tab.target_url || ""}
+                          onChange={(e) =>
+                            setNavigationTabs((prev) =>
+                              prev.map((t) =>
+                                t.id === tab.id
+                                  ? { ...t, target_url: e.target.value || null }
+                                  : t,
+                              ),
+                            )
+                          }
+                          placeholder={
+                            tab.kind === "external_url"
+                              ? "https://seusite.com.br ou #secao"
+                              : "Deixe vazio para usar seções da aba"
+                          }
+                          className="h-11 min-h-11 rounded-xl text-xs"
+                        />
+                      </div>
+                    )}
+
+                    {tab.kind === "catalog" && (
+                      <div className="space-y-1">
+                        <Label className="text-xs font-semibold">Categoria Padrão</Label>
+                        <Select
+                          value={tab.target_category_id || "__all__"}
+                          onValueChange={(val) =>
+                            setNavigationTabs((prev) =>
+                              prev.map((t) =>
+                                t.id === tab.id
+                                  ? {
+                                      ...t,
+                                      target_category_id: val === "__all__" ? null : val,
+                                    }
+                                  : t,
+                              ),
+                            )
+                          }
+                        >
+                          <SelectTrigger className="h-11 min-h-11 rounded-xl text-xs">
+                            <SelectValue placeholder="Todo o catálogo" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="__all__">Todo o catálogo</SelectItem>
+                            {(setup?.categories || []).map((cat: any) => (
+                              <SelectItem key={cat.id} value={cat.id}>
+                                {cat.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    )}
+
+                    {tab.kind === "forms" && (
+                      <div className="space-y-1">
+                        <Label className="text-xs font-semibold">Formulário Padrão</Label>
+                        <Select
+                          value={tab.target_form_id || "__all__"}
+                          onValueChange={(val) =>
+                            setNavigationTabs((prev) =>
+                              prev.map((t) =>
+                                t.id === tab.id
+                                  ? {
+                                      ...t,
+                                      target_form_id: val === "__all__" ? null : val,
+                                    }
+                                  : t,
+                              ),
+                            )
+                          }
+                        >
+                          <SelectTrigger className="h-11 min-h-11 rounded-xl text-xs">
+                            <SelectValue placeholder="Todos os formulários" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="__all__">Todos os formulários</SelectItem>
+                            {(setup?.forms || []).map((form: any) => (
+                              <SelectItem key={form.id} value={form.id}>
+                                {form.title}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    )}
+
                     <label className="flex items-center justify-between gap-2 text-xs text-muted-foreground pt-1 border-t border-border/60 cursor-pointer">
                       <span>Fixar na Barra Inferior</span>
                       <Switch
@@ -2005,7 +2486,7 @@ export function BrandedAppWorkspaceEditor({
                   variant="ghost"
                   className="h-11 min-h-11 px-3 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <Link to="/workspace/catalogo">Catálogo</Link>
+                  <Link to="/workspace/catalogo/produtos">Catálogo</Link>
                 </Button>
                 <Button
                   asChild
@@ -2013,6 +2494,13 @@ export function BrandedAppWorkspaceEditor({
                   className="h-11 min-h-11 px-3 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <Link to="/workspace/eventos">Eventos</Link>
+                </Button>
+                <Button
+                  asChild
+                  variant="ghost"
+                  className="h-11 min-h-11 px-3 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Link to="/workspace/marketing/brand-kit">Brand Kit</Link>
                 </Button>
               </div>
             </section>
@@ -2108,12 +2596,16 @@ export function BrandedAppWorkspaceEditor({
               )}
             </div>
           )}
+          </div>
         </aside>
 
         {/* 3. Palco Central/Direito Persistente: BrandedAppDeviceStage SEMPRE visível em 100% das abas */}
         <section
           aria-label="Palco de prévia do aplicativo"
-          className="waesy-app-studio-stage"
+          className={cn(
+            "waesy-app-studio-stage bg-muted/25",
+            mobilePane === "editor" && "hidden lg:flex",
+          )}
         >
           <BrandedAppDeviceStage
             slug={storeSlug}

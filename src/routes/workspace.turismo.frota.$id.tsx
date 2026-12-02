@@ -11,14 +11,16 @@ import { Badge } from "@/components/ui/badge";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 
-import { getStoreSettings } from "@/services/store.functions";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { getVehicleLayout, updateVehicleLayout, generateDefaultBusSeatMap, type SeatCell, type SeatElementType, type SeatCategory } from "@/services/vehicle-layouts.functions";
 
 export const Route = createFileRoute("/workspace/turismo/frota/$id")({
+ staleTime: 60_000,
+ gcTime: 300_000,
  head: () => ({ meta: [{ title: "Editor de Assentos 2D | Frota | Workspace Waesy" }] }),
- loader: async ({ params }: { params: { id: string } }) => {
+ loader: async ({ params, context }: { params: { id: string }; context: any }) => {
    try {
- const store = await getStoreSettings().catch(() => null);
+ const store = await ensureWorkspaceStoreSettings(context?.queryClient);
  const storeId = store?.id || "";
  const layout = storeId
  ? await getVehicleLayout({ data: { store_id: storeId, layout_id: params.id } }).catch(

@@ -661,3 +661,54 @@ export const pauseWhatsAppCampaign = createServerFn({ method: "POST" }).validato
   await db.from("whatsapp_campaign_recipients").update({ status: "cancelled", updated_at: nowIso }).eq("campaign_id", data.id).eq("store_id", identity.store_id).in("status", ["eligible", "queued"]);
   return { success: true, cancelledOutboxCount: outboxIds.length };
 });
+
+const agencyAutoQuoteSettingsSchema = z.object({
+  enabled: z.boolean(),
+  autoQuoteGds: z.boolean(),
+  sendCarousel: z.boolean(),
+  sendWebProposalLink: z.boolean(),
+  templateShortcut: z.string().trim().min(1).max(80),
+  customMessage: z.string().trim().max(1500).default(""),
+  gdsProviders: z.array(z.enum(["infotravel", "wooba"])).min(1).default(["infotravel", "wooba"]),
+});
+
+export const getAgencyWhatsAppAutoQuoteSettings = createServerFn({ method: "GET" }).handler(async () => {
+  const identity = await getServerIdentity();
+  assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support"]);
+  const db = getServerClient();
+  const { data } = await db
+    .from("stores")
+    .select("settings")
+    .eq("id", identity.store_id)
+    .maybeSingle();
+  const { normalizeAgencyAutoQuoteSettings } = await import("./travel-auto-quote-whatsapp.server");
+  return normalizeAgencyAutoQuoteSettings((data?.settings as any)?.whatsapp_auto_quote);
+});
+
+export const updateAgencyWhatsAppAutoQuoteSettings = createServerFn({ method: "POST" })
+  .validator(agencyAutoQuoteSettingsSchema)
+  .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager"]);
+    const db = getServerClient();
+    const { data: storeRow } = await db
+      .from("stores")
+      .select("settings")
+      .eq("id", identity.store_id)
+      .maybeSingle();
+    const currentSettings = (storeRow?.settings && typeof storeRow.settings === "object" ? storeRow.settings : {}) as Record<string, any>;
+    const { normalizeAgencyAutoQuoteSettings } = await import("./travel-auto-quote-whatsapp.server");
+    const nextConfig = normalizeAgencyAutoQuoteSettings(data);
+    const { error } = await db
+      .from("stores")
+      .update({
+        settings: {
+          ...currentSettings,
+          whatsapp_auto_quote: nextConfig,
+        },
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", identity.store_id);
+    if (error) throw new Error(`Falha ao salvar configuração de auto-cotação: ${error.message}`);
+    return nextConfig;
+  });

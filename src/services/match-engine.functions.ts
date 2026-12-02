@@ -408,10 +408,10 @@ export const stitchMatchBrainToCustomerOrLeadFn = createServerFn({ method: "POST
           email: email?.trim() || null,
           status: "new",
           pipeline_stage: "inbox",
-          kanban_stage_key: "inbox",
           source: "match_time",
           notes: `[OmniMatch] ${interestSummary}`,
           custom_fields: {
+            kanban_stage_key: "inbox",
             omnimatch_axes: axisScores,
             omnimatch_requested_offer_id: requestedOfferId || null,
           },

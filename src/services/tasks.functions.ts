@@ -1,8 +1,9 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
-import { getServerIdentity, assertStoreAccess, STAFF_ROLES } from "@/lib/server-access";
+import { getServerIdentity, assertStoreAccess, STAFF_ROLES, MANAGER_ROLES } from "@/lib/server-access";
 import { TOKEN_HEX } from "@/lib/design-tokens";
+import { isUuid } from "@/lib/utils";
 import {
   classifyTaskMediaKind,
   computeNextRecurrenceDate,
@@ -16,12 +17,6 @@ import {
 // ---------------------------------------------------------------------------
 // Helpers Internos de Segurança Multi-Tenant & Auditoria
 // ---------------------------------------------------------------------------
-
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-
-function isUuid(val: unknown): val is string {
-  return typeof val === "string" && UUID_REGEX.test(val);
-}
 
 async function requireTaskStoreAccess(storeId: string) {
   const identity = await getServerIdentity();
@@ -293,6 +288,7 @@ export const ListWorkspaceTasksSchema = z.object({
  view: z.string().optional(),
  search: z.string().optional(),
  tag: z.string().optional(),
+ include_archived: z.boolean().optional(),
 });
 
 export const GetTaskDetailsSchema = z.object({
@@ -334,9 +330,14 @@ export const listWorkspaceTasks = createServerFn({ method: "GET" })
      .from("workspace_tasks")
      .select(selectCols)
      .eq("store_id", data.store_id)
-     .neq("status", "archived")
      .order("sort_order", { ascending: true })
      .order("created_at", { ascending: false });
+
+   if (data.view === "archived") {
+     q = q.eq("status", "archived");
+   } else if (!data.include_archived) {
+     q = q.neq("status", "archived");
+   }
 
    if (data.view === "my-day") {
      q = q.eq("is_my_day", true);
@@ -1613,6 +1614,28 @@ export const deleteWorkspaceTask = createServerFn({ method: "POST" })
  }).catch(() => null);
 
  return { success: true };
+ });
+
+export const permanentlyDeleteWorkspaceTask = createServerFn({ method: "POST" })
+ .validator(GetTaskDetailsSchema)
+ .handler(async ({ data }) => {
+   const identity = await getServerIdentity();
+   assertStoreAccess(identity, MANAGER_ROLES, data.store_id);
+
+   const db = getServerClient();
+   await verifyTaskBelongsToStore(db, data.task_id, data.store_id);
+
+   const { error } = await db
+     .from("workspace_tasks")
+     .delete()
+     .eq("id", data.task_id)
+     .eq("store_id", data.store_id);
+
+   if (error) {
+     throw new Error(`Não foi possível excluir a tarefa definitivamente: ${error.message}`);
+   }
+
+   return { success: true, deleted_id: data.task_id };
  });
 
 export const restoreWorkspaceTask = createServerFn({ method: "POST" })

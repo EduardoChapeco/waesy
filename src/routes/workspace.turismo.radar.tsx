@@ -11,10 +11,11 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFo
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { WorkspaceCanonicalToolbar } from '@/components/workspace/workspace-canonical-toolbar';
 import { WorkspaceDashboardSheet, type MetricCardItem } from '@/components/workspace/workspace-dashboard-sheet';
-import { RadarMapWidget } from '@/components/tourism/radar/radar-map-widget';
+import { RadarMapWidget, type ActiveTravelerLocation } from '@/components/tourism/radar/radar-map-widget';
 import { toast } from 'sonner';
-import { getStoreSettings } from '@/services/store.functions';
+import { ensureWorkspaceStoreSettings } from '@/lib/workspace-route-cache';
 import { listDestinationIntelligence, upsertDestinationIntelligence, listTravelAlerts, createTravelAlert } from '@/services/destination-intelligence.functions';
+import { listStoreTrips } from '@/services/travel-lifecycle.functions';
 import type {
   DestinationIntelligence,
   TravelAlert,
@@ -24,18 +25,18 @@ import type {
 
 export const Route = createFileRoute('/workspace/turismo/radar')({
   head: () => ({ meta: [{ title: 'Radar de Destinos | Workspace Waesy' }] }),
-  loader: async () => {
+  loader: async ({ context }) => {
     try {
-      const store = await getStoreSettings().catch(() => null);
+      const store = await ensureWorkspaceStoreSettings((context as any)?.queryClient);
       const storeId = store?.id || '';
       const [destRows, alertRows] = await Promise.all([
-        storeId ? listDestinationIntelligence({ data: { store_id: storeId } }).catch(() => []) : [],
-        storeId ? listTravelAlerts({ data: { store_id: storeId } }).catch(() => []) : [],
+        storeId ? listDestinationIntelligence({ data: { store_id: storeId } }) : [],
+        storeId ? listTravelAlerts({ data: { store_id: storeId } }) : [],
       ]);
-      return { store, initialDestinations: destRows, initialAlerts: alertRows };
-    } catch (err) {
+      return { store, initialDestinations: destRows, initialAlerts: alertRows, loadError: null as string | null };
+    } catch (err: any) {
       console.error('[loader:workspace.turismo.radar] Unhandled loader error:', err);
-      return { store: null, initialDestinations: [], initialAlerts: [] };
+      return { store: null, initialDestinations: [], initialAlerts: [], loadError: err?.message || 'Erro ao carregar radar.' };
     }
   },
   component: TurismoRadarPage,
@@ -120,6 +121,26 @@ export default function TurismoRadarPage() {
   const destinationsData: DestinationIntelligence[] = initialDestinations || [];
   const alertsData: TravelAlert[] = initialAlerts || [];
 
+  const { data: activeTrips = [] } = useQuery<any[]>({
+    queryKey: ['radar-active-trips', storeId],
+    queryFn: () => listStoreTrips({ data: { storeId } }).catch(() => []),
+    enabled: Boolean(storeId),
+  });
+
+  const activeTravelers: ActiveTravelerLocation[] = useMemo(() => {
+    return (activeTrips || [])
+      .filter((t: any) => t.status === 'confirmed' || t.status === 'in_progress')
+      .slice(0, 12)
+      .map((t: any) => ({
+        id: t.id,
+        clientName: t.client_name || 'Viajante',
+        destination: t.destination_city || t.title || 'Destino',
+        status: t.status === 'in_progress' ? 'hotel_checked_in' : 'flight_boarding',
+        countryCode: 'BR',
+        flag: 'BR',
+      }));
+  }, [activeTrips]);
+
   // Queries Reais
   const { data: destinations = destinationsData, refetch: refetchDests } = useQuery<DestinationIntelligence[]>({
     queryKey: ['destination-intelligence', storeId],
@@ -192,32 +213,6 @@ export default function TurismoRadarPage() {
     },
     onError: (err: any) => toast.error(err?.message || 'Erro ao registrar alerta.'),
   });
-
-  const handleSeedCanonical = async () => {
-    if (!storeId) return;
-    try {
-      const canonicalSeeds = [
-        { destination: 'Gramado & Serra Gaúcha', country_code: 'BR', continent: 'América do Sul', demand_score: 94, trend: 'rising' as const, safety_level: 'safe' as const, currency_code: 'BRL', avg_package_brl: 3800, avg_daily_rate_brl: 550, peak_season: 'Junho a Agosto e Natal Luz', avg_temp_celsius: 16, tags: ['serra', 'romântico', 'gastronomia', 'inverno'], highlights: ['Lago Negro', 'Snowland', 'Rua Coberta', 'Mini Mundo'] },
-        { destination: 'Maceió & Maragogi, AL', country_code: 'BR', continent: 'América do Sul', demand_score: 92, trend: 'rising' as const, safety_level: 'safe' as const, currency_code: 'BRL', avg_package_brl: 4200, avg_daily_rate_brl: 480, peak_season: 'Novembro a Março', avg_temp_celsius: 28, tags: ['praia', 'piscinas naturais', 'família'], highlights: ['Galés de Maragogi', 'Praia do Francês', 'Praia do Gunga'] },
-        { destination: 'Orlando & Miami, EUA', country_code: 'US', continent: 'América do Norte', demand_score: 89, trend: 'stable' as const, safety_level: 'safe' as const, currency_code: 'USD', avg_package_brl: 9500, avg_daily_rate_brl: 850, peak_season: 'Outubro a Março', avg_temp_celsius: 26, is_visa_required: true, tags: ['parques', 'compras', 'família'], highlights: ['Universal Studios', 'Magic Kingdom', 'Outlet Premium'] },
-      ];
-
-      for (const item of canonicalSeeds) {
-        await upsertDestinationIntelligence({
-          data: {
-            destination: {
-              store_id: storeId,
-              ...item,
-            },
-          },
-        });
-      }
-      toast.success('Base de destinos semeada com sucesso!');
-      refetchDests();
-    } catch (err: any) {
-      toast.error('Erro ao semear destinos: ' + err?.message);
-    }
-  };
 
   const continents = useMemo(() => {
     const all = Array.from(new Set(destinations.map((d: DestinationIntelligence) => d.continent).filter(Boolean)));
@@ -311,7 +306,7 @@ export default function TurismoRadarPage() {
         items={dashboardMetrics}
       />
 
-      <RadarMapWidget />
+      <RadarMapWidget travelers={activeTravelers} />
 
       {/* ── Alertas Operacionais Ativos ── */}
       {topAlerts.length > 0 && (
@@ -361,19 +356,10 @@ export default function TurismoRadarPage() {
           <div className="space-y-1">
             <h3 className="text-sm font-bold text-foreground">Nenhum destino monitorado neste filtro</h3>
             <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-              Você pode cadastrar novos destinos sob demanda ou carregar a base canônica recomendada.
+              Cadastre um destino real para iniciar o monitoramento de demanda e alertas.
             </p>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-            <Button
-              variant="outline"
-              size="default"
-              onClick={handleSeedCanonical}
-              className="h-11 sm:h-11 px-4 rounded-lg text-xs font-bold gap-2 cursor-pointer"
-            >
-              <TrendingUp className="size-3.5 text-warning-strong" />
-              <span>Semear Destinos Recomendados</span>
-            </Button>
             <Button
               size="default"
               onClick={() => setIsAddDestOpen(true)}

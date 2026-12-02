@@ -26,6 +26,11 @@ export async function mergeDuplicateChatThreadsSafe(
       if (!rpcRes?.error) {
         return { merged: true, method: "rpc" };
       }
+      const rpcErrText = `${rpcRes.error?.code || ""} ${rpcRes.error?.message || ""}`;
+      if (!/42883|PGRST202|does not exist|Could not find the function|function not found|rpc unavailable|not implemented in mock/i.test(rpcErrText)) {
+        console.warn("[whatsapp-thread-merge] RPC merge_duplicate_chat_threads falhou:", rpcRes.error);
+        return { merged: false, method: "noop" };
+      }
     }
   } catch {
     // Fallback determinístico abaixo caso a RPC ainda não exista no schema.
@@ -53,15 +58,15 @@ export async function mergeDuplicateChatThreadsSafe(
       return { merged: false, method: "noop" };
     }
 
-    // 1. Remove mensagens com mesmo external_message_id na órfã para evitar colisão 23505
+    // 1. Remove mensagens com mesmo external_message_id / provider / client_message_id / idempotency_key na órfã para evitar colisão 23505
     const [{ data: keeperMsgs }, { data: orphanMsgs }] = await Promise.all([
       db
         .from("chat_messages")
-        .select("external_message_id, provider_name, provider_message_id")
+        .select("external_message_id, provider_name, provider_message_id, client_message_id, store_id, idempotency_key")
         .eq("thread_id", keeperId),
       db
         .from("chat_messages")
-        .select("id, external_message_id, provider_name, provider_message_id")
+        .select("id, external_message_id, provider_name, provider_message_id, client_message_id, store_id, idempotency_key, message, crypto_aad_thread_id")
         .eq("thread_id", orphanId),
     ]);
 
@@ -79,6 +84,20 @@ export async function mergeDuplicateChatThreadsSafe(
         )
         .filter(Boolean),
     );
+    const keeperClientIds = new Set(
+      ((keeperMsgs as any[]) || [])
+        .map((m) => (m?.client_message_id ? String(m.client_message_id) : ""))
+        .filter(Boolean),
+    );
+    const resolvedStoreId = keeperRow.store_id || orphanRow.store_id || null;
+    const keeperIdemKeys = new Set(
+      ((keeperMsgs as any[]) || [])
+        .map((m) => {
+          const effStoreId = m?.store_id || resolvedStoreId;
+          return effStoreId && m?.idempotency_key ? `${effStoreId}:${m.idempotency_key}` : "";
+        })
+        .filter(Boolean),
+    );
 
     const dupIds = ((orphanMsgs as any[]) || [])
       .filter((m) => {
@@ -90,17 +109,79 @@ export async function mergeDuplicateChatThreadsSafe(
         ) {
           return true;
         }
+        if (m?.client_message_id && keeperClientIds.has(String(m.client_message_id))) return true;
+        const effStoreId = m?.store_id || resolvedStoreId;
+        if (
+          effStoreId &&
+          m?.idempotency_key &&
+          keeperIdemKeys.has(`${effStoreId}:${m.idempotency_key}`)
+        ) {
+          return true;
+        }
         return false;
       })
       .map((m) => m.id)
       .filter(Boolean);
 
+    const dupIdSet = new Set(dupIds.map(String));
     if (dupIds.length > 0) {
       await db.from("chat_messages").delete().in("id", dupIds);
     }
 
-    // 2. Move mensagens, outbox e agendamentos remanescentes para a thread keeper
-    await db.from("chat_messages").update({ thread_id: keeperId }).eq("thread_id", orphanId);
+    // 2. Move mensagens, outbox e agendamentos remanescentes para a thread keeper,
+    // preservando crypto_aad_thread_id original nas mensagens waesy-msg:v2: (sem sobrescrever AAD de merges anteriores)
+    // e mantendo chat_conversation_keys da orphanId intactas.
+    const remainingOrphanMsgs = ((orphanMsgs as any[]) || []).filter(
+      (m) => m?.id && !dupIdSet.has(String(m.id)),
+    );
+    const v2NeedsAadIds = remainingOrphanMsgs
+      .filter(
+        (m) =>
+          typeof m.message === "string" &&
+          m.message.startsWith("waesy-msg:v2:") &&
+          !m.crypto_aad_thread_id,
+      )
+      .map((m) => m.id);
+    const otherMoveIds = remainingOrphanMsgs
+      .filter((m) => !v2NeedsAadIds.includes(m.id))
+      .map((m) => m.id);
+
+    if (v2NeedsAadIds.length > 0) {
+      let aadUpdRes = await db
+        .from("chat_messages")
+        .update({
+          thread_id: keeperId,
+          ...(resolvedStoreId ? { store_id: resolvedStoreId } : {}),
+          crypto_aad_thread_id: orphanId,
+        })
+        .in("id", v2NeedsAadIds);
+      if (aadUpdRes?.error && /crypto_aad_thread_id|column/i.test(String(aadUpdRes.error.message || ""))) {
+        aadUpdRes = await db
+          .from("chat_messages")
+          .update({
+            thread_id: keeperId,
+            ...(resolvedStoreId ? { store_id: resolvedStoreId } : {}),
+          })
+          .in("id", v2NeedsAadIds);
+      }
+      if (aadUpdRes?.error) {
+        console.warn("[whatsapp-thread-merge] Falha ao mover mensagens criptografadas:", aadUpdRes.error);
+        return { merged: false, method: "noop" };
+      }
+    }
+    if (otherMoveIds.length > 0) {
+      const moveRes = await db
+        .from("chat_messages")
+        .update({
+          thread_id: keeperId,
+          ...(resolvedStoreId ? { store_id: resolvedStoreId } : {}),
+        })
+        .in("id", otherMoveIds);
+      if (moveRes?.error) {
+        console.warn("[whatsapp-thread-merge] Falha ao mover mensagens:", moveRes.error);
+        return { merged: false, method: "noop" };
+      }
+    }
     await db
       .from("whatsapp_outbox")
       .update({ thread_id: keeperId })
@@ -163,6 +244,15 @@ export async function mergeDuplicateChatThreadsSafe(
     }
     if (!keeperRow.lead_id && orphanRow.lead_id) keeperPatch.lead_id = orphanRow.lead_id;
     if (!keeperRow.customer_id && orphanRow.customer_id) keeperPatch.customer_id = orphanRow.customer_id;
+    if (!(keeperRow as any).crm_customer_id && (orphanRow as any).crm_customer_id) {
+      keeperPatch.crm_customer_id = (orphanRow as any).crm_customer_id;
+    }
+    if (!keeperRow.primary_phone_e164 && orphanRow.primary_phone_e164) {
+      keeperPatch.primary_phone_e164 = orphanRow.primary_phone_e164;
+    }
+    if (!keeperRow.guest_name && orphanRow.guest_name) {
+      keeperPatch.guest_name = orphanRow.guest_name;
+    }
     if (!keeperRow.channel_instance_id && orphanRow.channel_instance_id) {
       keeperPatch.channel_instance_id = orphanRow.channel_instance_id;
     }

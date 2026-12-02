@@ -47,6 +47,7 @@ export interface FlightSegmentRouteInput {
   arrival_city?: string;
   destination_city?: string;
   connection_airports?: string[];
+  connection_details?: Array<{ iata?: string }>;
   connections?: string[] | string;
   stops_count?: number;
   stops?: number;
@@ -259,18 +260,21 @@ export function normalizeIataCode(raw?: unknown): string {
 
 function normalizeSegmentDirection(seg: FlightSegmentRouteInput, index: number): "ida" | "volta" {
   const dir = String(seg.direction || seg.type || seg.leg || "").toLowerCase();
-  if (dir === "volta" || dir === "return" || dir.includes("volt") || dir.includes("retorn")) {
+  if (dir === "volta" || dir === "return" || /\b(?:volt[a]?|retorn[oa]?|return)\b/.test(dir)) {
     return "volta";
   }
-  if (dir === "ida" || dir === "outbound" || dir.includes("id")) {
+  if (dir === "ida" || dir === "outbound" || /\b(?:ida|outbound)\b/.test(dir)) {
     return "ida";
   }
   return index === 0 ? "ida" : "volta";
 }
 
 function parseConnectionsList(seg: FlightSegmentRouteInput): string[] {
-  if (Array.isArray(seg.connection_airports)) {
+  if (Array.isArray(seg.connection_airports) && seg.connection_airports.length > 0) {
     return seg.connection_airports.map(normalizeIataCode).filter(Boolean);
+  }
+  if (Array.isArray(seg.connection_details) && seg.connection_details.length > 0) {
+    return seg.connection_details.map((d) => normalizeIataCode(d?.iata)).filter(Boolean);
   }
   if (Array.isArray(seg.connections)) {
     return seg.connections.map(normalizeIataCode).filter(Boolean);

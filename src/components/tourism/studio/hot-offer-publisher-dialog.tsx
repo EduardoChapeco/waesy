@@ -3,7 +3,6 @@ import {
   Check,
   Crop,
   Flame,
-  Globe,
   Loader2,
   MessageSquare,
   ShieldCheck,
@@ -12,13 +11,13 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -26,6 +25,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { ImageCropperDialog } from "@/components/ui/image-cropper-dialog";
+import { ImageUpload } from "@/components/ui/image-upload";
+import { uploadStoreMedia } from "@/services/storage.functions";
 import {
   evaluateProposalHistoricalOfferEligibilityFn,
   promoteProposalOrPackageToHotOfferFn,
@@ -88,6 +89,7 @@ export function HotOfferPublisherDialog({
   const [storyMediaUrl, setStoryMediaUrl] = useState<string>(defaultMedia);
   const [groupMediaUrl, setGroupMediaUrl] = useState<string>(defaultMedia);
   const [cropperTarget, setCropperTarget] = useState<"story" | "group" | null>(null);
+  const [uploadingCropTarget, setUploadingCropTarget] = useState<"story" | "group" | null>(null);
 
   const [evaluation, setEvaluation] = useState<HotOfferEligibilityEvaluationResult | null>(
     initialEvaluation || null
@@ -98,6 +100,32 @@ export function HotOfferPublisherDialog({
   const [selectedLeadKeys, setSelectedLeadKeys] = useState<string[]>([]);
   const [isPublishing, setIsPublishing] = useState(false);
 
+  const totalPriceCents = Math.max(
+    0,
+    Math.round(
+      Number(
+        proposal.pricing?.total_price_cents ??
+          proposal.pricing?.total_cents ??
+          (proposal.pricing as any)?.final_total_cents ??
+          (proposal.pricing as any)?.subtotal_cents ??
+          proposal.pricing?.base_price_cents ??
+          0
+      )
+    )
+  );
+  const installmentsMax = Math.max(
+    1,
+    Number(
+      proposal.pricing?.installments_options?.reduce(
+        (max: number, opt: any) =>
+          Number(opt?.installments_count || 0) > max ? Number(opt.installments_count) : max,
+        0
+      ) ||
+        (proposal.pricing as any)?.installments_max ||
+        10
+    )
+  );
+
   useEffect(() => {
     if (!open || !storeId) return;
     setCustomTitle(
@@ -105,8 +133,8 @@ export function HotOfferPublisherDialog({
         `Pacote Especial ${proposal.destination_city || "Viagem"}`
     );
     setCustomSubtitle(scrubLeadPiiFromText(proposal.subtitle, piiContext) || "");
-    if (!storyMediaUrl && defaultMedia) setStoryMediaUrl(defaultMedia);
-    if (!groupMediaUrl && defaultMedia) setGroupMediaUrl(defaultMedia);
+    setStoryMediaUrl(defaultMedia);
+    setGroupMediaUrl(defaultMedia);
 
     let cancelled = false;
     setIsLoadingEval(true);
@@ -122,8 +150,8 @@ export function HotOfferPublisherDialog({
         departureDate: proposal.travel_start_date || null,
         returnDate: proposal.travel_end_date || null,
         adultsCount: Math.max(1, proposal.adults_count || 2),
-        totalPriceCents: Math.max(0, Number(proposal.pricing?.total_price_cents || (proposal.pricing as any)?.final_total_cents || 0)),
-        installmentsMax: Math.max(1, Number(proposal.pricing?.installments_options?.[0]?.installments_count || (proposal.pricing as any)?.installments_max || 10)),
+        totalPriceCents,
+        installmentsMax,
         hotelHeadline: proposal.hotels?.[0]?.hotel_name || null,
         includesHeadline: proposal.includes || [],
         excludeLeadId: proposal.lead_id || null,
@@ -201,16 +229,29 @@ export function HotOfferPublisherDialog({
           sendWhatsAppImmediately: false,
         }));
 
+      const sanitizedMediaList = Array.from(
+        new Set(
+          [storyMediaUrl, groupMediaUrl, proposal.cover_image_url].filter(
+            (u): u is string => Boolean(u && !u.startsWith("data:"))
+          )
+        )
+      );
+
       const res = await promoteProposalOrPackageToHotOfferFn({
         data: {
           storeId,
           proposalId: proposal.id,
           customTitle: customTitle.trim() || defaultCleanTitle,
           customSubtitle: customSubtitle.trim() || null,
+          priceCents: totalPriceCents,
+          installmentsMax,
           badgeKind,
           flameStyle,
-          storyMediaUrl: storyMediaUrl || null,
-          groupMediaUrl: groupMediaUrl || null,
+          storyMediaUrl:
+            storyMediaUrl && !storyMediaUrl.startsWith("data:") ? storyMediaUrl : null,
+          groupMediaUrl:
+            groupMediaUrl && !groupMediaUrl.startsWith("data:") ? groupMediaUrl : null,
+          mediaUrls: sanitizedMediaList,
           customWhatsappCopy: whatsappCopy.trim() || null,
           publishToAppOfferPage,
           publishHotStory,
@@ -241,49 +282,85 @@ export function HotOfferPublisherDialog({
     }
   };
 
-  const totalPriceCents = Number(proposal.pricing?.total_price_cents || (proposal.pricing as any)?.final_total_cents || 0);
+  const handleCroppedUpload = async (target: "story" | "group", croppedBase64: string) => {
+    try {
+      setUploadingCropTarget(target);
+      const uploaded = await uploadStoreMedia({
+        data: {
+          fileName: `hot-offer-${target}-${Date.now()}.png`,
+          fileType: "image/png",
+          base64Data: croppedBase64,
+          bucket: "cms-media",
+          storeId: storeId || undefined,
+        },
+      });
+      if (!uploaded?.url) {
+        throw new Error("URL de mídia não retornada pelo storage.");
+      }
+      if (target === "story") {
+        setStoryMediaUrl(uploaded.url);
+        toast.success("Capa 9:16 salva e aplicada ao Hot Story!");
+      } else {
+        setGroupMediaUrl(uploaded.url);
+        toast.success("Card 1:1 salvo e aplicado aos grupos WhatsApp!");
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "Falha ao salvar recorte de mídia.");
+    } finally {
+      setUploadingCropTarget(null);
+      setCropperTarget(null);
+    }
+  };
+
   const savingsPct = evaluation?.historicalCheck?.historicalSavingsPct;
 
   return (
     <>
-      <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="max-w-3xl max-h-dvh overflow-y-auto pt-safe-modal">
-          <DialogHeader>
-            <div className="flex items-center gap-2">
-              <Badge variant="default" className="gap-2 px-3 py-1 text-xs font-bold">
+      <Sheet open={open} onOpenChange={onOpenChange}>
+        <SheetContent
+          size="70"
+          className="p-0 flex flex-col h-full bg-background overflow-hidden overscroll-contain"
+        >
+          <SheetHeader className="px-6 py-5 border-b border-border/60 shrink-0 pr-12 space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant="default" className="gap-2 px-3 py-1 text-xs font-semibold">
                 <Flame className="size-3.5" />
                 Hot Ofertas & Stories
               </Badge>
-              <Badge variant="outline" className="gap-1 text-xs font-medium text-emerald-600">
-                <ShieldCheck className="size-3.5" />
+              <Badge variant="outline" className="gap-2 px-3 py-1 text-xs font-medium text-foreground">
+                <ShieldCheck className="size-3.5 text-primary" />
                 Zero-PII Ativo
               </Badge>
               {savingsPct && savingsPct >= 5 ? (
-                <Badge variant="secondary" className="gap-1 text-xs font-bold">
+                <Badge variant="secondary" className="gap-2 px-3 py-1 text-xs font-semibold">
                   <TrendingDown className="size-3.5" />
-                  {Math.round(savingsPct)}% abaixo da média histórica
+                  {Math.round(savingsPct)}% abaixo da média
                 </Badge>
               ) : null}
             </div>
-            <DialogTitle className="text-base font-bold text-foreground">
-              Publicar Oferta Pública, Story Hot e Disparo Omnichannel
-            </DialogTitle>
-            <DialogDescription className="text-xs text-muted-foreground">
-              Os dados pessoais do cliente original ({proposal.client_name || "Lead"}) foram
-              automaticamente removidos. Cada lead selecionado no Radar IA receberá sua própria
-              proposta editável vinculada a esta Oferta-Mestre.
-            </DialogDescription>
-          </DialogHeader>
+            <SheetTitle className="text-lg font-bold text-foreground">
+              Publicar Oferta Omnichannel
+            </SheetTitle>
+            <SheetDescription className="text-sm text-muted-foreground">
+              Dados pessoais do cliente ({proposal.client_name || "Lead"}) removidos automaticamente.
+              Cada lead selecionado recebe uma proposta individual vinculada.
+            </SheetDescription>
+          </SheetHeader>
 
-          <div className="space-y-6 py-2">
+          <div className="flex-1 overflow-y-auto px-6 py-6 space-y-8">
             {/* BLOCO 1: Identidade Comercial Sanitizada & Estilo de Chama */}
-            <div className="space-y-3 bg-muted/30 p-4 rounded-xl">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold uppercase tracking-wider text-foreground">
-                  1. Oferta-Mestre Sanitizada ({formatBrlFromCents(totalPriceCents)})
-                </span>
-                <div className="flex items-center gap-2">
-                  <Label htmlFor="toggle-app-page" className="text-xs text-muted-foreground">
+            <section className="space-y-4 pb-6 border-b border-border/60">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-bold text-foreground">
+                    1. Oferta-Mestre Sanitizada ({formatBrlFromCents(totalPriceCents)})
+                  </h3>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Parcelamento padrão em até {installmentsMax}x na exibição pública
+                  </p>
+                </div>
+                <div className="flex items-center gap-3 min-h-11">
+                  <Label htmlFor="toggle-app-page" className="text-sm font-medium text-foreground cursor-pointer">
                     Publicar no App (/app/{evaluation?.storeSlug || "agencia"})
                   </Label>
                   <Switch
@@ -294,30 +371,36 @@ export function HotOfferPublisherDialog({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="space-y-2">
-                  <Label className="text-xs font-semibold">Título Público da Oferta</Label>
+                  <Label htmlFor="hot-offer-title" className="text-sm font-medium text-foreground">
+                    Título Público da Oferta
+                  </Label>
                   <Input
+                    id="hot-offer-title"
                     value={customTitle}
                     onChange={(e) => setCustomTitle(e.target.value)}
                     placeholder="Ex: Pacote Porto Seguro All Inclusive"
-                    className="h-11 min-h-11 text-xs"
+                    className="h-11 min-h-11 text-sm"
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label className="text-xs font-semibold">Subtítulo / Chamada Curta</Label>
+                  <Label htmlFor="hot-offer-subtitle" className="text-sm font-medium text-foreground">
+                    Subtítulo / Chamada Curta
+                  </Label>
                   <Input
+                    id="hot-offer-subtitle"
                     value={customSubtitle}
                     onChange={(e) => setCustomSubtitle(e.target.value)}
                     placeholder="Ex: Voos + Resort + Traslados inclusos"
-                    className="h-11 min-h-11 text-xs"
+                    className="h-11 min-h-11 text-sm"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
                 <div className="space-y-2">
-                  <Label className="text-xs font-semibold">Selo de Urgência</Label>
+                  <Label className="text-sm font-medium text-foreground">Selo de Urgência</Label>
                   <div className="flex flex-wrap gap-2">
                     {(
                       [
@@ -329,10 +412,9 @@ export function HotOfferPublisherDialog({
                       <Button
                         key={opt.id}
                         type="button"
-                        size="sm"
                         variant={badgeKind === opt.id ? "default" : "outline"}
                         onClick={() => setBadgeKind(opt.id)}
-                        className="h-11 min-h-11 px-3 text-xs font-bold"
+                        className="h-11 min-h-11 px-4 text-sm font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         {opt.label}
                       </Button>
@@ -341,7 +423,7 @@ export function HotOfferPublisherDialog({
                 </div>
 
                 <div className="space-y-2">
-                  <Label className="text-xs font-semibold">Efeito no Avatar do App</Label>
+                  <Label className="text-sm font-medium text-foreground">Efeito no Avatar do App</Label>
                   <div className="flex flex-wrap gap-2">
                     {(
                       [
@@ -353,10 +435,9 @@ export function HotOfferPublisherDialog({
                       <Button
                         key={opt.id}
                         type="button"
-                        size="sm"
                         variant={flameStyle === opt.id ? "default" : "outline"}
                         onClick={() => setFlameStyle(opt.id)}
-                        className="h-11 min-h-11 px-3 text-xs font-bold"
+                        className="h-11 min-h-11 px-4 text-sm font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         {opt.label}
                       </Button>
@@ -364,16 +445,21 @@ export function HotOfferPublisherDialog({
                   </div>
                 </div>
               </div>
-            </div>
+            </section>
 
-            {/* BLOCO 2: Enquadramento Visual Obrigatório (9:16 Story & 1:1/4:5 Grupo) */}
-            <div className="space-y-3 bg-muted/30 p-4 rounded-xl">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold uppercase tracking-wider text-foreground">
-                  2. Enquadramento Visual (Story 9:16 & Card de Grupo 1:1)
-                </span>
-                <div className="flex items-center gap-2">
-                  <Label htmlFor="toggle-hot-story" className="text-xs text-muted-foreground">
+            {/* BLOCO 2: Mídias & Enquadramento Visual (Story 9:16 & Card de Grupo 1:1) */}
+            <section className="space-y-4 pb-6 border-b border-border/60">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-bold text-foreground">
+                    2. Enquadramento Visual (Story 9:16 e Grupo 1:1)
+                  </h3>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Envie ou recorte as imagens antes de disparar no Story e WhatsApp
+                  </p>
+                </div>
+                <div className="flex items-center gap-3 min-h-11">
+                  <Label htmlFor="toggle-hot-story" className="text-sm font-medium text-foreground cursor-pointer">
                     Ativar Hot Story no App
                   </Label>
                   <Switch
@@ -384,63 +470,97 @@ export function HotOfferPublisherDialog({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="flex items-center justify-between gap-3 bg-background/60 p-3 rounded-lg">
-                  <div className="space-y-1 min-w-0">
-                    <p className="text-xs font-bold text-foreground">Capa do Hot Story (9:16)</p>
-                    <p className="text-xs text-muted-foreground truncate">
-                      {storyMediaUrl ? "Imagem configurada" : "Sem imagem selecionada"}
-                    </p>
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div className="space-y-3">
+                  <div className="flex items-start gap-4">
+                    {storyMediaUrl ? (
+                      <img
+                        src={storyMediaUrl}
+                        alt="Capa do Hot Story 9:16"
+                        className="w-16 h-28 rounded-lg object-cover border border-border bg-muted shrink-0"
+                      />
+                    ) : null}
+                    <div className="flex-1 min-w-0 space-y-2">
+                      <p className="text-sm font-semibold text-foreground">Capa do Hot Story (9:16)</p>
+                      <ImageUpload
+                        value={storyMediaUrl}
+                        onChange={(url) => setStoryMediaUrl(url)}
+                        onRemove={() => setStoryMediaUrl("")}
+                        bucket="cms-media"
+                        aspectPreset="portrait"
+                        variant="minimal"
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={!storyMediaUrl || uploadingCropTarget === "story"}
+                        onClick={() => setCropperTarget("story")}
+                        className="h-11 min-h-11 px-4 text-sm font-semibold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        {uploadingCropTarget === "story" ? (
+                          <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
+                        ) : (
+                          <Crop className="size-4" />
+                        )}
+                        Enquadrar 9:16
+                      </Button>
+                    </div>
                   </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={!storyMediaUrl}
-                    onClick={() => setCropperTarget("story")}
-                    className="h-11 min-h-11 px-3 text-xs font-bold gap-2 shrink-0"
-                  >
-                    <Crop className="size-3.5" />
-                    Enquadrar 9:16
-                  </Button>
                 </div>
 
-                <div className="flex items-center justify-between gap-3 bg-background/60 p-3 rounded-lg">
-                  <div className="space-y-1 min-w-0">
-                    <p className="text-xs font-bold text-foreground">Card para Grupos (1:1 / 4:5)</p>
-                    <p className="text-xs text-muted-foreground truncate">
-                      {groupMediaUrl ? "Imagem configurada" : "Sem imagem selecionada"}
-                    </p>
+                <div className="space-y-3">
+                  <div className="flex items-start gap-4">
+                    {groupMediaUrl ? (
+                      <img
+                        src={groupMediaUrl}
+                        alt="Card para Grupos 1:1"
+                        className="size-28 rounded-lg object-cover border border-border bg-muted shrink-0"
+                      />
+                    ) : null}
+                    <div className="flex-1 min-w-0 space-y-2">
+                      <p className="text-sm font-semibold text-foreground">Card para Grupos (1:1)</p>
+                      <ImageUpload
+                        value={groupMediaUrl}
+                        onChange={(url) => setGroupMediaUrl(url)}
+                        onRemove={() => setGroupMediaUrl("")}
+                        bucket="cms-media"
+                        aspectPreset="square"
+                        variant="minimal"
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={!groupMediaUrl || uploadingCropTarget === "group"}
+                        onClick={() => setCropperTarget("group")}
+                        className="h-11 min-h-11 px-4 text-sm font-semibold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        {uploadingCropTarget === "group" ? (
+                          <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
+                        ) : (
+                          <Crop className="size-4" />
+                        )}
+                        Enquadrar 1:1
+                      </Button>
+                    </div>
                   </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={!groupMediaUrl}
-                    onClick={() => setCropperTarget("group")}
-                    className="h-11 min-h-11 px-3 text-xs font-bold gap-2 shrink-0"
-                  >
-                    <Crop className="size-3.5" />
-                    Enquadrar 1:1
-                  </Button>
                 </div>
               </div>
-            </div>
+            </section>
 
             {/* BLOCO 3: Grupos de Ofertas do WhatsApp (Exclui Equipe Interna) */}
-            <div className="space-y-3 bg-muted/30 p-4 rounded-xl">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-2">
-                  <MessageSquare className="size-3.5 text-primary" />
+            <section className="space-y-4 pb-6 border-b border-border/60">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+                  <MessageSquare className="size-4 text-primary shrink-0" />
                   3. Disparo em Grupos de Ofertas ({selectedGroupIds.length} selecionados)
-                </span>
+                </h3>
                 <span className="text-xs text-muted-foreground">
-                  Grupos de Equipe Interna são ocultados e bloqueados
+                  Grupos de equipe interna ficam ocultos e bloqueados
                 </span>
               </div>
 
               {isLoadingEval ? (
-                <div className="flex items-center gap-2 text-xs text-muted-foreground py-2">
+                <div className="flex items-center gap-2 text-sm text-muted-foreground py-2">
                   <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
                   Carregando grupos de ofertas e radar de leads...
                 </div>
@@ -454,13 +574,13 @@ export function HotOfferPublisherDialog({
                         type="button"
                         onClick={() => toggleGroupId(grp.id)}
                         className={cn(
-                          "h-11 min-h-11 px-3 rounded-lg text-xs font-semibold flex items-center gap-2 cursor-pointer transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                          "h-11 min-h-11 px-4 rounded-lg border text-sm font-medium flex items-center gap-2 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                           isSelected
-                            ? "bg-primary text-primary-foreground"
-                            : "bg-background text-foreground hover:bg-muted"
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-background text-foreground border-border hover:bg-muted"
                         )}
                       >
-                        {isSelected ? <Check className="size-3.5" /> : null}
+                        {isSelected ? <Check className="size-4" /> : null}
                         <span>{grp.group_name}</span>
                         <span className="text-xs opacity-75">({grp.participants_count})</span>
                       </button>
@@ -468,39 +588,40 @@ export function HotOfferPublisherDialog({
                   })}
                 </div>
               ) : (
-                <p className="text-xs text-muted-foreground">
-                  Nenhum grupo classificado para promoções ainda. Você pode classificar seus grupos em
-                  Atendimento &gt; Grupos WhatsApp.
+                <p className="text-sm text-muted-foreground">
+                  Nenhum grupo classificado para promoções. Classifique grupos em Atendimento &gt;
+                  Grupos WhatsApp.
                 </p>
               )}
 
               <div className="space-y-2 pt-1">
-                <Label className="text-xs font-semibold">
-                  Copy Resumida para Grupos (com link rastreado para /app/{evaluation?.storeSlug || "agencia"})
+                <Label htmlFor="hot-offer-whatsapp-copy" className="text-sm font-medium text-foreground">
+                  Copy para Grupos (com link para /app/{evaluation?.storeSlug || "agencia"})
                 </Label>
                 <Textarea
+                  id="hot-offer-whatsapp-copy"
                   value={whatsappCopy}
                   onChange={(e) => setWhatsappCopy(e.target.value)}
-                  rows={5}
-                  className="text-xs font-mono"
+                  rows={6}
+                  className="text-sm font-mono leading-relaxed"
                 />
               </div>
-            </div>
+            </section>
 
             {/* BLOCO 4: Radar IA de Leads Compatíveis (Herança Oferta-Mestre -> Proposta Individual) */}
-            <div className="space-y-3 bg-muted/30 p-4 rounded-xl">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-2">
-                  <Users className="size-3.5 text-primary" />
+            <section className="space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+                  <Users className="size-4 text-primary shrink-0" />
                   4. Leads Compatíveis no Radar IA ({selectedLeadKeys.length} selecionados)
-                </span>
+                </h3>
                 <span className="text-xs text-muted-foreground">
-                  Cria propostas individuais vinculadas à Oferta-Mestre
+                  Gera propostas individuais vinculadas à Oferta-Mestre
                 </span>
               </div>
 
               {evaluation && evaluation.matchedLeads.length > 0 ? (
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 max-h-56 overflow-y-auto pr-1">
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 max-h-64 overflow-y-auto pr-1">
                   {evaluation.matchedLeads.slice(0, 12).map((lead) => {
                     const key = lead.leadId || lead.whatsapp || lead.fullName;
                     const isSelected = selectedLeadKeys.includes(key);
@@ -510,14 +631,14 @@ export function HotOfferPublisherDialog({
                         type="button"
                         onClick={() => toggleLeadKey(key)}
                         className={cn(
-                          "min-h-11 p-3 rounded-lg text-left flex flex-col gap-1 cursor-pointer transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                          "min-h-11 p-4 rounded-lg border text-left flex flex-col gap-1 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                           isSelected
-                            ? "bg-primary/15 text-foreground"
-                            : "bg-background/70 text-foreground hover:bg-background"
+                            ? "bg-primary/10 border-primary text-foreground"
+                            : "bg-card border-border text-foreground hover:bg-muted"
                         )}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-bold truncate">{lead.fullName}</span>
+                          <span className="text-sm font-bold truncate">{lead.fullName}</span>
                           <Badge variant={isSelected ? "default" : "secondary"} className="text-xs">
                             {lead.matchScore}% Match
                           </Badge>
@@ -534,39 +655,39 @@ export function HotOfferPublisherDialog({
                   })}
                 </div>
               ) : (
-                <p className="text-xs text-muted-foreground">
+                <p className="text-sm text-muted-foreground">
                   Nenhum lead compatível encontrado para {proposal.destination_city || "este destino"} no
                   momento. A Oferta-Mestre ficará ativa no App e nos Stories para captar novos interessados.
                 </p>
               )}
-            </div>
+            </section>
           </div>
 
-          <DialogFooter className="gap-2">
+          <SheetFooter className="px-6 py-4 pb-safe border-t border-border/60 bg-background shrink-0 flex-row items-center justify-end gap-3">
             <Button
               type="button"
               variant="outline"
               onClick={() => onOpenChange(false)}
-              className="h-11 min-h-11 px-4 text-xs font-bold"
+              className="h-11 min-h-11 px-5 text-sm font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
             >
               Cancelar
             </Button>
             <Button
               type="button"
-              disabled={isPublishing}
+              disabled={isPublishing || uploadingCropTarget !== null}
               onClick={handlePublishOmnichannel}
-              className="h-11 min-h-11 px-5 text-xs font-bold gap-2"
+              className="h-11 min-h-11 px-6 text-sm font-semibold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
             >
               {isPublishing ? (
                 <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
               ) : (
                 <Flame className="size-4" />
               )}
-              Publicar Oferta, Story Hot & Disparar Selecionados
+              Publicar Oferta e Disparar
             </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          </SheetFooter>
+        </SheetContent>
+      </Sheet>
 
       {cropperTarget ? (
         <ImageCropperDialog
@@ -582,13 +703,8 @@ export function HotOfferPublisherDialog({
               : "Enquadrar Card de Grupo WhatsApp (1:1 / 4:5)"
           }
           onCropCompleteAction={(croppedBase64) => {
-            if (cropperTarget === "story") {
-              setStoryMediaUrl(croppedBase64);
-              toast.success("Enquadramento 9:16 aplicado ao Hot Story!");
-            } else {
-              setGroupMediaUrl(croppedBase64);
-              toast.success("Enquadramento aplicado ao Card de Grupo WhatsApp!");
-            }
+            const target = cropperTarget;
+            void handleCroppedUpload(target, croppedBase64);
           }}
         />
       ) : null}

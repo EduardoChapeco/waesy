@@ -16,6 +16,12 @@ import {
   type DestinationCatalogSearchHit,
   type ParsedTravelIntentResult,
 } from "@/lib/travel/travel-intent-parser";
+import {
+  looksLikeRawImportedTranscript,
+  sanitizeExtractedDestinationFragment,
+  sanitizeExtractedPersonName,
+  stripWhatsAppMessageHeaders,
+} from "@/lib/travel/lead-display-sanitizer";
 
 export type {
   ParsedTravelIntentContact,
@@ -363,8 +369,13 @@ ${rawText}
       }
 
       const ai = parsed.data;
+      const sanitizedAiDests = Array.isArray(ai.destinations)
+        ? ai.destinations
+            .map((d) => sanitizeExtractedDestinationFragment(d))
+            .filter((d): d is string => Boolean(d))
+        : [];
       const destTags = normalizeDestinationTagList(
-        ai.destinations && ai.destinations.length > 0 ? ai.destinations : deterministic.destinations
+        sanitizedAiDests.length > 0 ? sanitizedAiDests : deterministic.destinations
       );
 
       // Reconciliar com destinos do banco quando existirem
@@ -420,7 +431,7 @@ ${rawText}
           ai.seasonTags && ai.seasonTags.length > 0 ? ai.seasonTags : deterministic.period.seasonTags,
         flexibilityDays: ai.flexibilityDays ?? deterministic.period.flexibilityDays,
         dateFlexibleFlag: ai.flexibleAnytime ?? deterministic.period.flexibleAnytime,
-        interestPeriodText: rawText,
+        interestPeriodText: stripWhatsAppMessageHeaders(rawText),
         referenceYear,
       });
 
@@ -428,12 +439,23 @@ ${rawText}
       if (destTags.length === 0) reviewFlags.push("Nenhum destino encontrado; selecione manualmente na lista.");
       if (period.mode === "unspecified") reviewFlags.push("Defina datas, meses alvo ou flexibilidade.");
 
+      const cleanSummaryTitle =
+        ai.summaryTitle &&
+        ai.summaryTitle.trim().length <= 90 &&
+        !looksLikeRawImportedTranscript(ai.summaryTitle) &&
+        !/[\r\n]/.test(ai.summaryTitle)
+          ? ai.summaryTitle.trim()
+          : deterministic.preferences.summaryTitle;
+
       return {
         contact: {
-          fullName: ai.fullName || deterministic.contact.fullName,
+          fullName: sanitizeExtractedPersonName(ai.fullName) || deterministic.contact.fullName,
           whatsapp: (ai.whatsapp ? ai.whatsapp.replace(/\D/g, "") : null) || deterministic.contact.whatsapp,
           email: ai.email || deterministic.contact.email,
-          originCity: ai.originCity || deterministic.contact.originCity || defaultOriginCity,
+          originCity:
+            sanitizeExtractedDestinationFragment(ai.originCity) ||
+            deterministic.contact.originCity ||
+            defaultOriginCity,
           originIata: ai.originIata || deterministic.contact.originIata,
         },
         destinations: destTags,
@@ -456,7 +478,7 @@ ${rawText}
               : deterministic.preferences.inclusionsWanted,
           minHotelStars: ai.minHotelStars ?? deterministic.preferences.minHotelStars,
           mealPlan: ai.mealPlan || deterministic.preferences.mealPlan,
-          summaryTitle: ai.summaryTitle || deterministic.preferences.summaryTitle,
+          summaryTitle: cleanSummaryTitle,
         },
         rawMarkdownPreserved: rawText,
         usedAiProvider: true,

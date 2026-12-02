@@ -7,6 +7,7 @@ import { enforceRateLimit } from "@/lib/rate-limiter";
 import type { Json } from "@/integrations/supabase/types";
 import { getIdentity } from "./identity.functions";
 import { executeUnifiedAiCall } from "./api-orchestrator.functions";
+import { extractJsonFromAiText, inferMimeTypeFromFileName } from "@/lib/ai/multimodal-payload";
 import {
   interpolateContractVariables,
   autoPositionSignatureFieldsFromContent,
@@ -541,6 +542,21 @@ export const extractContractDataFromOcr = createServerFn({ method: "POST" })
     const imageBase64 = input.base64;
     let mimeType = input.mimeType || "image/jpeg";
 
+    let mechanicalText = "";
+    let effectiveImages: Array<{ mimeType: string; base64: string }> = [{ mimeType, base64: imageBase64 }];
+    try {
+      const { extractDocumentMechanically } = await import("./mechanical-document-extractor.server");
+      const mech = await extractDocumentMechanically({ base64: imageBase64, mimeType });
+      if (mech?.text && !mech.needsVisionModel && mech.text.trim().length >= 20) {
+        mechanicalText = mech.text.trim();
+        effectiveImages = [];
+      } else if (mech?.imagePages && mech.imagePages.length > 0) {
+        effectiveImages = mech.imagePages;
+      }
+    } catch {
+      // prossegue diretamente com OCR multimodal
+    }
+
     const systemPrompt = `Você é o Agente Especialista em OCR e Extração de Documentos Oficiais Brasileiros da Waesy Platform (Padrão BigTech).
 Sua missão é extrair com precisão cirúrgica os dados de CNH, RG, Passaporte ou contratos comerciais escaneados.
 Retorne ESTRITAMENTE um JSON com este formato (sem markdown \`\`\`json):
@@ -557,21 +573,29 @@ Retorne ESTRITAMENTE um JSON com este formato (sem markdown \`\`\`json):
   "confidence": "<'high', 'medium' ou 'low'>"
 }`;
 
-    const userPrompt = `Analise a imagem deste documento oficial ou contrato e extraia os dados cadastrais estruturados.`;
+    const userPrompt = mechanicalText
+      ? `Analise o texto extraído deste documento oficial ou contrato e retorne os dados cadastrais estruturados:\n\n${mechanicalText.slice(0, 20_000)}`
+      : `Analise a imagem/documento oficial ou contrato anexado e extraia os dados cadastrais estruturados.`;
 
     try {
       const aiRes = await executeUnifiedAiCall({
         systemPrompt,
         userPrompt,
-        images: [{ mimeType, base64: imageBase64 }],
-        preferredProvider: "gemini",
+        images: effectiveImages,
+        taskType: effectiveImages.length === 0 ? "fast_json" : "ocr",
+        preferredProvider: effectiveImages.length === 0 ? "groq" : "gemini",
+        storeId: identity.store_id || undefined,
+        ownerId: identity.id,
         responseFormat: "json_object",
+        expectJson: true,
         temperature: 0.1,
       });
 
-      const parsed = (
-        aiRes.parsedJson ? aiRes.parsedJson : JSON.parse(aiRes.content)
-      ) as OcrContractExtractionResult;
+      const rawParsed =
+        aiRes.parsedJson ?? extractJsonFromAiText(aiRes.text || aiRes.content || "");
+      const parsed = (rawParsed && typeof rawParsed === "object"
+        ? rawParsed
+        : {}) as OcrContractExtractionResult;
       if (!parsed?.name && !parsed?.document && (!parsed?.suggestedClauses || parsed.suggestedClauses.length === 0)) {
         throw new Error("A imagem não apresentou dados cadastrais ou contratuais legíveis.");
       }
@@ -581,6 +605,64 @@ Retorne ESTRITAMENTE um JSON com este formato (sem markdown \`\`\`json):
         `Falha na leitura OCR do documento: ${err?.message || "provedor de visão indisponível"}.`,
       );
     }
+  });
+
+export const extractContractDocumentMarkdown = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      base64: z.string().max(22_000_000, "Documento excede o limite de 16 MB."),
+      mimeType: z.string().trim().max(120).default("application/pdf"),
+      fileName: z.string().trim().max(255).optional(),
+    }),
+  )
+  .handler(async ({ data: input }): Promise<{ markdown: string; pageCount: number; method: string }> => {
+    const identity = await requireStaff();
+    enforceRateLimit(`${identity.store_id}:${identity.id}`, "ai_generation");
+
+    const cleanB64 = input.base64.includes(",") ? input.base64.split(",", 2)[1].trim() : input.base64.trim();
+    const { extractDocumentMechanically } = await import("./mechanical-document-extractor.server");
+    const mech = await extractDocumentMechanically({
+      base64: cleanB64,
+      mimeType: input.mimeType,
+      name: input.fileName,
+    });
+
+    if (mech.text && !mech.needsVisionModel && mech.text.trim().length >= 40) {
+      return {
+        markdown: mech.text.trim(),
+        pageCount: mech.pageCount || 1,
+        method: mech.method,
+      };
+    }
+
+    const images = mech.imagePages?.length
+      ? mech.imagePages
+      : [{ mimeType: input.mimeType || "application/pdf", base64: cleanB64 }];
+
+    const aiRes = await executeUnifiedAiCall({
+      systemPrompt:
+        "Você é um transcritor jurídico de alta precisão. Converta integralmente o contrato/documento anexado para Markdown limpo preservando títulos, cláusulas numeradas, tabelas, datas, valores e qualificação das partes. Nunca invente cláusulas ausentes.",
+      userPrompt: `Transcreva integralmente o documento "${input.fileName || "contrato"}" em Markdown estruturado.`,
+      images,
+      taskType: "ocr",
+      feature: "contract_document_markdown_ocr",
+      preferredProvider: "gemini",
+      storeId: identity.store_id || undefined,
+      ownerId: identity.id,
+      temperature: 0.1,
+      maxTokens: 8192,
+    });
+
+    const markdown = (aiRes.text || aiRes.content || "").trim();
+    if (!markdown) {
+      throw new Error("Não foi possível extrair texto legível deste documento contratual.");
+    }
+
+    return {
+      markdown,
+      pageCount: mech.pageCount || 1,
+      method: `ocr_${aiRes.provider}`,
+    };
   });
 
 // ─── Assinatura do Envelope & Registro de Telemetria Forense ─────────────────
@@ -1901,6 +1983,19 @@ export const generateContractFromOrder = createServerFn({ method: "POST" })
     });
     const contentMarkdown = compiledOrderDoc.contentMarkdown;
 
+    // Idempotência: evita duplicar contrato para o mesmo pedido
+    const { data: existingOrderContract } = await supabase
+      .from("contracts")
+      .select("id")
+      .eq("order_id", order.id)
+      .eq("store_id", order.store_id)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (existingOrderContract?.id) {
+      return { success: true, contractId: existingOrderContract.id, alreadyExists: true };
+    }
+
     // Cria o contrato no banco
     const { data: contract, error: cErr } = await supabase
       .from("contracts")
@@ -2213,6 +2308,18 @@ export const generateContractFromDeal = createServerFn({ method: "POST" })
       ? "tourism"
       : "general_deal";
     const contentMarkdown = compiledDeal.contentMarkdown;
+
+    // Idempotência: evita duplicar contrato para o mesmo deal
+    const { data: existingDealContract } = await supabase
+      .from("contracts")
+      .select("id")
+      .eq("deal_id", deal.id)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (existingDealContract?.id) {
+      return { success: true, contractId: existingDealContract.id, alreadyExists: true };
+    }
 
     const { data: contract, error: cErr } = await supabase
       .from("contracts")
