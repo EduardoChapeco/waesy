@@ -2166,6 +2166,7 @@ interface MasterPillarDefinition {
 
 export const CANONICAL_SUPERMODULE_IDS = [
   "overview",
+  "tarefas",
   "comercial",
   "operacao",
   "clientes",
@@ -2183,9 +2184,9 @@ const MASTER_PILLAR_DEFINITIONS: MasterPillarDefinition[] = [
     id: "overview",
     label: "Início",
     shortLabel: "Início",
-    description: "Visão Geral, Estratégia (BMC/SWOT) e Tarefas (Pipe)",
+    description: "Visão Geral, Relatórios e Estratégia (BMC/SWOT)",
     icon: LayoutDashboard,
-    groupIds: ["overview", "master-tasks", "tourism-strategy"],
+    groupIds: ["overview", "tourism-strategy"],
   },
   {
     id: "ativacao",
@@ -2194,6 +2195,14 @@ const MASTER_PILLAR_DEFINITIONS: MasterPillarDefinition[] = [
     description: "Guia temporário de ativação inicial (oculta ao concluir)",
     icon: ListChecks,
     groupIds: ["activation"],
+  },
+  {
+    id: "tarefas",
+    label: "Tarefas",
+    shortLabel: "Tarefas",
+    description: "Pipe operacional, Meu Dia, checklists, prazos e produtividade",
+    icon: ClipboardList,
+    groupIds: ["master-tasks"],
   },
   {
     id: "comercial",
@@ -2330,6 +2339,7 @@ type PillarOverride = Partial<Pick<MasterPillarDefinition, "label" | "shortLabel
 const DEFAULT_SUPERMODULE_ORDER = [
   "overview",
   "ativacao",
+  "tarefas",
   "comercial",
   "operacao",
   "clientes",

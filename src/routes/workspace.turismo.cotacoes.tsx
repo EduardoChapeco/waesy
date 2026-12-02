@@ -28,6 +28,7 @@ import {
 import { analyzeIncomingOfferAgainstPipelineFn } from "@/services/opportunity-radar.functions";
 import { listDestinations } from "@/services/travel-catalog.functions";
 import { PassHubLiveQuoterPanel } from "@/components/tourism/quotes/passhub-live-quoter-panel";
+import { InfotravelGdsConnectorSheet } from "@/components/tourism/quotes/InfotravelGdsConnectorSheet";
 import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 import { UnifiedProposalWorkspace } from "@/components/tourism/unified-proposal-workspace";
@@ -106,6 +107,7 @@ export default function AgencyQuotesPage() {
  const [dragOverQuoteCol, setDragOverQuoteCol] = useState<string | null>(null);
  const [isOcrLoading, setIsOcrLoading] = useState(false);
  const [ocrProgressText, setOcrProgressText] = useState("Lendo...");
+ const [isGdsConnectorOpen, setIsGdsConnectorOpen] = useState(false);
 
  // Modais
  const [isNewSheetOpen, setIsNewSheetOpen] = useState(Boolean(searchParams?.leadName || searchParams?.clientId));
@@ -502,6 +504,11 @@ export default function AgencyQuotesPage() {
               label: "Radar de Oportunidades",
               icon: Compass,
               onClick: () => navigate({ to: "/workspace/turismo/oportunidades" }),
+            },
+            {
+              label: "Conectores GDS",
+              icon: Plane,
+              onClick: () => setIsGdsConnectorOpen(true),
             },
             {
               label: isOcrLoading ? ocrProgressText : "Importar Operadora (OCR)",
@@ -1811,6 +1818,10 @@ export default function AgencyQuotesPage() {
  }}
  />
         <ConfirmDialog />
+        <InfotravelGdsConnectorSheet
+          open={isGdsConnectorOpen}
+          onOpenChange={setIsGdsConnectorOpen}
+        />
       </div>
     </NicheOperationalGuard>
   );

@@ -15,6 +15,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EmptyState, ErrorState } from "@/components/state/states";
 import { listCustomers, archiveCustomer } from "@/services/crm.functions";
+import { recalculateCustomerRfvLifecycleFn } from "@/services/rfv-and-referrals.functions";
 import { listTeamMembers } from "@/services/admin-team.functions";
 import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { checkStoreWhatsAppStatus } from "@/services/whatsapp-messaging.functions";
@@ -286,12 +287,40 @@ function CarteiraClientesPage() {
           },
         ]}
         onMetricsClick={() => setIsMetricsOpen(true)}
-        secondaryAction={{
-          label: "Importar Planilha / Crédito Operadora",
-          icon: FileText,
-          onClick: () => setIsImporterOpen(true),
-          variant: "outline",
-        }}
+        secondaryActions={[
+          {
+            label: "Importar Planilha / Crédito Operadora",
+            icon: FileText,
+            onClick: () => setIsImporterOpen(true),
+          },
+          {
+            label: "Recalcular RFV",
+            icon: TrendingUp,
+            onClick: async () => {
+              const targetIds = (filtered || customers || [])
+                .map((c: any) => c?.id)
+                .filter(Boolean)
+                .slice(0, 50);
+              if (targetIds.length === 0) {
+                toast.info("Nenhum cliente na lista para recalcular RFV.");
+                return;
+              }
+              try {
+                await Promise.all(
+                  targetIds.map((customerId: string) =>
+                    recalculateCustomerRfvLifecycleFn({ data: { customerId } }),
+                  ),
+                );
+                toast.success(
+                  `Ciclo RFV recalculado para ${targetIds.length} cliente(s).`,
+                );
+                router.invalidate();
+              } catch (err: any) {
+                toast.error(err?.message || "Erro ao recalcular ciclo RFV.");
+              }
+            },
+          },
+        ]}
         viewModes={[
           { id: "table", label: "Tabela", icon: TableIcon },
           { id: "cards", label: "Cartões", icon: LayoutGrid },

@@ -12043,3 +12043,58 @@ outeTree.gen.ts), WorkspaceCanonicalToolbar, cards squircles sem truncamento com
   4. Adicionados auto-save com debounce (900ms) + `beforeunload`, `forceLoadElementImages` pré-PDF/PNG, `DocumentExportMenu` e modal WhatsApp formatado em `workspace.turismo.vouchers.$id.tsx` e `forceLoadElementImages` em `_store.voucher.$token.tsx`.
 - **Fundamentação:** `docs/specs/SPEC-VOUCHER-PARITY-AUDIT.md`, `AGENTS.md` B.4, B.7, B.8, B.9.
 - **Consequências:** Paridade 100% atingida frente ao legado (zero perda) e ao Studio de Propostas, 0 violações de `design-lint` nos arquivos de voucher, 23/23 testes Vitest aprovados e build de produção validado.
+
+---
+
+### DEC-604: Unificação Bilateral do Portal do Viajante, Minhas Viagens e Branded App de Turismo (2026-12-02)
+- **Data (ISO):** `2026-12-02`
+- **ID da Decisão:** DEC-604
+- **Contexto:** Auditoria E2E de `_store.conta.viagens.tsx`, `viajante.viagem.$id.tsx`, `viajante.carteira.tsx`, `app-client-portal-tab.tsx`, `app-profile-documents-view.tsx`, `branded-app-portal-actions.functions.ts` e `workspace.turismo.viagens.$id.tsx` identificou: (1) ausência de toggles de visibilidade (`portal_content.visibility`) para o admin da agência ocultar financeiro/abas no app; (2) ausência de CPF, passaporte e endereço completo + sincronização bilateral com `trip_passengers` ao atualizar perfil no Branded App; (3) ausência de atalhos diretos na aba Viagens do Branded App para Solicitar Cotação, Reunião Pré-Embarque e Assessoria de Vistos/Documentos.
+- **Decisão Adotada:**
+  1. Adicionado objeto `visibility` (`hide_financial`, `hide_pre_boarding`, `hide_itinerary`, `hide_support`, `hide_group_album`) em `UpdateTripPortalCustomizationSchema` / `updateTripPortalCustomization` (`src/services/travel-lifecycle.functions.ts`), exposto com Switches na aba `portal` de `workspace.turismo.viagens.$id.tsx` e respeitado em `viajante.viagem.$id.tsx` e `app-client-portal-tab.tsx`.
+  2. Expandidos `updateBrandedAppClientProfileFn` (`src/services/branded-app-portal-actions.functions.ts`) e `AppProfileDocumentsView` (`src/components/branded-app/app-profile-documents-view.tsx`) com CPF, passaporte, validade e endereço completo, sincronizando `profiles`, `customers_crm` e `trip_passengers` isolados por `store_id`.
+  3. Adicionados atalhos de 1 toque na aba Viagens de `app-client-portal-tab.tsx` ("Solicitar Cotação", "Reunião Pré-Embarque", "Vistos & Documentos") integrados a `openPrefilledSupportTicket`.
+- **Fundamentação:** `docs/specs/SPEC-TRAVELER-APP-MINHAS-VIAGENS-E2E.md`, `AGENTS.md` B.4, B.7, B.8, B.9, B.31.
+- **Consequências:** Bilateralidade real Agência ⇄ App Global ⇄ Branded App isolado por tenant, zero vazamento entre agências, testes Vitest aprovados e build de produção validado.
+
+---
+
+### DEC-605: Auditoria End-to-End de Cortes de Layout, Shells e Contenção Horizontal (2026-12-02)
+- **Data (ISO):** `2026-12-02`
+- **ID da Decisão:** DEC-605
+- **Contexto:** Varredura completa de 493 rotas em `src/routes/` e dos shells em `src/components/` revelou cortes horizontais em páginas do Workspace (ex: `/workspace/marketing/canvas-pecados`), cabeçalhos `bg-card` com `px-0 sm:px-0`, `<Table>` com `sm:overflow-visible` acima de 640px, tabelas HTML cruas dentro de `overflow-hidden` e editores full-screen com `w-screen`.
+- **Decisão Adotada:**
+  1. **WorkspaceShell (`src/components/workspace/workspace-shell.tsx`):** Adicionado `min-w-0 max-w-full overflow-x-hidden` em `<main id="workspace-main-content">` e `min-w-0 max-w-full` no container filho imediato.
+  2. **Table Primitive (`src/components/ui/table.tsx`):** Removido `sm:overflow-visible` da variante `auto` para preservar contenção horizontal (`overflow-x-auto`) em todos os breakpoints.
+  3. **Cabeçalhos `bg-card` e Grids/Formulários:** Aplicado `px-4 sm:px-6` em `workspace.marketing.canvas-pecados.tsx`, `workspace.inteligencia.radar.tsx`, `workspace.marketing.brand-kit.tsx` e `workspace.marketing.briefing.tsx`; em `canvas-pecados.tsx`, ajustado `xl:grid-cols-7` + `min-w-0` nas colunas, `<select>` e `<input>`.
+  4. **Tabelas Cruas e `w-screen`:** Substituído `overflow-hidden` por `overflow-x-auto` em 7 tabelas cruas de rotas e `w-screen` por `w-full` em 4 editores/modais full-screen.
+- **Fundamentação:** `docs/specs/SPEC-20261202-LAYOUT-CLIPPING-AND-SHELL-AUDIT.md`, `AGENTS.md` B.4, B.7, B.9, `docs/design/LAYOUT-ADAPTIVE.md`.
+- **Consequências:** Zero cortes horizontais no Workspace e tabelas; suítes Vitest de layout/shell aprovadas (15/15).
+
+---
+
+### DEC-606: Restauração Integral de Features Perdidas (Ondas 1 a 5 — Auditoria Forense) (2026-12-02)
+- **Data (ISO):** `2026-12-02`
+- **ID da Decisão:** DEC-606
+- **Contexto:** Auditoria forense (`docs/audits/AUDITORIA_FEATURES_PERDIDAS.md`) identificou 34 achados de features reais perdidas ou desconectadas durante migrações (`admin.*` -> `workspace.*`, `bd1f2a03`).
+- **Decisão Adotada:**
+  1. **Onda 1 (`REG-01` a `REG-04`):** Criada migration `20270719000000_update_execute_hard_refresh_full_tenant_wipe.sql` e atualizado `executeHardRefresh` (`src/services/store.functions.ts`) para limpar integralmente dados operacionais por `store_id` (leads, CRM, vendas, turismo, financeiro e atendimento) com preservação opcional de catálogo. Restauradas em `workspace.configuracoes.index.tsx` as seções de **SEO e Buscadores**, **Parcelamento e Desconto Pix**, **Registro de Auditoria** (`getAuditLog`) e **Zona de Perigo** na aba `sistema`.
+  2. **Onda 2 (`REG-06`, `REG-07`, `REG-12`):** Conectado `/admin-master/hoteis` na sidebar de `admin-master.tsx`; adicionada aba **Blindagem Fiscal** (`listTaxShieldEntries`, `listMonthlyClosings`, `closeMonthlyCompetence`) em `workspace.turismo.comissoes.tsx`; criado `InfotravelGdsConnectorSheet.tsx` conectado em `workspace.turismo.cotacoes.tsx`.
+  3. **Onda 3 (`REG-16`, `REG-17`, `REG-18`):** Adicionada ação **Recalcular RFV** em `workspace.clientes.index.tsx`; adicionada aba **Prospecção CSV** (`ProspectingCsvCampaignPanel`) em `workspace.whatsapp.automacoes.tsx`; montado `AiAgentStudioAndSimulator` em `workspace.configuracoes.inteligencia-artificial.tsx`.
+  4. **Onda 4 (`REG-22`, `REG-23`):** Criado `CashSafesAndWorkingCapitalPanel.tsx` (Cofres CDI, Liquidação D0 com `PaymentReviewDrawer`, Simulador de Capital de Giro) montado na aba **Cofres CDI & Giro** em `workspace.financeiro.pagamentos.tsx`.
+  5. **Onda 5 (`REG-27`, `REG-28`):** Criado `StoreHighlightsSheet.tsx` (`getAdminDestaques`, `toggleProductCollection`) em `workspace.catalogo.produtos.index.tsx`; adicionada gaveta **Seguidores da Loja** (`listStoreFollowers`) em `workspace.marketing.publicacoes.tsx`.
+- **Fundamentação:** `docs/audits/AUDITORIA_FEATURES_PERDIDAS.md`, `AGENTS.md` B.4, B.7, B.8, B.9, B.11.
+- **Consequências:** Todas as features funcionais de alto valor restauradas respeitando a hierarquia de abas/rotas existentes e com 0 violações de design-lint nos arquivos criados/editados.
+
+---
+
+### DEC-607: Promoção de Tarefas a Módulo Master e Ferramentas Operacionais Diárias (2026-12-02)
+- **Data (ISO):** `2026-12-02`
+- **ID da Decisão:** DEC-607
+- **Contexto:** `master-tasks` (`/workspace/tarefas`) estava aninhado em `overview` (`Início`), apesar de ser acessado diariamente, e carecia de ferramentas de operação rápida (captura inline, ações em lote, exportação CSV, indicador de timer ativo e modelos prontos).
+- **Decisão Adotada:**
+  1. **Supermódulo Master (`src/lib/workspace-navigation.ts`):** Promovido `"tarefas"` a Supermódulo independente em `CANONICAL_SUPERMODULE_IDS`, `MASTER_PILLAR_DEFINITIONS` e `DEFAULT_SUPERMODULE_ORDER`, desacoplando `master-tasks` de `overview`.
+  2. **BFF (`src/services/tasks.functions.ts`):** Corrigida `duplicateWorkspaceTask` (preserva `assignee_ids`, `crm_lead_id`, `customer_id`, `expires_at`, resolve fase inicial do Pipe e registra timeline) e adicionada `bulkUpdateWorkspaceTasks` com validação multi-tenant.
+  3. **UI Diária (`src/routes/workspace.tarefas.tsx`, `task-list-spreadsheet.tsx`, `new-task-modal.tsx`):** Adicionados captura rápida inline, indicador de cronômetro ativo no cabeçalho, chips rápidos (`Minhas`, `Atrasadas`), ordenação, seleção múltipla + barra em lote, exportação CSV, atalhos (`/`, `n`), sincronização de busca na URL e modelos rápidos no modal.
+- **Fundamentação:** `docs/specs/SPEC-TAREFAS-MASTER-MODULE.md`, `AGENTS.md` B.4, B.7, B.9, B.11.
+- **Consequências:** Acesso direto em 1 clique na barra lateral Master em todos os 17+ nichos e fluxo diário completo sem violações P0/P1 de design-lint.

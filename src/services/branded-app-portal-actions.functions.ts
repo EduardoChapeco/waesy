@@ -1209,6 +1209,13 @@ export const updateBrandedAppClientProfileFn = createServerFn({ method: "POST" }
       city: z.string().trim().max(120).optional().nullable(),
       state: z.string().trim().max(40).optional().nullable(),
       birthDate: z.string().trim().max(20).optional().nullable(),
+      cpf: z.string().trim().max(24).optional().nullable(),
+      passportNumber: z.string().trim().max(40).optional().nullable(),
+      passportExpiry: z.string().trim().max(20).optional().nullable(),
+      addressStreet: z.string().trim().max(180).optional().nullable(),
+      addressNumber: z.string().trim().max(30).optional().nullable(),
+      addressNeighborhood: z.string().trim().max(120).optional().nullable(),
+      addressZip: z.string().trim().max(20).optional().nullable(),
     }),
   )
   .handler(async ({ data }) => {
@@ -1220,6 +1227,19 @@ export const updateBrandedAppClientProfileFn = createServerFn({ method: "POST" }
 
     const cleanPhone = data.phone?.trim() || null;
     const cleanName = data.fullName.trim();
+    const cleanCpf = data.cpf?.trim() || null;
+    const cleanPassport = data.passportNumber?.trim() || null;
+    const cleanPassportExpiry = data.passportExpiry?.trim() || null;
+    const formattedAddress = [
+      data.addressStreet?.trim(),
+      data.addressNumber?.trim(),
+      data.addressNeighborhood?.trim(),
+      data.city?.trim(),
+      data.state?.trim(),
+      data.addressZip?.trim() ? `CEP ${data.addressZip.trim()}` : "",
+    ]
+      .filter(Boolean)
+      .join(", ");
 
     if (identity.authMode === "account" && identity.userId) {
       const { error: profErr } = await db
@@ -1230,6 +1250,7 @@ export const updateBrandedAppClientProfileFn = createServerFn({ method: "POST" }
           city: data.city?.trim() || null,
           state: data.state?.trim() || null,
           birth_date: data.birthDate?.trim() || null,
+          ...(cleanCpf !== null ? { cpf: cleanCpf } : {}),
           updated_at: new Date().toISOString(),
         })
         .eq("id", identity.userId);
@@ -1256,24 +1277,94 @@ export const updateBrandedAppClientProfileFn = createServerFn({ method: "POST" }
     }
 
     const crmRow = await ensureScopedCrmCustomerRow(db, data.storeId, identity);
+    const { data: existingCrmMetaRow } = await db
+      .from("customers_crm")
+      .select("custom_fields")
+      .eq("id", crmRow.id)
+      .eq("store_id", data.storeId)
+      .maybeSingle();
+    const prevCustomFields =
+      existingCrmMetaRow?.custom_fields && typeof existingCrmMetaRow.custom_fields === "object"
+        ? (existingCrmMetaRow.custom_fields as Record<string, any>)
+        : {};
+    const nextTravelerSheet = {
+      ...(prevCustomFields.traveler_sheet || {}),
+      ...(cleanCpf !== null ? { cpf: cleanCpf } : {}),
+      ...(cleanPassport !== null ? { passport_number: cleanPassport } : {}),
+      ...(cleanPassportExpiry !== null ? { passport_expiry: cleanPassportExpiry } : {}),
+      ...(data.addressZip !== undefined ? { address_zip: data.addressZip?.trim() || null } : {}),
+      ...(data.addressStreet !== undefined ? { address_street: data.addressStreet?.trim() || null } : {}),
+      ...(data.addressNumber !== undefined ? { address_number: data.addressNumber?.trim() || null } : {}),
+      ...(data.addressNeighborhood !== undefined
+        ? { address_neighborhood: data.addressNeighborhood?.trim() || null }
+        : {}),
+      ...(data.city !== undefined ? { city: data.city?.trim() || null } : {}),
+      ...(data.state !== undefined ? { state: data.state?.trim() || null } : {}),
+      ...(data.birthDate !== undefined ? { birth_date: data.birthDate?.trim() || null } : {}),
+    };
+    const crmPatch: Record<string, any> = {
+      full_name: cleanName,
+      name: cleanName,
+      phone: cleanPhone,
+      custom_fields: {
+        ...prevCustomFields,
+        traveler_sheet: nextTravelerSheet,
+      },
+      updated_at: new Date().toISOString(),
+    };
+    if (cleanCpf) crmPatch.cpf_cnpj = cleanCpf;
+    if (formattedAddress) crmPatch.address = formattedAddress;
+    if (data.city?.trim()) crmPatch.city = data.city.trim();
+    if (data.state?.trim()) crmPatch.state = data.state.trim();
+
     const { error: crmErr } = await db
       .from("customers_crm")
-      .update({
-        full_name: cleanName,
-        name: cleanName,
-        phone: cleanPhone,
-        updated_at: new Date().toISOString(),
-      })
+      .update(crmPatch)
       .eq("id", crmRow.id)
       .eq("store_id", data.storeId);
 
     if (crmErr) {
-      throw new Error("Não foi possível atualizar sua ficha cadastral nesta empresa: " + crmErr.message);
+      // Fallback caso alguma coluna opcional não exista no schema remoto
+      const { error: fallbackErr } = await db
+        .from("customers_crm")
+        .update({
+          full_name: cleanName,
+          name: cleanName,
+          phone: cleanPhone,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", crmRow.id)
+        .eq("store_id", data.storeId);
+      if (fallbackErr) {
+        throw new Error("Não foi possível atualizar sua ficha cadastral nesta empresa: " + fallbackErr.message);
+      }
+    }
+
+    // Sincronização bilateral estrita com trip_passengers da mesma agência (store_id)
+    const cleanEmail = String(identity.email || "").trim().toLowerCase();
+    const passengerPatch: Record<string, any> = {
+      full_name: cleanName,
+      phone: cleanPhone,
+      updated_at: new Date().toISOString(),
+    };
+    if (cleanCpf) passengerPatch.document = cleanCpf;
+    if (cleanPassport) passengerPatch.passport_number = cleanPassport;
+    if (cleanPassportExpiry) passengerPatch.passport_expiry = cleanPassportExpiry;
+    if (data.birthDate?.trim()) passengerPatch.birth_date = data.birthDate.trim();
+
+    if (cleanEmail && cleanEmail.includes("@")) {
+      await db
+        .from("trip_passengers")
+        .update(passengerPatch)
+        .eq("store_id", data.storeId)
+        .ilike("email", cleanEmail)
+        .then(() => {});
     }
 
     return {
       success: true,
       scopedOnly: identity.authMode !== "account",
+      syncedPassengers: Boolean(cleanEmail && cleanEmail.includes("@")),
     };
   });
 

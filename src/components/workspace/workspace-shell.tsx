@@ -1294,11 +1294,11 @@ export function WorkspaceShell({
 
         <main
           id="workspace-main-content"
-          className="main-container-query flex-1 w-full min-h-0 overflow-y-auto scrollbar-waesy flex flex-col bg-background"
+          className="main-container-query flex-1 w-full max-w-full min-w-0 overflow-x-hidden min-h-0 overflow-y-auto scrollbar-waesy flex flex-col bg-background"
         >
           <div
             className={cn(
-              "w-full mx-auto flex-1 flex flex-col min-h-0",
+              "w-full max-w-full min-w-0 mx-auto flex-1 flex flex-col min-h-0",
               currentPath.startsWith("/workspace/estudio") ||
                 currentPath === "/workspace/atendimento/chat" ||
                 currentPath.startsWith("/workspace/atendimento/chat/") ||

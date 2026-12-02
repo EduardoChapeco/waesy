@@ -1744,7 +1744,7 @@ function BulkImportSheet({ open, onOpenChange, onSuccess }: BulkImportSheetProps
                 </Badge>
               </div>
 
-              <div className="max-h-48 overflow-y-auto border border-border rounded-lg bg-card">
+              <div className="max-h-48 overflow-auto border border-border rounded-lg bg-card">
                 <table className="w-full text-xs text-left">
                   <thead className="bg-muted/50 border-b border-border text-muted-foreground sticky top-0">
                     <tr>

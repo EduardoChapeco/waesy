@@ -83,6 +83,50 @@ const PRIORITY_CONFIG: Record<TaskPriority, { label: string; ring: string; dot: 
   low: { label: "Baixa", ring: "ring-border bg-muted text-muted-foreground border-border", dot: "bg-muted-foreground" },
 };
 
+const QUICK_TASK_TEMPLATES: Array<{
+  id: string;
+  label: string;
+  titlePrefix: string;
+  priority: TaskPriority;
+  tags: string[];
+  checklists: string[];
+  myDay?: boolean;
+}> = [
+  {
+    id: "followup",
+    label: "Follow-up Cliente",
+    titlePrefix: "Retornar contato: ",
+    priority: "high",
+    tags: ["follow-up"],
+    checklists: ["Contatar cliente", "Registrar retorno", "Agendar próximo passo"],
+  },
+  {
+    id: "ops",
+    label: "Checklist Operacional",
+    titlePrefix: "Executar: ",
+    priority: "medium",
+    tags: ["operacao"],
+    checklists: ["Conferir requisitos", "Executar etapa principal", "Anexar comprovante"],
+  },
+  {
+    id: "review",
+    label: "Revisão & Aprovação",
+    titlePrefix: "Revisar: ",
+    priority: "high",
+    tags: ["revisao"],
+    checklists: ["Revisar documento", "Validar valores e prazos", "Confirmar aprovação"],
+  },
+  {
+    id: "urgent",
+    label: "Pendência Urgente",
+    titlePrefix: "Resolver: ",
+    priority: "urgent",
+    tags: ["urgente"],
+    checklists: ["Diagnosticar bloqueio", "Executar ação corretiva", "Notificar envolvidos"],
+    myDay: true,
+  },
+];
+
 export function NewTaskModal({
   open,
   onOpenChange,
@@ -328,6 +372,29 @@ export function NewTaskModal({
         >
           {/* Coluna Esquerda: Conteúdo Principal, Checklist, Mídias, Links e Documentos */}
           <div className="lg:col-span-7 px-6 py-5 space-y-6 lg:border-r lg:border-border/60">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground mr-1">
+                Modelos:
+              </span>
+              {QUICK_TASK_TEMPLATES.map((tpl) => (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  onClick={() => {
+                    if (!title.trim()) setTitle(tpl.titlePrefix);
+                    setPriority(tpl.priority);
+                    setTags((prev) => Array.from(new Set([...prev, ...tpl.tags])));
+                    setChecklists((prev) => (prev.length === 0 ? [...tpl.checklists] : prev));
+                    if (tpl.myDay) setIsMyDay(true);
+                    toast.success(`Modelo "${tpl.label}" aplicado`);
+                  }}
+                  className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-3 rounded-lg border border-border/70 bg-background hover:bg-muted/60 text-2xs font-medium text-foreground transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {tpl.label}
+                </button>
+              ))}
+            </div>
+
             <div className="space-y-3">
               <div className="space-y-1">
                 <label htmlFor="new-task-title" className="text-xs font-semibold text-foreground">

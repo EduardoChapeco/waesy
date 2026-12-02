@@ -3333,6 +3333,16 @@ export const UpdateTripPortalCustomizationSchema = z.object({
     .max(30)
     .optional()
     .nullable(),
+  visibility: z
+    .object({
+      hide_financial: z.boolean().optional(),
+      hide_pre_boarding: z.boolean().optional(),
+      hide_itinerary: z.boolean().optional(),
+      hide_support: z.boolean().optional(),
+      hide_group_album: z.boolean().optional(),
+    })
+    .optional()
+    .nullable(),
   extraFees: z
     .array(
       z.object({
@@ -3439,6 +3449,7 @@ export const updateTripPortalCustomization = createServerFn({ method: "POST" })
       curatedTours,
       curatedPlaces,
       localContacts,
+      visibility,
     } = data;
 
     const { data: existingTrip, error: lookupErr } = await supabase
@@ -3460,6 +3471,14 @@ export const updateTripPortalCustomization = createServerFn({ method: "POST" })
 
     const nextPortalContent = {
       ...prevPortal,
+      ...(visibility !== undefined
+        ? {
+            visibility: {
+              ...(prevPortal.visibility || {}),
+              ...(visibility || {}),
+            },
+          }
+        : {}),
       ...(welcomeNote !== undefined ? { welcome_note: welcomeNote ? welcomeNote.trim() : null } : {}),
       ...(portalMedia !== undefined
         ? {

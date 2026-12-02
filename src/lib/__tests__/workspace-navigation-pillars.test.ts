@@ -33,7 +33,7 @@ const ALL_NICHES = [
 const REQUIRED_MASTER_PILLAR_IDS = [...CANONICAL_SUPERMODULE_IDS];
 
 describe("Workspace Master Sidebar Pillars & Multi-Niche Completeness", () => {
-  it("provides all 10 cohesive Supermodules across every business niche without duplicates", () => {
+  it("provides all 12 cohesive Supermodules across every business niche without duplicates", () => {
     for (const niche of ALL_NICHES) {
       const storeCtx = { niche, category: niche, settings: { onboarding_completed: true } };
       const groups = resolveWorkspaceNavigation(storeCtx);

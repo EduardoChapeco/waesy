@@ -149,6 +149,7 @@ const NAV_SECTIONS = [
       { to: "/admin-master/banners", label: "Banners", icon: ImageIcon },
       { to: "/admin-master/botoes", label: "Atalhos", icon: Layers },
       { to: "/admin-master/hubs", label: "Cidades", icon: Globe },
+      { to: "/admin-master/hoteis", label: "Hotéis", icon: Building2 },
       { to: "/admin-master/marca", label: "Marca", icon: Palette },
       { to: "/admin-master/portal-completo", label: "Portal", icon: Building2 },
     ],

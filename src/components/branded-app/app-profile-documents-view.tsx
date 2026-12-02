@@ -55,6 +55,13 @@ export function AppProfileDocumentsView({
   const [birthDate, setBirthDate] = useState(profile?.birth_date || "");
   const [city, setCity] = useState(profile?.city || "");
   const [state, setState] = useState(profile?.state || "");
+  const [cpf, setCpf] = useState((profile as any)?.cpf || "");
+  const [passportNumber, setPassportNumber] = useState((profile as any)?.passport_number || "");
+  const [passportExpiry, setPassportExpiry] = useState((profile as any)?.passport_expiry || "");
+  const [addressZip, setAddressZip] = useState((profile as any)?.address_zip || "");
+  const [addressStreet, setAddressStreet] = useState((profile as any)?.address_street || "");
+  const [addressNumber, setAddressNumber] = useState((profile as any)?.address_number || "");
+  const [addressNeighborhood, setAddressNeighborhood] = useState((profile as any)?.address_neighborhood || "");
 
   const [docTitle, setDocTitle] = useState("");
   const [docType, setDocType] = useState(documentTypes[0]?.value || "other");
@@ -66,7 +73,24 @@ export function AppProfileDocumentsView({
     setBirthDate(profile?.birth_date || "");
     setCity(profile?.city || "");
     setState(profile?.state || "");
+    setCpf((profile as any)?.cpf || "");
+    setPassportNumber((profile as any)?.passport_number || "");
+    setPassportExpiry((profile as any)?.passport_expiry || "");
+    setAddressZip((profile as any)?.address_zip || "");
+    setAddressStreet((profile as any)?.address_street || "");
+    setAddressNumber((profile as any)?.address_number || "");
+    setAddressNeighborhood((profile as any)?.address_neighborhood || "");
   }, [profile]);
+
+  const passportAlert = (() => {
+    if (!passportExpiry) return null;
+    const exp = new Date(`${passportExpiry.slice(0, 10)}T00:00:00`);
+    if (Number.isNaN(exp.getTime())) return null;
+    const diffDays = Math.ceil((exp.getTime() - Date.now()) / (1000 * 60 * 60 * 24));
+    if (diffDays <= 0) return { level: "expired" as const, text: "Passaporte vencido. Renove antes de viagens internacionais." };
+    if (diffDays <= 180) return { level: "warning" as const, text: `Passaporte vence em ${diffDays} dias (< 6 meses). Muitos países exigem validade mínima de 6 meses.` };
+    return null;
+  })();
 
   const invalidatePortal = async () => {
     await queryClient.invalidateQueries({ queryKey: ["client-store-portal", storeId] });
@@ -84,6 +108,13 @@ export function AppProfileDocumentsView({
           birthDate: birthDate.trim() || null,
           city: city.trim() || null,
           state: state.trim() || null,
+          cpf: cpf.trim() || null,
+          passportNumber: passportNumber.trim() || null,
+          passportExpiry: passportExpiry.trim() || null,
+          addressZip: addressZip.trim() || null,
+          addressStreet: addressStreet.trim() || null,
+          addressNumber: addressNumber.trim() || null,
+          addressNeighborhood: addressNeighborhood.trim() || null,
         },
       }),
     onSuccess: async () => {
@@ -253,6 +284,112 @@ export function AppProfileDocumentsView({
                 onChange={(e) => setState(e.target.value.toUpperCase().slice(0, 2))}
                 placeholder="SP"
                 className="h-11 min-h-11 rounded-lg text-sm uppercase"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="app-prof-cpf" className="text-xs font-bold">
+              CPF
+            </Label>
+            <Input
+              id="app-prof-cpf"
+              value={cpf}
+              onChange={(e) => setCpf(e.target.value)}
+              placeholder="000.000.000-00"
+              className="h-11 min-h-11 rounded-lg text-sm font-mono"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div className="space-y-2">
+              <Label htmlFor="app-prof-passport" className="text-xs font-bold">
+                Passaporte
+              </Label>
+              <Input
+                id="app-prof-passport"
+                value={passportNumber}
+                onChange={(e) => setPassportNumber(e.target.value.toUpperCase())}
+                placeholder="AA000000"
+                className="h-11 min-h-11 rounded-lg text-sm font-mono uppercase"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="app-prof-passport-exp" className="text-xs font-bold">
+                Validade Passaporte
+              </Label>
+              <Input
+                id="app-prof-passport-exp"
+                type="date"
+                value={passportExpiry}
+                onChange={(e) => setPassportExpiry(e.target.value)}
+                className="h-11 min-h-11 rounded-lg text-sm"
+              />
+            </div>
+          </div>
+
+          {passportAlert && (
+            <div
+              role="alert"
+              className={`sm:col-span-2 p-3 rounded-lg border text-xs font-semibold ${
+                passportAlert.level === "expired"
+                  ? "border-destructive/40 bg-destructive/10 text-destructive"
+                  : "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300"
+              }`}
+            >
+              {passportAlert.text}
+            </div>
+          )}
+
+          <div className="space-y-2">
+            <Label htmlFor="app-prof-zip" className="text-xs font-bold">
+              CEP
+            </Label>
+            <Input
+              id="app-prof-zip"
+              value={addressZip}
+              onChange={(e) => setAddressZip(e.target.value)}
+              placeholder="00000-000"
+              className="h-11 min-h-11 rounded-lg text-sm font-mono"
+            />
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="app-prof-street" className="text-xs font-bold">
+              Endereço (Rua / Av.)
+            </Label>
+            <Input
+              id="app-prof-street"
+              value={addressStreet}
+              onChange={(e) => setAddressStreet(e.target.value)}
+              placeholder="Rua, Avenida..."
+              className="h-11 min-h-11 rounded-lg text-sm"
+            />
+          </div>
+
+          <div className="grid grid-cols-3 gap-2 sm:col-span-2">
+            <div className="space-y-2">
+              <Label htmlFor="app-prof-num" className="text-xs font-bold">
+                Número
+              </Label>
+              <Input
+                id="app-prof-num"
+                value={addressNumber}
+                onChange={(e) => setAddressNumber(e.target.value)}
+                placeholder="123"
+                className="h-11 min-h-11 rounded-lg text-sm"
+              />
+            </div>
+            <div className="col-span-2 space-y-2">
+              <Label htmlFor="app-prof-neigh" className="text-xs font-bold">
+                Bairro
+              </Label>
+              <Input
+                id="app-prof-neigh"
+                value={addressNeighborhood}
+                onChange={(e) => setAddressNeighborhood(e.target.value)}
+                placeholder="Seu bairro"
+                className="h-11 min-h-11 rounded-lg text-sm"
               />
             </div>
           </div>

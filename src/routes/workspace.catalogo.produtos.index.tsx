@@ -3,8 +3,9 @@ import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-r
 import { useWindowSizeClass } from "@/hooks/use-mobile";
 import { useState, useMemo } from "react";
 import { toast } from "sonner";
-import { Plus, Search, MoreVertical, Copy, Eye, Edit3, Archive, CheckCircle2, FileText, Trash2, Download, Package, Filter, Layers, Palette, Globe, ArrowUpRight, List, LayoutGrid } from "lucide-react";
+import { Plus, Search, MoreVertical, Copy, Eye, Edit3, Archive, CheckCircle2, FileText, Trash2, Download, Package, Filter, Layers, Palette, Globe, ArrowUpRight, List, LayoutGrid, Star } from "lucide-react";
 import { ClassifiedImportModal } from "@/components/workspace/classified-import-modal";
+import { StoreHighlightsSheet } from "@/components/admin/catalog/StoreHighlightsSheet";
 
 import { ModuleTourModal, type TourSlide } from "@/components/ui/module-tour-modal";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
@@ -225,6 +226,7 @@ function AdminProductsPage() {
   const [isProcessing, setIsProcessing] = useState(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [isClassifiedImportOpen, setIsClassifiedImportOpen] = useState(false);
+  const [isHighlightsOpen, setIsHighlightsOpen] = useState(false);
   const [isTourOpen, setIsTourOpen] = useState(false);
   const [viewMode, setViewMode] = useState<"table" | "cards">("table");
   const navigate = useNavigate();
@@ -492,6 +494,11 @@ function AdminProductsPage() {
             searchValue={searchQuery}
             onSearchChange={setSearchQuery}
             secondaryActions={[
+              {
+                label: "Destaques da Vitrine",
+                icon: Star,
+                onClick: () => setIsHighlightsOpen(true),
+              },
               {
                 label: "Importar do Classificados",
                 icon: ArrowUpRight,
@@ -896,6 +903,13 @@ function AdminProductsPage() {
         slides={CATALOGO_TOUR_SLIDES}
         isOpen={isTourOpen}
         onOpenChange={setIsTourOpen}
+      />
+
+      {/* REG-27: Destaques Rápidos da Vitrine */}
+      <StoreHighlightsSheet
+        open={isHighlightsOpen}
+        onOpenChange={setIsHighlightsOpen}
+        allProducts={products}
       />
     </div>
  );

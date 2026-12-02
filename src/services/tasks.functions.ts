@@ -296,6 +296,16 @@ export const GetTaskDetailsSchema = z.object({
  task_id: z.string().uuid(),
 });
 
+export const BulkUpdateTasksSchema = z.object({
+ store_id: z.string().uuid(),
+ task_ids: z.array(z.string().uuid()).min(1).max(100),
+ action: z.enum(["move_phase", "set_priority", "toggle_my_day", "assign", "archive", "restore"]),
+ target_stage_key: z.string().min(1).optional(),
+ priority: TaskPriorityEnum.optional(),
+ is_my_day: z.boolean().optional(),
+ assignee_id: z.string().uuid().nullable().optional(),
+});
+
 // ---------------------------------------------------------------------------
 // Server Functions
 // ---------------------------------------------------------------------------
@@ -1687,36 +1697,80 @@ export const duplicateWorkspaceTask = createServerFn({ method: "POST" })
 
  if (error || !src) throw new Error("Tarefa original não encontrada.");
 
+ const { data: initialStageRow } = await db
+   .from("kanban_stage_configs")
+   .select("stage_key, purpose")
+   .eq("store_id", data.store_id)
+   .eq("module", "tasks")
+   .neq("is_visible", false)
+   .order("sort_order", { ascending: true })
+   .limit(1)
+   .maybeSingle();
+
+ const initialStageKey = (initialStageRow as any)?.stage_key || "todo";
+ const initialStatus = resolveCanonicalStatusForPhase(
+   initialStageKey,
+   (initialStageRow as any)?.purpose || "inbox",
+ );
+
  const taskCode = `TSK-${Math.floor(1000 + Math.random() * 9000)}`;
- const { data: clone, error: insErr } = await db
+ const srcAny = src as any;
+ const srcCf = (srcAny.custom_fields || {}) as Record<string, any>;
+ const nowIso = new Date().toISOString();
+
+ const baseClonePayload: Record<string, any> = {
+   store_id: data.store_id,
+   task_code: taskCode,
+   created_by_profile_id: identity.id,
+   assigned_to_profile_id: srcAny.assigned_to_profile_id || null,
+   title: `${srcAny.title} (Cópia)`.slice(0, 200),
+   description: srcAny.description || null,
+   priority: srcAny.priority || "medium",
+   status: initialStatus,
+   kanban_column_id: initialStageKey,
+   due_date: srcAny.due_date || null,
+   context_type: srcAny.context_type || "general",
+   context_id: srcAny.context_id || null,
+   context_label: srcAny.context_label || null,
+   tags: Array.isArray(srcAny.tags) ? srcAny.tags : [],
+   is_my_day: false,
+   estimated_minutes: srcAny.estimated_minutes || 0,
+   recurrence: srcAny.recurrence || "none",
+   custom_fields: {
+     ...srcCf,
+     phase_entered_at: nowIso,
+   },
+ };
+
+ const extendedClonePayload: Record<string, any> = {
+   ...baseClonePayload,
+   assignee_ids: Array.isArray(srcAny.assignee_ids) ? srcAny.assignee_ids : undefined,
+   crm_lead_id: srcAny.crm_lead_id || null,
+   customer_id: srcAny.customer_id || null,
+   expires_at: srcAny.expires_at || srcCf.expires_at || null,
+   phase_entered_at: nowIso,
+ };
+
+ let { data: clone, error: insErr } = await db
    .from("workspace_tasks")
-   .insert({
-     store_id: data.store_id,
-     task_code: taskCode,
-     created_by_profile_id: identity.id,
-     assigned_to_profile_id: (src as any).assigned_to_profile_id || null,
-     title: `${(src as any).title} (Cópia)`.slice(0, 200),
-     description: (src as any).description || null,
-     priority: (src as any).priority || "medium",
-     status: "todo",
-     kanban_column_id: "todo",
-     due_date: (src as any).due_date || null,
-     context_type: (src as any).context_type || "general",
-     context_id: (src as any).context_id || null,
-     context_label: (src as any).context_label || null,
-     tags: Array.isArray((src as any).tags) ? (src as any).tags : [],
-     is_my_day: false,
-     estimated_minutes: (src as any).estimated_minutes || 0,
-     recurrence: (src as any).recurrence || "none",
-     custom_fields: (src as any).custom_fields || {},
-   })
+   .insert(extendedClonePayload)
    .select()
    .single();
 
+ if (insErr && /column .* does not exist/i.test(insErr.message || "")) {
+   const fb = await db
+     .from("workspace_tasks")
+     .insert(baseClonePayload)
+     .select()
+     .single();
+   clone = fb.data;
+   insErr = fb.error;
+ }
+
  if (insErr || !clone) throw insErr || new Error("Erro ao duplicar tarefa.");
 
- const checklists = Array.isArray((src as any).workspace_task_checklists)
-   ? (src as any).workspace_task_checklists
+ const checklists = Array.isArray(srcAny.workspace_task_checklists)
+   ? srcAny.workspace_task_checklists
    : [];
  if (checklists.length > 0) {
    await db.from("workspace_task_checklists").insert(
@@ -1729,7 +1783,111 @@ export const duplicateWorkspaceTask = createServerFn({ method: "POST" })
    );
  }
 
+ await insertTaskTimelineEvent(db, {
+   taskId: clone.id,
+   authorProfileId: identity.id,
+   eventType: "activity",
+   commentText: `Tarefa duplicada a partir de ${srcAny.task_code ? `#${srcAny.task_code}` : srcAny.title}.`,
+ }).catch(() => null);
+
  return clone;
+ });
+
+export const bulkUpdateWorkspaceTasks = createServerFn({ method: "POST" })
+ .validator(BulkUpdateTasksSchema)
+ .handler(async ({ data }) => {
+ const identity = await requireTaskStoreAccess(data.store_id);
+ const db = getServerClient();
+ const nowIso = new Date().toISOString();
+
+ const { data: matchedTasks, error: fetchErr } = await db
+   .from("workspace_tasks")
+   .select("id, status, custom_fields")
+   .eq("store_id", data.store_id)
+   .in("id", data.task_ids);
+
+ if (fetchErr) throw fetchErr;
+ const validIds = (matchedTasks || []).map((t: any) => t.id as string);
+ if (validIds.length === 0) {
+   return { updated_count: 0, action: data.action };
+ }
+
+ const updatePayload: Record<string, any> = { updated_at: nowIso };
+ let timelineNote = "";
+
+ if (data.action === "move_phase") {
+   const targetKey = data.target_stage_key || "todo";
+   const { data: stageRow } = await db
+     .from("kanban_stage_configs")
+     .select("title, purpose")
+     .eq("store_id", data.store_id)
+     .eq("module", "tasks")
+     .eq("stage_key", targetKey)
+     .maybeSingle();
+
+   const resolvedStatus = resolveCanonicalStatusForPhase(
+     targetKey,
+     (stageRow as any)?.purpose || null,
+   );
+   updatePayload.kanban_column_id = targetKey;
+   updatePayload.status = resolvedStatus;
+   updatePayload.phase_entered_at = nowIso;
+   updatePayload.completed_at = resolvedStatus === "done" ? nowIso : null;
+   timelineNote = `Ação em lote: movida para ${(stageRow as any)?.title || targetKey}.`;
+ } else if (data.action === "set_priority") {
+   updatePayload.priority = data.priority || "medium";
+   timelineNote = `Ação em lote: prioridade alterada para ${updatePayload.priority}.`;
+ } else if (data.action === "toggle_my_day") {
+   updatePayload.is_my_day = Boolean(data.is_my_day);
+   timelineNote = updatePayload.is_my_day
+     ? "Ação em lote: adicionada ao Meu Dia."
+     : "Ação em lote: removida do Meu Dia.";
+ } else if (data.action === "assign") {
+   updatePayload.assigned_to_profile_id = data.assignee_id || null;
+   updatePayload.assignee_ids = data.assignee_id ? [data.assignee_id] : [];
+   timelineNote = data.assignee_id
+     ? "Ação em lote: responsável atribuído."
+     : "Ação em lote: responsável removido.";
+ } else if (data.action === "archive") {
+   updatePayload.status = "archived";
+   timelineNote = "Ação em lote: tarefa arquivada.";
+ } else if (data.action === "restore") {
+   updatePayload.status = "todo";
+   timelineNote = "Ação em lote: tarefa restaurada do arquivo.";
+ }
+
+ let { error: updErr } = await db
+   .from("workspace_tasks")
+   .update(updatePayload)
+   .eq("store_id", data.store_id)
+   .in("id", validIds);
+
+ if (updErr && /column .* does not exist/i.test(updErr.message || "")) {
+   const { phase_entered_at: _pe, assignee_ids: _ai, ...fallbackPayload } = updatePayload;
+   const fb = await db
+     .from("workspace_tasks")
+     .update(fallbackPayload)
+     .eq("store_id", data.store_id)
+     .in("id", validIds);
+   updErr = fb.error;
+ }
+
+ if (updErr) throw updErr;
+
+ if (timelineNote) {
+   await Promise.allSettled(
+     validIds.map((taskId) =>
+       insertTaskTimelineEvent(db, {
+         taskId,
+         authorProfileId: identity.id,
+         eventType: "activity",
+         commentText: timelineNote,
+       }),
+     ),
+   );
+ }
+
+ return { updated_count: validIds.length, action: data.action };
  });
 
 export const toggleChecklistItem = createServerFn({ method: "POST" })

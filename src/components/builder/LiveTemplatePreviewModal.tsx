@@ -35,7 +35,7 @@ export const LiveTemplatePreviewModal: React.FC<LiveTemplatePreviewModalProps> =
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="fixed inset-0 z-50 max-w-none w-screen h-screen-dvh m-0 p-0 rounded-none bg-background flex flex-col border-none shadow-none overflow-hidden duration-200">
+      <DialogContent className="fixed inset-0 z-50 max-w-none w-full h-screen-dvh m-0 p-0 rounded-none bg-background flex flex-col border-none shadow-none overflow-hidden duration-200">
         <header className="h-14 border-b border-border/70 bg-card px-4 sm:px-6 flex items-center justify-between gap-3 shrink-0 z-20">
           <div className="flex items-center gap-3 min-w-0">
             <span className="size-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">

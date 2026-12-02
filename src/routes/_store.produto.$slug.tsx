@@ -109,7 +109,7 @@ function SizeGuideSheet({
  Use a tabela abaixo para selecionar o tamanho ideal com base na medida do seu pé.
  </SheetDescription>
  </SheetHeader>
- <div className="mt-4 overflow-hidden border">
+ <div className="mt-4 overflow-x-auto border">
  <table className="w-full border-collapse text-left text-xs">
  <thead>
  <tr className="bg-muted">

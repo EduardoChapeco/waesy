@@ -814,14 +814,23 @@ export default function TripPortalPage() {
         <div className="tab-list flex flex-nowrap items-center gap-2 overflow-x-auto no-scrollbar pb-2 border-b border-border">
           {[
             { id: "resumo", label: "Resumo & Documentos", icon: FileText },
-            { id: "pre_embarque", label: "Guia de Embarque", icon: Calendar },
-            { id: "roteiro", label: `Roteiro & Mapa Curado`, icon: Compass },
-            ...(installments.length > 0 || Boolean(trip.financial_details) || totalTripCents > 0
+            ...(!(trip as any).portal_content?.visibility?.hide_pre_boarding
+              ? [{ id: "pre_embarque", label: "Guia de Embarque", icon: Calendar }]
+              : []),
+            ...(!(trip as any).portal_content?.visibility?.hide_itinerary
+              ? [{ id: "roteiro", label: "Roteiro & Mapa Curado", icon: Compass }]
+              : []),
+            ...(!(trip as any).portal_content?.visibility?.hide_financial &&
+            (installments.length > 0 || Boolean(trip.financial_details) || totalTripCents > 0)
               ? [{ id: "financeiro", label: "Financeiro & Recibo", icon: CreditCard }]
               : []),
-            { id: "grupo", label: "Minhas Memórias & Grupo", icon: MessageSquare },
+            ...(!(trip as any).portal_content?.visibility?.hide_group_album
+              ? [{ id: "grupo", label: "Minhas Memórias & Grupo", icon: MessageSquare }]
+              : []),
             { id: "copilot", label: "Assistente da Viagem", icon: MessageSquare },
-            { id: "emergencia", label: "Plantão 24h & Emergência", icon: PhoneCall },
+            ...(!(trip as any).portal_content?.visibility?.hide_support
+              ? [{ id: "emergencia", label: "Plantão 24h & Emergência", icon: PhoneCall }]
+              : []),
           ].map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;

@@ -17,6 +17,11 @@ import {
   BarChart3,
   X,
   Archive,
+  Download,
+  Timer,
+  Square,
+  UserCheck,
+  Zap,
 } from "lucide-react";
 
 import { ErrorState } from "@/components/state/states";
@@ -32,11 +37,14 @@ import {
 } from "@/lib/workspace-route-cache";
 import {
   listWorkspaceTasks,
+  createWorkspaceTask,
   moveTaskToPhase,
   toggleTaskMyDay,
   getDailyTaskDigest,
   listTaskWorkspaceResources,
   processOverdueTaskAutomations,
+  bulkUpdateWorkspaceTasks,
+  stopTaskTimer,
 } from "@/services/tasks.functions";
 import { listKanbanStages, type KanbanStageDTO } from "@/services/kanban-config.functions";
 import { useWorkspaceViewMode } from "@/components/workspace/view-modes";
@@ -73,8 +81,36 @@ export const Route = createFileRoute("/workspace/tarefas")({
   staleTime: 60_000,
   gcTime: 300_000,
   head: () => ({ meta: [{ title: "Tarefas | Workspace Waesy" }] }),
-  validateSearch: (search: Record<string, unknown>): { taskId?: string } => ({
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): {
+    taskId?: string;
+    tab?: "my-day" | "all" | "urgent" | "done" | "archived";
+    view?: "kanban" | "table" | "calendar";
+    due?: "all" | "overdue" | "today" | "week" | "expired" | "no_date";
+  } => ({
     taskId: typeof search.taskId === "string" ? search.taskId : undefined,
+    tab:
+      search.tab === "my-day" ||
+      search.tab === "all" ||
+      search.tab === "urgent" ||
+      search.tab === "done" ||
+      search.tab === "archived"
+        ? search.tab
+        : undefined,
+    view:
+      search.view === "kanban" || search.view === "table" || search.view === "calendar"
+        ? search.view
+        : undefined,
+    due:
+      search.due === "all" ||
+      search.due === "overdue" ||
+      search.due === "today" ||
+      search.due === "week" ||
+      search.due === "expired" ||
+      search.due === "no_date"
+        ? search.due
+        : undefined,
   }),
   loader: async ({ context }) => {
     try {
@@ -105,6 +141,7 @@ export const Route = createFileRoute("/workspace/tarefas")({
       ]);
       return {
         store,
+        currentUserId: (session?.id as string | undefined) || null,
         canPermanentDelete,
         initialTasks: (tasks || []) as WorkspaceTask[],
         initialDigest: digest,
@@ -116,6 +153,7 @@ export const Route = createFileRoute("/workspace/tarefas")({
       console.error("[loader:workspace.tarefas] Unhandled loader error:", err);
       return {
         store: null,
+        currentUserId: null as string | null,
         canPermanentDelete: false,
         initialTasks: [] as WorkspaceTask[],
         initialDigest: null,
@@ -131,6 +169,7 @@ export const Route = createFileRoute("/workspace/tarefas")({
 function WorkspaceTasksPage() {
   const {
     store,
+    currentUserId = null,
     canPermanentDelete = false,
     initialTasks,
     initialDigest,
@@ -160,10 +199,12 @@ function WorkspaceTasksPage() {
     setDigest(initialDigest);
   }, [initialDigest]);
 
-  const [activeTab, setActiveTab] = useState<"my-day" | "all" | "urgent" | "done" | "archived">("all");
+  const [activeTab, setActiveTab] = useState<"my-day" | "all" | "urgent" | "done" | "archived">(
+    routeSearch?.tab || "all",
+  );
   const { currentView: viewMode, setViewMode } = useWorkspaceViewMode({
     module: "tarefas",
-    defaultMode: "kanban",
+    defaultMode: routeSearch?.view || "kanban",
   });
 
   const [searchQuery, setSearchQuery] = useState("");
@@ -173,8 +214,16 @@ function WorkspaceTasksPage() {
   const [assigneeFilter, setAssigneeFilter] = useState<string>("all");
   const [priorityFilter, setPriorityFilter] = useState<string>("all");
   const [sectorFilter, setSectorFilter] = useState<string>("all");
-  const [dueFilter, setDueFilter] = useState<string>("all");
+  const [dueFilter, setDueFilter] = useState<string>(routeSearch?.due || "all");
   const [contextFilter, setContextFilter] = useState<string>("all");
+  const [sortBy, setSortBy] = useState<"default" | "due_asc" | "priority_desc" | "newest">("default");
+
+  const [quickTitle, setQuickTitle] = useState("");
+  const [quickPriority, setQuickPriority] = useState<"medium" | "high" | "urgent">("medium");
+  const [quickSubmitting, setQuickSubmitting] = useState(false);
+
+  const [selectedTaskIds, setSelectedTaskIds] = useState<Set<string>>(() => new Set());
+  const [bulkWorking, setBulkWorking] = useState(false);
 
   const [newTaskOpen, setNewTaskOpen] = useState(false);
   const [newTaskInitialDueDate, setNewTaskInitialDueDate] = useState<string | undefined>(undefined);
@@ -183,6 +232,39 @@ function WorkspaceTasksPage() {
   const [detailOpen, setDetailOpen] = useState(false);
   const overdueSweepDoneRef = useRef<string | null>(null);
   const deepLinkOpenedRef = useRef<string | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  const activeTimerTask = useMemo(
+    () => tasks.find((t) => Boolean(t.is_timer_running)) || null,
+    [tasks],
+  );
+  const [timerNowMs, setTimerNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!activeTimerTask) return;
+    setTimerNowMs(Date.now());
+    const id = window.setInterval(() => setTimerNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [activeTimerTask?.id, activeTimerTask?.is_timer_running]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === "input" || tag === "textarea" || tag === "select" || target?.isContentEditable) {
+        return;
+      }
+      if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      } else if ((e.key === "n" || e.key === "N") && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        openNewTask();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   useEffect(() => {
     const deepTaskId = routeSearch?.taskId;
@@ -329,6 +411,95 @@ function WorkspaceTasksPage() {
     }
   };
 
+  const handleQuickAdd = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanTitle = quickTitle.trim();
+    if (!cleanTitle || !storeId || quickSubmitting) return;
+    setQuickSubmitting(true);
+    try {
+      const firstStage = stages.find((s) => s.is_visible !== false);
+      await createWorkspaceTask({
+        data: {
+          store_id: storeId,
+          title: cleanTitle,
+          priority: quickPriority,
+          kanban_column_id: firstStage?.stage_key || "todo",
+          is_my_day: activeTab === "my-day",
+        },
+      });
+      setQuickTitle("");
+      toast.success("Tarefa criada");
+      void reloadTasks();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao criar tarefa rápida");
+    } finally {
+      setQuickSubmitting(false);
+    }
+  };
+
+  const handleStopActiveTimer = async () => {
+    if (!activeTimerTask || !storeId) return;
+    try {
+      await stopTaskTimer({ data: { store_id: storeId, task_id: activeTimerTask.id } });
+      toast.success("Cronômetro pausado");
+      void reloadTasks();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao pausar cronômetro");
+    }
+  };
+
+  const handleBulkAction = async (
+    action: "move_phase" | "set_priority" | "toggle_my_day" | "assign" | "archive",
+    opts?: { target_stage_key?: string; priority?: "low" | "medium" | "high" | "urgent"; is_my_day?: boolean; assignee_id?: string | null },
+  ) => {
+    if (!storeId || selectedTaskIds.size === 0 || bulkWorking) return;
+    setBulkWorking(true);
+    try {
+      const res = await bulkUpdateWorkspaceTasks({
+        data: {
+          store_id: storeId,
+          task_ids: Array.from(selectedTaskIds),
+          action,
+          ...opts,
+        },
+      });
+      toast.success(`${res.updated_count} tarefa(s) atualizada(s)`);
+      setSelectedTaskIds(new Set());
+      void reloadTasks();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao executar ação em lote");
+    } finally {
+      setBulkWorking(false);
+    }
+  };
+
+  const handleExportCsv = () => {
+    const escapeCsv = (val: unknown) => {
+      const s = String(val ?? "").replace(/"/g, '""');
+      return `"${s}"`;
+    };
+    const header = ["Código", "Título", "Fase", "Prioridade", "Responsável", "Prazo", "Meu Dia", "Tags"];
+    const rows = filteredTasks.map((t) => [
+      t.task_code || "",
+      t.title,
+      t.kanban_column_id || t.status,
+      t.priority,
+      t.assigned_to_name || "",
+      t.due_date ? new Date(t.due_date).toLocaleDateString("pt-BR") : "",
+      t.is_my_day ? "Sim" : "Não",
+      Array.isArray(t.tags) ? t.tags.join(", ") : "",
+    ]);
+    const csv = "\uFEFF" + [header, ...rows].map((r) => r.map(escapeCsv).join(";")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `tarefas-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.success(`${filteredTasks.length} tarefa(s) exportada(s)`);
+  };
+
   // Filtros combinados (aba, busca, responsável, prioridade, setor, prazo, contexto)
   const filteredTasks = useMemo(() => {
     const now = new Date();
@@ -395,6 +566,20 @@ function WorkspaceTasksPage() {
       }
 
       return true;
+    }).sort((a, b) => {
+      if (sortBy === "due_asc") {
+        const da = a.due_date ? new Date(a.due_date).getTime() : Number.MAX_SAFE_INTEGER;
+        const db = b.due_date ? new Date(b.due_date).getTime() : Number.MAX_SAFE_INTEGER;
+        return da - db;
+      }
+      if (sortBy === "priority_desc") {
+        const rank: Record<string, number> = { urgent: 4, high: 3, medium: 2, low: 1 };
+        return (rank[b.priority] || 0) - (rank[a.priority] || 0);
+      }
+      if (sortBy === "newest") {
+        return new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime();
+      }
+      return 0;
     });
   }, [
     tasks,
@@ -405,6 +590,7 @@ function WorkspaceTasksPage() {
     sectorFilter,
     dueFilter,
     searchQuery,
+    sortBy,
   ]);
 
   const activeNonArchivedTasks = useMemo(
@@ -554,6 +740,58 @@ function WorkspaceTasksPage() {
               ]}
             />
 
+            {activeTimerTask && (() => {
+              const baseSecs = activeTimerTask.timer_seconds || 0;
+              const elapsed = activeTimerTask.timer_started_at
+                ? Math.max(0, Math.floor((timerNowMs - new Date(activeTimerTask.timer_started_at).getTime()) / 1000))
+                : 0;
+              const totalSecs = baseSecs + elapsed;
+              const hrs = Math.floor(totalSecs / 3600);
+              const mins = Math.floor((totalSecs % 3600) / 60);
+              const secs = totalSecs % 60;
+              const clock = hrs > 0
+                ? `${String(hrs).padStart(2, "0")}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`
+                : `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+              return (
+                <div className="inline-flex items-center gap-1 rounded-lg border border-primary/40 bg-primary/10 px-2 h-11 min-h-11 sm:h-9 sm:min-h-9 text-xs shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedTask(activeTimerTask);
+                      setDetailOpen(true);
+                    }}
+                    className="inline-flex items-center gap-2 font-mono font-semibold text-primary cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded px-1"
+                    title={`Timer ativo: ${activeTimerTask.title}`}
+                  >
+                    <Timer className="size-3.5 animate-pulse" />
+                    <span className="tabular-nums">{clock}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleStopActiveTimer}
+                    aria-label="Pausar cronômetro ativo"
+                    title="Pausar cronômetro"
+                    className="size-8 inline-flex items-center justify-center rounded-md text-primary hover:bg-primary/20 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Square className="size-3 fill-current" />
+                  </button>
+                </div>
+              );
+            })()}
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleExportCsv}
+              disabled={filteredTasks.length === 0}
+              className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium gap-2 shrink-0"
+              title="Exportar tarefas filtradas em CSV"
+            >
+              <Download className="size-3.5 text-muted-foreground" />
+              <span className="hidden md:inline">CSV</span>
+            </Button>
+
             <Button
               type="button"
               variant="outline"
@@ -593,10 +831,11 @@ function WorkspaceTasksPage() {
           <div className="relative flex-1 min-w-56 max-w-sm">
             <Search className="size-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
             <input
+              ref={searchInputRef}
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Buscar tarefa, código, tag ou cliente..."
+              placeholder="Buscar tarefa, código, tag ou cliente... ( / )"
               aria-label="Buscar tarefas"
               className="w-full h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg border border-border/80 bg-card pl-9 pr-10 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             />
@@ -684,7 +923,45 @@ function WorkspaceTasksPage() {
             ))}
           </select>
 
-          {(searchQuery || assigneeFilter !== "all" || priorityFilter !== "all" || dueFilter !== "all" || sectorFilter !== "all" || contextFilter !== "all") && (
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as any)}
+            aria-label="Ordenar tarefas"
+            className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg border border-border/80 bg-card px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <option value="default">Ordem: Pipe</option>
+            <option value="due_asc">Prazo mais próximo</option>
+            <option value="priority_desc">Maior prioridade</option>
+            <option value="newest">Mais recentes</option>
+          </select>
+
+          {currentUserId && (
+            <Button
+              type="button"
+              variant={assigneeFilter === currentUserId ? "secondary" : "outline"}
+              size="sm"
+              onClick={() => setAssigneeFilter((prev) => (prev === currentUserId ? "all" : currentUserId))}
+              aria-pressed={assigneeFilter === currentUserId}
+              className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium gap-1 shrink-0"
+            >
+              <UserCheck className="size-3.5" />
+              <span>Minhas</span>
+            </Button>
+          )}
+
+          <Button
+            type="button"
+            variant={dueFilter === "overdue" ? "destructive" : "outline"}
+            size="sm"
+            onClick={() => setDueFilter((prev) => (prev === "overdue" ? "all" : "overdue"))}
+            aria-pressed={dueFilter === "overdue"}
+            className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium gap-1 shrink-0"
+          >
+            <AlertCircle className="size-3.5" />
+            <span>Atrasadas</span>
+          </Button>
+
+          {(searchQuery || assigneeFilter !== "all" || priorityFilter !== "all" || dueFilter !== "all" || sectorFilter !== "all" || contextFilter !== "all" || sortBy !== "default") && (
             <Button
               type="button"
               variant="ghost"
@@ -696,6 +973,7 @@ function WorkspaceTasksPage() {
                 setDueFilter("all");
                 setSectorFilter("all");
                 setContextFilter("all");
+                setSortBy("default");
               }}
               className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs text-muted-foreground hover:text-foreground gap-1"
             >
@@ -704,6 +982,41 @@ function WorkspaceTasksPage() {
             </Button>
           )}
         </div>
+
+        {/* Linha 3: Captura Rápida Inline (Enter para criar em 1 segundo) */}
+        <form onSubmit={handleQuickAdd} className="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full min-w-0">
+          <div className="relative flex-1 min-w-56">
+            <Zap className="size-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-primary pointer-events-none" />
+            <input
+              type="text"
+              value={quickTitle}
+              onChange={(e) => setQuickTitle(e.target.value)}
+              placeholder="Captura rápida: digite o título e pressione Enter..."
+              aria-label="Captura rápida de tarefa"
+              className="w-full h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg border border-border/80 bg-card pl-9 pr-3 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+          </div>
+          <select
+            value={quickPriority}
+            onChange={(e) => setQuickPriority(e.target.value as any)}
+            aria-label="Prioridade da captura rápida"
+            className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg border border-border/80 bg-card px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <option value="medium">Normal</option>
+            <option value="high">Alta</option>
+            <option value="urgent">Urgente</option>
+          </select>
+          <Button
+            type="submit"
+            variant="outline"
+            size="sm"
+            disabled={!quickTitle.trim() || quickSubmitting}
+            className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium gap-1 shrink-0"
+          >
+            <Plus className="size-3.5" />
+            <span>Adicionar</span>
+          </Button>
+        </form>
       </header>
 
       {/* ── 2. Área Principal de Visualização (Kanban Pipe / Lista Planilha / Calendário) ── */}
@@ -743,23 +1056,123 @@ function WorkspaceTasksPage() {
             onNewTaskClick={(stageKey) => openNewTask({ stageKey })}
           />
         ) : (
-          <TaskListSpreadsheet
-            tasks={filteredTasks}
-            stages={stages}
-            onToggleStatus={handleToggleStatus}
-            onToggleMyDay={handleToggleMyDay}
-            onMovePhase={handleMoveTaskPhase}
-            onSelectTask={(t) => {
-              setSelectedTask(t);
-              setDetailOpen(true);
-            }}
-            emptyTitle={
-              activeTab === "my-day"
-                ? "Nenhuma tarefa focada hoje"
-                : "Nenhuma tarefa encontrada"
-            }
-            emptyDescription="Ajuste os filtros ativos ou crie uma nova tarefa para iniciar o fluxo."
-          />
+          <div className="flex flex-col gap-3 flex-1 min-h-0">
+            {selectedTaskIds.size > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg border border-primary/30 bg-primary/5">
+                <span className="text-xs font-semibold text-foreground">
+                  {selectedTaskIds.size} selecionada(s)
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    aria-label="Mover selecionadas para fase"
+                    defaultValue=""
+                    disabled={bulkWorking}
+                    onChange={(e) => {
+                      if (e.target.value) {
+                        void handleBulkAction("move_phase", { target_stage_key: e.target.value });
+                        e.target.value = "";
+                      }
+                    }}
+                    className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg border border-border/80 bg-card px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <option value="">Mover fase...</option>
+                    {stages.filter((s) => s.is_visible !== false).map((s) => (
+                      <option key={s.stage_key} value={s.stage_key}>
+                        {s.title}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    aria-label="Alterar prioridade das selecionadas"
+                    defaultValue=""
+                    disabled={bulkWorking}
+                    onChange={(e) => {
+                      if (e.target.value) {
+                        void handleBulkAction("set_priority", { priority: e.target.value as any });
+                        e.target.value = "";
+                      }
+                    }}
+                    className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg border border-border/80 bg-card px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <option value="">Prioridade...</option>
+                    <option value="urgent">Urgente</option>
+                    <option value="high">Alta</option>
+                    <option value="medium">Média</option>
+                    <option value="low">Baixa</option>
+                  </select>
+
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={bulkWorking}
+                    onClick={() => void handleBulkAction("toggle_my_day", { is_my_day: true })}
+                    className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium gap-1"
+                  >
+                    <Sun className="size-3.5" />
+                    <span>Meu Dia</span>
+                  </Button>
+
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={bulkWorking}
+                    onClick={() => void handleBulkAction("archive")}
+                    className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium gap-1 text-destructive"
+                  >
+                    <Archive className="size-3.5" />
+                    <span>Arquivar</span>
+                  </Button>
+
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setSelectedTaskIds(new Set())}
+                    className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs"
+                  >
+                    Limpar
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            <TaskListSpreadsheet
+              tasks={filteredTasks}
+              stages={stages}
+              selectedIds={selectedTaskIds}
+              onToggleSelect={(taskId) => {
+                setSelectedTaskIds((prev) => {
+                  const next = new Set(prev);
+                  if (next.has(taskId)) next.delete(taskId);
+                  else next.add(taskId);
+                  return next;
+                });
+              }}
+              onToggleSelectAll={() => {
+                setSelectedTaskIds((prev) => {
+                  const allSelected = filteredTasks.length > 0 && filteredTasks.every((t) => prev.has(t.id));
+                  if (allSelected) return new Set();
+                  return new Set(filteredTasks.map((t) => t.id));
+                });
+              }}
+              onToggleStatus={handleToggleStatus}
+              onToggleMyDay={handleToggleMyDay}
+              onMovePhase={handleMoveTaskPhase}
+              onSelectTask={(t) => {
+                setSelectedTask(t);
+                setDetailOpen(true);
+              }}
+              emptyTitle={
+                activeTab === "my-day"
+                  ? "Nenhuma tarefa focada hoje"
+                  : "Nenhuma tarefa encontrada"
+              }
+              emptyDescription="Ajuste os filtros ativos ou crie uma nova tarefa para iniciar o fluxo."
+            />
+          </div>
         )}
       </div>
 

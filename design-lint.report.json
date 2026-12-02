@@ -1,33 +1,33 @@
 {
   "version": "2.0.0",
-  "timestamp": "2026-12-02T15:39:10.932Z",
-  "inspectedFiles": 2563,
-  "totalViolations": 205,
+  "timestamp": "2026-12-02T18:36:31.822Z",
+  "inspectedFiles": 2566,
+  "totalViolations": 222,
   "summary": {
-    "totalViolations": 205,
+    "totalViolations": 222,
     "bySeverity": {
       "P0": 0,
-      "P1": 197,
-      "P2": 6,
-      "P3": 2
+      "P1": 205,
+      "P2": 7,
+      "P3": 10
     },
     "byRule": {
       "DL-07": 1,
-      "DL-03": 85,
-      "DL-28": 4,
-      "DL-30": 2,
+      "DL-03": 87,
+      "DL-28": 6,
+      "DL-33": 5,
+      "DL-29": 6,
+      "DL-30": 10,
       "DL-05": 91,
       "DL-18": 1,
-      "DL-29": 5,
-      "DL-14": 15,
-      "DL-33": 1
+      "DL-14": 15
     },
     "byModule": {
       "components/app": {
-        "total": 11,
+        "total": 16,
         "P0": 0,
-        "P1": 10,
-        "P2": 1,
+        "P1": 14,
+        "P2": 2,
         "P3": 0
       },
       "components/tourism": {
@@ -38,22 +38,22 @@
         "P3": 2
       },
       "routes/workspace": {
-        "total": 4,
+        "total": 13,
         "P0": 0,
-        "P1": 4,
+        "P1": 8,
         "P2": 0,
-        "P3": 0
+        "P3": 5
       },
       "routes/store": {
-        "total": 4,
+        "total": 7,
         "P0": 0,
         "P1": 4,
         "P2": 0,
-        "P3": 0
+        "P3": 3
       }
     },
-    "filesWithViolations": 11,
-    "filesCount": 2563
+    "filesWithViolations": 22,
+    "filesCount": 2566
   },
   "config": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -456,6 +456,61 @@
       "severity": "P1",
       "match": "animate-* sem motion-reduce",
       "message": "Animação ativa sem tratamento para preferências de movimento reduzido (motion-reduce:transition-none)."
+    },
+    {
+      "id": "DL-33",
+      "rule": "DL-33",
+      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/components/branded-app/app-profile-documents-view.tsx",
+      "module": "components/app",
+      "line": 337,
+      "column": 22,
+      "severity": "P1",
+      "match": "border-amber-500",
+      "message": "Paleta Tailwind crua \"border-amber-500\". Use os tokens semânticos warning e warning-strong."
+    },
+    {
+      "id": "DL-33",
+      "rule": "DL-33",
+      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/components/branded-app/app-profile-documents-view.tsx",
+      "module": "components/app",
+      "line": 337,
+      "column": 42,
+      "severity": "P1",
+      "match": "bg-amber-500",
+      "message": "Paleta Tailwind crua \"bg-amber-500\". Use os tokens semânticos warning e warning-strong."
+    },
+    {
+      "id": "DL-33",
+      "rule": "DL-33",
+      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/components/branded-app/app-profile-documents-view.tsx",
+      "module": "components/app",
+      "line": 337,
+      "column": 58,
+      "severity": "P1",
+      "match": "text-amber-800",
+      "message": "Paleta Tailwind crua \"text-amber-800\". Use os tokens semânticos warning e warning-strong."
+    },
+    {
+      "id": "DL-33",
+      "rule": "DL-33",
+      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/components/branded-app/app-profile-documents-view.tsx",
+      "module": "components/app",
+      "line": 337,
+      "column": 78,
+      "severity": "P1",
+      "match": "text-amber-300",
+      "message": "Paleta Tailwind crua \"text-amber-300\". Use os tokens semânticos warning e warning-strong."
+    },
+    {
+      "id": "DL-29",
+      "rule": "DL-29",
+      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/components/branded-app/app-profile-documents-view.tsx",
+      "module": "components/app",
+      "line": 370,
+      "column": 31,
+      "severity": "P2",
+      "match": "grid-cols-3",
+      "message": "Grid de 3 ou mais colunas \"grid-cols-3\" aplicado sem prefixo responsivo (sm:/md:/lg:), quebrando telas móveis."
     },
     {
       "id": "DL-30",
@@ -1929,61 +1984,6 @@
       "column": 13,
       "severity": "P1",
       "match": "style={{ backgroundColor: theme.cardBg, borderColor: theme.cardBorder }}",
-      "message": "Atributo style inline contendo propriedades visuais proibidas."
-    },
-    {
-      "id": "DL-05",
-      "rule": "DL-05",
-      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/components/tourism/vouchers/VoucherWebShowcase.tsx",
-      "module": "components/tourism",
-      "line": 575,
-      "column": 45,
-      "severity": "P1",
-      "match": "style={{ color: theme.accentHex }}",
-      "message": "Atributo style inline contendo propriedades visuais proibidas."
-    },
-    {
-      "id": "DL-05",
-      "rule": "DL-05",
-      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/components/tourism/vouchers/VoucherWebShowcase.tsx",
-      "module": "components/tourism",
-      "line": 583,
-      "column": 19,
-      "severity": "P1",
-      "match": "style={{ backgroundColor: theme.cardAltBg }}",
-      "message": "Atributo style inline contendo propriedades visuais proibidas."
-    },
-    {
-      "id": "DL-05",
-      "rule": "DL-05",
-      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/components/tourism/vouchers/VoucherWebShowcase.tsx",
-      "module": "components/tourism",
-      "line": 599,
-      "column": 74,
-      "severity": "P1",
-      "match": "style={{ color: theme.textMuted }}",
-      "message": "Atributo style inline contendo propriedades visuais proibidas."
-    },
-    {
-      "id": "DL-05",
-      "rule": "DL-05",
-      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/components/tourism/vouchers/VoucherWebShowcase.tsx",
-      "module": "components/tourism",
-      "line": 608,
-      "column": 27,
-      "severity": "P1",
-      "match": "style={{ backgroundColor: theme.softAccentBg, color: theme.accentHex }}",
-      "message": "Atributo style inline contendo propriedades visuais proibidas."
-    },
-    {
-      "id": "DL-05",
-      "rule": "DL-05",
-      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/components/tourism/vouchers/VoucherWebShowcase.tsx",
-      "module": "components/tourism",
-      "line": 617,
-      "column": 49,
-      "severity": "P1",
-      "match": "style={{ color: theme.textMuted }}",
       "message": "Atributo style inline contendo propriedades visuais proibidas."
     }
   ]

@@ -334,7 +334,7 @@ function CouriersListPage() {
                         <div className="size-10 rounded-lg bg-card flex items-center justify-center shrink-0">
                           <Bike className="size-5 text-foreground" />
                         </div>
-                        <div>
+                        <div className="min-w-0">
                           <div className="flex items-center gap-2">
                             <span className="font-bold text-sm text-foreground">{routeGroup.courierName}</span>
                             <Badge variant="secondary" className="text-2xs font-bold font-mono">
@@ -481,7 +481,7 @@ function CouriersListPage() {
                             <div className="size-10 rounded-lg bg-muted flex items-center justify-center shrink-0">
                               <Bike className="size-5 text-muted-foreground" />
                             </div>
-                            <div>
+                            <div className="min-w-0">
                               <div className="flex items-center gap-2">
                                 <span className="font-bold text-sm text-foreground">{courier.name}</span>
                                 {courier.vehicle_plate && (
@@ -692,7 +692,7 @@ function CouriersListPage() {
 
                 ) : (
                   /* ── Visualização Desktop: Tabela Analítica ── */
-                  <div>
+                  <div className="w-full overflow-x-auto">
                   <table className="w-full text-sm text-left">
                     <thead className="bg-muted/10 text-xs text-muted-foreground uppercase tracking-wider">
                       <tr>

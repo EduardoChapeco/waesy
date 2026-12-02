@@ -1786,16 +1786,26 @@ export const getClientStorePortalSummaryFn = createServerFn({ method: "GET" })
           : {}) as Record<string, any>;
         const rawDocs = Array.isArray(crmMeta.app_documents) ? crmMeta.app_documents : [];
 
+        const travelerSheet =
+          crmMeta.traveler_sheet && typeof crmMeta.traveler_sheet === "object"
+            ? (crmMeta.traveler_sheet as Record<string, any>)
+            : {};
         clientProfile = {
           id: fp?.id || resolvedUserId,
           full_name: fp?.full_name || resolvedUserName || null,
           email: resolvedUserEmail || null,
           phone: fp?.phone || resolvedPhoneDigits || null,
-          cpf: fp?.cpf || null,
-          birth_date: fp?.birth_date || null,
-          city: fp?.city || null,
-          state: fp?.state || null,
+          cpf: fp?.cpf || travelerSheet.cpf || null,
+          birth_date: fp?.birth_date || travelerSheet.birth_date || null,
+          city: fp?.city || travelerSheet.city || null,
+          state: fp?.state || travelerSheet.state || null,
           avatar_url: fp?.avatar_url || null,
+          passport_number: travelerSheet.passport_number || null,
+          passport_expiry: travelerSheet.passport_expiry || null,
+          address_zip: travelerSheet.address_zip || null,
+          address_street: travelerSheet.address_street || null,
+          address_number: travelerSheet.address_number || null,
+          address_neighborhood: travelerSheet.address_neighborhood || null,
           documents: rawDocs.map((d: any) => ({
             id: String(d.id || ""),
             title: String(d.title || "Documento"),
@@ -1856,16 +1866,26 @@ export const getClientStorePortalSummaryFn = createServerFn({ method: "GET" })
           ? (crmRow as any).custom_fields
           : {}) as Record<string, any>;
         const rawDocs = Array.isArray(crmMeta.app_documents) ? crmMeta.app_documents : [];
+        const travelerSheet =
+          crmMeta.traveler_sheet && typeof crmMeta.traveler_sheet === "object"
+            ? (crmMeta.traveler_sheet as Record<string, any>)
+            : {};
         clientProfile = {
           id: null,
           full_name: crmRow?.full_name || resolvedUserName || null,
           email: crmRow?.email || resolvedUserEmail || null,
           phone: crmRow?.phone || resolvedPhoneDigits || null,
-          cpf: null,
-          birth_date: null,
-          city: null,
-          state: null,
+          cpf: travelerSheet.cpf || null,
+          birth_date: travelerSheet.birth_date || null,
+          city: travelerSheet.city || null,
+          state: travelerSheet.state || null,
           avatar_url: null,
+          passport_number: travelerSheet.passport_number || null,
+          passport_expiry: travelerSheet.passport_expiry || null,
+          address_zip: travelerSheet.address_zip || null,
+          address_street: travelerSheet.address_street || null,
+          address_number: travelerSheet.address_number || null,
+          address_neighborhood: travelerSheet.address_neighborhood || null,
           documents: rawDocs.map((d: any) => ({
             id: String(d.id || ""),
             title: String(d.title || "Documento"),

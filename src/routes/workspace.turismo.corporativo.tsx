@@ -412,7 +412,7 @@ export default function AgencyCorporateCockpitPage() {
                 <p>Empresas podem solicitar vinculação a partir do portal corporativo.</p>
               </div>
             ) : (
-              <div className="border border-border rounded-2xl overflow-hidden bg-card">
+              <div className="border border-border rounded-2xl overflow-x-auto bg-card">
                 <table className="w-full text-xs text-left">
                   <thead className="bg-muted/50 border-b border-border text-muted-foreground font-semibold">
                     <tr>

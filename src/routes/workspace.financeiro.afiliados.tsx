@@ -167,7 +167,7 @@ function AfiliadosFinanceiroPage() {
  )}
 
  {!isPerformanceLoading && filteredPerformance && filteredPerformance.length > 0 && (
- <div className=" rounded-lg overflow-hidden bg-background">
+ <div className="rounded-lg overflow-x-auto bg-background">
  <table className="w-full text-sm text-left">
  <thead className="bg-muted/30 text-xs text-muted-foreground uppercase tracking-wider">
  <tr>

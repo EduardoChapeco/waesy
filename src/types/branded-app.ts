@@ -408,6 +408,12 @@ export interface ClientStorePortalSummaryDTO {
     city?: string | null;
     state?: string | null;
     avatar_url?: string | null;
+    passport_number?: string | null;
+    passport_expiry?: string | null;
+    address_zip?: string | null;
+    address_street?: string | null;
+    address_number?: string | null;
+    address_neighborhood?: string | null;
     documents?: Array<{
       id: string;
       title: string;

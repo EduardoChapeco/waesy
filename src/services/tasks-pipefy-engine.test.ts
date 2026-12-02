@@ -313,5 +313,27 @@ describe("Pipefy Task Dossier & Pipe Engine — Regras de Fase, WIP, Mídia, SLA
       expect(sql).toContain("task-attachments");
       expect(sql).toContain("(storage.foldername(name))[1] = 'stores'");
     });
+
+    it("garante Módulo Master de Tarefas, bulkUpdateWorkspaceTasks, duplicação completa e ferramentas diárias na UI", () => {
+      const tasksFn = readRepo("src/services/tasks.functions.ts");
+      const tarefasRoute = readRepo("src/routes/workspace.tarefas.tsx");
+      const listComp = readRepo("src/components/tasks/task-list-spreadsheet.tsx");
+      const newModal = readRepo("src/components/tasks/new-task-modal.tsx");
+
+      expect(tasksFn).toContain("export const bulkUpdateWorkspaceTasks");
+      expect(tasksFn).toContain("BulkUpdateTasksSchema");
+      expect(tasksFn).toContain("extendedClonePayload");
+
+      expect(tarefasRoute).toContain("handleQuickAdd");
+      expect(tarefasRoute).toContain("handleBulkAction");
+      expect(tarefasRoute).toContain("handleExportCsv");
+      expect(tarefasRoute).toContain("activeTimerTask");
+      expect(tarefasRoute).toContain("Minhas");
+      expect(tarefasRoute).toContain("Atrasadas");
+
+      expect(listComp).toContain("selectedIds");
+      expect(listComp).toContain("onToggleSelectAll");
+      expect(newModal).toContain("QUICK_TASK_TEMPLATES");
+    });
   });
 });

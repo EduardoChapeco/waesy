@@ -1023,6 +1023,9 @@ export function AppTravelerFullTripDialog({
   if (!trip) return null;
 
   const portalContent = trip.portal_content && typeof trip.portal_content === "object" ? trip.portal_content : {};
+  const visibility = (portalContent as any).visibility && typeof (portalContent as any).visibility === "object"
+    ? (portalContent as any).visibility
+    : {};
   const flights = Array.isArray(trip.flights) ? trip.flights : [];
   const hotels = Array.isArray(trip.hotels) ? trip.hotels : [];
   const transfers = Array.isArray(trip.transfers) ? trip.transfers : [];
@@ -1041,11 +1044,11 @@ export function AppTravelerFullTripDialog({
   const tabs: Array<{ id: PwaTripTab; label: string }> = [
     { id: "resumo", label: "Resumo e Políticas" },
     { id: "documentos", label: "Documentos" },
-    { id: "pre_embarque", label: "Pré-Embarque" },
-    { id: "roteiro_mapa", label: "Roteiro e Mapa" },
-    { id: "financeiro", label: "Financeiro e Recibo" },
-    { id: "memorias", label: "Minhas Memórias" },
-    { id: "ajuda", label: "Ajuda 24h" },
+    ...(!visibility.hide_pre_boarding ? [{ id: "pre_embarque" as const, label: "Pré-Embarque" }] : []),
+    ...(!visibility.hide_itinerary ? [{ id: "roteiro_mapa" as const, label: "Roteiro e Mapa" }] : []),
+    ...(!visibility.hide_financial ? [{ id: "financeiro" as const, label: "Financeiro e Recibo" }] : []),
+    ...(!visibility.hide_group_album ? [{ id: "memorias" as const, label: "Minhas Memórias" }] : []),
+    ...(!visibility.hide_support ? [{ id: "ajuda" as const, label: "Ajuda 24h" }] : []),
   ];
 
   return (

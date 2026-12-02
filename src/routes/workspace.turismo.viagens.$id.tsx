@@ -18,6 +18,7 @@ import { releaseTripVouchersToTraveler } from "@/services/travel-vouchers.functi
 import { TripOperationalStructureEditor, TripOfficialDocumentsPanel } from "@/components/tourism/trips/trip-post-sale-editors";
 import { MediaGalleryField } from "@/components/ui/media-gallery-field";
 import { ImageUpload } from "@/components/ui/image-upload";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { importInfotravelBookingToTrip, syncInfotravelTrip } from "@/services/infotravel";
 import { processBoletoOcr } from "@/services/travel-operator-ocr.functions";
@@ -178,6 +179,19 @@ function WorkspaceTripDetailPage() {
   const [portalTipsList, setPortalTipsList] = useState<Array<{ id: string; category: string; title: string; description: string }>>(
     Array.isArray(initialPortalContent.portal_tips) ? initialPortalContent.portal_tips : [],
   );
+  const [portalVisibility, setPortalVisibility] = useState<{
+    hide_financial: boolean;
+    hide_pre_boarding: boolean;
+    hide_itinerary: boolean;
+    hide_support: boolean;
+    hide_group_album: boolean;
+  }>({
+    hide_financial: Boolean(initialPortalContent.visibility?.hide_financial),
+    hide_pre_boarding: Boolean(initialPortalContent.visibility?.hide_pre_boarding),
+    hide_itinerary: Boolean(initialPortalContent.visibility?.hide_itinerary),
+    hide_support: Boolean(initialPortalContent.visibility?.hide_support),
+    hide_group_album: Boolean(initialPortalContent.visibility?.hide_group_album),
+  });
   const [newTipCategory, setNewTipCategory] = useState("Dica");
   const [newTipTitle, setNewTipTitle] = useState("");
   const [newTipDescription, setNewTipDescription] = useState("");
@@ -2175,6 +2189,7 @@ function WorkspaceTripDetailPage() {
                         welcomeNote: portalWelcomeNote || null,
                         portalMedia: portalMediaItems,
                         portalTips: portalTipsList,
+                        visibility: portalVisibility,
                       },
                     });
                     const updated = await getTripAggregate({ data: { tripId: trip.id } }).catch(() => null);
@@ -2191,6 +2206,39 @@ function WorkspaceTripDetailPage() {
                 {isSavingPortal ? <Loader2 className="size-3.5 animate-spin" /> : null}
                 <span>Salvar Portal</span>
               </Button>
+            </div>
+          </div>
+
+          <div className="space-y-3 pt-2 border-t border-border/50">
+            <div>
+              <Label className="text-xs font-bold text-foreground block">
+                Visibilidade de Módulos no App & Portal do Viajante
+              </Label>
+              <p className="text-xs text-muted-foreground">
+                Controle quais abas e informações financeiras ficam visíveis para o cliente.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+              {([
+                { key: "hide_financial", label: "Financeiro, Valores & Recibos" },
+                { key: "hide_pre_boarding", label: "Pré-Embarque & Reuniões" },
+                { key: "hide_itinerary", label: "Roteiro & Mapa Curado" },
+                { key: "hide_support", label: "Suporte & Plantão 24h" },
+                { key: "hide_group_album", label: "Memórias & Álbum do Grupo" },
+              ] as const).map((item) => (
+                <div
+                  key={item.key}
+                  className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg border border-border/70 bg-muted/20"
+                >
+                  <span className="text-xs font-semibold text-foreground">{item.label}</span>
+                  <Switch
+                    checked={!portalVisibility[item.key]}
+                    onCheckedChange={(visible) =>
+                      setPortalVisibility((prev) => ({ ...prev, [item.key]: !visible }))
+                    }
+                  />
+                </div>
+              ))}
             </div>
           </div>
 

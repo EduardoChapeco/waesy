@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { getStoreSettings, saveStoreSettings } from "@/services/store.functions";
 import { listTenantAiProviders, saveTenantAiProvider, deleteTenantAiProvider, testAiProviderConnection, type TenantAiProviderItem, type AiProviderType } from "@/services/ai-providers.functions";
 import { AiAutonomousAgentsConfigPanel } from "@/components/atendimento/AiAutonomousAgentsConfigPanel";
+import { AiAgentStudioAndSimulator } from "@/components/atendimento/ai/AiAgentStudioAndSimulator";
 
 export const Route = createFileRoute(
  "/workspace/configuracoes/inteligencia-artificial"
@@ -339,6 +340,12 @@ function WorkspaceAiSettingsPage() {
       </div>
 
       <AiAutonomousAgentsConfigPanel />
+
+      {storeId && (
+        <div className="rounded-xl border border-border/70 bg-card p-5">
+          <AiAgentStudioAndSimulator storeId={storeId} />
+        </div>
+      )}
 
       {/* ── 4. Modal de Configuração ── */}
  <Dialog open={modalOpen} onOpenChange={setModalOpen}>

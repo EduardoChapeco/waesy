@@ -26,6 +26,11 @@ import {
   recalculateMonthCommissionsFn,
 } from "@/services/travel-commissions-unified.functions";
 import { createOffPayrollAwardReceiptFn } from "@/services/travel-commission-payouts.functions";
+import {
+  listTaxShieldEntries,
+  listMonthlyClosings,
+  closeMonthlyCompetence,
+} from "@/services/travel-continuous-flow.functions";
 import { InlineSalesSpreadsheetAndGoalsPanel } from "@/components/tourism/InlineSalesSpreadsheetAndGoalsPanel";
 import { OperatorBillingPanel } from "@/components/tourism/OperatorBillingPanel";
 import {
@@ -184,6 +189,44 @@ function TravelSalesFinancialCompositionPage() {
   > | null>(null);
   const [loadingAnalytics, setLoadingAnalytics] = useState(false);
   const [activeReceipt, setActiveReceipt] = useState<OffPayrollReceiptRecord | null>(null);
+
+  // REG-07: Blindagem Tributária (Tax Shield) & Fechamento Mensal
+  const [taxShieldEntries, setTaxShieldEntries] = useState<any[]>([]);
+  const [monthlyClosings, setMonthlyClosings] = useState<any[]>([]);
+  const [loadingTaxShield, setLoadingTaxShield] = useState(false);
+  const [taxShieldLoaded, setTaxShieldLoaded] = useState(false);
+  const [isClosingMonth, setIsClosingMonth] = useState(false);
+
+  const loadTaxShieldAndClosings = async () => {
+    setLoadingTaxShield(true);
+    try {
+      const [entriesRes, closingsRes] = await Promise.all([
+        listTaxShieldEntries({ data: {} }),
+        listMonthlyClosings(),
+      ]);
+      setTaxShieldEntries(Array.isArray(entriesRes) ? entriesRes : []);
+      setMonthlyClosings(Array.isArray(closingsRes) ? closingsRes : []);
+      setTaxShieldLoaded(true);
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao carregar blindagem tributária.");
+    } finally {
+      setLoadingTaxShield(false);
+    }
+  };
+
+  const handleCloseCompetenceMonth = async () => {
+    const normalized = `${competenceMonth}-01`;
+    setIsClosingMonth(true);
+    try {
+      await closeMonthlyCompetence({ data: { competenceMonth: normalized } });
+      toast.success(`Competência ${competenceMonth} fechada com sucesso.`);
+      await loadTaxShieldAndClosings();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao travar competência.");
+    } finally {
+      setIsClosingMonth(false);
+    }
+  };
 
   // Filtros Gerenciais
   const [operatorFilter, setOperatorFilter] = useState<string>("ALL");
@@ -786,6 +829,9 @@ function TravelSalesFinancialCompositionPage() {
           if (next === "premiacoes" && !agencyAnalytics) {
             void loadAgencyAnalytics(competenceMonth);
           }
+          if (next === "tributario" && !taxShieldLoaded) {
+            void loadTaxShieldAndClosings();
+          }
         }}
         className="space-y-4 motion-reduce:transition-none"
       >
@@ -801,6 +847,9 @@ function TravelSalesFinancialCompositionPage() {
           </TabsTrigger>
           <TabsTrigger value="regras" className="h-11 min-h-11 px-4 text-xs font-semibold">
             Regras
+          </TabsTrigger>
+          <TabsTrigger value="tributario" className="h-11 min-h-11 px-4 text-xs font-semibold">
+            Blindagem Fiscal
           </TabsTrigger>
         </TabsList>
 
@@ -1186,6 +1235,94 @@ function TravelSalesFinancialCompositionPage() {
 
         <TabsContent value="regras" className="space-y-4">
           <InlineSalesSpreadsheetAndGoalsPanel />
+        </TabsContent>
+
+        {/* REG-07: Blindagem Tributária (Tax Shield) & Fechamento Mensal */}
+        <TabsContent value="tributario" className="space-y-4">
+          <div className="p-5 rounded-lg border border-border/60 bg-card space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-border/40">
+              <div>
+                <h3 className="text-sm font-semibold text-foreground">Blindagem Tributária e Fechamento</h3>
+                <p className="text-xs text-muted-foreground">
+                  Separação da base tributável de intermediação e trava de competência mensal.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <Input
+                  type="month"
+                  value={competenceMonth}
+                  onChange={(e) => setCompetenceMonth(e.target.value)}
+                  className="h-11 min-h-11 text-xs rounded-lg w-40"
+                />
+                <Button
+                  type="button"
+                  disabled={isClosingMonth}
+                  onClick={handleCloseCompetenceMonth}
+                  className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold focus-visible:ring-2"
+                >
+                  {isClosingMonth ? "Fechando..." : "Fechar Competência"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={loadingTaxShield}
+                  onClick={loadTaxShieldAndClosings}
+                  className="h-11 min-h-11 px-3 rounded-lg text-xs focus-visible:ring-2"
+                >
+                  <RefreshCw className={loadingTaxShield ? "size-4 animate-spin" : "size-4"} />
+                </Button>
+              </div>
+            </div>
+
+            {monthlyClosings.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {monthlyClosings.slice(0, 6).map((c) => (
+                  <Badge key={c.id || c.competence_month} variant="outline" className="text-xs font-mono py-1.5 px-3">
+                    {String(c.competence_month).slice(0, 7)} · {c.status === "closed" ? "Fechada" : c.status}
+                  </Badge>
+                ))}
+              </div>
+            )}
+
+            {loadingTaxShield && taxShieldEntries.length === 0 ? (
+              <div className="py-8 text-center text-xs text-muted-foreground">Carregando livro-razão fiscal...</div>
+            ) : taxShieldEntries.length === 0 ? (
+              <div className="py-8 text-center text-xs text-muted-foreground border border-dashed border-border/70 rounded-lg">
+                Nenhum lançamento de blindagem tributária registrado ainda.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-border/60 text-muted-foreground">
+                      <th className="py-2 px-3 font-semibold">Código</th>
+                      <th className="py-2 px-3 font-semibold">Cliente</th>
+                      <th className="py-2 px-3 font-semibold">Operadora</th>
+                      <th className="py-2 px-3 font-semibold">Base Tributável</th>
+                      <th className="py-2 px-3 font-semibold">Imposto Projetado</th>
+                      <th className="py-2 px-3 font-semibold">NF</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/40">
+                    {taxShieldEntries.slice(0, 30).map((entry) => (
+                      <tr key={entry.id} className="hover:bg-muted/30">
+                        <td className="py-2 px-3 font-mono">{entry.entry_code}</td>
+                        <td className="py-2 px-3 font-medium text-foreground">{entry.client_name}</td>
+                        <td className="py-2 px-3">{entry.operator_name}</td>
+                        <td className="py-2 px-3 font-mono">{formatMoney(entry.taxable_service_base_cents || 0)}</td>
+                        <td className="py-2 px-3 font-mono">{formatMoney(entry.projected_tax_cents || 0)}</td>
+                        <td className="py-2 px-3">
+                          <Badge variant="outline" className="text-xs">
+                            {entry.invoice_status || "pendente"}
+                          </Badge>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         </TabsContent>
       </Tabs>
 

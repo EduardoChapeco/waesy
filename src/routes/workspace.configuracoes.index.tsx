@@ -1,8 +1,9 @@
 import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useState, useEffect } from "react";
 import { z } from "zod";
-import { Search, Store, Save, Loader2, Building2, Phone, Mail, MapPin, Clock, ShieldCheck, FileText, Upload, Image as ImageIcon, Check, CheckCircle2, ExternalLink, ChevronRight, Plus, Trash2, HelpCircle, Package, Truck, Bike, Users, CreditCard, ListChecks } from 'lucide-react';
-import { getStoreSettings, saveStoreSettings, getWorkingHours, saveWorkingHours, getPolicies, savePolicies } from "@/services/store.functions";
+import { Search, Store, Save, Loader2, Building2, Phone, Mail, MapPin, Clock, ShieldCheck, FileText, Upload, Image as ImageIcon, Check, CheckCircle2, ExternalLink, ChevronRight, Plus, Trash2, HelpCircle, Package, Truck, Bike, Users, CreditCard, ListChecks, AlertTriangle, Globe, History, RefreshCw } from 'lucide-react';
+import { getStoreSettings, saveStoreSettings, getWorkingHours, saveWorkingHours, getPolicies, savePolicies, getStoreSeo, saveStoreSeo, getPaymentSettings, savePaymentSettings, executeHardRefresh } from "@/services/store.functions";
+import { getAuditLog } from "@/services/audit.functions";
 import { lookupCnpj, lookupCep } from "@/services/public-apis.functions";
 import { listManualPaymentMethods, saveManualPaymentMethod, deleteManualPaymentMethod } from "@/services/payment.functions";
 import { uploadStoreMedia } from "@/services/storage.functions";
@@ -30,7 +31,7 @@ import { MultiBrandEcosystemGovernanceCard } from "@/components/workspace/multi-
 
 export const ConfigTabSearchSchema = z.object({
   tab: z
-    .enum(["vitrine", "geral", "contato", "entrega", "horarios", "politicas", "checkout"])
+    .enum(["vitrine", "geral", "contato", "entrega", "horarios", "politicas", "checkout", "sistema", "auditoria", "seo"])
     .optional(),
 });
 
@@ -40,7 +41,8 @@ export type CanonicalConfigTab =
   | "entrega"
   | "horarios"
   | "politicas"
-  | "checkout";
+  | "checkout"
+  | "sistema";
 
 export function resolveCanonicalConfigTab(rawTab?: string | null): CanonicalConfigTab {
   const normalized = String(rawTab || "").trim().toLowerCase();
@@ -64,6 +66,15 @@ export function resolveCanonicalConfigTab(rawTab?: string | null): CanonicalConf
   ) {
     return "checkout";
   }
+  if (
+    normalized === "sistema" ||
+    normalized === "auditoria" ||
+    normalized === "audit" ||
+    normalized === "reset" ||
+    normalized === "danger"
+  ) {
+    return "sistema";
+  }
   return "vitrine";
 }
 
@@ -72,17 +83,21 @@ export const Route = createFileRoute("/workspace/configuracoes/")({
  validateSearch: (search: Record<string, unknown>) => ConfigTabSearchSchema.catch({}).parse(search),
  loader: async () => {
    try {
-     const [settingsRes, hoursRes, policiesRes, manualMethodsRes] = await Promise.all([
+     const [settingsRes, hoursRes, policiesRes, manualMethodsRes, seoRes, paymentSettingsRes] = await Promise.all([
        getStoreSettings(),
        getWorkingHours().catch(() => null),
        getPolicies().catch(() => null),
        listManualPaymentMethods().catch(() => []),
+       getStoreSeo().catch(() => null),
+       getPaymentSettings().catch(() => null),
      ]);
      return {
        store: settingsRes,
        workingHours: hoursRes,
        policies: policiesRes?.policies || {},
        manualMethods: manualMethodsRes || [],
+       seoData: seoRes,
+       paymentSettings: paymentSettingsRes,
        loadError: settingsRes ? null : "Nenhuma empresa vinculada ao workspace atual.",
      };
    } catch (err: any) {
@@ -91,6 +106,8 @@ export const Route = createFileRoute("/workspace/configuracoes/")({
        workingHours: null,
        policies: {},
        manualMethods: [],
+       seoData: null,
+       paymentSettings: null,
        loadError: err?.message || "Erro ao carregar as configurações da empresa.",
      };
    }
@@ -168,6 +185,8 @@ export default function WorkspaceConfiguracoesPage() {
     workingHours: initialHours,
     policies: initialPolicies,
     manualMethods: initialManualMethods,
+    seoData: initialSeoData,
+    paymentSettings: initialPaymentSettings,
     loadError,
   } = ((Route.useLoaderData?.() as any) || {});
   const router = useRouter();
@@ -193,6 +212,8 @@ export default function WorkspaceConfiguracoesPage() {
       initialHours={initialHours}
       initialPolicies={initialPolicies}
       initialManualMethods={initialManualMethods}
+      initialSeoData={initialSeoData}
+      initialPaymentSettings={initialPaymentSettings}
     />
   );
 }
@@ -202,11 +223,15 @@ function WorkspaceConfiguracoesContent({
   initialHours,
   initialPolicies,
   initialManualMethods,
+  initialSeoData,
+  initialPaymentSettings,
 }: {
   store: any;
   initialHours: any;
   initialPolicies: any;
   initialManualMethods: any[];
+  initialSeoData?: any;
+  initialPaymentSettings?: any;
 }) {
   const router = useRouter();
   const navigate = useNavigate();
@@ -244,6 +269,123 @@ function WorkspaceConfiguracoesContent({
   const [email, setEmail] = useState(store?.email || "");
   const [cnpj, setCnpj] = useState(store?.cnpj || "");
   const [address, setAddress] = useState(store?.address || "");
+
+  // REG-02: SEO da Loja
+  const [seoTitle, setSeoTitle] = useState(initialSeoData?.seo_title || "");
+  const [seoDescription, setSeoDescription] = useState(initialSeoData?.seo_description || "");
+  const [seoKeywords, setSeoKeywords] = useState(initialSeoData?.seo_keywords || "");
+  const [isSavingSeo, setIsSavingSeo] = useState(false);
+
+  // REG-03: Parcelamento & Desconto Pix
+  const [pixDiscountPct, setPixDiscountPct] = useState<number>(
+    Number(initialPaymentSettings?.pix_discount_percentage ?? 0),
+  );
+  const [maxInstallments, setMaxInstallments] = useState<number>(
+    Number(initialPaymentSettings?.max_installments ?? 12),
+  );
+  const [interestFreeInstallments, setInterestFreeInstallments] = useState<number>(
+    Number(initialPaymentSettings?.interest_free_installments ?? 3),
+  );
+  const [installmentInterestRate, setInstallmentInterestRate] = useState<number>(
+    Number(initialPaymentSettings?.installment_interest_rate ?? 2.99),
+  );
+  const [isSavingPaymentRules, setIsSavingPaymentRules] = useState(false);
+
+  // REG-04: Log de Auditoria
+  const [auditLogs, setAuditLogs] = useState<any[]>([]);
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditError, setAuditError] = useState<string | null>(null);
+  const [auditSearch, setAuditSearch] = useState("");
+  const [auditLoadedOnce, setAuditLoadedOnce] = useState(false);
+
+  // REG-01: Zona de Perigo (Hard Refresh)
+  const [hardRefreshText, setHardRefreshText] = useState("");
+  const [hardRefreshIncludeCatalog, setHardRefreshIncludeCatalog] = useState(false);
+  const [isRefreshingAccount, setIsRefreshingAccount] = useState(false);
+
+  const loadAuditLogs = async () => {
+    setAuditLoading(true);
+    setAuditError(null);
+    try {
+      const logs = await getAuditLog();
+      setAuditLogs(Array.isArray(logs) ? logs : []);
+      setAuditLoadedOnce(true);
+    } catch (err: any) {
+      setAuditError(err?.message || "Não foi possível carregar o log de auditoria.");
+    } finally {
+      setAuditLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === "sistema" && !auditLoadedOnce && !auditLoading) {
+      void loadAuditLogs();
+    }
+  }, [activeTab]);
+
+  const handleSaveSeo = async () => {
+    setIsSavingSeo(true);
+    try {
+      await saveStoreSeo({
+        data: {
+          seo_title: seoTitle.slice(0, 60),
+          seo_description: seoDescription.slice(0, 160),
+          seo_keywords: seoKeywords,
+        },
+      });
+      toast.success("Configurações de SEO salvas!");
+      router.invalidate();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao salvar SEO.");
+    } finally {
+      setIsSavingSeo(false);
+    }
+  };
+
+  const handleSavePaymentRules = async () => {
+    setIsSavingPaymentRules(true);
+    try {
+      await savePaymentSettings({
+        data: {
+          pix_key: pixKey,
+          payment_instructions: paymentInstructions,
+          pix_discount_percentage: Number(pixDiscountPct) || 0,
+          max_installments: Math.max(1, Math.min(12, Number(maxInstallments) || 12)),
+          interest_free_installments: Math.max(1, Math.min(12, Number(interestFreeInstallments) || 3)),
+          installment_interest_rate: Number(installmentInterestRate) || 0,
+        },
+      });
+      toast.success("Regras de Pix e parcelamento salvas!");
+      router.invalidate();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao salvar regras de pagamento.");
+    } finally {
+      setIsSavingPaymentRules(false);
+    }
+  };
+
+  const handleHardRefresh = async () => {
+    if (hardRefreshText !== "CONFIRMAR EXCLUSAO TOTAL") {
+      toast.error("Frase de segurança incorreta.");
+      return;
+    }
+    setIsRefreshingAccount(true);
+    try {
+      const res: any = await executeHardRefresh({
+        data: {
+          confirmText: hardRefreshText,
+          includeCatalog: hardRefreshIncludeCatalog,
+        },
+      });
+      toast.success(res?.message || "Dados operacionais zerados com sucesso.");
+      setHardRefreshText("");
+      router.invalidate();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao executar Hard Refresh.");
+    } finally {
+      setIsRefreshingAccount(false);
+    }
+  };
   const [segment] = useState(
     (store as any)?.primary_niche_id ||
       store?.settings?.primary_niche_id ||
@@ -813,6 +955,9 @@ function WorkspaceConfiguracoesContent({
  <TabsTrigger value="checkout" className="rounded-md text-xs font-semibold px-4 py-2 shrink-0 snap-start whitespace-nowrap min-h-11 flex items-center justify-center cursor-pointer">
  Checkout
  </TabsTrigger>
+ <TabsTrigger value="sistema" className="rounded-md text-xs font-semibold px-4 py-2 shrink-0 snap-start whitespace-nowrap min-h-11 flex items-center justify-center cursor-pointer">
+ Sistema
+ </TabsTrigger>
  </TabsList>
 
  {/* ABA 1: Marca & Vitrine */}
@@ -1071,6 +1216,80 @@ function WorkspaceConfiguracoesContent({
  {/* Canal de Distribuição no Marketplace */}
  <Card className="p-6 rounded-2xl border-border bg-card space-y-5">
    <MultiBrandEcosystemGovernanceCard storeId={store?.id} mode="workspace" onUpdated={() => router.invalidate()} />
+ </Card>
+
+ {/* REG-02: SEO e Buscadores */}
+ <Card className="p-6 rounded-2xl border-border bg-card space-y-5">
+   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-border/40">
+     <div className="space-y-1">
+       <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
+         <Globe className="size-4 text-primary" />
+         <span>SEO e Buscadores</span>
+       </h2>
+       <p className="text-xs text-muted-foreground">
+         Metadados exibidos no Google e ao compartilhar links da vitrine.
+       </p>
+     </div>
+     <Button
+       type="button"
+       variant="outline"
+       disabled={isSavingSeo}
+       onClick={handleSaveSeo}
+       className="h-11 min-h-11 rounded-xl text-xs font-semibold px-4 focus-visible:ring-2"
+     >
+       {isSavingSeo ? <Loader2 className="size-4 animate-spin mr-2" /> : <Save className="size-4 mr-2" />}
+       Salvar SEO
+     </Button>
+   </div>
+
+   <div className="space-y-4">
+     <div className="space-y-1">
+       <div className="flex items-center justify-between">
+         <Label htmlFor="seo-title" className="text-xs font-semibold text-foreground">
+           Título SEO (Meta Title)
+         </Label>
+         <span className="text-xs font-mono text-muted-foreground">{seoTitle.length}/60</span>
+       </div>
+       <Input
+         id="seo-title"
+         maxLength={60}
+         value={seoTitle}
+         onChange={(e) => setSeoTitle(e.target.value)}
+         placeholder={name || "Nome da empresa e principal oferta"}
+         className="h-11 min-h-11 text-xs rounded-xl"
+       />
+     </div>
+
+     <div className="space-y-1">
+       <div className="flex items-center justify-between">
+         <Label htmlFor="seo-description" className="text-xs font-semibold text-foreground">
+           Descrição SEO (Meta Description)
+         </Label>
+         <span className="text-xs font-mono text-muted-foreground">{seoDescription.length}/160</span>
+       </div>
+       <Textarea
+         id="seo-description"
+         maxLength={160}
+         value={seoDescription}
+         onChange={(e) => setSeoDescription(e.target.value)}
+         placeholder="Resumo claro para aparecer nos resultados de busca..."
+         className="min-h-20 text-xs rounded-xl"
+       />
+     </div>
+
+     <div className="space-y-1">
+       <Label htmlFor="seo-keywords" className="text-xs font-semibold text-foreground">
+         Palavras-chave (separadas por vírgula)
+       </Label>
+       <Input
+         id="seo-keywords"
+         value={seoKeywords}
+         onChange={(e) => setSeoKeywords(e.target.value)}
+         placeholder="ex: excursões, pacotes de viagem, turismo rodoviário"
+         className="h-11 min-h-11 text-xs rounded-xl"
+       />
+     </div>
+   </div>
  </Card>
  </TabsContent>
 
@@ -1573,6 +1792,80 @@ function WorkspaceConfiguracoesContent({
  }
  className="min-h-20 text-xs rounded-xl"
  />
+ </div>
+
+ {/* REG-03: Regras de Desconto Pix e Parcelamento */}
+ <div className="pt-4 border-t border-border/40 space-y-4">
+   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+     <div>
+       <h3 className="text-xs font-bold text-foreground">Parcelamento e Desconto Pix</h3>
+       <p className="text-xs text-muted-foreground">
+         Regras comerciais aplicadas no cálculo de parcelas e desconto à vista.
+       </p>
+     </div>
+     <Button
+       type="button"
+       variant="outline"
+       disabled={isSavingPaymentRules}
+       onClick={handleSavePaymentRules}
+       className="h-11 min-h-11 rounded-xl text-xs font-semibold px-4 focus-visible:ring-2"
+     >
+       {isSavingPaymentRules ? <Loader2 className="size-4 animate-spin mr-2" /> : <Save className="size-4 mr-2" />}
+       Salvar Regras
+     </Button>
+   </div>
+   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+     <div className="space-y-1">
+       <Label htmlFor="pix-discount" className="text-xs font-semibold">Desconto Pix (%)</Label>
+       <Input
+         id="pix-discount"
+         type="number"
+         min={0}
+         max={100}
+         step="0.5"
+         value={pixDiscountPct}
+         onChange={(e) => setPixDiscountPct(Number(e.target.value))}
+         className="h-11 min-h-11 text-xs rounded-xl"
+       />
+     </div>
+     <div className="space-y-1">
+       <Label htmlFor="max-installments" className="text-xs font-semibold">Máx. Parcelas</Label>
+       <Input
+         id="max-installments"
+         type="number"
+         min={1}
+         max={12}
+         value={maxInstallments}
+         onChange={(e) => setMaxInstallments(Number(e.target.value))}
+         className="h-11 min-h-11 text-xs rounded-xl"
+       />
+     </div>
+     <div className="space-y-1">
+       <Label htmlFor="interest-free" className="text-xs font-semibold">Parcelas sem Juros</Label>
+       <Input
+         id="interest-free"
+         type="number"
+         min={1}
+         max={12}
+         value={interestFreeInstallments}
+         onChange={(e) => setInterestFreeInstallments(Number(e.target.value))}
+         className="h-11 min-h-11 text-xs rounded-xl"
+       />
+     </div>
+     <div className="space-y-1">
+       <Label htmlFor="interest-rate" className="text-xs font-semibold">Juros ao Mês (%)</Label>
+       <Input
+         id="interest-rate"
+         type="number"
+         min={0}
+         max={100}
+         step="0.01"
+         value={installmentInterestRate}
+         onChange={(e) => setInstallmentInterestRate(Number(e.target.value))}
+         className="h-11 min-h-11 text-xs rounded-xl"
+       />
+     </div>
+   </div>
  </div>
  </div>
  </Card>
@@ -2366,6 +2659,170 @@ function WorkspaceConfiguracoesContent({
  </div>
  )}
  </Card>
+ </TabsContent>
+
+ {/* ABA 7: Sistema, Auditoria & Zona de Perigo (REG-01 & REG-04) */}
+ <TabsContent value="sistema" className="space-y-6">
+   {/* REG-04: Registro de Auditoria da Equipe */}
+   <Card className="p-6 rounded-2xl border-border bg-card space-y-5">
+     <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-border/40">
+       <div className="space-y-1">
+         <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
+           <History className="size-4 text-primary" />
+           <span>Registro de Auditoria</span>
+         </h2>
+         <p className="text-xs text-muted-foreground">
+           Histórico imutável de ações operacionais realizadas pela equipe neste workspace.
+         </p>
+       </div>
+       <div className="flex items-center gap-2">
+         <Input
+           value={auditSearch}
+           onChange={(e) => setAuditSearch(e.target.value)}
+           placeholder="Filtrar por ação ou usuário..."
+           className="h-11 min-h-11 text-xs rounded-xl w-full sm:w-56"
+         />
+         <Button
+           type="button"
+           variant="outline"
+           disabled={auditLoading}
+           onClick={loadAuditLogs}
+           className="h-11 min-h-11 rounded-xl text-xs font-semibold px-4 focus-visible:ring-2"
+         >
+           <RefreshCw className={cn("size-4 mr-2", auditLoading && "animate-spin")} />
+           Atualizar
+         </Button>
+       </div>
+     </div>
+
+     {auditLoading && auditLogs.length === 0 ? (
+       <div className="py-10 flex items-center justify-center gap-2 text-xs text-muted-foreground">
+         <Loader2 className="size-4 animate-spin" />
+         <span>Carregando eventos de auditoria...</span>
+       </div>
+     ) : auditError ? (
+       <div className="p-4 rounded-xl border border-destructive/30 bg-destructive/5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+         <p className="text-xs text-destructive font-medium">{auditError}</p>
+         <Button type="button" variant="outline" onClick={loadAuditLogs} className="h-11 min-h-11 rounded-xl text-xs">
+           Tentar novamente
+         </Button>
+       </div>
+     ) : auditLogs.length === 0 ? (
+       <div className="py-10 text-center space-y-1 border border-dashed border-border/70 rounded-xl">
+         <History className="size-5 text-muted-foreground mx-auto" />
+         <p className="text-xs font-medium text-muted-foreground">Nenhum evento de auditoria registrado ainda.</p>
+       </div>
+     ) : (
+       <div className="carousel">
+         <table className="w-full text-left border-collapse text-xs">
+           <thead>
+             <tr className="border-b border-border/60 text-muted-foreground">
+               <th className="py-2 px-3 font-semibold">Data / Hora</th>
+               <th className="py-2 px-3 font-semibold">Responsável</th>
+               <th className="py-2 px-3 font-semibold">Ação</th>
+               <th className="py-2 px-3 font-semibold">Descrição</th>
+               <th className="py-2 px-3 font-semibold">Origem</th>
+             </tr>
+           </thead>
+           <tbody className="divide-y divide-border/40">
+             {auditLogs
+               .filter((log) => {
+                 const q = auditSearch.trim().toLowerCase();
+                 if (!q) return true;
+                 return (
+                   String(log.action || "").toLowerCase().includes(q) ||
+                   String(log.description || "").toLowerCase().includes(q) ||
+                   String(log.actor_name || log.profiles?.full_name || "").toLowerCase().includes(q) ||
+                   String(log.entity_type || "").toLowerCase().includes(q)
+                 );
+               })
+               .slice(0, 50)
+               .map((log) => (
+                 <tr key={log.id} className="hover:bg-muted/30">
+                   <td className="py-2 px-3 whitespace-nowrap font-mono text-muted-foreground">
+                     {log.created_at ? new Date(log.created_at).toLocaleString("pt-BR") : "—"}
+                   </td>
+                   <td className="py-2 px-3 font-medium text-foreground">
+                     {log.actor_name || log.profiles?.full_name || "Sistema"}
+                   </td>
+                   <td className="py-2 px-3">
+                     <Badge variant="outline" className="font-mono text-xs">
+                       {log.action || "EVENT"}
+                     </Badge>
+                   </td>
+                   <td className="py-2 px-3 text-foreground/90 max-w-md">
+                     {log.description || `${log.entity_type || "registro"}`}
+                   </td>
+                   <td className="py-2 px-3 text-muted-foreground whitespace-nowrap">
+                     {log.geo_city || log.ip_address || "—"}
+                   </td>
+                 </tr>
+               ))}
+           </tbody>
+         </table>
+       </div>
+     )}
+   </Card>
+
+   {/* REG-01: Zona de Perigo — Zerar Dados da Conta */}
+   <Card className="p-6 rounded-2xl border-destructive/30 bg-card space-y-5">
+     <div className="pb-4 border-b border-destructive/20 space-y-1">
+       <h2 className="text-base font-semibold text-destructive flex items-center gap-2">
+         <AlertTriangle className="size-4" />
+         <span>Zona de Perigo</span>
+       </h2>
+       <p className="text-xs text-muted-foreground leading-relaxed">
+         Zera os dados operacionais desta conta (leads, CRM, vendas, pedidos, orçamentos, viagens, propostas, contratos, financeiro e conversas), preservando seu login, equipe e configurações da empresa.
+       </p>
+     </div>
+
+     <div className="flex items-center justify-between gap-4 p-4 rounded-xl bg-muted/30 border border-border/60">
+       <div className="space-y-1">
+         <Label htmlFor="hard-refresh-catalog" className="text-xs font-semibold text-foreground cursor-pointer">
+           Também apagar catálogo de pacotes, produtos e categorias
+         </Label>
+         <p className="text-xs text-muted-foreground">
+           Mantenha desmarcado para preservar seus pacotes e produtos cadastrados.
+         </p>
+       </div>
+       <Switch
+         id="hard-refresh-catalog"
+         checked={hardRefreshIncludeCatalog}
+         onCheckedChange={setHardRefreshIncludeCatalog}
+       />
+     </div>
+
+     <div className="space-y-2">
+       <Label htmlFor="hard-refresh-confirm" className="text-xs font-bold text-destructive">
+         Para confirmar a exclusão irreversível, digite exatamente: CONFIRMAR EXCLUSAO TOTAL
+       </Label>
+       <div className="flex flex-col sm:flex-row gap-3">
+         <Input
+           id="hard-refresh-confirm"
+           value={hardRefreshText}
+           onChange={(e) => setHardRefreshText(e.target.value)}
+           placeholder="CONFIRMAR EXCLUSAO TOTAL"
+           className="h-11 min-h-11 max-w-md border-destructive/40 text-xs font-mono rounded-xl"
+         />
+         <Button
+           type="button"
+           variant="destructive"
+           disabled={isRefreshingAccount || hardRefreshText !== "CONFIRMAR EXCLUSAO TOTAL"}
+           onClick={handleHardRefresh}
+           className="h-11 min-h-11 rounded-xl text-xs font-semibold px-5 focus-visible:ring-2"
+         >
+           {isRefreshingAccount ? (
+             <>
+               <Loader2 className="size-4 animate-spin mr-2" />
+               Zerando Dados...
+             </>
+           ) : (
+             "Zerar Dados da Conta"
+           )}
+         </Button>
+       </div>
+     </div>
+   </Card>
  </TabsContent>
  </Tabs>
  </div>

@@ -348,8 +348,8 @@ export function BrandBriefingPage() {
   return (
     <div className="w-full min-h-full bg-background text-foreground pb-24">
       {/* ── HEADER EXECUTIVO ── */}
-      <div className="border-b border-border/40 bg-card sticky top-0 z-20">
-        <div className="w-full px-0 sm:px-0 py-4">
+      <div className="border-b border-border/40 bg-card sticky top-0 z-20 rounded-xl">
+        <div className="w-full px-4 sm:px-6 py-4">
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
             <div>
               <div className="flex items-center gap-2">

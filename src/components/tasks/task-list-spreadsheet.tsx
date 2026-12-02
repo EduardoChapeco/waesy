@@ -10,6 +10,9 @@ import { PRIORITY_LABELS, type TaskPriority, type WorkspaceTask } from "./task-t
 interface TaskListSpreadsheetProps {
   tasks: WorkspaceTask[];
   stages: KanbanStageDTO[];
+  selectedIds?: Set<string>;
+  onToggleSelect?: (taskId: string) => void;
+  onToggleSelectAll?: () => void;
   onToggleStatus: (task: WorkspaceTask) => void;
   onToggleMyDay: (task: WorkspaceTask) => void;
   onMovePhase: (task: WorkspaceTask, targetStageKey: string) => void;
@@ -28,6 +31,9 @@ const PRIORITY_TONE: Record<TaskPriority, string> = {
 export function TaskListSpreadsheet({
   tasks,
   stages,
+  selectedIds,
+  onToggleSelect,
+  onToggleSelectAll,
   onToggleStatus,
   onToggleMyDay,
   onMovePhase,
@@ -38,6 +44,9 @@ export function TaskListSpreadsheet({
   if (tasks.length === 0) {
     return <EmptyState title={emptyTitle} description={emptyDescription} />;
   }
+
+  const hasSelectionSupport = Boolean(selectedIds && onToggleSelect && onToggleSelectAll);
+  const allSelected = hasSelectionSupport && tasks.length > 0 && tasks.every((t) => selectedIds!.has(t.id));
 
   const activeStages = stages.length > 0
     ? stages.filter((s) => s.is_visible !== false)
@@ -53,6 +62,27 @@ export function TaskListSpreadsheet({
       <table className="w-full text-left border-collapse min-w-180">
         <thead>
           <tr className="border-b border-border/60 text-2xs uppercase tracking-wider text-muted-foreground font-semibold">
+            {hasSelectionSupport && (
+              <th className="py-3 pl-3 pr-1 w-11">
+                <button
+                  type="button"
+                  onClick={onToggleSelectAll}
+                  aria-label={allSelected ? "Desmarcar todas as tarefas" : "Selecionar todas as tarefas"}
+                  className="size-11 min-h-11 min-w-11 sm:size-8 sm:min-h-0 sm:min-w-0 rounded-lg inline-flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <span
+                    className={cn(
+                      "size-4 rounded border flex items-center justify-center transition-colors",
+                      allSelected
+                        ? "bg-primary border-primary text-primary-foreground"
+                        : "border-border bg-background text-transparent",
+                    )}
+                  >
+                    <Check className="size-3" />
+                  </span>
+                </button>
+              </th>
+            )}
             <th className="py-3 pl-3 pr-2 w-12">Ok</th>
             <th className="py-3 px-3">Tarefa</th>
             <th className="py-3 px-3 w-44">Fase do Pipe</th>
@@ -84,6 +114,8 @@ export function TaskListSpreadsheet({
                 ? [{ id: task.assigned_to_profile_id || "primary", full_name: task.assigned_to_name, avatar_url: cf.assigned_to_avatar_url || null }]
                 : [];
 
+            const isRowSelected = Boolean(hasSelectionSupport && selectedIds!.has(task.id));
+
             return (
               <tr
                 key={task.id}
@@ -97,9 +129,31 @@ export function TaskListSpreadsheet({
                 onClick={() => onSelectTask(task)}
                 className={cn(
                   "hover:bg-muted/30 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                  isRowSelected && "bg-primary/5",
                   isDone && "opacity-65",
                 )}
               >
+                {hasSelectionSupport && (
+                  <td className="py-2 pl-3 pr-1" onClick={(e) => e.stopPropagation()}>
+                    <button
+                      type="button"
+                      onClick={() => onToggleSelect!(task.id)}
+                      aria-label={isRowSelected ? `Desmarcar ${task.title}` : `Selecionar ${task.title}`}
+                      className="size-11 min-h-11 min-w-11 sm:size-8 sm:min-h-0 sm:min-w-0 rounded-lg inline-flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <span
+                        className={cn(
+                          "size-4 rounded border flex items-center justify-center transition-colors",
+                          isRowSelected
+                            ? "bg-primary border-primary text-primary-foreground"
+                            : "border-border bg-background text-transparent",
+                        )}
+                      >
+                        <Check className="size-3" />
+                      </span>
+                    </button>
+                  </td>
+                )}
                 <td className="py-2 pl-3 pr-2" onClick={(e) => e.stopPropagation()}>
                   <button
                     type="button"

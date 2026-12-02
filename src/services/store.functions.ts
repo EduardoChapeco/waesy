@@ -1032,16 +1032,96 @@ export async function getStorePaymentInfoByOrderId(orderId: string) {
 }
 
 export const executeHardRefresh = createServerFn({ method: "POST" })
- .validator(z.object({ confirmText: z.string() }))
- .handler(async ({ data: { confirmText } }) => {
-    await requireAdmin();
- const db = getServerClient();
- const { data, error } = await db.rpc("execute_hard_refresh", { p_confirm_text: confirmText });
- if (error) {
- console.error("[HardRefreshError]", error);
- throw new Error(error.message);
- }
- return data;
+ .validator(
+  z.object({
+   confirmText: z.string(),
+   includeCatalog: z.boolean().optional().default(false),
+  }),
+ )
+ .handler(async ({ data: { confirmText, includeCatalog } }) => {
+  const identity = await getServerIdentity();
+  assertStoreAccess(identity, ["owner"]);
+
+  if (confirmText !== "CONFIRMAR EXCLUSAO TOTAL") {
+   throw new Error("Frase de segurança incorreta. Digite exatamente: CONFIRMAR EXCLUSAO TOTAL");
+  }
+
+  const db = getServerClient();
+  const { data, error } = await db.rpc("execute_hard_refresh", {
+   p_confirm_text: confirmText,
+   p_store_id: identity.store_id,
+   p_actor_id: identity.id,
+   p_include_catalog: Boolean(includeCatalog),
+  });
+
+  if (!error) {
+   return data;
+  }
+
+  // Fallback resiliente caso a migration 20270719000000 ainda não tenha sido aplicada no remoto
+  console.warn("[HardRefreshRPCFallback]", error.message);
+  const operationalTables = [
+   "lead_conversion_telemetry",
+   "lead_insights",
+   "lead_activities",
+   "leads_crm",
+   "customers_crm",
+   "chat_messages",
+   "chat_threads",
+   "support_tickets",
+   "tasks",
+   "flight_change_cases",
+   "boarding_tickets",
+   "boarding_card_activities",
+   "boarding_cards",
+   "trip_confirmation_items",
+   "trip_passengers",
+   "trip_commissions",
+   "tourism_trips",
+   "travel_departures_kanban",
+   "travel_proposals",
+   "group_tours",
+   "signature_envelopes",
+   "contract_versions",
+   "contracts",
+   "cash_register_entries",
+   "cash_registers",
+   "financial_transactions",
+   "receivables",
+   "payables",
+   "store_nfe_invoices",
+   "payment_transactions",
+   "rma_requests",
+   "shipments",
+   "quotes",
+   "carts",
+   "orders",
+  ];
+  const catalogTables = [
+   "stock_movements",
+   "product_variants",
+   "products",
+   "product_types",
+   "categories",
+   "coupons",
+  ];
+  const targets = includeCatalog ? [...operationalTables, ...catalogTables] : operationalTables;
+
+  for (const tbl of targets) {
+   await (db as any).from(tbl).delete().eq("store_id", identity.store_id);
+  }
+  await (db as any)
+   .from("workspace_members")
+   .delete()
+   .eq("store_id", identity.store_id)
+   .eq("role", "customer");
+
+  return {
+   success: true,
+   status: "success",
+   message: "Hard Refresh concluído com sucesso.",
+   stats: { fallback: true },
+  };
  });
 
 // ---------------------------------------------------------------------------

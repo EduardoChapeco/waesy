@@ -597,7 +597,56 @@ export function AppClientPortalTab({
       {/* 2. Viagens & Vouchers */}
       {filter === "trips" && (
         <section aria-label={taxonomy.moduleLabels.trips.title} className="space-y-3">
-          <h3 className="text-sm font-extrabold text-foreground">{taxonomy.moduleLabels.trips.title}</h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-extrabold text-foreground">{taxonomy.moduleLabels.trips.title}</h3>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  openPrefilledSupportTicket({
+                    ticketType: "quote_request",
+                    subject: "Solicitação de Nova Cotação de Viagem",
+                    description: "Gostaria de solicitar uma nova cotação de viagem (destino, datas e quantidade de viajantes):",
+                  })
+                }
+                className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg text-xs font-bold cursor-pointer"
+              >
+                Solicitar Cotação
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  openPrefilledSupportTicket({
+                    ticketType: "pre_boarding_meeting",
+                    subject: "Agendar Reunião de Pré-Embarque",
+                    description: "Gostaria de agendar minha reunião de pré-embarque para tirar dúvidas da viagem.",
+                  })
+                }
+                className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg text-xs font-bold cursor-pointer"
+              >
+                Reunião Pré-Embarque
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  openPrefilledSupportTicket({
+                    ticketType: "visa_documents",
+                    subject: "Assessoria de Vistos, Documentos ou E-Ticket",
+                    description: "Preciso de suporte com visto, documentação ou emissão de e-ticket:",
+                  })
+                }
+                className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg text-xs font-bold cursor-pointer"
+              >
+                Vistos & Documentos
+              </Button>
+            </div>
+          </div>
           {data.trips.length === 0 ? (
             <EmptyState
               title={`Sem registros em ${taxonomy.moduleLabels.trips.title}`}
@@ -625,7 +674,9 @@ export function AppClientPortalTab({
                 </div>
 
                 <div className="flex items-center justify-between pt-2 border-t border-border/60">
-                  {typeof trip.total_cents === "number" && trip.total_cents > 0 ? (
+                  {!(trip as any).portal_content?.visibility?.hide_financial &&
+                  typeof trip.total_cents === "number" &&
+                  trip.total_cents > 0 ? (
                     <span className="text-sm font-black font-mono text-foreground">
                       {formatMoney(trip.total_cents)}
                     </span>

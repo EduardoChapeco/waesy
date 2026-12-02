@@ -299,7 +299,7 @@ function VoucherStudioPage() {
   };
 
   return (
-    <div className="flex h-dvh w-screen flex-col overflow-hidden bg-background select-none font-sans">
+    <div className="flex h-dvh w-full flex-col overflow-hidden bg-background select-none font-sans">
       {/* ── 1. BARRA SUPERIOR CANÔNICA (56px) ── */}
       <header className="h-14 px-4 border-b border-border/80 flex items-center justify-between gap-3 shrink-0 bg-card z-30">
         <div className="flex items-center gap-3 min-w-0">

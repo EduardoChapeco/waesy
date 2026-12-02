@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { AtendimentoSubmoduleHeader } from "@/components/atendimento/AtendimentoSubmoduleHeader";
+import { ProspectingCsvCampaignPanel } from "@/components/atendimento/ProspectingCsvCampaignPanel";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -734,6 +735,10 @@ function WhatsAppAutomationPage() {
           <TabsTrigger value="auto_quote" className="h-11 min-h-11 rounded-lg">
             <Plane className="mr-2 size-4" />
             Auto-Cotação
+          </TabsTrigger>
+          <TabsTrigger value="prospeccao_csv" className="h-11 min-h-11 rounded-lg">
+            <Upload className="mr-2 size-4" />
+            Prospecção CSV
           </TabsTrigger>
         </TabsList>
 
@@ -1686,6 +1691,11 @@ function WhatsAppAutomationPage() {
               </div>
             </CardContent>
           </Card>
+        </TabsContent>
+
+        {/* REG-17: Prospecção CSV WhatsApp */}
+        <TabsContent value="prospeccao_csv" className="mt-4">
+          <ProspectingCsvCampaignPanel storeId={data?.store?.id} instances={instances} />
         </TabsContent>
       </Tabs>
     </div>
