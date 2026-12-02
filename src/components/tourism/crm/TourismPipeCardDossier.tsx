@@ -1049,6 +1049,7 @@ export function TourismPipeCardDossier({
     queryFn: () => getStoreSettings().catch(() => null),
     staleTime: 300_000,
   });
+  const storeId = String((lead as any)?.store_id || storeSettingsData?.id || agency?.id || "");
 
   const tenantIdentity = useMemo(
     () =>
