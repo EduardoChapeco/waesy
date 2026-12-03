@@ -310,15 +310,15 @@ function VoucherStudioPage() {
               <h1 className="text-xs font-bold text-foreground truncate max-w-xs">
                 {voucher.destination || "Voucher de Embarque"}
               </h1>
-              <Badge variant="outline" className="text-xs font-mono uppercase font-bold py-0.5 px-2">
+              <Badge variant="outline" className="text-xs font-mono uppercase font-bold py-1 px-2">
                 {voucher.voucher_code}
               </Badge>
               {saveStatus === "saving" ? (
                 <span className="flex items-center gap-1 text-xs text-muted-foreground font-mono">
-                  <Loader2 className="size-3 animate-spin text-primary" /> Salvando...
+                  <Loader2 className="size-3 animate-spin motion-reduce:animate-none text-primary" /> Salvando...
                 </span>
               ) : saveStatus === "dirty" ? (
-                <span className="text-xs text-amber-600 font-mono">Não salvo</span>
+                <span className="text-xs text-warning-strong font-mono">Não salvo</span>
               ) : saveStatus === "error" ? (
                 <span className="text-xs text-destructive font-mono">Erro ao salvar</span>
               ) : (
@@ -473,7 +473,7 @@ function VoucherStudioPage() {
             size="sm"
             variant="outline"
             onClick={() => setIsWhatsappModalOpen(true)}
-            className="rounded-lg text-xs font-bold gap-1.5 h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 bg-emerald-600/10 text-emerald-700 border-emerald-600/30 hover:bg-emerald-600/20 cursor-pointer"
+            className="rounded-lg text-xs font-bold gap-2 h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 bg-emerald-600/10 text-emerald-700 border-emerald-600/30 hover:bg-emerald-600/20 cursor-pointer"
           >
             <WhatsappLogo className="size-4" weight="fill" />
             <span className="hidden xl:inline">WhatsApp</span>

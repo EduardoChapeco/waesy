@@ -187,6 +187,71 @@ export function isBrandedAppSafeOmniBlock(
   return true;
 }
 
+const OMNI_MEDIA_KEYS = new Set(["imageUrl", "videoUrl", "coverUrl"]);
+const OMNI_LINK_KEYS = new Set([
+  "ctaUrl",
+  "linkUrl",
+  "url",
+  "href",
+  "target_url",
+  "buttonLink",
+  "primaryBtnLink",
+  "secondaryBtnLink",
+  "linkHref",
+  "backHref",
+  "actionHref",
+  "redirectUrl",
+]);
+
+/**
+ * Sanitiza recursivamente URLs de links e midias de um bloco Omni antes de
+ * grava-lo em `store_page_sections.config`, removendo rotas globais bloqueadas
+ * do marketplace Waesy e impedindo rejeicoes de validacao no BFF.
+ */
+export function sanitizeOmniBlockPropsForBrandedApp<T>(
+  input: T,
+  storeSlug?: string | null,
+): T {
+  const walk = (node: unknown, seen: WeakSet<object>): unknown => {
+    if (!node || typeof node !== "object") return node;
+    if (seen.has(node)) return node;
+    seen.add(node);
+
+    if (Array.isArray(node)) {
+      return node.map((item) => walk(item, seen));
+    }
+
+    const out: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
+      if (typeof value === "string") {
+        const trimmed = value.trim();
+        if (!trimmed) {
+          out[key] = value;
+          continue;
+        }
+        if (OMNI_MEDIA_KEYS.has(key)) {
+          out[key] = isSafeHttpUrl(trimmed) ? trimmed : "";
+        } else if (OMNI_LINK_KEYS.has(key)) {
+          const safe = sanitizeBrandedAppHref(trimmed, {
+            storeSlug,
+            allowHttp: true,
+          });
+          out[key] = safe ?? "";
+        } else {
+          out[key] = value;
+        }
+      } else if (value && typeof value === "object") {
+        out[key] = walk(value, seen);
+      } else {
+        out[key] = value;
+      }
+    }
+    return out;
+  };
+
+  return walk(input, new WeakSet<object>()) as T;
+}
+
 export interface StoreBrandedAppHostInput {
   slug?: string | null;
   customDomain?: string | null;

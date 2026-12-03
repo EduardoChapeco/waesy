@@ -37,7 +37,7 @@ export function InboxThreadList({
     return (
       <div className="space-y-2 p-2" aria-busy="true" aria-label="Carregando conversas">
         {Array.from({ length: 8 }).map((_, idx) => (
-          <div key={idx} className="h-16 rounded-lg bg-muted/60 animate-pulse" />
+          <div key={idx} className="h-16 rounded-lg bg-muted/60 animate-pulse motion-reduce:animate-none" />
         ))}
       </div>
     );

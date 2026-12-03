@@ -12098,3 +12098,26 @@ outeTree.gen.ts), WorkspaceCanonicalToolbar, cards squircles sem truncamento com
   3. **UI Diária (`src/routes/workspace.tarefas.tsx`, `task-list-spreadsheet.tsx`, `new-task-modal.tsx`):** Adicionados captura rápida inline, indicador de cronômetro ativo no cabeçalho, chips rápidos (`Minhas`, `Atrasadas`), ordenação, seleção múltipla + barra em lote, exportação CSV, atalhos (`/`, `n`), sincronização de busca na URL e modelos rápidos no modal.
 - **Fundamentação:** `docs/specs/SPEC-TAREFAS-MASTER-MODULE.md`, `AGENTS.md` B.4, B.7, B.9, B.11.
 - **Consequências:** Acesso direto em 1 clique na barra lateral Master em todos os 17+ nichos e fluxo diário completo sem violações P0/P1 de design-lint.
+
+---
+
+## DEC-602 — Auditoria Forense Integral, Blindagem Multi-Tenant P0 e Isolamento Multi-Vertical (2026-12-02)
+- **Contexto:** Auditoria forense holística (Fases 1–8) sobre todos os módulos e verticais (`SPEC-20261202-FORENSIC-ALL-MODULES-E2E.md`).
+- **Decisão Adotada:**
+  1. Blindar 10 funções BFF P0/P1 com `requireStaff()` + `assertStoreAccess()` / filtro `store_id` (`tourism.functions.ts`, `fiscal-nfe.functions.ts`, `commercial-invoices.functions.ts`, `reservations.functions.ts`).
+  2. Substituir tabela fantasma `travel_agency_sales_configs` por `agency_contract_cancellation_policies` em `travel-lifecycle.functions.ts` com log estruturado (`check:bff` = 0).
+  3. Extrair `src/lib/data/contract-template-types.ts` eliminando o ciclo circular de minutas (`check:cycles` = 0).
+  4. Isolar terminologia de Turismo em `workspace.clientes.index.tsx`, `workspace.clientes.$id.tsx`, `workspace.agenda.index.tsx` (adaptando `WowBook` para `Ficha Técnica & Fórmulas` e `Comprovante`), `workspace.automacoes.tsx` e preservar `tourism-strategy` (BMC/SWOT) em `workspace-navigation.ts`.
+- **Consequências:** Zero tabelas BFF órfãs, zero ciclos de importação, 10 superfícies BFF blindadas contra IDOR/bypass cross-tenant e zero vazamento de termos de Turismo nos fluxos principais de `WowBook` (Salões/Estética), Varejo e Serviços.
+
+---
+
+## DEC-603 — Remediação Onda 3: Zod Hardening, Propagação de Erros e Zeragem P1 Design Lint em `components/app` e `src/routes` (2026-12-02)
+- **Contexto:** Conclusão das melhorias priorizadas da Auditoria Forense Integral (`SPEC-20261202-FORENSIC-ALL-MODULES-E2E.md`).
+- **Decisão Adotada:**
+  1. Substituir passthrough validators por schemas Zod estritos em `system-onboarding.functions.ts` (`saveSystemOnboardingStep`, `deleteSystemOnboardingStep`).
+  2. Blindar `listStoreProductWaitlist` (`waitlist.functions.ts`) com `requireStaff()` + `assertStoreAccess()`.
+  3. Eliminar engolimento silencioso em `workspace.turismo.index.tsx` (`convertProposalToTrip`) e `contracts.functions.ts` (`reconcileUserContractsByCpf`).
+  4. Remover vazamento de terminologia de Turismo em `task-types.ts` (`Cliente`) e `workspace.atendimento.horarios.tsx` (`Atendimento`).
+  5. Zerar 100% das violações P1 do Design Lint em `components/app`, `routes/workspace` e `routes/store` (`DL-03`, `DL-07`, `DL-28`, `DL-29`, `DL-33`).
+- **Consequências:** Zero violações P1 em todos os módulos de `components/app` e em todas as 490+ rotas de `src/routes/` (restando apenas débito concentrado em `components/tourism/vouchers/*`).

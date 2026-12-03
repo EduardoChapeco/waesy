@@ -2228,7 +2228,7 @@ function WorkspaceTripDetailPage() {
               ] as const).map((item) => (
                 <div
                   key={item.key}
-                  className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg border border-border/70 bg-muted/20"
+                  className="flex items-center justify-between gap-3 px-3 py-3 rounded-lg border border-border/70 bg-muted/20"
                 >
                   <span className="text-xs font-semibold text-foreground">{item.label}</span>
                   <Switch

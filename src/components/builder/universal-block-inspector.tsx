@@ -424,6 +424,7 @@ export interface UniversalBlockInspectorProps {
     backgroundBlur?: "none" | "sm" | "md" | "lg";
   }) => void;
   onApplyBrandKit?: () => Promise<void> | void;
+  embedded?: boolean;
 }
 
 function getDynamicDataSourceForBlock(blockType: string): string {
@@ -473,6 +474,7 @@ export const UniversalBlockInspector: React.FC<UniversalBlockInspectorProps> = (
   documentTheme,
   onUpdateGlobalTheme,
   onApplyBrandKit,
+  embedded = false,
 }) => {
   const [activeTab, setActiveTab] = useState<UniversalInspectorTab>("content");
   const resolvedBlockDef = blockDef || getSiteBlockByIdStrict(selectedBlock.type);
@@ -576,9 +578,23 @@ export const UniversalBlockInspector: React.FC<UniversalBlockInspectorProps> = (
   ];
 
   return (
-    <aside className="w-80 sm:w-96 bg-card border-l border-border/80 flex flex-col flex-none h-full select-none shadow-overlay z-20 animate-in fade-in duration-200">
+    <aside
+      data-inspector-embedded={embedded ? "true" : undefined}
+      className={cn(
+        embedded
+          ? "w-full flex flex-col select-none border-t border-border/60 pt-3"
+          : "w-80 sm:w-96 bg-card border-l border-border/80 flex flex-col flex-none h-full select-none shadow-overlay z-20 animate-in fade-in duration-200",
+      )}
+    >
       {/* ── 1. Cabeçalho do Bloco Selecionado ── */}
-      <div className="p-4 border-b border-border/60 flex items-center justify-between gap-3 bg-muted/20">
+      <div
+        className={cn(
+          "flex items-center justify-between gap-3",
+          embedded
+            ? "pb-3 border-b border-border/60"
+            : "p-4 border-b border-border/60 bg-muted/20",
+        )}
+      >
         <div className="flex items-center gap-2 min-w-0">
           <div className="size-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
             <Sliders className="size-4" />
@@ -635,7 +651,7 @@ export const UniversalBlockInspector: React.FC<UniversalBlockInspectorProps> = (
       </nav>
 
       {/* ── 3. Corpo das Propriedades ── */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-6">
+      <div className={cn(embedded ? "pt-4 space-y-5" : "flex-1 overflow-y-auto p-4 space-y-6")}>
         {/* ── ABA 1: CONTEÚDO ── */}
         {activeTab === "content" && (
           <div className="space-y-4">

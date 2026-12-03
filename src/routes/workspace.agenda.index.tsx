@@ -22,6 +22,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { AgendaHeatmap } from "@/components/workspace/AgendaHeatmap";
+import { useNicheTranslation } from "@/hooks/use-niche-translation";
 
 export const Route = createFileRoute("/workspace/agenda/")({
   head: () => ({ meta: [{ title: "Agenda | Workspace Waesy" }] }),
@@ -33,11 +34,15 @@ function ClinicalRecordDrawer({
  isOpen,
  onClose,
  guestName,
+ recordTitle = "Histórico de Atendimento",
+ newRecordLabel = "Nova Anotação de Atendimento",
 }: {
  appointmentId: string | null;
  isOpen: boolean;
  onClose: () => void;
  guestName: string;
+ recordTitle?: string;
+ newRecordLabel?: string;
 }) {
  const queryClient = useQueryClient();
  const [content, setContent] = useState("");
@@ -68,7 +73,7 @@ function ClinicalRecordDrawer({
  <Sheet open={isOpen} onOpenChange={(val) => !val && onClose()}>
  <SheetContent size="wide" className="w-full sm:max-w-3xl md:max-w-4xl lg:max-w-5xl xl:max-w-6xl flex flex-col h-full overscroll-contain bg-card">
  <SheetHeader className="pb-3 ">
- <SheetTitle className="text-base font-bold text-foreground">Prontuário e Evolução</SheetTitle>
+ <SheetTitle className="text-base font-bold text-foreground">{recordTitle}</SheetTitle>
  <SheetDescription className="text-xs text-muted-foreground">Histórico de atendimento de {guestName}</SheetDescription>
  </SheetHeader>
  <div className="flex-1 overflow-y-auto no-scrollbar py-4 space-y-3">
@@ -91,7 +96,7 @@ function ClinicalRecordDrawer({
  )}
  </div>
  <div className="pt-3 mt-auto space-y-2">
- <label className="text-xs font-bold text-foreground block">Nova Evolução / Anamnese</label>
+ <label className="text-xs font-bold text-foreground block">{newRecordLabel}</label>
  <Textarea
  value={content}
  onChange={(e) => setContent(e.target.value)}
@@ -113,6 +118,14 @@ function ClinicalRecordDrawer({
 
 function AdminAppointmentsPage() {
  const queryClient = useQueryClient();
+ const routeCtx = Route.useRouteContext() as any;
+ const { nicheId } = useNicheTranslation(routeCtx?.store ?? routeCtx?.activeStore);
+ const isHealthNiche = ["healthcare", "dental", "psychology", "vet_petshop"].includes(nicheId);
+ const isBeautyNiche = ["beauty_salon", "aesthetics_clinic", "barbershop"].includes(nicheId);
+ const recordActionLabel = isHealthNiche ? "Prontuário" : isBeautyNiche ? "Ficha Técnica" : "Histórico";
+ const recordDrawerTitle = isHealthNiche ? "Prontuário e Evolução" : isBeautyNiche ? "Ficha Técnica & Fórmulas" : "Histórico de Atendimento";
+ const newRecordFieldLabel = isHealthNiche ? "Nova Evolução / Anamnese" : isBeautyNiche ? "Novo Registro / Fórmula" : "Nova Anotação de Atendimento";
+ const passActionLabel = nicheId === "tourism" ? "Voucher" : "Comprovante";
  const [selectedDate, setSelectedDate] = useState<Date>(new Date());
  const [viewMode, setViewMode] = useState<"daily" | "table" | "kanban" | "heatmap">("daily");
  const [selectedAppt, setSelectedAppt] = useState<{ id: string; name: string } | null>(null);
@@ -414,7 +427,7 @@ function AdminAppointmentsPage() {
                             className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer"
                             onClick={() => setSelectedAppt({ id: appt.id, name: appt.guest_name || "Cliente" })}
                           >
-                            <FileText className="size-3.5 mr-1 text-primary" /> Prontuário
+                            <FileText className="size-3.5 mr-1 text-primary" /> {recordActionLabel}
                           </Button>
                           <Button
                             variant="ghost"
@@ -422,7 +435,7 @@ function AdminAppointmentsPage() {
                             className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer"
                             onClick={() => handleOpenCompanion(appt, resourceName)}
                           >
-                            Voucher
+                            {passActionLabel}
                           </Button>
                         </div>
                       </TableCell>
@@ -829,6 +842,8 @@ function AdminAppointmentsPage() {
  isOpen={Boolean(selectedAppt)}
  onClose={() => setSelectedAppt(null)}
  guestName={selectedAppt?.name || "Cliente"}
+ recordTitle={recordDrawerTitle}
+ newRecordLabel={newRecordFieldLabel}
  />
 
  {/* Modal do Cartão Digital 9:16 */}

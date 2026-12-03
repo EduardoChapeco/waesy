@@ -1,4 +1,4 @@
-import type { ContractTemplateDefinition } from "./advanced-contract-templates";
+import type { ContractTemplateDefinition } from "./contract-template-types";
 
 export interface ContractContractorParty {
   name: string;

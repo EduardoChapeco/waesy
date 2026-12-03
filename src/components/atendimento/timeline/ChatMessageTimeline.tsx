@@ -26,9 +26,9 @@ export function ChatMessageTimeline({
   if (loading && messages.length === 0) {
     return (
       <div className="space-y-3 p-4" aria-busy="true" aria-label="Carregando mensagens">
-        <div className="h-12 w-2/3 rounded-lg bg-muted/60 animate-pulse" />
-        <div className="h-12 w-1/2 rounded-lg bg-primary/15 ml-auto animate-pulse" />
-        <div className="h-16 w-3/4 rounded-lg bg-muted/60 animate-pulse" />
+        <div className="h-12 w-2/3 rounded-lg bg-muted/60 animate-pulse motion-reduce:animate-none" />
+        <div className="h-12 w-1/2 rounded-lg bg-primary/15 ml-auto animate-pulse motion-reduce:animate-none" />
+        <div className="h-16 w-3/4 rounded-lg bg-muted/60 animate-pulse motion-reduce:animate-none" />
       </div>
     );
   }
@@ -98,7 +98,7 @@ export function ChatMessageTimeline({
             }`}
           >
             {isInternal && (
-              <div className="flex items-center gap-1.5 text-xs font-semibold mb-1 text-muted-foreground">
+              <div className="flex items-center gap-2 text-xs font-semibold mb-1 text-muted-foreground">
                 <Lock className="size-3.5" />
                 <span>Nota Interna da Equipe</span>
               </div>

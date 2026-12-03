@@ -1354,34 +1354,45 @@ Extraia, consolide e estruture TODAS as informações (incluindo políticas por 
         if (identity.store_id) {
           try {
             const supabase = getServerClient();
-            const { data: erpRow } = await supabase
-              .from("travel_agency_sales_configs")
-              .select("cancellation_policies")
+            const { data: policyRows, error: policyErr } = await supabase
+              .from("agency_contract_cancellation_policies")
+              .select("policy_name, is_default, default_fine_pct, contract_clauses_template")
               .eq("store_id", identity.store_id)
-              .maybeSingle();
-            const policies = Array.isArray((erpRow as any)?.cancellation_policies)
-              ? (erpRow as any).cancellation_policies
-              : [];
-            const defaultPolicy = policies.find((p: any) => p?.isDefault) || policies[0];
+              .order("is_default", { ascending: false })
+              .limit(5);
+            if (policyErr) {
+              console.warn(
+                "[travel-lifecycle] Falha ao consultar agency_contract_cancellation_policies:",
+                policyErr.message,
+              );
+            }
+            const policies = Array.isArray(policyRows) ? policyRows : [];
+            const defaultPolicy =
+              policies.find((p: any) => Boolean(p?.is_default)) || policies[0];
             if (defaultPolicy) {
+              const finePct = Number((defaultPolicy as any).default_fine_pct);
+              const clausesTpl = String((defaultPolicy as any).contract_clauses_template || "").trim();
+              const policyName = String((defaultPolicy as any).policy_name || "Padrão").trim();
               dto.tariff_rules = {
                 ...dto.tariff_rules,
-                agency_penalty_pct:
-                  typeof defaultPolicy.defaultFinePct === "number"
-                    ? defaultPolicy.defaultFinePct
-                    : dto.tariff_rules?.agency_penalty_pct,
+                agency_penalty_pct: Number.isFinite(finePct)
+                  ? finePct
+                  : dto.tariff_rules?.agency_penalty_pct,
                 observations: [
                   dto.tariff_rules?.observations,
-                  defaultPolicy.contractClausesTemplate
-                    ? `Política da Agência (${defaultPolicy.policyName}): ${defaultPolicy.contractClausesTemplate}`
+                  clausesTpl
+                    ? `Política da Agência (${policyName}): ${clausesTpl}`
                     : "",
                 ]
                   .filter(Boolean)
                   .join("\n\n"),
               };
             }
-          } catch {
-            // Segue sem interromper o retorno do OCR
+          } catch (policyLookupErr) {
+            console.warn(
+              "[travel-lifecycle] Erro ao carregar política de cancelamento da agência no OCR:",
+              policyLookupErr instanceof Error ? policyLookupErr.message : policyLookupErr,
+            );
           }
         }
 

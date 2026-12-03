@@ -42,7 +42,7 @@ export function ChatMessageComposer({
               type="button"
               variant="outline"
               onClick={onSelectHsmTemplate}
-              className="h-11 min-h-11 px-3 text-xs shrink-0 gap-1.5 focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-11 min-h-11 px-3 text-xs shrink-0 gap-2 focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Sparkles className="size-4" />
               <span>Selecionar HSM</span>
@@ -58,7 +58,7 @@ export function ChatMessageComposer({
             type="button"
             variant="ghost"
             onClick={onResumeAi}
-            className="h-11 min-h-11 px-3 text-xs shrink-0 gap-1.5 focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-11 min-h-11 px-3 text-xs shrink-0 gap-2 focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Bot className="size-4" />
             <span>Devolver para IA</span>

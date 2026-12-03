@@ -334,7 +334,7 @@ export function AppProfileDocumentsView({
               className={`sm:col-span-2 p-3 rounded-lg border text-xs font-semibold ${
                 passportAlert.level === "expired"
                   ? "border-destructive/40 bg-destructive/10 text-destructive"
-                  : "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300"
+                  : "border-warning/40 bg-warning/10 text-warning-strong"
               }`}
             >
               {passportAlert.text}
@@ -367,7 +367,7 @@ export function AppProfileDocumentsView({
             />
           </div>
 
-          <div className="grid grid-cols-3 gap-2 sm:col-span-2">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:col-span-2">
             <div className="space-y-2">
               <Label htmlFor="app-prof-num" className="text-xs font-bold">
                 Número

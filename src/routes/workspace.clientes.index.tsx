@@ -190,14 +190,16 @@ function CarteiraClientesPage() {
     {
       title: `${t("clients")} Ativos`,
       value: activeCount,
-      description: "Base apta para emissões e viagens",
+      description: isTourism
+        ? "Base apta para emissões e viagens"
+        : "Base ativa para atendimentos e pedidos",
       icon: CheckCircle2,
       color: "emerald",
     },
     {
       title: isTourism ? "Viajantes PF (B2C)" : "Pessoa Física (B2C)",
       value: b2cCount,
-      description: "Passageiros individuais",
+      description: isTourism ? "Passageiros individuais" : "Clientes individuais",
       icon: User,
       color: "amber",
     },
@@ -211,7 +213,9 @@ function CarteiraClientesPage() {
     {
       title: "Documentos com Alerta",
       value: docsExpiringCount,
-      description: "Passaportes ou CNHs a vencer",
+      description: isTourism
+        ? "Passaportes ou CNHs a vencer"
+        : "Documentos ou cadastros a atualizar",
       icon: AlertTriangle,
       color: "rose",
     },

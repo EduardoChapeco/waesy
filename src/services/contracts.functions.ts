@@ -1759,7 +1759,12 @@ export const listUserEnvelopesAndContracts = createServerFn({ method: "GET" }).h
     if (!identity?.id) return [];
 
     // Executa reconciliação automática defensiva
-    await reconcileUserContractsByCpf().catch(() => {});
+    await reconcileUserContractsByCpf().catch((err) => {
+      console.warn(
+        "[contracts.functions] Falha na reconciliação automática de contratos por CPF:",
+        err instanceof Error ? err.message : err,
+      );
+    });
 
     const { data: envelopes, error } = await supabase
       .from("signature_envelopes")

@@ -763,7 +763,7 @@ function WorkspaceTasksPage() {
                     className="inline-flex items-center gap-2 font-mono font-semibold text-primary cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded px-1"
                     title={`Timer ativo: ${activeTimerTask.title}`}
                   >
-                    <Timer className="size-3.5 animate-pulse" />
+                    <Timer className="size-3.5 animate-pulse motion-reduce:animate-none" />
                     <span className="tabular-nums">{clock}</span>
                   </button>
                   <button

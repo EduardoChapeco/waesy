@@ -31,6 +31,7 @@ import { Customer360PrintableDossier } from "@/components/dossier/customer-360-p
 import { recordLeadOrCustomerConsent, revokeConsentAction } from "@/services/legal-telemetry.functions";
 import { generateCustomerAppMagicAccessFn } from "@/services/branded-app.functions";
 import { CANONICAL_LEGAL_POLICIES, type LegalPolicyType, type ConsentRecordItem } from "@/types/legal-consent";
+import { useNicheTranslation } from "@/hooks/use-niche-translation";
 
 export const Route = createFileRoute("/workspace/clientes/$id")({
   head: () => ({ meta: [{ title: "Ficha do Cliente | Workspace" }] }),
@@ -47,8 +48,11 @@ export const Route = createFileRoute("/workspace/clientes/$id")({
 
 function CustomerDetailPage() {
   const data = Route.useLoaderData() as any;
+  const routeCtx = Route.useRouteContext() as any;
   const { id } = Route.useParams();
   const router = useRouter();
+  const { nicheId } = useNicheTranslation(data?.store ?? routeCtx?.store ?? routeCtx?.activeStore);
+  const isTourism = nicheId === "tourism";
 
   const [activeTab, setActiveTab] = useState("timeline");
   const [isBudgetPadOpen, setIsBudgetPadOpen] = useState(false);
@@ -369,35 +373,39 @@ function CustomerDetailPage() {
         title={data.profile.name}
         actions={
           <div className="flex flex-wrap items-center justify-end gap-2">
-            <Button
-              asChild
-              variant="outline"
-              size="sm"
-              className="gap-2 font-bold text-xs min-h-11"
-            >
-              <Link
-                to="/workspace/turismo/cotacoes"
-                search={{
-                  leadName: data.profile.name,
-                  leadPhone: data.profile.phone || undefined,
-                  leadEmail: data.profile.email || undefined,
-                  clientId: data.profile.id,
-                } as any}
-              >
-                <Plane className="size-3.5 text-primary" />
-                Nova Cotação
-              </Link>
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleSharePortalLink}
-              title="Compartilhar Central do Passageiro"
-              className="gap-2 font-bold text-xs min-h-11 text-emerald-600 border-emerald-500/30 hover:bg-emerald-500/10 cursor-pointer"
-            >
-              <Smartphone className="size-3.5" />
-              Central do Passageiro
-            </Button>
+            {isTourism && (
+              <>
+                <Button
+                  asChild
+                  variant="outline"
+                  size="sm"
+                  className="gap-2 font-bold text-xs min-h-11"
+                >
+                  <Link
+                    to="/workspace/turismo/cotacoes"
+                    search={{
+                      leadName: data.profile.name,
+                      leadPhone: data.profile.phone || undefined,
+                      leadEmail: data.profile.email || undefined,
+                      clientId: data.profile.id,
+                    } as any}
+                  >
+                    <Plane className="size-3.5 text-primary" />
+                    Nova Cotação
+                  </Link>
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleSharePortalLink}
+                  title="Compartilhar Central do Passageiro"
+                  className="gap-2 font-bold text-xs min-h-11 text-emerald-600 border-emerald-500/30 hover:bg-emerald-500/10 cursor-pointer"
+                >
+                  <Smartphone className="size-3.5" />
+                  Central do Passageiro
+                </Button>
+              </>
+            )}
             <Button
               asChild
               variant="outline"

@@ -1080,7 +1080,7 @@ function WorkspaceAtendimentoHorariosPage() {
             <Input
               value={newSectorName}
               onChange={(e) => setNewSectorName(e.target.value)}
-              placeholder="Novo setor (ex: Financeiro, Embarques)"
+              placeholder="Novo setor (ex: Financeiro, Atendimento)"
               className="h-11 min-h-11 text-xs flex-1"
             />
             <Button

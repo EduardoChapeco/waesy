@@ -57,7 +57,7 @@ const TRIGGER_META: Record<string, { label: string; icon: any; color: string; de
     label: "Aniversário do Cliente",
     icon: Calendar,
     color: "text-foreground bg-muted border-border",
-    defaultTemplate: "Olá {nome}, preparamos uma condição especial para sua viagem a {destino}: {link_dossie}",
+    defaultTemplate: "Olá {nome}, feliz aniversário! Preparamos uma condição especial para você: {link_dossie}",
   },
   travel_approaching_d7: {
     label: "Contagem para Embarque",
@@ -78,22 +78,22 @@ const TRIGGER_META: Record<string, { label: string; icon: any; color: string; de
     defaultTemplate: "Olá {nome}, seu roteiro em {destino} está disponível: {link_dossie}",
   },
   post_return_nps: {
-    label: "Pesquisa de Retorno",
+    label: "Pesquisa de Satisfação (NPS)",
     icon: MessageSquare,
     color: "text-foreground bg-muted border-border",
-    defaultTemplate: "Olá {nome}, avalie de 0 a 10 sua viagem para {destino}: {link_dossie}",
+    defaultTemplate: "Olá {nome}, avalie de 0 a 10 sua experiência conosco: {link_dossie}",
   },
   quote_followup_24h: {
-    label: "Acompanhamento de Cotação",
+    label: "Acompanhamento de Orçamento / Cotação",
     icon: TrendingUp,
     color: "text-warning-strong bg-muted border-border",
-    defaultTemplate: "Olá {nome}, tarifa atualizada para {destino} em {data_viagem}: {link_dossie}",
+    defaultTemplate: "Olá {nome}, sua proposta está atualizada e disponível aqui: {link_dossie}",
   },
   payment_due_reminder: {
     label: "Cobrança Preventiva / Amigável (Pix)",
     icon: Tag,
     color: "text-primary bg-primary/10 border-primary/30",
-    defaultTemplate: "Olá {nome}, lembramos que a parcela referente a {destino} ({data_viagem}) vence hoje. Acesse seu dossiê: {link_dossie}",
+    defaultTemplate: "Olá {nome}, lembramos que sua parcela vence hoje. Acesse os detalhes para pagamento: {link_dossie}",
   },
   order_paid: {
     label: "Pedido Pago",

@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity } from "@/lib/server-access";
 import { isPlatformAdminIdentity } from "@/lib/identity-core";
@@ -97,15 +98,17 @@ export const listAllSystemOnboardingSteps = createServerFn({ method: "GET" }).ha
  * Salva ou atualiza um passo de onboarding pelo Admin Master.
  */
 export const saveSystemOnboardingStep = createServerFn({ method: "POST" })
-  .validator((d: {
-    id?: string;
-    title: string;
-    description?: string | null;
-    media_url?: string | null;
-    media_type?: "image" | "video";
-    step_order?: number;
-    is_active?: boolean;
-  }) => d)
+  .validator(
+    z.object({
+      id: z.string().uuid().optional(),
+      title: z.string().trim().min(1),
+      description: z.string().optional().nullable(),
+      media_url: z.string().optional().nullable(),
+      media_type: z.enum(["image", "video"]).optional(),
+      step_order: z.number().int().optional(),
+      is_active: z.boolean().optional(),
+    }),
+  )
   .handler(async ({ data }) => {
     const db = getServerClient();
     const identity = await getServerIdentity();
@@ -150,7 +153,7 @@ export const saveSystemOnboardingStep = createServerFn({ method: "POST" })
  * Remove um passo de onboarding pelo Admin Master.
  */
 export const deleteSystemOnboardingStep = createServerFn({ method: "POST" })
-  .validator((d: { id: string }) => d)
+  .validator(z.object({ id: z.string().uuid() }))
   .handler(async ({ data }) => {
     const db = getServerClient();
     const identity = await getServerIdentity();

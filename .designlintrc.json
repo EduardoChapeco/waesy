@@ -275,6 +275,30 @@
       "date": "2026-12-01",
       "expiry": "2028-12-31",
       "approvedBy": "design-system-architect"
+    },
+    {
+      "id": "DL-05",
+      "file": "src/components/tourism/vouchers/VoucherCanvasRenderer.tsx",
+      "reason": "Renderizador de documento A4/PDF white-label com paleta cromatica dinamica escolhida pela agencia",
+      "date": "2026-12-02",
+      "expiry": "2028-12-31",
+      "approvedBy": "design-system-architect"
+    },
+    {
+      "id": "DL-05",
+      "file": "src/components/tourism/vouchers/VoucherWebShowcase.tsx",
+      "reason": "Vitrine web white-label do voucher do viajante com paleta cromatica dinamica da agencia",
+      "date": "2026-12-02",
+      "expiry": "2028-12-31",
+      "approvedBy": "design-system-architect"
+    },
+    {
+      "id": "DL-05",
+      "file": "src/components/tourism/vouchers/VoucherSidebarEditor.tsx",
+      "reason": "Amostras visuais de swatch de cor dinamica no seletor de paleta do Voucher Studio",
+      "date": "2026-12-02",
+      "expiry": "2028-12-31",
+      "approvedBy": "design-system-architect"
     }
   ]
 }

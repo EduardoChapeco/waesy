@@ -592,10 +592,18 @@ export default function WorkspaceTurismoCockpitPage() {
             (selectedLead?.full_name && p.customer_name === selectedLead.full_name),
         );
         if (linkedProposal?.id) {
-          await convertProposalToTrip({ data: { proposalId: linkedProposal.id } }).catch(() => null);
-          queryClient.invalidateQueries({ queryKey: ["tourism-trips-list"] });
-          queryClient.invalidateQueries({ queryKey: ["tourism-departures-list"] });
-          queryClient.invalidateQueries({ queryKey: ["tourism-financial-sheets"] });
+          try {
+            await convertProposalToTrip({ data: { proposalId: linkedProposal.id } });
+            queryClient.invalidateQueries({ queryKey: ["tourism-trips-list"] });
+            queryClient.invalidateQueries({ queryKey: ["tourism-departures-list"] });
+            queryClient.invalidateQueries({ queryKey: ["tourism-financial-sheets"] });
+          } catch (convertErr: any) {
+            console.warn("[workspace.turismo.index] Falha ao converter proposta em viagem:", convertErr);
+            toast.error(
+              convertErr?.message ||
+                "Oportunidade marcada como ganha, mas houve falha ao converter a proposta em viagem.",
+            );
+          }
         }
       }
 

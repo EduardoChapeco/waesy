@@ -5,31 +5,17 @@
  */
 
 import { EXCELENCIA_TOUR_49_CLAUSES_TEMPLATE } from "./excelencia-tour-49-clauses-template";
+import type {
+  ContractClause,
+  ContractVariableDefinition,
+  ContractTemplateDefinition,
+} from "./contract-template-types";
 
-export interface ContractClause {
-  order: number;
-  title: string;
-  content: string;
-  is_mandatory: boolean;
-}
-
-export interface ContractVariableDefinition {
-  key: string;
-  label: string;
-  type: "text" | "number" | "currency" | "date" | "document" | "select";
-  default_value?: string;
-  options?: string[];
-}
-
-export interface ContractTemplateDefinition {
-  id: string;
-  title: string;
-  category: string;
-  summary: string;
-  legal_framework: string;
-  variables_schema: ContractVariableDefinition[];
-  clauses: ContractClause[];
-}
+export type {
+  ContractClause,
+  ContractVariableDefinition,
+  ContractTemplateDefinition,
+};
 
 export const ADVANCED_CONTRACT_TEMPLATES: ContractTemplateDefinition[] = [
   // ── 1. PRESTAÇÃO DE SERVIÇOS GERAIS & EMPRESARIAIS ──

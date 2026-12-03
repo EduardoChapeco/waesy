@@ -108,16 +108,16 @@ export function VoucherCanvasRenderer({
 
           <div className="flex items-center gap-4 text-right">
             <div className="space-y-1">
-              <div className="flex items-center justify-end gap-1.5 flex-wrap">
+              <div className="flex items-center justify-end gap-2 flex-wrap">
                 <div
-                  className="inline-block px-2.5 py-1 rounded-md text-xs font-mono font-bold"
+                  className="inline-block px-3 py-1 rounded-md text-xs font-mono font-bold"
                   style={{ backgroundColor: theme.softAccentBg, color: theme.accentHex }}
                 >
                   {voucherCode}
                 </div>
                 {generalLocator && (
                   <div
-                    className="inline-block px-2.5 py-1 rounded-md text-xs font-mono font-bold border"
+                    className="inline-block px-3 py-1 rounded-md text-xs font-mono font-bold border"
                     style={{ borderColor, color: primaryText }}
                   >
                     LOC: {generalLocator}
@@ -136,7 +136,7 @@ export function VoucherCanvasRenderer({
               <img
                 src={qrDataUri}
                 alt={`QR ${voucherCode}`}
-                className="size-16 rounded-lg bg-white p-1 border border-border/50 shrink-0"
+                className="size-16 rounded-lg bg-card p-1 border border-border/50 shrink-0"
               />
             )}
           </div>
@@ -156,12 +156,12 @@ export function VoucherCanvasRenderer({
 
         {/* Passageiros */}
         {passengers.length > 0 && (
-          <div className="space-y-2.5">
+          <div className="space-y-3">
             <div className="flex items-center gap-2">
               <Users className="size-4" style={{ color: theme.accentHex }} />
               <span className="text-xs font-mono font-bold uppercase tracking-wider">Passageiros</span>
             </div>
-            <div className={cn("grid gap-2.5", isStory ? "grid-cols-1" : "grid-cols-2")}>
+            <div className={cn("grid gap-3", isStory ? "grid-cols-1" : "grid-cols-2")}>
               {passengers.map((p: any, i: number) => (
                 <div
                   key={i}
@@ -186,16 +186,16 @@ export function VoucherCanvasRenderer({
 
         {/* Voos */}
         {flights.length > 0 && (
-          <div className="space-y-2.5">
+          <div className="space-y-3">
             <div className="flex items-center gap-2">
               <Plane className="size-4" style={{ color: theme.accentHex }} />
               <span className="text-xs font-mono font-bold uppercase tracking-wider">Voos e Conexões</span>
             </div>
-            <div className="space-y-2.5">
+            <div className="space-y-3">
               {flights.map((f: any, i: number) => (
                 <div
                   key={i}
-                  className="p-3.5 rounded-xl border space-y-2 text-xs"
+                  className="p-4 rounded-xl border space-y-2 text-xs"
                   style={{
                     backgroundColor: cardSurfaceBg,
                     borderColor,
@@ -211,7 +211,7 @@ export function VoucherCanvasRenderer({
                       </span>
                     )}
                   </div>
-                  <div className="grid grid-cols-4 gap-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     <div>
                       <span className="block opacity-70">Cia / Voo</span>
                       <span className="font-semibold">{[f.airline, f.flight_number || f.flightNumber].filter(Boolean).join(" ") || "—"}</span>
@@ -249,16 +249,16 @@ export function VoucherCanvasRenderer({
 
         {/* Hospedagem */}
         {hotels.length > 0 && (
-          <div className="space-y-2.5">
+          <div className="space-y-3">
             <div className="flex items-center gap-2">
               <Building2 className="size-4" style={{ color: theme.accentHex }} />
               <span className="text-xs font-mono font-bold uppercase tracking-wider">Hospedagens</span>
             </div>
-            <div className="space-y-2.5">
+            <div className="space-y-3">
               {hotels.map((h: any, i: number) => (
                 <div
                   key={i}
-                  className="p-3.5 rounded-xl border space-y-2 text-xs"
+                  className="p-4 rounded-xl border space-y-2 text-xs"
                   style={{
                     backgroundColor: cardSurfaceBg,
                     borderColor,
@@ -272,7 +272,7 @@ export function VoucherCanvasRenderer({
                       </span>
                     )}
                   </div>
-                  <div className="grid grid-cols-4 gap-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     <div>
                       <span className="block opacity-70">Check-in</span>
                       <span className="font-semibold">{formatDateBr(h.checkin || h.checkInDate) || "—"}</span>
@@ -359,18 +359,18 @@ export function VoucherCanvasRenderer({
               <Calendar className="size-4" style={{ color: theme.accentHex }} />
               <span className="text-xs font-mono font-bold uppercase tracking-wider">Roteiro</span>
             </div>
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               {itinerary.slice(0, 8).map((day: any, i: number) => (
                 <div
                   key={i}
-                  className="p-2.5 rounded-lg border text-xs"
+                  className="p-3 rounded-lg border text-xs"
                   style={{
                     backgroundColor: cardSurfaceBg,
                     borderColor,
                   }}
                 >
                   <span className="font-bold">Dia {day.day_number || i + 1}: {day.title}</span>
-                  {day.description && <p className="opacity-80 mt-0.5">{day.description}</p>}
+                  {day.description && <p className="opacity-80 mt-1">{day.description}</p>}
                 </div>
               ))}
             </div>
@@ -380,7 +380,7 @@ export function VoucherCanvasRenderer({
         {/* Seguro & Orientações */}
         {(voucher?.insurance?.provider || studioConfig?.traveler_notes) && (
           <div
-            className="p-3.5 rounded-xl border text-xs space-y-1.5"
+            className="p-4 rounded-xl border text-xs space-y-2"
             style={{
               backgroundColor: cardSurfaceBg,
               borderColor,

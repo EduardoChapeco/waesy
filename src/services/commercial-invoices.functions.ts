@@ -11,7 +11,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient, getAnonServerClient } from "@/lib/supabase";
-import { requireStaff, getServerIdentity } from "@/lib/server-access";
+import { requireStaff, getServerIdentity, assertStoreAccess } from "@/lib/server-access";
 import { interpolateContractVariables } from "@/lib/contracts/contract-semantic-dictionary";
 import { compileContractDocument } from "@/lib/contracts/contract-compiler";
 import { normalizeCustomFieldMap } from "@/lib/niches/unified-field-bridge";
@@ -115,6 +115,7 @@ export const getNextInvoiceSequence = createServerFn({ method: "POST" })
     if (!storeId) {
       throw new Error("Loja não encontrada no contexto autenticado.");
     }
+    await assertStoreAccess(identity, storeId);
 
     const supabase = getServerClient();
     const { data: seqData, error } = await supabase.rpc(
@@ -175,6 +176,7 @@ export const getStoreCommercialPaymentConfig = createServerFn({ method: "POST" }
     if (!storeId) {
       throw new Error("Loja não identificada.");
     }
+    await assertStoreAccess(identity, storeId);
 
     const supabase = getServerClient();
 
@@ -294,6 +296,7 @@ export const createCommercialInvoice = createServerFn({ method: "POST" })
     if (!storeId) {
       throw new Error("Loja não associada.");
     }
+    await assertStoreAccess(identity, storeId);
 
     const supabase = getServerClient();
 

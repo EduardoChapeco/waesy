@@ -47,6 +47,7 @@ export interface OmniPageRendererProps {
   activeCity?: string | null;
   onAddToCart?: (productId: string) => void;
   isBrandedApp?: boolean;
+  embedded?: boolean;
 }
 
 export const OmniPageRenderer: React.FC<OmniPageRendererProps> = ({

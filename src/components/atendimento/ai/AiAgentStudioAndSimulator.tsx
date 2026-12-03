@@ -80,8 +80,8 @@ export function AiAgentStudioAndSimulator({
   if (loading) {
     return (
       <section className="rounded-xl border border-border bg-card p-6 space-y-4" aria-busy="true">
-        <div className="h-6 w-52 rounded bg-muted animate-pulse" />
-        <div className="h-32 w-full rounded bg-muted animate-pulse" />
+        <div className="h-6 w-52 rounded bg-muted animate-pulse motion-reduce:animate-none" />
+        <div className="h-32 w-full rounded bg-muted animate-pulse motion-reduce:animate-none" />
       </section>
     );
   }
@@ -120,19 +120,19 @@ export function AiAgentStudioAndSimulator({
 
       <Tabs defaultValue="simulator" className="space-y-4">
         <TabsList className="grid grid-cols-2 sm:grid-cols-4 w-full h-auto gap-1">
-          <TabsTrigger value="simulator" className="min-h-11 gap-1.5 text-xs">
+          <TabsTrigger value="simulator" className="min-h-11 gap-2 text-xs">
             <Play className="size-4" />
             <span>Simulador</span>
           </TabsTrigger>
-          <TabsTrigger value="templates" className="min-h-11 gap-1.5 text-xs">
+          <TabsTrigger value="templates" className="min-h-11 gap-2 text-xs">
             <FileText className="size-4" />
             <span>Templates ({templates.length})</span>
           </TabsTrigger>
-          <TabsTrigger value="rag" className="min-h-11 gap-1.5 text-xs">
+          <TabsTrigger value="rag" className="min-h-11 gap-2 text-xs">
             <BookOpen className="size-4" />
             <span>Base RAG ({knowledgeDocs.length})</span>
           </TabsTrigger>
-          <TabsTrigger value="traces" className="min-h-11 gap-1.5 text-xs">
+          <TabsTrigger value="traces" className="min-h-11 gap-2 text-xs">
             <Activity className="size-4" />
             <span>Traces ({traces.length})</span>
           </TabsTrigger>

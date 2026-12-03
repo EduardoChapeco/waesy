@@ -7,7 +7,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient, getAnonServerClient } from "@/lib/supabase";
 import { getCurrentIdentity } from "@/services/cart-helpers";
-import { getServerIdentity } from "@/lib/server-access";
+import { getServerIdentity, requireStaff, assertStoreAccess } from "@/lib/server-access";
 import { createCanonicalQuoteSession } from "@/services/travel-quote-session.service";
 import {
   parseExperienceMetaDescription,
@@ -1560,6 +1560,8 @@ export const saveTourRoomingAllocation = createServerFn({ method: "POST" })
     })
   )
   .handler(async ({ data }) => {
+    const identity = await requireStaff();
+    await assertStoreAccess(identity, data.store_id);
     const supabase = getServerClient();
     const { data: inserted, error } = await supabase
       .from("travel_rooming_allocations")
@@ -1598,6 +1600,8 @@ export const listOperatorCommissions = createServerFn({ method: "GET" })
     })
   )
   .handler(async ({ data }) => {
+    const identity = await requireStaff();
+    await assertStoreAccess(identity, data.storeId);
     const supabase = getServerClient();
     let query = supabase
       .from("travel_operator_commissions")
@@ -1634,6 +1638,8 @@ export const createOperatorCommission = createServerFn({ method: "POST" })
     })
   )
   .handler(async ({ data }) => {
+    const identity = await requireStaff();
+    await assertStoreAccess(identity, data.store_id);
     const supabase = getServerClient();
     const commissionAmountCents = Math.round((data.gross_amount_cents * data.commission_rate_percent) / 100);
 
@@ -1680,14 +1686,23 @@ export const updateOperatorCommissionStatus = createServerFn({ method: "POST" })
     })
   )
   .handler(async ({ data }) => {
+    const identity = await requireStaff();
     const supabase = getServerClient();
     const patch: Record<string, any> = { status: data.status, updated_at: new Date().toISOString() };
     if (data.notes !== undefined) patch.notes = data.notes;
 
-    const { error } = await supabase
+    let updateQuery = supabase
       .from("travel_operator_commissions")
       .update(patch)
       .eq("id", data.id);
+    if (!identity.isPlatformAdmin) {
+      if (!identity.store_id) {
+        throw new Error("Acesso negado: loja não identificada.");
+      }
+      updateQuery = updateQuery.eq("store_id", identity.store_id);
+    }
+
+    const { error } = await updateQuery;
 
     if (error) {
       throw new Error(`Erro ao atualizar status da comissão: ${error.message}`);
@@ -1702,6 +1717,8 @@ export const updateOperatorCommissionStatus = createServerFn({ method: "POST" })
 export const listFlightReaccommodations = createServerFn({ method: "GET" })
   .validator(z.object({ storeId: z.string().uuid() }))
   .handler(async ({ data: { storeId } }) => {
+    const identity = await requireStaff();
+    await assertStoreAccess(identity, storeId);
     const supabase = getServerClient();
     const { data, error } = await supabase
       .from("travel_flight_reaccommodations")
@@ -1732,6 +1749,8 @@ export const createFlightReaccommodation = createServerFn({ method: "POST" })
     })
   )
   .handler(async ({ data }) => {
+    const identity = await requireStaff();
+    await assertStoreAccess(identity, data.store_id);
     const supabase = getServerClient();
     const { data: inserted, error } = await supabase
       .from("travel_flight_reaccommodations")
@@ -1760,14 +1779,22 @@ export const createFlightReaccommodation = createServerFn({ method: "POST" })
 export const markFlightReaccommodationNotified = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.string().uuid() }))
   .handler(async ({ data: { id } }) => {
+    const identity = await requireStaff();
     const supabase = getServerClient();
-    const { error } = await supabase
+    let updateQuery = supabase
       .from("travel_flight_reaccommodations")
       .update({
         passenger_notified: true,
         notification_timestamp: new Date().toISOString(),
       })
       .eq("id", id);
+    if (!identity.isPlatformAdmin) {
+      if (!identity.store_id) {
+        throw new Error("Acesso negado: loja não identificada.");
+      }
+      updateQuery = updateQuery.eq("store_id", identity.store_id);
+    }
+    const { error } = await updateQuery;
 
     if (error) {
       throw new Error(`Erro ao registrar notificação: ${error.message}`);

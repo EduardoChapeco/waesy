@@ -29,7 +29,7 @@ export function ProductEditorStickyBar({
 
   return (
     <div className="sticky bottom-4 z-30 mt-6 flex justify-end pointer-events-none animate-in fade-in slide-in-from-bottom-3 duration-200">
-      <div className="pointer-events-auto w-full bg-card/95 backdrop-blur-sm border border-border rounded-xl p-3 flex items-center justify-between gap-3 shadow-sm">
+      <div className="pointer-events-auto w-full bg-card/95 backdrop-blur-sm border border-border rounded-xl p-3 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <Badge
             variant={isDraft ? "secondary" : "default"}

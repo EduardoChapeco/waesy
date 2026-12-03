@@ -2655,7 +2655,7 @@ export function getMasterSidebarPillars(
         .filter((g) => {
           if (hideActivationPillar && g.id === "activation") return false;
           if ((g.id === "gastro-orders" || g.id === "gastro-catalog") && nicheId !== "gastronomy") return false;
-          if (g.id.startsWith("tourism-") && nicheId !== "tourism") return false;
+          if (g.id.startsWith("tourism-") && g.id !== "tourism-strategy" && nicheId !== "tourism") return false;
           return true;
         })
         .map((g) => ({

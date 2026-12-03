@@ -1277,7 +1277,7 @@ function TravelSalesFinancialCompositionPage() {
             {monthlyClosings.length > 0 && (
               <div className="flex flex-wrap gap-2">
                 {monthlyClosings.slice(0, 6).map((c) => (
-                  <Badge key={c.id || c.competence_month} variant="outline" className="text-xs font-mono py-1.5 px-3">
+                  <Badge key={c.id || c.competence_month} variant="outline" className="text-xs font-mono py-2 px-3">
                     {String(c.competence_month).slice(0, 7)} · {c.status === "closed" ? "Fechada" : c.status}
                   </Badge>
                 ))}

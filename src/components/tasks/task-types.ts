@@ -133,7 +133,7 @@ export const CONTEXT_TYPE_LABELS: Record<TaskContextType, string> = {
   lead: "Lead / Oportunidade",
   group_tour: "Pacote de Viagem",
   table: "Mesa / Comanda",
-  customer: "Cliente / Passageiro",
+  customer: "Cliente",
   inventory: "Estoque / Fornecedor",
   lawsuit: "Processo / Jurídico",
   contract: "Contrato / SignFlow",

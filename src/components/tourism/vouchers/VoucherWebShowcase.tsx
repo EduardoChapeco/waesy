@@ -455,7 +455,7 @@ export function VoucherWebShowcase({
               {passengers.map((p: any, idx: number) => (
                 <div
                   key={idx}
-                  className="p-3.5 rounded-xl flex items-center justify-between gap-3"
+                  className="p-4 rounded-xl flex items-center justify-between gap-3"
                   style={{ backgroundColor: theme.cardAltBg }}
                 >
                   <div className="min-w-0">
@@ -651,7 +651,7 @@ export function VoucherWebShowcase({
                 </div>
                 <div className="space-y-3">
                   {transfers.map((t: any, idx: number) => (
-                    <div key={idx} className="p-3.5 rounded-xl space-y-1.5" style={{ backgroundColor: theme.cardAltBg }}>
+                    <div key={idx} className="p-4 rounded-xl space-y-2" style={{ backgroundColor: theme.cardAltBg }}>
                       <div className="flex items-center justify-between gap-2">
                         <p className="text-sm font-bold">{t.type || t.name || "Transfer Executivo"}</p>
                         {(t.confirmation || t.confirmationCode) && (
@@ -693,7 +693,7 @@ export function VoucherWebShowcase({
                 </div>
                 <div className="space-y-3">
                   {tours.map((tour: any, idx: number) => (
-                    <div key={idx} className="p-3.5 rounded-xl flex gap-3 items-start" style={{ backgroundColor: theme.cardAltBg }}>
+                    <div key={idx} className="p-4 rounded-xl flex gap-3 items-start" style={{ backgroundColor: theme.cardAltBg }}>
                       {tour.photo_url && (
                         <img
                           src={tour.photo_url}
@@ -727,7 +727,7 @@ export function VoucherWebShowcase({
             </div>
             <div className="space-y-3">
               {itinerary.map((day: any, idx: number) => (
-                <div key={idx} className="p-4 rounded-xl space-y-1.5" style={{ backgroundColor: theme.cardAltBg }}>
+                <div key={idx} className="p-4 rounded-xl space-y-2" style={{ backgroundColor: theme.cardAltBg }}>
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge
                       className="font-mono text-xs font-bold"
@@ -829,14 +829,14 @@ export function VoucherWebShowcase({
             </div>
           )}
 
-          <div className="space-y-2.5">
+          <div className="space-y-3">
             {rules.map((rule, idx) => (
               <div
                 key={idx}
-                className="p-3.5 rounded-xl flex items-start gap-3"
+                className="p-4 rounded-xl flex items-start gap-3"
                 style={{ backgroundColor: theme.cardAltBg }}
               >
-                <CheckCircle2 className="size-4 shrink-0 mt-0.5" style={{ color: theme.accentHex }} />
+                <CheckCircle2 className="size-4 shrink-0 mt-1" style={{ color: theme.accentHex }} />
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-xs font-bold">{rule.title}</p>
@@ -888,7 +888,7 @@ export function VoucherWebShowcase({
                       <Button
                         asChild
                         size="sm"
-                        className="h-11 min-h-11 rounded-xl font-bold text-xs gap-1.5 shrink-0"
+                        className="h-11 min-h-11 rounded-xl font-bold text-xs gap-2 shrink-0"
                         style={{ backgroundColor: theme.accentHex, color: theme.accentTextOn }}
                       >
                         <a

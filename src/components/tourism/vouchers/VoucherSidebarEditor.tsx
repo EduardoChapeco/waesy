@@ -163,28 +163,28 @@ export function VoucherSidebarEditor({
       <Tabs value={activeTab} onValueChange={handleTabSelect} className="flex-1 flex flex-col min-h-0">
         <div className="px-3 pt-2 pb-1 border-b border-border/60 shrink-0 overflow-x-auto scrollbar-waesy">
           <TabsList className="inline-flex h-auto gap-1 bg-muted/50 p-1 rounded-lg w-max">
-            <TabsTrigger value="geral" className="text-xs px-2.5 py-1.5 gap-1.5">
+            <TabsTrigger value="geral" className="text-xs px-3 py-2 gap-2">
               <Compass className="size-3.5" /> Geral
             </TabsTrigger>
-            <TabsTrigger value="pax" className="text-xs px-2.5 py-1.5 gap-1.5">
+            <TabsTrigger value="pax" className="text-xs px-3 py-2 gap-2">
               <Users className="size-3.5" /> Viajantes
             </TabsTrigger>
-            <TabsTrigger value="voos" className="text-xs px-2.5 py-1.5 gap-1.5">
+            <TabsTrigger value="voos" className="text-xs px-3 py-2 gap-2">
               <Plane className="size-3.5" /> Voos
             </TabsTrigger>
-            <TabsTrigger value="hoteis" className="text-xs px-2.5 py-1.5 gap-1.5">
+            <TabsTrigger value="hoteis" className="text-xs px-3 py-2 gap-2">
               <Building2 className="size-3.5" /> Hotéis
             </TabsTrigger>
-            <TabsTrigger value="servicos" className="text-xs px-2.5 py-1.5 gap-1.5">
+            <TabsTrigger value="servicos" className="text-xs px-3 py-2 gap-2">
               <Car className="size-3.5" /> Transfers
             </TabsTrigger>
-            <TabsTrigger value="roteiro" className="text-xs px-2.5 py-1.5 gap-1.5">
+            <TabsTrigger value="roteiro" className="text-xs px-3 py-2 gap-2">
               <Calendar className="size-3.5" /> Roteiro
             </TabsTrigger>
-            <TabsTrigger value="apoio" className="text-xs px-2.5 py-1.5 gap-1.5">
+            <TabsTrigger value="apoio" className="text-xs px-3 py-2 gap-2">
               <ShieldCheck className="size-3.5" /> Apoio
             </TabsTrigger>
-            <TabsTrigger value="design" className="text-xs px-2.5 py-1.5 gap-1.5">
+            <TabsTrigger value="design" className="text-xs px-3 py-2 gap-2">
               <Palette className="size-3.5" /> Design
             </TabsTrigger>
           </TabsList>
@@ -193,7 +193,7 @@ export function VoucherSidebarEditor({
         <div className="flex-1 overflow-y-auto p-4 space-y-4 scrollbar-waesy">
           {/* ── 1. GERAL & MÍDIAS ── */}
           <TabsContent value="geral" className="mt-0 space-y-4">
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <Label className="text-xs font-semibold">Destino / Título do Voucher</Label>
               <Input
                 value={voucher.destination}
@@ -203,7 +203,7 @@ export function VoucherSidebarEditor({
               />
             </div>
 
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <Label className="text-xs font-semibold">Subtítulo ou Período</Label>
               <Input
                 value={voucher.studio_config?.subtitle || ""}
@@ -213,7 +213,7 @@ export function VoucherSidebarEditor({
               />
             </div>
 
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <Label className="text-xs font-semibold">Localizador Geral / Reserva Principal</Label>
               <Input
                 value={voucher.studio_config?.general_locator || ""}
@@ -223,7 +223,7 @@ export function VoucherSidebarEditor({
               />
             </div>
 
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <Label className="text-xs font-semibold">Tipo de Voucher</Label>
               <Select
                 value={voucher.voucher_type || "package"}
@@ -242,7 +242,7 @@ export function VoucherSidebarEditor({
               </Select>
             </div>
 
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <Label className="text-xs font-semibold">Vincular à Viagem (Minhas Viagens)</Label>
               <Select
                 value={voucher.trip_id || "__none__"}
@@ -275,7 +275,7 @@ export function VoucherSidebarEditor({
                       variant="outline"
                       size="sm"
                       onClick={() => setShowQuickTripForm(true)}
-                      className="w-full h-10 text-xs font-bold gap-1.5"
+                      className="w-full h-11 min-h-11 sm:h-10 sm:min-h-10 text-xs font-bold gap-2"
                     >
                       <Plus className="size-3.5" />
                       <span>Criar Viagem e Gerar Link Único</span>
@@ -287,26 +287,26 @@ export function VoucherSidebarEditor({
                         value={quickClientName}
                         onChange={(e) => setQuickClientName(e.target.value)}
                         placeholder="Nome completo do cliente *"
-                        className="h-10"
+                        className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                       />
                       <Input
                         value={quickClientEmail}
                         onChange={(e) => setQuickClientEmail(e.target.value)}
                         placeholder="E-mail do cliente (para login)"
-                        className="h-10"
+                        className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                       />
                       <div className="grid grid-cols-2 gap-2">
                         <Input
                           value={quickClientPhone}
                           onChange={(e) => setQuickClientPhone(e.target.value)}
                           placeholder="WhatsApp"
-                          className="h-10"
+                          className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                         />
                         <Input
                           value={quickClientDoc}
                           onChange={(e) => setQuickClientDoc(e.target.value)}
                           placeholder="CPF"
-                          className="h-10"
+                          className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                         />
                       </div>
                       <div className="flex gap-2">
@@ -315,7 +315,7 @@ export function VoucherSidebarEditor({
                           variant="outline"
                           size="sm"
                           onClick={() => setShowQuickTripForm(false)}
-                          className="flex-1 h-9 text-xs"
+                          className="flex-1 h-11 min-h-11 sm:h-9 sm:min-h-9 text-xs"
                         >
                           Cancelar
                         </Button>
@@ -324,7 +324,7 @@ export function VoucherSidebarEditor({
                           size="sm"
                           disabled={isLinkingTrip}
                           onClick={() => void handleCreateQuickTrip()}
-                          className="flex-1 h-9 text-xs font-bold"
+                          className="flex-1 h-11 min-h-11 sm:h-9 sm:min-h-9 text-xs font-bold"
                         >
                           {isLinkingTrip ? "Vinculando..." : "Confirmar"}
                         </Button>
@@ -335,7 +335,7 @@ export function VoucherSidebarEditor({
               )}
             </div>
 
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <Label className="text-xs font-semibold">Foto de Capa do Destino</Label>
               <ImageUpload
                 value={voucher.cover_image_url || ""}
@@ -381,14 +381,14 @@ export function VoucherSidebarEditor({
                     passengers: [...voucher.passengers, { name: "", document: "", seat: "" }],
                   })
                 }
-                className="h-9 gap-1.5 text-xs"
+                className="h-11 min-h-11 sm:h-9 sm:min-h-9 gap-2 text-xs"
               >
                 <Plus className="size-3.5" /> Adicionar
               </Button>
             </div>
 
             {voucher.passengers.map((p, idx) => (
-              <div key={idx} className="p-3 rounded-xl border border-border/80 bg-muted/20 space-y-2.5">
+              <div key={idx} className="p-3 rounded-xl border border-border/80 bg-muted/20 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold text-muted-foreground">Viajante #{idx + 1}</span>
                   <Button
@@ -414,7 +414,7 @@ export function VoucherSidebarEditor({
                     onChange({ ...voucher, passengers: next });
                   }}
                   placeholder="Nome completo"
-                  className="h-10"
+                  className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                 />
                 <div className="grid grid-cols-2 gap-2">
                   <Input
@@ -425,7 +425,7 @@ export function VoucherSidebarEditor({
                       onChange({ ...voucher, passengers: next });
                     }}
                     placeholder="CPF / Passaporte"
-                    className="h-10"
+                    className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                   />
                   <Input
                     value={p.seat || ""}
@@ -435,7 +435,7 @@ export function VoucherSidebarEditor({
                       onChange({ ...voucher, passengers: next });
                     }}
                     placeholder="Assento (opcional)"
-                    className="h-10"
+                    className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                   />
                 </div>
               </div>
@@ -472,14 +472,14 @@ export function VoucherSidebarEditor({
                     ],
                   })
                 }
-                className="h-9 gap-1.5 text-xs"
+                className="h-11 min-h-11 sm:h-9 sm:min-h-9 gap-2 text-xs"
               >
                 <Plus className="size-3.5" /> Adicionar Voo
               </Button>
             </div>
 
             {voucher.flights.map((f, idx) => (
-              <div key={idx} className="p-3 rounded-xl border border-border/80 bg-muted/20 space-y-2.5">
+              <div key={idx} className="p-3 rounded-xl border border-border/80 bg-muted/20 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-muted-foreground">Voo #{idx + 1}</span>
                   <Button
@@ -503,7 +503,7 @@ export function VoucherSidebarEditor({
                       onChange({ ...voucher, flights: next });
                     }}
                     placeholder="Cia Aérea (ex: Azul)"
-                    className="h-10"
+                    className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                   />
                   <Input
                     value={f.flight_number || f.flightNumber || ""}
@@ -513,7 +513,7 @@ export function VoucherSidebarEditor({
                       onChange({ ...voucher, flights: next });
                     }}
                     placeholder="Nº Voo (ex: 4498)"
-                    className="h-10"
+                    className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -525,7 +525,7 @@ export function VoucherSidebarEditor({
                       onChange({ ...voucher, flights: next });
                     }}
                     placeholder="Origem (ex: XAP)"
-                    className="h-10"
+                    className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                   />
                   <Input
                     value={f.destination || ""}
@@ -535,10 +535,10 @@ export function VoucherSidebarEditor({
                       onChange({ ...voucher, flights: next });
                     }}
                     placeholder="Destino (ex: REC)"
-                    className="h-10"
+                    className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                   />
                 </div>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <Input
                     type="date"
                     value={(f.date || f.departureDate || "").slice(0, 10)}
@@ -547,7 +547,7 @@ export function VoucherSidebarEditor({
                       next[idx] = { ...next[idx], date: e.target.value };
                       onChange({ ...voucher, flights: next });
                     }}
-                    className="h-10"
+                    className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                   />
                   <Input
                     value={f.departure_time || f.departureTime || ""}
@@ -557,7 +557,7 @@ export function VoucherSidebarEditor({
                       onChange({ ...voucher, flights: next });
                     }}
                     placeholder="Saída 05:30"
-                    className="h-10"
+                    className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                   />
                   <Input
                     value={f.arrival_time || f.arrivalTime || ""}
@@ -567,7 +567,7 @@ export function VoucherSidebarEditor({
                       onChange({ ...voucher, flights: next });
                     }}
                     placeholder="Chegada 06:55"
-                    className="h-10"
+                    className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -579,7 +579,7 @@ export function VoucherSidebarEditor({
                       onChange({ ...voucher, flights: next });
                     }}
                     placeholder="Localizador (PNR)"
-                    className="h-10"
+                    className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                   />
                   <Input
                     value={f.baggage || ""}
@@ -589,10 +589,10 @@ export function VoucherSidebarEditor({
                       onChange({ ...voucher, flights: next });
                     }}
                     placeholder="Bagagem"
-                    className="h-10"
+                    className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                   />
                 </div>
-                <div className="grid grid-cols-4 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   <Input
                     value={f.class || f.cabinClass || ""}
                     onChange={(e) => {
@@ -601,7 +601,7 @@ export function VoucherSidebarEditor({
                       onChange({ ...voucher, flights: next });
                     }}
                     placeholder="Classe"
-                    className="h-10"
+                    className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                   />
                   <Input
                     value={f.seat || ""}
@@ -611,7 +611,7 @@ export function VoucherSidebarEditor({
                       onChange({ ...voucher, flights: next });
                     }}
                     placeholder="Assento"
-                    className="h-10"
+                    className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                   />
                   <Input
                     value={f.terminal || ""}
@@ -621,7 +621,7 @@ export function VoucherSidebarEditor({
                       onChange({ ...voucher, flights: next });
                     }}
                     placeholder="Term."
-                    className="h-10"
+                    className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                   />
                   <Input
                     value={f.gate || ""}
@@ -631,7 +631,7 @@ export function VoucherSidebarEditor({
                       onChange({ ...voucher, flights: next });
                     }}
                     placeholder="Portão"
-                    className="h-10"
+                    className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                   />
                 </div>
               </div>
@@ -657,14 +657,14 @@ export function VoucherSidebarEditor({
                     ],
                   })
                 }
-                className="h-9 gap-1.5 text-xs"
+                className="h-11 min-h-11 sm:h-9 sm:min-h-9 gap-2 text-xs"
               >
                 <Plus className="size-3.5" /> Adicionar Hotel
               </Button>
             </div>
 
             {voucher.hotels.map((h, idx) => (
-              <div key={idx} className="p-3 rounded-xl border border-border/80 bg-muted/20 space-y-2.5">
+              <div key={idx} className="p-3 rounded-xl border border-border/80 bg-muted/20 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-muted-foreground">Hotel #{idx + 1}</span>
                   <Button
@@ -687,7 +687,7 @@ export function VoucherSidebarEditor({
                     onChange({ ...voucher, hotels: next });
                   }}
                   placeholder="Nome do Hotel / Pousada"
-                  className="h-10"
+                  className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                 />
                 <div className="grid grid-cols-2 gap-2">
                   <Input
@@ -698,7 +698,7 @@ export function VoucherSidebarEditor({
                       onChange({ ...voucher, hotels: next });
                     }}
                     placeholder="Cidade"
-                    className="h-10"
+                    className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                   />
                   <Input
                     value={h.confirmation || h.confirmationCode || ""}
@@ -708,7 +708,7 @@ export function VoucherSidebarEditor({
                       onChange({ ...voucher, hotels: next });
                     }}
                     placeholder="Código Reserva"
-                    className="h-10"
+                    className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -720,7 +720,7 @@ export function VoucherSidebarEditor({
                       next[idx] = { ...next[idx], checkin: e.target.value };
                       onChange({ ...voucher, hotels: next });
                     }}
-                    className="h-10"
+                    className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                   />
                   <Input
                     type="date"
@@ -730,7 +730,7 @@ export function VoucherSidebarEditor({
                       next[idx] = { ...next[idx], checkout: e.target.value };
                       onChange({ ...voucher, hotels: next });
                     }}
-                    className="h-10"
+                    className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -742,7 +742,7 @@ export function VoucherSidebarEditor({
                       onChange({ ...voucher, hotels: next });
                     }}
                     placeholder="Acomodação"
-                    className="h-10"
+                    className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                   />
                   <Input
                     value={h.meal_plan || h.boardBasis || ""}
@@ -752,7 +752,7 @@ export function VoucherSidebarEditor({
                       onChange({ ...voucher, hotels: next });
                     }}
                     placeholder="Regime (ex: Café da Manhã)"
-                    className="h-10"
+                    className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -764,7 +764,7 @@ export function VoucherSidebarEditor({
                       onChange({ ...voucher, hotels: next });
                     }}
                     placeholder="Endereço do Hotel"
-                    className="h-10"
+                    className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                   />
                   <Input
                     value={h.phone || ""}
@@ -774,7 +774,7 @@ export function VoucherSidebarEditor({
                       onChange({ ...voucher, hotels: next });
                     }}
                     placeholder="Telefone / Recepção"
-                    className="h-10"
+                    className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                   />
                 </div>
                 <div className="space-y-1">
@@ -802,7 +802,7 @@ export function VoucherSidebarEditor({
 
           {/* ── 5. TRANSFERS & PASSEIOS ── */}
           <TabsContent value="servicos" className="mt-0 space-y-4">
-            <div className="space-y-2.5">
+            <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                   Transfers ({voucher.transfers.length})
@@ -820,7 +820,7 @@ export function VoucherSidebarEditor({
                       ],
                     })
                   }
-                  className="h-9 gap-1.5 text-xs"
+                  className="h-11 min-h-11 sm:h-9 sm:min-h-9 gap-2 text-xs"
                 >
                   <Plus className="size-3.5" /> Transfer
                 </Button>
@@ -848,7 +848,7 @@ export function VoucherSidebarEditor({
                       onChange({ ...voucher, transfers: next });
                     }}
                     placeholder="Tipo (ex: Van Executiva)"
-                    className="h-10"
+                    className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                   />
                   <div className="grid grid-cols-2 gap-2">
                     <Input
@@ -859,7 +859,7 @@ export function VoucherSidebarEditor({
                         onChange({ ...voucher, transfers: next });
                       }}
                       placeholder="Origem"
-                      className="h-10"
+                      className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                     />
                     <Input
                       value={t.destination || t.dropoffLocation || ""}
@@ -869,7 +869,7 @@ export function VoucherSidebarEditor({
                         onChange({ ...voucher, transfers: next });
                       }}
                       placeholder="Destino"
-                      className="h-10"
+                      className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                     />
                   </div>
                   <div className="grid grid-cols-2 gap-2">
@@ -881,7 +881,7 @@ export function VoucherSidebarEditor({
                         next[idx] = { ...next[idx], date: e.target.value };
                         onChange({ ...voucher, transfers: next });
                       }}
-                      className="h-10"
+                      className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                     />
                     <Input
                       value={t.pickup_time || t.pickupTime || ""}
@@ -891,7 +891,7 @@ export function VoucherSidebarEditor({
                         onChange({ ...voucher, transfers: next });
                       }}
                       placeholder="Horário coleta"
-                      className="h-10"
+                      className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                     />
                   </div>
                   <div className="grid grid-cols-2 gap-2">
@@ -903,7 +903,7 @@ export function VoucherSidebarEditor({
                         onChange({ ...voucher, transfers: next });
                       }}
                       placeholder="Motorista / Receptivo"
-                      className="h-10"
+                      className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                     />
                     <Input
                       value={t.driverPhone || t.driverContact || ""}
@@ -913,14 +913,14 @@ export function VoucherSidebarEditor({
                         onChange({ ...voucher, transfers: next });
                       }}
                       placeholder="Telefone Motorista"
-                      className="h-10"
+                      className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                     />
                   </div>
                 </div>
               ))}
             </div>
 
-            <div className="space-y-2.5 pt-2 border-t border-border/60">
+            <div className="space-y-3 pt-2 border-t border-border/60">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                   Passeios & Ingressos ({voucher.tours.length})
@@ -935,7 +935,7 @@ export function VoucherSidebarEditor({
                       tours: [...voucher.tours, { title: "", date: "", duration: "", location: "" }],
                     })
                   }
-                  className="h-9 gap-1.5 text-xs"
+                  className="h-11 min-h-11 sm:h-9 sm:min-h-9 gap-2 text-xs"
                 >
                   <Plus className="size-3.5" /> Passeio
                 </Button>
@@ -963,7 +963,7 @@ export function VoucherSidebarEditor({
                       onChange({ ...voucher, tours: next });
                     }}
                     placeholder="Nome do passeio ou ingresso"
-                    className="h-10"
+                    className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                   />
                   <div className="grid grid-cols-2 gap-2">
                     <Input
@@ -974,7 +974,7 @@ export function VoucherSidebarEditor({
                         next[idx] = { ...next[idx], date: e.target.value };
                         onChange({ ...voucher, tours: next });
                       }}
-                      className="h-10"
+                      className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                     />
                     <Input
                       value={tour.location || ""}
@@ -984,7 +984,7 @@ export function VoucherSidebarEditor({
                         onChange({ ...voucher, tours: next });
                       }}
                       placeholder="Ponto de encontro"
-                      className="h-10"
+                      className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                     />
                   </div>
                   <ImageUpload
@@ -1032,7 +1032,7 @@ export function VoucherSidebarEditor({
                     ],
                   })
                 }
-                className="h-9 gap-1.5 text-xs"
+                className="h-11 min-h-11 sm:h-9 sm:min-h-9 gap-2 text-xs"
               >
                 <Plus className="size-3.5" /> Adicionar Dia
               </Button>
@@ -1064,7 +1064,7 @@ export function VoucherSidebarEditor({
                       onChange({ ...voucher, itinerary: next });
                     }}
                     placeholder="Título do dia"
-                    className="h-10"
+                    className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                   />
                   <Input
                     value={day.city || ""}
@@ -1074,7 +1074,7 @@ export function VoucherSidebarEditor({
                       onChange({ ...voucher, itinerary: next });
                     }}
                     placeholder="Cidade"
-                    className="h-10"
+                    className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                   />
                 </div>
                 <Textarea
@@ -1093,7 +1093,7 @@ export function VoucherSidebarEditor({
 
           {/* ── 7. APOIO, SEGURO & REGRAS ── */}
           <TabsContent value="apoio" className="mt-0 space-y-4">
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <Label className="text-xs font-semibold">Orientações para o Viajante (Visível no Link Público)</Label>
               <Textarea
                 value={voucher.studio_config?.traveler_notes || ""}
@@ -1103,7 +1103,7 @@ export function VoucherSidebarEditor({
               />
             </div>
 
-            <div className="space-y-2.5">
+            <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                   Regras & Cartões de Orientação ({(voucher.studio_config?.rules || []).length})
@@ -1120,7 +1120,7 @@ export function VoucherSidebarEditor({
                       ],
                     })
                   }
-                  className="h-9 gap-1.5 text-xs"
+                  className="h-11 min-h-11 sm:h-9 sm:min-h-9 gap-2 text-xs"
                 >
                   <Plus className="size-3.5" /> Regra
                 </Button>
@@ -1136,7 +1136,7 @@ export function VoucherSidebarEditor({
                         updateStudioConfig({ rules: next });
                       }}
                       placeholder="Título da regra"
-                      className="h-9 flex-1"
+                      className="h-11 min-h-11 sm:h-9 sm:min-h-9 flex-1"
                     />
                     <Button
                       type="button"
@@ -1175,7 +1175,7 @@ export function VoucherSidebarEditor({
                   onChange({ ...voucher, insurance: { ...voucher.insurance, provider: e.target.value } })
                 }
                 placeholder="Seguradora (ex: Assist Card)"
-                className="h-10"
+                className="h-11 min-h-11 sm:h-10 sm:min-h-10"
               />
               <div className="grid grid-cols-2 gap-2">
                 <Input
@@ -1184,7 +1184,7 @@ export function VoucherSidebarEditor({
                     onChange({ ...voucher, insurance: { ...voucher.insurance, policy_number: e.target.value } })
                   }
                   placeholder="Nº Apólice"
-                  className="h-10"
+                  className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                 />
                 <Input
                   value={voucher.insurance?.emergency_phone || ""}
@@ -1192,12 +1192,12 @@ export function VoucherSidebarEditor({
                     onChange({ ...voucher, insurance: { ...voucher.insurance, emergency_phone: e.target.value } })
                   }
                   placeholder="Telefone 24h"
-                  className="h-10"
+                  className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                 />
               </div>
             </div>
 
-            <div className="space-y-2.5">
+            <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                   Contatos de Emergência ({voucher.emergency_contacts.length})
@@ -1215,7 +1215,7 @@ export function VoucherSidebarEditor({
                       ],
                     })
                   }
-                  className="h-9 gap-1.5 text-xs"
+                  className="h-11 min-h-11 sm:h-9 sm:min-h-9 gap-2 text-xs"
                 >
                   <Plus className="size-3.5" /> Contato
                 </Button>
@@ -1247,7 +1247,7 @@ export function VoucherSidebarEditor({
                         onChange({ ...voucher, emergency_contacts: next });
                       }}
                       placeholder="Nome / Receptivo"
-                      className="h-10"
+                      className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                     />
                     <Input
                       value={c.phone || ""}
@@ -1257,7 +1257,7 @@ export function VoucherSidebarEditor({
                         onChange({ ...voucher, emergency_contacts: next });
                       }}
                       placeholder="Telefone / WhatsApp"
-                      className="h-10"
+                      className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                     />
                   </div>
                 </div>
@@ -1370,7 +1370,7 @@ export function VoucherSidebarEditor({
                       title={preset.label}
                       aria-label={preset.label}
                       className={cn(
-                        "size-9 rounded-full border-2 cursor-pointer transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        "size-11 min-h-11 min-w-11 rounded-full border-2 cursor-pointer transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                         active ? "border-foreground scale-110" : "border-transparent",
                       )}
                       style={{ backgroundColor: preset.hex }}
@@ -1384,7 +1384,7 @@ export function VoucherSidebarEditor({
               <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                 Formato da Lâmina PDF
               </Label>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 {([
                   { id: "a4-portrait", label: "A4 Retrato" },
                   { id: "a4-landscape", label: "A4 Paisagem" },
@@ -1403,7 +1403,7 @@ export function VoucherSidebarEditor({
                         })
                       }
                       className={cn(
-                        "h-10 px-2 rounded-xl border text-xs font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        "h-11 min-h-11 sm:h-10 sm:min-h-10 px-2 rounded-xl border text-xs font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                         active ? "border-primary bg-primary/10 text-primary" : "border-border/80 bg-muted/20",
                       )}
                     >
@@ -1427,7 +1427,7 @@ export function VoucherSidebarEditor({
                       type="button"
                       onClick={() => updateStudioConfig({ font_preset: f.id })}
                       className={cn(
-                        "h-10 px-3 rounded-xl border text-xs font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        "h-11 min-h-11 sm:h-10 sm:min-h-10 px-3 rounded-xl border text-xs font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                         active ? "border-primary bg-primary/10 text-primary" : "border-border/80 bg-muted/20",
                       )}
                     >
@@ -1453,7 +1453,7 @@ export function VoucherSidebarEditor({
                       title={bg.label}
                       aria-label={bg.label}
                       className={cn(
-                        "size-8 rounded-full border-2 cursor-pointer transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        "size-11 min-h-11 min-w-11 rounded-full border-2 cursor-pointer transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                         active ? "border-primary scale-110" : "border-border",
                       )}
                       style={{ backgroundColor: bg.hex }}

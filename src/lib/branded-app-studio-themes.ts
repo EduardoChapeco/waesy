@@ -81,6 +81,9 @@ export interface ResolvedBrandedAppThemeState {
   textColor: string;
   headingFont: string;
   bodyFont: string;
+  borderRadius?: string;
+  surfaceStyle?: "clean" | "flat" | "elevated";
+  faviconUrl?: string | null;
 }
 
 export function getWixVisualThemeById(id?: string | null): WixVisualThemePreset | null {
@@ -153,6 +156,18 @@ export function resolveRuntimeAppThemeTokens(
         ? preset.id
         : "custom";
 
+  const borderRadius =
+    typeof settings.themeBorderRadius === "string" && settings.themeBorderRadius.trim()
+      ? settings.themeBorderRadius.trim()
+      : "0.75rem";
+  const rawSurface = String(settings.themeSurfaceStyle || "clean").trim();
+  const surfaceStyle: "clean" | "flat" | "elevated" =
+    rawSurface === "flat" || rawSurface === "elevated" ? rawSurface : "clean";
+  const faviconUrl =
+    typeof settings.faviconUrl === "string" && settings.faviconUrl.trim()
+      ? settings.faviconUrl.trim()
+      : null;
+
   return {
     themeId,
     themeColor,
@@ -160,6 +175,9 @@ export function resolveRuntimeAppThemeTokens(
     textColor,
     headingFont,
     bodyFont,
+    borderRadius,
+    surfaceStyle,
+    faviconUrl,
   };
 }
 

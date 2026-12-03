@@ -146,7 +146,7 @@ function PublicTravelVoucherPage() {
               size="sm"
               variant="outline"
               onClick={handleCopyLink}
-              className="rounded-lg text-xs font-bold gap-1.5 h-11 min-h-11 sm:h-9 sm:min-h-9"
+              className="rounded-lg text-xs font-bold gap-2 h-11 min-h-11 sm:h-9 sm:min-h-9"
             >
               {isCopied ? <Check className="size-3.5 text-emerald-600" /> : <Share2 className="size-3.5" />}
               <span className="hidden sm:inline">{isCopied ? "Copiado" : "Compartilhar"}</span>
@@ -158,7 +158,7 @@ function PublicTravelVoucherPage() {
               variant="outline"
               disabled={isExportingPdf}
               onClick={handleExportPdf}
-              className="rounded-lg text-xs font-bold gap-1.5 h-11 min-h-11 sm:h-9 sm:min-h-9"
+              className="rounded-lg text-xs font-bold gap-2 h-11 min-h-11 sm:h-9 sm:min-h-9"
             >
               {isExportingPdf ? (
                 <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
@@ -173,7 +173,7 @@ function PublicTravelVoucherPage() {
                 type="button"
                 size="sm"
                 onClick={handlePrint}
-                className="rounded-lg text-xs font-bold gap-1.5 h-11 min-h-11 sm:h-9 sm:min-h-9"
+                className="rounded-lg text-xs font-bold gap-2 h-11 min-h-11 sm:h-9 sm:min-h-9"
               >
                 <Printer className="size-3.5" />
                 <span className="hidden sm:inline">Imprimir</span>
@@ -184,7 +184,7 @@ function PublicTravelVoucherPage() {
               <Button
                 asChild
                 size="sm"
-                className="rounded-lg text-xs font-bold gap-1.5 h-11 min-h-11 sm:h-9 sm:min-h-9 bg-emerald-600 hover:bg-emerald-700 text-neutral-50"
+                className="rounded-lg text-xs font-bold gap-2 h-11 min-h-11 sm:h-9 sm:min-h-9 bg-emerald-600 hover:bg-emerald-700 text-neutral-50"
               >
                 <a
                   href={`https://wa.me/55${cleanPhone}?text=${encodeURIComponent(`Olá, estou com meu voucher ${voucher.voucher_code} e gostaria de tirar uma dúvida.`)}`}
