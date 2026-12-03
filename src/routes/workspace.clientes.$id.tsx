@@ -23,7 +23,7 @@ import {
 import { cn } from "@/lib/utils";
 import { EmptyState } from "@/components/state/states";
 import { MediaUploader } from "@/components/ui/media-uploader";
-import { getCustomer360, updateCustomer, updateCustomerCrm, addCustomerClinicalRecord, grantCustomerStoreCredit, saveTravelerPreferences } from "@/services/crm.functions";
+import { getCustomer360, updateCustomer, updateCustomerCrm, addCustomerClinicalRecord, grantCustomerStoreCredit, saveTravelerPreferences, upsertCustomerAddress, deleteCustomerAddress } from "@/services/crm.functions";
 import { DocumentsPanel } from "@/components/crm/DocumentsPanel";
 import { formatMoney } from "@/lib/money";
 import { exportElementAsPdf } from "@/lib/pdf-export";
@@ -68,6 +68,67 @@ function CustomerDetailPage() {
   const [creditDescription, setCreditDescription] = useState("");
   const [isSavingCredit, setIsSavingCredit] = useState(false);
   const [isExportingDossier, setIsExportingDossier] = useState(false);
+
+  // Gestão de Múltiplos Endereços (REG-15)
+  const [isAddressFormOpen, setIsAddressFormOpen] = useState(false);
+  const [isSavingAddress, setIsSavingAddress] = useState(false);
+  const [addrZipcode, setAddrZipcode] = useState("");
+  const [addrStreet, setAddrStreet] = useState("");
+  const [addrNumber, setAddrNumber] = useState("");
+  const [addrComplement, setAddrComplement] = useState("");
+  const [addrNeighborhood, setAddrNeighborhood] = useState("");
+  const [addrCity, setAddrCity] = useState("");
+  const [addrState, setAddrState] = useState("");
+  const [addrIsDefault, setAddrIsDefault] = useState(false);
+
+  const handleSaveCustomerAddress = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!addrZipcode.trim() || !addrStreet.trim() || !addrNumber.trim() || !addrNeighborhood.trim() || !addrCity.trim() || addrState.trim().length !== 2) {
+      toast.error("Preencha CEP, rua, número, bairro, cidade e UF (2 letras).");
+      return;
+    }
+    setIsSavingAddress(true);
+    try {
+      await upsertCustomerAddress({
+        data: {
+          customer_id: id,
+          zipcode: addrZipcode.trim(),
+          street: addrStreet.trim(),
+          number: addrNumber.trim(),
+          complement: addrComplement.trim() || null,
+          neighborhood: addrNeighborhood.trim(),
+          city: addrCity.trim(),
+          state: addrState.trim().toUpperCase(),
+          is_default: addrIsDefault,
+        },
+      });
+      toast.success("Endereço salvo com sucesso!");
+      setIsAddressFormOpen(false);
+      setAddrZipcode("");
+      setAddrStreet("");
+      setAddrNumber("");
+      setAddrComplement("");
+      setAddrNeighborhood("");
+      setAddrCity("");
+      setAddrState("");
+      setAddrIsDefault(false);
+      router.invalidate();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao salvar endereço.");
+    } finally {
+      setIsSavingAddress(false);
+    }
+  };
+
+  const handleDeleteCustomerAddress = async (addressId: string) => {
+    try {
+      await deleteCustomerAddress({ data: { addressId, customerId: id } });
+      toast.success("Endereço removido.");
+      router.invalidate();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao remover endereço.");
+    }
+  };
 
   // Governança LGPD & Consentimentos Forenses
   const [selectedCertificate, setSelectedCertificate] = useState<any | null>(null);
@@ -1406,28 +1467,163 @@ function CustomerDetailPage() {
           <DocumentsPanel customerId={id} documents={data.documents || []} onRefresh={() => router.invalidate()} />
         </TabsContent>
 
-        {/* ── Aba 5: Endereços Múltiplos ── */}
+        {/* ── Aba 5: Endereços Múltiplos (REG-15) ── */}
         <TabsContent value="addresses" className="space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="text-sm font-semibold text-foreground">Endereços Cadastrados</h3>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setIsAddressFormOpen((prev) => !prev)}
+              className="h-11 min-h-11 sm:h-9 sm:min-h-9 gap-2 text-xs font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Plus className="size-4" />
+              {isAddressFormOpen ? "Cancelar" : "Novo Endereço"}
+            </Button>
+          </div>
+
+          {isAddressFormOpen && (
+            <form
+              onSubmit={handleSaveCustomerAddress}
+              className="p-4 rounded-xl bg-card border border-border/60 space-y-4"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <Label htmlFor="cust-addr-zip" className="text-xs font-semibold">CEP</Label>
+                  <Input
+                    id="cust-addr-zip"
+                    value={addrZipcode}
+                    onChange={(e) => setAddrZipcode(e.target.value)}
+                    placeholder="00000-000"
+                    className="h-11 min-h-11 text-sm font-mono"
+                    required
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="cust-addr-street" className="text-xs font-semibold">Rua / Logradouro</Label>
+                  <Input
+                    id="cust-addr-street"
+                    value={addrStreet}
+                    onChange={(e) => setAddrStreet(e.target.value)}
+                    placeholder="Av. Brasil"
+                    className="h-11 min-h-11 text-sm"
+                    required
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="cust-addr-num" className="text-xs font-semibold">Número</Label>
+                  <Input
+                    id="cust-addr-num"
+                    value={addrNumber}
+                    onChange={(e) => setAddrNumber(e.target.value)}
+                    placeholder="123"
+                    className="h-11 min-h-11 text-sm"
+                    required
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="cust-addr-comp" className="text-xs font-semibold">Complemento</Label>
+                  <Input
+                    id="cust-addr-comp"
+                    value={addrComplement}
+                    onChange={(e) => setAddrComplement(e.target.value)}
+                    placeholder="Apto / Sala"
+                    className="h-11 min-h-11 text-sm"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="cust-addr-neigh" className="text-xs font-semibold">Bairro</Label>
+                  <Input
+                    id="cust-addr-neigh"
+                    value={addrNeighborhood}
+                    onChange={(e) => setAddrNeighborhood(e.target.value)}
+                    placeholder="Centro"
+                    className="h-11 min-h-11 text-sm"
+                    required
+                  />
+                </div>
+                <div className="flex flex-col sm:flex-row gap-3">
+                  <div className="space-y-1 flex-1">
+                    <Label htmlFor="cust-addr-city" className="text-xs font-semibold">Cidade</Label>
+                    <Input
+                      id="cust-addr-city"
+                      value={addrCity}
+                      onChange={(e) => setAddrCity(e.target.value)}
+                      placeholder="Chapecó"
+                      className="h-11 min-h-11 text-sm"
+                      required
+                    />
+                  </div>
+                  <div className="space-y-1 sm:w-24">
+                    <Label htmlFor="cust-addr-state" className="text-xs font-semibold">UF</Label>
+                    <Input
+                      id="cust-addr-state"
+                      value={addrState}
+                      onChange={(e) => setAddrState(e.target.value.slice(0, 2).toUpperCase())}
+                      placeholder="SC"
+                      maxLength={2}
+                      className="h-11 min-h-11 text-sm uppercase font-mono"
+                      required
+                    />
+                  </div>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                <label className="inline-flex items-center gap-2 text-xs font-medium text-foreground cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={addrIsDefault}
+                    onChange={(e) => setAddrIsDefault(e.target.checked)}
+                    className="size-4 rounded border-border"
+                  />
+                  Definir como endereço principal
+                </label>
+                <Button
+                  type="submit"
+                  disabled={isSavingAddress}
+                  className="h-11 min-h-11 px-4 text-xs font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {isSavingAddress ? "Salvando..." : "Salvar Endereço"}
+                </Button>
+              </div>
+            </form>
+          )}
+
           {(data.addresses || []).length === 0 ? (
             <EmptyState
               title="Nenhum endereço cadastrado"
-              description="Os endereços salvos pelo cliente no checkout ou no perfil aparecerão aqui."
+              description="Os endereços salvos pelo cliente no checkout ou cadastrados acima aparecerão aqui."
             />
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {(data.addresses || []).map((addr: any) => (
                 <div key={addr.id} className="p-4 rounded-lg bg-card border border-border/60 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-sm text-foreground flex items-center gap-2">
-                      <MapPin className="size-4 text-primary" />
-                      {addr.street}{addr.number ? `, ${addr.number}` : ""}
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-sm text-foreground flex items-center gap-2 min-w-0 truncate">
+                      <MapPin className="size-4 text-primary shrink-0" />
+                      <span className="truncate">{addr.street}{addr.number ? `, ${addr.number}` : ""}</span>
                     </span>
-                    {addr.is_default && (
-                      <Badge variant="secondary" className="text-xs">Principal</Badge>
-                    )}
+                    <div className="flex items-center gap-2 shrink-0">
+                      {addr.is_default && (
+                        <Badge variant="secondary" className="text-xs">Principal</Badge>
+                      )}
+                      {addr.id && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          aria-label="Remover endereço"
+                          onClick={() => handleDeleteCustomerAddress(addr.id)}
+                          className="h-11 min-h-11 w-11 sm:h-9 sm:min-h-9 sm:w-9 text-muted-foreground hover:text-destructive cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <Trash2 className="size-4" />
+                        </Button>
+                      )}
+                    </div>
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    {[addr.neighborhood, addr.city, addr.state].filter(Boolean).join(" • ")}
+                    {[addr.complement, addr.neighborhood, addr.city, addr.state].filter(Boolean).join(" • ")}
                   </p>
                   {addr.zipcode && (
                     <span className="text-xs font-mono text-muted-foreground block">CEP: {addr.zipcode}</span>

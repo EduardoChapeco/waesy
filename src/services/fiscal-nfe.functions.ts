@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
-import { getServerIdentity, requireStaff, assertStoreAccess } from "@/lib/server-access";
+import { getServerIdentity, requireStaff, assertStoreAccess, STAFF_ROLES } from "@/lib/server-access";
 import { logSystemError } from "@/lib/logger";
 
 export const NFE_PROVIDERS = ["focus_nfe", "nuvem_fiscal", "nfs_nacional", "plugnotas", "enotas", "webmania"] as const;
@@ -401,7 +401,7 @@ export const emitOrderNFeAutomated = createServerFn({ method: "POST" })
     const identity = await requireStaff();
     const targetStoreId = data.storeId || identity.store_id;
     if (!targetStoreId) return { success: false, reason: "Store ID não identificado." };
-    await assertStoreAccess(identity, targetStoreId);
+    assertStoreAccess(identity, STAFF_ROLES, targetStoreId);
     const supabase = getServerClient();
 
     // 1. Busca pedido

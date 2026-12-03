@@ -598,6 +598,10 @@ describe("WAVE 6 Verification — Atribuição Multi-Pixel, Meta CAPI, UTM/CLID,
         path.resolve(process.cwd(), "src/components/branded-app/branded-app-workspace-editor.tsx"),
         "utf8",
       );
+      const inspectorSrc = fs.readFileSync(
+        path.resolve(process.cwd(), "src/components/branded-app/studio/branded-app-section-inspector.tsx"),
+        "utf8",
+      );
       const profileDocsSrc = fs.readFileSync(
         path.resolve(process.cwd(), "src/components/branded-app/app-profile-documents-view.tsx"),
         "utf8",
@@ -622,7 +626,8 @@ describe("WAVE 6 Verification — Atribuição Multi-Pixel, Meta CAPI, UTM/CLID,
       expect(profileDocsSrc).toContain("onRemove={() => setDocFileUrl(\"\")}");
       expect(profileDocsSrc).toContain("application/pdf");
 
-      expect(editorSrc).toContain('<SelectItem value="news">Notícias / Blog</SelectItem>');
+      expect(editorSrc).toContain("BrandedAppSectionInspector");
+      expect(inspectorSrc).toContain('<SelectItem value="news">Notícias / Blog</SelectItem>');
       expect(editorSrc).toContain('val === "news"');
       expect(editorSrc).toContain('val === "jobs"');
       expect(editorSrc).toContain('val === "profile"');
@@ -1074,10 +1079,16 @@ describe("WAVE 6 Verification — Atribuição Multi-Pixel, Meta CAPI, UTM/CLID,
       expect(chatTicketsSrc).toContain("isSafeHttpUrl");
       expect(docsViewSrc).toContain("isSafeHttpUrl");
 
-      // Studio usa lista filtrada de blocos seguros
-      expect(editorSrc).toContain("getVisibleBuilderBlocks()");
-      expect(editorSrc).toContain("isBrandedAppSafeOmniBlock");
+      // Studio usa lista filtrada de blocos seguros (no inspetor lateral dedicado montado pelo editor)
+      const inspectorSrc = fs.readFileSync(
+        path.resolve(process.cwd(), "src/components/branded-app/studio/branded-app-section-inspector.tsx"),
+        "utf8",
+      );
+      expect(editorSrc).toContain("BrandedAppSectionInspector");
+      expect(inspectorSrc).toContain("getVisibleBuilderBlocks()");
+      expect(inspectorSrc).toContain("isBrandedAppSafeOmniBlock");
       expect(editorSrc).not.toContain("SITE_BUILDER_BLOCKS.slice(0, 60)");
+      expect(inspectorSrc).not.toContain("SITE_BUILDER_BLOCKS.slice(0, 60)");
       expect(isBrandedAppSafeOmniBlock("vitrine_ifood_header")).toBe(false);
     });
   });

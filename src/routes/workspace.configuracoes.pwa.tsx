@@ -1,16 +1,31 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { BrandedAppWorkspaceEditor } from "@/components/branded-app/branded-app-workspace-editor";
 
-type StudioInitialTab = "template" | "sections" | "identity" | "telemetry" | "governance";
+type StudioInitialTab =
+  | "template"
+  | "design"
+  | "sections"
+  | "tabs"
+  | "media"
+  | "seo"
+  | "ai"
+  | "identity"
+  | "telemetry"
+  | "governance";
 
 function mapSearchTabToStudioTab(rawTab?: string): StudioInitialTab {
   const clean = String(rawTab || "").trim().toLowerCase();
   if (clean === "sections" || clean === "builder" || clean === "secoes") return "sections";
+  if (clean === "tabs" || clean === "abas") return "tabs";
+  if (clean === "media" || clean === "midias" || clean === "midia") return "media";
+  if (clean === "seo") return "seo";
+  if (clean === "ai" || clean === "ia") return "ai";
   if (clean === "identity" || clean === "manifest" || clean === "identidade" || clean === "dominio") {
     return "identity";
   }
   if (clean === "telemetry" || clean === "telemetria") return "telemetry";
   if (clean === "governance" || clean === "termos") return "governance";
+  if (clean === "design") return "design";
   return "template";
 }
 

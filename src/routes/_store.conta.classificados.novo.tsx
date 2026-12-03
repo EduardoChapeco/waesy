@@ -7,7 +7,7 @@ import { getPublicClassifiedById } from "@/services/classifieds.functions";
 import { getUserSession } from "@/services/auth.functions";
 import { RouteErrorFallback } from "@/components/state/route-error-fallback";
 import { CreateTypePicker } from "@/components/classifieds/creator/create-type-picker";
-import { NICHE_CARDS, type ClassifiedNicheType } from "@/components/classifieds/creator/niche-cards";
+import { NICHE_CARDS, DESAPEGO_TAXONOMY, type ClassifiedNicheType } from "@/components/classifieds/creator/niche-cards";
 import { resolveClassifiedNiche } from "@/lib/classifieds/semantics";
 import { z } from "zod";
 

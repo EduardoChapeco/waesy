@@ -244,7 +244,7 @@ function ContasPagarPage() {
     if (!payModal.obligation) return;
     setIsPaying(true);
     try {
-      const updated = await markObligationAsPaid({
+      const res = await markObligationAsPaid({
         data: {
           obligationId: payModal.obligation.id,
           paymentMethod: payMethod,
@@ -252,6 +252,7 @@ function ContasPagarPage() {
           notes: payNotes || undefined,
         },
       });
+      const updated = "obligation" in res ? res.obligation : res;
 
       setObligations((prev) =>
         prev.map((item) => (item.id === updated.id ? updated : item)),
@@ -259,7 +260,11 @@ function ContasPagarPage() {
       setPayModal({ isOpen: false, obligation: null });
       setPayNotes("");
       playCashRegisterSound();
-      toast.success(`Conta "${updated.title}" liquidada com sucesso!`);
+      toast.success(
+        "alreadyPaid" in res && res.alreadyPaid
+          ? `Conta "${updated.title}" já estava liquidada.`
+          : `Conta "${updated.title}" liquidada com sucesso!`,
+      );
       router.invalidate();
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : "Erro ao liquidar conta.");

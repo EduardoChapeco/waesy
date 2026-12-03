@@ -1341,7 +1341,7 @@ export const updateBrandedAppClientProfileFn = createServerFn({ method: "POST" }
     }
 
     // Sincronização bilateral estrita com trip_passengers da mesma agência (store_id)
-    const cleanEmail = String(identity.email || "").trim().toLowerCase();
+    const cleanEmail = String(identity.customerEmail || "").trim().toLowerCase();
     const passengerPatch: Record<string, any> = {
       full_name: cleanName,
       phone: cleanPhone,

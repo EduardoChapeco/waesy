@@ -74,6 +74,7 @@ export const OmniPageRenderer: React.FC<OmniPageRendererProps> = ({
   activeCity = null,
   onAddToCart,
   isBrandedApp = false,
+  embedded = false,
 }) => {
   const brandScope = useBrandedAppScope();
   const effectiveBrandedApp = Boolean(isBrandedApp || brandScope.isBrandedApp);
@@ -149,8 +150,9 @@ export const OmniPageRenderer: React.FC<OmniPageRendererProps> = ({
   const renderedContent = (
     <div
       data-builder-canvas-isolated={isolationScheme}
+      data-omni-embedded={embedded ? "true" : undefined}
       style={pageThemeStyle}
-      className={`relative min-h-dvh w-full flex flex-col overflow-x-hidden bg-background text-foreground ${className}`}
+      className={`relative ${embedded ? "" : "min-h-dvh"} w-full flex flex-col overflow-x-hidden bg-background text-foreground ${className}`.trim()}
     >
       {globalBgVideo && (
         <video

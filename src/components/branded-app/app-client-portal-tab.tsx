@@ -160,6 +160,7 @@ export function AppClientPortalTab({
     ticketType: string;
     orderId?: string;
     title: string;
+    description?: string;
     openForm: boolean;
   } | null>(null);
 
@@ -167,6 +168,7 @@ export function AppClientPortalTab({
     ticketType: string;
     orderId?: string;
     title: string;
+    description?: string;
   }) => {
     setTicketPrefill({ ...prefill, openForm: true });
     setSelectedModule("support_tickets");
@@ -607,7 +609,7 @@ export function AppClientPortalTab({
                 onClick={() =>
                   openPrefilledSupportTicket({
                     ticketType: "quote_request",
-                    subject: "Solicitação de Nova Cotação de Viagem",
+                    title: "Solicitação de Nova Cotação de Viagem",
                     description: "Gostaria de solicitar uma nova cotação de viagem (destino, datas e quantidade de viajantes):",
                   })
                 }
@@ -622,7 +624,7 @@ export function AppClientPortalTab({
                 onClick={() =>
                   openPrefilledSupportTicket({
                     ticketType: "pre_boarding_meeting",
-                    subject: "Agendar Reunião de Pré-Embarque",
+                    title: "Agendar Reunião de Pré-Embarque",
                     description: "Gostaria de agendar minha reunião de pré-embarque para tirar dúvidas da viagem.",
                   })
                 }
@@ -637,7 +639,7 @@ export function AppClientPortalTab({
                 onClick={() =>
                   openPrefilledSupportTicket({
                     ticketType: "visa_documents",
-                    subject: "Assessoria de Vistos, Documentos ou E-Ticket",
+                    title: "Assessoria de Vistos, Documentos ou E-Ticket",
                     description: "Preciso de suporte com visto, documentação ou emissão de e-ticket:",
                   })
                 }

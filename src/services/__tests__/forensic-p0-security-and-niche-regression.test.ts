@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
+import { assertStoreAccess, STAFF_ROLES, type ServerIdentity } from "@/lib/identity-core";
 
 const readSrc = (relPath: string) =>
   fs.readFileSync(path.resolve(process.cwd(), relPath), "utf8");
@@ -23,10 +24,34 @@ describe("Forensic E2E P0 Security, BFF Contract & Multi-Vertical Isolation", ()
       const slice = src.slice(idx, idx + 1500);
       expect(slice, `${marker} must call requireStaff()`).toContain("await requireStaff()");
       expect(
-        slice.includes("await assertStoreAccess(") || slice.includes('.eq("store_id", identity.store_id)'),
+        slice.includes("assertStoreAccess(identity, STAFF_ROLES,") || slice.includes('.eq("store_id", identity.store_id)'),
         `${marker} must enforce tenant isolation`,
       ).toBe(true);
     }
+  });
+
+  it("EARS-SEC-01 (Comportamental): assertStoreAccess bloqueia cross-tenant e anônimo e autoriza staff/master", () => {
+    const storeA = "11111111-1111-4111-8111-111111111111";
+    const storeB = "22222222-2222-4222-8222-222222222222";
+    const staffA: ServerIdentity = {
+      id: "user-a",
+      role: "owner",
+      store_id: storeA,
+      memberships: [{ store_id: storeA, role: "owner" }],
+    };
+    const anon: ServerIdentity = { id: null, role: "customer", store_id: null, memberships: [] };
+    const master: ServerIdentity = {
+      id: "master-1",
+      role: "owner",
+      store_id: storeA,
+      isPlatformAdmin: true,
+      memberships: [{ store_id: storeA, role: "owner" }],
+    };
+
+    expect(() => assertStoreAccess(staffA, STAFF_ROLES, storeA)).not.toThrow();
+    expect(() => assertStoreAccess(staffA, STAFF_ROLES, storeB)).toThrow(/Unauthorized/i);
+    expect(() => assertStoreAccess(anon, STAFF_ROLES, storeA)).toThrow(/Unauthorized/i);
+    expect(() => assertStoreAccess(master, STAFF_ROLES, storeB)).not.toThrow();
   });
 
   it("EARS-SEC-01: fiscal-nfe.functions.ts emitOrderNFeAutomated rejects unauthenticated bypass and enforces assertStoreAccess", () => {
@@ -35,7 +60,7 @@ describe("Forensic E2E P0 Security, BFF Contract & Multi-Vertical Isolation", ()
     expect(idx).toBeGreaterThan(-1);
     const slice = src.slice(idx, idx + 800);
     expect(slice).toContain("await requireStaff()");
-    expect(slice).toContain("await assertStoreAccess(identity, targetStoreId)");
+    expect(slice).toContain("assertStoreAccess(identity, STAFF_ROLES, targetStoreId)");
     expect(slice).not.toContain("getServerIdentity().catch(");
   });
 
@@ -48,7 +73,7 @@ describe("Forensic E2E P0 Security, BFF Contract & Multi-Vertical Isolation", ()
     ]) {
       const idx = invSrc.indexOf(fn);
       expect(idx).toBeGreaterThan(-1);
-      expect(invSrc.slice(idx, idx + 700)).toContain("await assertStoreAccess(identity, storeId)");
+      expect(invSrc.slice(idx, idx + 700)).toContain("assertStoreAccess(identity, STAFF_ROLES, storeId)");
     }
 
     const resSrc = readSrc("src/services/reservations.functions.ts");
@@ -56,7 +81,7 @@ describe("Forensic E2E P0 Security, BFF Contract & Multi-Vertical Isolation", ()
     expect(resIdx).toBeGreaterThan(-1);
     const resSlice = resSrc.slice(resIdx, resIdx + 500);
     expect(resSlice).toContain("await requireStaff()");
-    expect(resSlice).toContain("await assertStoreAccess(identity, targetStoreId)");
+    expect(resSlice).toContain("assertStoreAccess(identity, STAFF_ROLES, targetStoreId)");
   });
 
   it("EARS-BFF-01: travel-lifecycle.functions.ts uses canonical agency_contract_cancellation_policies instead of ghost table", () => {
@@ -108,7 +133,7 @@ describe("Forensic E2E P0 Security, BFF Contract & Multi-Vertical Isolation", ()
     expect(waitIdx).toBeGreaterThan(-1);
     const waitSlice = waitSrc.slice(waitIdx, waitIdx + 700);
     expect(waitSlice).toContain("await requireStaff()");
-    expect(waitSlice).toContain("await assertStoreAccess(identity, targetStoreId)");
+    expect(waitSlice).toContain("assertStoreAccess(identity, STAFF_ROLES, targetStoreId)");
 
     const turIdxSrc = readSrc("src/routes/workspace.turismo.index.tsx");
     expect(turIdxSrc).not.toContain("convertProposalToTrip({ data: { proposalId: linkedProposal.id } }).catch(() => null)");
@@ -119,5 +144,16 @@ describe("Forensic E2E P0 Security, BFF Contract & Multi-Vertical Isolation", ()
 
     const horariosSrc = readSrc("src/routes/workspace.atendimento.horarios.tsx");
     expect(horariosSrc).not.toContain("Embarques");
+  });
+
+  it("EARS-RESTORE-04 (Onda 4): REG-15 customer addresses CRUD wired in workspace.clientes.$id and saveSevenSinHookToStore uses strict Zod", () => {
+    const clientDetailSrc = readSrc("src/routes/workspace.clientes.$id.tsx");
+    expect(clientDetailSrc).toContain("upsertCustomerAddress");
+    expect(clientDetailSrc).toContain("deleteCustomerAddress");
+
+    const simlabSrc = readSrc("src/services/seven-sins-simlab.functions.ts");
+    const idx = simlabSrc.indexOf("export const saveSevenSinHookToStore");
+    expect(idx).toBeGreaterThan(-1);
+    expect(simlabSrc.slice(idx, idx + 400)).toContain("z.object({");
   });
 });

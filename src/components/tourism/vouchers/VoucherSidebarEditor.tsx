@@ -145,7 +145,8 @@ export function VoucherSidebarEditor({
     });
   };
 
-  const galleryItems: ProposalMediaItem[] = (voucher.studio_config?.media_gallery || []).map((m) => ({
+  const galleryItems: ProposalMediaItem[] = (voucher.studio_config?.media_gallery || []).map((m, idx) => ({
+    id: (m as { id?: string }).id || `voucher-media-${idx}`,
     url: m.url,
     caption: m.caption,
     type: m.type === "video" ? "video" : "image",
@@ -161,7 +162,7 @@ export function VoucherSidebarEditor({
       </div>
 
       <Tabs value={activeTab} onValueChange={handleTabSelect} className="flex-1 flex flex-col min-h-0">
-        <div className="px-3 pt-2 pb-1 border-b border-border/60 shrink-0 overflow-x-auto scrollbar-waesy">
+        <div className="px-3 pt-2 pb-1 border-b border-border/60 shrink-0 waesy-tab-strip">
           <TabsList className="inline-flex h-auto gap-1 bg-muted/50 p-1 rounded-lg w-max">
             <TabsTrigger value="geral" className="text-xs px-3 py-2 gap-2">
               <Compass className="size-3.5" /> Geral
@@ -1361,19 +1362,19 @@ export function VoucherSidebarEditor({
               </Label>
               <div className="flex flex-wrap gap-2">
                 {BRAND_COLOR_PRESETS.map((preset) => {
-                  const active = voucher.studio_config?.brand_color === preset.hex;
+                  const active = voucher.studio_config?.brand_color === preset.value;
                   return (
                     <button
-                      key={preset.hex}
+                      key={preset.id}
                       type="button"
-                      onClick={() => updateStudioConfig({ brand_color: preset.hex })}
+                      onClick={() => updateStudioConfig({ brand_color: preset.value })}
                       title={preset.label}
                       aria-label={preset.label}
                       className={cn(
                         "size-11 min-h-11 min-w-11 rounded-full border-2 cursor-pointer transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                         active ? "border-foreground scale-110" : "border-transparent",
                       )}
-                      style={{ backgroundColor: preset.hex }}
+                      style={{ backgroundColor: preset.value }}
                     />
                   );
                 })}
@@ -1444,19 +1445,19 @@ export function VoucherSidebarEditor({
               </Label>
               <div className="flex flex-wrap gap-2">
                 {CANVAS_BG_PRESETS.map((bg) => {
-                  const active = voucher.studio_config?.canvas_bg_color === bg.hex;
+                  const active = voucher.studio_config?.canvas_bg_color === bg.value;
                   return (
                     <button
-                      key={bg.hex}
+                      key={bg.id}
                       type="button"
-                      onClick={() => updateStudioConfig({ canvas_bg_color: bg.hex })}
+                      onClick={() => updateStudioConfig({ canvas_bg_color: bg.value })}
                       title={bg.label}
                       aria-label={bg.label}
                       className={cn(
                         "size-11 min-h-11 min-w-11 rounded-full border-2 cursor-pointer transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                         active ? "border-primary scale-110" : "border-border",
                       )}
-                      style={{ backgroundColor: bg.hex }}
+                      style={{ backgroundColor: bg.value }}
                     />
                   );
                 })}

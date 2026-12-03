@@ -9,6 +9,7 @@ import { listCustomers } from "@/services/crm.functions";
 import { getStoreFloorPlan, listStoreReservations, createStoreReservation, updateReservationStatus } from "@/services/reservations.functions";
 import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 import { QuickWaiterOrderModal } from "@/components/pos/quick-waiter-order-modal";
+import { RestaurantTablesManagerSheet } from "@/components/pos/pdv-settings-and-tables-sheet";
 import { FloorPlanEditorSheet } from "@/components/reservations/floor-plan-editor-sheet";
 import { formatMoney } from "@/lib/money";
 import { formatDateTime } from "@/lib/datetime";
@@ -112,6 +113,7 @@ function PdvComandasPage() {
 
  // State para o Editor de Salão / Planta
  const [floorPlanOpen, setFloorPlanOpen] = useState(false);
+ const [tablesCrudOpen, setTablesCrudOpen] = useState(false);
 
  // State para Modal de Abertura de Mesa com CRM
  const [openTableModalOpen, setOpenTableModalOpen] = useState(false);
@@ -293,6 +295,16 @@ function PdvComandasPage() {
  Planta & Mesas
  </Button>
  </div>
+
+ <Button
+ variant="outline"
+ size="sm"
+ className="h-9 gap-2 rounded-lg border-border/80 bg-card hover:bg-muted font-bold text-xs shadow-2xs cursor-pointer min-h-11 sm:min-h-0"
+ onClick={() => setTablesCrudOpen(true)}
+ >
+ <UtensilsCrossed className="size-4 text-primary" />
+ <span className="hidden sm:inline">Gerenciar Mesas</span>
+ </Button>
 
  <Button
  variant="outline"
@@ -1212,6 +1224,11 @@ function PdvComandasPage() {
  </DialogFooter>
  </DialogContent>
  </Dialog>
+ <RestaurantTablesManagerSheet
+ open={tablesCrudOpen}
+ onOpenChange={setTablesCrudOpen}
+ onChanged={() => void refetch()}
+ />
  </div>
  </NicheOperationalGuard>
  );

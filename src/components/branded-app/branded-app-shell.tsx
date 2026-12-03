@@ -550,8 +550,15 @@ export function BrandedAppShell({
     if (bodyFont) vars["--brand-body-font"] = bodyFont;
     if (runtimeTheme.backgroundColor) vars["--brand-bg"] = runtimeTheme.backgroundColor;
     if (runtimeTheme.textColor) vars["--brand-fg"] = runtimeTheme.textColor;
+    if (runtimeTheme.borderRadius) vars["--radius"] = runtimeTheme.borderRadius;
     return vars as React.CSSProperties;
-  }, [headingFont, bodyFont, runtimeTheme.backgroundColor, runtimeTheme.textColor]);
+  }, [
+    headingFont,
+    bodyFont,
+    runtimeTheme.backgroundColor,
+    runtimeTheme.textColor,
+    runtimeTheme.borderRadius,
+  ]);
 
   const handleShareApp = async () => {
     const shareUrl =

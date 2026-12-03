@@ -13,6 +13,7 @@ import { listAgencyTravelContracts, deleteTravelContract, duplicateTravelContrac
 import { AgencyClausesEditorModal } from "@/components/tourism/contract/agency-clauses-editor-modal";
 import { ContractAddendumsSheet } from "@/components/tourism/contract/contract-addendums-sheet";
 import { NewTravelContractSheet } from "@/components/tourism/contract/new-travel-contract-sheet";
+import { TravelContractSignersSheet } from "@/components/tourism/travel-qualification-and-signers-sheet";
 import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 import { formatMoney } from "@/lib/money";
@@ -51,6 +52,11 @@ export default function WorkspaceContractsIndexPage() {
     id: string;
     title: string;
     status: string;
+  } | null>(null);
+  const [signersTarget, setSignersTarget] = useState<{
+    id: string;
+    title: string;
+    totalValueCents: number;
   } | null>(null);
 
   const { data: contracts = [], refetch, isLoading } = useQuery({
@@ -280,6 +286,16 @@ export default function WorkspaceContractsIndexPage() {
                           onClick: () => handleCopyLink(c.public_token),
                         },
                         {
+                          label: "Signatários Pagadores",
+                          icon: Send,
+                          onClick: () =>
+                            setSignersTarget({
+                              id: c.id,
+                              title: c.contract_title || "Contrato de Viagem",
+                              totalValueCents: Number(c.total_value_cents || 0),
+                            }),
+                        },
+                        {
                           label: "Aditivos Contratuais",
                           icon: Plus,
                           onClick: () =>
@@ -320,6 +336,19 @@ export default function WorkspaceContractsIndexPage() {
           onOpenChange={setIsClausesModalOpen}
           storeId={store?.id || ""}
         />
+
+        {signersTarget && (
+          <TravelContractSignersSheet
+            open={Boolean(signersTarget)}
+            onOpenChange={(nextOpen) => {
+              if (!nextOpen) setSignersTarget(null);
+            }}
+            contractId={signersTarget.id}
+            contractTitle={signersTarget.title}
+            totalValueCents={signersTarget.totalValueCents}
+            onSaved={refetch}
+          />
+        )}
 
         <ContractAddendumsSheet
           open={Boolean(addendumsTarget)}

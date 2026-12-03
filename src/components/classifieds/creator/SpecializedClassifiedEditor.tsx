@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate, useSearch, Link, redirect } from "@tanstack/react-router";
-import { useState, useMemo, useEffect, useRef, useCallback, lazy } from "react";
+import { useState, useMemo, useEffect, useRef, useCallback, lazy, Suspense } from "react";
 import { useQueryClient, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Tag, Car, Home as HomeIcon, Tractor, Briefcase, Wrench, Sliders, ArrowLeft, ChevronRight, Eye, EyeOff, Edit3, ImagePlus, MapPin, MessageCircle, ShieldCheck, Check, Loader2, Phone, FileText, DollarSign, Layers, ChevronLeft, Building, Building2, Key, Truck, Package, CreditCard, QrCode, RefreshCw, Banknote, DownloadCloud, FileArchive, Search, Utensils, Plane, Thermometer, CreditCard as CreditCardIcon, PlusCircle, Coins, Wand2, Bot, BadgePercent, Landmark, Info, Trash2, Plus, Bus, Ship, Train, Navigation, Route as RouteIcon, Users, Calendar, Clock, ChevronDown, ChevronUp, X, CheckCircle, GraduationCap, Award, SlidersHorizontal, Store as StoreIcon, Star, Lock, ShieldAlert, FileSpreadsheet, Receipt, BookOpenCheck, Zap, Apple, Flame, Croissant, Milk, Wine, Palette, Ticket, Mic, Coffee, HelpCircle, Compass, Camera, ExternalLink, Film } from 'lucide-react';
@@ -39,11 +39,16 @@ const FipeVehicleSelector = lazy(() =>
 const DigitalFileDropzone = lazy(() =>
   import("@/components/classifieds/digital-file-dropzone").then((m) => ({ default: m.DigitalFileDropzone })),
 );
+const ListingFiscalSection = lazy(() =>
+  import("@/components/ad-engine/editor/sections/listing-fiscal-section").then((m) => ({
+    default: m.ListingFiscalSection,
+  })),
+);
 import { uploadClassifiedMedia, uploadClassifiedDocument } from "@/lib/classifieds/upload-classified-media";
 import type { DepartureOption } from "@/lib/classifieds/canonical-airports";
 import { SeoGeoOptimizationPanel, type SeoGeoMetadata } from "@/components/seo";
 import { cn } from "@/lib/utils";
-import { ClassifiedTemplateStyle, ClassifiedDisplayMode, CivilInquiryQuestion, CivilInquiryConfig } from "@/types/unified-ad-engine";
+import { ClassifiedTemplateStyle, ClassifiedDisplayMode, CivilInquiryQuestion, CivilInquiryConfig, type UnifiedListingFiscal } from "@/types/unified-ad-engine";
 
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -202,6 +207,9 @@ export function SpecializedClassifiedEditor({
     state: initialData?.state || "",
     allowAiIndexing: initialData?.attributes?.allow_ai_indexing ?? true,
   });
+  const [fiscalProfile, setFiscalProfile] = useState<Partial<UnifiedListingFiscal>>(
+    () => (initialData?.attributes?.fiscal_reforma_2026 as Partial<UnifiedListingFiscal>) || {},
+  );
 
   const buildCurrentNicheContext = () => {
     const ctx: Record<string, any> = {};
@@ -2342,6 +2350,10 @@ const [aiInstructions, setAiInstructions] = useState("");
         if (telemetryResult) {
           attributes.telemetry = telemetryResult;
         }
+      }
+
+      if (selectedStoreId && Object.keys(fiscalProfile).length > 0) {
+        attributes.fiscal_reforma_2026 = fiscalProfile;
       }
 
       let resolvedCategory = niche.canonicalCategory;
@@ -6794,6 +6806,25 @@ const [aiInstructions, setAiInstructions] = useState("");
                 referenceDescription={description}
                 referenceAddress={locationName}
               />
+
+              {/* Reforma Tributária 2026 (IBS/CBS/NCM) — Visível em Varejo/Mercadorias de Workspace (REG-29) */}
+              {selectedStoreId && (
+                <Suspense fallback={null}>
+                  <ListingFiscalSection
+                    niche={
+                      niche.id === "desapego" ||
+                      niche.id === "mercado" ||
+                      niche.id === "farmacia" ||
+                      niche.id === "equipamento"
+                        ? "retail"
+                        : niche.id
+                    }
+                    isWorkspace={Boolean(selectedStoreId)}
+                    value={fiscalProfile}
+                    onChange={(patch) => setFiscalProfile((prev) => ({ ...prev, ...patch }))}
+                  />
+                </Suspense>
+              )}
 
               {/* Formas de Pagamento */}
               {isPaymentAllowed && niche.id !== "evento" && (

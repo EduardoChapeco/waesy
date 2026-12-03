@@ -458,7 +458,7 @@ export const getPublicBrandedAppBySlugFn = createServerFn({ method: "GET" })
     let storeQuery = db
       .from("stores")
       .select(
-        "id, name, slug, description, phone, email, address, city, state, cnpj, verified_badge_url, logo_url, banner_url, primary_niche_id, waesy_marketplace_enabled, publish_to_marketplace, custom_domain, ai_sales_agent_enabled, payment_instructions, pix_key, settings",
+        "id, name, slug, description, phone, email, address, city, state, cnpj, verified_badge_url, logo_url, banner_url, primary_niche_id, waesy_marketplace_enabled, publish_to_marketplace, custom_domain, ai_sales_agent_enabled, payment_instructions, pix_key, seo_title, seo_description, seo_keywords, settings",
       );
 
     if (isUuid) {
@@ -862,6 +862,9 @@ export const getPublicBrandedAppBySlugFn = createServerFn({ method: "GET" })
         ai_sales_agent_enabled: storeRow.ai_sales_agent_enabled !== false,
         payment_instructions: storeRow.payment_instructions || null,
         has_pix_key: Boolean(storeRow.pix_key),
+        seo_title: storeRow.seo_title || null,
+        seo_description: storeRow.seo_description || null,
+        seo_keywords: storeRow.seo_keywords || null,
         settings: {
           ...(settings.require_login_for_prices ? { require_login_for_prices: true } : {}),
           ...(settings.b2b_wholesale_only ? { b2b_wholesale_only: true } : {}),
@@ -2391,6 +2394,7 @@ export const getWorkspaceBrandedAppSetupFn = createServerFn({ method: "GET" })
     const storeId: string = resolvedStoreId;
 
     const db = getServerClient();
+    const nowIso = new Date().toISOString();
     const [
       storeRes,
       pwaRes,
@@ -2402,17 +2406,24 @@ export const getWorkspaceBrandedAppSetupFn = createServerFn({ method: "GET" })
       brandKitRes,
       productsPreviewRes,
       servicesPreviewRes,
+      bookingResourcesPreviewRes,
       tourismPreviewRes,
       eventsPreviewRes,
       classifiedsPreviewRes,
       bannersPreviewRes,
+      flyersPreviewRes,
+      jobsPreviewRes,
+      reviewsPreviewRes,
+      postsPreviewRes,
       storiesPreviewRes,
       hotOffersPreviewRes,
+      couponsPreviewRes,
+      giftCardProductsPreviewRes,
     ] = await Promise.all([
       db
         .from("stores")
         .select(
-          "id, name, slug, description, phone, email, city, state, logo_url, banner_url, primary_niche_id, waesy_marketplace_enabled, publish_to_marketplace, custom_domain, ai_knowledge_base, ai_sales_agent_enabled, payment_instructions, pix_key, settings",
+          "id, name, slug, description, phone, email, address, city, state, cnpj, logo_url, banner_url, primary_niche_id, waesy_marketplace_enabled, publish_to_marketplace, custom_domain, ai_knowledge_base, ai_sales_agent_enabled, payment_instructions, pix_key, seo_title, seo_description, seo_keywords, settings",
         )
         .eq("id", storeId)
         .single(),
@@ -2423,8 +2434,19 @@ export const getWorkspaceBrandedAppSetupFn = createServerFn({ method: "GET" })
         .eq("store_id", storeId)
         .order("section_order", { ascending: true }),
       db.from("categories").select("id, name, slug, cover_url").eq("store_id", storeId).eq("status", "active").order("name", { ascending: true }),
-      db.from("collections").select("id, name, slug").eq("store_id", storeId).order("name", { ascending: true }),
-      db.from("lead_forms").select("id, title, slug, status").eq("store_id", storeId).eq("status", "active"),
+      db
+        .from("collections")
+        .select("id, name, slug, description, cover_url, visibility_scope, product_collections(product_id)")
+        .eq("store_id", storeId)
+        .order("name", { ascending: true }),
+      db
+        .from("lead_forms")
+        .select(
+          "id, store_id, title, slug, description, niche_id, headline, subheadline, submit_button_text, after_submit_action, whatsapp_target_phone, whatsapp_message_template, success_message, redirect_url, trigger_mode, quick_signup_enabled, status, views_count, submissions_count, created_at, updated_at, fields:lead_form_fields(*)",
+        )
+        .eq("store_id", storeId)
+        .eq("status", "active")
+        .order("created_at", { ascending: false }),
       db.from("brand_dna_profiles").select("*").eq("store_id", storeId).maybeSingle(),
       db.from("brand_kits").select("*").eq("store_id", storeId).maybeSingle(),
       db
@@ -2440,6 +2462,13 @@ export const getWorkspaceBrandedAppSetupFn = createServerFn({ method: "GET" })
         .eq("store_id", storeId)
         .eq("status", "active")
         .limit(8),
+      db
+        .from("booking_resources")
+        .select("id, name, resource_type, capacity, status")
+        .eq("store_id", storeId)
+        .eq("status", "active")
+        .order("name", { ascending: true })
+        .limit(12),
       db
         .from("tourism_experiences")
         .select("id, title, category, destination, location, price_cents, cover_url, image_url", { count: "exact" })
@@ -2465,14 +2494,49 @@ export const getWorkspaceBrandedAppSetupFn = createServerFn({ method: "GET" })
         .eq("store_id", storeId)
         .eq("is_active", true)
         .order("sort_order", { ascending: true })
-        .limit(4),
+        .limit(6),
+      Promise.resolve(
+        db
+          .from("store_promotional_flyers")
+          .select("*")
+          .eq("store_id", storeId)
+          .eq("status", "active")
+          .order("created_at", { ascending: false })
+          .limit(8),
+      ).catch(() => ({ data: [] })),
+      Promise.resolve(
+        db
+          .from("jobs")
+          .select("id, title, description, contract_type, workplace_type, category, location, salary_display, salary_min_cents, status, created_at")
+          .eq("store_id", storeId)
+          .eq("status", "active")
+          .order("created_at", { ascending: false })
+          .limit(10),
+      ).catch(() => ({ data: [] })),
+      Promise.resolve(
+        db
+          .from("reviews")
+          .select("id, rating, comment, reviewer_name, verified_purchase, source_channel, created_at, products(title)")
+          .eq("store_id", storeId)
+          .eq("status", "approved")
+          .order("created_at", { ascending: false })
+          .limit(12),
+      ).catch(() => ({ data: [] })),
+      Promise.resolve(
+        db
+          .from("posts")
+          .select("*")
+          .eq("store_id", storeId)
+          .order("created_at", { ascending: false })
+          .limit(10),
+      ).catch(() => ({ data: [] })),
       db
         .from("stories")
         .select(
           "id, store_id, author_profile_id, creator_id, media_url, link_url, link_cta, story_kind, hot_offer_id, source_proposal_id, offer_badge_label, offer_price_cents, flame_style, duration_seconds, is_long_format, expires_at, created_at",
         )
         .eq("store_id", storeId)
-        .or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`)
+        .or(`expires_at.is.null,expires_at.gt.${nowIso}`)
         .order("created_at", { ascending: false })
         .limit(10),
       db
@@ -2481,9 +2545,28 @@ export const getWorkspaceBrandedAppSetupFn = createServerFn({ method: "GET" })
         .eq("store_id", storeId)
         .eq("status", "active")
         .eq("is_published_in_app", true)
-        .or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`)
+        .or(`expires_at.is.null,expires_at.gt.${nowIso}`)
         .order("created_at", { ascending: false })
         .limit(10),
+      Promise.resolve(
+        db
+          .from("coupons")
+          .select("id, code, discount_type, discount_value, min_order_cents, expires_at")
+          .eq("store_id", storeId)
+          .eq("is_active", true)
+          .or(`expires_at.is.null,expires_at.gt.${nowIso}`)
+          .order("created_at", { ascending: false })
+          .limit(12),
+      ).catch(() => ({ data: [] })),
+      Promise.resolve(
+        db
+          .from("gift_card_products")
+          .select("id, store_id, name, slug, headline, description, min_amount_wz, max_amount_wz, fixed_denominations_wz, allow_custom_amount")
+          .eq("store_id", storeId)
+          .eq("is_active", true)
+          .order("created_at", { ascending: false })
+          .limit(12),
+      ).catch(() => ({ data: [] })),
     ]);
 
     const brandKit = buildBrandKitSummary(brandDnaRes.data, brandKitRes.data);
@@ -2578,6 +2661,24 @@ export const getWorkspaceBrandedAppSetupFn = createServerFn({ method: "GET" })
 
     const omniDocuments = await loadStoreOmniDocuments(db, storeId, false);
 
+    const mappedCollections: BrandedAppCollectionDTO[] = (collectionsRes.data || []).map((c: any) => ({
+      id: String(c.id),
+      name: String(c.name || ""),
+      slug: String(c.slug || ""),
+      description: c.description || null,
+      cover_url: c.cover_url || null,
+      product_ids: Array.isArray(c.product_collections)
+        ? c.product_collections.map((pc: any) => String(pc.product_id)).filter(Boolean)
+        : [],
+    }));
+
+    const mappedForms = (formsRes.data || []).map((f: any) => ({
+      ...f,
+      fields: Array.isArray(f.fields)
+        ? [...f.fields].sort((a: any, b: any) => (a.sort_order || 0) - (b.sort_order || 0))
+        : [],
+    }));
+
     return {
       store,
       brandKit,
@@ -2590,8 +2691,8 @@ export const getWorkspaceBrandedAppSetupFn = createServerFn({ method: "GET" })
         slug: c.slug,
         image_url: c.cover_url || null,
       })),
-      collections: collectionsRes.data || [],
-      forms: formsRes.data || [],
+      collections: mappedCollections,
+      forms: mappedForms,
       counts: {
         products: productsPreviewRes.count ?? previewProducts.length,
         services: servicesPreviewRes.count ?? (servicesPreviewRes.data || []).length,
@@ -2599,22 +2700,49 @@ export const getWorkspaceBrandedAppSetupFn = createServerFn({ method: "GET" })
         events: eventsPreviewRes.count ?? (eventsPreviewRes.data || []).length,
         classifieds: classifiedsPreviewRes.count ?? (classifiedsPreviewRes.data || []).length,
         categories: (categoriesRes.data || []).length,
-        collections: (collectionsRes.data || []).length,
-        forms: (formsRes.data || []).length,
+        collections: mappedCollections.length,
+        forms: mappedForms.length,
       },
       previewData: {
         products: previewProducts,
         services: servicesPreviewRes.data || [],
+        bookingResources: bookingResourcesPreviewRes.data || [],
         tourismItems: tourismPreviewRes.data || [],
         events: eventsPreviewRes.data || [],
         classifieds: classifiedsPreviewRes.data || [],
         banners: bannersPreviewRes.data || [],
+        flyers: flyersPreviewRes?.data || [],
+        jobs: jobsPreviewRes?.data || [],
+        reviews: reviewsPreviewRes?.data || [],
+        posts: postsPreviewRes?.data || [],
         stories: mergeHotOffersIntoAppStories(
           storiesPreviewRes.data || [],
           hotOffersPreviewRes.data || [],
           store?.slug || "",
         ),
         hotOffers: hotOffersPreviewRes.data || [],
+        coupons: (couponsPreviewRes?.data || []).map((c: any) => ({
+          id: String(c.id),
+          code: String(c.code || "").toUpperCase(),
+          discount_type: String(c.discount_type || "percentage"),
+          discount_value: Number(c.discount_value || 0),
+          min_order_cents: c.min_order_cents != null ? Number(c.min_order_cents) : null,
+          expires_at: c.expires_at || null,
+        })),
+        giftCardProducts: (giftCardProductsPreviewRes?.data || []).map((g: any) => ({
+          id: String(g.id),
+          store_id: g.store_id ? String(g.store_id) : storeId,
+          name: String(g.name || "Vale-Presente"),
+          slug: String(g.slug || g.id),
+          headline: g.headline || null,
+          description: g.description || null,
+          min_amount_wz: Number(g.min_amount_wz || 50000),
+          max_amount_wz: Number(g.max_amount_wz || 5000000),
+          fixed_denominations_wz: Array.isArray(g.fixed_denominations_wz)
+            ? g.fixed_denominations_wz.map(Number)
+            : [100000, 250000, 500000],
+          allow_custom_amount: Boolean(g.allow_custom_amount),
+        })),
       },
       omniDocuments,
     };
@@ -2691,16 +2819,21 @@ const BRANDED_APP_CONFIG_MEDIA_KEYS = new Set([
 
 const BRANDED_APP_CONFIG_LINK_KEYS = new Set([
   "ctaUrl",
+  "ctaHref",
   "linkUrl",
   "url",
   "href",
   "target_url",
   "buttonLink",
+  "button_link",
   "primaryBtnLink",
   "secondaryBtnLink",
+  "secondary_button_link",
   "linkHref",
   "backHref",
   "actionHref",
+  "viewAllHref",
+  "articlePageHref",
   "redirectUrl",
 ]);
 

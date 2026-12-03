@@ -81,7 +81,18 @@ export const OnboardingCustomFieldSchema = z.object({
 
 export const ChannelPolicySchema = z.object({
   enabled: z.boolean().default(true),
-  methods: z.record(PaymentMethodCodeEnum, MethodRuleSchema),
+  methods: z.object({
+    pix: MethodRuleSchema,
+    credit_card: MethodRuleSchema,
+    debit_card: MethodRuleSchema,
+    boleto: MethodRuleSchema,
+    carne: MethodRuleSchema,
+    financing: MethodRuleSchema,
+    cash: MethodRuleSchema,
+    bank_transfer: MethodRuleSchema,
+    payment_link: MethodRuleSchema,
+    deposit_and_balance: MethodRuleSchema,
+  }),
 });
 
 export const GlobalPaymentPolicySchema = z.object({
@@ -93,7 +104,12 @@ export const GlobalPaymentPolicySchema = z.object({
   payment_instructions: z.string().max(600).nullable().default(null),
   deposit_policy: DepositPolicySchema,
   seller_governance: SellerGovernanceSchema,
-  channels: z.record(PaymentChannelEnum, ChannelPolicySchema),
+  channels: z.object({
+    online_store: ChannelPolicySchema,
+    app_pwa: ChannelPolicySchema,
+    pdv: ChannelPolicySchema,
+    proposal_crm: ChannelPolicySchema,
+  }),
   onboarding_requirements: z.object({
     require_cpf_on_checkout: z.boolean().default(false),
     require_phone_on_checkout: z.boolean().default(true),
@@ -480,7 +496,7 @@ export function evaluatePaymentPolicyCompliance(
     allowed: violations.length === 0,
     violations,
     methodCode,
-    rule,
+    rule: rule ?? null,
     computedDiscountCents,
     computedSurchargeCents,
     finalTotalCents,

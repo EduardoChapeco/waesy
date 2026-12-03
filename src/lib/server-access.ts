@@ -80,43 +80,47 @@ export async function setSellerRefCookie(sellerId: string): Promise<void> {
 }
 
 /** Exige um dos papéis informados. Lança se não autorizado. Servidor apenas. */
-export async function requireRole(allowedRoles: Role[]): Promise<{ id: string; role: Role; store_id: string }> {
+export async function requireRole(
+  allowedRoles: Role[],
+): Promise<ServerIdentity & { id: string; role: Role; store_id: string }> {
  const mod = await import("@/lib/auth-guards.server");
  return mod.requireRole(allowedRoles);
 }
 
 /** Exige acesso estrito de proprietário / administrador societário. Servidor apenas. */
-export async function requireOwner(): Promise<{ id: string; role: Role; store_id: string }> {
+export async function requireOwner(): Promise<ServerIdentity & { id: string; role: Role; store_id: string }> {
   const mod = await import("@/lib/auth-guards.server");
   return mod.requireOwner();
 }
 
 /** Exige acesso gerencial ou superior. Servidor apenas. */
-export async function requireManager(): Promise<{ id: string; role: Role; store_id: string }> {
+export async function requireManager(): Promise<ServerIdentity & { id: string; role: Role; store_id: string }> {
   const mod = await import("@/lib/auth-guards.server");
   return mod.requireManager();
 }
 
 /** Exige acesso administrativo/gerencial. Servidor apenas. */
-export async function requireAdmin(): Promise<{ id: string; role: Role; store_id: string }> {
+export async function requireAdmin(): Promise<ServerIdentity & { id: string; role: Role; store_id: string }> {
   const mod = await import("@/lib/auth-guards.server");
   return mod.requireAdmin();
 }
 
 /** Exige acesso financeiro ou superior. Servidor apenas. */
-export async function requireFinance(): Promise<{ id: string; role: Role; store_id: string }> {
+export async function requireFinance(): Promise<ServerIdentity & { id: string; role: Role; store_id: string }> {
   const mod = await import("@/lib/auth-guards.server");
   return mod.requireFinance();
 }
 
 /** Exige que o usuário seja membro ativo de staff da loja. Servidor apenas. */
-export async function requireStaff(): Promise<{ id: string; role: Role; store_id: string }> {
+export async function requireStaff(): Promise<ServerIdentity & { id: string; role: Role; store_id: string }> {
   const mod = await import("@/lib/auth-guards.server");
   return mod.requireStaff();
 }
 
 /** Exige acesso administrativo global (master). Servidor apenas. */
-export async function requirePlatformAdmin(): Promise<{ id: string; role: Role; store_id: string | null }> {
+export async function requirePlatformAdmin(): Promise<
+  ServerIdentity & { id: string; role: Role; store_id: string | null }
+> {
   const mod = await import("@/lib/auth-guards.server");
   return mod.requirePlatformAdmin();
 }

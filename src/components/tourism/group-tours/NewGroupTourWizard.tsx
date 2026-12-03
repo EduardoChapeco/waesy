@@ -511,7 +511,7 @@ export function NewGroupTourWizard({
       </div>
 
       {/* Desktop progress indicator (scrollable, never clipped) */}
-      <div className="hidden md:flex items-center gap-2 border-b border-border bg-surface px-6 py-2 shrink-0 overflow-x-auto no-scrollbar">
+      <div className="hidden md:flex items-center gap-2 border-b border-border bg-surface px-6 py-2 shrink-0 waesy-tab-strip">
         {STEPS.map((s, i) => (
           <div key={i} className="flex items-center shrink-0">
             <button

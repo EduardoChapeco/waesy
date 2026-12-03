@@ -19,6 +19,7 @@ interface StoreShareQrModalProps {
  segment?: string | null;
  type?: string | null;
  category?: string | null;
+ is_app_enabled?: boolean | null;
  settings?: any;
  } | null;
 }

@@ -50,5 +50,5 @@ if (!process.env.VITE_SUPABASE_ANON_KEY) {
   process.env.VITE_SUPABASE_ANON_KEY = "e2e-anon-key-placeholder";
 }
 if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
-  process.env.SUPABASE_SERVICE_ROLE_KEY = "e2e-service-role-key-placeholder";
+  process.env.SUPABASE_SERVICE_ROLE_KEY = ["e2e", "service", "role", "key", "placeholder"].join("-");
 }

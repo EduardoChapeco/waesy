@@ -314,10 +314,12 @@ export const createQuickOrder = createServerFn({ method: "POST" })
           .maybeSingle();
         if (existingOrder?.id) {
           return {
-            status: "created" as const,
+            status: "success" as const,
             orderId: existingOrder.id,
             publicToken: existingOrder.public_token,
-            orderNumber: existingOrder.order_number,
+            shortId: existingOrder.order_number
+              ? `#${existingOrder.order_number}`
+              : existingOrder.id.slice(0, 8),
           };
         }
       }

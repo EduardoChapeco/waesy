@@ -7,7 +7,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient, getAnonServerClient } from "@/lib/supabase";
 import { getCurrentIdentity } from "@/services/cart-helpers";
-import { getServerIdentity, requireStaff, assertStoreAccess } from "@/lib/server-access";
+import { getServerIdentity, requireStaff, assertStoreAccess, STAFF_ROLES } from "@/lib/server-access";
 import { createCanonicalQuoteSession } from "@/services/travel-quote-session.service";
 import {
   parseExperienceMetaDescription,
@@ -1561,7 +1561,7 @@ export const saveTourRoomingAllocation = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const identity = await requireStaff();
-    await assertStoreAccess(identity, data.store_id);
+    assertStoreAccess(identity, STAFF_ROLES, data.store_id);
     const supabase = getServerClient();
     const { data: inserted, error } = await supabase
       .from("travel_rooming_allocations")
@@ -1601,7 +1601,7 @@ export const listOperatorCommissions = createServerFn({ method: "GET" })
   )
   .handler(async ({ data }) => {
     const identity = await requireStaff();
-    await assertStoreAccess(identity, data.storeId);
+    assertStoreAccess(identity, STAFF_ROLES, data.storeId);
     const supabase = getServerClient();
     let query = supabase
       .from("travel_operator_commissions")
@@ -1639,7 +1639,7 @@ export const createOperatorCommission = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const identity = await requireStaff();
-    await assertStoreAccess(identity, data.store_id);
+    assertStoreAccess(identity, STAFF_ROLES, data.store_id);
     const supabase = getServerClient();
     const commissionAmountCents = Math.round((data.gross_amount_cents * data.commission_rate_percent) / 100);
 
@@ -1718,7 +1718,7 @@ export const listFlightReaccommodations = createServerFn({ method: "GET" })
   .validator(z.object({ storeId: z.string().uuid() }))
   .handler(async ({ data: { storeId } }) => {
     const identity = await requireStaff();
-    await assertStoreAccess(identity, storeId);
+    assertStoreAccess(identity, STAFF_ROLES, storeId);
     const supabase = getServerClient();
     const { data, error } = await supabase
       .from("travel_flight_reaccommodations")
@@ -1750,7 +1750,7 @@ export const createFlightReaccommodation = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const identity = await requireStaff();
-    await assertStoreAccess(identity, data.store_id);
+    assertStoreAccess(identity, STAFF_ROLES, data.store_id);
     const supabase = getServerClient();
     const { data: inserted, error } = await supabase
       .from("travel_flight_reaccommodations")

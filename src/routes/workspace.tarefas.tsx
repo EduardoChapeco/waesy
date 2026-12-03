@@ -116,7 +116,10 @@ export const Route = createFileRoute("/workspace/tarefas")({
     try {
       const [store, session] = await Promise.all([
         ensureWorkspaceStoreSettings((context as any)?.queryClient),
-        ensureWorkspaceSession((context as any)?.queryClient).catch(() => null),
+        ensureWorkspaceSession((context as any)?.queryClient).catch((err) => {
+          console.warn("[loader:workspace.tarefas] Falha ao carregar sessão:", err);
+          return null;
+        }),
       ]);
       const storeId = store?.id || "";
       const role = String(session?.role || "").toLowerCase();
@@ -136,7 +139,10 @@ export const Route = createFileRoute("/workspace/tarefas")({
         storeId ? getDailyTaskDigest({ data: { store_id: storeId } }) : null,
         storeId ? listKanbanStages({ data: { storeId, module: "tasks" } }) : [],
         storeId
-          ? listTaskWorkspaceResources({ data: { store_id: storeId } }).catch(() => EMPTY_RESOURCES)
+          ? listTaskWorkspaceResources({ data: { store_id: storeId } }).catch((err) => {
+              console.warn("[loader:workspace.tarefas] Falha ao carregar recursos:", err);
+              return EMPTY_RESOURCES;
+            })
           : EMPTY_RESOURCES,
       ]);
       return {

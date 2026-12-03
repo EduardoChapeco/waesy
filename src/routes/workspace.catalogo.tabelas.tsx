@@ -130,7 +130,7 @@ function PriceTableItemsDesktopView({
   onSaveInlineItem,
 }: PriceTableItemsViewProps) {
   return (
-    <div className="rounded-lg border border-border/40 overflow-x-auto">
+    <div className="rounded-lg border border-border/40 scroll-area-table overflow-x-auto">
       <table className="w-full text-xs">
         <thead className="bg-muted/40 text-muted-foreground font-semibold">
           <tr>

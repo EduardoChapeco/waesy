@@ -60,7 +60,7 @@ const UpsertLeadQualificationSchema = z.object({
 
 export const upsertLeadQualification = createServerFn({ method: "POST" })
   .validator(UpsertLeadQualificationSchema)
-  .handler(async ({ data }): Promise<{ success: boolean; id: string }> => {
+  .handler(async ({ data }): Promise<{ success: boolean; id: string; syncWarning?: string }> => {
     const identity = await requireStaff();
     const supabase = getServerClient();
 

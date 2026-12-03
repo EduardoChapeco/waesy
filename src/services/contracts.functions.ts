@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { TOKEN_HEX } from "@/lib/design-tokens";
 import { getServerClient } from "@/lib/supabase";
-import { requireStaff } from "@/lib/server-access";
+import { assertStoreAccess, getServerIdentity, requireStaff, STAFF_ROLES } from "@/lib/server-access";
 import { enforceRateLimit } from "@/lib/rate-limiter";
 import type { Json } from "@/integrations/supabase/types";
 import { getIdentity } from "./identity.functions";
@@ -2703,7 +2703,7 @@ export const settleContractAndIssueDischarge = createServerFn({ method: "POST" }
   )
   .handler(async ({ data: input }) => {
     const supabase = getServerClient();
-    const identity = await getIdentity();
+    const identity = await getServerIdentity();
     if (!identity?.id) throw new Error("Não autenticado.");
 
     // Busca o contrato
@@ -2714,6 +2714,7 @@ export const settleContractAndIssueDischarge = createServerFn({ method: "POST" }
       .single();
 
     if (cErr || !contract) throw new Error("Contrato não encontrado.");
+    assertStoreAccess(identity, STAFF_ROLES, contract.store_id);
 
     const nowIso = new Date().toISOString();
     const dischargePayload = `DISCHARGE|CONTRACT:${contract.id}|STORE:${contract.store_id}|AT:${nowIso}|NOTES:${input.notes || "NONE"}`;
@@ -2865,7 +2866,7 @@ export const getOrPrepareCountertopEnvelope = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { contractId, signerName, signerCpf } = data;
     const supabase = getServerClient();
-    const identity = await getIdentity();
+    const identity = await getServerIdentity();
     if (!identity?.id) throw new Error("Acesso não autenticado.");
 
     // Busca o contrato e sua versão ativa
@@ -2873,7 +2874,7 @@ export const getOrPrepareCountertopEnvelope = createServerFn({ method: "POST" })
       .from("contracts")
       .select(
         `
-        id, title, category, status, verification_code,
+        id, store_id, title, category, status, verification_code,
         versions:contract_versions (
           id, version_number, title, content_markdown, clauses,
           envelopes:signature_envelopes (*)
@@ -2884,6 +2885,7 @@ export const getOrPrepareCountertopEnvelope = createServerFn({ method: "POST" })
       .single();
 
     if (cErr || !contract) throw new Error("Contrato não encontrado.");
+    assertStoreAccess(identity, STAFF_ROLES, contract.store_id);
 
     const versions = (contract.versions || []).sort(
       (a: any, b: any) => (b.version_number || 0) - (a.version_number || 0)

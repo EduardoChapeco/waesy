@@ -14,7 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EmptyState, ErrorState } from "@/components/state/states";
-import { listCustomers, archiveCustomer } from "@/services/crm.functions";
+import { listCustomers, archiveCustomer, restoreCustomer } from "@/services/crm.functions";
 import { recalculateCustomerRfvLifecycleFn } from "@/services/rfv-and-referrals.functions";
 import { listTeamMembers } from "@/services/admin-team.functions";
 import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
@@ -132,7 +132,20 @@ function CarteiraClientesPage() {
  const handleArchive = async (customerId: string, name: string) => {
  try {
  await archiveCustomer({ data: { customerId } });
- toast.success("Registro arquivado com sucesso.");
+ toast.success(`Registro "${name}" arquivado.`, {
+   action: {
+     label: "Desfazer",
+     onClick: async () => {
+       try {
+         await restoreCustomer({ data: { customerId } });
+         toast.success(`Registro "${name}" restaurado.`);
+         router.invalidate();
+       } catch (restoreErr: any) {
+         toast.error(restoreErr?.message || "Erro ao restaurar registro.");
+       }
+     },
+   },
+ });
  router.invalidate();
  } catch (err: any) {
  toast.error(err.message || "Erro ao arquivar.");
@@ -301,7 +314,7 @@ function CarteiraClientesPage() {
             label: "Recalcular RFV",
             icon: TrendingUp,
             onClick: async () => {
-              const targetIds = (filtered || customers || [])
+              const targetIds = (filteredCustomers || customers || [])
                 .map((c: any) => c?.id)
                 .filter(Boolean)
                 .slice(0, 50);

@@ -6,7 +6,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
-import { getServerIdentity, requireStaff, assertStoreAccess } from "@/lib/server-access";
+import { getServerIdentity, requireStaff, assertStoreAccess, STAFF_ROLES } from "@/lib/server-access";
 
 export const joinWaitlistSchema = z.object({
  storeId: z.string().uuid(),
@@ -81,7 +81,7 @@ export const listStoreProductWaitlist = createServerFn({ method: "GET" })
  if (!targetStoreId) {
  throw new Error("Nenhuma loja ativa selecionada.");
  }
- await assertStoreAccess(identity, targetStoreId);
+ assertStoreAccess(identity, STAFF_ROLES, targetStoreId);
 
  const db = getServerClient();
  let query = db

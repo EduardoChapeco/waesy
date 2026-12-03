@@ -43,13 +43,14 @@ import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { ScheduleWhatsAppMessageModal } from "@/components/chat/ScheduleWhatsAppMessageModal";
 import { CorporateRfpSheet } from "@/components/corporate/corporate-rfp-sheet";
+import { CorporateGovernanceFinancePanel } from "@/components/tourism/corporate/corporate-governance-finance-panel";
 
 export const Route = createFileRoute("/workspace/turismo/corporativo")({
   head: () => ({ meta: [{ title: "Viagens Corporativas & Gestão B2B | Workspace" }] }),
   component: AgencyCorporateCockpitPage,
 });
 
-type TabType = "contas" | "pendencias" | "faturamento" | "conciliacao" | "creditos" | "whatsapp_ia";
+type TabType = "contas" | "pendencias" | "faturamento" | "conciliacao" | "creditos" | "governanca" | "whatsapp_ia";
 
 export default function AgencyCorporateCockpitPage() {
   const { currentStore } = useWorkspaceStore();
@@ -389,6 +390,7 @@ export default function AgencyCorporateCockpitPage() {
               { id: "faturamento", label: "Faturamento", icon: <CreditCard className="size-3.5" />, badge: String(invoices.length) },
               { id: "conciliacao", label: "Conciliação", icon: <RefreshCw className="size-3.5" />, badge: String(reconciliationCases.length) },
               { id: "creditos", label: "Créditos Aéreos (EMD)", icon: <FileText className="size-3.5" /> },
+              { id: "governanca", label: "Contratos & Crédito", icon: <ShieldCheck className="size-3.5" /> },
               { id: "whatsapp_ia", label: "Suporte & WhatsApp IA", icon: <MessageSquare className="size-3.5" /> },
             ]}
           />
@@ -412,7 +414,7 @@ export default function AgencyCorporateCockpitPage() {
                 <p>Empresas podem solicitar vinculação a partir do portal corporativo.</p>
               </div>
             ) : (
-              <div className="border border-border rounded-2xl overflow-x-auto bg-card">
+              <div className="border border-border rounded-2xl scroll-area-table overflow-x-auto bg-card">
                 <table className="w-full text-xs text-left">
                   <thead className="bg-muted/50 border-b border-border text-muted-foreground font-semibold">
                     <tr>
@@ -852,6 +854,11 @@ export default function AgencyCorporateCockpitPage() {
               </div>
             )}
           </div>
+        )}
+
+        {/* ABA: CONTRATOS, CRÉDITO, ORÇAMENTOS, DESPESAS & MAGIC LINK (REG-13) */}
+        {activeTab === "governanca" && (
+          <CorporateGovernanceFinancePanel agencyId={agencyId} accounts={accounts} />
         )}
       </div>
       {/* ── MODAL: VINCULAR EMPRESA PARCEIRA ── */}

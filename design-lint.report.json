@@ -1,44 +1,20 @@
 {
   "version": "2.0.0",
-  "timestamp": "2026-12-03T02:02:00.216Z",
-  "inspectedFiles": 2567,
-  "totalViolations": 10,
+  "timestamp": "2026-12-03T17:03:35.721Z",
+  "inspectedFiles": 2583,
+  "totalViolations": 0,
   "summary": {
-    "totalViolations": 10,
+    "totalViolations": 0,
     "bySeverity": {
       "P0": 0,
       "P1": 0,
       "P2": 0,
-      "P3": 10
+      "P3": 0
     },
-    "byRule": {
-      "DL-30": 10
-    },
-    "byModule": {
-      "components/tourism": {
-        "total": 2,
-        "P0": 0,
-        "P1": 0,
-        "P2": 0,
-        "P3": 2
-      },
-      "routes/workspace": {
-        "total": 5,
-        "P0": 0,
-        "P1": 0,
-        "P2": 0,
-        "P3": 5
-      },
-      "routes/store": {
-        "total": 3,
-        "P0": 0,
-        "P1": 0,
-        "P2": 0,
-        "P3": 3
-      }
-    },
-    "filesWithViolations": 9,
-    "filesCount": 2567
+    "byRule": {},
+    "byModule": {},
+    "filesWithViolations": 0,
+    "filesCount": 2583
   },
   "config": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -344,116 +320,5 @@
       }
     ]
   },
-  "violationsSample": [
-    {
-      "id": "DL-30",
-      "rule": "DL-30",
-      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/components/tourism/group-tours/NewGroupTourWizard.tsx",
-      "module": "components/tourism",
-      "line": 514,
-      "column": 110,
-      "severity": "P3",
-      "match": "overflow-x-auto",
-      "message": "Overflow horizontal \"overflow-x-auto\" em superfície de aplicação fora de tabela/carrossel."
-    },
-    {
-      "id": "DL-30",
-      "rule": "DL-30",
-      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/components/tourism/vouchers/VoucherSidebarEditor.tsx",
-      "module": "components/tourism",
-      "line": 164,
-      "column": 75,
-      "severity": "P3",
-      "match": "overflow-x-auto",
-      "message": "Overflow horizontal \"overflow-x-auto\" em superfície de aplicação fora de tabela/carrossel."
-    },
-    {
-      "id": "DL-30",
-      "rule": "DL-30",
-      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/routes/workspace.catalogo.tabelas.tsx",
-      "module": "routes/workspace",
-      "line": 133,
-      "column": 56,
-      "severity": "P3",
-      "match": "overflow-x-auto",
-      "message": "Overflow horizontal \"overflow-x-auto\" em superfície de aplicação fora de tabela/carrossel."
-    },
-    {
-      "id": "DL-30",
-      "rule": "DL-30",
-      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/routes/workspace.financeiro.afiliados.tsx",
-      "module": "routes/workspace",
-      "line": 170,
-      "column": 29,
-      "severity": "P3",
-      "match": "overflow-x-auto",
-      "message": "Overflow horizontal \"overflow-x-auto\" em superfície de aplicação fora de tabela/carrossel."
-    },
-    {
-      "id": "DL-30",
-      "rule": "DL-30",
-      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/routes/workspace.pedidos.entregadores.index.tsx",
-      "module": "routes/workspace",
-      "line": 695,
-      "column": 42,
-      "severity": "P3",
-      "match": "overflow-x-auto",
-      "message": "Overflow horizontal \"overflow-x-auto\" em superfície de aplicação fora de tabela/carrossel."
-    },
-    {
-      "id": "DL-30",
-      "rule": "DL-30",
-      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/routes/workspace.turismo.comissoes.tsx",
-      "module": "routes/workspace",
-      "line": 1294,
-      "column": 31,
-      "severity": "P3",
-      "match": "overflow-x-auto",
-      "message": "Overflow horizontal \"overflow-x-auto\" em superfície de aplicação fora de tabela/carrossel."
-    },
-    {
-      "id": "DL-30",
-      "rule": "DL-30",
-      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/routes/workspace.turismo.corporativo.tsx",
-      "module": "routes/workspace",
-      "line": 415,
-      "column": 64,
-      "severity": "P3",
-      "match": "overflow-x-auto",
-      "message": "Overflow horizontal \"overflow-x-auto\" em superfície de aplicação fora de tabela/carrossel."
-    },
-    {
-      "id": "DL-30",
-      "rule": "DL-30",
-      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/routes/_store.developers.tsx",
-      "module": "routes/store",
-      "line": 142,
-      "column": 25,
-      "severity": "P3",
-      "match": "overflow-x-auto",
-      "message": "Overflow horizontal \"overflow-x-auto\" em superfície de aplicação fora de tabela/carrossel."
-    },
-    {
-      "id": "DL-30",
-      "rule": "DL-30",
-      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/routes/_store.developers.tsx",
-      "module": "routes/store",
-      "line": 314,
-      "column": 25,
-      "severity": "P3",
-      "match": "overflow-x-auto",
-      "message": "Overflow horizontal \"overflow-x-auto\" em superfície de aplicação fora de tabela/carrossel."
-    },
-    {
-      "id": "DL-30",
-      "rule": "DL-30",
-      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/routes/_store.produto.$slug.tsx",
-      "module": "routes/store",
-      "line": 112,
-      "column": 23,
-      "severity": "P3",
-      "match": "overflow-x-auto",
-      "message": "Overflow horizontal \"overflow-x-auto\" em superfície de aplicação fora de tabela/carrossel."
-    }
-  ]
+  "violationsSample": []
 }

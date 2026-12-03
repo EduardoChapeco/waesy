@@ -1600,8 +1600,8 @@ function WorkspaceTripDetailPage() {
                 voucher={mainVoucher}
                 store={{
                   name: store?.name,
-                  logo_url: store?.settings?.logoUrl || store?.settings?.logo_url || null,
-                  whatsapp_phone: store?.settings?.whatsapp || store?.settings?.phone || null,
+                  logo_url: store?.logo_url || null,
+                  whatsapp_phone: store?.whatsapp_phone || null,
                 }}
               />
             </div>

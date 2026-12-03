@@ -123,7 +123,9 @@ export function syncSignersFromPayersAndTravelers(
   const seen = new Set<string>();
   const result: StudioSignerDraft[] = [];
 
-  const pushUnique = (candidate: Omit<StudioSignerDraft, "signingOrderIndex" | "colorCode">) => {
+  const pushUnique = (
+    candidate: Pick<StudioSignerDraft, "name" | "email" | "phone" | "cpf" | "role">,
+  ) => {
     const key = normalizeIdentityKey(candidate.name, candidate.cpf);
     if (!candidate.name.trim() || seen.has(key)) return;
     seen.add(key);

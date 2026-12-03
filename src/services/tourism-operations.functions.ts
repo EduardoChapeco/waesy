@@ -6,7 +6,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient, getAnonServerClient } from "@/lib/supabase";
-import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
+import { getServerIdentity, assertStoreAccess, STAFF_ROLES } from "@/lib/server-access";
 
 // ============================================================
 // Schemas
@@ -172,13 +172,15 @@ export const validateEventTicketCheckin = createServerFn({ method: "POST" })
 
  const { data: checkin, error } = await supabase
  .from("event_checkins")
- .select("*, event:events!event_checkins_event_id_fkey(title, event_date, location)")
+ .select("*, event:events!event_checkins_event_id_fkey(title, event_date, location, store_id)")
  .eq("qr_code_hash", data.qr_code_hash)
  .single();
 
  if (error || !checkin) {
  throw new Error("Ingresso não encontrado ou inválido");
  }
+ const checkinStoreId = (checkin as any).store_id || (checkin as any).event?.store_id;
+ assertStoreAccess(identity, STAFF_ROLES, checkinStoreId);
 
  if (checkin.is_checked_in) {
  return {

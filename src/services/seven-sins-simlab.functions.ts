@@ -289,13 +289,29 @@ export const runSimLabPersonaTest = createServerFn({ method: "POST" })
   });
 
 export const saveSevenSinHookToStore = createServerFn({ method: "POST" })
-  .validator((input: {
-    storeId?: string;
-    sin: SinType;
-    hook: SevenSinHookDTO;
-  }) => input)
+  .validator(
+    z.object({
+      storeId: z.string().uuid().optional(),
+      sin: z.enum(["orgulho", "ganancia", "luxuria", "inveja", "gula", "ira", "preguica"]),
+      hook: z
+        .object({
+          sin: z.enum(["orgulho", "ganancia", "luxuria", "inveja", "gula", "ira", "preguica"]),
+          title: z.string().min(1),
+          subconscious_trigger: z.string(),
+          copy_headline: z.string().min(1),
+          copy_body: z.string(),
+          call_to_action: z.string(),
+          recommended_channel: z.enum(["whatsapp", "instagram_ad", "push_notification", "storefront_banner"]),
+        })
+        .passthrough(),
+    }),
+  )
   .handler(async ({ data }) => {
-    return saveSevenSinHookToStoreLogic(data);
+    return saveSevenSinHookToStoreLogic({
+      storeId: data.storeId,
+      sin: data.sin,
+      hook: data.hook as SevenSinHookDTO,
+    });
   });
 
 export const listStoreProductsQuick = createServerFn({ method: "GET" })

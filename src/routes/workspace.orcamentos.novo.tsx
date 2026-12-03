@@ -2693,7 +2693,7 @@ function NovoOrcamentoComercialUniversalPage({
  <Label className="text-xs font-medium text-muted-foreground">Desconto (R$)</Label>
  <CurrencyField
  value={item.discount_cents}
- onChange={(val) => handleUpdateItem(item.id, { discount_cents: Math.max(0, val) })}
+ onChange={(val) => handleUpdateItem(item.id, { discount_cents: Math.max(0, val ?? 0) })}
  className="h-10 text-xs rounded-lg font-mono bg-background"
  />
  </div>

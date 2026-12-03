@@ -28,6 +28,7 @@ import {
   MessageSquare,
 } from "lucide-react";
 import { CountertopSigningModal } from "@/components/contracts/CountertopSigningModal";
+import { ContractGovernanceToolsSheet } from "@/components/contracts/contract-settlement-and-templates-sheet";
 import { SegmentedControl } from "@/design-system/components";
 import { SavedSignatureSettingsCard } from "@/components/contracts/saved-signature-settings";
 import { WhatsappLogo } from "@phosphor-icons/react";
@@ -200,6 +201,9 @@ function ContractsDashboard() {
   const [cancelReason, setCancelReason] = useState("");
   const [isCancelling, setIsCancelling] = useState(false);
   const [resendingEnvelopeId, setResendingEnvelopeId] = useState<string | null>(null);
+  const [governanceToolsOpen, setGovernanceToolsOpen] = useState(false);
+  const [governanceToolsTab, setGovernanceToolsTab] = useState<"settle" | "templates" | "reconcile">("settle");
+  const [governanceContractId, setGovernanceContractId] = useState<string | null>(null);
 
   const contractsList = (contracts || []) as any[];
   const foldersList = (foldersData?.folders || []) as any[];
@@ -512,6 +516,19 @@ function ContractsDashboard() {
           title="Contratos e Assinaturas"
         />
         <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              setGovernanceContractId(null);
+              setGovernanceToolsTab("templates");
+              setGovernanceToolsOpen(true);
+            }}
+            className="h-11 min-h-11 px-3 rounded-lg text-xs font-medium gap-2 cursor-pointer"
+          >
+            <FileText className="size-4 text-primary" />
+            <span>Modelos & Quitação</span>
+          </Button>
           <Button
             type="button"
             variant="outline"
@@ -949,6 +966,19 @@ function ContractsDashboard() {
                                     },
                                   ]
                                 : []),
+                              ...(!contract.is_settled && !isCancelled
+                                ? [
+                                    {
+                                      label: "Quitar Contrato (SHA-256)",
+                                      icon: CheckCircle2,
+                                      onClick: () => {
+                                        setGovernanceContractId(contract.id);
+                                        setGovernanceToolsTab("settle");
+                                        setGovernanceToolsOpen(true);
+                                      },
+                                    },
+                                  ]
+                                : []),
                               ...(!isSigned && !isCancelled
                                 ? [
                                     {
@@ -1235,6 +1265,19 @@ function ContractsDashboard() {
                               },
                             ]
                           : []),
+                        ...(!contract.is_settled && !isCancelled
+                          ? [
+                              {
+                                label: "Quitar Contrato (SHA-256)",
+                                icon: CheckCircle2,
+                                onClick: () => {
+                                  setGovernanceContractId(contract.id);
+                                  setGovernanceToolsTab("settle");
+                                  setGovernanceToolsOpen(true);
+                                },
+                              },
+                            ]
+                          : []),
                         ...(!isSigned && !isCancelled
                           ? [
                               {
@@ -1460,6 +1503,20 @@ function ContractsDashboard() {
           })()}
         </DialogContent>
       </Dialog>
+
+      <ContractGovernanceToolsSheet
+        open={governanceToolsOpen}
+        onOpenChange={setGovernanceToolsOpen}
+        contracts={contractsList.map((c: any) => ({
+          id: c.id,
+          title: c.title || "Contrato",
+          status: c.status,
+          is_settled: Boolean(c.is_settled),
+        }))}
+        initialContractId={governanceContractId}
+        initialTab={governanceToolsTab}
+        onCompleted={() => void refetch()}
+      />
     </div>
   );
 }

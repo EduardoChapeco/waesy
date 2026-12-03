@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { getIdentity } from "./identity.functions";
-import { getServerIdentity, assertStoreAccess, assertManagerAccess, requirePlatformAdmin } from "@/lib/server-access";
+import { getServerIdentity, assertStoreAccess, assertManagerAccess, requirePlatformAdmin, requireStaff } from "@/lib/server-access";
 import { recordLedgerEntryCore } from "@/services/immutable-ledger.functions";
 import { buildBrandedClientPortalUrl } from "@/lib/branded-app-links";
 import { sanitizePhoneDigits } from "@/lib/phone-match";

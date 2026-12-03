@@ -139,7 +139,7 @@ function DevelopersPortalPage() {
         <h2 id="dev-endpoints-heading" className="text-xl font-semibold">
           Endpoints e Recursos Oficiais
         </h2>
-        <div className="overflow-x-auto rounded-2xl border border-border">
+        <div className="scroll-area-table overflow-x-auto rounded-2xl border border-border">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-border bg-muted/40 text-xs uppercase text-muted-foreground">
               <tr>
@@ -311,7 +311,7 @@ curl -sS -L -i -H "Accept: text/markdown" https://waesy.com.br/caminho-inexisten
           </label>
         </div>
 
-        <div className="overflow-x-auto rounded-2xl border border-border">
+        <div className="scroll-area-table overflow-x-auto rounded-2xl border border-border">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-border bg-muted/40 text-xs uppercase text-muted-foreground">
               <tr>

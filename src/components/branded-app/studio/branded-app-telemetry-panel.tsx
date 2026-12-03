@@ -155,11 +155,11 @@ export function BrandedAppTelemetryPanel({
             <span>Kit de Balcão &amp; QR</span>
           </div>
           <div className="flex flex-col sm:flex-row items-center gap-4">
-            <div className="p-2 rounded-xl border border-border bg-card shrink-0">
+            <div className="p-2 rounded-xl bg-muted/30 shrink-0">
               <img
                 src={generateQrCodeDataUri(appUrl)}
                 alt={`QR Code oficial do App de ${storeName}`}
-                className="size-28 block"
+                className="size-28 block rounded-lg"
               />
             </div>
             <div className="flex-1 min-w-0 w-full space-y-3">

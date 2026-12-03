@@ -185,9 +185,17 @@ export function assertStoreAccess(
     throw new Error("Unauthorized: User not authenticated.");
   }
 
+  // Defesa em profundidade em runtime: se algum chamador não tipado passar targetStoreId no 2º parâmetro
+  let resolvedRoles: readonly string[] = allowedRoles;
+  let resolvedTargetStoreId = targetStoreId;
+  if (typeof allowedRoles === "string") {
+    resolvedTargetStoreId = allowedRoles;
+    resolvedRoles = STAFF_ROLES;
+  }
+
   if (isPlatformAdminIdentity(identity)) {
-    if (targetStoreId) {
-      (identity as any).store_id = targetStoreId;
+    if (resolvedTargetStoreId) {
+      (identity as any).store_id = resolvedTargetStoreId;
     } else if (!identity.store_id && identity.memberships?.[0]?.store_id) {
       (identity as any).store_id = identity.memberships[0].store_id;
     }
@@ -195,7 +203,7 @@ export function assertStoreAccess(
   }
 
   // If targetStoreId is provided, enforce cross-tenant isolation BEFORE mutating identity
-  const effectiveStoreId = targetStoreId || identity.store_id || identity.memberships?.[0]?.store_id;
+  const effectiveStoreId = resolvedTargetStoreId || identity.store_id || identity.memberships?.[0]?.store_id;
 
   if (!effectiveStoreId) {
     throw new Error("Unauthorized: No active store context found.");
@@ -208,9 +216,9 @@ export function assertStoreAccess(
 
   const effectiveRole = targetMembership?.role || identity.role;
 
-  if (!targetMembership || !(allowedRoles as readonly string[]).includes(effectiveRole)) {
+  if (!targetMembership || !resolvedRoles.includes(effectiveRole)) {
     throw new Error(
-      `Unauthorized: Insufficient permissions for store ${effectiveStoreId}. Required one of: ${allowedRoles.join(", ")}`,
+      `Unauthorized: Insufficient permissions for store ${effectiveStoreId}. Required one of: ${resolvedRoles.join(", ")}`,
     );
   }
 

@@ -962,7 +962,7 @@ function CheckoutPageContent({ loaderData }: { loaderData: any }) {
   policy: storePolicy,
   channel: "online_store",
   customFields: customFieldValues,
-  cpf: cpfOnReceipt || formData.customerDocument,
+  cpf: (cpfRequested ? cpfDocument.trim() : "") || formData.customerDocument,
  });
  if (!onboardingValidation.valid) {
   toast.error(`Preencha os campos obrigatórios: ${onboardingValidation.missing.join(", ")}`);

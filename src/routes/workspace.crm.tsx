@@ -13,7 +13,7 @@ import { StorePersonasMatrix } from "@/components/workspace/crm/store-personas-m
 import { WhatsAppLeadsInbox } from "@/components/workspace/crm/whatsapp-leads-inbox";
 import { RotaryQueueView } from "@/components/workspace/crm/rotary-queue-view";
 import { FieldRoutesView } from "@/components/workspace/crm/field-routes-view";
-import { listCustomers, listLeads, updateLeadStatus, promoteLeadToCustomer, persistLeadMove, updateLeadDetails, ignoreLeadInCommercialFunnel, restoreLead } from "@/services/crm.functions";
+import { listCustomers, listLeads, updateLeadStatus, promoteLeadToCustomer, persistLeadMove, updateLeadDetails, ignoreLeadInCommercialFunnel, restoreLead, archiveLead, listArchivedLeads, deduplicateAndLinkLead, getLeadStats } from "@/services/crm.functions";
 import { IgnoredCommercialContactsDrawer } from "@/components/workspace/kanban/ignored-commercial-contacts-drawer";
 import { formatKanbanActionError } from "@/lib/niches/kanban-niche-taxonomy";
 import { toast } from "sonner";
@@ -32,6 +32,7 @@ import { EmptyState, ErrorState } from "@/components/state/states";
 import { buildEntityTraceHash, CustomerIdentityTagPill } from "@/lib/entity-trace-hash";
 import { StatefulNavIcon } from "@/components/ui/stateful-nav-icon";
 import { HiddenRawIntentDisclosure } from "@/components/tourism/shared/hidden-raw-intent-disclosure";
+import { TravelLeadQualificationSheet } from "@/components/tourism/travel-qualification-and-signers-sheet";
 import {
   looksLikeRawImportedTranscript,
   sanitizeKanbanLeadDestination,
@@ -79,6 +80,21 @@ export default function WorkspaceCrmPage() {
   const [threadResults, setThreadResults] = useState<any[]>([]);
   const [isLoadingThreads, setIsLoadingThreads] = useState(false);
   const [isOpeningWhatsApp, setIsOpeningWhatsApp] = useState(false);
+  const [archivedSheetOpen, setArchivedSheetOpen] = useState(false);
+  const [qualificationSheetOpen, setQualificationSheetOpen] = useState(false);
+  const [dedupingLeadId, setDedupingLeadId] = useState<string | null>(null);
+
+  const { data: leadStats } = useQuery<any>({
+    queryKey: ["workspace-crm-lead-stats"],
+    queryFn: () => getLeadStats(),
+    staleTime: 60_000,
+  });
+
+  const { data: archivedLeads = [], isLoading: loadingArchivedLeads, refetch: refetchArchivedLeads } = useQuery<any[]>({
+    queryKey: ["workspace-crm-archived-leads"],
+    queryFn: () => listArchivedLeads(),
+    enabled: archivedSheetOpen,
+  });
 
   const handleOpenWhatsAppForLead = async (leadId: string, explicitThreadId?: string) => {
     setIsOpeningWhatsApp(true);
@@ -476,7 +492,17 @@ export default function WorkspaceCrmPage() {
 
       {activeTab === "funil" ? (
         <div className="flex-1 flex flex-col min-h-0 overflow-hidden pt-2 gap-2">
-          <div className="flex items-center justify-end">
+          <div className="flex items-center justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setArchivedSheetOpen(true)}
+              className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium gap-2 cursor-pointer"
+            >
+              <Clock className="size-4" />
+              <span>Arquivados</span>
+            </Button>
             <Button
               type="button"
               variant="outline"
@@ -965,6 +991,66 @@ export default function WorkspaceCrmPage() {
                 </Button>
 
                 <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="text-xs h-11 min-h-11 gap-2 cursor-pointer"
+                  onClick={() => setQualificationSheetOpen(true)}
+                >
+                  <Globe className="size-3.5" />
+                  <span>Qualificar Viagem</span>
+                </Button>
+
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="text-xs h-11 min-h-11 gap-2"
+                  disabled={dedupingLeadId === selectedLead.id}
+                  onClick={async () => {
+                    setDedupingLeadId(selectedLead.id);
+                    try {
+                      await deduplicateAndLinkLead({ data: { leadId: selectedLead.id } });
+                      toast.success("Lead deduplicado e vinculado ao cliente.");
+                      refetchLeads();
+                    } catch (e: any) {
+                      toast.error("Erro ao deduplicar lead: " + (e?.message || "falha desconhecida"));
+                    } finally {
+                      setDedupingLeadId(null);
+                    }
+                  }}
+                >
+                  <ShieldCheck className="size-3.5" />
+                  <span>{dedupingLeadId === selectedLead.id ? "Vinculando..." : "Deduplicar"}</span>
+                </Button>
+
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="text-xs h-11 min-h-11 gap-2"
+                  onClick={async () => {
+                    try {
+                      await archiveLead({ data: { leadId: selectedLead.id, reason: "Arquivado no CRM" } });
+                      toast.success("Lead arquivado.", {
+                        action: {
+                          label: "Desfazer",
+                          onClick: async () => {
+                            await restoreLead({ data: { leadId: selectedLead.id } });
+                            refetchLeads();
+                          },
+                        },
+                      });
+                      refetchLeads();
+                      setSelectedEntity(null);
+                    } catch (e: any) {
+                      toast.error("Erro ao arquivar lead: " + (e?.message || "falha desconhecida"));
+                    }
+                  }}
+                >
+                  <EyeOff className="size-3.5" />
+                  <span>Arquivar</span>
+                </Button>
+
+                <Button
                   size="sm"
                   variant="outline"
                   className="text-xs h-11 min-h-11 gap-2"
@@ -1093,6 +1179,16 @@ export default function WorkspaceCrmPage() {
         </SheetContent>
       </Sheet>
 
+      {selectedLead && (
+        <TravelLeadQualificationSheet
+          open={qualificationSheetOpen}
+          onOpenChange={setQualificationSheetOpen}
+          leadId={selectedLead.id}
+          leadName={selectedLead.full_name || selectedLead.title || "Lead"}
+          onSaved={() => void refetchLeads()}
+        />
+      )}
+
       <IgnoredCommercialContactsDrawer
         open={isIgnoredDrawerOpen}
         onOpenChange={setIsIgnoredDrawerOpen}
@@ -1101,6 +1197,54 @@ export default function WorkspaceCrmPage() {
           queryClient.invalidateQueries({ queryKey: ["workspace-crm-leads"] });
         }}
       />
+
+      <Sheet open={archivedSheetOpen} onOpenChange={setArchivedSheetOpen}>
+        <SheetContent side="right" className="w-full sm:max-w-lg p-6 overflow-y-auto space-y-4">
+          <SheetHeader className="space-y-1">
+            <SheetTitle className="text-base font-bold text-foreground">
+              Leads Arquivados ({archivedLeads.length})
+            </SheetTitle>
+            <SheetDescription className="text-xs text-muted-foreground">
+              {leadStats?.total !== undefined
+                ? `Total no funil: ${leadStats.total} · Restauráveis a qualquer momento.`
+                : "Leads arquivados ou desqualificados da empresa."}
+            </SheetDescription>
+          </SheetHeader>
+          {loadingArchivedLeads ? (
+            <p className="text-xs text-muted-foreground py-6 text-center">Carregando arquivados...</p>
+          ) : archivedLeads.length === 0 ? (
+            <EmptyState title="Nenhum lead arquivado" description="Os leads arquivados aparecem aqui para restauração." />
+          ) : (
+            <div className="divide-y divide-border/60 border-t border-border/60">
+              {archivedLeads.map((lead: any) => (
+                <div key={lead.id} className="py-3 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-foreground truncate">{lead.full_name || lead.title || "Lead"}</p>
+                    <p className="text-xs text-muted-foreground truncate">{lead.phone || lead.status}</p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={async () => {
+                      try {
+                        await restoreLead({ data: { leadId: lead.id } });
+                        toast.success("Lead restaurado ao funil.");
+                        void refetchArchivedLeads();
+                        void refetchLeads();
+                      } catch (err: any) {
+                        toast.error(err?.message || "Erro ao restaurar lead.");
+                      }
+                    }}
+                    className="h-11 min-h-11 px-3 text-xs font-semibold rounded-lg shrink-0 cursor-pointer"
+                  >
+                    Restaurar
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+        </SheetContent>
+      </Sheet>
     </div>
   );
 }

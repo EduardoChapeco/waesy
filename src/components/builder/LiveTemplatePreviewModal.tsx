@@ -28,7 +28,23 @@ export const LiveTemplatePreviewModal: React.FC<LiveTemplatePreviewModalProps> =
   const previewDocument: OmniPageDocument | null = useMemo(() => {
     if (!template) return null;
     const base = createEmptyOmniPage(template.id, template.name, template.niche);
-    return applyTemplateToPage(base, template.id);
+    const applied = applyTemplateToPage(base, template.id);
+    if (applied.blocks.length > 0) return applied;
+    if (Array.isArray(template.blocks) && template.blocks.length > 0) {
+      return {
+        ...applied,
+        theme: template.theme || applied.theme,
+        blocks: template.blocks.map((block, index) => ({
+          id: `preview_blk_${index}`,
+          type: block.type,
+          config: JSON.parse(JSON.stringify(block.config || {})),
+          ...(block.styling ? { styling: JSON.parse(JSON.stringify(block.styling)) } : {}),
+          ...(block.sectionAnchorId ? { sectionAnchorId: block.sectionAnchorId } : {}),
+          isHidden: false,
+        })),
+      };
+    }
+    return applied;
   }, [template]);
 
   if (!template || !previewDocument) return null;

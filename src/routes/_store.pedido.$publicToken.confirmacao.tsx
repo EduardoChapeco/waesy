@@ -60,7 +60,7 @@ function ConfirmationPage() {
     setIsGeneratingContract(true);
     try {
       const res = await generateContractFromOrder({ data: { orderId: order.id, publicToken } });
-      setContractInfo({ signingUrl: res.signingUrl, whatsappLink: res.whatsappLink });
+      setContractInfo({ signingUrl: res.signingUrl || "", whatsappLink: res.whatsappLink ?? null });
       toast.success("Contrato digital gerado com sucesso!");
     } catch (err: any) {
       toast.error(err?.message || "Erro ao gerar contrato.");

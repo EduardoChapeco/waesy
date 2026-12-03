@@ -71,6 +71,7 @@ import {
 } from "@/lib/entity-trace-hash";
 import { CustomerSuccessOnboardingSheet } from "@/components/support/CustomerSuccessOnboardingSheet";
 import { HelpdeskTriPaneWorkspace } from "@/components/support/HelpdeskTriPaneWorkspace";
+import { SupportMacrosAndSupervisionSheet } from "@/components/support/support-macros-and-supervision-sheet";
 
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { WorkspaceDashboardSheet } from "@/components/workspace/workspace-dashboard-sheet";
@@ -141,7 +142,8 @@ function WorkspaceSupportPage() {
 
   const [tickets, setTickets] = useState<SupportTicketItem[]>(initialTickets || []);
   const [sheetRows, setSheetRows] = useState<CustomerSuccessSheetRowDTO[]>(initialSheetRows || []);
-  const [macros] = useState<SupportMacroItem[]>(initialMacros || []);
+  const [macros, setMacros] = useState<SupportMacroItem[]>(initialMacros || []);
+  const [macrosSheetOpen, setMacrosSheetOpen] = useState(false);
   const [operationMode, setOperationMode] = useState<"inbox_tri_pane" | "pepinos_kanban" | "cs_sheet">("inbox_tri_pane");
   const [roleFilter, setRoleFilter] = useState<"all" | SacFunctionRoleKey>("all");
   const [activeTab, setActiveTab] = useState<"all" | "open" | "in_progress" | "waiting_customer" | "resolved">("all");
@@ -442,6 +444,16 @@ function WorkspaceSupportPage() {
         />
 
         <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setMacrosSheetOpen(true)}
+            className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg text-xs font-semibold gap-2 cursor-pointer"
+          >
+            <AlertTriangle className="size-4 text-primary" />
+            <span>Macros & Supervisão</span>
+          </Button>
           <Button
             type="button"
             variant="outline"
@@ -1106,6 +1118,15 @@ function WorkspaceSupportPage() {
           </form>
         </SheetContent>
       </Sheet>
+      <SupportMacrosAndSupervisionSheet
+        open={macrosSheetOpen}
+        onOpenChange={setMacrosSheetOpen}
+        storeId={storeId}
+        macros={macros}
+        onMacrosChange={setMacros}
+        activeTicket={activeTicket}
+        onTicketUpdated={reloadTickets}
+      />
     </div>
   );
 }

@@ -1291,7 +1291,7 @@ function TravelSalesFinancialCompositionPage() {
                 Nenhum lançamento de blindagem tributária registrado ainda.
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <div className="scroll-area-table overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="border-b border-border/60 text-muted-foreground">

@@ -6,12 +6,25 @@
  */
 
 import type { Role } from "@/types/domain";
+import type { ServerIdentity } from "./identity-core";
+
+export type AuthorizedStaffIdentity = ServerIdentity & {
+  id: string;
+  role: Role;
+  store_id: string;
+};
+
+export type AuthorizedPlatformAdminIdentity = ServerIdentity & {
+  id: string;
+  role: Role;
+  store_id: string | null;
+};
 
 /**
  * Ensures the caller is authenticated and has one of the allowed roles.
  * Supports multi-store memberships automatically.
  */
-export async function requireRole(allowedRoles: Role[]): Promise<{ id: string; role: Role; store_id: string }> {
+export async function requireRole(allowedRoles: Role[]): Promise<AuthorizedStaffIdentity> {
   const { getServerIdentity } = await import("./identity.server");
   const identity = await getServerIdentity();
 
@@ -19,7 +32,11 @@ export async function requireRole(allowedRoles: Role[]): Promise<{ id: string; r
     throw new Error("Unauthorized: User not authenticated.");
   }
 
-  const isGlobalAdmin = identity.role === "platform_admin" || identity.role === "master";
+  const isGlobalAdmin =
+    identity.role === "platform_admin" ||
+    identity.role === "master" ||
+    identity.isPlatformAdmin === true ||
+    identity.isMaster === true;
 
   if (isGlobalAdmin) {
     if (!identity.store_id) {
@@ -27,7 +44,13 @@ export async function requireRole(allowedRoles: Role[]): Promise<{ id: string; r
         identity.store_id = identity.memberships[0].store_id;
       }
     }
-    return { id: identity.id, role: identity.role as Role, store_id: (identity.store_id || "") as string };
+    return {
+      ...identity,
+      id: identity.id,
+      role: identity.role as Role,
+      store_id: (identity.store_id || "") as string,
+      isPlatformAdmin: true,
+    };
   }
 
   if ((allowedRoles as readonly string[]).includes(identity.role)) {
@@ -38,7 +61,12 @@ export async function requireRole(allowedRoles: Role[]): Promise<{ id: string; r
         throw new Error("Forbidden: No active store context associated with this identity.");
       }
     }
-    return { id: identity.id, role: identity.role as Role, store_id: identity.store_id };
+    return {
+      ...identity,
+      id: identity.id,
+      role: identity.role as Role,
+      store_id: identity.store_id,
+    };
   }
 
   // Recuperação de contexto para staff corporativo (DEC-514): se identity.role foi rebaixado para "customer"
@@ -54,6 +82,7 @@ export async function requireRole(allowedRoles: Role[]): Promise<{ id: string; r
       const effectiveRole = (targetMembership.role as Role) || "owner";
       if ((allowedRoles as readonly string[]).includes(effectiveRole)) {
         return {
+          ...identity,
           id: identity.id,
           role: effectiveRole,
           store_id: targetMembership.store_id,
@@ -69,7 +98,7 @@ export async function requireRole(allowedRoles: Role[]): Promise<{ id: string; r
  * Exige acesso estrito de proprietário / administrador legal (owner / proprietario / admin / master).
  * Bloqueia gerentes, vendedores e operadores para ações societárias e financeiras críticas (dados bancários de repasse, chaves secretas).
  */
-export async function requireOwner(): Promise<{ id: string; role: Role; store_id: string }> {
+export async function requireOwner(): Promise<AuthorizedStaffIdentity> {
   return requireRole(["owner", "admin", "proprietario" as any, "platform_admin", "master"]);
 }
 
@@ -77,7 +106,7 @@ export async function requireOwner(): Promise<{ id: string; role: Role; store_id
  * Exige acesso gerencial ou superior (owner, admin, manager, gerente, master).
  * Bloqueia operadores de caixa, estoque e atendentes para gestão tática da loja.
  */
-export async function requireManager(): Promise<{ id: string; role: Role; store_id: string }> {
+export async function requireManager(): Promise<AuthorizedStaffIdentity> {
   return requireRole([
     "owner",
     "admin",
@@ -93,7 +122,7 @@ export async function requireManager(): Promise<{ id: string; role: Role; store_
  * Exige acesso financeiro ou superior (owner, admin, manager, finance, master).
  * Bloqueia operadores operacionais de vendas, atendimento e estoque.
  */
-export async function requireFinance(): Promise<{ id: string; role: Role; store_id: string }> {
+export async function requireFinance(): Promise<AuthorizedStaffIdentity> {
   return requireRole([
     "owner",
     "admin",
@@ -110,7 +139,7 @@ export async function requireFinance(): Promise<{ id: string; role: Role; store_
  * Exige acesso administrativo ou gerencial estrito.
  * Proibido para funções operacionais isoladas (vendedor, suporte, estoque).
  */
-export async function requireAdmin(): Promise<{ id: string; role: Role; store_id: string }> {
+export async function requireAdmin(): Promise<AuthorizedStaffIdentity> {
   return requireRole([
     "owner",
     "admin",
@@ -126,7 +155,7 @@ export async function requireAdmin(): Promise<{ id: string; role: Role; store_id
 /**
  * Exige que o usuário seja membro ativo de staff da loja (qualquer cargo operacional autorizado).
  */
-export async function requireStaff(): Promise<{ id: string; role: Role; store_id: string }> {
+export async function requireStaff(): Promise<AuthorizedStaffIdentity> {
   return requireRole([
     "owner",
     "admin",
@@ -150,7 +179,7 @@ export async function requireStaff(): Promise<{ id: string; role: Role; store_id
  * Exige acesso global de plataforma (master/platform_admin).
  * Inclui verificação fallback na tabela `profiles` e promoção idempotente de e-mail bootstrap allowlisted.
  */
-export async function requirePlatformAdmin(): Promise<{ id: string; role: Role; store_id: string | null }> {
+export async function requirePlatformAdmin(): Promise<AuthorizedPlatformAdminIdentity> {
   const { getServerIdentity, isBootstrapPlatformAdminEmail } = await import("./identity.server");
   const identity = await getServerIdentity();
 

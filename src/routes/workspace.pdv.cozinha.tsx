@@ -16,6 +16,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 import { KdsStationsSheet } from "@/components/pos/kds-stations-sheet";
+import { KdsDedicatedQueueSheet } from "@/components/pos/pdv-settings-and-tables-sheet";
 
 // ─── Estações de Preparo ──────────────────────────────────────────
 type PrepStation = "all" | "chapa" | "forno" | "bebidas" | "sobremesas";
@@ -100,6 +101,7 @@ function KDSDashboard() {
  const [itemsSummaryOpen, setItemsSummaryOpen] = useState(false);
  const [orderToPrint, setOrderToPrint] = useState<any | null>(null);
  const [stationsSheetOpen, setStationsSheetOpen] = useState(false);
+ const [dedicatedQueueOpen, setDedicatedQueueOpen] = useState(false);
 
  // Polling a cada 3s para atualização em tempo real
  const { data: orders } = useQuery({
@@ -301,6 +303,16 @@ function KDSDashboard() {
 
  {/* Controles */}
  <div className="flex items-center gap-2">
+ <Button
+ variant="outline"
+ size="sm"
+ onClick={() => setDedicatedQueueOpen(true)}
+ className="gap-2 text-xs font-bold rounded-lg min-h-11 px-4"
+ >
+ <CheckSquare className="size-3.5 text-primary" />
+ <span>Fila KDS Itens</span>
+ </Button>
+
  <Button
  variant="outline"
  size="sm"
@@ -615,6 +627,10 @@ function KDSDashboard() {
  <KdsStationsSheet
    open={stationsSheetOpen}
    onOpenChange={setStationsSheetOpen}
+ />
+ <KdsDedicatedQueueSheet
+   open={dedicatedQueueOpen}
+   onOpenChange={setDedicatedQueueOpen}
  />
  </div>
  </NicheOperationalGuard>

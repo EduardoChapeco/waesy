@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getServerClient } from "@/lib/supabase";
-import { getServerIdentity, requireStaff, assertStoreAccess } from "@/lib/server-access";
+import { getServerIdentity, requireStaff, assertStoreAccess, STAFF_ROLES } from "@/lib/server-access";
 import { z } from "zod";
 
 export interface StoreTableReservation {
@@ -302,7 +302,7 @@ export const saveStoreFloorPlan = createServerFn({ method: "POST" })
  if (!targetStoreId) {
  throw new Error("Nenhuma loja ativa selecionada.");
  }
- await assertStoreAccess(identity, targetStoreId);
+ assertStoreAccess(identity, STAFF_ROLES, targetStoreId);
 
  const db = getServerClient();
  const planName = input.name || "Salão Principal";

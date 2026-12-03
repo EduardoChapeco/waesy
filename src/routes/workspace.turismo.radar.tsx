@@ -123,7 +123,7 @@ export default function TurismoRadarPage() {
 
   const { data: activeTrips = [] } = useQuery<any[]>({
     queryKey: ['radar-active-trips', storeId],
-    queryFn: () => listStoreTrips({ data: { storeId } }).catch(() => []),
+    queryFn: () => listStoreTrips({ data: {} }).catch(() => []),
     enabled: Boolean(storeId),
   });
 

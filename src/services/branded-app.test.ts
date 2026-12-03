@@ -572,6 +572,10 @@ describe("Branded App, Catálogo Padronizado, Omni Blueprints & PWA Sync E2E", (
           state[col] = val;
           return q;
         },
+        ilike: (col: string, val: any) => {
+          state[col] = val;
+          return q;
+        },
         is: () => q,
         gt: () => q,
         or: () => q,
@@ -1209,6 +1213,10 @@ describe("Branded App, Catálogo Padronizado, Omni Blueprints & PWA Sync E2E", (
           state[col] = val;
           return q;
         },
+        ilike: (col: string, val: any) => {
+          state[col] = val;
+          return q;
+        },
         is: () => q,
         order: () => q,
         limit: async () => {
@@ -1394,6 +1402,10 @@ describe("Branded App, Catálogo Padronizado, Omni Blueprints & PWA Sync E2E", (
       const q: any = {
         select: () => q,
         eq: (col: string, val: any) => {
+          state[col] = val;
+          return q;
+        },
+        ilike: (col: string, val: any) => {
           state[col] = val;
           return q;
         },
@@ -1653,6 +1665,10 @@ describe("Branded App, Catálogo Padronizado, Omni Blueprints & PWA Sync E2E", (
       const q: any = {
         select: () => q,
         eq: (col: string, val: any) => {
+          state[col] = val;
+          return q;
+        },
+        ilike: (col: string, val: any) => {
           state[col] = val;
           return q;
         },

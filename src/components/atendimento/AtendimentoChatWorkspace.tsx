@@ -34,6 +34,12 @@ const WhatsAppVoiceStudioModal = lazy(() =>
 const WhatsAppQrConnectModal = lazy(() =>
   import("@/components/chat/whatsapp-qr-connect-modal").then((m) => ({ default: m.WhatsAppQrConnectModal })),
 );
+const ChatThreadTagsDialog = lazy(() =>
+  import("@/components/chat/chat-thread-tags-bar").then((m) => ({ default: m.ChatThreadTagsDialog })),
+);
+const ChatCommerceDrawer = lazy(() =>
+  import("@/components/chat/chat-commerce-drawer").then((m) => ({ default: m.ChatCommerceDrawer })),
+);
 import {
   analyzeChatMediaWithAi,
   transcribeWhatsAppAudioMessage,
@@ -376,6 +382,8 @@ export function AtendimentoChatWorkspace({
 
   // Modais de Operações Avançadas (Whaticket Toolkit)
   const [transferModalOpen, setTransferModalOpen] = useState(false);
+  const [threadTagsModalOpen, setThreadTagsModalOpen] = useState(false);
+  const [chatCommerceOpen, setChatCommerceOpen] = useState(false);
   const [quickAnswersModalOpen, setQuickAnswersModalOpen] = useState(false);
   const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
   // Queries de Macros Dinâmicas e Membros da Equipe
@@ -4257,6 +4265,22 @@ export function AtendimentoChatWorkspace({
                         <span>Transferir Atendimento</span>
                       </DropdownMenuItem>
 
+                      <DropdownMenuItem
+                        onClick={() => setThreadTagsModalOpen(true)}
+                        className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer flex items-center gap-2"
+                      >
+                        <Tag className="size-4 text-primary shrink-0" />
+                        <span>Etiquetas da Conversa</span>
+                      </DropdownMenuItem>
+
+                      <DropdownMenuItem
+                        onClick={() => setChatCommerceOpen(true)}
+                        className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer flex items-center gap-2"
+                      >
+                        <Package className="size-4 text-primary shrink-0" />
+                        <span>Chat Commerce</span>
+                      </DropdownMenuItem>
+
                       {(activeThread.channel === "whatsapp" || activeThread.channel === "instagram") && (
                         <DropdownMenuItem
                           onClick={() => setScheduleModalOpen(true)}
@@ -7070,6 +7094,38 @@ export function AtendimentoChatWorkspace({
             teamMembers={teamMembers}
             onSuccess={() => {
               void reloadThreads();
+            }}
+          />
+        </Suspense>
+      )}
+
+      {activeThread?.id && store?.id && threadTagsModalOpen && (
+        <Suspense fallback={null}>
+          <ChatThreadTagsDialog
+            open={threadTagsModalOpen}
+            onOpenChange={setThreadTagsModalOpen}
+            storeId={store.id}
+            threadId={activeThread.id}
+            assignedTagNames={Array.isArray(activeThread.tags) ? activeThread.tags : []}
+            onTagsChanged={() => {
+              void reloadThreads();
+            }}
+          />
+        </Suspense>
+      )}
+
+      {activeThread?.id && store?.id && chatCommerceOpen && (
+        <Suspense fallback={null}>
+          <ChatCommerceDrawer
+            open={chatCommerceOpen}
+            onOpenChange={setChatCommerceOpen}
+            storeId={store.id}
+            customerName={activeThread.customer?.name || activeThread.guest_name || null}
+            customerEmail={activeThread.customer?.email || null}
+            customerPhone={activeThread.customer?.phone || activeThread.guest_phone || null}
+            onInsertSummaryIntoChat={(summaryText) => {
+              setText((prev) => (prev ? `${prev}\n${summaryText}` : summaryText));
+              setChatCommerceOpen(false);
             }}
           />
         </Suspense>

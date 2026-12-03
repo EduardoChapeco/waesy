@@ -497,7 +497,7 @@ const GROUP_TURISMO_MARKETING: NavGroup = {
 const GROUP_TURISMO_GROWTH: NavGroup = {
   id: "tourism-growth",
   label: "Marketing & Campanhas",
-  icon: Megaphone,
+  icon: TrendingUp,
   section: "corporate",
   items: [
     { path: "/workspace/marketing/anuncios", label: "Marketing & Anúncios", icon: Megaphone },
@@ -692,7 +692,7 @@ const GROUP_MARKETING_VITRINE: NavGroup = {
 const GROUP_MARKETING_GLOBAL: NavGroup = {
   id: "marketing-growth",
   label: "Marketing & Campanhas",
-  icon: Megaphone,
+  icon: TrendingUp,
   section: "corporate",
   items: [
     { path: "/workspace/marketing/anuncios", label: "Anúncios", icon: Megaphone },
@@ -2313,7 +2313,7 @@ const MASTER_PILLAR_DEFINITIONS: MasterPillarDefinition[] = [
     label: "Marketing",
     shortLabel: "Marketing",
     description: "Campanhas, Estúdio, Banners, Ofertas, Fidelidade, Afiliados e Pixels",
-    icon: Megaphone,
+    icon: TrendingUp,
     groupIds: ["tourism-growth", "marketing-growth"],
   },
   {
@@ -2369,7 +2369,7 @@ const NICHE_MASTER_PILLAR_CONFIG: Record<
       clientes: { label: "Viajantes & Suporte", shortLabel: "Viajantes", description: "Carteira de viajantes 360º, tickets, avaliações e qualidade", icon: Users },
       atendimento: { label: "Atendimento", shortLabel: "Chat", description: "Chat, WhatsApp, grupos, filas, atendentes e automações", icon: MessageSquare },
       financeiro: { label: "Financeiro & Docs", shortLabel: "Financeiro", description: "Caixa, contratos de viagem, comissões, faturas e fiscal", icon: DollarSign },
-      vitrine: { label: "Vitrine & Marca", shortLabel: "Vitrine", description: "App Oficial, OmniBuilder, Bio Link, Brand Kit, pacotes e anúncios", icon: Megaphone },
+      vitrine: { label: "Vitrine & Marca", shortLabel: "Vitrine", description: "App Oficial, OmniBuilder, Bio Link, Brand Kit, pacotes e anúncios", icon: LayoutTemplate },
       inteligencia: { label: "IA & Copilot", shortLabel: "Copilot", description: "Copilot, Squads & Skills, Radar Turístico, SimLab e Créditos IA", icon: Bot },
       configuracoes: { label: "Configurações", shortLabel: "Ajustes", description: "Dados da agência, planos, integrações, domínio e sessões", icon: Settings },
     },

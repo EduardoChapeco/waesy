@@ -371,11 +371,17 @@ export const processCheckout = createServerFn({ method: "POST" })
 
   if (policyStore) {
    const storePolicy = resolveStorePaymentPolicy(policyStore);
+   const normalizedCpfOnReceipt =
+    typeof params.cpfOnReceipt === "string"
+     ? params.cpfOnReceipt
+     : params.cpfOnReceipt?.requested
+      ? params.cpfOnReceipt.document || ""
+      : "";
    const onboardingCheck = validateOnboardingFieldsServerSide({
     policy: storePolicy,
     channel: "online_store",
     customFields: params.customFields,
-    cpf: params.cpfOnReceipt || params.customerDocument,
+    cpf: normalizedCpfOnReceipt || params.customerDocument,
    });
    if (!onboardingCheck.valid) {
     return {

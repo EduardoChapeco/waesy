@@ -692,7 +692,7 @@ function CouriersListPage() {
 
                 ) : (
                   /* ── Visualização Desktop: Tabela Analítica ── */
-                  <div className="w-full overflow-x-auto">
+                  <div className="w-full scroll-area-table overflow-x-auto">
                   <table className="w-full text-sm text-left">
                     <thead className="bg-muted/10 text-xs text-muted-foreground uppercase tracking-wider">
                       <tr>

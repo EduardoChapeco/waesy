@@ -15,6 +15,7 @@ import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { listVehicleLayouts } from "@/services/vehicle-layouts.functions";
 import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 import { NewGroupTourWizard } from "@/components/tourism/group-tours/NewGroupTourWizard";
+import { BusOperationsAndCheckinSheet } from "@/components/tourism/group-tours/bus-operations-and-checkin-sheet";
 import { formatMoney } from "@/lib/money";
 
 export const Route = createFileRoute("/workspace/turismo/grupos/")({
@@ -46,6 +47,7 @@ export default function WorkspaceGroupToursIndexPage() {
   const [selectedStatus, setSelectedStatus] = useState("all");
   const [isNewSheetOpen, setIsNewSheetOpen] = useState(false);
   const [isDashboardOpen, setIsDashboardOpen] = useState(false);
+  const [isBusOpsOpen, setIsBusOpsOpen] = useState(false);
 
   const { data: tours, refetch, isLoading } = useQuery({
     queryKey: ["agency-group-tours", selectedStatus, search],
@@ -179,9 +181,9 @@ export default function WorkspaceGroupToursIndexPage() {
             onClick: () => setIsNewSheetOpen(true),
           }}
           secondaryAction={{
-            label: "Gerenciar Frota (2D)",
+            label: "Poltronas & Check-in",
             icon: Bus,
-            onClick: () => navigate({ to: "/workspace/turismo/frota" as any }),
+            onClick: () => setIsBusOpsOpen(true),
           }}
         />
 
@@ -368,6 +370,13 @@ export default function WorkspaceGroupToursIndexPage() {
             }}
           />
         )}
+
+        <BusOperationsAndCheckinSheet
+          open={isBusOpsOpen}
+          onOpenChange={setIsBusOpsOpen}
+          storeId={store?.id || ""}
+          experiences={toursList.map((t: GroupTourDTO) => ({ id: t.id, title: t.title }))}
+        />
 
         {/* ── 4. DASHBOARD SHEET DE MÉTRICAS DA FROTA ── */}
         <WorkspaceDashboardSheet

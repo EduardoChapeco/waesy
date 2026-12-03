@@ -83,7 +83,7 @@ export function BusFleetSelectorModal({
           seat_number: seatNum,
           row: Number(cell.row || Math.floor(idx / 4) + 1),
           column: (cols.includes(cell.column) ? cell.column : cols[idx % 4]) as 'A' | 'B' | 'C' | 'D',
-          floor: Number(cell.floor || 1),
+          floor: (Number(cell.floor) === 2 ? 2 : 1) as 1 | 2,
           status: pass?.name ? 'reserved' : 'free',
           passenger_name: pass?.name || null,
           passenger_document: pass?.doc || null,

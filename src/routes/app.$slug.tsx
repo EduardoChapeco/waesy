@@ -18,8 +18,23 @@ export const Route = createFileRoute("/app/$slug")({
     const slug = params.slug;
     const cacheVersion = bundle?.appConfig?.cache_version || 1;
     const manifestHref = `/api/pwa/manifest.json?slug=${encodeURIComponent(slug)}&v=${cacheVersion}`;
-    const appTitle = bundle?.appConfig?.app_name || bundle?.store?.name || "App Oficial";
+    const appTitle =
+      bundle?.store?.seo_title?.trim() ||
+      bundle?.appConfig?.app_name ||
+      bundle?.store?.name ||
+      "App Oficial";
     const shortName = bundle?.appConfig?.short_name || bundle?.store?.name || "App";
+    const seoDescription =
+      bundle?.store?.seo_description?.trim() ||
+      bundle?.appConfig?.description ||
+      bundle?.store?.description ||
+      `Acesse o aplicativo oficial e catálogo digital de ${appTitle}.`;
+    const seoKeywords = bundle?.store?.seo_keywords?.trim() || "";
+    const faviconUrl =
+      typeof bundle?.appConfig?.settings?.faviconUrl === "string" &&
+      bundle.appConfig.settings.faviconUrl.trim()
+        ? bundle.appConfig.settings.faviconUrl.trim()
+        : null;
     const iconUrl =
       bundle?.appConfig?.icon_192_url ||
       bundle?.appConfig?.logo_square_url ||
@@ -32,11 +47,9 @@ export const Route = createFileRoute("/app/$slug")({
         { title: appTitle },
         {
           name: "description",
-          content:
-            bundle?.appConfig?.description ||
-            bundle?.store?.description ||
-            `Acesse o aplicativo oficial e catálogo digital de ${appTitle}.`,
+          content: seoDescription,
         },
+        ...(seoKeywords ? [{ name: "keywords", content: seoKeywords }] : []),
         { name: "apple-mobile-web-app-capable", content: "yes" },
         { name: "mobile-web-app-capable", content: "yes" },
         { name: "apple-mobile-web-app-title", content: shortName },
@@ -44,6 +57,7 @@ export const Route = createFileRoute("/app/$slug")({
       ],
       links: [
         { rel: "manifest", href: manifestHref },
+        ...(faviconUrl ? [{ rel: "icon", href: faviconUrl }] : []),
         ...(iconUrl
           ? [
               { rel: "apple-touch-icon", href: iconUrl },

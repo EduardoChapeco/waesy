@@ -270,10 +270,12 @@ function parseAuthHeader(headers: Record<string, string> | undefined) {
     return "unknown";
   };
 
+  const dkimRaw = extractResult("dkim");
+  const dmarcRaw = extractResult("dmarc");
   return {
     spf: extractResult("spf"),
-    dkim: extractResult("dkim"),
-    dmarc: extractResult("dmarc"),
+    dkim: (dkimRaw === "softfail" ? "fail" : dkimRaw) as "pass" | "fail" | "none" | "unknown",
+    dmarc: (dmarcRaw === "softfail" ? "fail" : dmarcRaw) as "pass" | "fail" | "none" | "unknown",
   };
 }
 

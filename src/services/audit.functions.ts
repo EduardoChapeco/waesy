@@ -1,5 +1,5 @@
 import { getServerClient } from "@/lib/supabase";
-import type { ServerIdentity } from "@/lib/identity-core";
+import { isPlatformAdminIdentity, type ServerIdentity } from "@/lib/identity-core";
 import { createServerFn } from "@tanstack/react-start";
 import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
 import { z } from "zod";
@@ -49,8 +49,7 @@ export async function logAuditAction(
 ) {
   if (!identity.id) return;
   const isPlatformAdmin =
-    identity.is_platform_admin === true ||
-    String(identity.role || "").toLowerCase() === "platform_admin" ||
+    isPlatformAdminIdentity(identity) ||
     String(identity.role || "").toLowerCase() === "super_admin";
   if (!identity.store_id && !isPlatformAdmin) return;
 

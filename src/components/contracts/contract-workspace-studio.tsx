@@ -278,8 +278,8 @@ export function ContractWorkspaceStudio({
   const nicheProfile = useMemo(() => resolveContractNicheProfile(storeNiche), [storeNiche]);
   const foldersList = vaultFoldersData?.folders || [];
 
-  // Barra rápida de origem em mode="create" (De Proposta | Do CRM | Em Branco)
-  const [quickOrigin, setQuickOrigin] = useState<"proposal" | "crm" | "blank">(
+  // Barra rápida de origem em mode="create" (De Proposta | Do CRM | Em Branco | OCR)
+  const [quickOrigin, setQuickOrigin] = useState<"proposal" | "crm" | "blank" | "ocr">(
     initialSource || "blank",
   );
   const [quickOriginPanelOpen, setQuickOriginPanelOpen] = useState<boolean>(false);

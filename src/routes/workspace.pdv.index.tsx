@@ -53,6 +53,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { Label } from "@/components/ui/label";
 import { ManagerOverrideDialog } from "@/components/admin/pos/manager-override-dialog";
 import { ProductModifiersModal, type SelectedModifier } from "@/components/pos/product-modifiers-modal";
+import { PdvSettingsSheet } from "@/components/pos/pdv-settings-and-tables-sheet";
+import { processPosMultiPayment } from "@/services/pdv.functions";
 import { listPriceTables, type PriceTableDTO } from "@/services/price-tables.functions";
 import { getStoreFloorPlan } from "@/services/reservations.functions";
 import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
@@ -273,6 +275,7 @@ function PdvTerminal() {
 
   const [cart, setCart] = useState<CartItem[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
+  const [posSettingsOpen, setPosSettingsOpen] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [serviceMode, setServiceMode] = useState<string>(() => (search.mesa ? "table" : (availableModes[0]?.id || "counter")));
   const [tableOrComandaNumber, setTableOrComandaNumber] = useState(search.mesa || "");
@@ -349,8 +352,8 @@ function PdvTerminal() {
       setContractSigningInfo({
         contractId: res.contract.id,
         title: res.contract.title,
-        signingUrl: res.signingUrl,
-        whatsappLink: res.whatsappLink,
+        signingUrl: res.signingUrl || "",
+        whatsappLink: res.whatsappLink ?? null,
       });
     } catch (err: any) {
       toast.error(err.message || "Erro ao gerar contrato para venda do PDV.", { id: "pos-contract" });
@@ -870,7 +873,30 @@ function PdvTerminal() {
  },
  });
 
- toast.success("Venda finalizada");
+  if (res?.orderId && effectivePayments.length > 1) {
+    const mapPosMethod = (
+      m: string,
+    ): "cash" | "pix" | "credit_card" | "debit_card" | "other" =>
+      m === "credit" ? "credit_card" : m === "debit" ? "debit_card" : m === "cash" || m === "pix" ? m : "other";
+    await processPosMultiPayment({
+      data: {
+        orderId: res.orderId,
+        cashRegisterId: activeRegister?.id,
+        payments: effectivePayments.map((p) => ({
+          paymentMethod: mapPosMethod(p.method),
+          amountCents: p.amountCents,
+          changeCents: p.method === "cash" ? changeCents : 0,
+          installments: 1,
+          payerName: "payerLabel" in p ? p.payerLabel : undefined,
+        })),
+      },
+    }).catch((multiErr: any) => {
+      console.warn("[PDV] Falha ao gravar desdobramento pos_multi_payments:", multiErr?.message || multiErr);
+      toast.warning("Venda concluída, mas o desdobramento multi-pagamento precisou de fallback.");
+    });
+  }
+
+  toast.success("Venda finalizada");
  playCashRegisterSound();
 
  setLastSaleReceipt({
@@ -1318,6 +1344,17 @@ function PdvTerminal() {
  >
  <ArrowDownLeft className="size-3.5 text-emerald-500" />
  <span className="hidden xl:inline">Suprimento (F8)</span>
+ </Button>
+
+ <Button
+ variant="outline"
+ size="sm"
+ onClick={() => setPosSettingsOpen(true)}
+ className="h-11 min-h-11 sm:h-9 rounded-lg text-xs font-bold gap-1 px-3 border-border/80 text-foreground hover:bg-muted"
+ title="Regras & Governança do PDV"
+ >
+ <Percent className="size-3.5 text-primary" />
+ <span className="hidden xl:inline">Regras PDV</span>
  </Button>
 
  <Button
@@ -2225,6 +2262,8 @@ function PdvTerminal() {
           {renderTicketBody()}
         </SheetContent>
       </Sheet>
+
+      <PdvSettingsSheet open={posSettingsOpen} onOpenChange={setPosSettingsOpen} />
     </div>
   );
 }

@@ -74,10 +74,9 @@ export async function processMultiDomainPaymentWebhook(
         if (proposal.status === "approved" && proposal.acceptance_status === "accepted") {
           return {
             status: "already_processed",
-            domain: "travel_proposal",
-            entityId: proposal.id,
-            provider,
-            eventId,
+            domain: "proposals",
+            referenceId: proposal.id,
+            message: `Proposta ${proposal.id} já liquidada anteriormente (${provider}/${eventId}).`,
           };
         }
         const expectedTotalCents = Number((proposal.pricing as any)?.total_cents || 0);
@@ -85,11 +84,10 @@ export async function processMultiDomainPaymentWebhook(
         const minAcceptableCents = expectedDepositCents > 0 ? expectedDepositCents : expectedTotalCents;
         if (minAcceptableCents > 0 && amountCents < minAcceptableCents) {
           return {
-            status: "ignored",
-            domain: "travel_proposal",
-            entityId: proposal.id,
-            provider,
-            eventId,
+            status: "not_handled",
+            domain: "proposals",
+            referenceId: proposal.id,
+            message: `Valor recebido (${amountCents}) abaixo do mínimo esperado (${minAcceptableCents}) para ${provider}/${eventId}.`,
           };
         }
         // Marca proposta como aprovada e aceite confirmado
@@ -281,10 +279,9 @@ export async function processMultiDomainPaymentWebhook(
         if ((trip as any).payment_status === "paid") {
           return {
             status: "already_processed",
-            domain: "tourism_trip",
-            entityId: trip.id,
-            provider,
-            eventId,
+            domain: "tourism_trips",
+            referenceId: trip.id,
+            message: `Viagem ${trip.id} já liquidada anteriormente (${provider}/${eventId}).`,
           };
         }
         const portal = trip.portal_content && typeof trip.portal_content === "object" ? trip.portal_content : {};
@@ -293,11 +290,10 @@ export async function processMultiDomainPaymentWebhook(
         const isPartialDeposit = expectedDepositCents > 0 && amountCents >= expectedDepositCents && amountCents < expectedTotalCents;
         if (expectedTotalCents > 0 && amountCents < (expectedDepositCents > 0 ? expectedDepositCents : expectedTotalCents)) {
           return {
-            status: "ignored",
-            domain: "tourism_trip",
-            entityId: trip.id,
-            provider,
-            eventId,
+            status: "not_handled",
+            domain: "tourism_trips",
+            referenceId: trip.id,
+            message: `Valor recebido (${amountCents}) insuficiente para liquidação da viagem (${provider}/${eventId}).`,
           };
         }
         const nextPaymentStatus = isPartialDeposit ? "partial" : "paid";

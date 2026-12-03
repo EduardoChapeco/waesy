@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
@@ -22,18 +22,67 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Smartphone,
+  Image as ImageIcon,
+  Search as SearchIcon,
+  SlidersHorizontal,
+  Store,
+  Bot,
+  Undo2,
+  Redo2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { EmptyState, ErrorState } from "@/components/state/states";
 import { BrandedAppDeviceStage } from "@/components/branded-app/branded-app-device-stage";
 import {
-  BRANDED_APP_TEMPLATE_OPTIONS as TEMPLATE_OPTIONS,
-  TemplateWireframePreview,
-} from "@/components/branded-app/template-wireframe-preview";
+  BRANDED_APP_VERTICAL_PRESETS,
+  TemplateLiveTokenPreview,
+  getVerticalPresetById,
+  type BrandedAppVerticalPresetId,
+} from "@/components/branded-app/studio/template-live-token-preview";
 import { BrandedAppTelemetryPanel } from "@/components/branded-app/studio/branded-app-telemetry-panel";
 import { BrandedAppIdentityDomainPanel } from "@/components/branded-app/studio/branded-app-identity-domain-panel";
-import { getVisibleBuilderBlocks } from "@/components/builder/registry";
-import { isBrandedAppSafeOmniBlock } from "@/lib/branded-app-links";
+import { BrandedAppMediaLibraryPanel } from "@/components/branded-app/studio/branded-app-media-library-panel";
+import { BrandedAppSeoPanel } from "@/components/branded-app/studio/branded-app-seo-panel";
+import { BrandedAppCmsThemeSection } from "@/components/branded-app/studio/branded-app-cms-theme-section";
+import { BrandedAppOmniBlockPicker } from "@/components/branded-app/studio/branded-app-omni-block-picker";
+import {
+  BrandedAppTemplateGallery,
+  type TemplateApplyMode,
+} from "@/components/branded-app/studio/branded-app-template-gallery";
+import { BrandedAppSectionInspector } from "@/components/branded-app/studio/branded-app-section-inspector";
+import {
+  convertBlockTypeToBrandedAppSection,
+  convertOmniBlockInstanceToBrandedAppSection,
+  convertSectionTemplateToBrandedAppSection,
+  convertStudioTemplateToBrandedAppSections,
+} from "@/components/branded-app/studio/branded-app-section-template-adapter";
+import { StudioTemplateFactory } from "@/components/builder/StudioTemplateFactory";
+import { UniversalBlockInspector } from "@/components/builder/universal-block-inspector";
+import { BlockContentFields } from "@/components/builder/OmniEditor";
+import { QuickStoreEditorDialog } from "@/components/workspace/quick-store-editor-dialog";
+import { getSiteBlockByIdStrict } from "@/components/builder/registry";
+import type { SiteBuilderBlockDefinition } from "@/components/builder/types";
+import type { SectionTemplate } from "@/lib/builder/builder-types";
+import type { StudioTemplateDefinition } from "@/lib/builder/studio-catalog";
+import type { StudioTemplateManifest } from "@/lib/builder/studio-manifest";
+import type { OmniBlockInstance, OmniPageDocument } from "@/types/omni-builder";
+
+const BuilderAddPanel3Col = React.lazy(() =>
+  import("@/components/admin/builder/builder-add-panel-3col").then((m) => ({
+    default: m.BuilderAddPanel3Col,
+  })),
+);
+const VitrineBlockInspector = React.lazy(() =>
+  import("@/components/builder/vitrine-block-inspector").then((m) => ({
+    default: m.VitrineBlockInspector,
+  })),
+);
+const LovableAiSquadSplitPanel = React.lazy(() =>
+  import("@/components/admin/builder/BuilderWixStudioPanels").then((m) => ({
+    default: m.LovableAiSquadSplitPanel,
+  })),
+);
+import { sanitizeOmniBlockPropsForBrandedApp } from "@/lib/branded-app-links";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -47,8 +96,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ImageUpload, type AppIconBundleUrls } from "@/components/ui/image-upload";
-import { Textarea } from "@/components/ui/textarea";
+import type { AppIconBundleUrls } from "@/components/ui/image-upload";
 import { PwaLegalDisclaimer } from "@/components/pwa/PwaLegalDisclaimer";
 import {
   getWorkspaceBrandedAppSetupFn,
@@ -65,7 +113,10 @@ import {
 } from "@/lib/branded-app-studio-themes";
 import {
   buildDefaultSectionsForTemplate,
+  buildDefaultSectionsForVerticalPreset,
   buildDefaultTabsForTemplate,
+  buildDefaultTabsForVerticalPreset,
+  mapVerticalPresetToBaseTemplate,
 } from "@/lib/branded-app-defaults";
 import { TOKEN_HEX } from "@/lib/design-tokens";
 import { cn } from "@/lib/utils";
@@ -75,7 +126,6 @@ import type {
   AppNavTabKind,
   AppSectionLayoutMode,
   AppSectionSourceType,
-  BrandedAppCustomCard,
   BrandedAppNicheFeatures,
   BrandedAppRuntimeBundleDTO,
   BrandedAppSectionDTO,
@@ -177,13 +227,21 @@ function resolveDefaultSourceForSectionType(
   }
 }
 
-type WixStudioToolId = "design" | "sections" | "tabs" | "domain";
+type WixStudioToolId = "design" | "sections" | "tabs" | "media" | "seo" | "ai" | "domain";
 type DomainSubTabId = "identity" | "telemetry" | "governance";
+
+interface StudioHistorySnapshot {
+  sections: BrandedAppSectionDTO[];
+  navigationTabs: AppNavTabConfig[];
+}
 
 export interface BrandedAppWorkspaceEditorProps {
   initialTab?:
     | "template"
     | "sections"
+    | "media"
+    | "seo"
+    | "ai"
     | "identity"
     | "telemetry"
     | "governance"
@@ -196,6 +254,9 @@ function resolveInitialStudioTool(initialTab?: BrandedAppWorkspaceEditorProps["i
 } {
   if (initialTab === "sections") return { tool: "sections", domainSub: "identity" };
   if (initialTab === "tabs") return { tool: "tabs", domainSub: "identity" };
+  if (initialTab === "media") return { tool: "media", domainSub: "identity" };
+  if (initialTab === "seo") return { tool: "seo", domainSub: "identity" };
+  if (initialTab === "ai") return { tool: "ai", domainSub: "identity" };
   if (initialTab === "identity" || initialTab === "domain") {
     return { tool: "domain", domainSub: "identity" };
   }
@@ -214,15 +275,26 @@ export function BrandedAppWorkspaceEditor({
   const [activeTool, setActiveTool] = useState<WixStudioToolId>(initialStudio.tool);
   const [domainSubTab, setDomainSubTab] = useState<DomainSubTabId>(initialStudio.domainSub);
   const [drawerCollapsed, setDrawerCollapsed] = useState(false);
-  const [mobilePane, setMobilePane] = useState<"editor" | "preview">("editor");
+  const [mobilePane, setMobilePane] = useState<"editor" | "preview" | "inspector">("editor");
   const [previewMode, setPreviewMode] = useState<"app" | "splash">("app");
   const [previewDevice, setPreviewDevice] = useState<"mobile" | "desktop">("mobile");
   const [activePreviewTabId, setActivePreviewTabId] = useState<string | undefined>(undefined);
+  const [sectionTabFilter, setSectionTabFilter] = useState<string>("all");
   const [syncBrandKit, setSyncBrandKit] = useState(false);
   const [selectedSectionId, setSelectedSectionId] = useState<string | null>(null);
+  const [showOmniBlockPicker, setShowOmniBlockPicker] = useState(false);
+  const [showVisualAddPanel, setShowVisualAddPanel] = useState(false);
+  const [appliedStudioTemplateId, setAppliedStudioTemplateId] = useState<string | null>(null);
+  const [historyPast, setHistoryPast] = useState<StudioHistorySnapshot[]>([]);
+  const [historyFuture, setHistoryFuture] = useState<StudioHistorySnapshot[]>([]);
+  const [quickStoreDialogOpen, setQuickStoreDialogOpen] = useState(false);
+  const [verticalPresetId, setVerticalPresetId] = useState<BrandedAppVerticalPresetId>("standard_catalog");
   const [themeId, setThemeId] = useState<BrandedAppThemeChoiceId>("classic");
   const [themeHeadingFont, setThemeHeadingFont] = useState<string>("");
   const [themeBodyFont, setThemeBodyFont] = useState<string>("");
+  const [themeBorderRadius, setThemeBorderRadius] = useState<string>("0.75rem");
+  const [themeSurfaceStyle, setThemeSurfaceStyle] = useState<"clean" | "flat" | "elevated">("clean");
+  const [faviconUrl, setFaviconUrl] = useState<string>("");
   const [textColor, setTextColor] = useState<string>(TOKEN_HEX.neutral900);
   const [savedFingerprint, setSavedFingerprint] = useState<string>("");
 
@@ -286,6 +358,16 @@ export function BrandedAppWorkspaceEditor({
       (savedSettings.themeHeadingFont as string) || setup.brandKit?.headingFont || "";
     const hydratedBodyFont =
       (savedSettings.themeBodyFont as string) || setup.brandKit?.bodyFont || "";
+    const hydratedBorderRadius =
+      (savedSettings.themeBorderRadius as string) || "0.75rem";
+    const rawSurfaceStyle = String(savedSettings.themeSurfaceStyle || "clean");
+    const hydratedSurfaceStyle: "clean" | "flat" | "elevated" =
+      rawSurfaceStyle === "flat" || rawSurfaceStyle === "elevated" ? rawSurfaceStyle : "clean";
+    const hydratedFaviconUrl =
+      typeof savedSettings.faviconUrl === "string" ? savedSettings.faviconUrl : "";
+    const hydratedVerticalPreset = getVerticalPresetById(
+      (savedSettings.verticalPresetId as string) || appConfig.template_id,
+    ).id;
 
     const hydratedLegalAccepted = savedSettings.legalAccepted !== false;
 
@@ -293,6 +375,7 @@ export function BrandedAppWorkspaceEditor({
     setShortName(appConfig.short_name || (store?.name || "App").slice(0, 16));
     setDescription(appConfig.description || "");
     setTemplateId(appConfig.template_id);
+    setVerticalPresetId(hydratedVerticalPreset);
     setIsAppEnabled(appConfig.is_app_enabled);
     setPublishToMarketplace(store?.waesy_marketplace_enabled !== false);
     setThemeColor(hydratedThemeColor);
@@ -301,6 +384,9 @@ export function BrandedAppWorkspaceEditor({
     setThemeId(hydratedThemeId);
     setThemeHeadingFont(hydratedHeadingFont);
     setThemeBodyFont(hydratedBodyFont);
+    setThemeBorderRadius(hydratedBorderRadius);
+    setThemeSurfaceStyle(hydratedSurfaceStyle);
+    setFaviconUrl(hydratedFaviconUrl);
     setLogoSquareUrl(appConfig.logo_square_url || store?.logo_url || null);
     setIcon192Url(appConfig.icon_192_url || store?.logo_url || null);
     setIcon512Url(appConfig.icon_512_url || store?.logo_url || null);
@@ -323,6 +409,7 @@ export function BrandedAppWorkspaceEditor({
         shortName: appConfig.short_name || (store?.name || "App").slice(0, 16),
         description: appConfig.description || "",
         templateId: appConfig.template_id,
+        verticalPresetId: hydratedVerticalPreset,
         isAppEnabled: appConfig.is_app_enabled,
         publishToMarketplace: store?.waesy_marketplace_enabled !== false,
         themeId: hydratedThemeId,
@@ -331,6 +418,9 @@ export function BrandedAppWorkspaceEditor({
         textColor: hydratedTextColor,
         themeHeadingFont: hydratedHeadingFont,
         themeBodyFont: hydratedBodyFont,
+        themeBorderRadius: hydratedBorderRadius,
+        themeSurfaceStyle: hydratedSurfaceStyle,
+        faviconUrl: hydratedFaviconUrl,
         logoSquareUrl: appConfig.logo_square_url || store?.logo_url || null,
         coverUrl: appConfig.cover_url || store?.banner_url || null,
         entryAnimation: appConfig.entry_animation || "pulse",
@@ -360,6 +450,7 @@ export function BrandedAppWorkspaceEditor({
         shortName,
         description,
         templateId,
+        verticalPresetId,
         isAppEnabled,
         publishToMarketplace,
         themeId,
@@ -368,6 +459,9 @@ export function BrandedAppWorkspaceEditor({
         textColor,
         themeHeadingFont,
         themeBodyFont,
+        themeBorderRadius,
+        themeSurfaceStyle,
+        faviconUrl,
         logoSquareUrl,
         coverUrl,
         entryAnimation,
@@ -392,6 +486,7 @@ export function BrandedAppWorkspaceEditor({
       shortName,
       description,
       templateId,
+      verticalPresetId,
       isAppEnabled,
       publishToMarketplace,
       themeId,
@@ -400,6 +495,9 @@ export function BrandedAppWorkspaceEditor({
       textColor,
       themeHeadingFont,
       themeBodyFont,
+      themeBorderRadius,
+      themeSurfaceStyle,
+      faviconUrl,
       logoSquareUrl,
       coverUrl,
       entryAnimation,
@@ -480,9 +578,13 @@ export function BrandedAppWorkspaceEditor({
         settings: {
           ...(setup?.appConfig?.settings || {}),
           themeId,
+          verticalPresetId,
           textColor,
           themeHeadingFont,
           themeBodyFont,
+          themeBorderRadius,
+          themeSurfaceStyle,
+          faviconUrl: faviconUrl.trim() || null,
           legalAccepted: true,
           legalAcceptedAt: new Date().toISOString(),
         },
@@ -498,18 +600,84 @@ export function BrandedAppWorkspaceEditor({
           tab_id: s.tab_id || "home",
           city_filter: s.city_filter ?? null,
           items_limit: s.items_limit || 12,
-          config: s.config || {},
+          config:
+            s.section_type === "omni_block"
+              ? sanitizeOmniBlockPropsForBrandedApp(s.config || {}, setup?.store?.slug)
+              : s.config || {},
         })),
       },
     });
   };
 
+  const pushHistorySnapshot = () => {
+    setHistoryPast((prev) => [
+      ...prev.slice(-29),
+      {
+        sections: structuredClone(sections),
+        navigationTabs: structuredClone(navigationTabs),
+      },
+    ]);
+    setHistoryFuture([]);
+  };
+
+  const handleUndo = () => {
+    if (historyPast.length === 0) return;
+    const previous = historyPast[historyPast.length - 1];
+    setHistoryFuture((fut) => [
+      {
+        sections: structuredClone(sections),
+        navigationTabs: structuredClone(navigationTabs),
+      },
+      ...fut.slice(0, 29),
+    ]);
+    setHistoryPast((prev) => prev.slice(0, -1));
+    setSections(previous.sections);
+    setNavigationTabs(previous.navigationTabs);
+    toast.info("Alteração desfeita.");
+  };
+
+  const handleRedo = () => {
+    if (historyFuture.length === 0) return;
+    const [next, ...rest] = historyFuture;
+    setHistoryPast((prev) => [
+      ...prev.slice(-29),
+      {
+        sections: structuredClone(sections),
+        navigationTabs: structuredClone(navigationTabs),
+      },
+    ]);
+    setHistoryFuture(rest);
+    setSections(next.sections);
+    setNavigationTabs(next.navigationTabs);
+    toast.info("Alteração refeita.");
+  };
+
   useEffect(() => {
     if (typeof window === "undefined") return;
     const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isEditableField =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable);
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
         if (!isSaving) handleSave();
+        return;
+      }
+      if (!isEditableField && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        if (e.shiftKey) {
+          handleRedo();
+        } else {
+          handleUndo();
+        }
+        return;
+      }
+      if (!isEditableField && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
+        e.preventDefault();
+        handleRedo();
       }
     };
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -523,7 +691,7 @@ export function BrandedAppWorkspaceEditor({
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("beforeunload", onBeforeUnload);
     };
-  }, [hasUnsavedChanges, isSaving, currentFingerprint]);
+  }, [hasUnsavedChanges, isSaving, currentFingerprint, historyPast, historyFuture, sections, navigationTabs]);
 
   const handleIconBundleUploaded = (urls: AppIconBundleUrls) => {
     setLogoSquareUrl(urls.logoSquareUrl);
@@ -535,21 +703,287 @@ export function BrandedAppWorkspaceEditor({
 
   const handleApplyTemplatePreset = () => {
     if (!setup?.store?.id) return;
-    const defaultTabs = buildDefaultTabsForTemplate(templateId, nicheFeatures);
-    const defaultSections = buildDefaultSectionsForTemplate(
-      setup.store.id,
-      templateId,
-      nicheFeatures,
-    );
+    pushHistorySnapshot();
+    const preset = getVerticalPresetById(verticalPresetId);
+    const resolvedBase = mapVerticalPresetToBaseTemplate(preset.id);
+    setTemplateId(resolvedBase);
+    const defaultTabs =
+      preset.id === resolvedBase
+        ? buildDefaultTabsForTemplate(resolvedBase, nicheFeatures)
+        : buildDefaultTabsForVerticalPreset(preset.id, nicheFeatures);
+    const defaultSections =
+      preset.id === resolvedBase
+        ? buildDefaultSectionsForTemplate(setup.store.id, resolvedBase, nicheFeatures)
+        : buildDefaultSectionsForVerticalPreset(setup.store.id, preset.id, nicheFeatures);
     setNavigationTabs(defaultTabs);
-    setSections(defaultSections);
-    toast.success("Abas e seções padrão do modelo carregadas. Clique em Salvar para aplicar.");
+    setSections(
+      defaultSections.map((sec) =>
+        sec.section_type === "omni_block"
+          ? {
+              ...sec,
+              config: sanitizeOmniBlockPropsForBrandedApp(sec.config, setup.store.slug),
+            }
+          : sec,
+      ),
+    );
+    toast.success(`Modelo "${preset.label}" aplicado. Clique em Salvar para publicar.`);
+  };
+
+  const handleApplyStudioCatalogTemplate = (
+    tpl: StudioTemplateDefinition,
+    mode: TemplateApplyMode,
+  ) => {
+    if (!setup?.store?.id) return;
+    const targetTabId =
+      (sectionTabFilter !== "all" ? sectionTabFilter : activePreviewTabId) || "home";
+    const converted = convertStudioTemplateToBrandedAppSections(tpl, {
+      storeId: setup.store.id,
+      storeSlug: setup.store.slug,
+      tabId: targetTabId,
+    });
+    if (converted.sections.length === 0) {
+      toast.error("Nenhum bloco compatível com o App Oficial encontrado neste modelo.");
+      return;
+    }
+    pushHistorySnapshot();
+    setSections((prev) => {
+      if (mode === "replace_tab") {
+        const otherTabSections = prev.filter((s) => (s.tab_id || "home") !== targetTabId);
+        return [...otherTabSections, ...converted.sections].map((s, idx) => ({
+          ...s,
+          section_order: idx,
+        }));
+      }
+      return [...prev, ...converted.sections].map((s, idx) => ({
+        ...s,
+        section_order: idx,
+      }));
+    });
+    if (converted.theme) {
+      if (converted.theme.primaryColor) setThemeColor(converted.theme.primaryColor);
+      if (converted.theme.backgroundColor) setBackgroundColor(converted.theme.backgroundColor);
+      if (converted.theme.textColor) setTextColor(converted.theme.textColor);
+      if (converted.theme.fontFamily) {
+        setThemeHeadingFont(converted.theme.fontFamily);
+        setThemeBodyFont(converted.theme.fontFamily);
+      }
+      setThemeId("custom");
+    }
+    setAppliedStudioTemplateId(tpl.id);
+    setSelectedSectionId(converted.sections[0].id);
+    setActiveTool("sections");
+    setActivePreviewTabId(targetTabId);
+    setPreviewMode("app");
+    toast.success(
+      `${converted.sections.length} seções de "${tpl.name}" ${mode === "replace_tab" ? "substituíram a aba" : "adicionadas ao App"}.`,
+    );
+  };
+
+  const handleAddOmniBlockSection = (blk: SiteBuilderBlockDefinition) => {
+    if (!setup?.store?.id) return;
+    const targetTabId =
+      (sectionTabFilter !== "all" ? sectionTabFilter : activePreviewTabId) || "home";
+    const adapted = convertBlockTypeToBrandedAppSection(blk.id, {
+      storeId: setup.store.id,
+      storeSlug: setup.store.slug,
+      tabId: targetTabId,
+      sectionOrder: sections.length,
+    });
+    if (!adapted.ok) {
+      toast.error("Este bloco é restrito ao portal global e não pode ser usado no App Próprio.");
+      return;
+    }
+    pushHistorySnapshot();
+    const newSecId = adapted.section.id;
+    setSections((prev) => [...prev, { ...adapted.section, section_order: prev.length }]);
+    setSelectedSectionId(newSecId);
+    setShowOmniBlockPicker(false);
+    setActivePreviewTabId(targetTabId);
+    setPreviewMode("app");
+    toast.success(`Bloco "${blk.name}" adicionado ao App.`);
+    setTimeout(() => {
+      sectionCardRefs.current[newSecId]?.scrollIntoView({
+        behavior: "smooth",
+        block: "nearest",
+      });
+    }, 60);
+  };
+
+  const handleSelectSectionTemplate3Col = (tpl: SectionTemplate) => {
+    if (!setup?.store?.id) return;
+    const targetTabId =
+      (sectionTabFilter !== "all" ? sectionTabFilter : activePreviewTabId) || "home";
+    const adapted = convertSectionTemplateToBrandedAppSection(tpl, {
+      storeId: setup.store.id,
+      storeSlug: setup.store.slug,
+      tabId: targetTabId,
+      sectionOrder: sections.length,
+    });
+    if (!adapted.ok) {
+      toast.error("Esta seção não é compatível com o domínio isolado do App Próprio.");
+      return;
+    }
+    pushHistorySnapshot();
+    const newSecId = adapted.section.id;
+    setSections((prev) => [...prev, { ...adapted.section, section_order: prev.length }]);
+    setSelectedSectionId(newSecId);
+    setActiveTool("sections");
+    setActivePreviewTabId(targetTabId);
+    setPreviewMode("app");
+    setShowVisualAddPanel(false);
+    toast.success(`Seção "${adapted.section.title}" adicionada ao App.`);
+    setTimeout(() => {
+      sectionCardRefs.current[newSecId]?.scrollIntoView({
+        behavior: "smooth",
+        block: "nearest",
+      });
+    }, 60);
+  };
+
+  const handleInsertSingleBlock3Col = (blockType: string) => {
+    if (!setup?.store?.id) return;
+    const targetTabId =
+      (sectionTabFilter !== "all" ? sectionTabFilter : activePreviewTabId) || "home";
+    const adapted = convertBlockTypeToBrandedAppSection(blockType, {
+      storeId: setup.store.id,
+      storeSlug: setup.store.slug,
+      tabId: targetTabId,
+      sectionOrder: sections.length,
+    });
+    if (!adapted.ok) {
+      toast.error("Este bloco não está habilitado para o App Próprio.");
+      return;
+    }
+    pushHistorySnapshot();
+    const newSecId = adapted.section.id;
+    setSections((prev) => [...prev, { ...adapted.section, section_order: prev.length }]);
+    setSelectedSectionId(newSecId);
+    setActiveTool("sections");
+    setActivePreviewTabId(targetTabId);
+    setPreviewMode("app");
+    setShowVisualAddPanel(false);
+    toast.success(`Bloco "${adapted.section.title}" inserido no App.`);
+  };
+
+  const handleAppendAiBlock = (block: OmniBlockInstance) => {
+    if (!setup?.store?.id) return;
+    const targetTabId =
+      (sectionTabFilter !== "all" ? sectionTabFilter : activePreviewTabId) || "home";
+    const adapted = convertOmniBlockInstanceToBrandedAppSection(block, {
+      storeId: setup.store.id,
+      storeSlug: setup.store.slug,
+      tabId: targetTabId,
+      sectionOrder: sections.length,
+      idPrefix: "ai-sec",
+    });
+    if (!adapted.ok) {
+      toast.error("A IA gerou um bloco restrito ao portal global. Tente outra descrição.");
+      return;
+    }
+    pushHistorySnapshot();
+    const newSecId = adapted.section.id;
+    setSections((prev) => [...prev, { ...adapted.section, section_order: prev.length }]);
+    setSelectedSectionId(newSecId);
+    setActivePreviewTabId(targetTabId);
+    setPreviewMode("app");
+    toast.success(`Seção IA "${adapted.section.title}" inserida no App!`);
+  };
+
+  const handleApplyStudioManifest = (manifest: StudioTemplateManifest) => {
+    if (!setup?.store?.id) return;
+    const targetTabId =
+      (sectionTabFilter !== "all" ? sectionTabFilter : activePreviewTabId) || "home";
+    const converted = convertStudioTemplateToBrandedAppSections(manifest, {
+      storeId: setup.store.id,
+      storeSlug: setup.store.slug,
+      tabId: targetTabId,
+    });
+    if (converted.sections.length === 0) {
+      toast.error("Nenhum bloco compatível com o App Oficial encontrado neste modelo.");
+      return;
+    }
+    pushHistorySnapshot();
+    setSections((prev) => [...prev, ...converted.sections]);
+    setSelectedSectionId(converted.sections[0].id);
+    setActiveTool("sections");
+    setActivePreviewTabId(targetTabId);
+    setPreviewMode("app");
+    toast.success(
+      `${converted.sections.length} seções de "${manifest.name}" adicionadas ao App.`,
+    );
+  };
+
+  const handleDuplicateSection = (secId: string) => {
+    const idx = sections.findIndex((s) => s.id === secId);
+    if (idx < 0) return;
+    pushHistorySnapshot();
+    const source = sections[idx];
+    const clonedId = `dup-sec-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+    const cloned: BrandedAppSectionDTO = {
+      ...structuredClone(source),
+      id: clonedId,
+      title: source.title ? `${source.title} (Cópia)` : "Seção (Cópia)",
+    };
+    setSections((prev) => {
+      const copy = [...prev];
+      copy.splice(idx + 1, 0, cloned);
+      return copy.map((s, i) => ({ ...s, section_order: i }));
+    });
+    setSelectedSectionId(clonedId);
+    toast.success("Seção duplicada.");
+  };
+
+  const handleApplyMediaToSelectedSection = (url: string) => {
+    if (!selectedSectionId) {
+      toast.error("Selecione uma seção na aba Seções antes de aplicar a imagem.");
+      return;
+    }
+    setSections((prev) =>
+      prev.map((s) => {
+        if (s.id !== selectedSectionId) return s;
+        if (s.section_type === "omni_block") {
+          const prevProps = (s.config?.omni_props || {}) as Record<string, any>;
+          return {
+            ...s,
+            config: {
+              ...(s.config || {}),
+              omni_props: {
+                ...prevProps,
+                imageUrl: url,
+              },
+            },
+          };
+        }
+        const prevCards = Array.isArray(s.config?.cards) ? s.config.cards : [];
+        if (prevCards.length > 0) {
+          return {
+            ...s,
+            config: {
+              ...(s.config || {}),
+              cards: prevCards.map((c: any, idx: number) =>
+                idx === 0 ? { ...c, imageUrl: url } : c,
+              ),
+            },
+          };
+        }
+        return {
+          ...s,
+          config: {
+            ...(s.config || {}),
+            imageUrl: url,
+          },
+        };
+      }),
+    );
+    toast.success("Mídia aplicada à seção selecionada!");
   };
 
   const handleAddSection = () => {
     if (!setup?.store?.id) return;
+    pushHistorySnapshot();
     const newSecId = `new-sec-${Date.now()}`;
-    const targetTabId = activePreviewTabId || "home";
+    const targetTabId =
+      (sectionTabFilter !== "all" ? sectionTabFilter : activePreviewTabId) || "home";
     setSections((prev) => [
       ...prev,
       {
@@ -568,6 +1002,7 @@ export function BrandedAppWorkspaceEditor({
       },
     ]);
     setSelectedSectionId(newSecId);
+    setActivePreviewTabId(targetTabId);
     setPreviewMode("app");
     setTimeout(() => {
       sectionCardRefs.current[newSecId]?.scrollIntoView({
@@ -578,14 +1013,16 @@ export function BrandedAppWorkspaceEditor({
   };
 
   const moveSection = (index: number, delta: -1 | 1) => {
+    const target = index + delta;
+    if (target < 0 || target >= sections.length) return;
+    pushHistorySnapshot();
     setSections((prev) => {
-      const target = index + delta;
       if (target < 0 || target >= prev.length) return prev;
       const copy = [...prev];
       const temp = copy[target];
       copy[target] = copy[index];
       copy[index] = temp;
-      return copy;
+      return copy.map((s, i) => ({ ...s, section_order: i }));
     });
   };
 
@@ -691,7 +1128,7 @@ export function BrandedAppWorkspaceEditor({
     setSelectedSectionId(secId);
     setActiveTool("sections");
     setDrawerCollapsed(false);
-    setMobilePane("editor");
+    setMobilePane("inspector");
     const found = sections.find((s) => s.id === secId);
     if (found?.title) {
       toast.info(`Editando seção: ${found.title}`);
@@ -776,9 +1213,13 @@ export function BrandedAppWorkspaceEditor({
         settings: {
           ...(setup.appConfig.settings || {}),
           themeId,
+          verticalPresetId,
           textColor,
           themeHeadingFont,
           themeBodyFont,
+          themeBorderRadius,
+          themeSurfaceStyle,
+          faviconUrl: faviconUrl.trim() || null,
         },
       },
       sections: sections.map((s, idx) => ({ ...s, section_order: idx })),
@@ -793,15 +1234,19 @@ export function BrandedAppWorkspaceEditor({
       })),
       products: setup.previewData?.products || [],
       services: setup.previewData?.services || [],
-      bookingResources: [],
+      bookingResources: setup.previewData?.bookingResources || [],
       classifieds: setup.previewData?.classifieds || [],
       tourismItems: setup.previewData?.tourismItems || [],
       events: setup.previewData?.events || [],
       banners: setup.previewData?.banners || [],
-      flyers: [],
-      jobs: [],
-      reviews: [],
-      posts: [],
+      flyers: setup.previewData?.flyers || [],
+      jobs: setup.previewData?.jobs || [],
+      reviews: setup.previewData?.reviews || [],
+      posts: setup.previewData?.posts || [],
+      stories: setup.previewData?.stories || [],
+      hotOffers: setup.previewData?.hotOffers || [],
+      coupons: setup.previewData?.coupons || [],
+      giftCardProducts: setup.previewData?.giftCardProducts || [],
       leadForms: setup.forms || [],
       omniDocuments: setup.omniDocuments || [],
     };
@@ -814,11 +1259,15 @@ export function BrandedAppWorkspaceEditor({
     isAppEnabled,
     publishToMarketplace,
     themeId,
+    verticalPresetId,
     themeColor,
     backgroundColor,
     textColor,
     themeHeadingFont,
     themeBodyFont,
+    themeBorderRadius,
+    themeSurfaceStyle,
+    faviconUrl,
     logoSquareUrl,
     icon192Url,
     icon512Url,
@@ -834,6 +1283,45 @@ export function BrandedAppWorkspaceEditor({
     navigationTabs,
     nicheFeatures,
     sections,
+  ]);
+
+  const syntheticOmniDoc = useMemo<OmniPageDocument>(() => {
+    const mappedBlocks: OmniBlockInstance[] = sections
+      .filter((s) => s.section_type === "omni_block")
+      .map((s) => ({
+        id: `blk-${s.id}`,
+        type: String(s.config?.omni_block_id || s.source_id || "hero_minimal_split"),
+        config: (s.config?.omni_props || {}) as Record<string, any>,
+        styling: (s.config?.omni_styling || {}) as Record<string, any>,
+        isHidden: !s.is_active,
+      }));
+    return {
+      page_id: setup?.store?.id || "app-studio-doc",
+      slug: setup?.store?.slug || "app",
+      title: appName || "App Oficial",
+      niche: setup?.store?.primary_niche_id || templateId || "general",
+      schemaVersion: 1,
+      blocks: mappedBlocks,
+      theme: {
+        primaryColor: themeColor,
+        backgroundColor,
+        textColor,
+        fontFamily: themeHeadingFont || "Inter, sans-serif",
+        borderRadius: themeBorderRadius || "xl",
+      },
+    };
+  }, [
+    setup?.store?.id,
+    setup?.store?.slug,
+    setup?.store?.primary_niche_id,
+    appName,
+    templateId,
+    sections,
+    themeColor,
+    backgroundColor,
+    textColor,
+    themeHeadingFont,
+    themeBorderRadius,
   ]);
 
   if (isLoading) {
@@ -901,18 +1389,33 @@ export function BrandedAppWorkspaceEditor({
   const safeTextColor = safeHex(textColor, TOKEN_HEX.neutral900);
   const safeBackgroundColor = safeHex(backgroundColor, TOKEN_HEX.white);
 
+  const selectedSectionIndex = selectedSectionId
+    ? sections.findIndex((s) => s.id === selectedSectionId)
+    : -1;
+  const selectedSection = selectedSectionIndex >= 0 ? sections[selectedSectionIndex] : null;
+  const filteredLayerSections =
+    sectionTabFilter === "all"
+      ? sections
+      : sections.filter((s) => (s.tab_id || "home") === sectionTabFilter);
+
   const activeToolTitle =
     activeTool === "design"
-      ? "Design & Tema"
+      ? "Design & Modelos"
       : activeTool === "sections"
-        ? "Seções do App"
+        ? "Seções & Camadas"
         : activeTool === "tabs"
           ? "Abas & Navegação"
-          : "Domínio & Config";
+          : activeTool === "media"
+            ? "Banco de Mídias"
+            : activeTool === "seo"
+              ? "SEO & Buscas"
+              : activeTool === "ai"
+                ? "Assistente IA"
+                : "Domínio & Config";
 
   return (
     <div className="relative w-full flex-1 min-h-0 flex flex-col bg-background text-foreground lg:h-dvh lg:overflow-hidden">
-      {/* Barra Superior Fullpage estilo OmniBuilder (Salvar sempre visível) */}
+      {/* Barra Superior Fullpage estilo OmniBuilder (Salvar + Undo/Redo sempre visíveis) */}
       <header className="h-14 sticky top-0 z-30 bg-background border-b border-border px-3 sm:px-4 flex items-center justify-between gap-2 shrink-0 min-w-0">
         <div className="flex-1 flex items-center gap-2 min-w-0 overflow-hidden">
           <Link
@@ -958,14 +1461,53 @@ export function BrandedAppWorkspaceEditor({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          <div className="hidden sm:flex items-center gap-1 pr-1 border-r border-border">
+            <Button
+              type="button"
+              variant="ghost"
+              aria-label="Desfazer (Ctrl+Z)"
+              title="Desfazer (Ctrl+Z)"
+              disabled={historyPast.length === 0}
+              onClick={handleUndo}
+              className="size-11 min-h-11 min-w-11 p-0 rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Undo2 className="size-4" />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              aria-label="Refazer (Ctrl+Y)"
+              title="Refazer (Ctrl+Y)"
+              disabled={historyFuture.length === 0}
+              onClick={handleRedo}
+              className="size-11 min-h-11 min-w-11 p-0 rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Redo2 className="size-4" />
+            </Button>
+          </div>
+
           <Button
             type="button"
             variant="outline"
-            onClick={() => setMobilePane((prev) => (prev === "editor" ? "preview" : "editor"))}
+            onClick={() =>
+              setMobilePane((prev) =>
+                prev === "editor"
+                  ? "preview"
+                  : prev === "preview" && selectedSection
+                    ? "inspector"
+                    : "editor",
+              )
+            }
             className="lg:hidden h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Eye className="size-4" />
-            <span>{mobilePane === "editor" ? "Prévia" : "Editar"}</span>
+            <span>
+              {mobilePane === "editor"
+                ? "Prévia"
+                : mobilePane === "preview" && selectedSection
+                  ? "Inspetor"
+                  : "Editar"}
+            </span>
           </Button>
 
           {storeSlug && (
@@ -1008,11 +1550,12 @@ export function BrandedAppWorkspaceEditor({
         </div>
       </header>
 
-      {/* WAESY APP STUDIO — FULLPAGE SPLIT ESTILO OMNIBUILDER (Rail Acoplada + Inspector Espaçoso + Palco Full-Bleed) */}
+      {/* WAESY APP STUDIO — WORKSTATION 3 ZONAS ESTILO OMNIBUILDER (Rail + Painel + Palco + Inspetor Dedicado) */}
       <div
         className="waesy-app-studio-split"
-        data-drawer-mode={activeTool === "domain" ? "wide" : "default"}
+        data-drawer-mode={activeTool === "domain" || activeTool === "ai" ? "wide" : "default"}
         data-drawer-collapsed={drawerCollapsed ? "true" : "false"}
+        data-inspector-open={selectedSection ? "true" : "false"}
       >
         {/* 1. Rail Acoplada Esquerda (Padrão OmniBuilder Docked Rail) */}
         <nav
@@ -1020,11 +1563,33 @@ export function BrandedAppWorkspaceEditor({
           className="waesy-app-studio-rail bg-rail border-b lg:border-b-0 lg:border-r border-sidebar-border px-2 py-2 lg:px-1 lg:py-3 items-center lg:justify-between shrink-0 select-none z-20"
         >
           <div className="flex flex-row lg:flex-col items-center gap-1 lg:w-full">
+            <Button
+              type="button"
+              variant={showVisualAddPanel ? "secondary" : "ghost"}
+              aria-label="Adicionar Seções e Blocos"
+              title="Biblioteca Visual (51 Seções + Blocos)"
+              onClick={() => setShowVisualAddPanel((prev) => !prev)}
+              className={cn(
+                "h-auto min-h-12 px-3 py-2 lg:w-full lg:px-1 rounded-xl flex flex-row lg:flex-col items-center justify-center gap-2 lg:gap-1 shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                showVisualAddPanel
+                  ? "bg-primary/10 text-primary border border-primary/40 hover:bg-primary/15"
+                  : "text-primary hover:bg-rail-hover",
+              )}
+            >
+              <Plus className="size-5 shrink-0" />
+              <span className="text-xs font-bold leading-tight text-center">
+                <span className="lg:hidden">Adicionar</span>
+                <span className="hidden lg:inline">Blocos</span>
+              </span>
+            </Button>
             {(
               [
                 { id: "design", label: "Design & Tema", shortLabel: "Design", icon: Palette },
                 { id: "sections", label: "Seções", shortLabel: "Seções", icon: Layers },
                 { id: "tabs", label: "Abas", shortLabel: "Abas", icon: LayoutGrid },
+                { id: "media", label: "Banco de Mídias", shortLabel: "Mídias", icon: ImageIcon },
+                { id: "seo", label: "SEO & Buscas", shortLabel: "SEO", icon: SearchIcon },
+                { id: "ai", label: "Assistente IA", shortLabel: "IA", icon: Bot },
                 { id: "domain", label: "Domínio & Config", shortLabel: "Domínio", icon: Globe },
               ] as const
             ).map((tool) => {
@@ -1097,13 +1662,13 @@ export function BrandedAppWorkspaceEditor({
           </div>
         </nav>
 
-        {/* 2. Painel Contextual de Edição (Espaçoso 400px–576px, zero compressão) */}
+        {/* 2. Painel Contextual de Edição (Espaçoso, zero compressão) */}
         <aside
           aria-label="Painel contextual do editor"
           className={cn(
             "waesy-app-studio-drawer bg-card lg:border-r border-border flex flex-col",
             drawerCollapsed && "lg:hidden",
-            mobilePane === "preview" && "hidden lg:flex",
+            mobilePane !== "editor" && "hidden lg:flex",
           )}
         >
           <div className="sticky top-0 z-10 bg-card border-b border-border/70 px-4 lg:px-6 py-3 flex items-center justify-between gap-2 shrink-0">
@@ -1253,7 +1818,42 @@ export function BrandedAppWorkspaceEditor({
                 </div>
               </section>
 
-              {/* Modelo do Aplicativo */}
+              {/* Tema CMS Avançado (REG-31: getThemeSettings / updateThemeSettings) */}
+              <BrandedAppCmsThemeSection
+                storeId={setup.store.id}
+                primaryColor={safeThemeColor}
+                backgroundColor={safeBackgroundColor}
+                textColor={safeTextColor}
+                headingFont={themeHeadingFont}
+                bodyFont={themeBodyFont}
+                borderRadius={themeBorderRadius}
+                surfaceStyle={themeSurfaceStyle}
+                logoUrl={logoSquareUrl}
+                faviconUrl={faviconUrl}
+                onHeadingFontChange={(val) => {
+                  setThemeHeadingFont(val);
+                  setThemeId("custom");
+                }}
+                onBodyFontChange={(val) => {
+                  setThemeBodyFont(val);
+                  setThemeId("custom");
+                }}
+                onBorderRadiusChange={setThemeBorderRadius}
+                onSurfaceStyleChange={setThemeSurfaceStyle}
+                onFaviconUrlChange={setFaviconUrl}
+                onImportFromCmsTheme={(cms) => {
+                  setThemeColor(cms.primaryColor);
+                  setBackgroundColor(cms.backgroundColor);
+                  setTextColor(cms.textColor);
+                  setThemeHeadingFont(cms.headingFont);
+                  setThemeBodyFont(cms.bodyFont);
+                  setThemeBorderRadius(cms.borderRadius);
+                  if (cms.faviconUrl) setFaviconUrl(cms.faviconUrl);
+                  setThemeId("custom");
+                }}
+              />
+
+              {/* Modelo do Aplicativo (Previews Reais por Vertical + StudioTemplateFactory) */}
               <section className="space-y-3 pb-5 border-b border-border/60">
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="text-sm font-semibold text-foreground">Modelo do App</h2>
@@ -1268,14 +1868,17 @@ export function BrandedAppWorkspaceEditor({
                   </Button>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
-                  {TEMPLATE_OPTIONS.map((tpl) => {
-                    const selected = templateId === tpl.id;
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {BRANDED_APP_VERTICAL_PRESETS.map((preset) => {
+                    const selected = verticalPresetId === preset.id;
                     return (
                       <button
-                        key={tpl.id}
+                        key={preset.id}
                         type="button"
-                        onClick={() => setTemplateId(tpl.id)}
+                        onClick={() => {
+                          setVerticalPresetId(preset.id);
+                          setTemplateId(preset.baseTemplateId);
+                        }}
                         className={cn(
                           "p-3 rounded-xl border text-left space-y-2 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                           selected
@@ -1283,20 +1886,36 @@ export function BrandedAppWorkspaceEditor({
                             : "border-border bg-background hover:bg-muted/40",
                         )}
                       >
-                        <TemplateWireframePreview id={tpl.id} selected={selected} />
+                        <TemplateLiveTokenPreview
+                          id={preset.id}
+                          selected={selected}
+                          accentColor={safeThemeColor}
+                          surfaceColor={safeBackgroundColor}
+                          appName={appName}
+                        />
                         <div className="min-w-0">
                           <span className="text-xs font-bold text-foreground block truncate">
-                            {tpl.label}
+                            {preset.label}
                           </span>
                           <span className="text-xs text-muted-foreground block truncate">
-                            {tpl.tag}
+                            {preset.sectionsSummary.join(" · ")}
                           </span>
                         </div>
                       </button>
                     );
                   })}
                 </div>
+
+                <div className="pt-2">
+                  <StudioTemplateFactory onApply={handleApplyStudioManifest} />
+                </div>
               </section>
+
+              {/* Galeria Completa de Templates Studio (19+ modelos reais com Prévia LiveTemplatePreviewModal) */}
+              <BrandedAppTemplateGallery
+                activeTemplateId={appliedStudioTemplateId}
+                onApplyStudioTemplate={handleApplyStudioCatalogTemplate}
+              />
 
               {/* Recursos de Turismo OTA (Switch Único de Buscador OTA) */}
               {templateId === "tourism_cvc" && (
@@ -1389,7 +2008,7 @@ export function BrandedAppWorkspaceEditor({
               <section className="space-y-3">
                 <h2 className="text-sm font-semibold text-foreground">Canais &amp; Módulos</h2>
 
-                <div className="divide-y divide-border/60 rounded-xl border border-border bg-card px-3">
+                <div className="divide-y divide-border/60 rounded-xl border border-border bg-background px-3">
                   <div className="py-3 flex items-center justify-between gap-3">
                     <div className="min-w-0">
                       <p className="text-xs font-semibold text-foreground truncate">
@@ -1439,31 +2058,120 @@ export function BrandedAppWorkspaceEditor({
             </div>
           )}
 
-          {/* FERRAMENTA 2: SEÇÕES DA VITRINE (Click-to-Edit Bidirecional) */}
+          {/* FERRAMENTA 2: SEÇÕES & CAMADAS POR PÁGINA (Estilo OmniEditor + Inspetor Dedicado à Direita) */}
           {activeTool === "sections" && (
             <section className="space-y-4">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-sm font-semibold text-foreground">Seções</h2>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={handleAddSection}
-                  className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <Plus className="size-4" />
-                  <span>Nova Seção</span>
-                </Button>
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-sm font-semibold text-foreground">
+                    Camadas ({filteredLayerSections.length})
+                  </h2>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => setShowVisualAddPanel(true)}
+                    className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Plus className="size-4" />
+                    <span>Catálogo Visual</span>
+                  </Button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <Button
+                    type="button"
+                    variant={showOmniBlockPicker ? "secondary" : "outline"}
+                    onClick={() => setShowOmniBlockPicker((prev) => !prev)}
+                    className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <LayoutTemplate className="size-4" />
+                    <span>Bloco Omni</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={handleAddSection}
+                    className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Layers className="size-4" />
+                    <span>Seção Nativa</span>
+                  </Button>
+                </div>
               </div>
 
-              <div className="space-y-3">
-                {sections.length === 0 && (
+              {/* Filtro por Aba / Página (Page & Block Builder por Página) */}
+              <div
+                aria-label="Filtrar seções por aba"
+                className="flex items-center gap-1 flex-wrap pb-3 border-b border-border/60"
+              >
+                <button
+                  type="button"
+                  onClick={() => setSectionTabFilter("all")}
+                  className={cn(
+                    "h-11 min-h-11 px-3 rounded-lg border text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    sectionTabFilter === "all"
+                      ? "border-primary bg-primary/10 text-primary"
+                      : "border-border bg-background text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  Todas ({sections.length})
+                </button>
+                {navigationTabs
+                  .filter((t) => t.enabled !== false)
+                  .map((tab) => {
+                    const count = sections.filter((s) => (s.tab_id || "home") === tab.id).length;
+                    const isSelectedTab = sectionTabFilter === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => {
+                          setSectionTabFilter(tab.id);
+                          setActivePreviewTabId(tab.id);
+                          setPreviewMode("app");
+                        }}
+                        className={cn(
+                          "h-11 min-h-11 px-3 rounded-lg border text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          isSelectedTab
+                            ? "border-primary bg-primary/10 text-primary"
+                            : "border-border bg-background text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {tab.label} ({count})
+                      </button>
+                    );
+                  })}
+              </div>
+
+              {showOmniBlockPicker && (
+                <BrandedAppOmniBlockPicker
+                  onSelectBlock={handleAddOmniBlockSection}
+                  onClose={() => setShowOmniBlockPicker(false)}
+                />
+              )}
+
+              <div className="space-y-2">
+                {filteredLayerSections.length === 0 && (
                   <EmptyState
-                    title="Nenhuma seção criada"
-                    description="Adicione uma seção para compor a tela inicial do aplicativo."
+                    title="Nenhuma seção nesta aba"
+                    description="Abra o Catálogo Visual ou adicione um Bloco Omni para compor esta página."
                   />
                 )}
-                {sections.map((sec, idx) => {
+                {filteredLayerSections.map((sec) => {
+                  const globalIdx = sections.findIndex((s) => s.id === sec.id);
                   const isFocused = selectedSectionId === sec.id;
+                  const typeLabel =
+                    sec.section_type === "omni_block"
+                      ? getSiteBlockByIdStrict(
+                          String(sec.config?.omni_block_id || sec.source_id || ""),
+                        )?.name || "Bloco Omni"
+                      : SECTION_TYPE_OPTIONS.find((opt) => opt.value === sec.section_type)
+                          ?.label || sec.section_type;
+                  const tabLabel =
+                    navigationTabs.find((t) => t.id === (sec.tab_id || "home"))?.label ||
+                    sec.tab_id ||
+                    "Início";
+
                   return (
                     <div
                       key={sec.id}
@@ -1471,55 +2179,104 @@ export function BrandedAppWorkspaceEditor({
                         sectionCardRefs.current[sec.id] = el;
                       }}
                       className={cn(
-                        "p-3 rounded-xl border bg-background space-y-3 transition-colors",
+                        "p-3 rounded-xl border bg-background space-y-2 transition-colors",
                         isFocused
                           ? "border-primary ring-2 ring-primary/30"
                           : "border-border hover:border-foreground/30",
                       )}
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
+                      <div className="flex items-start justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedSectionId(sec.id);
+                            setActivePreviewTabId(sec.tab_id || "home");
+                            setPreviewMode("app");
+                            setMobilePane("inspector");
+                          }}
+                          className="flex-1 min-w-0 min-h-11 text-left space-y-1 rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-xs font-mono font-bold text-primary">
+                              #{globalIdx + 1}
+                            </span>
+                            <span className="text-xs font-bold text-foreground break-words">
+                              {sec.title || typeLabel}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1 flex-wrap">
+                            <Badge variant="outline" className="text-2xs">
+                              {typeLabel}
+                            </Badge>
+                            <Badge variant="secondary" className="text-2xs">
+                              {tabLabel}
+                            </Badge>
+                            {!sec.is_active && (
+                              <Badge variant="outline" className="text-2xs text-muted-foreground">
+                                Oculta
+                              </Badge>
+                            )}
+                          </div>
+                        </button>
+
+                        <Button
+                          type="button"
+                          variant={isFocused ? "secondary" : "outline"}
+                          onClick={() => {
+                            setSelectedSectionId(sec.id);
+                            setActivePreviewTabId(sec.tab_id || "home");
+                            setPreviewMode("app");
+                            setMobilePane("inspector");
+                          }}
+                          aria-label={`Inspecionar ${sec.title || typeLabel}`}
+                          className="size-11 min-h-11 min-w-11 p-0 rounded-lg shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <SlidersHorizontal className="size-4" />
+                        </Button>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-1 pt-2 border-t border-border/50">
+                        <div className="flex items-center gap-1">
                           <Button
                             type="button"
-                            variant="outline"
-                            onClick={() =>
+                            variant="ghost"
+                            aria-label={sec.is_active ? "Ocultar seção" : "Exibir seção"}
+                            onClick={() => {
+                              pushHistorySnapshot();
                               setSections((prev) =>
                                 prev.map((s) =>
                                   s.id === sec.id ? { ...s, is_active: !s.is_active } : s,
                                 ),
-                              )
-                            }
-                            className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              );
+                            }}
+                            className="size-11 min-h-11 min-w-11 p-0 rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             {sec.is_active ? (
                               <Eye className="size-4 text-primary" />
                             ) : (
                               <EyeOff className="size-4 text-muted-foreground" />
                             )}
-                            <span>{sec.is_active ? "Ativa" : "Oculta"}</span>
                           </Button>
                           <Button
                             type="button"
-                            variant={isFocused ? "secondary" : "ghost"}
-                            onClick={() => {
-                              setSelectedSectionId(sec.id);
-                              setActivePreviewTabId(sec.tab_id || "home");
-                              setPreviewMode("app");
-                            }}
-                            className="h-11 min-h-11 px-2 rounded-lg text-xs font-mono cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            variant="ghost"
+                            aria-label="Duplicar seção"
+                            title="Duplicar seção"
+                            onClick={() => handleDuplicateSection(sec.id)}
+                            className="size-11 min-h-11 min-w-11 p-0 rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
-                            #{idx + 1}{isFocused ? " · Editando" : ""}
+                            <Copy className="size-4" />
                           </Button>
                         </div>
 
-                        <div className="flex items-center gap-1 shrink-0">
+                        <div className="flex items-center gap-1">
                           <Button
                             type="button"
                             variant="ghost"
                             aria-label="Mover seção para cima"
-                            disabled={idx === 0}
-                            onClick={() => moveSection(idx, -1)}
-                            className="size-11 min-h-11 min-w-11 p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            disabled={globalIdx <= 0}
+                            onClick={() => moveSection(globalIdx, -1)}
+                            className="size-11 min-h-11 min-w-11 p-0 rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             <ArrowUp className="size-4" />
                           </Button>
@@ -1527,9 +2284,9 @@ export function BrandedAppWorkspaceEditor({
                             type="button"
                             variant="ghost"
                             aria-label="Mover seção para baixo"
-                            disabled={idx === sections.length - 1}
-                            onClick={() => moveSection(idx, 1)}
-                            className="size-11 min-h-11 min-w-11 p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            disabled={globalIdx >= sections.length - 1}
+                            onClick={() => moveSection(globalIdx, 1)}
+                            className="size-11 min-h-11 min-w-11 p-0 rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             <ArrowDown className="size-4" />
                           </Button>
@@ -1538,644 +2295,15 @@ export function BrandedAppWorkspaceEditor({
                             variant="ghost"
                             aria-label="Remover seção"
                             onClick={() => {
+                              pushHistorySnapshot();
                               setSections((prev) => prev.filter((s) => s.id !== sec.id));
                               if (selectedSectionId === sec.id) setSelectedSectionId(null);
                             }}
-                            className="size-11 min-h-11 min-w-11 p-0 text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            className="size-11 min-h-11 min-w-11 p-0 rounded-lg text-destructive cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             <Trash2 className="size-4" />
                           </Button>
                         </div>
-                      </div>
-
-                      <div className="grid grid-cols-1 gap-3">
-                        <div className="space-y-1">
-                          <Label className="text-xs font-semibold">Título</Label>
-                          <Input
-                            value={sec.title || ""}
-                            onChange={(e) =>
-                              setSections((prev) =>
-                                prev.map((s) => (s.id === sec.id ? { ...s, title: e.target.value } : s)),
-                              )
-                            }
-                            className="h-11 min-h-11 rounded-xl text-xs"
-                          />
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-2">
-                          <div className="space-y-1">
-                            <Label className="text-xs font-semibold">Bloco</Label>
-                            <Select
-                              value={sec.section_type}
-                              onValueChange={(val) => {
-                                const nextType = val as BrandedAppSectionType;
-                                setSections((prev) =>
-                                  prev.map((s) =>
-                                    s.id === sec.id
-                                      ? {
-                                          ...s,
-                                          section_type: nextType,
-                                          source_type: resolveDefaultSourceForSectionType(
-                                            nextType,
-                                            s.source_type,
-                                          ),
-                                          source_id: null,
-                                        }
-                                      : s,
-                                  ),
-                                );
-                              }}
-                            >
-                              <SelectTrigger className="h-11 min-h-11 rounded-xl text-xs">
-                                <SelectValue />
-                              </SelectTrigger>
-                              <SelectContent>
-                                {SECTION_TYPE_OPTIONS.map((opt) => (
-                                  <SelectItem key={opt.value} value={opt.value}>
-                                    {opt.label}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                          </div>
-
-                          <div className="space-y-1">
-                            <Label className="text-xs font-semibold">Formato</Label>
-                            <Select
-                              value={sec.layout_mode}
-                              onValueChange={(val) =>
-                                setSections((prev) =>
-                                  prev.map((s) =>
-                                    s.id === sec.id
-                                      ? { ...s, layout_mode: val as AppSectionLayoutMode }
-                                      : s,
-                                  ),
-                                )
-                              }
-                            >
-                              <SelectTrigger className="h-11 min-h-11 rounded-xl text-xs">
-                                <SelectValue />
-                              </SelectTrigger>
-                              <SelectContent>
-                                {LAYOUT_MODE_OPTIONS.map((opt) => (
-                                  <SelectItem key={opt.value} value={opt.value}>
-                                    {opt.label}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                          </div>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-2">
-                          <div className="space-y-1">
-                            <Label className="text-xs font-semibold">Origem dos Dados</Label>
-                            <Select
-                              value={sec.source_type}
-                              onValueChange={(val) =>
-                                setSections((prev) =>
-                                  prev.map((s) =>
-                                    s.id === sec.id
-                                      ? { ...s, source_type: val as AppSectionSourceType, source_id: null }
-                                      : s,
-                                  ),
-                                )
-                              }
-                            >
-                              <SelectTrigger className="h-11 min-h-11 rounded-xl text-xs">
-                                <SelectValue />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="all">Todo o Catálogo</SelectItem>
-                                <SelectItem value="featured">Destaques</SelectItem>
-                                <SelectItem value="offers">Em Oferta</SelectItem>
-                                <SelectItem value="category">Categoria</SelectItem>
-                                <SelectItem value="collection">Coleção</SelectItem>
-                                <SelectItem value="services">Serviços</SelectItem>
-                                <SelectItem value="tourism">Turismo</SelectItem>
-                                <SelectItem value="events">Eventos</SelectItem>
-                                <SelectItem value="classifieds">Portfólio</SelectItem>
-                                <SelectItem value="form">Formulário</SelectItem>
-                                <SelectItem value="api_quoter">Buscador OTA</SelectItem>
-                                <SelectItem value="corporate_cta">Corporativo</SelectItem>
-                                <SelectItem value="omni">Omni Builder</SelectItem>
-                                <SelectItem value="jobs">Vagas</SelectItem>
-                                <SelectItem value="news">Notícias / Blog</SelectItem>
-                                <SelectItem value="reviews">Avaliações</SelectItem>
-                                <SelectItem value="custom">Conteúdo Editorial</SelectItem>
-                              </SelectContent>
-                            </Select>
-                          </div>
-
-                          <div className="space-y-1">
-                            <Label className="text-xs font-semibold">Aba</Label>
-                            <Select
-                              value={sec.tab_id || "home"}
-                              onValueChange={(val) => {
-                                setSections((prev) =>
-                                  prev.map((s) => (s.id === sec.id ? { ...s, tab_id: val } : s)),
-                                );
-                                setActivePreviewTabId(val);
-                                setPreviewMode("app");
-                              }}
-                            >
-                              <SelectTrigger className="h-11 min-h-11 rounded-xl text-xs">
-                                <SelectValue />
-                              </SelectTrigger>
-                              <SelectContent>
-                                {navigationTabs.map((t) => (
-                                  <SelectItem key={t.id} value={t.id}>
-                                    {t.label}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                          </div>
-                        </div>
-
-                        <div className="space-y-1">
-                          <Label className="text-xs font-semibold">Limite de Itens</Label>
-                          <Select
-                            value={String(sec.items_limit || 12)}
-                            onValueChange={(val) =>
-                              setSections((prev) =>
-                                prev.map((s) =>
-                                  s.id === sec.id ? { ...s, items_limit: Number(val) || 12 } : s,
-                                ),
-                              )
-                            }
-                          >
-                            <SelectTrigger className="h-11 min-h-11 rounded-xl text-xs">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {[4, 6, 8, 10, 12, 16, 24, 36].map((qty) => (
-                                <SelectItem key={qty} value={String(qty)}>
-                                  {qty} itens
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-
-                        {sec.source_type === "category" && (
-                          <div className="space-y-1">
-                            <Label className="text-xs font-semibold">Categoria</Label>
-                            <Select
-                              value={sec.source_id || ""}
-                              onValueChange={(val) =>
-                                setSections((prev) =>
-                                  prev.map((s) => (s.id === sec.id ? { ...s, source_id: val } : s)),
-                                )
-                              }
-                            >
-                              <SelectTrigger className="h-11 min-h-11 rounded-xl text-xs">
-                                <SelectValue placeholder="Escolha a categoria" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                {(setup?.categories || []).map((c: any) => (
-                                  <SelectItem key={c.id} value={c.id}>
-                                    {c.name}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                          </div>
-                        )}
-
-                        {sec.source_type === "collection" && (
-                          <div className="space-y-1">
-                            <Label className="text-xs font-semibold">Coleção</Label>
-                            <Select
-                              value={sec.source_id || ""}
-                              onValueChange={(val) =>
-                                setSections((prev) =>
-                                  prev.map((s) => (s.id === sec.id ? { ...s, source_id: val } : s)),
-                                )
-                              }
-                            >
-                              <SelectTrigger className="h-11 min-h-11 rounded-xl text-xs">
-                                <SelectValue placeholder="Escolha a coleção" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                {(setup?.collections || []).map((col: any) => (
-                                  <SelectItem key={col.id} value={col.id}>
-                                    {col.name}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                          </div>
-                        )}
-
-                        {(sec.source_type === "form" ||
-                          sec.section_type === "lead_form" ||
-                          sec.section_type === "survey_form") && (
-                          <div className="space-y-1">
-                            <Label className="text-xs font-semibold">Formulário</Label>
-                            <Select
-                              value={sec.source_id || ""}
-                              onValueChange={(val) =>
-                                setSections((prev) =>
-                                  prev.map((s) => (s.id === sec.id ? { ...s, source_id: val } : s)),
-                                )
-                              }
-                            >
-                              <SelectTrigger className="h-11 min-h-11 rounded-xl text-xs">
-                                <SelectValue placeholder="Escolha um formulário" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                {(setup?.forms || []).map((f: any) => (
-                                  <SelectItem key={f.id} value={f.id}>
-                                    {f.title}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                          </div>
-                        )}
-
-                        {sec.section_type === "omni_document" && (
-                          <div className="space-y-2">
-                            <Label className="text-xs font-semibold">Página Omni Builder</Label>
-                            <Select
-                              value={sec.source_id || String(sec.config?.omni_document_id || "")}
-                              onValueChange={(val) =>
-                                setSections((prev) =>
-                                  prev.map((s) =>
-                                    s.id === sec.id
-                                      ? {
-                                          ...s,
-                                          source_type: "omni",
-                                          source_id: val,
-                                          config: { ...(s.config || {}), omni_document_id: val },
-                                        }
-                                      : s,
-                                  ),
-                                )
-                              }
-                            >
-                              <SelectTrigger className="h-11 min-h-11 rounded-xl text-xs">
-                                <SelectValue placeholder="Escolha uma página" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                {(setup?.omniDocuments || []).map((doc) => (
-                                  <SelectItem key={doc.id} value={doc.id}>
-                                    {doc.title} ({doc.slug || "página"})
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                            {(sec.source_id || sec.config?.omni_document_id) && (
-                              <Button
-                                asChild
-                                variant="outline"
-                                className="w-full h-11 min-h-11 rounded-lg text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                              >
-                                <Link
-                                  to="/workspace/builder/$documentId/editor"
-                                  params={{
-                                    documentId: String(
-                                      sec.source_id || sec.config?.omni_document_id || "",
-                                    ),
-                                  }}
-                                  search={{ from: "pwa" }}
-                                >
-                                  <ExternalLink className="size-4" />
-                                  <span>Editar no Omni Builder</span>
-                                </Link>
-                              </Button>
-                            )}
-                          </div>
-                        )}
-
-                        {sec.section_type === "omni_block" && (
-                          <div className="space-y-1">
-                            <Label className="text-xs font-semibold">Bloco Omni Builder</Label>
-                            <Select
-                              value={String(sec.config?.omni_block_id || sec.source_id || "")}
-                              onValueChange={(val) =>
-                                setSections((prev) =>
-                                  prev.map((s) =>
-                                    s.id === sec.id
-                                      ? {
-                                          ...s,
-                                          source_type: "omni",
-                                          source_id: val,
-                                          config: { ...(s.config || {}), omni_block_id: val },
-                                        }
-                                      : s,
-                                  ),
-                                )
-                              }
-                            >
-                              <SelectTrigger className="h-11 min-h-11 rounded-xl text-xs">
-                                <SelectValue placeholder="Selecione um bloco" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                {getVisibleBuilderBlocks()
-                                  .filter((blk) => isBrandedAppSafeOmniBlock(blk.id))
-                                  .map((blk) => (
-                                    <SelectItem key={blk.id} value={blk.id}>
-                                      {blk.name} ({blk.category})
-                                    </SelectItem>
-                                  ))}
-                              </SelectContent>
-                            </Select>
-                          </div>
-                        )}
-
-                        {(sec.section_type === "highlight_cards" ||
-                          sec.section_type === "custom_text_block") && (() => {
-                          const cards: BrandedAppCustomCard[] = Array.isArray(sec.config?.cards)
-                            ? sec.config.cards
-                            : [];
-                          const updateSectionConfig = (
-                            patch: Record<string, unknown>,
-                          ) =>
-                            setSections((prev) =>
-                              prev.map((s) =>
-                                s.id === sec.id
-                                  ? { ...s, config: { ...(s.config || {}), ...patch } }
-                                  : s,
-                              ),
-                            );
-
-                          return (
-                            <div className="space-y-3 pt-2 border-t border-border/60">
-                              <div className="space-y-1">
-                                <Label className="text-xs font-semibold">Subtítulo / Texto</Label>
-                                <Textarea
-                                  value={String(sec.config?.subtitle || "")}
-                                  onChange={(e) =>
-                                    updateSectionConfig({
-                                      subtitle: e.target.value || undefined,
-                                    })
-                                  }
-                                  placeholder="Mensagem editorial ou resumo do bloco"
-                                  rows={2}
-                                  className="rounded-xl text-xs"
-                                />
-                              </div>
-
-                              {cards.length === 0 && (
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                  <div className="space-y-1">
-                                    <Label className="text-xs font-semibold">Texto do Botão</Label>
-                                    <Input
-                                      value={String(sec.config?.ctaLabel || "")}
-                                      onChange={(e) =>
-                                        updateSectionConfig({
-                                          ctaLabel: e.target.value || undefined,
-                                        })
-                                      }
-                                      placeholder="Ex: Saiba Mais"
-                                      className="h-11 min-h-11 rounded-xl text-xs"
-                                    />
-                                  </div>
-                                  <div className="space-y-1">
-                                    <Label className="text-xs font-semibold">Link do Botão</Label>
-                                    <Input
-                                      value={String(sec.config?.ctaUrl || "")}
-                                      onChange={(e) =>
-                                        updateSectionConfig({
-                                          ctaUrl: e.target.value || undefined,
-                                        })
-                                      }
-                                      placeholder="https://... ou /app/..."
-                                      className="h-11 min-h-11 rounded-xl text-xs"
-                                    />
-                                  </div>
-                                </div>
-                              )}
-
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-xs font-semibold text-foreground">
-                                  Cards do Bloco ({cards.length})
-                                </span>
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  onClick={() =>
-                                    updateSectionConfig({
-                                      cards: [
-                                        ...cards,
-                                        {
-                                          id: `card-${Date.now()}`,
-                                          title: `Destaque ${cards.length + 1}`,
-                                          subtitle: null,
-                                          tag: null,
-                                          imageUrl: null,
-                                          linkUrl: null,
-                                        },
-                                      ],
-                                    })
-                                  }
-                                  className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                >
-                                  <Plus className="size-4" />
-                                  <span>Adicionar Card</span>
-                                </Button>
-                              </div>
-
-                              {cards.map((card, cardIdx) => (
-                                <div
-                                  key={card.id || cardIdx}
-                                  className="space-y-2 pt-3 border-t border-border/60"
-                                >
-                                  <div className="flex items-center justify-between gap-2">
-                                    <span className="text-xs font-semibold text-muted-foreground">
-                                      Card #{cardIdx + 1}
-                                    </span>
-                                    <Button
-                                      type="button"
-                                      variant="ghost"
-                                      aria-label={`Remover card ${cardIdx + 1}`}
-                                      onClick={() =>
-                                        updateSectionConfig({
-                                          cards: cards.filter((_, i) => i !== cardIdx),
-                                        })
-                                      }
-                                      className="size-11 min-h-11 min-w-11 p-0 text-destructive hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                    >
-                                      <Trash2 className="size-4" />
-                                    </Button>
-                                  </div>
-                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                    <Input
-                                      value={card.title || ""}
-                                      onChange={(e) =>
-                                        updateSectionConfig({
-                                          cards: cards.map((c, i) =>
-                                            i === cardIdx ? { ...c, title: e.target.value } : c,
-                                          ),
-                                        })
-                                      }
-                                      placeholder="Título do card"
-                                      className="h-11 min-h-11 rounded-xl text-xs font-semibold"
-                                    />
-                                    <Input
-                                      value={card.tag || ""}
-                                      onChange={(e) =>
-                                        updateSectionConfig({
-                                          cards: cards.map((c, i) =>
-                                            i === cardIdx
-                                              ? { ...c, tag: e.target.value || null }
-                                              : c,
-                                          ),
-                                        })
-                                      }
-                                      placeholder="Selo (opcional)"
-                                      className="h-11 min-h-11 rounded-xl text-xs"
-                                    />
-                                  </div>
-                                  <Input
-                                    value={card.subtitle || ""}
-                                    onChange={(e) =>
-                                      updateSectionConfig({
-                                        cards: cards.map((c, i) =>
-                                          i === cardIdx
-                                            ? { ...c, subtitle: e.target.value || null }
-                                            : c,
-                                        ),
-                                      })
-                                    }
-                                    placeholder="Descrição curta"
-                                    className="h-11 min-h-11 rounded-xl text-xs"
-                                  />
-                                  <Input
-                                    value={card.linkUrl || ""}
-                                    onChange={(e) =>
-                                      updateSectionConfig({
-                                        cards: cards.map((c, i) =>
-                                          i === cardIdx
-                                            ? { ...c, linkUrl: e.target.value || null }
-                                            : c,
-                                        ),
-                                      })
-                                    }
-                                    placeholder="Link do card (https://...)"
-                                    className="h-11 min-h-11 rounded-xl text-xs"
-                                  />
-                                  <ImageUpload
-                                    value={card.imageUrl || ""}
-                                    onChange={(url) =>
-                                      updateSectionConfig({
-                                        cards: cards.map((c, i) =>
-                                          i === cardIdx ? { ...c, imageUrl: url || null } : c,
-                                        ),
-                                      })
-                                    }
-                                    bucket="store-assets"
-                                    aspectPreset="banner"
-                                    label="Imagem do Card"
-                                  />
-                                </div>
-                              ))}
-                            </div>
-                          );
-                        })()}
-
-                        {(sec.section_type === "custom_domain_cta" ||
-                          sec.section_type === "corporate_travel_cta") && (
-                          <div className="space-y-2 pt-2 border-t border-border/60">
-                            <div className="space-y-1">
-                              <Label className="text-xs font-semibold">Descrição do Chamado</Label>
-                              <Input
-                                value={String(sec.config?.subtitle || "")}
-                                onChange={(e) =>
-                                  setSections((prev) =>
-                                    prev.map((s) =>
-                                      s.id === sec.id
-                                        ? {
-                                            ...s,
-                                            config: {
-                                              ...(s.config || {}),
-                                              subtitle: e.target.value || undefined,
-                                            },
-                                          }
-                                        : s,
-                                    ),
-                                  )
-                                }
-                                placeholder="Subtítulo exibido ao cliente"
-                                className="h-11 min-h-11 rounded-xl text-xs"
-                              />
-                            </div>
-                            <div className="space-y-1">
-                              <Label className="text-xs font-semibold">Rótulo do Botão</Label>
-                              <Input
-                                value={String(sec.config?.ctaLabel || "")}
-                                onChange={(e) =>
-                                  setSections((prev) =>
-                                    prev.map((s) =>
-                                      s.id === sec.id
-                                        ? {
-                                            ...s,
-                                            config: {
-                                              ...(s.config || {}),
-                                              ctaLabel: e.target.value || undefined,
-                                            },
-                                          }
-                                        : s,
-                                    ),
-                                  )
-                                }
-                                placeholder={
-                                  sec.section_type === "custom_domain_cta"
-                                    ? "Acessar Minha Área"
-                                    : "Acessar Viagens Corporativas"
-                                }
-                                className="h-11 min-h-11 rounded-xl text-xs"
-                              />
-                            </div>
-                            {sec.section_type === "corporate_travel_cta" && (
-                              <div className="space-y-1">
-                                <Label className="text-xs font-semibold">
-                                  Link Externo Corporativo (opcional)
-                                </Label>
-                                <Input
-                                  value={String(sec.config?.ctaUrl || "")}
-                                  onChange={(e) =>
-                                    setSections((prev) =>
-                                      prev.map((s) =>
-                                        s.id === sec.id
-                                          ? {
-                                              ...s,
-                                              config: {
-                                                ...(s.config || {}),
-                                                ctaUrl: e.target.value || undefined,
-                                              },
-                                            }
-                                          : s,
-                                      ),
-                                    )
-                                  }
-                                  placeholder="https://portal.suaempresa.com.br"
-                                  className="h-11 min-h-11 rounded-xl text-xs"
-                                />
-                              </div>
-                            )}
-                          </div>
-                        )}
-
-                        {cityTargetingEnabled && (
-                          <div className="space-y-1">
-                            <Label className="text-xs font-semibold">Cidade Alvo</Label>
-                            <Input
-                              value={sec.city_filter || ""}
-                              onChange={(e) =>
-                                setSections((prev) =>
-                                  prev.map((s) =>
-                                    s.id === sec.id ? { ...s, city_filter: e.target.value || null } : s,
-                                  ),
-                                )
-                              }
-                              placeholder="Ex: Chapecó, Floripa"
-                              className="h-11 min-h-11 rounded-xl text-xs"
-                            />
-                          </div>
-                        )}
                       </div>
                     </div>
                   );
@@ -2506,7 +2634,52 @@ export function BrandedAppWorkspaceEditor({
             </section>
           )}
 
-          {/* FERRAMENTA 4: DOMÍNIO & CONFIG (Identidade, Telemetria PWA & Termos) */}
+          {/* FERRAMENTA 4: BANCO DE MÍDIAS (REG-31: listMediaAssets) */}
+          {activeTool === "media" && (
+            <BrandedAppMediaLibraryPanel
+              storeId={setup.store.id}
+              hasSelectedSection={Boolean(selectedSectionId)}
+              onApplyAsLogo={(url) => {
+                setLogoSquareUrl(url);
+                setIcon192Url(url);
+                setIcon512Url(url);
+                toast.success("Logo do App atualizada no preview.");
+              }}
+              onApplyAsCover={(url) => {
+                setCoverUrl(url);
+                toast.success("Capa do App atualizada no preview.");
+              }}
+              onApplyToSelectedSection={handleApplyMediaToSelectedSection}
+            />
+          )}
+
+          {/* FERRAMENTA 5: SEO & BUSCAS (REG-02: getStoreSeo / saveStoreSeo) */}
+          {activeTool === "seo" && (
+            <BrandedAppSeoPanel
+              storeId={setup.store.id}
+              storeSlug={storeSlug}
+              appName={appName}
+              appUrl={
+                customDomain.trim() && customDomainStatus === "active"
+                  ? `https://${customDomain.trim()}`
+                  : fullAppUrl
+              }
+              fallbackDescription={description}
+            />
+          )}
+
+          {/* FERRAMENTA 6: ASSISTENTE IA DE SEÇÕES (LovableAiSquadSplitPanel) */}
+          {activeTool === "ai" && (
+            <Suspense fallback={<Skeleton className="h-64 w-full rounded-xl" />}>
+              <LovableAiSquadSplitPanel
+                document={syntheticOmniDoc}
+                onAppendBlock={handleAppendAiBlock}
+                onOpenCodeModal={() => setActiveTool("sections")}
+              />
+            </Suspense>
+          )}
+
+          {/* FERRAMENTA 7: DOMÍNIO & CONFIG (Identidade, Telemetria PWA & Termos) */}
           {activeTool === "domain" && (
             <div className="space-y-4">
               <div className="flex items-center gap-1 rounded-xl bg-muted/50 p-1">
@@ -2535,41 +2708,57 @@ export function BrandedAppWorkspaceEditor({
               </div>
 
               {domainSubTab === "identity" && (
-                <BrandedAppIdentityDomainPanel
-                  storeId={setup.store.id}
-                  storeSlug={storeSlug}
-                  storeName={setup.store.name || appName}
-                  appName={appName}
-                  onAppNameChange={setAppName}
-                  shortName={shortName}
-                  onShortNameChange={setShortName}
-                  description={description}
-                  onDescriptionChange={setDescription}
-                  themeColor={themeColor}
-                  onThemeColorChange={setThemeColor}
-                  backgroundColor={backgroundColor}
-                  onBackgroundColorChange={setBackgroundColor}
-                  logoSquareUrl={logoSquareUrl}
-                  onLogoSquareUrlChange={setLogoSquareUrl}
-                  coverUrl={coverUrl}
-                  onCoverUrlChange={setCoverUrl}
-                  onIconBundleUploaded={handleIconBundleUploaded}
-                  entryAnimation={entryAnimation}
-                  onEntryAnimationChange={setEntryAnimation}
-                  displayMode={displayMode}
-                  onDisplayModeChange={setDisplayMode}
-                  customDomain={customDomain}
-                  onCustomDomainChange={setCustomDomain}
-                  customDomainStatus={customDomainStatus}
-                  onCustomDomainStatusChange={setCustomDomainStatus}
-                  omniPageId={omniPageId}
-                  onOmniPageIdChange={setOmniPageId}
-                  omniDocuments={setup.omniDocuments || []}
-                  allowCustomerSelfSignup={allowCustomerSelfSignup}
-                  onAllowCustomerSelfSignupChange={setAllowCustomerSelfSignup}
-                  cityTargetingEnabled={cityTargetingEnabled}
-                  onCityTargetingEnabledChange={setCityTargetingEnabled}
-                />
+                <div className="space-y-5">
+                  <div className="flex items-center justify-between gap-2 pb-4 border-b border-border/60">
+                    <span className="text-xs font-semibold text-foreground">
+                      Cadastro da Empresa
+                    </span>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setQuickStoreDialogOpen(true)}
+                      className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <Store className="size-4" />
+                      <span>Editar Loja</span>
+                    </Button>
+                  </div>
+                  <BrandedAppIdentityDomainPanel
+                    storeId={setup.store.id}
+                    storeSlug={storeSlug}
+                    storeName={setup.store.name || appName}
+                    appName={appName}
+                    onAppNameChange={setAppName}
+                    shortName={shortName}
+                    onShortNameChange={setShortName}
+                    description={description}
+                    onDescriptionChange={setDescription}
+                    themeColor={themeColor}
+                    onThemeColorChange={setThemeColor}
+                    backgroundColor={backgroundColor}
+                    onBackgroundColorChange={setBackgroundColor}
+                    logoSquareUrl={logoSquareUrl}
+                    onLogoSquareUrlChange={setLogoSquareUrl}
+                    coverUrl={coverUrl}
+                    onCoverUrlChange={setCoverUrl}
+                    onIconBundleUploaded={handleIconBundleUploaded}
+                    entryAnimation={entryAnimation}
+                    onEntryAnimationChange={setEntryAnimation}
+                    displayMode={displayMode}
+                    onDisplayModeChange={setDisplayMode}
+                    customDomain={customDomain}
+                    onCustomDomainChange={setCustomDomain}
+                    customDomainStatus={customDomainStatus}
+                    onCustomDomainStatusChange={setCustomDomainStatus}
+                    omniPageId={omniPageId}
+                    onOmniPageIdChange={setOmniPageId}
+                    omniDocuments={setup.omniDocuments || []}
+                    allowCustomerSelfSignup={allowCustomerSelfSignup}
+                    onAllowCustomerSelfSignupChange={setAllowCustomerSelfSignup}
+                    cityTargetingEnabled={cityTargetingEnabled}
+                    onCityTargetingEnabledChange={setCityTargetingEnabled}
+                  />
+                </div>
               )}
 
               {domainSubTab === "telemetry" && (
@@ -2599,12 +2788,12 @@ export function BrandedAppWorkspaceEditor({
           </div>
         </aside>
 
-        {/* 3. Palco Central/Direito Persistente: BrandedAppDeviceStage SEMPRE visível em 100% das abas */}
+        {/* 3. Palco Central Persistente: BrandedAppDeviceStage SEMPRE visível em 100% das abas */}
         <section
           aria-label="Palco de prévia do aplicativo"
           className={cn(
             "waesy-app-studio-stage bg-muted/25",
-            mobilePane === "editor" && "hidden lg:flex",
+            mobilePane !== "preview" && "hidden lg:flex",
           )}
         >
           <BrandedAppDeviceStage
@@ -2627,7 +2816,154 @@ export function BrandedAppWorkspaceEditor({
             onSelectSection={handlePreviewSectionSelected}
           />
         </section>
+
+        {/* 4. Inspetor Dedicado à Direita (Estilo OmniEditor: 3ª Zona Completa com Universal + VitrineBlockInspector) */}
+        {selectedSection && (
+          <aside
+            aria-label="Inspetor da seção selecionada"
+            className={cn(
+              "waesy-app-studio-inspector bg-card lg:border-l border-border",
+              mobilePane !== "inspector" && "hidden lg:flex",
+            )}
+          >
+            <BrandedAppSectionInspector
+              section={selectedSection}
+              sectionIndex={selectedSectionIndex}
+              totalSections={sections.length}
+              storeSlug={storeSlug}
+              cityTargetingEnabled={cityTargetingEnabled}
+              navigationTabs={navigationTabs}
+              sectionTypeOptions={SECTION_TYPE_OPTIONS}
+              layoutModeOptions={LAYOUT_MODE_OPTIONS}
+              categories={setup?.categories || []}
+              collections={setup?.collections || []}
+              forms={setup?.forms || []}
+              omniDocuments={setup?.omniDocuments || []}
+              resolveDefaultSourceForSectionType={resolveDefaultSourceForSectionType}
+              onUpdateSection={(updater) =>
+                setSections((prev) =>
+                  prev.map((s) => (s.id === selectedSection.id ? updater(s) : s)),
+                )
+              }
+              onSelectPreviewTab={(tabId) => {
+                setActivePreviewTabId(tabId);
+                setPreviewMode("app");
+              }}
+              onMove={(delta) => moveSection(selectedSectionIndex, delta)}
+              onDuplicate={() => handleDuplicateSection(selectedSection.id)}
+              onRemove={() => {
+                pushHistorySnapshot();
+                setSections((prev) => prev.filter((s) => s.id !== selectedSection.id));
+                setSelectedSectionId(null);
+                setMobilePane("editor");
+              }}
+              onClose={() => {
+                setSelectedSectionId(null);
+                setMobilePane("editor");
+              }}
+              renderOmniInspector={({
+                blockDef,
+                omniBlockInstance,
+                isVitrine,
+                onUpdateProps,
+                onUpdateStyling,
+                onUpdateBinding,
+                onUpdateAnchorId,
+                onUpdateSubstate,
+              }) => (
+                <UniversalBlockInspector
+                  embedded
+                  selectedBlock={omniBlockInstance}
+                  blockDef={blockDef}
+                  onUpdateConfig={(partial) => onUpdateProps(partial)}
+                  onUpdateStyling={onUpdateStyling}
+                  onUpdateBinding={onUpdateBinding}
+                  onUpdateSectionAnchorId={onUpdateAnchorId}
+                  onUpdateSubstate={onUpdateSubstate}
+                  products={setup?.previewData?.products || []}
+                  categories={setup?.categories || []}
+                  collections={setup?.collections || []}
+                  stores={setup?.store ? [setup.store] : []}
+                  contentSlot={
+                    isVitrine ? (
+                      <Suspense fallback={<Skeleton className="h-40 w-full rounded-xl" />}>
+                        <VitrineBlockInspector
+                          selectedBlock={omniBlockInstance}
+                          onUpdateConfig={(key, value) => onUpdateProps(key, value)}
+                          products={setup?.previewData?.products || []}
+                          categories={setup?.categories || []}
+                          classifieds={setup?.previewData?.classifieds || []}
+                          posts={setup?.previewData?.posts || []}
+                          flyers={setup?.previewData?.flyers || []}
+                          events={setup?.previewData?.events || []}
+                          jobs={setup?.previewData?.jobs || []}
+                          banners={setup?.previewData?.banners || []}
+                          stores={setup?.store ? [setup.store] : []}
+                        />
+                      </Suspense>
+                    ) : (
+                      <BlockContentFields
+                        selectedBlock={omniBlockInstance}
+                        onUpdateConfig={onUpdateProps}
+                        products={setup?.previewData?.products || []}
+                        categories={setup?.categories || []}
+                        collections={setup?.collections || []}
+                        classifieds={setup?.previewData?.classifieds || []}
+                        events={setup?.previewData?.events || []}
+                        banners={setup?.previewData?.banners || []}
+                        stores={setup?.store ? [setup.store] : []}
+                      />
+                    )
+                  }
+                />
+              )}
+            />
+          </aside>
+        )}
       </div>
+
+      {/* Biblioteca Visual 3 Colunas (51 Seções Compostas + Blocos Individuais estilo OmniEditor) */}
+      {showVisualAddPanel && (
+        <Suspense fallback={null}>
+          <BuilderAddPanel3Col
+            isOpen={showVisualAddPanel}
+            onClose={() => setShowVisualAddPanel(false)}
+            onSelectTemplate={handleSelectSectionTemplate3Col}
+            onInsertSingleBlock={handleInsertSingleBlock3Col}
+            storeNiche={setup?.store?.primary_niche_id || templateId}
+          />
+        </Suspense>
+      )}
+
+      {/* Gaveta de Edição Rápida da Loja (REG-32: QuickStoreEditorDialog) */}
+      <QuickStoreEditorDialog
+        open={quickStoreDialogOpen}
+        onOpenChange={setQuickStoreDialogOpen}
+        store={
+          setup?.store
+            ? {
+                id: setup.store.id,
+                name: setup.store.name || appName,
+                slug: setup.store.slug,
+                type: setup.store.primary_niche_id || undefined,
+                logo_url: setup.store.logo_url || logoSquareUrl,
+                banner_url: setup.store.banner_url || coverUrl,
+                phone: setup.store.phone || null,
+                email: setup.store.email || null,
+                city: setup.store.city || null,
+                state: setup.store.state || null,
+                address: (setup.store as any).address || null,
+                cnpj: (setup.store as any).cnpj || null,
+                description: setup.store.description || null,
+                settings: (setup.store.settings as Record<string, any>) || {},
+              }
+            : null
+        }
+        onSuccess={() => {
+          queryClient.invalidateQueries({ queryKey: ["workspace-branded-app-setup"] });
+          void refetch();
+        }}
+      />
     </div>
   );
 }

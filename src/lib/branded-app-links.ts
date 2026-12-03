@@ -190,16 +190,21 @@ export function isBrandedAppSafeOmniBlock(
 const OMNI_MEDIA_KEYS = new Set(["imageUrl", "videoUrl", "coverUrl"]);
 const OMNI_LINK_KEYS = new Set([
   "ctaUrl",
+  "ctaHref",
   "linkUrl",
   "url",
   "href",
   "target_url",
   "buttonLink",
+  "button_link",
   "primaryBtnLink",
   "secondaryBtnLink",
+  "secondary_button_link",
   "linkHref",
   "backHref",
   "actionHref",
+  "viewAllHref",
+  "articlePageHref",
   "redirectUrl",
 ]);
 

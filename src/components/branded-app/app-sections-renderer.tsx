@@ -42,8 +42,16 @@ import {
   resolveBrandedAppNicheTaxonomy,
   type PortalModuleKey,
 } from "@/lib/branded-app-niche-taxonomy";
-import { isBlockedGlobalWaesyUrl, sanitizeBrandedAppHref } from "@/lib/branded-app-links";
+import {
+  isBlockedGlobalWaesyUrl,
+  isBrandedAppSafeOmniBlock,
+  sanitizeBrandedAppHref,
+} from "@/lib/branded-app-links";
 import { BrandedAppScopeProvider } from "@/lib/branded-app-scope-context";
+import {
+  getSiteBlockByIdStrict,
+  resolveCanonicalBlockId,
+} from "@/components/builder/registry";
 
 const OmniPageRenderer = lazy(() =>
   import("@/components/builder/OmniPageRenderer").then((m) => ({
@@ -1505,7 +1513,9 @@ export function AppSectionsRenderer({
               <OmniPageRenderer
                 document={attachedHomeOmniDoc.snapshot as any}
                 isBrandedApp
+                embedded
                 storeData={bundle.store}
+                stores={[bundle.store]}
                 products={bundle.products}
                 categories={bundle.categories}
                 collections={bundle.collections}
@@ -2179,7 +2189,9 @@ export function AppSectionsRenderer({
                 <OmniPageRenderer
                   document={matchedDoc.snapshot as any}
                   isBrandedApp
+                  embedded
                   storeData={bundle.store}
+                  stores={[bundle.store]}
                   products={bundle.products}
                   categories={bundle.categories}
                   collections={bundle.collections}
@@ -2200,25 +2212,62 @@ export function AppSectionsRenderer({
         if (section.section_type === "omni_block") {
           const blockType = String(section.config?.omni_block_id || section.source_id || "").trim();
           if (!blockType) return null;
-          const omniConfig = (section.config?.omni_props as Record<string, any>) || {};
+          const canonicalBlockId = resolveCanonicalBlockId(blockType);
+          const omniConfig =
+            section.config?.omni_props && typeof section.config.omni_props === "object"
+              ? (section.config.omni_props as Record<string, any>)
+              : {};
+          if (!isBrandedAppSafeOmniBlock(canonicalBlockId, omniConfig)) {
+            return null;
+          }
+          const blockDef = getSiteBlockByIdStrict(canonicalBlockId);
+          if (!blockDef) {
+            return null;
+          }
+          const omniStyling =
+            section.config?.omni_styling && typeof section.config.omni_styling === "object"
+              ? (section.config.omni_styling as Record<string, any>)
+              : {};
+          const omniDataBinding =
+            section.config?.omni_data_binding && typeof section.config.omni_data_binding === "object"
+              ? (section.config.omni_data_binding as Record<string, any>)
+              : undefined;
+          const omniAnchorId =
+            typeof section.config?.omni_anchor_id === "string" && section.config.omni_anchor_id.trim()
+              ? section.config.omni_anchor_id.trim()
+              : undefined;
+          const omniSubstate =
+            typeof section.config?.omni_substate === "string" && section.config.omni_substate.trim()
+              ? section.config.omni_substate.trim()
+              : undefined;
           const singleBlockDoc = {
             id: `section-omni-${section.id}`,
+            store_id: bundle.store.id,
             slug: `section-${section.id}`,
-            title: section.title || bundle.store.name,
+            title: section.title || blockDef.name || bundle.store.name,
             document_type: "general",
             blocks: [
               {
                 id: `block-${section.id}`,
-                type: blockType,
+                type: canonicalBlockId,
                 config: omniConfig,
                 props: omniConfig,
-                styling: {},
+                styling: omniStyling,
+                ...(omniDataBinding ? { dataBinding: omniDataBinding } : {}),
+                ...(omniAnchorId ? { sectionAnchorId: omniAnchorId } : {}),
+                ...(omniSubstate ? { activeSubstate: omniSubstate } : {}),
               },
             ],
           };
           return (
-            <section key={section.id} aria-label={section.title || "Bloco interativo"} className="space-y-3">
-              {section.title && (
+            <section
+              key={section.id}
+              id={omniAnchorId}
+              data-omni-block-type={canonicalBlockId}
+              aria-label={section.title || blockDef.name || "Bloco interativo"}
+              className="space-y-3"
+            >
+              {section.title && section.config?.showSectionTitle !== false && (
                 <h2 className="text-lg font-extrabold text-foreground tracking-tight">
                   {section.title}
                 </h2>
@@ -2227,7 +2276,9 @@ export function AppSectionsRenderer({
                 <OmniPageRenderer
                   document={singleBlockDoc as any}
                   isBrandedApp
+                  embedded
                   storeData={bundle.store}
+                  stores={[bundle.store]}
                   products={bundle.products}
                   categories={bundle.categories}
                   collections={bundle.collections}
@@ -2505,7 +2556,42 @@ export function AppSectionsRenderer({
           </section>
         );
         })();
-        if (!renderedSection) return null;
+        const isBlockedOrUnknownOmniBlock = (() => {
+          if (section.section_type !== "omni_block") return false;
+          const rawBlockType = String(section.config?.omni_block_id || section.source_id || "").trim();
+          if (!rawBlockType) return false;
+          const canonicalId = resolveCanonicalBlockId(rawBlockType);
+          const omniCfg =
+            section.config?.omni_props && typeof section.config.omni_props === "object"
+              ? (section.config.omni_props as Record<string, any>)
+              : {};
+          return !isBrandedAppSafeOmniBlock(canonicalId, omniCfg) || !getSiteBlockByIdStrict(canonicalId);
+        })();
+
+        const resolvedPreviewSection =
+          renderedSection ||
+          (isPreview && !isBlockedOrUnknownOmniBlock ? (
+            <section
+              data-preview-empty-section="true"
+              data-section-type={section.section_type}
+              aria-label={section.title || "Seção configurada"}
+              className="rounded-xl border border-dashed border-border bg-muted/30 p-4 space-y-2"
+            >
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <h2 className="text-sm font-bold text-foreground break-words">
+                  {section.title || "Seção configurada"}
+                </h2>
+                <Badge variant="outline" className="text-xs">
+                  Aguardando dados
+                </Badge>
+              </div>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                Seção ativa no editor. No aplicativo público, ela aparece automaticamente assim que houver conteúdo cadastrado nesta categoria.
+              </p>
+            </section>
+          ) : null);
+
+        if (!resolvedPreviewSection) return null;
         const isSelectedInPreview = isPreview && selectedSectionId === section.id;
         return (
           <div
@@ -2513,11 +2599,11 @@ export function AppSectionsRenderer({
             data-section-id={section.id}
             data-preview-selected={isSelectedInPreview ? "true" : undefined}
             className={cn(
-              isPreview && "rounded-2xl transition-shadow cursor-pointer relative",
+              isPreview && "relative cursor-pointer transition-colors",
               isSelectedInPreview
-                ? "ring-2 ring-primary ring-offset-2 ring-offset-background p-1"
+                ? "outline-2 outline-offset-4 outline-primary rounded-xl"
                 : isPreview
-                  ? "hover:ring-1 hover:ring-primary/40"
+                  ? "hover:outline-1 hover:outline-offset-2 hover:outline-primary/40 rounded-xl"
                   : undefined,
             )}
           >
@@ -2526,7 +2612,7 @@ export function AppSectionsRenderer({
                 Editando
               </span>
             )}
-            {renderedSection}
+            {resolvedPreviewSection}
           </div>
         );
       })}

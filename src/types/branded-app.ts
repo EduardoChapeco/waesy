@@ -250,6 +250,9 @@ export interface BrandedAppRuntimeBundleDTO {
     ai_sales_agent_enabled?: boolean;
     payment_instructions?: string | null;
     has_pix_key?: boolean;
+    seo_title?: string | null;
+    seo_description?: string | null;
+    seo_keywords?: string | null;
     settings?: Record<string, any>;
   };
   brandKit?: BrandedAppBrandKitSummaryDTO | null;
