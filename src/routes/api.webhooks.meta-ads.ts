@@ -273,6 +273,16 @@ export const Route = createFileRoute("/api/webhooks/meta-ads")({
                 const fullName = firstField(fieldData, ["full_name", "name", "nome"]) || val.full_name || val.name || `Lead Meta #${leadgenId.slice(-4)}`;
                 const email = (firstField(fieldData, ["email", "e-mail"]) || val.email || "").trim().toLowerCase() || null;
                 const phone = firstField(fieldData, ["phone_number", "phone", "telefone"]) || val.phone_number || val.phone || null;
+                if (phone) {
+                  const { resolveContactCaptureSuppression } = await import("@/lib/whatsapp-contact-suppression.server");
+                  const metaSuppressed = await resolveContactCaptureSuppression(supabase, {
+                    storeId: targetStoreId,
+                    phone,
+                  }).catch(() => ({ suppressed: false }));
+                  if (metaSuppressed.suppressed) {
+                    continue;
+                  }
+                }
                 const customFields = {
                   ad_platform: "meta_ads",
                   ad_id: String(leadPayload.ad_id || adId || ""),

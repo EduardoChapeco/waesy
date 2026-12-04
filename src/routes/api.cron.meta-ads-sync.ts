@@ -23,7 +23,16 @@ export const Route = createFileRoute("/api/cron/meta-ads-sync")({
           const summary = await syncStoreMetaAdsHierarchy({ storeId });
           const { processDueCadencesAndFollowUpsAndOutbox } = await import("@/services/marketing-cadence.server");
           const cadenceSummary = await processDueCadencesAndFollowUpsAndOutbox(undefined, { storeId, batchLimit: 25 }).catch(() => null);
-          return json({ ok: true, mode: "single_store", summary, cadenceSummary });
+          const { executeComputeStoreMetaDualPlaneDashboard } = await import("@/services/meta-dual-plane.functions");
+          const dualPlane = await executeComputeStoreMetaDualPlaneDashboard(undefined, storeId, null, 30).catch(() => null);
+          return json({
+            ok: true,
+            mode: "single_store",
+            summary,
+            cadenceSummary,
+            anomaliesCount: dualPlane?.unitEconomics.anomalies.length ?? 0,
+            anomalies: dualPlane?.unitEconomics.anomalies ?? [],
+          });
         }
 
         const result = await runGlobalMetaAdsTwiceDailySync();

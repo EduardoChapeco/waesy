@@ -19,6 +19,8 @@ export interface PixelEnabledEvents {
   lead?: boolean;
   qualified_lead?: boolean;
   contact?: boolean;
+  complete_registration?: boolean;
+  group_join?: boolean;
   purchase?: boolean;
 }
 
@@ -48,6 +50,10 @@ function normalizeEventKey(eventName: string): keyof PixelEnabledEvents {
   if (lower === "viewcontent" || lower === "view_content" || lower === "view_item") return "view_content";
   if (lower === "qualifiedlead" || lower === "qualified_lead") return "qualified_lead";
   if (lower === "contact") return "contact";
+  if (lower === "completeregistration" || lower === "complete_registration" || lower === "subscribe") {
+    return "complete_registration";
+  }
+  if (lower === "groupjoin" || lower === "group_join") return "group_join";
   if (lower === "purchase") return "purchase";
   return "lead";
 }

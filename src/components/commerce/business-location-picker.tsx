@@ -305,6 +305,12 @@ export function BusinessLocationPicker({
  }
  };
 
+ useEffect(() => {
+ if (typeof value.latitude === "number" && typeof value.longitude === "number") {
+ updateMapPosition(value.latitude, value.longitude);
+ }
+ }, [value.latitude, value.longitude]);
+
  // 1. Busca de CEP automática via ViaCEP
  const handleCepBlur = async () => {
  const cleanCep = value.zipCode.replace(/\D/g, "");

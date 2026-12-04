@@ -513,7 +513,7 @@ function extractSpreadsheetFromToolData(
         Number(l.daysInactive || 0),
         Number(l.estimatedValueBrl || 0),
       ]);
-      rows.push(["Total Pipeline", "", "", "", "", `=SUM(Valor Est. (R$))`]);
+      rows.push(["Total Pipeline", "", "", "", "", "=SUM(5)"]);
       return { title, headers, columns: headers, rows, summary: { total_leads: d.leads.length } };
     }
 
@@ -1531,9 +1531,16 @@ export async function runCopilotReactOrchestrator(
     }
     const attachmentNote = attachmentParts.join("\n");
 
-    const preloadedCards = Array.isArray(input.precomputedStage1?.platformSearch?.cards)
-      ? input.precomputedStage1.platformSearch.cards
-      : [];
+    const isWorkspaceOperationalPrompt =
+      Boolean(context.storeId) &&
+      /\b(esquecid|esfriando|sem resposta|sem retorno|vitalidade|atendimento|setor|suporte|chamado|ticket|lead|crm|funil|vendas|faturamento|receita|caixa|financeiro|tarefa|e-?mail|inbox|estoque|agenda|agendamento|os|pulso|planilha|tabela|relat[oó]rio)\b/i.test(
+        input.userPrompt,
+      );
+
+    const preloadedCards =
+      !isWorkspaceOperationalPrompt && Array.isArray(input.precomputedStage1?.platformSearch?.cards)
+        ? input.precomputedStage1.platformSearch.cards
+        : [];
     const preloadedSources: ChatSourceItem[] = preloadedCards.slice(0, 6).map((card: any) => ({
       id: `platform-${card.source_table || "item"}-${card.source_id || card.id}`,
       title: String(card.title || "Item Waesy"),
@@ -1707,7 +1714,7 @@ ${hierarchicalMem.formattedContext ? `\nMemória ativa:\n${hierarchicalMem.forma
 Observações já obtidas neste turno:
 ${state.observations.length > 0 ? state.observations.join("\n---\n").slice(0, 2600) : "(Nenhuma ação executada ainda)"}`;
 
-        if (input.precomputedStage1?.singleCallMode) {
+        if (input.precomputedStage1?.singleCallMode && !isWorkspaceOperationalPrompt) {
           if (state.executedActions.length > 0) {
             return { decision: "complete" as const, reason: "Ação Stage 1 concluída" };
           }
@@ -1899,8 +1906,8 @@ ${state.observations.length > 0 ? state.observations.join("\n---\n").slice(0, 26
           await pushAndEmitStep(step);
 
           const mcpArgs = {
-            ...(context.storeId ? { storeId: context.storeId } : {}),
             ...action.toolArgs,
+            ...(context.storeId ? { storeId: context.storeId } : {}),
           };
           let lastVfsChange: { path: string; original: string; content: string } | null = null;
           const t0 = Date.now();
@@ -2003,9 +2010,11 @@ ${state.observations.length > 0 ? state.observations.join("\n---\n").slice(0, 26
                 payload: { items },
               });
               state.structuredBlocks.push({
-                type: "product_carousel",
-                title: "Resultados encontrados no Waesy",
-                items,
+                type: "card_carousel",
+                data: {
+                  title: "Resultados encontrados no Waesy",
+                  items,
+                },
               });
               await emit({ type: "widget", widgetType: "product-carousel", payload: { items } });
             } else if (action.toolName === "simlab_run_batch_simulation") {
@@ -2472,10 +2481,13 @@ ${state.observations.length > 0 ? state.observations.join("\n---\n").slice(0, 26
     await emit({ type: "status", phase: "verifying", message: "Consolidando resposta com base nas evidências obtidas..." });
 
     const synthesisSystem = `Você é o Waesy Copilot. Responda em português do Brasil claro, direto e executivo.
+${nicheContextBlock}
+Contexto: StoreId="${context.storeId || "nenhum"}", Cidade="${context.city || "não informada"}".
 Regras inegociáveis de veracidade:
 1. Baseie-se APENAS no contexto e nas observações de ferramentas abaixo. Nunca invente valores, vendas, CNPJs, avaliações ou disponibilidade não observados.
-2. Quando mencionar links internos da plataforma, use EXCLUSIVAMENTE rotas válidas (/evento/:id, /turismo/:id, /produto/:slug, /loja/:slug, /classificados/:id, /workspace/builder?doc=:id). Nunca invente /eventos/..., /viagens/... ou /builder.
-3. Se alguma ferramenta ou geração falhou ou foi bloqueada por uma skill desativada, comunique com transparência e objetividade.
+2. Nunca use o rótulo frio "SLA estourado": apresente claramente quem parou de responder (cliente esquecido pela equipe vs lead esfriando/sem retorno do cliente).
+3. Quando mencionar links internos da plataforma, use EXCLUSIVAMENTE rotas válidas (/evento/:id, /turismo/:id, /produto/:slug, /loja/:slug, /classificados/:id, /workspace/atendimento, /workspace/crm, /workspace/suporte, /workspace/tarefas, /workspace/builder?doc=:id).
+4. Se alguma ferramenta ou geração falhou ou foi bloqueada por uma skill desativada, comunique com transparência e objetividade.
 ${skillPolicy.customInstructions.length > 0 ? `\nDiretrizes de Skills Ativas:\n${skillPolicy.customInstructions.join("\n")}` : ""}`;
 
     const synthesisUser = `Solicitação: ${input.userPrompt}${attachmentNote}
@@ -2484,12 +2496,13 @@ ${finalState.observations.length > 0 ? `\nEvidências e resultados reais obtidos
 
     let responseText =
       input.precomputedStage1?.singleCallMode &&
+      !isWorkspaceOperationalPrompt &&
       typeof input.precomputedStage1?.gatewayResponse?.message === "string" &&
       input.precomputedStage1.gatewayResponse.message.trim()
         ? sanitizeInternalRoutesInText(input.precomputedStage1.gatewayResponse.message.trim())
         : "";
 
-    if (!responseText && !input.precomputedStage1?.singleCallMode) {
+    if (!responseText && (!input.precomputedStage1?.singleCallMode || isWorkspaceOperationalPrompt || finalState.observations.length > 0)) {
       try {
         const streamRes = await executeAiCoreGatewayStream(
           {

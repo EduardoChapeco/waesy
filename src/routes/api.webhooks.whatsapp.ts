@@ -269,6 +269,39 @@ export const Route = createFileRoute("/api/webhooks/whatsapp")({
             const targetStoreId = storeByPhoneNumberId.get(phoneNumberId);
             if (!targetStoreId) continue;
 
+            // WhatsApp Business Groups API (Cloud API oficial): entradas, saidas e remocoes em tempo real
+            if (change?.field === "group_participants_update") {
+              try {
+                const { processGroupParticipantLifecycleEvent } = await import(
+                  "@/services/whatsapp-group-lifecycle.server"
+                );
+                const cloudGroupId = String(value.group_id || value.id || "").trim();
+                const cloudAction = String(value.event || value.action || "").trim();
+                const cloudParticipants = Array.isArray(value.participants)
+                  ? value.participants
+                  : [];
+                if (cloudGroupId && cloudAction && cloudParticipants.length > 0) {
+                  await processGroupParticipantLifecycleEvent(supabase, {
+                    storeId: targetStoreId,
+                    provider: "whatsapp_cloud_api",
+                    groupJid: cloudGroupId.includes("@") ? cloudGroupId : `${cloudGroupId}@g.us`,
+                    groupSubject: typeof value.subject === "string" ? value.subject : null,
+                    rawAction: cloudAction,
+                    participants: cloudParticipants.map((p: any) => ({
+                      jid: String(p?.user_id || p?.wa_id || p?.id || ""),
+                      phone: String(p?.wa_id || p?.phone || p?.user_id || ""),
+                      name: typeof p?.name === "string" ? p.name : null,
+                    })),
+                    occurredAt: value.timestamp ? eventTime(value.timestamp) : new Date().toISOString(),
+                    rawEventId: typeof value.id === "string" ? value.id : null,
+                  });
+                }
+              } catch (groupErr) {
+                console.warn("[whatsapp-webhook:POST] Falha em group_participants_update:", groupErr);
+              }
+              continue;
+            }
+
             const messages = Array.isArray(value.messages) ? value.messages : [];
             const statuses = Array.isArray(value.statuses) ? value.statuses : [];
             receivedMessages += messages.length;

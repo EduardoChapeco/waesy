@@ -10,10 +10,6 @@ import {
 } from "@/services/whatsapp-evolution-sync.server";
 import { classifyWhatsAppSessionHealth } from "@/services/whatsapp-channel-instances.functions";
 import { runWhatsAppOutboxWorker } from "@/services/whatsapp-outbox.worker";
-import {
-  reapStaleProcessingWebhookEvents,
-  replayPendingWebhookEvents,
-} from "@/services/whatsapp-provider-webhook.server";
 import { retryPendingWhatsAppMediaHydration } from "@/services/whatsapp-media.server";
 
 /**
@@ -49,6 +45,10 @@ export async function handleCronWhatsAppSync(request: Request): Promise<Response
 
   const db = getServerClient();
   const startedAt = new Date().toISOString();
+
+  const { reapStaleProcessingWebhookEvents, replayPendingWebhookEvents } = await import(
+    "@/services/whatsapp-provider-webhook.server"
+  );
 
   // 1. Limpar jobs de sync e eventos de webhook presos em 'running'/'processing' ha > 3 minutos
   const reapedJobs = await reapStaleWhatsAppSyncJobs(db).catch(() => 0);

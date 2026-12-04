@@ -55,8 +55,16 @@ function escapeAttr(val: string): string {
     .replace(/>/g, "&gt;");
 }
 
+function stripControlAndSpaceChars(raw: string): string {
+  let out = "";
+  for (let i = 0; i < raw.length; i++) {
+    if (raw.charCodeAt(i) > 0x20) out += raw[i];
+  }
+  return out;
+}
+
 function isSafeHttpOrMailtoUrl(raw: string): boolean {
-  const cleaned = decodeBasicEntities(raw).replace(/[\u0000-\u0020]+/g, "").trim().toLowerCase();
+  const cleaned = stripControlAndSpaceChars(decodeBasicEntities(raw)).trim().toLowerCase();
   if (!cleaned) return false;
   if (
     cleaned.startsWith("javascript:") ||
@@ -76,7 +84,7 @@ function isSafeHttpOrMailtoUrl(raw: string): boolean {
 }
 
 function isSafeImageSrc(raw: string): boolean {
-  const cleaned = decodeBasicEntities(raw).replace(/[\u0000-\u0020]+/g, "").trim().toLowerCase();
+  const cleaned = stripControlAndSpaceChars(decodeBasicEntities(raw)).trim().toLowerCase();
   if (!cleaned) return false;
   if (cleaned.startsWith("https://") || cleaned.startsWith("http://")) return true;
   if (/^data:image\/(png|jpeg|jpg|gif|webp);base64,[a-z0-9+/=]+$/i.test(cleaned)) {

@@ -1126,6 +1126,11 @@ export const dispatchClosedLoopLeadQualification = createServerFn({ method: "POS
       formId: z.string().optional().nullable(),
       nicheId: z.string().optional().nullable(),
       metaLeadgenId: z.string().optional().nullable(),
+      customerId: z.string().optional().nullable(),
+      groupId: z.string().optional().nullable(),
+      sellerId: z.string().optional().nullable(),
+      daysInGroup: z.number().nonnegative().optional().nullable(),
+      assistedChannel: z.string().optional().nullable(),
       customEventNameOverride: z
         .enum([
           "Lead",
@@ -1206,7 +1211,7 @@ export const dispatchClosedLoopLeadQualification = createServerFn({ method: "POS
             clientUserAgent: data.clientUserAgent || undefined,
             fbp: data.fbp || undefined,
             fbc: data.fbc || undefined,
-            externalId: data.profileId || data.leadId,
+            externalId: data.customerId || data.profileId || data.leadId,
             metaLeadId: data.metaLeadgenId || undefined,
           },
           customData: {
@@ -1214,6 +1219,11 @@ export const dispatchClosedLoopLeadQualification = createServerFn({ method: "POS
             crm_purpose: effectivePurpose,
             qualification_tier: qualificationTier,
             lead_id: data.leadId,
+            ...(data.customerId ? { customer_id: data.customerId } : {}),
+            ...(data.groupId ? { group_id: data.groupId } : {}),
+            ...(data.sellerId ? { seller_id: data.sellerId } : {}),
+            ...(typeof data.daysInGroup === "number" ? { days_in_group_before_purchase: data.daysInGroup } : {}),
+            ...(data.assistedChannel ? { assisted_channel: data.assistedChannel } : {}),
             ...(data.ctwaClid ? { ctwa_clid: data.ctwaClid } : {}),
             ...(data.campaignId ? { campaign_id: data.campaignId } : {}),
             ...(data.adId ? { ad_id: data.adId } : {}),

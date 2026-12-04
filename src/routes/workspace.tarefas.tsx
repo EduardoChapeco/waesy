@@ -22,12 +22,37 @@ import {
   Square,
   UserCheck,
   Zap,
+  SlidersHorizontal,
+  ArrowUpDown,
+  MoreHorizontal,
+  Check,
 } from "lucide-react";
 
 import { ErrorState } from "@/components/state/states";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { SegmentedControl } from "@/design-system/components";
+import { useWindowSizeClass } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import { MANAGER_ROLES } from "@/lib/identity-core";
 
@@ -66,9 +91,33 @@ import {
 import { computeTasksAnalyticsMetrics } from "@/lib/support/helpdesk-engine";
 import { SAC_FUNCTION_ROLES } from "@/lib/entity-trace-hash";
 
-import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
+import { FilterBottomSheet, type FilterGroup } from "@/components/workspace/filter-bottom-sheet";
 import { WorkspaceDashboardSheet } from "@/components/workspace/workspace-dashboard-sheet";
 import { KanbanColumnCustomizerModal } from "@/components/workspace/kanban/kanban-column-customizer-modal";
+
+const PRIORITY_FILTER_OPTIONS = [
+  { value: "all", label: "Todas" },
+  { value: "urgent", label: "Urgente" },
+  { value: "high", label: "Alta" },
+  { value: "medium", label: "Média" },
+  { value: "low", label: "Baixa" },
+] as const;
+
+const DUE_FILTER_OPTIONS = [
+  { value: "all", label: "Todos" },
+  { value: "overdue", label: "Atrasadas" },
+  { value: "today", label: "Vence Hoje" },
+  { value: "week", label: "Próximos 7 dias" },
+  { value: "expired", label: "Expiradas" },
+  { value: "no_date", label: "Sem data" },
+] as const;
+
+const SORT_OPTIONS = [
+  { value: "default", label: "Ordem do Pipe" },
+  { value: "due_asc", label: "Prazo mais próximo" },
+  { value: "priority_desc", label: "Maior prioridade" },
+  { value: "newest", label: "Mais recentes" },
+] as const;
 
 const EMPTY_RESOURCES: TaskWorkspaceResources = {
   staff: [],
@@ -216,6 +265,8 @@ function WorkspaceTasksPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [isDashboardOpen, setIsDashboardOpen] = useState(false);
   const [isCustomizerOpen, setIsCustomizerOpen] = useState(false);
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
+  const { isCompact } = useWindowSizeClass();
 
   const [assigneeFilter, setAssigneeFilter] = useState<string>("all");
   const [priorityFilter, setPriorityFilter] = useState<string>("all");
@@ -655,6 +706,141 @@ function WorkspaceTasksPage() {
     ];
   }, [digest, tasks, analytics]);
 
+  const clearFacetFilters = () => {
+    setAssigneeFilter("all");
+    setPriorityFilter("all");
+    setDueFilter("all");
+    setSectorFilter("all");
+    setContextFilter("all");
+  };
+
+  const clearAllFilters = () => {
+    setSearchQuery("");
+    clearFacetFilters();
+    setSortBy("default");
+  };
+
+  const totalFacetFiltersCount = [
+    assigneeFilter !== "all",
+    priorityFilter !== "all",
+    dueFilter !== "all",
+    sectorFilter !== "all",
+    contextFilter !== "all",
+  ].filter(Boolean).length;
+
+  const popoverBadgeCount = [
+    assigneeFilter !== "all" && assigneeFilter !== currentUserId,
+    priorityFilter !== "all",
+    dueFilter !== "all" && dueFilter !== "overdue",
+    sectorFilter !== "all",
+    contextFilter !== "all",
+  ].filter(Boolean).length;
+
+  const activeSortLabel =
+    SORT_OPTIONS.find((opt) => opt.value === sortBy)?.label || "Ordem";
+
+  const activeFilterChips = useMemo(() => {
+    const chips: Array<{ id: string; label: string; onRemove: () => void }> = [];
+    if (assigneeFilter !== "all" && assigneeFilter !== currentUserId) {
+      const staffName =
+        assigneeFilter === "unassigned"
+          ? "Sem responsável"
+          : (resources.staff || []).find((s) => s.id === assigneeFilter)?.full_name || "Responsável";
+      chips.push({
+        id: "assignee",
+        label: `Responsável: ${staffName}`,
+        onRemove: () => setAssigneeFilter("all"),
+      });
+    }
+    if (priorityFilter !== "all") {
+      const label =
+        PRIORITY_FILTER_OPTIONS.find((opt) => opt.value === priorityFilter)?.label || priorityFilter;
+      chips.push({
+        id: "priority",
+        label: `Prioridade: ${label}`,
+        onRemove: () => setPriorityFilter("all"),
+      });
+    }
+    if (dueFilter !== "all" && dueFilter !== "overdue") {
+      const label = DUE_FILTER_OPTIONS.find((opt) => opt.value === dueFilter)?.label || dueFilter;
+      chips.push({
+        id: "due",
+        label: `Prazo: ${label}`,
+        onRemove: () => setDueFilter("all"),
+      });
+    }
+    if (sectorFilter !== "all") {
+      const label =
+        SAC_FUNCTION_ROLES.find((r) => r.key === sectorFilter)?.shortLabel || sectorFilter;
+      chips.push({
+        id: "sector",
+        label: `Setor: ${label}`,
+        onRemove: () => setSectorFilter("all"),
+      });
+    }
+    if (contextFilter !== "all") {
+      const label =
+        CONTEXT_TYPE_LABELS[contextFilter as keyof typeof CONTEXT_TYPE_LABELS] || contextFilter;
+      chips.push({
+        id: "context",
+        label: `Contexto: ${label}`,
+        onRemove: () => setContextFilter("all"),
+      });
+    }
+    return chips;
+  }, [assigneeFilter, currentUserId, resources.staff, priorityFilter, dueFilter, sectorFilter, contextFilter]);
+
+  const mobileFilterGroups: FilterGroup[] = useMemo(
+    () => [
+      {
+        id: "assignee",
+        label: "Responsável",
+        value: assigneeFilter,
+        onChange: setAssigneeFilter,
+        options: [
+          { value: "all", label: "Todos" },
+          { value: "unassigned", label: "Sem responsável" },
+          ...(resources.staff || []).map((s) => ({ value: s.id, label: s.full_name })),
+        ],
+      },
+      {
+        id: "priority",
+        label: "Prioridade",
+        value: priorityFilter,
+        onChange: setPriorityFilter,
+        options: PRIORITY_FILTER_OPTIONS.map((o) => ({ value: o.value, label: o.label })),
+      },
+      {
+        id: "due",
+        label: "Prazo",
+        value: dueFilter,
+        onChange: setDueFilter,
+        options: DUE_FILTER_OPTIONS.map((o) => ({ value: o.value, label: o.label })),
+      },
+      {
+        id: "sector",
+        label: "Setor",
+        value: sectorFilter,
+        onChange: setSectorFilter,
+        options: [
+          { value: "all", label: "Todos" },
+          ...SAC_FUNCTION_ROLES.map((r) => ({ value: r.key, label: r.shortLabel })),
+        ],
+      },
+      {
+        id: "context",
+        label: "Contexto",
+        value: contextFilter,
+        onChange: setContextFilter,
+        options: [
+          { value: "all", label: "Todos" },
+          ...Object.entries(CONTEXT_TYPE_LABELS).map(([value, label]) => ({ value, label })),
+        ],
+      },
+    ],
+    [assigneeFilter, priorityFilter, dueFilter, sectorFilter, contextFilter, resources.staff],
+  );
+
   if (loadError) {
     return (
       <div className="p-6 max-w-4xl mx-auto">
@@ -670,14 +856,14 @@ function WorkspaceTasksPage() {
   return (
     <div
       className={cn(
-        "flex flex-col gap-4 flex-1 min-h-0",
+        "flex flex-col gap-3 flex-1 min-h-0",
         viewMode === "kanban" && "sm:h-full sm:overflow-hidden",
       )}
     >
-      {/* ── 1. Cabeçalho Alinhado & Barra Unificada (Altura Canônica 36px Desktop / 44px Mobile) ── */}
+      {/* ── 1. Cabeçalho Enxuto & Barra Unificada em 2 Linhas (Altura Canônica 36px Desktop / 44px Mobile) ── */}
       <header className="flex flex-col gap-3 w-full min-w-0 shrink-0">
-        {/* Linha 1: Abas Segmentadas à Esquerda + Switcher / Utilitários / CTA Primário à Direita */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-border pb-3 min-w-0">
+        {/* Linha 1: Título + Abas Segmentadas à Esquerda | Switcher + Timer + Métricas + Menu ⋯ + CTA Primário à Direita */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-border/70 pb-3 min-w-0">
           <div className="waesy-tab-strip items-center gap-3 min-w-0">
             <h1 className="text-lg font-semibold tracking-tight text-foreground shrink-0">Tarefas</h1>
             <SegmentedControl
@@ -789,36 +975,48 @@ function WorkspaceTasksPage() {
               type="button"
               variant="outline"
               size="sm"
-              onClick={handleExportCsv}
-              disabled={filteredTasks.length === 0}
-              className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium gap-2 shrink-0"
-              title="Exportar tarefas filtradas em CSV"
-            >
-              <Download className="size-3.5 text-muted-foreground" />
-              <span className="hidden md:inline">CSV</span>
-            </Button>
-
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setIsCustomizerOpen(true)}
-              className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium gap-2 shrink-0"
-            >
-              <Settings2 className="size-3.5 text-muted-foreground" />
-              <span>Colunas</span>
-            </Button>
-
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
               onClick={() => setIsDashboardOpen(true)}
               className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium gap-2 shrink-0"
             >
               <BarChart3 className="size-3.5 text-primary" />
               <span>Métricas</span>
             </Button>
+
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  aria-label="Opções do quadro"
+                  title="Personalizar colunas e exportar CSV"
+                  className="size-11 min-h-11 min-w-11 sm:size-9 sm:min-h-9 sm:min-w-9 rounded-lg text-muted-foreground hover:text-foreground shrink-0"
+                >
+                  <MoreHorizontal className="size-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-52">
+                <DropdownMenuLabel className="text-2xs uppercase tracking-wider text-muted-foreground">
+                  Opções do quadro
+                </DropdownMenuLabel>
+                <DropdownMenuItem
+                  onSelect={() => setIsCustomizerOpen(true)}
+                  className="text-xs gap-2 cursor-pointer"
+                >
+                  <Settings2 className="size-3.5 text-muted-foreground" />
+                  <span>Personalizar colunas</span>
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onSelect={handleExportCsv}
+                  disabled={filteredTasks.length === 0}
+                  className="text-xs gap-2 cursor-pointer"
+                >
+                  <Download className="size-3.5 text-muted-foreground" />
+                  <span>Exportar CSV ({filteredTasks.length})</span>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
 
             <Button
               type="button"
@@ -832,197 +1030,335 @@ function WorkspaceTasksPage() {
           </div>
         </div>
 
-        {/* Linha 2: Busca + Filtros Alinhados na mesma linha base (0px de desnível) */}
-        <div className="flex flex-wrap items-center gap-2 w-full min-w-0">
-          <div className="relative flex-1 min-w-56 max-w-sm">
-            <Search className="size-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
-            <input
-              ref={searchInputRef}
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Buscar tarefa, código, tag ou cliente... ( / )"
-              aria-label="Buscar tarefas"
-              className="w-full h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg border border-border/80 bg-card pl-9 pr-10 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            />
-            {searchQuery && (
+        {/* Linha 2: Busca + Atalhos + Filtros Progressivos + Ordem | Captura Rápida Acoplada */}
+        <div className="flex flex-col xl:flex-row xl:items-center gap-2 w-full min-w-0">
+          <div className="flex flex-wrap items-center gap-2 min-w-0 xl:shrink-0">
+            <div className="relative flex-1 min-w-48 sm:w-56 sm:flex-none">
+              <Search className="size-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+              <input
+                ref={searchInputRef}
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Buscar tarefa, código, cliente..."
+                aria-label="Buscar tarefas"
+                className="w-full h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg border border-border/80 bg-card pl-9 pr-9 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              />
+              {searchQuery ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="iconSm"
+                  onClick={() => setSearchQuery("")}
+                  aria-label="Limpar busca"
+                  className="absolute right-0 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                >
+                  <X className="size-3.5" />
+                </Button>
+              ) : (
+                <kbd
+                  aria-hidden="true"
+                  className="hidden sm:inline-flex items-center justify-center absolute right-2 top-1/2 -translate-y-1/2 h-5 min-w-5 px-1 rounded border border-border/70 bg-muted/60 font-mono text-3xs text-muted-foreground pointer-events-none"
+                >
+                  /
+                </kbd>
+              )}
+            </div>
+
+            {currentUserId && (
               <Button
                 type="button"
-                variant="ghost"
-                size="iconSm"
-                onClick={() => setSearchQuery("")}
-                aria-label="Limpar busca"
-                className="absolute right-0 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                variant={assigneeFilter === currentUserId ? "secondary" : "outline"}
+                size="sm"
+                onClick={() => setAssigneeFilter((prev) => (prev === currentUserId ? "all" : currentUserId))}
+                aria-pressed={assigneeFilter === currentUserId}
+                className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium gap-1 shrink-0"
               >
-                <X className="size-3.5" />
+                <UserCheck className="size-3.5" />
+                <span>Minhas</span>
               </Button>
             )}
-          </div>
 
-          <select
-            value={assigneeFilter}
-            onChange={(e) => setAssigneeFilter(e.target.value)}
-            aria-label="Filtrar por responsável"
-            className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg border border-border/80 bg-card px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <option value="all">Responsável: Todos</option>
-            <option value="unassigned">Sem responsável</option>
-            {(resources.staff || []).map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.full_name}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={priorityFilter}
-            onChange={(e) => setPriorityFilter(e.target.value)}
-            aria-label="Filtrar por prioridade"
-            className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg border border-border/80 bg-card px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <option value="all">Prioridade: Todas</option>
-            <option value="urgent">Urgente</option>
-            <option value="high">Alta</option>
-            <option value="medium">Média</option>
-            <option value="low">Baixa</option>
-          </select>
-
-          <select
-            value={dueFilter}
-            onChange={(e) => setDueFilter(e.target.value)}
-            aria-label="Filtrar por prazo"
-            className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg border border-border/80 bg-card px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <option value="all">Prazo: Todos</option>
-            <option value="overdue">Atrasadas</option>
-            <option value="today">Vence Hoje</option>
-            <option value="week">Próximos 7 dias</option>
-            <option value="expired">Expiradas</option>
-            <option value="no_date">Sem data</option>
-          </select>
-
-          <select
-            value={sectorFilter}
-            onChange={(e) => setSectorFilter(e.target.value)}
-            aria-label="Filtrar por setor"
-            className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg border border-border/80 bg-card px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <option value="all">Setor: Todos</option>
-            {SAC_FUNCTION_ROLES.map((r) => (
-              <option key={r.key} value={r.key}>
-                {r.shortLabel}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={contextFilter}
-            onChange={(e) => setContextFilter(e.target.value)}
-            aria-label="Filtrar por contexto"
-            className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg border border-border/80 bg-card px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <option value="all">Contexto: Todos</option>
-            {Object.entries(CONTEXT_TYPE_LABELS).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as any)}
-            aria-label="Ordenar tarefas"
-            className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg border border-border/80 bg-card px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <option value="default">Ordem: Pipe</option>
-            <option value="due_asc">Prazo mais próximo</option>
-            <option value="priority_desc">Maior prioridade</option>
-            <option value="newest">Mais recentes</option>
-          </select>
-
-          {currentUserId && (
             <Button
               type="button"
-              variant={assigneeFilter === currentUserId ? "secondary" : "outline"}
+              variant={dueFilter === "overdue" ? "destructive" : "outline"}
               size="sm"
-              onClick={() => setAssigneeFilter((prev) => (prev === currentUserId ? "all" : currentUserId))}
-              aria-pressed={assigneeFilter === currentUserId}
+              onClick={() => setDueFilter((prev) => (prev === "overdue" ? "all" : "overdue"))}
+              aria-pressed={dueFilter === "overdue"}
               className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium gap-1 shrink-0"
             >
-              <UserCheck className="size-3.5" />
-              <span>Minhas</span>
+              <AlertCircle className="size-3.5" />
+              <span>Atrasadas</span>
             </Button>
-          )}
 
-          <Button
-            type="button"
-            variant={dueFilter === "overdue" ? "destructive" : "outline"}
-            size="sm"
-            onClick={() => setDueFilter((prev) => (prev === "overdue" ? "all" : "overdue"))}
-            aria-pressed={dueFilter === "overdue"}
-            className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium gap-1 shrink-0"
+            {isCompact ? (
+              <Button
+                type="button"
+                variant={popoverBadgeCount > 0 ? "secondary" : "outline"}
+                size="sm"
+                onClick={() => setIsFiltersOpen(true)}
+                className="h-11 min-h-11 px-3 rounded-lg text-xs font-medium gap-2 shrink-0"
+              >
+                <SlidersHorizontal className="size-3.5" />
+                <span>Filtros</span>
+                {popoverBadgeCount > 0 && (
+                  <span className="px-1 h-5 min-w-5 inline-flex items-center justify-center rounded-md bg-primary text-primary-foreground text-3xs font-mono font-bold tabular-nums">
+                    {popoverBadgeCount}
+                  </span>
+                )}
+              </Button>
+            ) : (
+              <Popover open={isFiltersOpen} onOpenChange={setIsFiltersOpen}>
+                <PopoverTrigger asChild>
+                  <Button
+                    type="button"
+                    variant={popoverBadgeCount > 0 ? "secondary" : "outline"}
+                    size="sm"
+                    className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium gap-2 shrink-0"
+                  >
+                    <SlidersHorizontal className="size-3.5 text-muted-foreground" />
+                    <span>Filtros</span>
+                    {popoverBadgeCount > 0 && (
+                      <span className="px-1 h-5 min-w-5 inline-flex items-center justify-center rounded-md bg-primary text-primary-foreground text-3xs font-mono font-bold tabular-nums">
+                        {popoverBadgeCount}
+                      </span>
+                    )}
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent align="start" className="w-80 p-4 space-y-3">
+                  <div className="flex items-center justify-between border-b border-border/60 pb-2">
+                    <span className="text-xs font-semibold text-foreground">Filtros</span>
+                    {totalFacetFiltersCount > 0 && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={clearFacetFilters}
+                        className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-2 text-xs text-muted-foreground hover:text-foreground"
+                      >
+                        Limpar
+                      </Button>
+                    )}
+                  </div>
+
+                  <div className="space-y-3">
+                    <div className="space-y-1">
+                      <span className="text-2xs font-medium text-muted-foreground">Responsável</span>
+                      <Select value={assigneeFilter} onValueChange={setAssigneeFilter}>
+                        <SelectTrigger
+                          aria-label="Filtrar por responsável"
+                          className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 text-xs"
+                        >
+                          <SelectValue placeholder="Todos" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="all" className="text-xs">Todos</SelectItem>
+                          <SelectItem value="unassigned" className="text-xs">Sem responsável</SelectItem>
+                          {(resources.staff || []).map((s) => (
+                            <SelectItem key={s.id} value={s.id} className="text-xs">
+                              {s.full_name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="space-y-1">
+                        <span className="text-2xs font-medium text-muted-foreground">Prioridade</span>
+                        <Select value={priorityFilter} onValueChange={setPriorityFilter}>
+                          <SelectTrigger
+                            aria-label="Filtrar por prioridade"
+                            className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 text-xs"
+                          >
+                            <SelectValue placeholder="Todas" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {PRIORITY_FILTER_OPTIONS.map((opt) => (
+                              <SelectItem key={opt.value} value={opt.value} className="text-xs">
+                                {opt.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      <div className="space-y-1">
+                        <span className="text-2xs font-medium text-muted-foreground">Prazo</span>
+                        <Select value={dueFilter} onValueChange={setDueFilter}>
+                          <SelectTrigger
+                            aria-label="Filtrar por prazo"
+                            className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 text-xs"
+                          >
+                            <SelectValue placeholder="Todos" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {DUE_FILTER_OPTIONS.map((opt) => (
+                              <SelectItem key={opt.value} value={opt.value} className="text-xs">
+                                {opt.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="space-y-1">
+                        <span className="text-2xs font-medium text-muted-foreground">Setor</span>
+                        <Select value={sectorFilter} onValueChange={setSectorFilter}>
+                          <SelectTrigger
+                            aria-label="Filtrar por setor"
+                            className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 text-xs"
+                          >
+                            <SelectValue placeholder="Todos" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="all" className="text-xs">Todos</SelectItem>
+                            {SAC_FUNCTION_ROLES.map((r) => (
+                              <SelectItem key={r.key} value={r.key} className="text-xs">
+                                {r.shortLabel}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      <div className="space-y-1">
+                        <span className="text-2xs font-medium text-muted-foreground">Contexto</span>
+                        <Select value={contextFilter} onValueChange={setContextFilter}>
+                          <SelectTrigger
+                            aria-label="Filtrar por contexto"
+                            className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 text-xs"
+                          >
+                            <SelectValue placeholder="Todos" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="all" className="text-xs">Todos</SelectItem>
+                            {Object.entries(CONTEXT_TYPE_LABELS).map(([value, label]) => (
+                              <SelectItem key={value} value={value} className="text-xs">
+                                {label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
+                  </div>
+                </PopoverContent>
+              </Popover>
+            )}
+
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant={sortBy !== "default" ? "secondary" : "outline"}
+                  size="sm"
+                  aria-label="Ordenar tarefas"
+                  className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium gap-2 shrink-0"
+                >
+                  <ArrowUpDown className="size-3.5 text-muted-foreground" />
+                  <span>{sortBy === "default" ? "Ordem" : activeSortLabel}</span>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="w-48">
+                <DropdownMenuLabel className="text-2xs uppercase tracking-wider text-muted-foreground">
+                  Ordenar por
+                </DropdownMenuLabel>
+                {SORT_OPTIONS.map((opt) => (
+                  <DropdownMenuItem
+                    key={opt.value}
+                    onSelect={() => setSortBy(opt.value)}
+                    className="text-xs justify-between cursor-pointer"
+                  >
+                    <span>{opt.label}</span>
+                    {sortBy === opt.value && <Check className="size-3.5 text-primary" />}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+
+          <div aria-hidden="true" className="hidden xl:block h-5 w-px bg-border/70 shrink-0" />
+
+          {/* Captura Rápida Acoplada (Enter para criar em 1 segundo) */}
+          <form
+            onSubmit={handleQuickAdd}
+            className="flex items-center flex-1 min-w-0 h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg border border-border/80 bg-card overflow-hidden focus-within:ring-2 focus-within:ring-ring transition-colors motion-reduce:transition-none"
           >
-            <AlertCircle className="size-3.5" />
-            <span>Atrasadas</span>
-          </Button>
+            <div className="relative flex-1 min-w-0 h-full flex items-center">
+              <Zap className="size-3.5 absolute left-3 text-primary pointer-events-none shrink-0" />
+              <input
+                type="text"
+                value={quickTitle}
+                onChange={(e) => setQuickTitle(e.target.value)}
+                placeholder="Captura rápida: título + Enter..."
+                aria-label="Captura rápida de tarefa"
+                className="w-full h-full bg-transparent pl-9 pr-2 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none"
+              />
+            </div>
 
-          {(searchQuery || assigneeFilter !== "all" || priorityFilter !== "all" || dueFilter !== "all" || sectorFilter !== "all" || contextFilter !== "all" || sortBy !== "default") && (
+            <div aria-hidden="true" className="h-5 w-px bg-border/70 shrink-0" />
+
+            <Select
+              value={quickPriority}
+              onValueChange={(val) => setQuickPriority(val as "medium" | "high" | "urgent")}
+            >
+              <SelectTrigger
+                aria-label="Prioridade da captura rápida"
+                className="w-24 h-11 min-h-11 sm:h-9 sm:min-h-9 border-0 rounded-none bg-transparent px-2 py-0 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring shrink-0"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent align="end">
+                <SelectItem value="medium" className="text-xs">Normal</SelectItem>
+                <SelectItem value="high" className="text-xs">Alta</SelectItem>
+                <SelectItem value="urgent" className="text-xs">Urgente</SelectItem>
+              </SelectContent>
+            </Select>
+
+            <Button
+              type="submit"
+              variant="ghost"
+              size="sm"
+              disabled={!quickTitle.trim() || quickSubmitting}
+              aria-label="Adicionar tarefa rápida"
+              className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-l-none rounded-r-lg border-l border-border/70 text-xs font-medium gap-1 shrink-0 text-foreground hover:bg-muted/60"
+            >
+              <Plus className="size-3.5" />
+              <span className="hidden sm:inline">Adicionar</span>
+            </Button>
+          </form>
+        </div>
+
+        {/* Trilha Discreta de Filtros Ativos (oculta quando nenhum filtro facetado está aplicado) */}
+        {activeFilterChips.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            {activeFilterChips.map((chip) => (
+              <button
+                key={chip.id}
+                type="button"
+                onClick={chip.onRemove}
+                aria-label={`Remover filtro ${chip.label}`}
+                className="inline-flex items-center gap-1 h-11 min-h-11 sm:h-8 sm:min-h-8 px-3 rounded-full border border-border/80 bg-muted/50 hover:bg-muted text-xs font-medium text-foreground transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <span>{chip.label}</span>
+                <X className="size-3 text-muted-foreground" />
+              </button>
+            ))}
             <Button
               type="button"
               variant="ghost"
               size="sm"
-              onClick={() => {
-                setSearchQuery("");
-                setAssigneeFilter("all");
-                setPriorityFilter("all");
-                setDueFilter("all");
-                setSectorFilter("all");
-                setContextFilter("all");
-                setSortBy("default");
-              }}
-              className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs text-muted-foreground hover:text-foreground gap-1"
+              onClick={clearAllFilters}
+              className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-2 rounded-lg text-xs text-muted-foreground hover:text-foreground gap-1"
             >
               <X className="size-3.5" />
-              <span>Limpar</span>
+              <span>Limpar filtros</span>
             </Button>
-          )}
-        </div>
-
-        {/* Linha 3: Captura Rápida Inline (Enter para criar em 1 segundo) */}
-        <form onSubmit={handleQuickAdd} className="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full min-w-0">
-          <div className="relative flex-1 min-w-56">
-            <Zap className="size-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-primary pointer-events-none" />
-            <input
-              type="text"
-              value={quickTitle}
-              onChange={(e) => setQuickTitle(e.target.value)}
-              placeholder="Captura rápida: digite o título e pressione Enter..."
-              aria-label="Captura rápida de tarefa"
-              className="w-full h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg border border-border/80 bg-card pl-9 pr-3 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            />
           </div>
-          <select
-            value={quickPriority}
-            onChange={(e) => setQuickPriority(e.target.value as any)}
-            aria-label="Prioridade da captura rápida"
-            className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg border border-border/80 bg-card px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <option value="medium">Normal</option>
-            <option value="high">Alta</option>
-            <option value="urgent">Urgente</option>
-          </select>
-          <Button
-            type="submit"
-            variant="outline"
-            size="sm"
-            disabled={!quickTitle.trim() || quickSubmitting}
-            className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium gap-1 shrink-0"
-          >
-            <Plus className="size-3.5" />
-            <span>Adicionar</span>
-          </Button>
-        </form>
+        )}
       </header>
 
       {/* ── 2. Área Principal de Visualização (Kanban Pipe / Lista Planilha / Calendário) ── */}
@@ -1268,6 +1604,18 @@ function WorkspaceTasksPage() {
         canPermanentDelete={canPermanentDelete}
         onTaskUpdated={reloadTasks}
       />
+
+      {/* ── 7. Bottom Sheet Nativo de Filtros no Mobile (< 600px) ── */}
+      {isCompact && (
+        <FilterBottomSheet
+          open={isFiltersOpen}
+          onOpenChange={setIsFiltersOpen}
+          title="Filtros de Tarefas"
+          description="Refine o quadro por responsável, prioridade, prazo, setor ou contexto."
+          filters={mobileFilterGroups}
+          onReset={clearFacetFilters}
+        />
+      )}
     </div>
   );
 }

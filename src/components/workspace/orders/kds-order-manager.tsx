@@ -1007,20 +1007,20 @@ export function KDSPage({
  .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
 
  return (
- <div key={col.id} className="flex-shrink-0 w-88 min-h-144 h-full rounded-2xl bg-muted/50 dark:bg-muted/30 p-3 flex flex-col gap-3">
+ <div key={col.id} className="flex-shrink-0 w-88 min-h-144 h-full rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 flex flex-col overflow-hidden">
  <div
- className="rounded-xl px-2 py-2 flex items-center justify-between"
+ className="px-4 py-3 border-b border-border/40 flex items-center justify-between shrink-0"
  >
- <div className="flex items-center gap-2 font-bold text-sm text-foreground">
+ <div className="flex items-center gap-2 font-semibold text-xs text-foreground">
  {col.icon}
  {col.title}
  </div>
- <Badge variant="secondary" className="font-mono text-xs bg-card">
+ <Badge variant="secondary" className="font-mono text-2xs tabular-nums h-5 px-2 rounded-md border border-border/50 bg-background/80 text-muted-foreground">
  {colOrders.length}
  </Badge>
  </div>
 
- <div className="flex-1 overflow-y-auto no-scrollbar flex flex-col gap-3 pb-4">
+ <div className="flex-1 p-3 overflow-y-auto overscroll-contain scrollbar-waesy flex flex-col gap-3">
  {colOrders.map((order) => {
  const elapsedMinutes = Math.floor(
  (Date.now() - new Date(order.created_at).getTime()) / 60000,

@@ -9,9 +9,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { ImageUpload } from "@/components/ui/image-upload";
-import { Coins, CheckCircle2, XCircle, Clock, Wallet, ArrowUpRight, TrendingUp, Users, Search, Check, ShieldCheck, FileText } from "lucide-react";
+import { Coins, CheckCircle2, XCircle, Clock, Wallet, ArrowUpRight, TrendingUp, Users, Search, Check, ShieldCheck, FileText, SlidersHorizontal, X } from "lucide-react";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/workspace/marketing/afiliados")({
@@ -158,16 +160,70 @@ function WorkspaceAffiliatesPage() {
               />
             </div>
 
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="h-10 px-3 rounded-lg border border-input bg-background text-xs font-medium"
-            >
-              <option value="all">Todos os Status</option>
-              <option value="pending">Apenas Pendentes</option>
-              <option value="paid">Apenas Pagos</option>
-              <option value="rejected">Rejeitados</option>
-            </select>
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button
+                  type="button"
+                  variant={statusFilter !== "all" ? "secondary" : "outline"}
+                  size="sm"
+                  className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium border-border/70 gap-2 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <SlidersHorizontal className="size-3.5 text-muted-foreground" />
+                  <span>Filtros</span>
+                  {statusFilter !== "all" && (
+                    <span className="px-1 h-5 min-w-5 inline-flex items-center justify-center rounded-md bg-primary text-primary-foreground text-3xs font-mono font-bold tabular-nums">
+                      1
+                    </span>
+                  )}
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="start" className="w-72 p-4 space-y-3">
+                <div className="flex items-center justify-between border-b border-border/60 pb-2">
+                  <span className="text-xs font-semibold text-foreground">Filtros</span>
+                  {statusFilter !== "all" && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setStatusFilter("all")}
+                      className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+                    >
+                      Limpar
+                    </Button>
+                  )}
+                </div>
+                <div className="space-y-1">
+                  <span className="text-2xs font-medium text-muted-foreground">Status do Saque</span>
+                  <Select value={statusFilter} onValueChange={setStatusFilter}>
+                    <SelectTrigger
+                      aria-label="Filtrar por status do saque"
+                      className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 text-xs rounded-lg bg-card border-border/70 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <SelectValue placeholder="Todos os Status" />
+                    </SelectTrigger>
+                    <SelectContent className="rounded-lg">
+                      <SelectItem value="all" className="text-xs">Todos os Status</SelectItem>
+                      <SelectItem value="pending" className="text-xs">Apenas Pendentes</SelectItem>
+                      <SelectItem value="paid" className="text-xs">Apenas Pagos</SelectItem>
+                      <SelectItem value="rejected" className="text-xs">Rejeitados</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </PopoverContent>
+            </Popover>
+
+            {statusFilter !== "all" && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setStatusFilter("all")}
+                className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-2 rounded-lg text-xs text-muted-foreground hover:text-foreground gap-1 cursor-pointer"
+              >
+                <X className="size-3.5" />
+                <span>Limpar</span>
+              </Button>
+            )}
           </div>
         </div>
 

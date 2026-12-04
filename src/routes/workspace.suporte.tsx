@@ -568,15 +568,15 @@ function WorkspaceSupportPage() {
                   : t.status === col.key || (colIdx === 0 && !knownTicketStatuses.has(t.status)),
               );
               return (
-                <div key={col.key} className="rounded-xl bg-muted/30 p-3 flex flex-col gap-2 min-h-80">
-                  <div className="flex items-center justify-between px-1">
-                    <span className="text-xs font-bold text-foreground">{col.title}</span>
-                    <span className={cn("px-2 py-0 rounded-md font-mono text-2xs font-semibold tabular-nums", col.badge)}>
+                <div key={col.key} className="rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 flex flex-col min-h-80 overflow-hidden">
+                  <div className="flex items-center justify-between px-4 py-3 border-b border-border/40 shrink-0">
+                    <span className="text-xs font-semibold text-foreground">{col.title}</span>
+                    <span className={cn("px-2 py-0 h-5 inline-flex items-center rounded-md font-mono text-2xs font-semibold tabular-nums", col.badge)}>
                       {colItems.length}
                     </span>
                   </div>
 
-                  <div className="space-y-2 flex-1">
+                  <div className="p-3 space-y-2 flex-1">
                     {colItems.map((t) => {
                       const sla = computeDualSlaState(t);
                       return (

@@ -26,6 +26,7 @@ import { orchestrateCampaignIntent } from "@/services/mcp-orchestrator.functions
 import type { DynamicRenderableBlock } from "@/types/ad-tech-mcp";
 import { Mic, MicOff, Send, Wand2 } from "lucide-react";
 import { TravelPromoFlyerModal } from "@/components/tourism/promotional-flyer/travel-promo-flyer-modal";
+import { MetaDualPlanePanel } from "@/components/marketing/meta-dual-plane-panel";
 import { RouteErrorFallback } from "@/components/state/route-error-fallback";
 
 export const Route = createFileRoute("/workspace/marketing/anuncios")({
@@ -340,6 +341,7 @@ function AnunciosWorkspacePage() {
     { id: "active", label: "Veiculando", count: activeCount },
     { id: "paused", label: "Pausadas", count: pausedCount },
     { id: "meta_ads", label: "Meta Ads e Instagram" },
+    { id: "grupos_ltv", label: "Grupos e Retenção" },
     { id: "google_ads", label: "Google Ads e Shopping" },
     { id: "utm_builder", label: "Gerador de Links UTM" },
   ];
@@ -896,6 +898,9 @@ function AnunciosWorkspacePage() {
             </div>
           )
         )}
+
+        {/* ── CONDICIONAL: FUNIL DE GRUPOS, RETENCÃO, LTV E CONECTOR META ── */}
+        {activeTab === "grupos_ltv" && <MetaDualPlanePanel mode="ads" />}
 
         {/* ── CONDICIONAL: GOOGLE ADS & SHOPPING (V143 TRUTH ENGINE EMPTY STATE) ── */}
         {activeTab === "google_ads" && (

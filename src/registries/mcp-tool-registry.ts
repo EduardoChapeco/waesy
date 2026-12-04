@@ -1616,6 +1616,121 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
     },
   },
 
+  ads_get_group_funnel_ltv_metrics: {
+    name: "ads_get_group_funnel_ltv_metrics",
+    module: "marketing",
+    description:
+      "Retorna Unit Economics completos cruzando gasto diario Meta Ads, entradas e saidas de grupos WhatsApp, vendas assistidas por vendedor, churn D1/D7/D30, CAC, LTV 30/90/365d e ROAS real.",
+    tier: "store_staff",
+    requiredScope: "store:marketing:read",
+    permission: { action: "read", resource: "reports" },
+    idempotent: true,
+    rateLimitBucket: "webmcp_tool_call_staff",
+    inputZodSchema: z.object({
+      storeId: z.string().uuid(),
+      windowDays: z.number().int().min(7).max(365).default(90),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        storeId: { type: "string", description: "UUID da loja autorizada" },
+        windowDays: { type: "number", description: "Janela em dias (7 a 365, padrao 90)" },
+      },
+      required: ["storeId"],
+    },
+    handler: async (ctx, args) => {
+      const { executeComputeStoreMetaDualPlaneDashboard } = await import("@/services/meta-dual-plane.functions");
+      return executeComputeStoreMetaDualPlaneDashboard(
+        ctx.supabase,
+        ctx.storeId || args.storeId,
+        ctx.identity?.id || null,
+        args.windowDays ?? 90,
+      );
+    },
+  },
+
+  ads_detect_acquisition_anomalies: {
+    name: "ads_detect_acquisition_anomalies",
+    module: "marketing",
+    description:
+      "Avalia anomalias de aquisicao (alta de CPG >30%, churn de grupo em 24h >20%, fadiga de frequencia >3.5 ou ROAS abaixo de 1.0) e devolve recomendacoes acionaveis.",
+    tier: "store_staff",
+    requiredScope: "store:marketing:read",
+    permission: { action: "read", resource: "reports" },
+    idempotent: true,
+    rateLimitBucket: "webmcp_tool_call_staff",
+    inputZodSchema: z.object({
+      storeId: z.string().uuid(),
+      windowDays: z.number().int().min(7).max(90).default(30),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        storeId: { type: "string", description: "UUID da loja autorizada" },
+        windowDays: { type: "number", description: "Janela em dias para avaliacao (padrao 30)" },
+      },
+      required: ["storeId"],
+    },
+    handler: async (ctx, args) => {
+      const { executeComputeStoreMetaDualPlaneDashboard } = await import("@/services/meta-dual-plane.functions");
+      const dash = await executeComputeStoreMetaDualPlaneDashboard(
+        ctx.supabase,
+        ctx.storeId || args.storeId,
+        ctx.identity?.id || null,
+        args.windowDays ?? 30,
+      );
+      return {
+        storeId: dash.storeId,
+        windowDays: dash.windowDays,
+        anomaliesCount: dash.unitEconomics.anomalies.length,
+        anomalies: dash.unitEconomics.anomalies,
+      };
+    },
+  },
+
+  ads_sync_retention_custom_audience: {
+    name: "ads_sync_retention_custom_audience",
+    module: "marketing",
+    description:
+      "Sincroniza Publico Personalizado (telefones SHA-256) na Meta Marketing API: exclusao de churn 24h, retidos 14+ dias, compradores de alto LTV ou membros ativos de grupos.",
+    tier: "store_staff",
+    requiredScope: "store:marketing:write",
+    permission: { action: "update", resource: "marketing" },
+    idempotent: true,
+    rateLimitBucket: "webmcp_tool_call_staff",
+    inputZodSchema: z.object({
+      storeId: z.string().uuid(),
+      audienceType: z.enum([
+        "churn_d1_exclusion",
+        "retained_d14_seed",
+        "buyers_high_ltv_seed",
+        "group_active_members",
+      ]),
+      dryRun: z.boolean().default(true),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        storeId: { type: "string", description: "UUID da loja autorizada" },
+        audienceType: {
+          type: "string",
+          enum: ["churn_d1_exclusion", "retained_d14_seed", "buyers_high_ltv_seed", "group_active_members"],
+          description: "Segmento de retencao/churn a sincronizar",
+        },
+        dryRun: { type: "boolean", description: "Se true, apenas simula contagem sem alterar a conta Meta" },
+      },
+      required: ["storeId", "audienceType"],
+    },
+    handler: async (ctx, args) => {
+      const { executeSyncRetentionCustomAudience } = await import("@/services/meta-dual-plane.functions");
+      return executeSyncRetentionCustomAudience(ctx.supabase, {
+        storeId: ctx.storeId || args.storeId,
+        audienceType: args.audienceType,
+        dryRun: args.dryRun ?? true,
+      });
+    },
+  },
+
   ads_mcp_ingest_conversion_event: {
     name: "ads_mcp_ingest_conversion_event",
     module: "marketing",

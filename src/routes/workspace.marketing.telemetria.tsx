@@ -10,6 +10,7 @@ import { getStoreAttributionOverview } from "@/services/pixels.functions";
 import { calculateStoreLtvAndAdSpend } from "@/services/crm.functions";
 import { getStoreWhatsAppAnalytics, listStoreWhatsAppLeads, updateWhatsAppLeadStatus, type WhatsAppLeadDTO, type WhatsAppAnalyticsDTO } from "@/services/whatsapp-leads.functions";
 import { getMarketingOutboxAndCadenceStats, runMarketingCadenceTickFn } from "@/services/marketing-vault.functions";
+import { MetaDualPlanePanel } from "@/components/marketing/meta-dual-plane-panel";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/workspace/marketing/telemetria")({
@@ -155,7 +156,7 @@ function WorkspaceTelemetriaPage() {
     daily_trend: [],
   };
   const { totalImpressions, totalUniqueViews, totalClicks, avgCtr, sponsorsMetrics } = sponsorData;
-  const [activeTab, setActiveTab] = useState<"whatsapp" | "sponsors">("whatsapp");
+  const [activeTab, setActiveTab] = useState<"whatsapp" | "groups_ltv" | "sponsors">("whatsapp");
  const [statusFilter, setStatusFilter] = useState<string>("all");
 
  const { data: leads = [], refetch: refetchLeads, isLoading: leadsLoading } = useQuery({
@@ -225,13 +226,13 @@ function WorkspaceTelemetriaPage() {
  </div>
 
  {/* Tabs */}
- <div className="flex items-center gap-1 p-1 bg-muted/50 rounded-lg w-fit ">
- {(["whatsapp", "sponsors"] as const).map((tab) => (
+ <div className="flex flex-wrap items-center gap-1 p-1 bg-muted/50 rounded-lg w-fit ">
+ {(["whatsapp", "groups_ltv", "sponsors"] as const).map((tab) => (
  <button
  key={tab}
  type="button"
  onClick={() => setActiveTab(tab)}
- className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-colors duration-200 ${
+ className={`flex items-center gap-2 px-4 py-2 min-h-11 sm:min-h-0 rounded-lg text-xs font-bold transition-colors duration-200 motion-reduce:transition-none ${
  activeTab === tab
  ? "bg-background text-foreground "
  : "text-muted-foreground hover:text-foreground"
@@ -239,12 +240,16 @@ function WorkspaceTelemetriaPage() {
  >
  {tab === "whatsapp" ? (
  <><WhatsappLogo size={16} weight="bold" className="text-emerald-500" /> Leads WhatsApp</>
+ ) : tab === "groups_ltv" ? (
+ <><Funnel size={16} weight="bold" className="text-primary" /> Grupos e LTV</>
  ) : (
  <><ChartBar size={16} weight="bold" /> Patrocinadores</>
  )}
  </button>
  ))}
  </div>
+
+ {activeTab === "groups_ltv" && <MetaDualPlanePanel mode="telemetry" />}
 
  {/* ─── TAB WHATSAPP ─────────────────────────────────────────────────── */}
  {activeTab === "whatsapp" && (

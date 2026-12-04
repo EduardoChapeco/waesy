@@ -44,8 +44,8 @@ export function NicheOperationalGuard({
   if (effectiveNiches.length === 0 || matchesNiche || dismissed) {
     if (dismissed && effectiveNiches.length > 0 && !matchesNiche) {
       return (
-        <div className="space-y-4">
-          <div className="p-3 px-4 rounded-lg bg-warning/10 border border-warning/20 text-warning-strong  text-xs flex items-center justify-between gap-3">
+        <div className="flex-1 min-h-0 flex flex-col gap-4">
+          <div className="p-3 px-4 rounded-lg bg-warning/10 border border-warning/20 text-warning-strong text-xs flex items-center justify-between gap-3 shrink-0">
             <div className="flex items-center gap-2">
               <ShieldAlert className="size-4 shrink-0" />
               <span>

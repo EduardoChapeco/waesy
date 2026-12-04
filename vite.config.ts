@@ -214,6 +214,18 @@ const SSR_CLIENT_ONLY_COMPONENTS = [
   { subpath: "components/tourism/OperatorBillingPanel" },
   { subpath: "components/community/post-creation-drawer" },
   { subpath: "components/simlab/observed-experiment-panel" },
+  // DEC-615: Painel Meta Dual-Plane & modais/paineis autenticados exclusivos de cliente (teto <= 24.5 MB)
+  { subpath: "components/marketing/meta-dual-plane-panel" },
+  { subpath: "components/atendimento/ai/AiAgentStudioAndSimulator" },
+  { subpath: "components/crm/QuickCustomerProfileModal" },
+  { subpath: "components/admin/builder/PhotoStudioModal" },
+  { subpath: "components/admin/catalog/product-barcode-label-modal", barrel: "/components/admin/catalog/product-editor/index.ts", rel: "../product-barcode-label-modal" },
+  { subpath: "components/workspace/multi-brand-ecosystem-governance-card" },
+  { subpath: "components/admin/catalog/product-food-specs-card" },
+  { subpath: "components/admin/catalog/product-bom-card" },
+  { subpath: "components/admin/catalog/product-upsell-card" },
+  { subpath: "components/admin/catalog/product-editor/product-edit-media-manager", barrel: "/components/admin/catalog/product-editor/index.ts", rel: "./product-edit-media-manager" },
+  { subpath: "components/admin/catalog/product-editor/product-basic-tab", barrel: "/components/admin/catalog/product-editor/index.ts", rel: "./product-basic-tab" },
 ];
 
 const clientOnlyServerCoreGuard = {

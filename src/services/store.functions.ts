@@ -10,6 +10,15 @@ import {
   clearIdentityCache,
 } from "@/lib/server-access";
 import { isPlatformAdminIdentity } from "@/lib/identity-core";
+import { logSystemError } from "@/lib/logger";
+import { logAuditAction } from "@/services/audit.functions";
+import {
+  CANONICAL_HARD_REFRESH_CONFIRM_PHRASE,
+  isValidHardRefreshConfirmText,
+  normalizeHardRefreshConfirmText,
+  type HardRefreshPreview,
+  type HardRefreshResult,
+} from "@/lib/hard-refresh-utils";
 import type { Weekday, TimeInterval, DaySchedule, WeeklySchedule as WorkingHours } from "@/lib/business-hours";
 export type { Weekday, TimeInterval, DaySchedule, WorkingHours };
 
@@ -1031,98 +1040,334 @@ export async function getStorePaymentInfoByOrderId(orderId: string) {
  return store || null;
 }
 
-export const executeHardRefresh = createServerFn({ method: "POST" })
- .validator(
-  z.object({
-   confirmText: z.string(),
-   includeCatalog: z.boolean().optional().default(false),
-  }),
- )
- .handler(async ({ data: { confirmText, includeCatalog } }) => {
-  const identity = await getServerIdentity();
-  assertStoreAccess(identity, ["owner"]);
+const HardRefreshInputSchema = z.object({
+ confirmText: z.string(),
+ storeId: z.string().uuid().optional().nullable(),
+ includeCatalog: z.boolean().optional().default(false),
+ includeWhatsappMetadata: z.boolean().optional().default(true),
+});
 
-  if (confirmText !== "CONFIRMAR EXCLUSAO TOTAL") {
-   throw new Error("Frase de segurança incorreta. Digite exatamente: CONFIRMAR EXCLUSAO TOTAL");
-  }
+const OFFLOAD_OPERATIONAL_RESET_TABLES = [
+ "lead_conversion_telemetry",
+ "abandoned_carts_log",
+ "user_form_submissions_log",
+ "ad_telemetry_events",
+ "pixel_dispatch_log",
+ "pwa_telemetry",
+ "whatsapp_channel_audit_events",
+ "chat_access_audit_events",
+] as const;
 
-  const db = getServerClient();
-  const { data, error } = await db.rpc("execute_hard_refresh", {
-   p_confirm_text: confirmText,
-   p_store_id: identity.store_id,
-   p_actor_id: identity.id,
-   p_include_catalog: Boolean(includeCatalog),
+const HardRefreshPreviewInputSchema = z
+ .object({
+  storeId: z.string().uuid().optional().nullable(),
+ })
+ .optional();
+
+async function safeCountByColumn(
+ db: any,
+ table: string,
+ column: string,
+ value: string,
+): Promise<number> {
+ try {
+  const { count, error } = await db
+   .from(table)
+   .select("id", { count: "exact", head: true })
+   .eq(column, value);
+  if (error) return 0;
+  return Number(count || 0);
+ } catch {
+  return 0;
+ }
+}
+
+export async function _getHardRefreshPreview(
+ input?: z.infer<typeof HardRefreshPreviewInputSchema>,
+): Promise<HardRefreshPreview> {
+ const identity = await getServerIdentity();
+ const targetStoreId =
+  input?.storeId ||
+  identity.store_id ||
+  identity.memberships?.[0]?.store_id ||
+  null;
+
+ assertStoreAccess(identity, undefined, targetStoreId);
+
+ if (!identity.store_id) {
+  throw new Error("Nenhuma empresa ativa encontrada para inspecionar os dados.");
+ }
+
+ const storeId = identity.store_id;
+ let canExecute = false;
+ try {
+  assertOwnerAccess(identity, storeId);
+  canExecute = true;
+ } catch {
+  canExecute = false;
+ }
+
+ const db = getServerClient();
+ const [
+  leadsCrm,
+  crmLeads,
+  launchLeads,
+  customers,
+  chatThreads,
+  whContacts,
+  whWebhooks,
+  whGroups,
+  quotes,
+  travelQuotes,
+  quoteSessions,
+  proposals,
+  trips,
+  tasks,
+  contracts,
+  travelContracts,
+  financialTx,
+  receivables,
+  commercialInvoices,
+  orders,
+  products,
+  categories,
+  hotOffers,
+ ] = await Promise.all([
+  safeCountByColumn(db, "leads_crm", "store_id", storeId),
+  safeCountByColumn(db, "crm_leads", "store_id", storeId),
+  safeCountByColumn(db, "launch_leads", "store_id", storeId),
+  safeCountByColumn(db, "customers_crm", "store_id", storeId),
+  safeCountByColumn(db, "chat_threads", "store_id", storeId),
+  safeCountByColumn(db, "whatsapp_contact_identities", "store_id", storeId),
+  safeCountByColumn(db, "whatsapp_provider_webhook_events", "store_id", storeId),
+  safeCountByColumn(db, "whatsapp_groups_directory", "store_id", storeId),
+  safeCountByColumn(db, "quotes", "store_id", storeId),
+  safeCountByColumn(db, "travel_quotes", "store_id", storeId),
+  safeCountByColumn(db, "travel_quote_sessions", "agency_id", storeId),
+  safeCountByColumn(db, "travel_proposals", "store_id", storeId),
+  safeCountByColumn(db, "tourism_trips", "store_id", storeId),
+  safeCountByColumn(db, "workspace_tasks", "store_id", storeId),
+  safeCountByColumn(db, "contracts", "store_id", storeId),
+  safeCountByColumn(db, "travel_contracts", "store_id", storeId),
+  safeCountByColumn(db, "financial_transactions", "store_id", storeId),
+  safeCountByColumn(db, "receivables", "store_id", storeId),
+  safeCountByColumn(db, "commercial_invoices", "store_id", storeId),
+  safeCountByColumn(db, "orders", "store_id", storeId),
+  safeCountByColumn(db, "products", "store_id", storeId),
+  safeCountByColumn(db, "categories", "store_id", storeId),
+  safeCountByColumn(db, "hot_offers", "store_id", storeId),
+ ]);
+
+ const counts = {
+  leads: leadsCrm + crmLeads + launchLeads,
+  customers,
+  chat_threads: chatThreads,
+  whatsapp_records: whContacts + whWebhooks + whGroups,
+  quotes: quotes + travelQuotes + quoteSessions,
+  proposals,
+  trips,
+  tasks,
+  contracts: contracts + travelContracts,
+  financial: financialTx + receivables + commercialInvoices,
+  orders,
+  catalog: products + categories + hotOffers,
+ };
+
+ const total_operational =
+  counts.leads +
+  counts.customers +
+  counts.chat_threads +
+  counts.whatsapp_records +
+  counts.quotes +
+  counts.proposals +
+  counts.trips +
+  counts.tasks +
+  counts.contracts +
+  counts.financial +
+  counts.orders;
+
+ return {
+  store_id: storeId,
+  can_execute: canExecute,
+  actor_role: String(identity.role || "staff"),
+  counts,
+  total_operational,
+  total_catalog: counts.catalog,
+ };
+}
+
+export const getHardRefreshPreview = createServerFn({ method: "GET" })
+ .validator(HardRefreshPreviewInputSchema)
+ .handler(async ({ data }) => _getHardRefreshPreview(data));
+
+export async function _executeHardRefresh(
+ input: z.infer<typeof HardRefreshInputSchema>,
+): Promise<HardRefreshResult> {
+ const identity = await getServerIdentity();
+ const targetStoreId =
+  input.storeId ||
+  identity.store_id ||
+  identity.memberships?.[0]?.store_id ||
+  null;
+
+ assertOwnerAccess(identity, targetStoreId);
+
+ if (!identity.store_id) {
+  throw new Error("Nenhuma empresa ativa encontrada para executar o Hard Refresh.");
+ }
+
+ const normalizedConfirm = normalizeHardRefreshConfirmText(input.confirmText);
+ if (!isValidHardRefreshConfirmText(normalizedConfirm)) {
+  throw new Error(
+   `Frase de segurança incorreta. Digite exatamente: ${CANONICAL_HARD_REFRESH_CONFIRM_PHRASE}`,
+  );
+ }
+
+ const includeCatalog = Boolean(input.includeCatalog);
+ const includeWhatsappMetadata = input.includeWhatsappMetadata !== false;
+
+ const db = getServerClient();
+ const { data, error } = await db.rpc("execute_hard_refresh", {
+  p_confirm_text: normalizedConfirm,
+  p_store_id: identity.store_id,
+  p_actor_id: identity.id,
+  p_include_catalog: includeCatalog,
+  p_include_whatsapp_metadata: includeWhatsappMetadata,
+ });
+
+ if (error) {
+  const errCode = (error as any)?.code || "RPC_ERROR";
+  logSystemError({
+   route: "store.executeHardRefresh",
+   contractName: "executeHardRefresh",
+   tableName: "execute_hard_refresh",
+   error,
+   userId: identity.id,
+   payload: {
+    store_id: identity.store_id,
+    includeCatalog,
+    includeWhatsappMetadata,
+    code: errCode,
+    details: (error as any)?.details || null,
+    hint: (error as any)?.hint || null,
+   },
+   severity: "critical",
   });
 
-  if (!error) {
-   return data;
+  if (errCode === "PGRST202") {
+   throw new Error(
+    "A função de Hard Refresh no banco de dados está desatualizada (migration 20270721000000 pendente). Aplique a migration antes de zerar a conta.",
+   );
   }
+  throw new Error(`Falha ao zerar dados da conta (${errCode}): ${error.message}`);
+ }
 
-  // Fallback resiliente caso a migration 20270719000000 ainda não tenha sido aplicada no remoto
-  console.warn("[HardRefreshRPCFallback]", error.message);
-  const operationalTables = [
-   "lead_conversion_telemetry",
-   "lead_insights",
-   "lead_activities",
-   "leads_crm",
-   "customers_crm",
-   "chat_messages",
-   "chat_threads",
-   "support_tickets",
-   "tasks",
-   "flight_change_cases",
-   "boarding_tickets",
-   "boarding_card_activities",
-   "boarding_cards",
-   "trip_confirmation_items",
-   "trip_passengers",
-   "trip_commissions",
-   "tourism_trips",
-   "travel_departures_kanban",
-   "travel_proposals",
-   "group_tours",
-   "signature_envelopes",
-   "contract_versions",
-   "contracts",
-   "cash_register_entries",
-   "cash_registers",
-   "financial_transactions",
-   "receivables",
-   "payables",
-   "store_nfe_invoices",
-   "payment_transactions",
-   "rma_requests",
-   "shipments",
-   "quotes",
-   "carts",
-   "orders",
-  ];
-  const catalogTables = [
-   "stock_movements",
-   "product_variants",
-   "products",
-   "product_types",
-   "categories",
-   "coupons",
-  ];
-  const targets = includeCatalog ? [...operationalTables, ...catalogTables] : operationalTables;
+ const rpcPayload = (data && typeof data === "object" ? data : {}) as Record<string, any>;
+ const rpcStats = (rpcPayload.stats && typeof rpcPayload.stats === "object"
+  ? rpcPayload.stats
+  : {}) as Record<string, any>;
+ const deletedCounts: Record<string, number> = {
+  ...((rpcPayload.deleted_counts && typeof rpcPayload.deleted_counts === "object"
+   ? rpcPayload.deleted_counts
+   : {}) as Record<string, number>),
+ };
 
-  for (const tbl of targets) {
-   await (db as any).from(tbl).delete().eq("store_id", identity.store_id);
+ // Limpeza transparente de telemetria operacional do tenant roteada no Offload DB
+ let offloadRowsDeleted = 0;
+ const offloadWarnings: string[] = [];
+ const offloadTargets = includeWhatsappMetadata
+  ? OFFLOAD_OPERATIONAL_RESET_TABLES
+  : OFFLOAD_OPERATIONAL_RESET_TABLES.filter(
+     (t) => t !== "whatsapp_channel_audit_events",
+    );
+
+ for (const tbl of offloadTargets) {
+  try {
+   const res = await (db as any)
+    .from(tbl)
+    .delete({ count: "exact" })
+    .eq("store_id", identity.store_id);
+   if (res?.error) {
+    offloadWarnings.push(`${tbl}: ${res.error.message}`);
+   } else if (typeof res?.count === "number" && res.count > 0) {
+    offloadRowsDeleted += res.count;
+    deletedCounts[tbl] = (deletedCounts[tbl] || 0) + res.count;
+   }
+  } catch (offloadErr: any) {
+   offloadWarnings.push(`${tbl}: ${offloadErr?.message || "erro de conexão"}`);
   }
-  await (db as any)
-   .from("workspace_members")
-   .delete()
-   .eq("store_id", identity.store_id)
-   .eq("role", "customer");
+ }
 
-  return {
-   success: true,
-   status: "success",
-   message: "Hard Refresh concluído com sucesso.",
-   stats: { fallback: true },
-  };
- });
+ const primaryTotal = Number(
+  rpcPayload.total_rows_deleted ?? rpcStats.total_rows_deleted ?? 0,
+ );
+ const totalRowsDeleted = primaryTotal + offloadRowsDeleted;
+
+ try {
+  await logAuditAction(
+   identity,
+   "ACCOUNT_HARD_REFRESH",
+   "store",
+   identity.store_id,
+   {
+    include_catalog: includeCatalog,
+    include_whatsapp_metadata: includeWhatsappMetadata,
+    total_rows_deleted: totalRowsDeleted,
+    offload_rows_deleted: offloadRowsDeleted,
+    offload_warnings: offloadWarnings,
+    deleted_counts: deletedCounts,
+   },
+   {
+    route: "/workspace/configuracoes?tab=sistema",
+    description: `Hard Refresh concluído (${totalRowsDeleted} registros removidos)`,
+   },
+  );
+ } catch (auditErr) {
+  logSystemError({
+   route: "store.executeHardRefresh.audit",
+   contractName: "executeHardRefresh",
+   tableName: "audit_logs",
+   error: auditErr,
+   userId: identity.id,
+   severity: "warn",
+  });
+ }
+
+ clearIdentityCache(identity.id);
+
+ return {
+  success: true,
+  status: "success",
+  store_id: String(rpcPayload.store_id || identity.store_id),
+  message:
+   typeof rpcPayload.message === "string" && rpcPayload.message.trim()
+    ? rpcPayload.message
+    : `Hard Refresh concluído com sucesso (${totalRowsDeleted} registros removidos).`,
+  total_rows_deleted: totalRowsDeleted,
+  deleted_counts: deletedCounts,
+  ...(offloadWarnings.length > 0 ? { offload_warnings: offloadWarnings } : {}),
+  stats: {
+   orders: Number(rpcStats.orders ?? 0),
+   leads: Number(rpcStats.leads ?? 0),
+   customers: Number(rpcStats.customers ?? 0),
+   trips: Number(rpcStats.trips ?? 0),
+   proposals: Number(rpcStats.proposals ?? 0),
+   quotes: Number(rpcStats.quotes ?? 0),
+   tasks: Number(rpcStats.tasks ?? 0),
+   chat_threads: Number(rpcStats.chat_threads ?? 0),
+   whatsapp_records: Number(rpcStats.whatsapp_records ?? 0),
+   contracts: Number(rpcStats.contracts ?? 0),
+   financial: Number(rpcStats.financial ?? 0),
+   products: Number(rpcStats.products ?? 0),
+   total_rows_deleted: totalRowsDeleted,
+   offload_rows_deleted: offloadRowsDeleted,
+  },
+ };
+}
+
+export const executeHardRefresh = createServerFn({ method: "POST" })
+ .validator(HardRefreshInputSchema)
+ .handler(async ({ data }) => _executeHardRefresh(data));
 
 // ---------------------------------------------------------------------------
 // Horários de Funcionamento — Microfase G

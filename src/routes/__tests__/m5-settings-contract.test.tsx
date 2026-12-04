@@ -94,6 +94,12 @@ vi.mock("@/services/store.functions", () =>
     saveWorkingHours: vi.fn(),
     getPolicies: mockGetPolicies,
     savePolicies: vi.fn(),
+    getStoreSeo: vi.fn().mockResolvedValue(null),
+    saveStoreSeo: vi.fn(),
+    getPaymentSettings: vi.fn().mockResolvedValue(null),
+    savePaymentSettings: vi.fn(),
+    executeHardRefresh: vi.fn(),
+    getHardRefreshPreview: vi.fn().mockResolvedValue(null),
   }),
 );
 
@@ -104,6 +110,15 @@ vi.mock("@/services/payment.functions", () =>
   }),
 );
 vi.mock("@/services/storage.functions", () => createSmartModuleMock());
+vi.mock("@/services/audit.functions", () =>
+  createSmartModuleMock({
+    getAuditLog: vi.fn().mockResolvedValue([]),
+    logAuditAction: vi.fn().mockResolvedValue(undefined),
+  }),
+);
+vi.mock("@/lib/chat-client-cache", () => ({
+  clearAllChatClientCache: vi.fn(),
+}));
 
 vi.mock("@/components/commerce/page-header", () => ({
   PageHeader: ({ eyebrow, title, actions }: any) =>

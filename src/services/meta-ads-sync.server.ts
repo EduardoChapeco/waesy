@@ -18,8 +18,10 @@ export interface MetaAdSyncSummary {
   campaignsSynced: number;
   adsetsSynced: number;
   adsSynced: number;
+  dailyRowsSynced: number;
   deactivatedAdsCount: number;
   leadsUpdatedCount: number;
+  tokenSource: "system_user_token" | "oauth_token" | "none";
   syncedAt: string;
 }
 
@@ -124,7 +126,7 @@ export async function syncStoreMetaAdsHierarchy(params: {
   const { storeId } = params;
   const nowIso = new Date().toISOString();
 
-  // Localiza contas Meta Ads ativas da loja
+  // Localiza contas Meta Ads ativas da loja + System User Token permanente via cofre unificado
   const { data: accounts } = await db
     .from("store_ad_accounts")
     .select("*")
@@ -132,13 +134,30 @@ export async function syncStoreMetaAdsHierarchy(params: {
     .eq("platform", "meta_ads")
     .eq("status", "connected");
 
-  const adStatusByExternalId = new Map<string, string>();
-  const campaignStatusByExternalId = new Map<string, string>();
-  let campaignsSynced = 0;
-  let adsetsSynced = 0;
-  let adsSynced = 0;
+  let resolvedSystemToken = "";
+  let resolvedFallbackAccountId = "";
+  try {
+    const { resolveMarketingCredentials } = await import("@/services/marketing-credentials.server");
+    const creds = await resolveMarketingCredentials(db, storeId);
+    resolvedSystemToken = creds?.meta?.systemUserAccessToken || "";
+    resolvedFallbackAccountId = creds?.meta?.adAccountId || "";
+  } catch {}
+
+  const syncTargets: Array<{ actId: string; accessToken: string; source: "system_user_token" | "oauth_token" }> = [];
+  const seenActIds = new Set<string>();
 
   for (const acc of accounts || []) {
+    const rawAccountId = String((acc as any).external_account_id || (acc as any).account_id || "").trim();
+    if (!rawAccountId) continue;
+    const actId = rawAccountId.startsWith("act_") ? rawAccountId : `act_${rawAccountId}`;
+    if (seenActIds.has(actId)) continue;
+
+    if (resolvedSystemToken) {
+      seenActIds.add(actId);
+      syncTargets.push({ actId, accessToken: resolvedSystemToken, source: "system_user_token" });
+      continue;
+    }
+
     const rawToken =
       (acc as any).oauth_access_token ||
       (acc as any).access_token_encrypted ||
@@ -153,9 +172,31 @@ export async function syncStoreMetaAdsHierarchy(params: {
         continue;
       }
     }
-    const rawAccountId = String((acc as any).external_account_id || (acc as any).account_id || "").trim();
-    if (!rawAccountId) continue;
-    const actId = rawAccountId.startsWith("act_") ? rawAccountId : `act_${rawAccountId}`;
+    seenActIds.add(actId);
+    syncTargets.push({ actId, accessToken, source: "oauth_token" });
+  }
+
+  if (syncTargets.length === 0 && resolvedSystemToken && resolvedFallbackAccountId) {
+    const actId = resolvedFallbackAccountId.startsWith("act_")
+      ? resolvedFallbackAccountId
+      : `act_${resolvedFallbackAccountId}`;
+    syncTargets.push({ actId, accessToken: resolvedSystemToken, source: "system_user_token" });
+  }
+
+  const tokenSource: MetaAdSyncSummary["tokenSource"] =
+    syncTargets.find((t) => t.source === "system_user_token")?.source ||
+    syncTargets[0]?.source ||
+    "none";
+
+  const adStatusByExternalId = new Map<string, string>();
+  const campaignStatusByExternalId = new Map<string, string>();
+  let campaignsSynced = 0;
+  let adsetsSynced = 0;
+  let adsSynced = 0;
+  let dailyRowsSynced = 0;
+
+  for (const target of syncTargets) {
+    const { actId, accessToken } = target;
 
     try {
       const fields = [
@@ -237,6 +278,111 @@ export async function syncStoreMetaAdsHierarchy(params: {
         );
         campaignsSynced++;
       }
+
+      // Sync diario granular (time_increment=1, level=ad, last_30d) para coortes exatas de LTV/CAC/CPG
+      try {
+        const dailyFields = [
+          "date_start",
+          "campaign_id",
+          "campaign_name",
+          "adset_id",
+          "adset_name",
+          "ad_id",
+          "ad_name",
+          "spend",
+          "impressions",
+          "clicks",
+          "reach",
+          "frequency",
+          "ctr",
+          "actions",
+        ].join(",");
+        const dailyUrl =
+          `https://graph.facebook.com/v22.0/${encodeURIComponent(actId)}/insights` +
+          `?level=ad&date_preset=last_30d&time_increment=1&limit=200` +
+          `&fields=${encodeURIComponent(dailyFields)}` +
+          `&access_token=${encodeURIComponent(accessToken)}`;
+        const dailyRes = await fetch(dailyUrl, { signal: AbortSignal.timeout(12000) });
+        if (dailyRes.ok) {
+          const dailyJson = (await dailyRes.json().catch(() => ({}))) as { data?: Array<Record<string, any>> };
+          const rows = Array.isArray(dailyJson.data) ? dailyJson.data : [];
+
+          // Agrega entradas/saidas de grupo do periodo para reconciliar com o gasto diario
+          const thirtyDaysAgoIso = new Date(Date.now() - 30 * 86_400_000).toISOString();
+          const { data: grpEvs } = await (db.from("whatsapp_group_membership_events") as any)
+            .select("event_type, attributed_campaign_id, attributed_ad_id, occurred_at")
+            .eq("store_id", storeId)
+            .gte("occurred_at", thirtyDaysAgoIso)
+            .then((r: any) => r, () => ({ data: [] }));
+
+          const groupDeltaMap = new Map<string, { joins: number; leaves: number }>();
+          for (const ge of (grpEvs || []) as any[]) {
+            const dKey = String(ge?.occurred_at || "").slice(0, 10);
+            const cId = String(ge?.attributed_campaign_id || "").trim();
+            const aId = String(ge?.attributed_ad_id || "").trim();
+            if (!dKey || !cId) continue;
+            const compositeKey = `${dKey}|${cId}|${aId}`;
+            const cur = groupDeltaMap.get(compositeKey) || { joins: 0, leaves: 0 };
+            if (ge.event_type === "joined" || ge.event_type === "rejoined") cur.joins += 1;
+            else if (ge.event_type === "left" || ge.event_type === "removed") cur.leaves += 1;
+            groupDeltaMap.set(compositeKey, cur);
+          }
+
+          for (const row of rows) {
+            const metricDate = String(row.date_start || "").slice(0, 10);
+            const extCampId = String(row.campaign_id || "").trim();
+            if (!metricDate || !extCampId) continue;
+            const extAdsetId = String(row.adset_id || "").trim();
+            const extAdId = String(row.ad_id || "").trim();
+            const rowActions = Array.isArray(row.actions) ? row.actions : [];
+            const rowLeadAct = rowActions.find((a: any) =>
+              ["lead", "onsite_conversion.lead_grouped", "onsite_conversion.messaging_conversation_started_7d"].includes(
+                String(a?.action_type),
+              ),
+            );
+            const rowPurchAct = rowActions.find((a: any) =>
+              ["purchase", "omni_purchase", "offsite_conversion.fb_pixel_purchase"].includes(String(a?.action_type)),
+            );
+            const grpMatch =
+              groupDeltaMap.get(`${metricDate}|${extCampId}|${extAdId}`) ||
+              groupDeltaMap.get(`${metricDate}|${extCampId}|`) ||
+              { joins: 0, leaves: 0 };
+
+            await (db.from("store_ad_daily_metrics") as any)
+              .upsert(
+                {
+                  store_id: storeId,
+                  metric_date: metricDate,
+                  channel: "meta_ads",
+                  external_account_id: actId,
+                  external_campaign_id: extCampId,
+                  campaign_name: row.campaign_name ? String(row.campaign_name) : null,
+                  external_adset_id: extAdsetId,
+                  adset_name: row.adset_name ? String(row.adset_name) : null,
+                  external_ad_id: extAdId,
+                  ad_name: row.ad_name ? String(row.ad_name) : null,
+                  spend_cents: row.spend ? Math.round(Number(row.spend) * 100) : 0,
+                  impressions: row.impressions ? Number(row.impressions) : 0,
+                  clicks: row.clicks ? Number(row.clicks) : 0,
+                  reach: row.reach ? Number(row.reach) : 0,
+                  leads_count: rowLeadAct?.value ? Number(rowLeadAct.value) : 0,
+                  group_joins_count: grpMatch.joins,
+                  group_leaves_count: grpMatch.leaves,
+                  purchases_count: rowPurchAct?.value ? Number(rowPurchAct.value) : 0,
+                  frequency: row.frequency ? Number(row.frequency) : null,
+                  ctr: row.ctr ? Number(row.ctr) : null,
+                  synced_at: nowIso,
+                  updated_at: nowIso,
+                },
+                { onConflict: "store_id,channel,metric_date,external_campaign_id,external_adset_id,external_ad_id" },
+              )
+              .then(() => null, () => null);
+            dailyRowsSynced += 1;
+          }
+        }
+      } catch (dailyErr) {
+        console.warn("[meta-ads-sync] Aviso ao sincronizar serie diaria Meta Insights:", dailyErr);
+      }
     } catch (err) {
       console.warn("[meta-ads-sync] Erro ao sincronizar conta Meta Ads:", err);
     }
@@ -277,8 +423,10 @@ export async function syncStoreMetaAdsHierarchy(params: {
     campaignsSynced,
     adsetsSynced,
     adsSynced,
+    dailyRowsSynced,
     deactivatedAdsCount: propagation.deactivatedAdsCount,
     leadsUpdatedCount: propagation.leadsUpdatedCount,
+    tokenSource,
     syncedAt: nowIso,
   };
 }

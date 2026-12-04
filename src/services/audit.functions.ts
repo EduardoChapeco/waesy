@@ -1,7 +1,7 @@
 import { getServerClient } from "@/lib/supabase";
 import { isPlatformAdminIdentity, type ServerIdentity } from "@/lib/identity-core";
 import { createServerFn } from "@tanstack/react-start";
-import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
+import { getServerIdentity, assertStoreAccess, MANAGER_ROLES } from "@/lib/server-access";
 import { z } from "zod";
 
 export interface LogAuditOptions {
@@ -127,7 +127,7 @@ export async function logAuditAction(
 export async function _getAuditLog() {
  const supabase = getServerClient();
  const identity = await getServerIdentity();
- assertStoreAccess(identity, ["owner", "admin", "manager"]);
+ assertStoreAccess(identity, MANAGER_ROLES);
 
  const { data: logs, error } = await supabase
  .from("audit_logs")
@@ -136,9 +136,11 @@ export async function _getAuditLog() {
  .order("created_at", { ascending: false })
  .limit(100);
 
- if (error || !logs) return [];
+ if (error) {
+  throw new Error(`Falha ao carregar registro de auditoria: ${error.message}`);
+ }
 
- return logs;
+ return logs || [];
 }
 
 /**

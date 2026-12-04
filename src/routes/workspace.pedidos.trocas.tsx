@@ -669,17 +669,18 @@ function ExchangesDashboardPage() {
             return (
               <div
                 key={col.id}
-                className="min-w-72 sm:min-w-80 w-72 sm:w-80 min-h-144 bg-muted/50 dark:bg-muted/30 p-3 flex flex-col gap-3 rounded-2xl"
+                className="min-w-72 sm:min-w-80 w-72 sm:w-80 min-h-144 border border-border/50 bg-muted/35 dark:bg-muted/25 flex flex-col rounded-2xl overflow-hidden"
               >
-                <div className="flex justify-between items-center font-medium px-1 pt-1">
-                  <span className="font-bold text-xs text-foreground uppercase tracking-wider">{col.title}</span>
-                  <Badge variant="outline" className="bg-card font-mono text-xs">
+                <div className="flex justify-between items-center px-4 py-3 border-b border-border/40 shrink-0">
+                  <span className="font-semibold text-xs text-foreground">{col.title}</span>
+                  <Badge variant="outline" className="bg-background/80 border-border/50 text-muted-foreground font-mono text-2xs tabular-nums h-5 px-2 rounded-md">
                     {columnExchanges.length}
                   </Badge>
                 </div>
+                <div className="p-3 flex-1 overflow-y-auto overscroll-contain scrollbar-waesy">
                 {columnExchanges.length === 0 ? (
-                  <div className="text-xs text-muted-foreground p-6 text-center rounded-xl bg-card">
-                    Nenhum item nesta etapa
+                  <div className="min-h-24 flex items-center justify-center text-xs text-muted-foreground/70 py-6 px-3 text-center select-none">
+                    Sem solicitações
                   </div>
                 ) : (
                   <div className="space-y-3">
@@ -741,6 +742,7 @@ function ExchangesDashboardPage() {
                     ))}
                   </div>
                 )}
+                </div>
               </div>
             );
           })}

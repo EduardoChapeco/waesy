@@ -3,6 +3,7 @@ import { cn } from "@/lib/utils";
 import { getKanbanColumnDotClass } from "@/lib/niches/kanban-niche-taxonomy";
 import {
   KanbanStageNavigatorBar,
+  KanbanEdgeScrollControls,
   useKanbanHorizontalScroll,
 } from "./kanban-stage-navigator";
 export { UniversalKanbanCard, type UniversalKanbanCardProps } from "./universal-kanban-card";
@@ -43,6 +44,7 @@ export function FullViewportKanban<T = any>({
     scrollContainerRef,
     canScrollLeft,
     canScrollRight,
+    hasOverflow,
     activeStageId,
     scrollByStep,
     scrollToColumn,
@@ -65,19 +67,27 @@ export function FullViewportKanban<T = any>({
         activeStageId={activeStageId}
         canScrollLeft={canScrollLeft}
         canScrollRight={canScrollRight}
+        hasHorizontalOverflow={hasOverflow}
         onSelectStage={scrollToColumn}
         onScrollLeft={() => scrollByStep("left")}
         onScrollRight={() => scrollByStep("right")}
       />
 
-      <div
-        ref={scrollContainerRef}
-        className={cn(
-          "scroll-area-kanban flex w-full gap-4 items-stretch flex-1 overflow-x-auto select-none",
-          fitViewport ? "min-h-96 sm:min-h-0 pb-1" : "min-h-96 pb-4",
-          className
-        )}
-      >
+      <div className="relative flex-1 min-h-0 flex w-full">
+        <KanbanEdgeScrollControls
+          canScrollLeft={canScrollLeft}
+          canScrollRight={canScrollRight}
+          onScrollLeft={() => scrollByStep("left")}
+          onScrollRight={() => scrollByStep("right")}
+        />
+        <div
+          ref={scrollContainerRef}
+          className={cn(
+            "scroll-area-kanban flex w-full gap-4 items-stretch flex-1 overflow-x-auto select-none",
+            fitViewport ? "min-h-96 sm:min-h-0 pb-1" : "min-h-96 pb-4",
+            className
+          )}
+        >
         {columns.map((col) => {
           const isDragOver = dragOverColId === col.id;
           return (
@@ -105,24 +115,24 @@ export function FullViewportKanban<T = any>({
               }
             }}
             className={cn(
-              "flex flex-col h-full shrink-0 rounded-2xl bg-muted/50 dark:bg-muted/30 transition-colors overflow-hidden",
+              "flex flex-col h-full shrink-0 rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 transition-colors motion-reduce:transition-none overflow-hidden",
               fitViewport ? "min-h-96 sm:min-h-0" : "min-h-96",
-              isDragOver && "ring-2 ring-primary/40 bg-primary/5",
+              isDragOver && "ring-2 ring-primary/40 border-primary/40 bg-primary/5",
               columnWidthClass
             )}
           >
             {/* ── Header da Coluna (Sem truncamento prematuro) ── */}
-            <div className="flex items-center justify-between px-4 py-3 bg-transparent shrink-0 gap-2">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-border/40 bg-transparent shrink-0 gap-2">
               <div className="flex items-center gap-2 min-w-0 flex-1">
                 {col.color && (
                   <span
                     className={cn("size-2 rounded-full shrink-0", getColumnColorClass(col.color))}
                   />
                 )}
-                <h3 className="text-xs font-bold text-foreground leading-tight break-words line-clamp-2" title={col.title}>
+                <h3 className="text-xs font-semibold text-foreground leading-tight break-words line-clamp-2" title={col.title}>
                   {col.title}
                 </h3>
-                <span className="text-2xs font-mono tabular-nums font-bold text-foreground bg-card px-2 py-0 h-5 inline-flex items-center rounded-md border border-border/60 shrink-0">
+                <span className="text-2xs font-mono tabular-nums font-semibold text-muted-foreground bg-background/80 px-2 py-0 h-5 inline-flex items-center rounded-md border border-border/50 shrink-0">
                   {col.count ?? col.items.length}
                 </span>
               </div>
@@ -133,7 +143,7 @@ export function FullViewportKanban<T = any>({
             </div>
 
             {/* ── Área de Cards com Scroll Interno Independente ── */}
-            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy px-3 pb-3 space-y-3">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy p-3 space-y-3">
               {col.items.map((item, idx) => (
                 <React.Fragment key={(item as any)?.id || idx}>
                   {col.renderItem(item, idx)}
@@ -141,7 +151,7 @@ export function FullViewportKanban<T = any>({
               ))}
 
               {col.items.length === 0 && (
-                <div className="min-h-28 flex flex-col items-center justify-center p-4 text-center rounded-xl border border-dashed border-border/50 bg-transparent text-muted-foreground/70 text-xs gap-1">
+                <div className="min-h-24 flex flex-col items-center justify-center px-3 py-6 text-center text-muted-foreground/70 text-xs gap-2">
                   {col.emptyState || <span>Sem registros</span>}
                 </div>
               )}
@@ -149,13 +159,14 @@ export function FullViewportKanban<T = any>({
 
             {/* ── Footer da Coluna (Fixo no rodapé da coluna) ── */}
             {col.footerAction && (
-              <div className="p-3 border-t border-border/40 bg-transparent shrink-0">
+              <div className="p-2 border-t border-border/40 bg-transparent shrink-0">
                 {col.footerAction}
               </div>
             )}
           </div>
         );
       })}
+        </div>
       </div>
     </div>
   );

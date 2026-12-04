@@ -3,7 +3,13 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowRight, ExternalLink, Loader2, ShieldCheck, Users } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { resolvePublicGroupCampaignInvite } from "@/services/whatsapp-groups.functions";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { collectClientAttribution, type ClientAttributionSnapshot } from "@/lib/attribution-collector";
+import {
+  registerPublicGroupClickSession,
+  resolvePublicGroupCampaignInvite,
+} from "@/services/whatsapp-groups.functions";
 
 export const Route = createFileRoute("/g/$slug")({
   head: () => ({ meta: [{ title: "Entrar no Grupo — Waesy" }] }),
@@ -29,35 +35,67 @@ function PublicGroupInvitePage() {
           slug: string;
           title: string;
           description: string | null;
+          activeGroupId?: string | null;
           activeGroupName: string;
           memberCount: number;
           overflowThreshold: number;
           maxCapacity: number;
           inviteUrl: string | null;
           rotated: boolean;
+          requiresPhonePreCapture?: boolean;
         };
     slug: string;
   };
   const [joining, setJoining] = useState(false);
+  const [phoneInput, setPhoneInput] = useState("");
+  const [phoneError, setPhoneError] = useState<string | null>(null);
+  const [attribution, setAttribution] = useState<ClientAttributionSnapshot | null>(null);
+
+  useEffect(() => {
+    setAttribution(collectClientAttribution());
+  }, []);
 
   const handleJoinGroup = async () => {
+    const cleanDigits = phoneInput.replace(/\D/g, "");
+    if (info.found && info.requiresPhonePreCapture && cleanDigits.length < 10) {
+      setPhoneError("Informe seu WhatsApp com DDD para liberar o acesso.");
+      return;
+    }
+    setPhoneError(null);
     setJoining(true);
     try {
-      const res = await resolvePublicGroupCampaignInvite({
-        data: { slug, incrementRedirect: true },
+      const attr = attribution || collectClientAttribution();
+      const res = await registerPublicGroupClickSession({
+        data: {
+          slug,
+          phone: cleanDigits.length >= 10 ? phoneInput.trim() : null,
+          fbp: attr.fbp || null,
+          fbc: attr.fbc || null,
+          fbclid: attr.fbclid || null,
+          ctwaClid: attr.ctwaClid || null,
+          utmSource: attr.utmSource || null,
+          utmMedium: attr.utmMedium || null,
+          utmCampaign: attr.utmCampaign || null,
+          utmContent: attr.utmContent || null,
+          utmTerm: attr.utmTerm || null,
+          campaignId: attr.campaignId || null,
+          adsetId: attr.adsetId || null,
+          adId: attr.adId || null,
+          deviceId: attr.deviceId || null,
+          landingUrl: attr.landingUrl || null,
+        },
       });
       if (res.found && res.inviteUrl && typeof window !== "undefined") {
         window.location.href = res.inviteUrl;
         return;
       }
+      if (info.found && info.inviteUrl && typeof window !== "undefined") {
+        window.location.href = info.inviteUrl;
+      }
     } finally {
       setJoining(false);
     }
   };
-
-  useEffect(() => {
-    // Pré-aquecimento silencioso sem redirecionar automaticamente sem clique
-  }, []);
 
   if (!info.found) {
     return (
@@ -116,20 +154,45 @@ function PublicGroupInvitePage() {
         </div>
 
         {info.inviteUrl ? (
-          <Button
-            type="button"
-            onClick={handleJoinGroup}
-            disabled={joining}
-            className="h-11 min-h-11 w-full text-sm font-semibold gap-2 focus-visible:ring-2 focus-visible:ring-primary"
-          >
-            {joining ? (
-              <Loader2 className="size-4 animate-spin motion-reduce:animate-none motion-reduce:transition-none" />
-            ) : (
-              <ArrowRight className="size-4" />
-            )}
-            <span>Entrar no Grupo no WhatsApp</span>
-            <ExternalLink className="size-4" />
-          </Button>
+          <div className="space-y-3">
+            <div className="space-y-2">
+              <Label htmlFor="group-whatsapp-phone" className="text-xs font-medium text-foreground">
+                {info.requiresPhonePreCapture ? "Seu WhatsApp" : "Seu WhatsApp (opcional)"}
+              </Label>
+              <Input
+                id="group-whatsapp-phone"
+                type="tel"
+                inputMode="tel"
+                autoComplete="tel"
+                placeholder="(49) 99999-9999"
+                value={phoneInput}
+                onChange={(e) => {
+                  setPhoneInput(e.target.value);
+                  if (phoneError) setPhoneError(null);
+                }}
+                className="h-11 min-h-11 text-base sm:text-sm focus-visible:ring-2 focus-visible:ring-primary"
+              />
+              {phoneError && (
+                <p className="text-xs text-destructive" role="alert">
+                  {phoneError}
+                </p>
+              )}
+            </div>
+            <Button
+              type="button"
+              onClick={handleJoinGroup}
+              disabled={joining}
+              className="h-11 min-h-11 w-full text-sm font-semibold gap-2 focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              {joining ? (
+                <Loader2 className="size-4 animate-spin motion-reduce:animate-none motion-reduce:transition-none" />
+              ) : (
+                <ArrowRight className="size-4" />
+              )}
+              <span>Entrar no Grupo</span>
+              <ExternalLink className="size-4" />
+            </Button>
+          </div>
         ) : (
           <div className="rounded-xl border border-border/60 bg-muted/40 p-4 text-center text-xs text-muted-foreground">
             O link do WhatsApp está sendo provisionado pelo administrador. Tente novamente em instantes.

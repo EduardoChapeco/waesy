@@ -369,6 +369,7 @@ export async function enforceContactWhatsAppOptOut(params: {
           whatsapp_opt_out_at: nowIso,
           whatsapp_opt_out_reason: matchedPhrase,
           status: "lost",
+          pipeline_stage: "lost",
           updated_at: nowIso,
         })
         .eq("store_id", storeId)
@@ -593,7 +594,24 @@ export async function checkStoreBusinessHoursAndAutoReply(input: {
 }
 
 export async function dispatchWhatsAppInboundFlows(input: { storeId: string; instanceId: string | null; provider: string; threadId: string; identityId: string; phone: string; text: string; eventId?: string | null; payload: Record<string, any> }) {
+  const rawRemote = String(input.payload?.key?.remoteJid || input.payload?.remoteJid || input.phone || "").toLowerCase();
+  if (rawRemote.endsWith("@g.us") || rawRemote.endsWith("@newsletter") || input.payload?.isGroup === true) {
+    return [];
+  }
   const db = getServerClient();
+  try {
+    const { resolveContactCaptureSuppression } = await import("@/lib/whatsapp-contact-suppression.server");
+    const suppression = await resolveContactCaptureSuppression(db, {
+      storeId: input.storeId,
+      identityId: input.identityId || null,
+      phone: input.phone || null,
+    });
+    if (suppression.suppressed) {
+      return [];
+    }
+  } catch {
+    // Segue em ambientes sem tabela de supressão
+  }
   const { data: flows, error } = await db.from("store_workflows").select("id, nodes, edges, entry_conditions, workflow_version, execution_count, channel_instance_id, trigger_type, channel").eq("store_id", input.storeId).eq("status", "active");
   if (error) throw new Error(`flow_lookup_failed:${error.message}`);
   const results: Array<{ workflowId: string; runId?: string; status: string; error?: string }> = [];

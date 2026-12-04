@@ -24,9 +24,13 @@ import {
   ClipboardList,
   CheckCircle2,
   Bookmark,
+  SlidersHorizontal,
+  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/state/states";
 import {
@@ -591,35 +595,130 @@ function CalendarioEditorialPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={channelGroupFilter}
-              onChange={(e) => setChannelGroupFilter(e.target.value)}
-              aria-label="Filtrar por canal"
-              className="h-11 sm:h-9 rounded-lg border border-border bg-background px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <option value="all">Todos os canais</option>
-              <option value="instagram">Instagram</option>
-              <option value="whatsapp">WhatsApp</option>
-              <option value="app">App & Vitrine</option>
-              <option value="google">Google Meu Negócio</option>
-              <option value="email">E-mail Marketing</option>
-            </select>
+            {(() => {
+              const editorialFilterCount =
+                (channelGroupFilter !== "all" ? 1 : 0) + (statusFilter !== "all" ? 1 : 0);
+              const channelLabels: Record<string, string> = {
+                instagram: "Instagram",
+                whatsapp: "WhatsApp",
+                app: "App & Vitrine",
+                google: "Google Meu Negócio",
+                email: "E-mail Marketing",
+              };
+              const statusLabel =
+                statusFilter !== "all"
+                  ? EDITORIAL_STATUS_META[statusFilter as EditorialStatus]?.label || statusFilter
+                  : null;
+              return (
+                <>
+                  <Popover>
+                    <PopoverTrigger asChild>
+                      <Button
+                        type="button"
+                        variant={editorialFilterCount > 0 ? "secondary" : "outline"}
+                        size="sm"
+                        className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium border-border/70 gap-2 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <SlidersHorizontal className="size-3.5 text-muted-foreground" />
+                        <span>Filtros</span>
+                        {editorialFilterCount > 0 && (
+                          <span className="px-1 h-5 min-w-5 inline-flex items-center justify-center rounded-md bg-primary text-primary-foreground text-3xs font-mono font-bold tabular-nums">
+                            {editorialFilterCount}
+                          </span>
+                        )}
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent align="end" className="w-72 p-4 space-y-3">
+                      <div className="flex items-center justify-between border-b border-border/60 pb-2">
+                        <span className="text-xs font-semibold text-foreground">Filtros</span>
+                        {editorialFilterCount > 0 && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => {
+                              setChannelGroupFilter("all");
+                              setStatusFilter("all");
+                            }}
+                            className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+                          >
+                            Limpar
+                          </Button>
+                        )}
+                      </div>
 
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              aria-label="Filtrar por status"
-              className="h-11 sm:h-9 rounded-lg border border-border bg-background px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <option value="all">Todos os status</option>
-              {(Object.entries(EDITORIAL_STATUS_META) as Array<[EditorialStatus, { label: string }]>).map(
-                ([stKey, meta]) => (
-                  <option key={stKey} value={stKey}>
-                    {meta.label}
-                  </option>
-                ),
-              )}
-            </select>
+                      <div className="space-y-3">
+                        <div className="space-y-1">
+                          <span className="text-2xs font-medium text-muted-foreground">Canal</span>
+                          <Select value={channelGroupFilter} onValueChange={setChannelGroupFilter}>
+                            <SelectTrigger
+                              aria-label="Filtrar por canal"
+                              className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 text-xs rounded-lg bg-card border-border/70 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              <SelectValue placeholder="Todos os canais" />
+                            </SelectTrigger>
+                            <SelectContent className="rounded-lg">
+                              <SelectItem value="all" className="text-xs">Todos os canais</SelectItem>
+                              <SelectItem value="instagram" className="text-xs">Instagram</SelectItem>
+                              <SelectItem value="whatsapp" className="text-xs">WhatsApp</SelectItem>
+                              <SelectItem value="app" className="text-xs">App & Vitrine</SelectItem>
+                              <SelectItem value="google" className="text-xs">Google Meu Negócio</SelectItem>
+                              <SelectItem value="email" className="text-xs">E-mail Marketing</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+
+                        <div className="space-y-1">
+                          <span className="text-2xs font-medium text-muted-foreground">Status</span>
+                          <Select value={statusFilter} onValueChange={setStatusFilter}>
+                            <SelectTrigger
+                              aria-label="Filtrar por status"
+                              className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 text-xs rounded-lg bg-card border-border/70 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              <SelectValue placeholder="Todos os status" />
+                            </SelectTrigger>
+                            <SelectContent className="rounded-lg">
+                              <SelectItem value="all" className="text-xs">Todos os status</SelectItem>
+                              {(Object.entries(EDITORIAL_STATUS_META) as Array<[EditorialStatus, { label: string }]>).map(
+                                ([stKey, meta]) => (
+                                  <SelectItem key={stKey} value={stKey} className="text-xs">
+                                    {meta.label}
+                                  </SelectItem>
+                                ),
+                              )}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </div>
+                    </PopoverContent>
+                  </Popover>
+
+                  {channelGroupFilter !== "all" && (
+                    <button
+                      type="button"
+                      onClick={() => setChannelGroupFilter("all")}
+                      aria-label={`Remover filtro Canal: ${channelLabels[channelGroupFilter] || channelGroupFilter}`}
+                      className="inline-flex items-center gap-1 h-11 min-h-11 sm:h-8 sm:min-h-8 px-3 rounded-full border border-border/80 bg-muted/50 hover:bg-muted text-xs font-medium text-foreground transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <span>Canal: {channelLabels[channelGroupFilter] || channelGroupFilter}</span>
+                      <X className="size-3 text-muted-foreground" />
+                    </button>
+                  )}
+
+                  {statusLabel && (
+                    <button
+                      type="button"
+                      onClick={() => setStatusFilter("all")}
+                      aria-label={`Remover filtro Status: ${statusLabel}`}
+                      className="inline-flex items-center gap-1 h-11 min-h-11 sm:h-8 sm:min-h-8 px-3 rounded-full border border-border/80 bg-muted/50 hover:bg-muted text-xs font-medium text-foreground transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <span>Status: {statusLabel}</span>
+                      <X className="size-3 text-muted-foreground" />
+                    </button>
+                  )}
+                </>
+              );
+            })()}
           </div>
         </div>
       )}

@@ -222,7 +222,7 @@ function CheckoutPageContent({ loaderData }: { loaderData: any }) {
           i.item_type === "travel" ||
           i.package_type ||
           i.travel_data ||
-          /tour|viag|turis|travel|hotel|pousad|guia|excurs|passeio|roteir|passag|aereo|cruzeir|resort|ilheus|porto seguro|salvador|gramado|natal|maceio|fortaleza|cancun|paris|orlando|disney/i.test(
+          /tour|viag|turis|travel|hotel|pousad|guia|excurs|passeio|roteir|passag|aereo|cruzeir|resort/i.test(
             i.productTitle || i.title || ""
           )
       )

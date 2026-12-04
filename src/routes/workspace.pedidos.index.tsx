@@ -2,12 +2,14 @@ import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { useWindowSizeClass } from "@/hooks/use-mobile";
 import { useState, useMemo } from "react";
 import { toast } from "sonner";
-import { ShoppingBag, Search, MoreVertical, Eye, CheckCircle2, Truck, PackageCheck, XCircle, ReceiptText, Clock, Filter, Volume2, VolumeX, Printer, LayoutGrid, List, ChefHat, ArrowRight, Plane, Compass, FileText, Layers, Users, Calendar, MessageCircle, Store, Ticket, BadgeAlert, ArrowUpRight } from 'lucide-react';
+import { ShoppingBag, Search, MoreVertical, Eye, CheckCircle2, Truck, PackageCheck, XCircle, ReceiptText, Clock, Filter, Volume2, VolumeX, Printer, LayoutGrid, List, ChefHat, ArrowRight, Plane, Compass, FileText, Layers, Users, Calendar, MessageCircle, Store, Ticket, BadgeAlert, ArrowUpRight, SlidersHorizontal, X } from 'lucide-react';
 
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { formatHumanOrderId } from "@/lib/order-id";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { ChannelBadge } from "@/components/commerce/channel-badge";
@@ -460,22 +462,21 @@ function AdminOrdersPage() {
  <div className="space-y-4">
  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 items-stretch">
  {/* Coluna 1: Novas Reservas & Pendentes de Pagamento */}
- <div className="space-y-3 p-3 rounded-2xl bg-muted/50 dark:bg-muted/30 min-h-144 flex flex-col justify-between">
- <div className="space-y-3">
- <div className="flex items-center justify-between px-1 pb-2">
+ <div className="rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 min-h-144 flex flex-col overflow-hidden">
+ <div className="flex items-center justify-between px-4 py-3 border-b border-border/40 shrink-0">
  <div className="flex items-center gap-2">
- <span className="size-2.5 rounded-full bg-warning animate-pulse motion-reduce:animate-none" />
- <h3 className="text-sm font-bold text-foreground">Novas Reservas</h3>
+ <span className="size-2 rounded-full bg-warning animate-pulse motion-reduce:animate-none" />
+ <h3 className="text-xs font-semibold text-foreground">Novas Reservas</h3>
  </div>
- <Badge variant="secondary" className="font-bold text-xs bg-card">
+ <Badge variant="secondary" className="font-mono font-semibold text-2xs tabular-nums h-5 px-2 rounded-md border border-border/50 bg-background/80 text-muted-foreground">
  {newOrders.length}
  </Badge>
  </div>
 
- <div className="space-y-3">
+ <div className="p-3 space-y-3 flex-1 overflow-y-auto overscroll-contain scrollbar-waesy">
  {newOrders.length === 0 ? (
- <div className="py-12 rounded-xl bg-card text-center text-xs text-muted-foreground">
- Nenhuma nova reserva pendente de pagamento
+ <div className="min-h-24 flex items-center justify-center py-6 px-3 text-center text-xs text-muted-foreground/70 select-none">
+ Sem novas reservas
  </div>
  ) : (
  newOrders.map((order) => {
@@ -561,25 +562,23 @@ function AdminOrdersPage() {
  )}
  </div>
  </div>
- </div>
 
  {/* Coluna 2: Em Emissão (Aéreo & Hospedagem) */}
- <div className="space-y-3 p-3 rounded-2xl bg-muted/50 dark:bg-muted/30 min-h-144 flex flex-col justify-between">
- <div className="space-y-3">
- <div className="flex items-center justify-between px-1 pb-2">
+ <div className="rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 min-h-144 flex flex-col overflow-hidden">
+ <div className="flex items-center justify-between px-4 py-3 border-b border-border/40 shrink-0">
  <div className="flex items-center gap-2">
- <span className="size-2.5 rounded-full bg-primary" />
- <h3 className="text-sm font-bold text-foreground">Em Emissão</h3>
+ <span className="size-2 rounded-full bg-primary" />
+ <h3 className="text-xs font-semibold text-foreground">Em Emissão</h3>
  </div>
- <Badge variant="secondary" className="font-bold text-xs bg-card">
+ <Badge variant="secondary" className="font-mono font-semibold text-2xs tabular-nums h-5 px-2 rounded-md border border-border/50 bg-background/80 text-muted-foreground">
  {processingOrders.length}
  </Badge>
  </div>
 
- <div className="space-y-3">
+ <div className="p-3 space-y-3 flex-1 overflow-y-auto overscroll-contain scrollbar-waesy">
  {processingOrders.length === 0 ? (
- <div className="py-12 rounded-xl bg-card text-center text-xs text-muted-foreground">
- Nenhuma viagem em processo de emissão
+ <div className="min-h-24 flex items-center justify-center py-6 px-3 text-center text-xs text-muted-foreground/70 select-none">
+ Sem viagens em emissão
  </div>
  ) : (
  processingOrders.map((order) => {
@@ -642,25 +641,23 @@ function AdminOrdersPage() {
  )}
  </div>
  </div>
- </div>
 
  {/* Coluna 3: Vouchers Emitidos & Prontos p/ Embarque */}
- <div className="space-y-3 p-3 rounded-2xl bg-muted/50 dark:bg-muted/30 min-h-144 flex flex-col justify-between">
- <div className="space-y-3">
- <div className="flex items-center justify-between px-1 pb-2">
+ <div className="rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 min-h-144 flex flex-col overflow-hidden">
+ <div className="flex items-center justify-between px-4 py-3 border-b border-border/40 shrink-0">
  <div className="flex items-center gap-2">
- <span className="size-2.5 rounded-full bg-success" />
- <h3 className="text-sm font-bold text-foreground">Vouchers Emitidos</h3>
+ <span className="size-2 rounded-full bg-success" />
+ <h3 className="text-xs font-semibold text-foreground">Vouchers Emitidos</h3>
  </div>
- <Badge variant="secondary" className="font-bold text-xs bg-card">
+ <Badge variant="secondary" className="font-mono font-semibold text-2xs tabular-nums h-5 px-2 rounded-md border border-border/50 bg-background/80 text-muted-foreground">
  {readyOrders.length}
  </Badge>
  </div>
 
- <div className="space-y-3">
+ <div className="p-3 space-y-3 flex-1 overflow-y-auto overscroll-contain scrollbar-waesy">
  {readyOrders.length === 0 ? (
- <div className="py-12 rounded-xl bg-card text-center text-xs text-muted-foreground">
- Nenhum voucher aguardando embarque
+ <div className="min-h-24 flex items-center justify-center py-6 px-3 text-center text-xs text-muted-foreground/70 select-none">
+ Sem vouchers pendentes
  </div>
  ) : (
  readyOrders.map((order) => (
@@ -716,25 +713,23 @@ function AdminOrdersPage() {
  )}
  </div>
  </div>
- </div>
 
  {/* Coluna 4: Viagens Concluídas & Pós-Venda */}
- <div className="space-y-3 p-3 rounded-2xl bg-muted/50 dark:bg-muted/30 min-h-144 flex flex-col justify-between">
- <div className="space-y-3">
- <div className="flex items-center justify-between px-1 pb-2">
+ <div className="rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 min-h-144 flex flex-col overflow-hidden">
+ <div className="flex items-center justify-between px-4 py-3 border-b border-border/40 shrink-0">
  <div className="flex items-center gap-2">
- <span className="size-2.5 rounded-full bg-primary" />
- <h3 className="text-sm font-bold text-foreground">Viagens Concluídas</h3>
+ <span className="size-2 rounded-full bg-primary" />
+ <h3 className="text-xs font-semibold text-foreground">Viagens Concluídas</h3>
  </div>
- <Badge variant="secondary" className="font-bold text-xs bg-card">
+ <Badge variant="secondary" className="font-mono font-semibold text-2xs tabular-nums h-5 px-2 rounded-md border border-border/50 bg-background/80 text-muted-foreground">
  {completedOrders.length}
  </Badge>
  </div>
 
- <div className="space-y-3">
+ <div className="p-3 space-y-3 flex-1 overflow-y-auto overscroll-contain scrollbar-waesy">
  {completedOrders.length === 0 ? (
- <div className="py-12 rounded-xl bg-card text-center text-xs text-muted-foreground">
- Nenhuma viagem concluída recentemente
+ <div className="min-h-24 flex items-center justify-center py-6 px-3 text-center text-xs text-muted-foreground/70 select-none">
+ Sem viagens concluídas
  </div>
  ) : (
  completedOrders.slice(0, 5).map((order) => (
@@ -768,7 +763,6 @@ function AdminOrdersPage() {
  </div>
  ))
  )}
- </div>
  </div>
  </div>
  </div>
@@ -1030,24 +1024,6 @@ function AdminOrdersPage() {
  </Tabs>
 
  <div className="flex items-center gap-2 w-full lg:w-auto min-w-0">
-              {/* Select visível apenas no Desktop */}
-              <select
-                value={channelFilter}
-                onChange={(e) => setChannelFilter(e.target.value)}
-                className="hidden sm:inline-flex h-11 min-h-11 rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary w-44 shrink-0"
-              >
-                <option value="all">Todos os Canais</option>
-                <option value="waesy_app">App Waesy</option>
-                <option value="whatsapp">WhatsApp</option>
-                <option value="mercadolivre">Mercado Livre</option>
-                <option value="ifood">iFood</option>
-                <option value="shopee">Shopee</option>
-                <option value="amazon">Amazon</option>
-                <option value="magalu">Magalu</option>
-                <option value="online_store">Loja Online</option>
-                <option value="pos">Balcão / PDV</option>
-              </select>
-
               {/* Input de busca flexível */}
               <div className="relative flex-1 min-w-0 sm:w-64 sm:flex-initial">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
@@ -1055,8 +1031,82 @@ function AdminOrdersPage() {
                   placeholder={isTourism ? "Buscar passageiro ou token..." : "Buscar por código ou cliente..."}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="pl-9 h-11 min-h-11 text-xs rounded-lg w-full"
+                  className="pl-9 h-11 min-h-11 sm:h-9 sm:min-h-9 text-xs rounded-lg w-full"
                 />
+              </div>
+
+              {/* Botão de Filtros no Desktop (Popover canônico — sem select solto) */}
+              <div className="hidden sm:flex items-center gap-2 shrink-0">
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button
+                      type="button"
+                      variant={channelFilter !== "all" ? "secondary" : "outline"}
+                      size="sm"
+                      className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium border-border/70 gap-2 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <SlidersHorizontal className="size-3.5 text-muted-foreground" />
+                      <span>Filtros</span>
+                      {channelFilter !== "all" && (
+                        <span className="px-1 h-5 min-w-5 inline-flex items-center justify-center rounded-md bg-primary text-primary-foreground text-3xs font-mono font-bold tabular-nums">
+                          1
+                        </span>
+                      )}
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent align="end" className="w-72 p-4 space-y-3">
+                    <div className="flex items-center justify-between border-b border-border/60 pb-2">
+                      <span className="text-xs font-semibold text-foreground">Filtros</span>
+                      {channelFilter !== "all" && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setChannelFilter("all")}
+                          className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+                        >
+                          Limpar
+                        </Button>
+                      )}
+                    </div>
+                    <div className="space-y-1">
+                      <span className="text-2xs font-medium text-muted-foreground">Canal de Venda</span>
+                      <Select value={channelFilter} onValueChange={setChannelFilter}>
+                        <SelectTrigger
+                          aria-label="Filtrar por canal de venda"
+                          className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 text-xs rounded-lg bg-card border-border/70 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <SelectValue placeholder="Todos os Canais" />
+                        </SelectTrigger>
+                        <SelectContent className="rounded-lg">
+                          <SelectItem value="all" className="text-xs">Todos os Canais</SelectItem>
+                          <SelectItem value="waesy_app" className="text-xs">App Waesy</SelectItem>
+                          <SelectItem value="whatsapp" className="text-xs">WhatsApp</SelectItem>
+                          <SelectItem value="mercadolivre" className="text-xs">Mercado Livre</SelectItem>
+                          <SelectItem value="ifood" className="text-xs">iFood</SelectItem>
+                          <SelectItem value="shopee" className="text-xs">Shopee</SelectItem>
+                          <SelectItem value="amazon" className="text-xs">Amazon</SelectItem>
+                          <SelectItem value="magalu" className="text-xs">Magalu</SelectItem>
+                          <SelectItem value="online_store" className="text-xs">Loja Online</SelectItem>
+                          <SelectItem value="pos" className="text-xs">Balcão / PDV</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </PopoverContent>
+                </Popover>
+                {channelFilter !== "all" && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setChannelFilter("all")}
+                    aria-label="Limpar filtro de canal"
+                    className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-2 rounded-lg text-xs text-muted-foreground hover:text-foreground gap-1 cursor-pointer"
+                  >
+                    <X className="size-3.5" />
+                    <span>Limpar</span>
+                  </Button>
+                )}
               </div>
 
               {/* Botão de Filtros no Mobile (Abre Bottom Sheet) */}

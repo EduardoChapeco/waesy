@@ -2,7 +2,7 @@ import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-r
 import { useState, useEffect } from "react";
 import { z } from "zod";
 import { Search, Store, Save, Loader2, Building2, Phone, Mail, MapPin, Clock, ShieldCheck, FileText, Upload, Image as ImageIcon, Check, CheckCircle2, ExternalLink, ChevronRight, Plus, Trash2, HelpCircle, Package, Truck, Bike, Users, CreditCard, ListChecks, AlertTriangle, Globe, History, RefreshCw } from 'lucide-react';
-import { getStoreSettings, saveStoreSettings, getWorkingHours, saveWorkingHours, getPolicies, savePolicies, getStoreSeo, saveStoreSeo, getPaymentSettings, savePaymentSettings, executeHardRefresh } from "@/services/store.functions";
+import { getStoreSettings, saveStoreSettings, getWorkingHours, saveWorkingHours, getPolicies, savePolicies, getStoreSeo, saveStoreSeo, getPaymentSettings, savePaymentSettings, executeHardRefresh, getHardRefreshPreview } from "@/services/store.functions";
 import { getAuditLog } from "@/services/audit.functions";
 import { lookupCnpj, lookupCep } from "@/services/public-apis.functions";
 import { listManualPaymentMethods, saveManualPaymentMethod, deleteManualPaymentMethod } from "@/services/payment.functions";
@@ -28,6 +28,13 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { getNicheSemantics } from "@/lib/niches/niche-semantics";
 import { MultiBrandEcosystemGovernanceCard } from "@/components/workspace/multi-brand-ecosystem-governance-card";
+import { clearAllChatClientCache } from "@/lib/chat-client-cache";
+import {
+  CANONICAL_HARD_REFRESH_CONFIRM_PHRASE,
+  isValidHardRefreshConfirmText,
+  type HardRefreshPreview,
+  type HardRefreshResult,
+} from "@/lib/hard-refresh-utils";
 
 export const ConfigTabSearchSchema = z.object({
   tab: z
@@ -301,7 +308,31 @@ function WorkspaceConfiguracoesContent({
   // REG-01: Zona de Perigo (Hard Refresh)
   const [hardRefreshText, setHardRefreshText] = useState("");
   const [hardRefreshIncludeCatalog, setHardRefreshIncludeCatalog] = useState(false);
+  const [hardRefreshIncludeWhatsapp, setHardRefreshIncludeWhatsapp] = useState(true);
   const [isRefreshingAccount, setIsRefreshingAccount] = useState(false);
+  const [hardRefreshError, setHardRefreshError] = useState<string | null>(null);
+  const [hardRefreshResult, setHardRefreshResult] = useState<HardRefreshResult | null>(null);
+  const [hardRefreshPreview, setHardRefreshPreview] = useState<HardRefreshPreview | null>(null);
+  const [hardRefreshPreviewLoading, setHardRefreshPreviewLoading] = useState(false);
+  const [hardRefreshPreviewError, setHardRefreshPreviewError] = useState<string | null>(null);
+  const [hardRefreshPreviewLoadedOnce, setHardRefreshPreviewLoadedOnce] = useState(false);
+  const isHardRefreshConfirmValid = isValidHardRefreshConfirmText(hardRefreshText);
+
+  const loadHardRefreshPreview = async () => {
+    setHardRefreshPreviewLoading(true);
+    setHardRefreshPreviewError(null);
+    try {
+      const preview = await getHardRefreshPreview({
+        data: { storeId: store?.id || undefined },
+      });
+      setHardRefreshPreview(preview);
+      setHardRefreshPreviewLoadedOnce(true);
+    } catch (err: any) {
+      setHardRefreshPreviewError(err?.message || "Não foi possível inspecionar os dados atuais da conta.");
+    } finally {
+      setHardRefreshPreviewLoading(false);
+    }
+  };
 
   const loadAuditLogs = async () => {
     setAuditLoading(true);
@@ -318,8 +349,13 @@ function WorkspaceConfiguracoesContent({
   };
 
   useEffect(() => {
-    if (activeTab === "sistema" && !auditLoadedOnce && !auditLoading) {
-      void loadAuditLogs();
+    if (activeTab === "sistema") {
+      if (!auditLoadedOnce && !auditLoading) {
+        void loadAuditLogs();
+      }
+      if (!hardRefreshPreviewLoadedOnce && !hardRefreshPreviewLoading) {
+        void loadHardRefreshPreview();
+      }
     }
   }, [activeTab]);
 
@@ -365,23 +401,43 @@ function WorkspaceConfiguracoesContent({
   };
 
   const handleHardRefresh = async () => {
-    if (hardRefreshText !== "CONFIRMAR EXCLUSAO TOTAL") {
-      toast.error("Frase de segurança incorreta.");
+    if (!isValidHardRefreshConfirmText(hardRefreshText)) {
+      const msg = `Frase de segurança incorreta. Digite exatamente: ${CANONICAL_HARD_REFRESH_CONFIRM_PHRASE}`;
+      setHardRefreshError(msg);
+      toast.error(msg);
       return;
     }
     setIsRefreshingAccount(true);
+    setHardRefreshError(null);
+    setHardRefreshResult(null);
     try {
-      const res: any = await executeHardRefresh({
+      const res = (await executeHardRefresh({
         data: {
           confirmText: hardRefreshText,
+          storeId: store?.id || undefined,
           includeCatalog: hardRefreshIncludeCatalog,
+          includeWhatsappMetadata: hardRefreshIncludeWhatsapp,
         },
-      });
-      toast.success(res?.message || "Dados operacionais zerados com sucesso.");
+      })) as HardRefreshResult;
+      clearAllChatClientCache();
+      const activeQueryClient = (router as any)?.options?.context?.queryClient;
+      if (activeQueryClient) {
+        activeQueryClient.removeQueries?.({ queryKey: ["workspace"] });
+        activeQueryClient.clear?.();
+      }
+      setHardRefreshResult(res);
       setHardRefreshText("");
+      toast.success(
+        res?.message ||
+          `Dados operacionais zerados (${res?.total_rows_deleted ?? 0} registros removidos).`,
+      );
       router.invalidate();
+      void loadAuditLogs();
+      void loadHardRefreshPreview();
     } catch (err: any) {
-      toast.error(err?.message || "Erro ao executar Hard Refresh.");
+      const errMsg = err?.message || "Erro ao executar Hard Refresh.";
+      setHardRefreshError(errMsg);
+      toast.error(errMsg);
     } finally {
       setIsRefreshingAccount(false);
     }
@@ -2765,49 +2821,133 @@ function WorkspaceConfiguracoesContent({
    </Card>
 
    {/* REG-01: Zona de Perigo — Zerar Dados da Conta */}
-   <Card className="p-6 rounded-2xl border-destructive/30 bg-card space-y-5">
+   <Card className="p-6 rounded-2xl border-destructive/30 bg-card space-y-4">
      <div className="pb-4 border-b border-destructive/20 space-y-1">
-       <h2 className="text-base font-semibold text-destructive flex items-center gap-2">
-         <AlertTriangle className="size-4" />
-         <span>Zona de Perigo</span>
-       </h2>
+       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+         <h2 className="text-base font-semibold text-destructive flex items-center gap-2">
+           <AlertTriangle className="size-4" />
+           <span>Zona de Perigo</span>
+         </h2>
+         <Button
+           type="button"
+           variant="outline"
+           disabled={hardRefreshPreviewLoading}
+           onClick={loadHardRefreshPreview}
+           className="h-11 min-h-11 rounded-xl text-xs font-semibold px-4 focus-visible:ring-2"
+         >
+           <RefreshCw className={cn("size-4 mr-2", hardRefreshPreviewLoading && "animate-spin")} />
+           Verificar Dados Atuais
+         </Button>
+       </div>
        <p className="text-xs text-muted-foreground leading-relaxed">
-         Zera os dados operacionais desta conta (leads, CRM, vendas, pedidos, orçamentos, viagens, propostas, contratos, financeiro e conversas), preservando seu login, equipe e configurações da empresa.
+         Zera os dados operacionais desta conta (leads, CRM, tarefas, vendas, pedidos, cotações, viagens, propostas, vouchers, contratos, financeiro, e-mail e conversas), preservando seu login, equipe, conexão WhatsApp e configurações da empresa.
        </p>
      </div>
 
-     <div className="flex items-center justify-between gap-4 p-4 rounded-xl bg-muted/30 border border-border/60">
-       <div className="space-y-1">
-         <Label htmlFor="hard-refresh-catalog" className="text-xs font-semibold text-foreground cursor-pointer">
-           Também apagar catálogo de pacotes, produtos e categorias
-         </Label>
-         <p className="text-xs text-muted-foreground">
-           Mantenha desmarcado para preservar seus pacotes e produtos cadastrados.
-         </p>
+     {/* Inventário pré-reset em tempo real */}
+     {hardRefreshPreviewLoading && !hardRefreshPreview ? (
+       <div className="p-4 rounded-xl bg-muted/30 flex items-center gap-2 text-xs text-muted-foreground">
+         <Loader2 className="size-4 animate-spin" />
+         <span>Inspecionando registros operacionais da conta...</span>
        </div>
-       <Switch
-         id="hard-refresh-catalog"
-         checked={hardRefreshIncludeCatalog}
-         onCheckedChange={setHardRefreshIncludeCatalog}
-       />
+     ) : hardRefreshPreviewError ? (
+       <div role="alert" className="p-4 rounded-xl bg-destructive/5 border border-destructive/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+         <p className="text-xs text-destructive break-words">{hardRefreshPreviewError}</p>
+         <Button type="button" variant="outline" onClick={loadHardRefreshPreview} className="h-11 min-h-11 rounded-xl text-xs focus-visible:ring-2">
+           Tentar novamente
+         </Button>
+       </div>
+     ) : hardRefreshPreview ? (
+       <div className="p-4 rounded-xl bg-muted/30 space-y-2">
+         <div className="flex flex-wrap items-center justify-between gap-2">
+           <p className="text-xs font-semibold text-foreground">
+             Diagnóstico atual da conta
+           </p>
+           <div className="flex flex-wrap items-center gap-2">
+             <Badge variant="outline" className="font-mono text-xs tabular-nums">
+               {hardRefreshPreview.total_operational} operacionais
+             </Badge>
+             <Badge variant="outline" className="font-mono text-xs tabular-nums">
+               {hardRefreshPreview.total_catalog} catálogo
+             </Badge>
+           </div>
+         </div>
+         {hardRefreshPreview.total_operational === 0 && hardRefreshPreview.total_catalog === 0 ? (
+           <p className="text-xs text-muted-foreground">
+             Nenhum registro operacional ou de catálogo pendente nesta conta.
+           </p>
+         ) : (
+           <p className="text-xs text-muted-foreground tabular-nums">
+             Leads: {hardRefreshPreview.counts.leads} · Clientes: {hardRefreshPreview.counts.customers} · Conversas: {hardRefreshPreview.counts.chat_threads} · WhatsApp: {hardRefreshPreview.counts.whatsapp_records} · Cotações: {hardRefreshPreview.counts.quotes} · Propostas: {hardRefreshPreview.counts.proposals} · Viagens: {hardRefreshPreview.counts.trips} · Tarefas: {hardRefreshPreview.counts.tasks} · Contratos: {hardRefreshPreview.counts.contracts} · Financeiro: {hardRefreshPreview.counts.financial} · Pedidos: {hardRefreshPreview.counts.orders} · Catálogo: {hardRefreshPreview.counts.catalog}
+           </p>
+         )}
+         {!hardRefreshPreview.can_execute && (
+           <p role="alert" className="text-xs font-semibold text-destructive">
+             Seu perfil atual ({hardRefreshPreview.actor_role}) não tem permissão de proprietário para zerar os dados desta empresa.
+           </p>
+         )}
+       </div>
+     ) : null}
+
+     <div className="space-y-3">
+       <div className="flex items-center justify-between gap-4 p-4 rounded-xl bg-muted/30">
+         <div className="space-y-1">
+           <Label htmlFor="hard-refresh-whatsapp" className="text-xs font-semibold text-foreground cursor-pointer">
+             Limpar contatos, grupos e histórico de webhooks WhatsApp
+           </Label>
+           <p className="text-xs text-muted-foreground">
+             Remove contatos sincronizados, eventos de webhook e filas mantendo a conexão ativa do número.
+           </p>
+         </div>
+         <Switch
+           id="hard-refresh-whatsapp"
+           checked={hardRefreshIncludeWhatsapp}
+           onCheckedChange={setHardRefreshIncludeWhatsapp}
+         />
+       </div>
+
+       <div className="flex items-center justify-between gap-4 p-4 rounded-xl bg-muted/30">
+         <div className="space-y-1">
+           <Label htmlFor="hard-refresh-catalog" className="text-xs font-semibold text-foreground cursor-pointer">
+             Também apagar catálogo de pacotes, produtos e categorias
+           </Label>
+           <p className="text-xs text-muted-foreground">
+             Mantenha desmarcado para preservar seus pacotes, ofertas e produtos cadastrados.
+           </p>
+         </div>
+         <Switch
+           id="hard-refresh-catalog"
+           checked={hardRefreshIncludeCatalog}
+           onCheckedChange={setHardRefreshIncludeCatalog}
+         />
+       </div>
      </div>
 
      <div className="space-y-2">
        <Label htmlFor="hard-refresh-confirm" className="text-xs font-bold text-destructive">
-         Para confirmar a exclusão irreversível, digite exatamente: CONFIRMAR EXCLUSAO TOTAL
+         Para confirmar a exclusão irreversível, digite: {CANONICAL_HARD_REFRESH_CONFIRM_PHRASE}
        </Label>
        <div className="flex flex-col sm:flex-row gap-3">
          <Input
            id="hard-refresh-confirm"
            value={hardRefreshText}
-           onChange={(e) => setHardRefreshText(e.target.value)}
-           placeholder="CONFIRMAR EXCLUSAO TOTAL"
-           className="h-11 min-h-11 max-w-md border-destructive/40 text-xs font-mono rounded-xl"
+           aria-describedby="hard-refresh-confirm-hint"
+           aria-invalid={hardRefreshText.trim().length > 0 && !isHardRefreshConfirmValid}
+           onChange={(e) => {
+             setHardRefreshText(e.target.value);
+             if (hardRefreshError) setHardRefreshError(null);
+           }}
+           placeholder={CANONICAL_HARD_REFRESH_CONFIRM_PHRASE}
+           className="h-11 min-h-11 max-w-md border-destructive/40 text-xs font-mono rounded-xl focus-visible:ring-2"
          />
          <Button
            type="button"
            variant="destructive"
-           disabled={isRefreshingAccount || hardRefreshText !== "CONFIRMAR EXCLUSAO TOTAL"}
+           disabled={
+             isRefreshingAccount ||
+             !isHardRefreshConfirmValid ||
+             hardRefreshPreview?.can_execute === false
+           }
            onClick={handleHardRefresh}
            className="h-11 min-h-11 rounded-xl text-xs font-semibold px-5 focus-visible:ring-2"
          >
@@ -2821,7 +2961,40 @@ function WorkspaceConfiguracoesContent({
            )}
          </Button>
        </div>
+       {hardRefreshText.trim().length > 0 && !isHardRefreshConfirmValid && (
+         <p id="hard-refresh-confirm-hint" className="text-xs text-muted-foreground">
+           Frase incompleta. Digite <span className="font-mono font-semibold text-foreground">{CANONICAL_HARD_REFRESH_CONFIRM_PHRASE}</span> (com ou sem acento) para liberar o botão.
+         </p>
+       )}
      </div>
+
+     {hardRefreshError && (
+       <div role="alert" className="p-4 rounded-xl bg-destructive/5 border border-destructive/30 space-y-1">
+         <p className="text-xs font-semibold text-destructive">Não foi possível concluir o reset</p>
+         <p className="text-xs text-destructive/90 break-words">{hardRefreshError}</p>
+       </div>
+     )}
+
+     {hardRefreshResult && (
+       <div role="status" className="p-4 rounded-xl bg-muted/40 space-y-2">
+         <div className="flex items-center justify-between gap-2">
+           <p className="text-xs font-semibold text-foreground">
+             {hardRefreshResult.message}
+           </p>
+           <Badge variant="outline" className="font-mono text-xs tabular-nums">
+             {hardRefreshResult.total_rows_deleted} registros
+           </Badge>
+         </div>
+         <p className="text-xs text-muted-foreground tabular-nums">
+           Leads: {hardRefreshResult.stats.leads} · Clientes: {hardRefreshResult.stats.customers} · Conversas: {hardRefreshResult.stats.chat_threads} · WhatsApp: {hardRefreshResult.stats.whatsapp_records} · Cotações: {hardRefreshResult.stats.quotes} · Propostas: {hardRefreshResult.stats.proposals} · Viagens: {hardRefreshResult.stats.trips} · Tarefas: {hardRefreshResult.stats.tasks} · Contratos: {hardRefreshResult.stats.contracts} · Financeiro: {hardRefreshResult.stats.financial} · Pedidos: {hardRefreshResult.stats.orders}
+         </p>
+         {hardRefreshResult.offload_warnings && hardRefreshResult.offload_warnings.length > 0 && (
+           <p className="text-xs text-muted-foreground break-words">
+             Avisos de telemetria secundária: {hardRefreshResult.offload_warnings.join(" | ")}
+           </p>
+         )}
+       </div>
+     )}
    </Card>
  </TabsContent>
  </Tabs>

@@ -114,7 +114,11 @@ import { LeadImportModal } from "@/components/commercial/lead-import-modal";
 import { LeadCommissionCalculatorSheet } from "@/components/commercial/lead-commission-calculator-sheet";
 import { LeadFlightGridSheet } from "@/components/commercial/lead-flight-grid-sheet";
 import { KanbanColumnCustomizerModal } from "@/components/workspace/kanban/kanban-column-customizer-modal";
-import { KanbanStageNavigatorBar, useKanbanHorizontalScroll } from "@/components/workspace/kanban/kanban-stage-navigator";
+import {
+  KanbanStageNavigatorBar,
+  KanbanEdgeScrollControls,
+  useKanbanHorizontalScroll,
+} from "@/components/workspace/kanban/kanban-stage-navigator";
 import { IgnoredCommercialContactsDrawer } from "@/components/workspace/kanban/ignored-commercial-contacts-drawer";
 import { TourismProposalsManager } from "@/components/tourism/proposals/TourismProposalsManager";
 import { Customer360PrintableDossier } from "@/components/dossier/customer-360-printable-dossier";
@@ -1271,45 +1275,49 @@ export default function WorkspaceTurismoCockpitPage() {
         searchValue={search}
         onSearchChange={setSearch}
         searchPlaceholder={TOURISM_TAXONOMY_TERMINOLOGY.searchPlaceholder}
-        filters={[
-          {
-            id: "temperature",
-            label: "Temperatura",
-            value: temperatureFilter,
-            options: [
-              { label: "Todas Temperaturas", value: "all" },
-              { label: "Quente", value: "hot" },
-              { label: "Morno", value: "warm" },
-              { label: "Frio", value: "cold" },
-            ],
-            onChange: setTemperatureFilter,
-          },
-          {
-            id: "owner",
-            label: "Responsável",
-            value: ownerFilter,
-            options: [
-              { label: "Todos os Responsáveis", value: "all" },
-              ...team.map((m: any) => ({
-                label: m.full_name || m.name || "Membro",
-                value: m.profile_id || m.id,
-              })),
-            ],
-            onChange: setOwnerFilter,
-          },
-          {
-            id: "source",
-            label: "Origem",
-            value: sourceFilter,
-            options: [
-              { label: "Todas as Origens", value: "all" },
-              ...LEAD_SOURCES.map((s) => ({ label: s.label, value: s.value })),
-            ],
-            onChange: setSourceFilter,
-          },
-        ]}
+        filters={
+          activeViewTab === "kanban"
+            ? [
+                {
+                  id: "temperature",
+                  label: "Temperatura",
+                  value: temperatureFilter,
+                  options: [
+                    { label: "Todas Temperaturas", value: "all" },
+                    { label: "Quente", value: "hot" },
+                    { label: "Morno", value: "warm" },
+                    { label: "Frio", value: "cold" },
+                  ],
+                  onChange: setTemperatureFilter,
+                },
+                {
+                  id: "owner",
+                  label: "Responsável",
+                  value: ownerFilter,
+                  options: [
+                    { label: "Todos os Responsáveis", value: "all" },
+                    ...team.map((m: any) => ({
+                      label: m.full_name || m.name || "Membro",
+                      value: m.profile_id || m.id,
+                    })),
+                  ],
+                  onChange: setOwnerFilter,
+                },
+                {
+                  id: "source",
+                  label: "Origem",
+                  value: sourceFilter,
+                  options: [
+                    { label: "Todas as Origens", value: "all" },
+                    ...LEAD_SOURCES.map((s) => ({ label: s.label, value: s.value })),
+                  ],
+                  onChange: setSourceFilter,
+                },
+              ]
+            : undefined
+        }
         onMetricsClick={() => setIsDashboardOpen(true)}
-        onColumnsClick={() => setIsCustomizerOpen(true)}
+        onColumnsClick={activeViewTab === "kanban" ? () => setIsCustomizerOpen(true) : undefined}
         secondaryActions={[
           {
             label: "Minhas Vendas & Ranking",
@@ -1820,13 +1828,20 @@ export default function WorkspaceTurismoCockpitPage() {
             onScrollRight={() => scrollByStep("right")}
           />
 
-          {/* Trilho Horizontal Widescreen Desktop + Coluna Ativa Mobile */}
-          {/* design-lint-ignore DL-27 reason:"Trilho horizontal canonico com rolagem suave para colunas do funil de atendimento" expiry:"2027-12-31" */}
-          {/* design-lint-ignore DL-30 reason:"Trilho horizontal canonico com rolagem suave para colunas do funil de atendimento" expiry:"2027-12-31" */}
-          <div
-            ref={scrollContainerRef}
-            className="flex gap-4 overflow-x-auto scroll-area-kanban pb-4 pt-1 items-stretch snap-x snap-mandatory scroll-smooth w-full flex-1 min-h-0 select-none waesy-kanban-strip"
-          >
+          {/* Trilho Horizontal Widescreen Desktop + Setas Laterais Discretas + Coluna Ativa Mobile */}
+          <div className="relative flex-1 min-h-0 flex w-full">
+            <KanbanEdgeScrollControls
+              canScrollLeft={canScrollLeft}
+              canScrollRight={canScrollRight}
+              onScrollLeft={() => scrollByStep("left")}
+              onScrollRight={() => scrollByStep("right")}
+            />
+            {/* design-lint-ignore DL-27 reason:"Trilho horizontal canonico com rolagem suave para colunas do funil de atendimento" expiry:"2027-12-31" */}
+            {/* design-lint-ignore DL-30 reason:"Trilho horizontal canonico com rolagem suave para colunas do funil de atendimento" expiry:"2027-12-31" */}
+            <div
+              ref={scrollContainerRef}
+              className="flex gap-4 overflow-x-auto scroll-area-kanban pb-4 pt-1 items-stretch snap-x snap-mandatory scroll-smooth w-full flex-1 min-h-0 select-none waesy-kanban-strip"
+            >
             {renderedStages.map((stage: any, stageIndex: number) => {
               const stageLeads = leadsByStage[stage.id] || [];
               const stageTotalCents = stageLeads.reduce(
@@ -1861,25 +1876,25 @@ export default function WorkspaceTurismoCockpitPage() {
                     }
                   }}
                   className={cn(
-                    "flex-none w-full sm:w-80 snap-start rounded-2xl bg-muted/50 dark:bg-muted/30 transition-colors flex flex-col min-h-144 sm:h-full overflow-hidden",
-                    isDragOver && "ring-2 ring-primary/40 bg-primary/5",
+                    "flex-none w-full sm:w-80 snap-start rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 transition-colors motion-reduce:transition-none flex flex-col min-h-144 sm:h-full overflow-hidden",
+                    isDragOver && "ring-2 ring-primary/40 border-primary/40 bg-primary/5",
                     isMobileHidden && "hidden sm:flex"
                   )}
                 >
                   {/* Cabeçalho da Coluna com Indicador Discreto, Título sem Corte, Somatório Tabular e Ação Rápida */}
-                  <div className="px-4 py-3 bg-transparent flex items-center justify-between shrink-0 gap-2">
+                  <div className="px-4 py-3 border-b border-border/40 bg-transparent flex items-center justify-between shrink-0 gap-2">
                     <div className="flex items-center gap-2 min-w-0 flex-1">
                       <span className={cn("size-2 rounded-full shrink-0", stage.dotColor)} />
-                      <span className="text-xs font-bold tracking-tight text-foreground leading-tight break-words line-clamp-2" title={stage.title}>
+                      <span className="text-xs font-semibold tracking-tight text-foreground leading-tight break-words line-clamp-2" title={stage.title}>
                         {stage.title}
                       </span>
-                      <span className="text-2xs font-mono tabular-nums font-bold px-2 py-0 h-5 inline-flex items-center rounded-md border border-border/60 bg-card text-foreground shrink-0">
+                      <span className="text-2xs font-mono tabular-nums font-semibold px-2 py-0 h-5 inline-flex items-center rounded-md border border-border/50 bg-background/80 text-muted-foreground shrink-0">
                         {stageLeads.length}
                       </span>
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
                       {stageTotalCents > 0 && (
-                        <span className="text-2xs font-mono tabular-nums font-semibold text-muted-foreground px-2 py-0 h-5 inline-flex items-center rounded-md bg-card/70">
+                        <span className="text-2xs font-mono tabular-nums font-semibold text-muted-foreground px-2 py-0 h-5 inline-flex items-center rounded-md bg-background/80">
                           {formatMoney(stageTotalCents)}
                         </span>
                       )}
@@ -1901,10 +1916,10 @@ export default function WorkspaceTurismoCockpitPage() {
                   </div>
 
                   {/* Área de Rolagem Isolada dos Cards (Colunas Altas) */}
-                  <div className="px-3 pb-3 space-y-3 overflow-y-auto flex-1 min-h-0 [scrollbar-width:thin]">
+                  <div className="p-3 space-y-3 overflow-y-auto overscroll-contain scrollbar-waesy flex-1 min-h-0">
                     {stageLeads.length === 0 ? (
-                      <div className="min-h-28 py-6 px-4 flex flex-col items-center justify-center text-center text-xs text-muted-foreground/70 rounded-xl border border-dashed border-border/50 bg-transparent select-none">
-                        <p className="font-medium text-2xs">Arraste um card ou clique em +</p>
+                      <div className="min-h-24 py-6 px-3 flex flex-col items-center justify-center text-center text-xs text-muted-foreground/70 select-none">
+                        <span>Sem oportunidades</span>
                       </div>
                     ) : (
                       stageLeads.map((lead: any) => (
@@ -1927,9 +1942,27 @@ export default function WorkspaceTurismoCockpitPage() {
                       ))
                     )}
                   </div>
+
+                  {/* Rodapé Ghost Discreto de Adição na Etapa */}
+                  <div className="p-2 border-t border-border/40 bg-transparent shrink-0">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setNewLeadTargetStage(stage.id);
+                        setIsNewLeadOpen(true);
+                      }}
+                      className="w-full justify-start h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-background/80 gap-2 cursor-pointer"
+                    >
+                      <Plus className="size-3.5 shrink-0" />
+                      <span>Adicionar</span>
+                    </Button>
+                  </div>
                 </div>
               );
             })}
+            </div>
           </div>
         </div>
       )}

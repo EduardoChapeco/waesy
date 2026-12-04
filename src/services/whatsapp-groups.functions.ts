@@ -904,7 +904,7 @@ export const resolvePublicGroupCampaignInvite = createServerFn({ method: "POST" 
 
     const { data: campaign } = await db
       .from("whatsapp_group_campaigns")
-      .select("id, store_id, instance_id, slug, title, description, group_name_template, group_description, overflow_threshold, max_capacity, next_group_sequence, admin_phones, is_active, active_group_id, active_invite_url, total_redirects")
+      .select("id, store_id, instance_id, slug, title, description, group_name_template, group_description, overflow_threshold, max_capacity, next_group_sequence, admin_phones, lead_form_id, is_active, active_group_id, active_invite_url, total_redirects")
       .eq("slug", cleanSlug)
       .eq("is_active", true)
       .maybeSingle();
@@ -1005,12 +1005,126 @@ export const resolvePublicGroupCampaignInvite = createServerFn({ method: "POST" 
       slug: campaign.slug,
       title: campaign.title,
       description: campaign.description || null,
+      activeGroupId: activeGroup?.id || campaign.active_group_id || null,
       activeGroupName,
       memberCount: currentCount,
       overflowThreshold: Number(campaign.overflow_threshold || 950),
       maxCapacity: Number(campaign.max_capacity || 1024),
       inviteUrl,
       rotated,
+      requiresPhonePreCapture: Boolean((campaign as any).lead_form_id),
+    };
+  });
+
+/**
+ * Registra sessao publica de atribuicao (fbp/fbc/fbclid/UTM/ad_id + telefone opcional)
+ * antes de redirecionar o visitante para o grupo WhatsApp em `/g/$slug`.
+ */
+export const registerPublicGroupClickSession = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      slug: z.string().trim().min(1).max(80),
+      phone: z.string().trim().max(32).optional().nullable(),
+      fullName: z.string().trim().max(120).optional().nullable(),
+      fbp: z.string().trim().max(255).optional().nullable(),
+      fbc: z.string().trim().max(255).optional().nullable(),
+      fbclid: z.string().trim().max(255).optional().nullable(),
+      ctwaClid: z.string().trim().max(255).optional().nullable(),
+      utmSource: z.string().trim().max(160).optional().nullable(),
+      utmMedium: z.string().trim().max(160).optional().nullable(),
+      utmCampaign: z.string().trim().max(200).optional().nullable(),
+      utmContent: z.string().trim().max(200).optional().nullable(),
+      utmTerm: z.string().trim().max(200).optional().nullable(),
+      campaignId: z.string().trim().max(120).optional().nullable(),
+      adsetId: z.string().trim().max(120).optional().nullable(),
+      adId: z.string().trim().max(120).optional().nullable(),
+      deviceId: z.string().trim().max(160).optional().nullable(),
+      landingUrl: z.string().trim().max(1000).optional().nullable(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const db = getServerClient();
+    const cleanSlug = data.slug.trim().toLowerCase();
+
+    const { data: campaign } = await db
+      .from("whatsapp_group_campaigns")
+      .select("id, store_id, instance_id, slug, title, overflow_threshold, max_capacity, next_group_sequence, admin_phones, group_name_template, group_description, active_group_id, active_invite_url, total_redirects")
+      .eq("slug", cleanSlug)
+      .eq("is_active", true)
+      .maybeSingle();
+
+    if (!campaign) {
+      return { found: false as const, inviteUrl: null, sessionId: null };
+    }
+
+    let reqIp: string | null = null;
+    let reqUa: string | null = null;
+    try {
+      const { getRequest } = await import("@tanstack/start-server-core");
+      const { getRealClientIP } = await import("@/lib/network-telemetry.server");
+      const req = getRequest();
+      if (req) {
+        reqIp = getRealClientIP(req) || null;
+        reqUa = req.headers.get("user-agent") || null;
+      }
+    } catch {
+      // Sem request HTTP explicito em contexto de teste
+    }
+
+    try {
+      const { checkRateLimit } = await import("@/lib/rate-limiter");
+      const rl = checkRateLimit(`${reqIp || "anon"}:${cleanSlug}`, "group_click_session", {
+        windowMs: 60_000,
+        maxAllowed: 30,
+      });
+      if (!rl.allowed) {
+        throw new Error("Muitas tentativas em sequência. Aguarde alguns segundos.");
+      }
+    } catch (rlErr: any) {
+      if (rlErr?.message?.includes("Muitas tentativas")) throw rlErr;
+    }
+
+    const safeLandingUrl =
+      data.landingUrl && /^https?:\/\//i.test(data.landingUrl.trim())
+        ? data.landingUrl.trim().slice(0, 1000)
+        : null;
+
+    const { recordGroupClickSession } = await import("./whatsapp-group-lifecycle.server");
+    const session = await recordGroupClickSession(db, {
+      storeId: String(campaign.store_id),
+      groupCampaignId: String(campaign.id),
+      groupId: campaign.active_group_id ? String(campaign.active_group_id) : null,
+      slug: cleanSlug,
+      phone: data.phone || null,
+      fullName: data.fullName || null,
+      fbp: data.fbp || null,
+      fbc: data.fbc || null,
+      fbclid: data.fbclid || null,
+      ctwaClid: data.ctwaClid || null,
+      utmSource: data.utmSource || null,
+      utmMedium: data.utmMedium || null,
+      utmCampaign: data.utmCampaign || null,
+      utmContent: data.utmContent || null,
+      utmTerm: data.utmTerm || null,
+      campaignId: data.campaignId || null,
+      adsetId: data.adsetId || null,
+      adId: data.adId || null,
+      deviceId: data.deviceId || null,
+      clientIp: reqIp,
+      clientUserAgent: reqUa,
+      landingUrl: safeLandingUrl,
+    });
+
+    const resolvedInvite = await resolvePublicGroupCampaignInvite({
+      data: { slug: cleanSlug, incrementRedirect: true },
+    });
+
+    return {
+      found: Boolean(resolvedInvite.found) as boolean,
+      inviteUrl: resolvedInvite.found ? resolvedInvite.inviteUrl : campaign.active_invite_url || null,
+      activeGroupName: resolvedInvite.found ? resolvedInvite.activeGroupName : campaign.title,
+      sessionId: session.sessionId,
+      leadId: session.leadId,
     };
   });
 

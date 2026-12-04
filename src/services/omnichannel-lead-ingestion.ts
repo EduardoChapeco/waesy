@@ -503,8 +503,21 @@ export async function ingestOmnichannelLead(
       30,
     );
 
+    const existingStageKey =
+      existingCf.kanban_stage_key || existingLead.pipeline_stage || existingLead.status || null;
+    const existingStagePurpose = existingCf.kanban_stage_purpose || null;
+    const hasExplicitIncomingStage = Boolean(input.status && String(input.status).trim());
+
+    const mergedForExistingLead = { ...mergedCustomFields };
+    if (!hasExplicitIncomingStage && existingStageKey) {
+      delete (mergedForExistingLead as Record<string, any>).kanban_stage_key;
+      delete (mergedForExistingLead as Record<string, any>).kanban_stage_purpose;
+    }
+
     const nextCf = mergeCustomFieldMaps(existingCf, {
-      ...mergedCustomFields,
+      ...mergedForExistingLead,
+      ...(!hasExplicitIncomingStage && existingStageKey ? { kanban_stage_key: existingStageKey } : {}),
+      ...(!hasExplicitIncomingStage && existingStagePurpose ? { kanban_stage_purpose: existingStagePurpose } : {}),
       ...(Object.keys(mergedAttr).length > 0 ? { attribution: mergedAttr } : {}),
       ...(updatedInterests.length > 0 ? { interests: updatedInterests } : {}),
       ...(existingTouchpoints.length > 0 ? { ad_attribution_touchpoints: existingTouchpoints } : {}),
@@ -658,6 +671,8 @@ export async function ingestOmnichannelLead(
       source: input.source,
       lead_source_detail: input.sourceDetail || input.sourceListingTitle || null,
       status: resolvedStage.matchedStageKey,
+      pipeline_stage: resolvedStage.matchedStageKey,
+      ...(normalizedPrimaryDigits ? { canonical_phone_key: canonicalizeWhatsAppPhoneDigits(normalizedPrimaryDigits) || normalizedPrimaryDigits } : {}),
       custom_fields: enrichedInitialCustomFields,
       last_contacted_at: now,
       created_at: now,
@@ -674,7 +689,11 @@ export async function ingestOmnichannelLead(
 
     if (insertRes.error && String((insertRes.error as any).code || "") === "23505" && phoneDigitVariants.length > 0) {
       // Recuperação atômica em corrida concorrente contra uq_leads_crm_active_store_phone
+      const canonicalCandidate = normalizedPrimaryDigits
+        ? canonicalizeWhatsAppPhoneDigits(normalizedPrimaryDigits) || normalizedPrimaryDigits
+        : null;
       const recoveryOr = [
+        ...(canonicalCandidate ? [`canonical_phone_key.eq.${canonicalCandidate}`] : []),
         ...phoneDigitVariants.slice(0, 6).map((dv) => `phone_normalized_digits.eq.${dv}`),
         ...phoneVariants.slice(0, 6).map((v) => `phone.eq.${v}`),
       ];
@@ -682,7 +701,7 @@ export async function ingestOmnichannelLead(
         .from("leads_crm")
         .select("id, customer_id")
         .eq("store_id", input.storeId)
-        .not("status", "in", "(won,closed,lost,archived,ignored,disqualified)")
+        .not("status", "in", "(won,converted,closed,lost,archived,ignored,disqualified)")
         .or(recoveryOr.join(","))
         .order("created_at", { ascending: true })
         .limit(1)

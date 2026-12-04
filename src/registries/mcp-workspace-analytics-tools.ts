@@ -1019,7 +1019,7 @@ export const UNIVERSAL_WORKSPACE_MCP_TOOLS: Record<string, McpToolRegistryEntry>
     },
     handler: async (ctx, args) => {
       const limit = clampLimit(args.limit, 40, 100);
-      const [{ data: opTickets, error: opErr }, { data: storeTickets }] = await Promise.all([
+      const [{ data: opTickets, error: opErr }, { data: storeTickets, error: stErr }] = await Promise.all([
         ctx.supabase
           .from("operator_support_tickets")
           .select(
@@ -1031,15 +1031,17 @@ export const UNIVERSAL_WORKSPACE_MCP_TOOLS: Record<string, McpToolRegistryEntry>
         ctx.supabase
           .from("store_support_tickets")
           .select(
-            "id, ticket_code, ticket_type, title, status, priority, channel, customer_name, customer_phone, refund_amount_cents, csat_score, created_at, updated_at",
+            "id, ticket_code, ticket_type, title, status, priority, channel, customer_profile_id, order_id, refund_amount_cents, csat_score, created_at, updated_at",
           )
           .eq("store_id", args.storeId)
           .order("updated_at", { ascending: false })
-          .limit(150)
-          .then((r: any) => r, () => ({ data: [] })),
+          .limit(150),
       ]);
 
-      if (opErr) throw new Error(`Falha ao consultar suporte: ${opErr.message}`);
+      if (opErr) throw new Error(`Falha ao consultar suporte operacional: ${opErr.message}`);
+      if (stErr && !/does not exist|relation/i.test(stErr.message || "")) {
+        throw new Error(`Falha ao consultar chamados do portal do cliente: ${stErr.message}`);
+      }
 
       const combined = [
         ...((opTickets as any[]) || []).map((t) => ({
@@ -1065,7 +1067,7 @@ export const UNIVERSAL_WORKSPACE_MCP_TOOLS: Record<string, McpToolRegistryEntry>
           status: t.status,
           priority: t.priority || "normal",
           channel: t.channel || "official_app",
-          customerName: t.customer_name || null,
+          customerName: null,
           dueAt: null as string | null,
           csatScore: typeof t.csat_score === "number" ? t.csat_score : null,
           createdAt: t.created_at,
@@ -1575,6 +1577,7 @@ export const UNIVERSAL_WORKSPACE_MCP_TOOLS: Record<string, McpToolRegistryEntry>
       search: z.string().optional(),
       lowStockOnly: z.boolean().default(false),
       productId: z.string().uuid().optional(),
+      variantId: z.string().uuid().optional(),
       newStock: z.number().int().min(0).optional(),
       limit: z.number().int().min(1).max(100).default(30),
     }),
@@ -1585,7 +1588,8 @@ export const UNIVERSAL_WORKSPACE_MCP_TOOLS: Record<string, McpToolRegistryEntry>
         action: { type: "string", enum: ["list", "update_stock"] },
         search: { type: "string" },
         lowStockOnly: { type: "boolean" },
-        productId: { type: "string" },
+        productId: { type: "string", description: "UUID do produto" },
+        variantId: { type: "string", description: "UUID opcional da variação em product_variants" },
         newStock: { type: "integer" },
         limit: { type: "integer" },
       },
@@ -1593,26 +1597,56 @@ export const UNIVERSAL_WORKSPACE_MCP_TOOLS: Record<string, McpToolRegistryEntry>
     },
     handler: async (ctx, args) => {
       if (args.action === "update_stock") {
-        if (!args.productId || typeof args.newStock !== "number") {
-          throw new Error("productId e newStock obrigatórios para ajustar estoque.");
+        if ((!args.productId && !args.variantId) || typeof args.newStock !== "number") {
+          throw new Error("productId (ou variantId) e newStock obrigatórios para ajustar estoque.");
         }
-        const { data: prod, error } = await ctx.supabase
-          .from("products")
-          .update({ stock_on_hand: args.newStock, updated_at: new Date().toISOString() })
-          .eq("id", args.productId)
-          .eq("store_id", args.storeId)
-          .select("id, title, stock_on_hand")
-          .maybeSingle();
+        const now = new Date().toISOString();
+        let targetProductId = args.productId || null;
+        if (args.variantId) {
+          const { data: vRow, error: vErr } = await ctx.supabase
+            .from("product_variants")
+            .update({ stock_on_hand: args.newStock, updated_at: now })
+            .eq("id", args.variantId)
+            .select("id, product_id, title, stock_on_hand, product:products!inner(id, store_id, title)")
+            .eq("product.store_id", args.storeId)
+            .maybeSingle();
+          if (vErr) throw new Error(vErr.message);
+          if (!vRow) throw new Error(`Variação "${args.variantId}" não pertence à loja ${args.storeId}.`);
+          return {
+            success: true,
+            variantId: vRow.id,
+            productId: vRow.product_id,
+            stockOnHand: vRow.stock_on_hand,
+          };
+        }
 
-        if (error) throw new Error(error.message);
-        if (!prod) throw new Error(`Produto "${args.productId}" não pertence à loja ${args.storeId}.`);
-        return { success: true, product: prod };
+        const { data: prodRow, error: pErr } = await ctx.supabase
+          .from("products")
+          .select("id, title, product_variants(id)")
+          .eq("id", targetProductId)
+          .eq("store_id", args.storeId)
+          .maybeSingle();
+        if (pErr) throw new Error(pErr.message);
+        if (!prodRow) throw new Error(`Produto "${targetProductId}" não pertence à loja ${args.storeId}.`);
+
+        const variantIds = Array.isArray((prodRow as any).product_variants)
+          ? (prodRow as any).product_variants.map((v: any) => v.id).filter(Boolean)
+          : [];
+        if (variantIds.length === 0) {
+          throw new Error(`Produto "${prodRow.title}" não possui variações com controle de estoque cadastrado.`);
+        }
+        const { error: uErr } = await ctx.supabase
+          .from("product_variants")
+          .update({ stock_on_hand: args.newStock, updated_at: now })
+          .in("id", variantIds);
+        if (uErr) throw new Error(uErr.message);
+        return { success: true, product: { id: prodRow.id, title: prodRow.title, stock_on_hand: args.newStock } };
       }
 
       const limit = clampLimit(args.limit, 30, 100);
       const { data, error } = await ctx.supabase
         .from("products")
-        .select("id, title, slug, status, price_cents, stock_on_hand")
+        .select("id, title, slug, status, price_cents, product_variants(id, sku, stock_on_hand, allow_backorder)")
         .eq("store_id", args.storeId)
         .order("updated_at", { ascending: false })
         .limit(200);
@@ -1620,22 +1654,32 @@ export const UNIVERSAL_WORKSPACE_MCP_TOOLS: Record<string, McpToolRegistryEntry>
       if (error) throw new Error(error.message);
 
       const q = args.search?.trim().toLowerCase() || "";
-      const items = ((data as any[]) || []).filter((p) => {
+      const mapped = ((data as any[]) || []).map((p) => {
+        const variants = Array.isArray(p.product_variants) ? p.product_variants : [];
+        const totalStock = variants.reduce(
+          (sum: number, v: any) => sum + (v.allow_backorder ? 99 : Math.max(0, Number(v.stock_on_hand || 0))),
+          0,
+        );
+        return {
+          productId: p.id,
+          title: p.title,
+          status: p.status,
+          priceBrl: Number(((p.price_cents || 0) / 100).toFixed(2)),
+          stockOnHand: totalStock,
+          variantsCount: variants.length,
+        };
+      });
+
+      const items = mapped.filter((p) => {
         if (q && !String(p.title || "").toLowerCase().includes(q)) return false;
-        if (args.lowStockOnly && Number(p.stock_on_hand ?? 999) > 5) return false;
+        if (args.lowStockOnly && p.stockOnHand > 5) return false;
         return true;
       });
 
       return {
         storeId: args.storeId,
         count: items.length,
-        products: items.slice(0, limit).map((p) => ({
-          productId: p.id,
-          title: p.title,
-          status: p.status,
-          priceBrl: Number(((p.price_cents || 0) / 100).toFixed(2)),
-          stockOnHand: p.stock_on_hand ?? 0,
-        })),
+        products: items.slice(0, limit),
       };
     },
   },
@@ -1858,6 +1902,7 @@ export const UNIVERSAL_WORKSPACE_MCP_TOOLS: Record<string, McpToolRegistryEntry>
     idempotent: true,
     rateLimitBucket: "webmcp_tool_call_staff",
     inputZodSchema: z.object({
+      storeId: z.string().uuid().optional(),
       title: z.string().min(2).max(140),
       headers: z.array(z.string().min(1)).min(1).max(12),
       rows: z.array(z.array(z.union([z.string(), z.number()]))).max(200),
@@ -1866,6 +1911,7 @@ export const UNIVERSAL_WORKSPACE_MCP_TOOLS: Record<string, McpToolRegistryEntry>
     inputSchema: {
       type: "object",
       properties: {
+        storeId: { type: "string", description: "UUID opcional da loja autorizada" },
         title: { type: "string", description: "Título da planilha/tabela" },
         headers: { type: "array", items: { type: "string" }, description: "Cabeçalhos das colunas" },
         rows: {

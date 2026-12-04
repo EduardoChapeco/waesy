@@ -34,7 +34,7 @@ const VALID_PREFIX_PATTERNS: ReadonlyArray<RegExp> = [
   /^\/concursos?(?:\/[^/?#]+)?(?:[/?#].*)?$/,
   /^\/receitas?(?:\/[^/?#]+)?(?:[/?#].*)?$/,
   /^\/publicacao\/[^/?#]+(?:[/?#].*)?$/,
-  /^\/workspace(?:\/(?:copilot|estudio|produtos|pedidos|crm|financeiro|lojas|turismo|eventos|empregos|noticias|marketing(?:\/studio|\/publicacoes|\/concursos)?|configuracoes(?:\/loja)?))?(?:[/?#].*)?$/,
+  /^\/workspace(?:\/(?:copilot|estudio|atendimento(?:\/(?:chat|email|filas|atendentes|canais|horarios))?|suporte|tarefas|agenda|orcamentos|comercial|produtos|pedidos|crm|financeiro|lojas|turismo|eventos|empregos|noticias|marketing(?:\/studio|\/publicacoes|\/concursos)?|configuracoes(?:\/loja)?))?(?:[/?#].*)?$/,
   /^\/workspace\/builder(?:\/[^/?#]+(?:\/editor)?)?(?:[/?#].*)?$/,
 ];
 

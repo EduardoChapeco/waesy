@@ -142,6 +142,7 @@ export async function processMultiDomainPaymentWebhook(
               actionSource: "system_generated",
               metaLeadgenId: prevCustom.meta_leadgen_id || prevCustom.attribution?.meta_leadgen_id || null,
               leadId: proposal.lead_id,
+              externalId: (proposal as any).customer_id || proposal.lead_id,
               email: leadRow?.email || null,
               phone: leadRow?.phone || null,
               fullName: leadRow?.full_name || null,
@@ -159,6 +160,9 @@ export async function processMultiDomainPaymentWebhook(
                 value: amountCents / 100,
                 currency: "BRL",
                 proposal_id: proposal.id,
+                ...(prevCustom.group_id || prevCustom.group_membership?.group_id
+                  ? { group_id: prevCustom.group_id || prevCustom.group_membership?.group_id }
+                  : {}),
               },
             });
             const { stopActiveCadencesForContact } = await import("./marketing-cadence.server");
@@ -167,6 +171,14 @@ export async function processMultiDomainPaymentWebhook(
               leadId: proposal.lead_id,
               phone: leadRow?.phone || null,
               reason: "stopped_by_conversion",
+            });
+            const { recordGroupMemberPurchaseRevenue } = await import("./whatsapp-group-lifecycle.server");
+            await recordGroupMemberPurchaseRevenue(db, {
+              storeId: proposal.store_id,
+              customerId: (proposal as any).customer_id || null,
+              leadId: proposal.lead_id,
+              phone: leadRow?.phone || null,
+              amountCents,
             });
           } catch {
             // Telemetria e pausa de cadencia nao-bloqueantes na liquidacao financeira
@@ -465,6 +477,7 @@ export async function processMultiDomainPaymentWebhook(
             eventSource: "payment_webhook_order",
             actionSource: attrSnap.meta_leadgen_id ? "system_generated" : "website",
             metaLeadgenId: attrSnap.meta_leadgen_id || null,
+            externalId: (resolvedOrd as any).customer_id || custSnap.id || null,
             email: custSnap.email || null,
             phone: custSnap.phone || null,
             fullName: custSnap.name || custSnap.full_name || null,
@@ -491,6 +504,13 @@ export async function processMultiDomainPaymentWebhook(
             storeId: resolvedOrd.store_id,
             phone: custSnap.phone || null,
             reason: "stopped_by_conversion",
+          });
+          const { recordGroupMemberPurchaseRevenue } = await import("./whatsapp-group-lifecycle.server");
+          await recordGroupMemberPurchaseRevenue(db, {
+            storeId: resolvedOrd.store_id,
+            customerId: (resolvedOrd as any).customer_id || custSnap.id || null,
+            phone: custSnap.phone || null,
+            amountCents: Number(resolvedOrd.total_cents || amountCents || 0),
           });
         }
       } catch {

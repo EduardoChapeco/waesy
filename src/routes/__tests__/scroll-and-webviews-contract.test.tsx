@@ -98,4 +98,34 @@ describe("Scroll Global, Sticky Headers e Contratos Web-View", () => {
     expect(stageNavSrc).toContain("container.scrollTo(");
     expect(stageNavSrc).not.toContain("scrollIntoView(");
   });
+
+  it("Kanban de Cotações trava altura na viewport desktop, libera scroll independente por coluna e preserva scrollbar em sheets", () => {
+    const cotacoesSrc = readRel("src/routes/workspace.turismo.cotacoes.tsx");
+    expect(cotacoesSrc).not.toContain("min-h-screen");
+    expect(cotacoesSrc).not.toContain("min-h-144");
+    expect(cotacoesSrc).not.toContain("overflow-y-auto no-scrollbar");
+    expect(cotacoesSrc).not.toMatch(/overflow-y-auto[^\n"]*no-scrollbar/);
+    expect(cotacoesSrc).toContain("sm:h-full sm:overflow-hidden");
+    expect(cotacoesSrc).toContain('className="shrink-0"');
+    expect(cotacoesSrc).toContain("KanbanStageNavigatorBar");
+    expect(cotacoesSrc).toContain("KanbanEdgeScrollControls");
+    expect(cotacoesSrc).toContain("useKanbanHorizontalScroll");
+    expect(cotacoesSrc).toContain("sm:overflow-y-hidden");
+    expect(cotacoesSrc).toContain(
+      "flex-none sm:flex-1 sm:min-h-0 sm:overflow-y-auto sm:overscroll-contain scrollbar-waesy",
+    );
+    expect(cotacoesSrc).toContain("e.currentTarget.contains(e.relatedTarget as Node)");
+    expect(cotacoesSrc).toContain(
+      "flex-1 min-h-0 p-6 space-y-6 overflow-y-auto overscroll-contain scrollbar-waesy",
+    );
+
+    const guardSrc = readRel("src/components/workspace/niche-operational-guard.tsx");
+    expect(guardSrc).toContain("flex-1 min-h-0 flex flex-col gap-4");
+
+    const dashboardSheetSrc = readRel("src/components/workspace/workspace-dashboard-sheet.tsx");
+    expect(dashboardSheetSrc).toContain(
+      "flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy",
+    );
+    expect(dashboardSheetSrc).not.toContain("overflow-y-auto no-scrollbar");
+  });
 });

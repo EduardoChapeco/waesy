@@ -191,12 +191,45 @@ export function verifyMcpScopeMatch(grantedScopes: string[] | undefined, require
   return false;
 }
 
-export async function resolveMcpCallerIdentity(authToken?: string, targetStoreId?: string): Promise<any> {
+export async function resolveMcpCallerIdentity(
+  authToken?: string,
+  targetStoreId?: string,
+  serverUserId?: string,
+): Promise<any> {
   try {
     const cookieIdentity = await getServerIdentity();
     if (cookieIdentity?.id) return cookieIdentity;
   } catch {
-    // Sem cookie SSR; tenta autenticar via API Key MCP
+    // Sem cookie SSR; tenta autenticar via serverUserId interno ou API Key MCP
+  }
+
+  const supabase = getServerClient();
+
+  if (serverUserId) {
+    const cleanUserId = String(serverUserId).trim();
+    if (cleanUserId) {
+      const [{ data: profile }, { data: membershipRows }] = await Promise.all([
+        supabase.from("profiles").select("id, role, store_id").eq("id", cleanUserId).maybeSingle(),
+        supabase
+          .from("workspace_members")
+          .select("store_id, role")
+          .eq("profile_id", cleanUserId)
+          .eq("is_active", true),
+      ]);
+      if (profile?.id) {
+        const memberships = Array.isArray(membershipRows)
+          ? membershipRows.map((m: any) => ({ store_id: m.store_id, role: m.role }))
+          : [];
+        return {
+          id: profile.id,
+          role: profile.role || "user",
+          store_id: profile.store_id || memberships[0]?.store_id || null,
+          memberships,
+          isPlatformAdmin: ["platform_admin", "master"].includes(String(profile.role || "")),
+          authVia: "server_internal",
+        };
+      }
+    }
   }
 
   const rawToken = String(authToken || "").trim();
@@ -204,7 +237,6 @@ export async function resolveMcpCallerIdentity(authToken?: string, targetStoreId
 
   const { createHash } = await import("node:crypto");
   const keyHash = createHash("sha256").update(rawToken).digest("hex");
-  const supabase = getServerClient();
 
   const { data: apiKeyRow } = await supabase
     .from("store_mcp_api_keys")
@@ -232,6 +264,7 @@ export async function resolveMcpCallerIdentity(authToken?: string, targetStoreId
     role: apiKeyRow.is_platform_admin ? "platform_admin" : "admin",
     store_id: apiKeyRow.store_id,
     storeRole: "admin",
+    memberships: apiKeyRow.store_id ? [{ store_id: apiKeyRow.store_id, role: "admin" }] : [],
     isPlatformAdmin: Boolean(apiKeyRow.is_platform_admin),
     mcpScopes: Array.isArray(apiKeyRow.scopes) ? apiKeyRow.scopes : ["*"],
     authVia: "mcp_api_key",
@@ -499,6 +532,7 @@ export async function executeMcpToolCall(data: McpToolCallRequest): Promise<McpT
 
   // 🛡️ AI-GUARD DE SEGURANÇA: VALIDAÇÃO MULTI-TENANT INVIOLÁVEL
   let tenantValidated = false;
+  let callerIdentity: any = null;
   const targetStoreId = data.storeId || data.arguments?.storeId;
 
   if (toolEntry.tier === "store_staff" || toolEntry.tier === "admin_only") {
@@ -524,7 +558,11 @@ export async function executeMcpToolCall(data: McpToolCallRequest): Promise<McpT
     }
 
     try {
-      const identity = await resolveMcpCallerIdentity(data.authToken, targetStoreId);
+      const identity = await resolveMcpCallerIdentity(
+        data.authToken,
+        targetStoreId,
+        data.serverUserId,
+      );
 
       if (!identity?.id) {
         const durationMs = Date.now() - startTime;
@@ -557,6 +595,7 @@ export async function executeMcpToolCall(data: McpToolCallRequest): Promise<McpT
 
       // Validação estrita de isolamento de tenant
       assertStoreAccess(identity, STAFF_ROLES, targetStoreId);
+      callerIdentity = identity;
       tenantValidated = true;
     } catch (authErr: any) {
       const durationMs = Date.now() - startTime;
@@ -578,13 +617,19 @@ export async function executeMcpToolCall(data: McpToolCallRequest): Promise<McpT
         },
       };
     }
+  } else {
+    callerIdentity = await resolveMcpCallerIdentity(
+      data.authToken,
+      targetStoreId,
+      data.serverUserId,
+    ).catch(() => null);
   }
 
   // 🛡️ VALIDAÇÃO DE ENTRADAS COM SCHEMA ZOD DERIVADO
-  // Mescla storeId do nível raiz do request nos arguments (padrão WebMCP)
+  // Lock explícito de storeId validado após assertStoreAccess (impede TOCTOU via data.arguments.storeId)
   const mergedArgs = {
-    ...(data.storeId ? { storeId: data.storeId } : {}),
     ...(data.arguments || {}),
+    ...(targetStoreId ? { storeId: targetStoreId } : {}),
   };
   let validatedArgs: any = mergedArgs;
   if (toolEntry.inputZodSchema) {
@@ -617,12 +662,14 @@ export async function executeMcpToolCall(data: McpToolCallRequest): Promise<McpT
   try {
     const supabase = getServerClient();
     const resolvedIdentity =
-      process.env.NODE_ENV === "test" && !data.serverUserId
-        ? { id: "test_user", role: "admin" }
-        : (await getServerIdentity().catch(() => null)) ||
-          (data.serverUserId
-            ? { id: data.serverUserId, role: "member" }
-            : { id: "", role: "guest" });
+      callerIdentity?.id
+        ? callerIdentity
+        : process.env.NODE_ENV === "test" && !data.serverUserId
+          ? { id: "test_user", role: "admin" }
+          : (await getServerIdentity().catch(() => null)) ||
+            (data.serverUserId
+              ? { id: data.serverUserId, role: "member" }
+              : { id: "", role: "guest" });
     const context: McpExecutionContext = {
       supabase,
       storeId: targetStoreId,

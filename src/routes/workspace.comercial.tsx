@@ -25,7 +25,11 @@ import { cn } from "@/lib/utils";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { WorkspaceDashboardSheet } from "@/components/workspace/workspace-dashboard-sheet";
 import { KanbanColumnCustomizerModal } from "@/components/workspace/kanban/kanban-column-customizer-modal";
-import { KanbanStageNavigatorBar, useKanbanHorizontalScroll } from "@/components/workspace/kanban/kanban-stage-navigator";
+import {
+  KanbanStageNavigatorBar,
+  KanbanEdgeScrollControls,
+  useKanbanHorizontalScroll,
+} from "@/components/workspace/kanban/kanban-stage-navigator";
 import { IgnoredCommercialContactsDrawer } from "@/components/workspace/kanban/ignored-commercial-contacts-drawer";
 import { LeadImportModal } from "@/components/commercial/lead-import-modal";
 import { UnifiedProposalWorkspace } from "@/components/tourism/unified-proposal-workspace";
@@ -1169,11 +1173,18 @@ function WorkspaceComercialPage() {
         onScrollRight={() => scrollByStep("right")}
       />
 
-      {/* ── KANBAN BOARD FULL VERTICAL & HORIZONTAL (COLUNAS ALTAS & CARDS SÓLIDOS) ── */}
-      <div
-        ref={scrollContainerRef}
-        className="flex-1 min-h-144 flex gap-4 overflow-x-auto scroll-area-kanban pb-4 pt-1 items-stretch snap-x snap-mandatory scroll-smooth waesy-kanban-strip"
-      >
+      {/* ── KANBAN BOARD FULL VERTICAL & HORIZONTAL (COLUNAS ALTAS & SETAS LATERAIS) ── */}
+      <div className="relative flex-1 min-h-0 flex w-full">
+        <KanbanEdgeScrollControls
+          canScrollLeft={canScrollLeft}
+          canScrollRight={canScrollRight}
+          onScrollLeft={() => scrollByStep("left")}
+          onScrollRight={() => scrollByStep("right")}
+        />
+        <div
+          ref={scrollContainerRef}
+          className="flex-1 min-h-144 flex gap-4 overflow-x-auto scroll-area-kanban pb-4 pt-1 items-stretch snap-x snap-mandatory scroll-smooth waesy-kanban-strip"
+        >
         {renderedStages.map((stage: any, stageIndex: number) => {
           const stageLeads = leadsByStage[stage.id] || [];
 
@@ -1210,30 +1221,31 @@ function WorkspaceComercialPage() {
                 }
               }}
               className={cn(
-                "flex flex-col rounded-2xl bg-muted/50 dark:bg-muted/30 w-full sm:w-80 min-w-full sm:min-w-80 shrink-0 min-h-144 h-full transition-colors duration-200 snap-center overflow-hidden",
-                isDragOver && "ring-2 ring-primary/40 bg-primary/5"
+                "flex flex-col rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 w-full sm:w-80 min-w-full sm:min-w-80 shrink-0 min-h-144 h-full transition-colors motion-reduce:transition-none duration-200 snap-center overflow-hidden",
+                isDragOver && "ring-2 ring-primary/40 border-primary/40 bg-primary/5"
               )}
             >
               {/* Header da Coluna com Somatório e Ação Rápida sem Corte */}
-              <div className="px-4 py-3 bg-transparent shrink-0">
+              <div className="px-4 py-3 border-b border-border/40 bg-transparent shrink-0">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0 flex-1">
                     <span className={cn("size-2 rounded-full shrink-0", stage.dotColor)} />
-                    <h3 className="text-xs font-bold text-foreground leading-tight break-words line-clamp-2" title={stage.title}>
+                    <h3 className="text-xs font-semibold text-foreground leading-tight break-words line-clamp-2" title={stage.title}>
                       {stage.title}
                     </h3>
-                    <span className="text-2xs font-mono tabular-nums font-bold px-2 py-1 rounded-full bg-card text-foreground shrink-0">
+                    <span className="text-2xs font-mono tabular-nums font-semibold px-2 py-0 h-5 inline-flex items-center rounded-md border border-border/50 bg-background/80 text-muted-foreground shrink-0">
                       {stageLeads.length}
                     </span>
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0">
                     {stageTotalCents > 0 && (
-                      <span className="text-2xs font-mono tabular-nums font-semibold text-muted-foreground px-2 py-1 rounded-md bg-card/70">
+                      <span className="text-2xs font-mono tabular-nums font-semibold text-muted-foreground px-2 py-0 h-5 inline-flex items-center rounded-md bg-background/80">
                         {formatMoney(stageTotalCents)}
                       </span>
                     )}
                     <Button
+                      type="button"
                       variant="ghost"
                       size="icon"
                       onClick={() => {
@@ -1251,22 +1263,10 @@ function WorkspaceComercialPage() {
               </div>
 
               {/* Lista de Cards da Coluna (Altura Total sem corte max-h-96) */}
-              <div className="px-3 pb-3 space-y-3 flex-1 min-h-0 overflow-y-auto no-scrollbar [scrollbar-width:thin]">
+              <div className="p-3 space-y-3 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy">
                 {stageLeads.length === 0 ? (
-                  <div className="min-h-28 rounded-xl border border-dashed border-border/50 bg-transparent flex flex-col items-center justify-center p-4 text-center text-muted-foreground/70 gap-2">
-                    <span className="text-2xs font-medium">Arraste um card ou adicione nesta etapa</span>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        setNewLeadTargetStage(stage.id);
-                        setIsNewLeadOpen(true);
-                      }}
-                      className="min-h-11 sm:min-h-9 px-3 rounded-lg text-xs text-muted-foreground hover:text-foreground font-semibold gap-1 hover:bg-card cursor-pointer"
-                    >
-                      <Plus className="size-3.5" />
-                      <span>Adicionar</span>
-                    </Button>
+                  <div className="min-h-24 flex flex-col items-center justify-center px-3 py-6 text-center text-muted-foreground/70 text-xs select-none">
+                    <span>Sem oportunidades</span>
                   </div>
                 ) : (
                   stageLeads.map((lead: any) =>
@@ -1356,9 +1356,27 @@ function WorkspaceComercialPage() {
                   )
                 )}
               </div>
+
+              {/* Rodapé Ghost Discreto de Adição na Etapa */}
+              <div className="p-2 border-t border-border/40 bg-transparent shrink-0">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setNewLeadTargetStage(stage.id);
+                    setIsNewLeadOpen(true);
+                  }}
+                  className="w-full justify-start h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-background/80 gap-2 cursor-pointer"
+                >
+                  <Plus className="size-3.5 shrink-0" />
+                  <span>Adicionar</span>
+                </Button>
+              </div>
             </div>
           );
         })}
+        </div>
       </div>
 
       {/* ── MODAL / SHEET LATERAL DE NOVA OPORTUNIDADE (PADRÃO ENTERPRISE) ── */}

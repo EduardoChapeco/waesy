@@ -50,6 +50,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { resetStoreChatHistoryLocal } from "@/services/chat.functions";
+import { clearAllChatClientCache } from "@/lib/chat-client-cache";
 import { getRealtimeChannel } from "@/services/realtime-channel";
 import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import {
@@ -351,6 +352,7 @@ function WorkspaceAtendimentoWhatsAppPage() {
       const res = await resetStoreChatHistoryLocal({
         data: { storeId: store.id, confirmationCode: "RESETAR" },
       });
+      clearAllChatClientCache();
       toast.success(`${res.deletedThreadsCount} conversas locais removidas.`);
       setResetModalOpen(false);
       setResetCode("");

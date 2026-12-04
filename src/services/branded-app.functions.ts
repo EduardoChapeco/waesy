@@ -72,9 +72,17 @@ function sanitizeRealCustomerEmail(raw?: string | null): string | null {
   return clean;
 }
 
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
 function safePostgrestScalar(raw?: string | null): string | null {
   const clean = String(raw || "").trim();
-  if (!clean || /[,()*\\\s\u0000-\u001F\u007F]/.test(clean)) {
+  if (!clean || /[,()*\\\s]/.test(clean) || hasControlChar(clean)) {
     return null;
   }
   return clean;

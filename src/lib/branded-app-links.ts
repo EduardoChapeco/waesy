@@ -298,6 +298,14 @@ export function resolveBrandedAppOrigin(input: StoreBrandedAppHostInput): string
   return isSafeHttpUrl(fallback) ? fallback : "https://waesy.com.br";
 }
 
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
 export function buildBrandedAppBaseUrl(input: StoreBrandedAppHostInput): string {
   const slug = String(input.slug || "").trim().replace(/^@/, "");
   if (
@@ -305,7 +313,8 @@ export function buildBrandedAppBaseUrl(input: StoreBrandedAppHostInput): string 
     slug === "." ||
     slug === ".." ||
     slug.includes("..") ||
-    /[\/\\?#\s\u0000-\u001F\u007F]/.test(slug)
+    /[\/\\?#\s]/.test(slug) ||
+    hasControlChar(slug)
   ) {
     return "";
   }

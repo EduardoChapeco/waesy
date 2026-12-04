@@ -614,6 +614,9 @@ export async function dispatchServerSidePixelConversion(
       | "Lead"
       | "Contact"
       | "QualifiedLead"
+      | "CompleteRegistration"
+      | "Subscribe"
+      | "GroupJoin"
       | "Purchase"
       | "PageView"
       | "ViewContent"
@@ -624,6 +627,7 @@ export async function dispatchServerSidePixelConversion(
     actionSource?: "website" | "system_generated" | "business_messaging";
     metaLeadgenId?: string | null;
     leadId?: string | null;
+    externalId?: string | null;
     threadId?: string | null;
     phone?: string | null;
     email?: string | null;
@@ -691,6 +695,18 @@ export async function dispatchServerSidePixelConversion(
     }
     if (!fallbackAccessToken && typeof pixelConfig?.meta_capi_token === "string") {
       fallbackAccessToken = pixelConfig.meta_capi_token.trim();
+    }
+    if (!fallbackAccessToken) {
+      try {
+        const { resolveMarketingCredentials } = await import("@/services/marketing-credentials.server");
+        const resolvedMkt = await resolveMarketingCredentials(db, input.storeId);
+        if (resolvedMkt?.meta?.capiAccessToken) {
+          fallbackAccessToken = resolvedMkt.meta.capiAccessToken.trim();
+        }
+        if (!fallbackTestEventCode && resolvedMkt?.meta?.testEventCode) {
+          fallbackTestEventCode = resolvedMkt.meta.testEventCode.trim();
+        }
+      } catch {}
     }
 
     // 2. Coletar Multi-Pixels ativos (marketing_source_pixels) e rotear por campanha/anuncio/formulario
@@ -780,6 +796,9 @@ export async function dispatchServerSidePixelConversion(
       if (input.fbp) userData.fbp = input.fbp;
       if (input.fbc) userData.fbc = input.fbc;
       if (input.ctwaClid) userData.ctwa_clid = input.ctwaClid;
+      if (input.externalId && String(input.externalId).trim()) {
+        userData.external_id = [sha256(String(input.externalId).trim().toLowerCase())];
+      }
       if (input.clientIpAddress) userData.client_ip_address = input.clientIpAddress;
       if (input.clientUserAgent) userData.client_user_agent = input.clientUserAgent;
       const cleanMetaLeadId = String(input.metaLeadgenId || "").replace(/\D/g, "");
@@ -1228,6 +1247,41 @@ export async function correlateAndPersistInboundWhatsAppAttribution(
     } catch {}
   }
 
+  // 3b. Busca reversa em whatsapp_group_members (heranca de atribuicao quando membro do grupo chama vendedor em DM)
+  let matchedGroupContext: { group_id: string; group_joined_at: string | null } | null = null;
+  if (phoneLookup.variants.length > 0) {
+    try {
+      const digitVariants = Array.from(
+        new Set(phoneLookup.variants.map((v) => digitsOnly(v)).filter((d) => d.length >= 8)),
+      );
+      if (digitVariants.length > 0) {
+        const { data: grpMember } = await (db.from("whatsapp_group_members") as any)
+          .select("group_id, joined_at, attributed_campaign_id, attributed_adset_id, attributed_ad_id")
+          .eq("store_id", input.storeId)
+          .in("phone_digits", digitVariants)
+          .order("joined_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+
+        if (grpMember?.group_id) {
+          matchedGroupContext = {
+            group_id: String(grpMember.group_id),
+            group_joined_at: grpMember.joined_at ? String(grpMember.joined_at) : null,
+          };
+          if (grpMember.attributed_campaign_id || grpMember.attributed_ad_id) {
+            resolvedAttr = mergeAttributionPayloads(resolvedAttr, {
+              platform: resolvedAttr.platform || "meta_ads",
+              campaign_id: grpMember.attributed_campaign_id || undefined,
+              adset_id: grpMember.attributed_adset_id || undefined,
+              ad_id: grpMember.attributed_ad_id || undefined,
+              captured_via: resolvedAttr.captured_via || "whatsapp_group_to_dm",
+            });
+          }
+        }
+      }
+    } catch {}
+  }
+
   // 4. Resolver nome amigável da campanha · conjunto · anúncio (local + Meta Graph API fallback)
   if (resolvedAttr.ad_id || resolvedAttr.campaign_id) {
     const enrichedMeta = await resolveAndEnrichMetaAdMetadata(db, {
@@ -1299,6 +1353,8 @@ export async function correlateAndPersistInboundWhatsAppAttribution(
       customFields: {
         ...resolvedAttr,
         thread_id: input.threadId,
+        ...(matchedGroupContext?.group_id ? { group_id: matchedGroupContext.group_id } : {}),
+        ...(matchedGroupContext?.group_joined_at ? { group_joined_at: matchedGroupContext.group_joined_at } : {}),
         ...(resolvedAttr.ad_id ? { meta_ad_id: resolvedAttr.ad_id } : {}),
         ...(resolvedAttr.form_id ? { meta_form_id: resolvedAttr.form_id } : {}),
         ...(resolvedAttr.campaign_id ? { meta_campaign_id: resolvedAttr.campaign_id, campaign_id: resolvedAttr.campaign_id } : {}),

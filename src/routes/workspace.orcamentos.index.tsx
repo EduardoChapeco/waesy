@@ -13,7 +13,11 @@ import { toast } from "sonner";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { WorkspaceDashboardSheet } from "@/components/workspace/workspace-dashboard-sheet";
 import { KanbanColumnCustomizerModal } from "@/components/workspace/kanban/kanban-column-customizer-modal";
-import { KanbanStageNavigatorBar, useKanbanHorizontalScroll } from "@/components/workspace/kanban/kanban-stage-navigator";
+import {
+  KanbanStageNavigatorBar,
+  KanbanEdgeScrollControls,
+  useKanbanHorizontalScroll,
+} from "@/components/workspace/kanban/kanban-stage-navigator";
 import { getKanbanColumnDotClass } from "@/lib/niches/kanban-niche-taxonomy";
 import { listKanbanStages, type KanbanStageDTO } from "@/services/kanban-config.functions";
 import { getStoreSettings } from "@/services/store.functions";
@@ -277,10 +281,17 @@ function QuotesListPage() {
             onScrollLeft={() => scrollByStep("left")}
             onScrollRight={() => scrollByStep("right")}
           />
-          <div
-            ref={scrollContainerRef}
-            className="flex gap-4 items-stretch pb-4 overflow-x-auto scroll-area-kanban scroll-smooth flex-1 min-h-128 select-none waesy-kanban-strip"
-          >
+          <div className="relative flex-1 min-h-0 flex w-full">
+            <KanbanEdgeScrollControls
+              canScrollLeft={canScrollLeft}
+              canScrollRight={canScrollRight}
+              onScrollLeft={() => scrollByStep("left")}
+              onScrollRight={() => scrollByStep("right")}
+            />
+            <div
+              ref={scrollContainerRef}
+              className="flex gap-4 items-stretch pb-4 overflow-x-auto scroll-area-kanban scroll-smooth flex-1 min-h-128 select-none waesy-kanban-strip"
+            >
             {visibleStages.map((col: any, colIdx: number) => {
               const allVisibleStatuses = new Set(visibleStages.flatMap((c: any) => c.statuses || []));
               const colQuotes = quotes.filter(
@@ -317,28 +328,28 @@ function QuotesListPage() {
                   }
                 }}
                 className={cn(
-                  "bg-muted/50 dark:bg-muted/30 rounded-2xl p-3 flex flex-col w-78 min-w-78 sm:w-83 sm:min-w-83 shrink-0 min-h-144 h-full overflow-hidden transition-colors",
-                  isDragOver && "ring-2 ring-primary/40 bg-primary/5"
+                  "border border-border/50 bg-muted/35 dark:bg-muted/25 rounded-2xl flex flex-col w-78 min-w-78 sm:w-83 sm:min-w-83 shrink-0 min-h-144 h-full overflow-hidden transition-colors motion-reduce:transition-none",
+                  isDragOver && "ring-2 ring-primary/40 border-primary/40 bg-primary/5"
                 )}
               >
                 {/* Header da Coluna */}
-                <div className="flex items-center justify-between px-1 pb-3 shrink-0">
+                <div className="flex items-center justify-between px-4 py-3 border-b border-border/40 shrink-0">
                   <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold text-foreground">{col.title}</span>
-                    <Badge variant="secondary" className="text-2xs font-mono px-2 py-0 h-5 rounded-md border border-border/60 bg-card tabular-nums">
+                    <span className="text-xs font-semibold text-foreground">{col.title}</span>
+                    <Badge variant="secondary" className="text-2xs font-mono px-2 py-0 h-5 rounded-md border border-border/50 bg-background/80 text-muted-foreground tabular-nums">
                       {colQuotes.length}
                     </Badge>
                   </div>
-                  <span className="text-xs font-mono font-bold text-muted-foreground tabular-nums">
+                  <span className="text-xs font-mono font-semibold text-muted-foreground tabular-nums">
                     {formatMoney(colTotalCents)}
                   </span>
                 </div>
 
                 {/* Cards com scroll interno */}
-                <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar space-y-3 pt-1">
+                <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy p-3 space-y-3">
                   {colQuotes.length === 0 ? (
-                    <div className="min-h-28 flex items-center justify-center text-2xs font-medium text-muted-foreground/70 rounded-xl border border-dashed border-border/50 bg-transparent">
-                      Arraste um orçamento para esta etapa
+                    <div className="min-h-24 flex items-center justify-center text-xs text-muted-foreground/70 py-6 px-3 text-center select-none">
+                      Sem orçamentos
                     </div>
                   ) : (
                     colQuotes.map((q: QuoteSummaryDTO) => (
@@ -417,6 +428,7 @@ function QuotesListPage() {
               </div>
             );
           })}
+            </div>
           </div>
         </div>
       )}

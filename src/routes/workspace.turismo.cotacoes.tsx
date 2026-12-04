@@ -40,7 +40,21 @@ import { formatMoney, parseReaisToCents as parseQuoteReaisToCents } from "@/lib/
 
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { WorkspaceDashboardSheet } from "@/components/workspace/workspace-dashboard-sheet";
+import {
+  KanbanStageNavigatorBar,
+  KanbanEdgeScrollControls,
+  useKanbanHorizontalScroll,
+} from "@/components/workspace/kanban/kanban-stage-navigator";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useConfirm } from "@/hooks/use-confirm";
+
+const QUOTE_KANBAN_STAGES = [
+  { id: "new", title: "Novas Solicitações", icon: Clock, textClass: "text-primary", color: "primary" },
+  { id: "analyzing", title: "Em Análise e Cotação", icon: ChatCircleDots, textClass: "text-warning-strong", color: "warning" },
+  { id: "quoted", title: "Proposta Enviada", icon: FileText, textClass: "text-purple-500", color: "purple" },
+  { id: "won", title: "Fechadas / Ganhas", icon: CheckCircle, textClass: "text-emerald-500", color: "success" },
+  { id: "lost", title: "Perdidas", icon: Trash, textClass: "text-destructive", color: "destructive" },
+] as const;
 
 export const Route = createFileRoute("/workspace/turismo/cotacoes")({
  head: () => ({
@@ -103,6 +117,7 @@ export default function AgencyQuotesPage() {
  const [tripTypeFilter, setTripTypeFilter] = useState("all");
  const [isDashboardOpen, setIsDashboardOpen] = useState(false);
  const [viewMode, setViewMode] = useState<"kanban" | "grid">("kanban");
+ const [mobileActiveStage, setMobileActiveStage] = useState<string>("new");
  const [draggingQuoteId, setDraggingQuoteId] = useState<string | null>(null);
  const [dragOverQuoteCol, setDragOverQuoteCol] = useState<string | null>(null);
  const [isOcrLoading, setIsOcrLoading] = useState(false);
@@ -179,7 +194,12 @@ export default function AgencyQuotesPage() {
    quoteSessionId: "",
  });
 
- const { data: quotes } = useQuery({
+ const {
+ data: quotes,
+ isLoading: isQuotesLoading,
+ isError: isQuotesError,
+ refetch: refetchQuotes,
+ } = useQuery({
  queryKey: ["agency-travel-quotes", selectedStatus],
  queryFn: () => listAgencyTravelQuotes({ data: { status: selectedStatus as any, storeId: store?.id } }),
  initialData: initialQuotes,
@@ -219,9 +239,33 @@ export default function AgencyQuotesPage() {
  (q.contact_whatsapp && q.contact_whatsapp.includes(s))
  );
  }
- return true;
- });
- }, [quotes, selectedStatus, tripTypeFilter, search]);
+  return true;
+  });
+  }, [quotes, selectedStatus, tripTypeFilter, search]);
+
+  const isKanbanViewportLocked =
+    viewMode === "kanban" && !isQuotesLoading && !isQuotesError && filteredQuotes.length > 0;
+
+  const {
+    scrollContainerRef: kanbanScrollRef,
+    canScrollLeft: canKanbanScrollLeft,
+    canScrollRight: canKanbanScrollRight,
+    hasOverflow: hasKanbanOverflow,
+    activeStageId: activeKanbanStageId,
+    scrollByStep: scrollKanbanByStep,
+    scrollToColumn: scrollKanbanToColumn,
+  } = useKanbanHorizontalScroll(isKanbanViewportLocked ? QUOTE_KANBAN_STAGES.length : 0);
+
+  const kanbanStageBuckets = useMemo(() => {
+    const knownQuoteStatuses = new Set<string>(QUOTE_KANBAN_STAGES.map((c) => c.id));
+    const map: Record<string, any[]> = {};
+    QUOTE_KANBAN_STAGES.forEach((col, colIdx) => {
+      map[col.id] = filteredQuotes.filter(
+        (q: any) => q.status === col.id || (colIdx === 0 && !knownQuoteStatuses.has(q.status)),
+      );
+    });
+    return map;
+  }, [filteredQuotes]);
 
  // Mutações
  const invalidateAllQuoteCaches = () => {
@@ -462,9 +506,17 @@ export default function AgencyQuotesPage() {
  toolDescription="Gestão de cotações, orçamentos e captação de viajantes para pacotes aéreos, cruzeiros e hotelaria para agências de turismo."
  store={store}
  >
-      <div className="w-full px-0 sm:px-4 flex flex-col gap-4 animate-in fade-in duration-200 min-h-screen pb-20">
+      <div
+        className={cn(
+          "w-full px-0 sm:px-4 flex flex-col gap-3 sm:gap-4 animate-in fade-in duration-200 flex-1 min-h-0",
+          isKanbanViewportLocked
+            ? "pb-20 sm:pb-0 sm:h-full sm:overflow-hidden"
+            : "pb-20 sm:pb-8",
+        )}
+      >
         {/* ── 1. Barra Canônica de Operação Silenciosa ── */}
         <WorkspaceCanonicalToolbar
+          className="shrink-0"
           tabs={[
             { id: "all", label: "Todas Cotações", icon: SuitcaseSimple, count: metrics.total },
             { id: "new", label: "Novas", icon: Clock, count: metrics.newCount },
@@ -473,7 +525,15 @@ export default function AgencyQuotesPage() {
             { id: "won", label: "Fechadas", icon: CheckCircle, count: metrics.wonCount },
           ]}
           activeTab={selectedStatus}
-          onTabChange={(id) => setSelectedStatus(id)}
+          onTabChange={(id) => {
+            setSelectedStatus(id);
+            if (id !== "all") {
+              setMobileActiveStage(id);
+              if (viewMode === "kanban") {
+                scrollKanbanToColumn(id);
+              }
+            }
+          }}
           searchQuery={search}
           onSearchChange={setSearch}
           searchPlaceholder="Buscar por cliente, destino, origem ou WhatsApp..."
@@ -624,7 +684,30 @@ export default function AgencyQuotesPage() {
         />
 
         {/* ── 5. Conteúdo: Funil Kanban ou Lista ── */}
-        {filteredQuotes.length === 0 ? (
+        {isQuotesLoading && !quotes?.length ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <Skeleton className="h-64 rounded-2xl" />
+            <Skeleton className="h-64 rounded-2xl" />
+            <Skeleton className="h-64 rounded-2xl" />
+            <Skeleton className="h-64 rounded-2xl" />
+          </div>
+        ) : isQuotesError && !quotes?.length ? (
+          <div className="py-16 text-center space-y-3 bg-card rounded-2xl border border-border/60 p-8">
+            <AirplaneTilt size={36} className="mx-auto text-destructive" />
+            <h3 className="text-sm font-bold text-foreground">Erro ao carregar cotações</h3>
+            <p className="text-xs text-muted-foreground max-w-sm mx-auto">
+              Não foi possível sincronizar o funil de cotações. Tente novamente.
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void refetchQuotes()}
+              className="rounded-lg h-11 min-h-11 px-4 text-xs font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Tentar novamente
+            </Button>
+          </div>
+        ) : filteredQuotes.length === 0 ? (
           <div className="py-20 text-center space-y-3 bg-card rounded-lg border border-border/60 p-8">
             <AirplaneTilt size={40} className="mx-auto text-muted-foreground" />
             <h3 className="text-sm font-bold text-foreground">Nenhuma cotação encontrada</h3>
@@ -642,66 +725,93 @@ export default function AgencyQuotesPage() {
             </Button>
           </div>
         ) : viewMode === "kanban" ? (
-          /* Visualização de Funil Kanban por Estágios */
-          <div className="tab-list flex gap-4 overflow-x-auto pb-4 min-h-144 items-stretch scroll-area-kanban waesy-kanban-strip">
-            {[
-              { id: "new", title: "Novas Solicitações", icon: Clock, textClass: "text-primary" },
-              { id: "analyzing", title: "Em Análise e Cotação", icon: ChatCircleDots, textClass: "text-warning-strong" },
-              { id: "quoted", title: "Proposta Enviada", icon: FileText, textClass: "text-purple-500" },
-              { id: "won", title: "Fechadas / Ganhas", icon: CheckCircle, textClass: "text-emerald-500" },
-              { id: "lost", title: "Perdidas", icon: Trash, textClass: "text-destructive" },
-            ].map((col, colIdx, allCols) => {
-              const knownQuoteStatuses = new Set(allCols.map((c) => c.id));
-              const colQuotes = filteredQuotes.filter(
-                (q: any) => q.status === col.id || (colIdx === 0 && !knownQuoteStatuses.has(q.status)),
-              );
-              const ColIcon = col.icon;
-              const isDragOver = dragOverQuoteCol === col.id;
-              return (
-                <div
-                  key={col.id}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    e.dataTransfer.dropEffect = "move";
-                    if (dragOverQuoteCol !== col.id) setDragOverQuoteCol(col.id);
-                  }}
-                  onDragLeave={() => {
-                    if (dragOverQuoteCol === col.id) setDragOverQuoteCol(null);
-                  }}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    setDragOverQuoteCol(null);
-                    const droppedId = e.dataTransfer.getData("text/plain") || draggingQuoteId;
-                    setDraggingQuoteId(null);
-                    if (!droppedId) return;
-                    const quoteItem = filteredQuotes.find((q: any) => q.id === droppedId);
-                    if (!quoteItem || quoteItem.status === col.id) return;
-                    quickMoveStageMutation.mutate({
-                      id: droppedId,
-                      nextStatus: col.id as TravelQuoteRequestDTO["status"],
-                    });
-                  }}
-                  className={cn(
-                    "flex-none w-80 min-h-144 bg-muted/50 dark:bg-muted/30 rounded-2xl flex flex-col overflow-hidden transition-colors",
-                    isDragOver && "ring-2 ring-primary/40 bg-primary/5"
-                  )}
-                >
-                  {/* Cabeçalho da Coluna */}
-                  <div className="px-4 py-3 flex items-center justify-between shrink-0">
-                    <div className="flex items-center gap-2">
-                      <ColIcon size={16} className={col.textClass} weight="bold" />
-                      <h3 className="text-xs font-bold text-foreground">{col.title}</h3>
-                    </div>
-                    <Badge variant="outline" className="font-mono text-2xs h-5 px-2 rounded-md border-border/60 bg-card tabular-nums">
-                      {colQuotes.length}
-                    </Badge>
-                  </div>
+          /* Visualização de Funil Kanban por Estágios com Viewport Lock e Scroll Independente */
+          <div className="flex-1 min-h-0 flex flex-col gap-3 sm:overflow-hidden">
+            <KanbanStageNavigatorBar
+              className="shrink-0"
+              stages={QUOTE_KANBAN_STAGES.map((col) => ({
+                id: col.id,
+                label: col.title,
+                count: (kanbanStageBuckets[col.id] || []).length,
+                color: col.color,
+              }))}
+              activeStageId={activeKanbanStageId || mobileActiveStage}
+              canScrollLeft={canKanbanScrollLeft}
+              canScrollRight={canKanbanScrollRight}
+              hasHorizontalOverflow={hasKanbanOverflow}
+              onSelectStage={(stageId) => {
+                setMobileActiveStage(stageId);
+                scrollKanbanToColumn(stageId);
+              }}
+              onScrollLeft={() => scrollKanbanByStep("left")}
+              onScrollRight={() => scrollKanbanByStep("right")}
+            />
 
-                  {/* Cards da Coluna */}
-                  <div className="flex-1 overflow-y-auto px-3 pb-3 space-y-3 no-scrollbar">
+            <div className="relative flex-1 min-h-0 flex w-full">
+              <KanbanEdgeScrollControls
+                canScrollLeft={canKanbanScrollLeft}
+                canScrollRight={canKanbanScrollRight}
+                onScrollLeft={() => scrollKanbanByStep("left")}
+                onScrollRight={() => scrollKanbanByStep("right")}
+              />
+              <div
+                ref={kanbanScrollRef}
+                className="tab-list flex w-full gap-4 overflow-x-auto sm:overflow-y-hidden pb-2 flex-1 min-h-0 items-stretch scroll-area-kanban waesy-kanban-strip select-none"
+              >
+              {QUOTE_KANBAN_STAGES.map((col) => {
+                const colQuotes = kanbanStageBuckets[col.id] || [];
+                const ColIcon = col.icon;
+                const isDragOver = dragOverQuoteCol === col.id;
+                const isMobileHidden = mobileActiveStage !== col.id;
+                return (
+                  <div
+                    key={col.id}
+                    data-kanban-col={col.id}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = "move";
+                      if (dragOverQuoteCol !== col.id) setDragOverQuoteCol(col.id);
+                    }}
+                    onDragLeave={(e) => {
+                      if (dragOverQuoteCol === col.id && !e.currentTarget.contains(e.relatedTarget as Node)) {
+                        setDragOverQuoteCol(null);
+                      }
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setDragOverQuoteCol(null);
+                      const droppedId = e.dataTransfer.getData("text/plain") || draggingQuoteId;
+                      setDraggingQuoteId(null);
+                      if (!droppedId) return;
+                      const quoteItem = filteredQuotes.find((q: any) => q.id === droppedId);
+                      if (!quoteItem || quoteItem.status === col.id) return;
+                      quickMoveStageMutation.mutate({
+                        id: droppedId,
+                        nextStatus: col.id as TravelQuoteRequestDTO["status"],
+                      });
+                    }}
+                    className={cn(
+                      "flex-none w-full sm:w-80 sm:h-full sm:min-h-0 border border-border/50 bg-muted/35 dark:bg-muted/25 rounded-2xl flex flex-col overflow-hidden transition-colors motion-reduce:transition-none",
+                      isDragOver && "ring-2 ring-primary/40 border-primary/40 bg-primary/5",
+                      isMobileHidden && "hidden sm:flex",
+                    )}
+                  >
+                    {/* Cabeçalho da Coluna */}
+                    <div className="px-4 py-3 border-b border-border/40 flex items-center justify-between shrink-0">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <ColIcon size={16} className={cn(col.textClass, "shrink-0")} weight="bold" />
+                        <h3 className="text-xs font-semibold text-foreground truncate">{col.title}</h3>
+                      </div>
+                      <Badge variant="outline" className="font-mono text-2xs h-5 px-2 rounded-md border-border/50 bg-background/80 text-muted-foreground tabular-nums shrink-0">
+                        {colQuotes.length}
+                      </Badge>
+                    </div>
+
+                    {/* Cards da Coluna (Scroll Vertical Independente no Desktop; Nativo no Mobile) */}
+                    <div className="flex-none sm:flex-1 sm:min-h-0 sm:overflow-y-auto sm:overscroll-contain scrollbar-waesy p-3 space-y-3">
                     {colQuotes.length === 0 ? (
-                      <div className="min-h-28 rounded-xl border border-dashed border-border/50 bg-transparent flex items-center justify-center text-2xs font-medium text-muted-foreground/70 text-center p-4 select-none">
-                        Arraste uma cotação para esta etapa
+                      <div className="min-h-24 flex items-center justify-center text-xs text-muted-foreground/70 text-center py-6 px-3 select-none">
+                        Sem cotações
                       </div>
                     ) : (
                       colQuotes.map((q: any) => {
@@ -923,6 +1033,8 @@ export default function AgencyQuotesPage() {
                 </div>
               );
             })}
+              </div>
+            </div>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1275,7 +1387,7 @@ export default function AgencyQuotesPage() {
        </div>
      </SheetHeader>
 
-     <div className="flex-1 p-6 space-y-6 overflow-y-auto no-scrollbar">
+     <div className="flex-1 min-h-0 p-6 space-y-6 overflow-y-auto overscroll-contain scrollbar-waesy">
        {/* ── CARD CANÔNICO: INTENÇÃO DE VIAGEM ── */}
        {managingQuote && (
          <TravelIntentCard

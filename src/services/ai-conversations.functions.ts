@@ -81,6 +81,9 @@ export const createAiThreadSchema = z.object({
 export const sendAiMessageSchema = z.object({
   threadId: z.string().uuid(),
   clientMessageId: z.string().uuid().optional(),
+  storeId: z.string().uuid().optional().nullable(),
+  folderId: z.string().uuid().optional().nullable(),
+  projectId: z.string().uuid().optional().nullable(),
   message: z
     .string()
     .min(1, "Mensagem não pode ser vazia")
@@ -1088,10 +1091,20 @@ export async function executeAiCopilotPipeline(
 
     const db = getServerClient();
 
+    const isWorkspaceDataQuery =
+      Boolean(context.storeId) &&
+      /\b(esquecid|esfriando|sem resposta|sem retorno|vitalidade|atendimento|setor|suporte|chamado|ticket|lead|crm|funil|vendas|faturamento|receita|caixa|financeiro|tarefa|e-?mail|inbox|estoque|agenda|agendamento|pulso|planilha|tabela|relat[oó]rio)\b/i.test(
+        userPrompt,
+      );
+
     // A plataforma é a primeira fonte de verdade. Só escalamos para IA/mineração
     // quando a busca persistida não resolve a intenção do usuário ou não for fluxo direto de criação.
     let platformSearch: InternalSearchResult | null = null;
-    if (!isExplicitCreationOrBuilderPrompt(userPrompt, workingMemory) && shouldSearchPlatform(userPrompt)) {
+    if (
+      !isExplicitCreationOrBuilderPrompt(userPrompt, workingMemory) &&
+      !isWorkspaceDataQuery &&
+      shouldSearchPlatform(userPrompt)
+    ) {
       const searchStart = Date.now();
       const searchStepId = `step-platform-search-${searchStart}`;
       const startedAtIso = new Date(searchStart).toISOString();
@@ -1750,6 +1763,7 @@ Responda SEMPRE em formato JSON com os campos:
               tool: mcpCandidateTool,
               arguments: toolArgs,
               storeId: context.storeId,
+              serverUserId: context.userId,
               signal: context.signal,
             });
         const toolDurationMs = Date.now() - stepStart;
@@ -1837,25 +1851,19 @@ Responda SEMPRE em formato JSON com os campos:
     }
 
     // ── Orquestrador ReAct Unificado (Tools, Browser, Memória Hierárquica & Ativos) ──
+    const enableFullReactLoop = skipStage1Gateway || Boolean(context.storeId);
     const reactOutcome = await runCopilotReactOrchestrator({
       userPrompt,
       workingMemory: updatedMemory,
       context,
       resolvedAttachments,
       recentMessages: context.recentMessages,
-      precomputedStage1: skipStage1Gateway
-        ? {
-            intent: forcedQuickIntent,
-            gatewayResponse: null,
-            platformSearch,
-            singleCallMode: false,
-          }
-        : {
-            intent,
-            gatewayResponse,
-            platformSearch,
-            singleCallMode: true,
-          },
+      precomputedStage1: {
+        intent: skipStage1Gateway ? forcedQuickIntent : intent,
+        gatewayResponse: skipStage1Gateway ? null : gatewayResponse,
+        platformSearch,
+        singleCallMode: !enableFullReactLoop,
+      },
       onEvent: context.onEvent,
     });
 
@@ -2429,6 +2437,7 @@ export async function prepareCopilotExchangeContext(
             .select("id, created_at, content, structured_payload, status, activity_steps, tool_calls, fsm_phase, fsm_state")
             .eq("thread_id", data.threadId)
             .eq("role", "assistant")
+            .gte("created_at", existingUser.created_at)
             .order("created_at", { ascending: true })
             .limit(1)
             .maybeSingle();
@@ -3318,6 +3327,7 @@ export const executeCopilotDrawerMessage = createServerFn({ method: "POST" })
         {
           userId: identity?.id || undefined,
           storeId: validatedStoreId,
+          quickToolMode: data.quickToolMode,
           attachments: data.attachments || [],
           userLat: data.userLat,
           userLng: data.userLng,

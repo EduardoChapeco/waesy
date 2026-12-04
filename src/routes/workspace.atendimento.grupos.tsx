@@ -53,6 +53,7 @@ import {
   type WhatsAppGroupDirectoryDTO,
 } from "@/services/whatsapp-groups.functions";
 import { cn } from "@/lib/utils";
+import { MetaDualPlanePanel } from "@/components/marketing/meta-dual-plane-panel";
 
 export const Route = createFileRoute("/workspace/atendimento/grupos")({
   head: () => ({ meta: [{ title: "Grupos — Atendimento" }] }),
@@ -102,7 +103,7 @@ function WorkspaceAtendimentoGruposPage() {
     loader.repeatedMembers || [],
   );
   const [campaigns, setCampaigns] = useState<WhatsAppGroupCampaignDTO[]>(loader.campaigns || []);
-  const [activeTab, setActiveTab] = useState<"groups" | "repeated" | "campaigns">("groups");
+  const [activeTab, setActiveTab] = useState<"groups" | "repeated" | "campaigns" | "retention">("groups");
   const [instanceFilter, setInstanceFilter] = useState<string>("all");
   const [isSyncing, setIsSyncing] = useState(false);
 
@@ -392,11 +393,12 @@ function WorkspaceAtendimentoGruposPage() {
         <SegmentedControl
           size="sm"
           value={activeTab}
-          onChange={(next) => setActiveTab(next as "groups" | "repeated" | "campaigns")}
+          onChange={(next) => setActiveTab(next as "groups" | "repeated" | "campaigns" | "retention")}
           options={[
             { id: "groups", label: `Grupos (${filteredGroups.length})` },
             { id: "repeated", label: `Membros Repetidos (${repeatedMembers.length})` },
             { id: "campaigns", label: `Campanhas (${campaigns.length})` },
+            { id: "retention", label: "Retenção e Receita" },
           ]}
         />
 
@@ -416,6 +418,8 @@ function WorkspaceAtendimentoGruposPage() {
           </Select>
         )}
       </div>
+
+      {activeTab === "retention" && <MetaDualPlanePanel mode="groups" storeId={store?.id} />}
 
       {/* Aba 1: Diretório de Grupos */}
       {activeTab === "groups" && (
@@ -632,6 +636,21 @@ function WorkspaceAtendimentoGruposPage() {
                     <Button
                       type="button"
                       variant="outline"
+                      onClick={() => {
+                        if (typeof window !== "undefined" && navigator.clipboard) {
+                          const metaUrl = `${window.location.origin}${publicPath}?utm_source=meta_ads&utm_medium=cpc&utm_campaign={{campaign.name}}&campaign_id={{campaign.id}}&adset_id={{adset.id}}&ad_id={{ad.id}}`;
+                          navigator.clipboard.writeText(metaUrl);
+                          toast.success("Link com parametros Meta Ads copiado.");
+                        }
+                      }}
+                      className="h-11 min-h-11 px-3 text-xs font-medium gap-2 focus-visible:ring-2 focus-visible:ring-primary"
+                    >
+                      <Copy className="size-4" />
+                      <span>Link Meta</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
                       onClick={() => handleManualRotate(camp.id)}
                       disabled={rotatingCampId === camp.id}
                       className="h-11 min-h-11 px-3 text-xs font-medium gap-2 focus-visible:ring-2 focus-visible:ring-primary"
@@ -644,8 +663,13 @@ function WorkspaceAtendimentoGruposPage() {
                       <span>Gerar Próximo Grupo</span>
                     </Button>
                     {camp.active_invite_url && (
-                      <Button asChild variant="outline" className="h-11 min-h-11 px-3 text-xs">
-                        <a href={camp.active_invite_url} target="_blank" rel="noreferrer">
+                      <Button asChild variant="outline" className="h-11 min-h-11 px-3 text-xs focus-visible:ring-2 focus-visible:ring-primary">
+                        <a
+                          href={camp.active_invite_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          aria-label={`Abrir convite do grupo ${camp.title} no WhatsApp`}
+                        >
                           <ExternalLink className="size-4" />
                         </a>
                       </Button>

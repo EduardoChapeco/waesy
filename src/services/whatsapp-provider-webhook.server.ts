@@ -1658,33 +1658,78 @@ async function persistMetadataSyncEvents(
     const avatarUrl = firstString(item.profilePicUrl, item.profilePictureUrl, item.pictureUrl, item.imgUrl);
 
     if (isGroup && eventNameValue.startsWith("group")) {
+      const normalizedEvtLower = eventNameValue.toLowerCase();
+      const rawAction = firstString(item.action, body.data?.action, body.action);
+      const isParticipantDeltaEvent =
+        normalizedEvtLower === "group-participants.update" ||
+        normalizedEvtLower === "group.participants.update" ||
+        Boolean(rawAction);
+
       const participantsRaw = Array.isArray(item.participants) ? item.participants.slice(0, 40) : null;
       const participants = participantsRaw
-        ? participantsRaw.map((p: any) => ({
-            jid: String(p?.id || p?.jid || ""),
-            phone: extractParticipantPhone(p?.phoneNumber || p?.pn || p?.id || p?.jid),
-            name: firstString(p?.pushName, p?.name),
-            admin: Boolean(p?.admin),
-          }))
+        ? participantsRaw.map((p: any) =>
+            typeof p === "string"
+              ? {
+                  jid: p,
+                  phone: extractParticipantPhone(p),
+                  name: null,
+                  admin: false,
+                }
+              : {
+                  jid: String(p?.id || p?.jid || ""),
+                  phone: extractParticipantPhone(p?.phoneNumber || p?.pn || p?.id || p?.jid),
+                  name: firstString(p?.pushName, p?.name),
+                  admin: Boolean(p?.admin),
+                },
+          )
         : null;
 
-      const { error: grpDirErr } = await db
-        .from("whatsapp_groups_directory")
-        .upsert(
-          {
-            store_id: storeId,
-            instance_id: instance.id,
-            group_jid: jid,
-            subject: safeName || "Grupo WhatsApp",
-            ...(avatarUrl && avatarUrl.startsWith("http") ? { avatar_url: avatarUrl } : {}),
-            ...(participants ? { member_count: participants.length } : {}),
-            last_synced_at: nowIso,
-            updated_at: nowIso,
-          },
-          { onConflict: "store_id,instance_id,group_jid" },
-        );
-      if (grpDirErr) {
-        console.warn("[whatsapp-provider-webhook] Falha ao sincronizar whatsapp_groups_directory:", grpDirErr.message);
+      if (isParticipantDeltaEvent && rawAction && participants && participants.length > 0) {
+        try {
+          const { processGroupParticipantLifecycleEvent } = await import(
+            "@/services/whatsapp-group-lifecycle.server"
+          );
+          await processGroupParticipantLifecycleEvent(db, {
+            storeId,
+            instanceId: String(instance.id),
+            provider: "evolution_api",
+            groupJid: jid,
+            groupSubject: safeName,
+            rawAction,
+            participants: participants.map((p) => ({
+              jid: p.jid,
+              phone: p.phone,
+              name: p.name,
+            })),
+            occurredAt: nowIso,
+          });
+        } catch (lifecycleErr: any) {
+          console.warn(
+            "[whatsapp-provider-webhook] Falha ao processar ciclo de vida de grupo:",
+            lifecycleErr?.message || lifecycleErr,
+          );
+        }
+      }
+
+      if (!isParticipantDeltaEvent || safeName) {
+        const { error: grpDirErr } = await db
+          .from("whatsapp_groups_directory")
+          .upsert(
+            {
+              store_id: storeId,
+              instance_id: instance.id,
+              group_jid: jid,
+              subject: safeName || "Grupo WhatsApp",
+              ...(avatarUrl && avatarUrl.startsWith("http") ? { avatar_url: avatarUrl } : {}),
+              ...(!isParticipantDeltaEvent && participants ? { member_count: participants.length } : {}),
+              last_synced_at: nowIso,
+              updated_at: nowIso,
+            },
+            { onConflict: "store_id,instance_id,group_jid" },
+          );
+        if (grpDirErr) {
+          console.warn("[whatsapp-provider-webhook] Falha ao sincronizar whatsapp_groups_directory:", grpDirErr.message);
+        }
       }
 
       const normalizedGroupUpdateJid = normalizeWhatsAppGroupJidCanonical(jid) || jid;

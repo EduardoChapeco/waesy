@@ -173,19 +173,19 @@ export function TaskKanbanBoard({
         </div>
       ),
       emptyState: (
-        <div className="flex flex-col items-center justify-center text-center text-muted-foreground/70 text-xs gap-2">
-          <span>Sem tarefas nesta fase</span>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => onNewTaskClick(col.stage_key)}
-            className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-4 rounded-lg text-xs font-semibold gap-2 mt-1 cursor-pointer"
-          >
-            <Plus className="size-3" />
-            <span>Nova Tarefa</span>
-          </Button>
-        </div>
+        <span className="text-xs text-muted-foreground/70">Sem tarefas</span>
+      ),
+      footerAction: (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={() => onNewTaskClick(col.stage_key)}
+          className="w-full justify-start h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-background/80 gap-2 cursor-pointer"
+        >
+          <Plus className="size-3.5 shrink-0" />
+          <span>Adicionar tarefa</span>
+        </Button>
       ),
     };
   });

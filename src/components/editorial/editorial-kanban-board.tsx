@@ -112,12 +112,12 @@ export function EditorialKanbanBoard({
               void handleDropOnStage(col.id);
             }}
             className={cn(
-              "rounded-xl bg-muted/40 p-3 flex flex-col gap-3 min-h-72 transition-colors duration-200 motion-reduce:transition-none",
-              isOver && "ring-2 ring-primary bg-primary/5",
+              "rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 flex flex-col min-h-72 overflow-hidden transition-colors duration-200 motion-reduce:transition-none",
+              isOver && "ring-2 ring-primary/40 border-primary/40 bg-primary/5",
             )}
           >
             {/* Cabeçalho da coluna */}
-            <div className="flex items-center justify-between gap-2 pb-1">
+            <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-border/40 shrink-0">
               <div className="flex items-center gap-2 min-w-0">
                 <span
                   className={cn(
@@ -127,7 +127,7 @@ export function EditorialKanbanBoard({
                 >
                   {col.label}
                 </span>
-                <span className="text-xs font-semibold text-muted-foreground tabular-nums">
+                <span className="text-2xs font-mono font-semibold text-muted-foreground bg-background/80 border border-border/50 px-2 py-0 h-5 inline-flex items-center rounded-md tabular-nums shrink-0">
                   {colPosts.length}
                 </span>
               </div>
@@ -136,7 +136,7 @@ export function EditorialKanbanBoard({
                 variant="ghost"
                 size="sm"
                 onClick={() => onCreateInStage(col.id)}
-                className="size-11 min-h-11 p-0 rounded-lg text-muted-foreground hover:text-foreground shrink-0"
+                className="size-11 min-h-11 sm:size-8 sm:min-h-8 p-0 rounded-lg text-muted-foreground hover:text-foreground shrink-0 cursor-pointer"
                 aria-label={`Nova publicação em ${col.label}`}
               >
                 <Plus className="size-4" />
@@ -144,9 +144,10 @@ export function EditorialKanbanBoard({
             </div>
 
             {/* Cards da coluna */}
+            <div className="p-3 flex-1 overflow-y-auto overscroll-contain scrollbar-waesy">
             {colPosts.length === 0 ? (
-              <div className="flex-1 flex items-center justify-center rounded-lg border border-dashed border-border/70 p-4 text-center">
-                <span className="text-xs text-muted-foreground">Arraste ou crie aqui</span>
+              <div className="min-h-24 flex items-center justify-center py-6 px-3 text-center select-none">
+                <span className="text-xs text-muted-foreground/70">Sem publicações</span>
               </div>
             ) : (
               <div className="space-y-3">
@@ -366,6 +367,20 @@ export function EditorialKanbanBoard({
                 })}
               </div>
             )}
+            </div>
+
+            <div className="p-2 border-t border-border/40 bg-transparent shrink-0">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => onCreateInStage(col.id)}
+                className="w-full justify-start h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-background/80 gap-2 cursor-pointer"
+              >
+                <Plus className="size-3.5 shrink-0" />
+                <span>Nova publicação</span>
+              </Button>
+            </div>
           </div>
         );
       })}

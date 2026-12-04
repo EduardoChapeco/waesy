@@ -2484,10 +2484,18 @@ export const updateLeadStatus = createServerFn({ method: "POST" })
 
  // Closed-Loop Meta CAPI (Conversion Leads CRM) e Google Data Manager: retroalimenta o Dataset quando o lead muda de estagio
  if (shouldDispatchConversion && identity.store_id && existingLead) {
+   const joinedAtRaw = mergedCf.group_joined_at || mergedCf.group_membership?.joined_at || null;
+   const joinedMs = joinedAtRaw ? Date.parse(String(joinedAtRaw)) : NaN;
+   const daysInGroup = Number.isFinite(joinedMs) ? Math.max(0, Math.round((Date.now() - joinedMs) / 86_400_000)) : null;
    await dispatchClosedLoopLeadQualification({
      data: {
        storeId: identity.store_id,
        leadId: existingLead.id,
+       customerId: (existingLead as any).customer_id || null,
+       groupId: mergedCf.group_id || mergedCf.group_membership?.group_id || null,
+       sellerId: identity.id || null,
+       daysInGroup,
+       assistedChannel: mergedCf.group_id || mergedCf.group_membership?.group_id ? "seller_dm" : "crm",
        stage: resolved.matchedStageKey,
        stagePurpose: resolved.purpose,
        email: existingLead.email,
@@ -3064,10 +3072,19 @@ export const promoteLeadToCustomer = createServerFn({ method: "POST" })
   // Closed-Loop Meta CAPI & Google Data Manager: dispara evento Purchase/QualifiedLead na conversão final do lead
   if (identity.store_id) {
     const cf = (lead.custom_fields as any) || {};
+    const joinedAtRaw = cf.group_joined_at || cf.group_membership?.joined_at || null;
+    const joinedMs = joinedAtRaw ? Date.parse(String(joinedAtRaw)) : NaN;
+    const daysInGroup = Number.isFinite(joinedMs) ? Math.max(0, Math.round((Date.now() - joinedMs) / 86_400_000)) : null;
+    const groupIdFromLead = cf.group_id || cf.group_membership?.group_id || null;
     await dispatchClosedLoopLeadQualification({
       data: {
         storeId: identity.store_id,
         leadId: lead.id,
+        customerId,
+        groupId: groupIdFromLead,
+        sellerId: identity.id || null,
+        daysInGroup,
+        assistedChannel: groupIdFromLead ? "seller_dm" : "crm",
         stage: "converted",
         stagePurpose: "won",
         email: sanitizeCustomerEmail(lead.email),
@@ -3095,6 +3112,16 @@ export const promoteLeadToCustomer = createServerFn({ method: "POST" })
         leadId: lead.id,
         phone: lead.phone,
         reason: "stopped_by_conversion",
+      });
+    } catch {}
+    try {
+      const { recordGroupMemberPurchaseRevenue } = await import("@/services/whatsapp-group-lifecycle.server");
+      await recordGroupMemberPurchaseRevenue(supabase, {
+        storeId: identity.store_id,
+        customerId,
+        leadId: lead.id,
+        phone: lead.phone,
+        amountCents: Number(lead.estimated_value_cents || 0),
       });
     } catch {}
   }
@@ -5504,7 +5531,7 @@ export const calculateStoreLtvAndAdSpend = createServerFn({ method: "GET" }).han
         .select("id, title, external_campaign_id, budget_cents, spent_cents, external_ad_spend_cents, created_at, status, settings")
         .eq("store_id", identity.store_id),
       (supabase.from("store_ad_campaigns") as any)
-        .select("id, name, title, channel, platform, external_campaign_id, status, daily_budget_cents, total_budget_cents, metadata, created_at")
+        .select("id, name, title, channel, platform, external_campaign_id, status, spend_cents, clicks, impressions, leads_count, daily_budget_cents, total_budget_cents, metadata, created_at")
         .eq("store_id", identity.store_id)
         .then((r: any) => r, () => ({ data: [] })),
       supabase
@@ -5605,13 +5632,13 @@ export const calculateStoreLtvAndAdSpend = createServerFn({ method: "GET" }).han
       if (seenExternalCampaignIds.has(extKey)) continue;
       seenExternalCampaignIds.add(extKey);
       const m = (sc.metadata && typeof sc.metadata === "object" ? sc.metadata : {}) as Record<string, any>;
-      const spend = Number(m.spent_cents ?? m.real_spent_cents ?? sc.total_budget_cents ?? 0) || 0;
+      const spend = Number(sc.spend_cents ?? m.spent_cents ?? m.real_spent_cents ?? 0) || 0;
       normalizedCampaigns.push({
         id: String(sc.id),
         key: extKey,
         title: String(sc.title || sc.name || "Campanha"),
         spendCents: spend,
-        clicksCount: Number(m.clicks || 0) || 0,
+        clicksCount: Number(sc.clicks ?? m.clicks ?? 0) || 0,
         createdAt: String(sc.created_at || new Date().toISOString()),
       });
     }

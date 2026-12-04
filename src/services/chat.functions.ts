@@ -6,7 +6,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient, getAnonServerClient, SupabaseUnconfiguredError } from "@/lib/supabase";
-import { getSSRClient, getServerIdentity, assertStoreAccess, STAFF_ROLES, MANAGER_ROLES, requireStaff } from "@/lib/server-access";
+import { getSSRClient, getServerIdentity, assertStoreAccess, STAFF_ROLES, MANAGER_ROLES, OWNER_ROLES, requireStaff } from "@/lib/server-access";
 import { getAllActiveKeysForProvider } from "@/services/api-orchestrator.functions";
 import { isSyntheticMetaLid, isRawLidOrSyntheticName } from "@/lib/chat-media-attachment";
 import { buildBrandedAppBaseUrl, buildBrandedClientPortalUrl } from "@/lib/branded-app-links";
@@ -5755,34 +5755,67 @@ export const resetStoreChatHistoryLocal = createServerFn({ method: "POST" })
   .validator(resetStoreChatHistorySchema)
   .handler(async ({ data: { storeId } }) => {
     const identity = await getServerIdentity();
-    assertStoreAccess(identity, ["owner", "admin", "platform_admin"], storeId);
+    assertStoreAccess(identity, OWNER_ROLES, storeId);
 
     const db = getServerClient();
-    const { data: threads } = await db
+    const { data: threads, error: threadsErr } = await db
       .from("chat_threads")
       .select("id")
       .eq("store_id", storeId);
+
+    if (threadsErr) {
+      throw new Error(`Falha ao listar conversas da loja: ${threadsErr.message}`);
+    }
 
     const threadIds = (threads || []).map((t) => t.id);
     let deletedMessagesCount = 0;
 
     if (threadIds.length > 0) {
-      const { count } = await db
+      const { count, error: msgsErr } = await db
         .from("chat_messages")
         .delete({ count: "exact" })
         .in("thread_id", threadIds);
 
+      if (msgsErr) {
+        throw new Error(`Falha ao apagar mensagens locais: ${msgsErr.message}`);
+      }
       deletedMessagesCount = count || 0;
 
-      await db
-        .from("chat_conversation_keys")
-        .delete()
-        .in("thread_id", threadIds);
+      const dependentTables = [
+        "chat_artifacts",
+        "chat_conversation_keys",
+        "chat_thread_identities",
+        "chat_thread_tag_assignments",
+        "chat_thread_transfers",
+        "whatsapp_outbox",
+      ] as const;
 
-      await db
+      for (const tbl of dependentTables) {
+        const { error: depErr } = await (db as any)
+          .from(tbl)
+          .delete()
+          .eq("store_id", storeId);
+        if (depErr) {
+          throw new Error(`Falha ao limpar ${tbl}: ${depErr.message}`);
+        }
+      }
+
+      const { error: routingErr } = await (db as any)
+        .from("chat_thread_routing_events")
+        .delete()
+        .eq("store_id", storeId);
+      if (routingErr) {
+        throw new Error(`Falha ao limpar chat_thread_routing_events: ${routingErr.message}`);
+      }
+
+      const { error: delThreadsErr } = await db
         .from("chat_threads")
         .delete()
         .eq("store_id", storeId);
+
+      if (delThreadsErr) {
+        throw new Error(`Falha ao remover conversas da loja: ${delThreadsErr.message}`);
+      }
     }
 
     return {

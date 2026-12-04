@@ -1,9 +1,10 @@
 import React, { useState } from "react";
-import { Search, BarChart3, Settings2, X, MoreHorizontal } from "lucide-react";
+import { Search, BarChart3, Settings2, X, MoreHorizontal, SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { FilterBottomSheet, FilterTriggerButton } from "./filter-bottom-sheet";
 import { cn } from "@/lib/utils";
@@ -29,6 +30,7 @@ export interface WorkspaceToolbarFilter {
   id: string;
   label: string;
   value: string;
+  defaultValue?: string;
   options: Array<{ label: string; value: string }>;
   onChange: (val: string) => void;
 }
@@ -181,9 +183,17 @@ export function WorkspaceCanonicalToolbar({
   const effectiveDashboardLabel = dashboardLabel || dashboardButtonLabel || "Métricas";
 
   const [isFilterSheetOpen, setIsFilterSheetOpen] = useState(false);
-  const activeFiltersCount = (filters || []).filter(
-    (f) => f.value !== "all" && f.value !== ""
-  ).length;
+  const [isDesktopFiltersOpen, setIsDesktopFiltersOpen] = useState(false);
+  const activeFilterItems = (filters || []).filter((f) => {
+    const defaultVal = f.defaultValue ?? "all";
+    return f.value !== defaultVal && f.value !== "";
+  });
+  const activeFiltersCount = activeFilterItems.length;
+  const clearToolbarFilters = () => {
+    (filters || []).forEach((f) => {
+      f.onChange(f.defaultValue ?? "all");
+    });
+  };
 
   const handleDashboard = onOpenDashboard || onMetricsClick;
   const handleColumns = onConfigureColumns || onColumnsClick;
@@ -346,7 +356,7 @@ export function WorkspaceCanonicalToolbar({
             </div>
           )}
 
-          {/* ZONA 2: Trilho Rolável de Filtros Desktop + Slot Contextual (Alinhamento Vertical 0px) */}
+          {/* ZONA 2: Botão Consolidado de Filtros (Popover Desktop) + Slot Contextual */}
           {((filters && filters.length > 0) || filterSlot) && (
             <div
               className={cn(
@@ -356,20 +366,70 @@ export function WorkspaceCanonicalToolbar({
             >
               {filters && filters.length > 0 && (
                 <div className="hidden waesy-expanded-flex items-center gap-2 shrink-0">
-                  {filters.map((f) => (
-                    <Select key={f.id} value={f.value} onValueChange={f.onChange}>
-                      <SelectTrigger className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 text-xs rounded-lg bg-card border-border/70 font-medium min-w-40 max-w-56 whitespace-nowrap shrink-0 shadow-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                        <SelectValue placeholder={f.label} />
-                      </SelectTrigger>
-                      <SelectContent className="rounded-lg">
-                        {f.options.map((opt) => (
-                          <SelectItem key={opt.value} value={opt.value} className="text-xs rounded-lg">
-                            {opt.label}
-                          </SelectItem>
+                  <Popover open={isDesktopFiltersOpen} onOpenChange={setIsDesktopFiltersOpen}>
+                    <PopoverTrigger asChild>
+                      <Button
+                        type="button"
+                        variant={activeFiltersCount > 0 ? "secondary" : "outline"}
+                        size="sm"
+                        className={cn(
+                          "h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium border-border/70 gap-2 shrink-0 whitespace-nowrap cursor-pointer shadow-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          activeFiltersCount > 0
+                            ? "border-primary/40 text-foreground"
+                            : "text-foreground hover:bg-muted/60",
+                        )}
+                      >
+                        <SlidersHorizontal className="size-3.5 text-muted-foreground shrink-0" />
+                        <span>Filtros</span>
+                        {activeFiltersCount > 0 && (
+                          <span className="px-1 h-5 min-w-5 inline-flex items-center justify-center rounded-md bg-primary text-primary-foreground text-3xs font-mono font-bold tabular-nums">
+                            {activeFiltersCount}
+                          </span>
+                        )}
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent align="start" className="w-80 p-4 space-y-3">
+                      <div className="flex items-center justify-between border-b border-border/60 pb-2">
+                        <span className="text-xs font-semibold text-foreground">Filtros</span>
+                        {activeFiltersCount > 0 && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={clearToolbarFilters}
+                            className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+                          >
+                            Limpar
+                          </Button>
+                        )}
+                      </div>
+
+                      <div className="space-y-3">
+                        {filters.map((f) => (
+                          <div key={f.id} className="space-y-1">
+                            <span className="text-2xs font-medium text-muted-foreground">
+                              {f.label}
+                            </span>
+                            <Select value={f.value} onValueChange={f.onChange}>
+                              <SelectTrigger
+                                aria-label={`Filtrar por ${f.label}`}
+                                className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 text-xs rounded-lg bg-card border-border/70 font-medium shadow-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              >
+                                <SelectValue placeholder={f.label} />
+                              </SelectTrigger>
+                              <SelectContent className="rounded-lg">
+                                {f.options.map((opt) => (
+                                  <SelectItem key={opt.value} value={opt.value} className="text-xs rounded-lg">
+                                    {opt.label}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
                         ))}
-                      </SelectContent>
-                    </Select>
-                  ))}
+                      </div>
+                    </PopoverContent>
+                  </Popover>
                 </div>
               )}
 
@@ -548,6 +608,38 @@ export function WorkspaceCanonicalToolbar({
               </Button>
             ) : null}
           </div>
+        </div>
+      )}
+
+      {/* ── TRILHA DISCRETA DE FILTROS ATIVOS (Oculta quando nenhum filtro está aplicado) ── */}
+      {activeFilterItems.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          {activeFilterItems.map((f) => {
+            const activeOpt = f.options.find((opt) => opt.value === f.value);
+            const chipText = `${f.label}: ${activeOpt?.label || f.value}`;
+            return (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => f.onChange(f.defaultValue ?? "all")}
+                aria-label={`Remover filtro ${chipText}`}
+                className="inline-flex items-center gap-1 h-11 min-h-11 sm:h-8 sm:min-h-8 px-3 rounded-full border border-border/80 bg-muted/50 hover:bg-muted text-xs font-medium text-foreground transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <span>{chipText}</span>
+                <X className="size-3 text-muted-foreground" />
+              </button>
+            );
+          })}
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={clearToolbarFilters}
+            className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-2 rounded-lg text-xs text-muted-foreground hover:text-foreground gap-1 cursor-pointer"
+          >
+            <X className="size-3.5" />
+            <span>Limpar filtros</span>
+          </Button>
         </div>
       )}
 

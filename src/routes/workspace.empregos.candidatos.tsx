@@ -643,21 +643,21 @@ function WorkspaceCandidatesPage() {
           ].map((col) => (
             <div
               key={col.id}
-              className="flex-none w-80 min-h-144 h-full rounded-2xl bg-muted/50 dark:bg-muted/30 p-3 flex flex-col gap-3 overflow-hidden"
+              className="flex-none w-80 min-h-144 h-full rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 flex flex-col overflow-hidden"
             >
-              <div className="flex items-center justify-between px-2 py-1">
+              <div className="flex items-center justify-between px-4 py-3 border-b border-border/40 shrink-0">
                 <div className="flex items-center gap-2">
                   <span className={`size-2 rounded-full shrink-0 ${col.dotClass}`} />
-                  <h4 className="text-xs font-bold text-foreground">{col.title}</h4>
+                  <h4 className="text-xs font-semibold text-foreground">{col.title}</h4>
                 </div>
-                <span className="text-2xs font-mono font-bold px-2 py-1 rounded-full bg-card text-foreground">
+                <span className="text-2xs font-mono tabular-nums font-semibold px-2 py-0 h-5 inline-flex items-center rounded-md border border-border/50 bg-background/80 text-muted-foreground">
                   {col.items.length}
                 </span>
               </div>
-              <div className="flex-1 space-y-3 overflow-y-auto no-scrollbar">
+              <div className="flex-1 p-3 space-y-3 overflow-y-auto overscroll-contain scrollbar-waesy">
                 {col.items.length === 0 ? (
-                  <div className="h-32 rounded-2xl bg-card flex items-center justify-center text-xs text-muted-foreground p-4 text-center">
-                    Nenhum candidato nesta etapa
+                  <div className="min-h-24 flex items-center justify-center text-xs text-muted-foreground/70 py-6 px-3 text-center select-none">
+                    Sem candidatos
                   </div>
                 ) : (
                   col.items.map((app) => (

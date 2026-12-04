@@ -537,22 +537,31 @@ export const Route = createFileRoute("/api/webhooks/instagram")({
                   }).catch(() => null);
                 }
 
-                await dispatchWhatsAppInboundFlows({
-                  storeId: binding.storeId,
-                  instanceId: binding.instanceId,
-                  provider: "instagram_graph_api",
-                  threadId: thread.id,
-                  identityId: identity?.id || customerIgId,
-                  phone: customerIgId,
-                  text: textBody,
-                  eventId: inboxRow.id,
-                  payload: {
-                    channel: "instagram",
-                    instagram_scoped_id: customerIgId,
-                    instagram_username: igProfile.username,
-                    senderName: resolvedDisplayName,
-                  },
-                }).catch(() => null);
+                const isSuppressedIgContact = Boolean(
+                  identity?.suppress_lead_capture === true ||
+                    (thread?.metadata as any)?.suppress_lead_capture === true ||
+                    ["staff", "supplier", "ignored", "internal_team"].includes(
+                      String(identity?.contact_scope || (thread?.metadata as any)?.contact_scope || "").toLowerCase(),
+                    ),
+                );
+                if (!isSuppressedIgContact) {
+                  await dispatchWhatsAppInboundFlows({
+                    storeId: binding.storeId,
+                    instanceId: binding.instanceId,
+                    provider: "instagram_graph_api",
+                    threadId: thread.id,
+                    identityId: identity?.id || customerIgId,
+                    phone: customerIgId,
+                    text: textBody,
+                    eventId: inboxRow.id,
+                    payload: {
+                      channel: "instagram",
+                      instagram_scoped_id: customerIgId,
+                      instagram_username: igProfile.username,
+                      senderName: resolvedDisplayName,
+                    },
+                  }).catch(() => null);
+                }
               }
 
               await db

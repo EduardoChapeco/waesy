@@ -5,7 +5,18 @@
  */
 
 export type ExternalMcpTransport = "http_json_rpc" | "sse" | "streamable_http";
-export type ExternalMcpAuthType = "none" | "bearer" | "api_key_header" | "basic";
+export type ExternalMcpAuthType = "none" | "bearer" | "api_key_header" | "basic" | "oauth2_pkce";
+
+export const META_ADS_OFFICIAL_MCP_ENDPOINT = "https://mcp.facebook.com/ads";
+export const META_ADS_OFFICIAL_MCP_SCOPES = ["ads_read", "ads_management", "ads_mcp_management"] as const;
+
+export interface ExternalMcpOAuthDiscovery {
+  authorizationEndpoint: string;
+  tokenEndpoint: string;
+  registrationEndpoint: string | null;
+  scopesSupported: string[];
+  issuer: string | null;
+}
 
 export interface ExternalMcpToolDescriptor {
   name: string;
@@ -172,7 +183,7 @@ export function buildExternalMcpHeaders(
   const secret = config.secret?.trim();
   const authType = config.authType || "none";
 
-  if (secret && authType === "bearer") {
+  if (secret && (authType === "bearer" || authType === "oauth2_pkce")) {
     headers["Authorization"] = secret.toLowerCase().startsWith("bearer ")
       ? secret
       : `Bearer ${secret}`;
@@ -445,5 +456,215 @@ export async function invokeExternalMcpTool(
     status: result.isError ? "error" : "success",
     textSummary: textSummary.slice(0, 12_000),
     rawResult: result,
+  };
+}
+
+// ─── OAuth 2.1 + PKCE para Servidores MCP Remotos (incluindo Meta Ads MCP) ────
+
+function toBase64Url(bytes: Uint8Array): string {
+  if (typeof Buffer !== "undefined") {
+    return Buffer.from(bytes).toString("base64url");
+  }
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+/**
+ * Gera par criptografico PKCE S256 (RFC 7636) compativel com Node e Cloudflare Workers.
+ */
+export async function generatePkcePair(): Promise<{
+  codeVerifier: string;
+  codeChallenge: string;
+  codeChallengeMethod: "S256";
+}> {
+  const randomBytesArr = new Uint8Array(32);
+  if (typeof globalThis.crypto?.getRandomValues === "function") {
+    globalThis.crypto.getRandomValues(randomBytesArr);
+  } else {
+    const nodeCrypto = await import("node:crypto");
+    randomBytesArr.set(nodeCrypto.randomBytes(32));
+  }
+  const codeVerifier = toBase64Url(randomBytesArr);
+
+  let challengeBytes: Uint8Array;
+  if (typeof globalThis.crypto?.subtle?.digest === "function") {
+    const digest = await globalThis.crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(codeVerifier),
+    );
+    challengeBytes = new Uint8Array(digest);
+  } else {
+    const nodeCrypto = await import("node:crypto");
+    challengeBytes = new Uint8Array(nodeCrypto.createHash("sha256").update(codeVerifier).digest());
+  }
+
+  return {
+    codeVerifier,
+    codeChallenge: toBase64Url(challengeBytes),
+    codeChallengeMethod: "S256",
+  };
+}
+
+/**
+ * Descobre endpoints OAuth 2.1 do servidor MCP remoto com protecao anti-SSRF.
+ * Possui fallback canonico para o endpoint oficial da Meta (`mcp.facebook.com/ads`).
+ */
+export async function discoverExternalMcpOAuthMetadata(
+  endpointUrl: string,
+): Promise<ExternalMcpOAuthDiscovery> {
+  const safeTarget = assertSafeExternalMcpUrl(endpointUrl);
+  await assertDnsResolvesPublicly(safeTarget.hostname);
+  const origin = safeTarget.origin;
+
+  const tryFetchJson = async (candidateUrl: string): Promise<Record<string, any> | null> => {
+    try {
+      const checked = assertSafeExternalMcpUrl(candidateUrl);
+      const res = await fetch(checked.toString(), {
+        method: "GET",
+        headers: { Accept: "application/json" },
+        redirect: "manual",
+        signal: AbortSignal.timeout(6000),
+      });
+      if (!res.ok) return null;
+      const json = await res.json().catch(() => null);
+      return json && typeof json === "object" ? (json as Record<string, any>) : null;
+    } catch {
+      return null;
+    }
+  };
+
+  // 1. RFC 9728 Protected Resource Metadata -> Authorization Server Metadata
+  const prm = await tryFetchJson(`${origin}/.well-known/oauth-protected-resource`);
+  const authServerOrigin =
+    Array.isArray(prm?.authorization_servers) && typeof prm.authorization_servers[0] === "string"
+      ? prm.authorization_servers[0].replace(/\/+$/, "")
+      : origin;
+
+  const asMeta =
+    (await tryFetchJson(`${authServerOrigin}/.well-known/oauth-authorization-server`)) ||
+    (await tryFetchJson(`${origin}/.well-known/oauth-authorization-server`)) ||
+    (await tryFetchJson(`${origin}/.well-known/openid-configuration`));
+
+  if (asMeta?.authorization_endpoint && asMeta?.token_endpoint) {
+    assertSafeExternalMcpUrl(String(asMeta.authorization_endpoint));
+    assertSafeExternalMcpUrl(String(asMeta.token_endpoint));
+    return {
+      authorizationEndpoint: String(asMeta.authorization_endpoint),
+      tokenEndpoint: String(asMeta.token_endpoint),
+      registrationEndpoint:
+        typeof asMeta.registration_endpoint === "string" ? asMeta.registration_endpoint : null,
+      scopesSupported: Array.isArray(asMeta.scopes_supported)
+        ? asMeta.scopes_supported.map((s: unknown) => String(s))
+        : [],
+      issuer: typeof asMeta.issuer === "string" ? asMeta.issuer : authServerOrigin,
+    };
+  }
+
+  // 2. Fallback oficial Meta Graph/Dialog OAuth para endpoints *.facebook.com
+  if (safeTarget.hostname === "mcp.facebook.com" || safeTarget.hostname.endsWith(".facebook.com")) {
+    return {
+      authorizationEndpoint: "https://www.facebook.com/v22.0/dialog/oauth",
+      tokenEndpoint: "https://graph.facebook.com/v22.0/oauth/access_token",
+      registrationEndpoint: null,
+      scopesSupported: [...META_ADS_OFFICIAL_MCP_SCOPES],
+      issuer: "https://www.facebook.com",
+    };
+  }
+
+  throw new Error(
+    "Servidor remoto nao publicou metadados OAuth 2.1 (/.well-known/oauth-authorization-server).",
+  );
+}
+
+export async function exchangeMcpOAuthCode(params: {
+  tokenEndpoint: string;
+  code: string;
+  redirectUri: string;
+  codeVerifier: string;
+  clientId?: string | null;
+  clientSecret?: string | null;
+}): Promise<{
+  accessToken: string;
+  refreshToken: string | null;
+  expiresInSeconds: number | null;
+  scope: string | null;
+}> {
+  const safeTokenUrl = assertSafeExternalMcpUrl(params.tokenEndpoint);
+  await assertDnsResolvesPublicly(safeTokenUrl.hostname);
+
+  const form = new URLSearchParams();
+  form.set("grant_type", "authorization_code");
+  form.set("code", params.code);
+  form.set("redirect_uri", params.redirectUri);
+  form.set("code_verifier", params.codeVerifier);
+  if (params.clientId) form.set("client_id", params.clientId);
+  if (params.clientSecret) form.set("client_secret", params.clientSecret);
+
+  const res = await fetch(safeTokenUrl.toString(), {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+      Accept: "application/json",
+    },
+    body: form.toString(),
+    redirect: "manual",
+    signal: AbortSignal.timeout(12_000),
+  });
+
+  const json = (await res.json().catch(() => ({}))) as Record<string, any>;
+  if (!res.ok || !json.access_token) {
+    const errMsg = json.error_description || json.error?.message || json.error || `HTTP ${res.status}`;
+    throw new Error(`Falha ao trocar codigo OAuth 2.1: ${String(errMsg)}`);
+  }
+
+  return {
+    accessToken: String(json.access_token),
+    refreshToken: typeof json.refresh_token === "string" ? json.refresh_token : null,
+    expiresInSeconds: Number.isFinite(Number(json.expires_in)) ? Number(json.expires_in) : null,
+    scope: typeof json.scope === "string" ? json.scope : null,
+  };
+}
+
+export async function refreshMcpOAuthToken(params: {
+  tokenEndpoint: string;
+  refreshToken: string;
+  clientId?: string | null;
+  clientSecret?: string | null;
+}): Promise<{
+  accessToken: string;
+  refreshToken: string | null;
+  expiresInSeconds: number | null;
+}> {
+  const safeTokenUrl = assertSafeExternalMcpUrl(params.tokenEndpoint);
+  await assertDnsResolvesPublicly(safeTokenUrl.hostname);
+
+  const form = new URLSearchParams();
+  form.set("grant_type", "refresh_token");
+  form.set("refresh_token", params.refreshToken);
+  if (params.clientId) form.set("client_id", params.clientId);
+  if (params.clientSecret) form.set("client_secret", params.clientSecret);
+
+  const res = await fetch(safeTokenUrl.toString(), {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+      Accept: "application/json",
+    },
+    body: form.toString(),
+    redirect: "manual",
+    signal: AbortSignal.timeout(12_000),
+  });
+
+  const json = (await res.json().catch(() => ({}))) as Record<string, any>;
+  if (!res.ok || !json.access_token) {
+    const errMsg = json.error_description || json.error?.message || json.error || `HTTP ${res.status}`;
+    throw new Error(`Falha ao renovar token OAuth 2.1: ${String(errMsg)}`);
+  }
+
+  return {
+    accessToken: String(json.access_token),
+    refreshToken: typeof json.refresh_token === "string" ? json.refresh_token : params.refreshToken,
+    expiresInSeconds: Number.isFinite(Number(json.expires_in)) ? Number(json.expires_in) : null,
   };
 }
