@@ -5,8 +5,10 @@ const MAX_QUEUE_ITEMS = 200;
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.storage.local.get(
-    ["waesyServerUrl", "waesyToken", "autoSyncCloud", "reservasColetadas", "cotacoesRecentes"],
+    ["waesyServerUrl", "waesyToken", "autoSyncCloud", "reservasColetadas", "cotacoesRecentes", "pacingMin", "pacingMax"],
     (existing) => {
+      const safePacingMin = Math.max(3, Number(existing.pacingMin) || 3);
+      const safePacingMax = Math.max(safePacingMin + 5, Number(existing.pacingMax) || 8);
       chrome.storage.local.set({
         waesyServerUrl: existing.waesyServerUrl || "https://waesy.com.br",
         waesyToken: existing.waesyToken || "",
@@ -19,8 +21,8 @@ chrome.runtime.onInstalled.addListener(() => {
         totalVendas: 0,
         totalComissao: 0,
         isSyncing: false,
-        pacingMin: 2,
-        pacingMax: 5,
+        pacingMin: safePacingMin,
+        pacingMax: safePacingMax,
       });
     },
   );

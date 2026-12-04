@@ -129,9 +129,14 @@ document.addEventListener("DOMContentLoaded", async () => {
       autoSyncCheckbox.checked = Boolean(effectiveAutoSync);
     }
 
-    if (data.pacingMin && pacingSlider && pacingLabel) {
-      pacingSlider.value = String(data.pacingMin);
-      pacingLabel.textContent = `${data.pacingMin}.0s a ${data.pacingMax || data.pacingMin + 3}.0s`;
+    if (pacingSlider && pacingLabel) {
+      const safeMin = Math.max(3, Number(data.pacingMin) || 3);
+      const safeMax = Math.max(safeMin + 5, Number(data.pacingMax) || safeMin + 5);
+      pacingSlider.value = String(safeMin);
+      pacingLabel.textContent = `${safeMin}.0s a ${safeMax}.0s`;
+      if (data.pacingMin !== safeMin || data.pacingMax !== safeMax) {
+        chrome.storage.local.set({ pacingMin: safeMin, pacingMax: safeMax });
+      }
     }
 
     if (toggleSyncBtn && toggleSyncText) {
@@ -189,12 +194,12 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
   }
 
-  // 3. Slider de Ritmo Humano
+  // 3. Slider de Ritmo Humano (piso conservador >= 3s para evitar rate-limit Cloud Armor)
   if (pacingSlider && pacingLabel) {
     pacingSlider.addEventListener("input", (e) => {
-      const val = parseInt(e.target.value, 10);
+      const val = Math.max(3, parseInt(e.target.value, 10) || 3);
       const min = val;
-      const max = val + 3;
+      const max = val + 5;
       pacingLabel.textContent = `${min}.0s a ${max}.0s`;
       chrome.storage.local.set({ pacingMin: min, pacingMax: max });
     });
@@ -356,12 +361,15 @@ document.addEventListener("DOMContentLoaded", async () => {
       isSyncing = !isSyncing;
       await chrome.storage.local.set({ isSyncing });
 
+      const safeMin = Math.max(3, parseInt(pacingSlider?.value || "3", 10) || 3);
+      const safeMax = safeMin + 5;
+
       chrome.tabs.sendMessage(
         activeTab.id,
         {
           action: isSyncing ? "START_SYNC" : "STOP_SYNC",
-          pacingMin: parseInt(pacingSlider?.value || "2", 10),
-          pacingMax: parseInt(pacingSlider?.value || "2", 10) + 3,
+          pacingMin: safeMin,
+          pacingMax: safeMax,
         },
         (response) => {
           if (chrome.runtime.lastError) {

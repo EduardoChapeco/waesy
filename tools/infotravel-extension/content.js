@@ -7,8 +7,13 @@
   console.log('[Waesy Sync] Content script ativo na página da operadora.');
 
   let isSyncRunning = false;
-  let pacingMinSeconds = 2;
-  let pacingMaxSeconds = 5;
+  let pacingMinSeconds = 3;
+  let pacingMaxSeconds = 8;
+
+  function isAuthOrLoginPage() {
+    const pathname = (window.location.pathname || '').toLowerCase();
+    return /\/(login|auth|redirectlogin|esqueceu|recuperar)(\.xhtml)?$/.test(pathname);
+  }
 
   function detectOperatorSlug() {
     const host = (window.location.hostname || '').toLowerCase();
@@ -54,8 +59,10 @@
   }
 
   function getRandomHumanDelay(minSec, maxSec) {
-    const min = (minSec || 2) * 1000;
-    const max = (maxSec || 5) * 1000;
+    const safeMin = Math.max(3, Number(minSec) || 3);
+    const safeMax = Math.max(safeMin + 2, Number(maxSec) || 8);
+    const min = safeMin * 1000;
+    const max = safeMax * 1000;
     return Math.floor(Math.random() * (max - min + 1)) + min;
   }
 
@@ -101,15 +108,19 @@
     }
 
     if (message.action === 'START_SYNC') {
+      if (isAuthOrLoginPage()) {
+        sendResponse({ status: 'Faça login no portal antes de iniciar a sincronização.' });
+        return true;
+      }
       if (isSyncRunning) {
         sendResponse({ status: 'Sincronização já está em andamento.' });
         return true;
       }
       setSyncState(true);
-      pacingMinSeconds = message.pacingMin || 2;
-      pacingMaxSeconds = message.pacingMax || 5;
+      pacingMinSeconds = Math.max(3, Number(message.pacingMin) || 3);
+      pacingMaxSeconds = Math.max(pacingMinSeconds + 2, Number(message.pacingMax) || 8);
       notifyLog(
-        `Iniciando varredura (${detectOperatorSlug().toUpperCase()}) com jitter de ${pacingMinSeconds}s a ${pacingMaxSeconds}s...`,
+        `Iniciando varredura (${detectOperatorSlug().toUpperCase()}) com jitter conservador de ${pacingMinSeconds}s a ${pacingMaxSeconds}s...`,
         'info',
       );
       startExtractionLoop();
@@ -260,7 +271,7 @@
         if (nextPaginatorBtn && isElementVisible(nextPaginatorBtn)) {
           notifyLog('Avançando para a próxima página de resultados...', 'info');
           nextPaginatorBtn.click();
-          await waitDelay(3500);
+          await waitDelay(getRandomHumanDelay(pacingMinSeconds, pacingMaxSeconds));
         } else {
           notifyLog('Todas as páginas disponíveis foram varridas e concluídas!', 'success');
           setSyncState(false);
@@ -753,9 +764,9 @@
         if (!isSyncRunning) break;
         try {
           tab.click();
-          await waitDelay(450);
+          await waitDelay(900 + Math.floor(Math.random() * 600));
           const busy = document.querySelector('.ui-blockui:not([style*="display: none"]), .ajax-loading:not([style*="display: none"])');
-          if (busy) await waitDelay(550);
+          if (busy) await waitDelay(700);
           collectSnapshot(scopeEl);
         } catch {
           // Segue para próxima aba
@@ -1181,12 +1192,11 @@ const domObserver = new MutationObserver(() => {
   scheduleQuoteInspection();
 });
 
-if (document.body) {
+if (document.body && !isAuthOrLoginPage()) {
   domObserver.observe(document.body, {
     childList: true,
     subtree: true
   });
+  scheduleQuoteInspection();
 }
-
-scheduleQuoteInspection();
 })();
