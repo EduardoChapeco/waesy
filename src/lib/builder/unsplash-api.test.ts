@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
+import fs from "node:fs";
+import path from "node:path";
 import { isAssetPublicationReady } from "./asset-contract";
+import { safeEdgeFetch } from "@/lib/safe-edge-fetch";
 import {
   createUnsplashAssetRef,
   matchesUnsplashSelectionLedger,
@@ -107,4 +110,69 @@ describe("Unsplash Studio integration helpers", () => {
     const { fetchImpl } = makeFetch(429, {});
     await expect(searchUnsplashForStudio({ query: "luz natural" }, { accessKey: "test-key", fetchImpl })).rejects.toThrow("Limite de buscas");
   });
+
+  it("safeEdgeFetch usa redirect: 'manual', segue redirect HTTPS público seguro e bloqueia SSRF para IP privado", async () => {
+    const seenInits: Array<RequestInit | undefined> = [];
+    const fetchOk: typeof fetch = async (input, init) => {
+      seenInits.push(init);
+      if (String(input) === "https://excelenciatoursmo.lovable.app/") {
+        return new Response(null, {
+          status: 302,
+          headers: { location: "https://www.excelenciatour.com.br/home" },
+        });
+      }
+      return new Response("<html><title>Excelência Tour</title></html>", {
+        status: 200,
+        headers: { "content-type": "text/html" },
+      });
+    };
+
+    const res = await safeEdgeFetch("https://excelenciatoursmo.lovable.app/", {
+      fetchImpl: fetchOk,
+      maxRedirects: 3,
+    });
+    expect(res.status).toBe(200);
+    expect(seenInits).toHaveLength(2);
+    expect(seenInits[0]?.redirect).toBe("manual");
+    expect(seenInits[1]?.redirect).toBe("manual");
+
+    // Redirect malicioso para IP privado deve ser bloqueado pelo guard anti-SSRF
+    const fetchSsrf: typeof fetch = async () =>
+      new Response(null, {
+        status: 302,
+        headers: { location: "https://127.0.0.1/admin" },
+      });
+
+    await expect(
+      safeEdgeFetch("https://excelenciatoursmo.lovable.app/", {
+        fetchImpl: fetchSsrf,
+        maxRedirects: 3,
+      }),
+    ).rejects.toThrow("endereço");
+  });
+
+  it(
+    "garante que nenhum arquivo em src/ utiliza redirect: 'error' incompatível com Cloudflare Workers",
+    () => {
+      const offendingFiles: string[] = [];
+      const walk = (dir: string) => {
+        if (!fs.existsSync(dir)) return;
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+          const fullPath = path.join(dir, entry.name);
+          if (entry.isDirectory()) {
+            walk(fullPath);
+          } else if (/\.(ts|tsx|js|mjs)$/.test(entry.name) && !entry.name.endsWith(".test.ts")) {
+            const content = fs.readFileSync(fullPath, "utf8");
+            if (/redirect\s*:\s*['"]error['"]/.test(content)) {
+              offendingFiles.push(path.relative(process.cwd(), fullPath));
+            }
+          }
+        }
+      };
+      walk(path.resolve(process.cwd(), "src/lib"));
+      walk(path.resolve(process.cwd(), "src/services"));
+      expect(offendingFiles).toEqual([]);
+    },
+    20000,
+  );
 });

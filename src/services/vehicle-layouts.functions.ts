@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
-import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
+import { getServerIdentity, assertStoreAccess, STAFF_ROLES } from "@/lib/server-access";
 
 // ---------------------------------------------------------------------------
 // Types & Schemas
@@ -177,16 +177,17 @@ export function generateDefaultBusSeatMap(rows = 12, cols = 5, isDoubleDecker = 
 // ---------------------------------------------------------------------------
 
 export const listVehicleLayouts = createServerFn({ method: "GET" })
- .validator(z.object({ store_id: z.string().uuid() }))
+ .validator(z.object({ store_id: z.string().uuid().optional() }).optional())
  .handler(async ({ data }) => {
  const identity = await getServerIdentity();
- assertStoreAccess(identity);
+ const targetStoreId = data?.store_id || identity.store_id;
+ assertStoreAccess(identity, STAFF_ROLES, targetStoreId);
 
  const db = getServerClient();
  const { data: layouts, error } = await db
  .from("vehicle_layouts")
  .select("id, store_id, name, vehicle_type, total_capacity, rows, cols, is_double_decker, created_at, updated_at")
- .eq("store_id", data.store_id)
+ .eq("store_id", identity.store_id)
  .order("created_at", { ascending: false });
 
  if (error) throw error;

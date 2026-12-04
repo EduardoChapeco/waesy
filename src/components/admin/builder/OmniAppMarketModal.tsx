@@ -9,7 +9,6 @@
 import * as React from "react";
 import { useState } from "react";
 import {
-  X,
   Plus,
   Check,
   ShoppingBag,
@@ -20,16 +19,25 @@ import {
   Link2,
   FileText,
   Layers,
-  ArrowRight,
   ExternalLink,
-  ShieldCheck,
   Loader2,
+  Plane,
 } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
-import { OMNI_APP_BLUEPRINTS, installOmniApp } from "@/services/omni-apps-blueprint.functions";
+import {
+  OMNI_APP_BLUEPRINTS,
+  installOmniApp,
+  listOmniAppBlueprints,
+} from "@/services/omni-apps-blueprint.functions";
+import {
+  isOmniAppInstalled,
+  isOmniAppRecommendedForStore,
+  sortOmniAppBlueprintsForNiche,
+  type ProvisionedAppPagePayload,
+} from "@/lib/builder/omni-apps-niche-helper";
 import { OmniAppBlueprint, OmniAppId } from "@/types/omni-apps";
 import { toast } from "sonner";
 
@@ -37,12 +45,20 @@ export interface OmniAppMarketModalProps {
   isOpen: boolean;
   onClose: () => void;
   storeId?: string;
-  onAppInstalled?: (appId: OmniAppId, pages: { id: string; slug: string; title: string }[]) => void;
+  storeNiche?: string;
+  installedAppKeys?: string[];
+  existingPageSlugs?: string[];
+  onAppInstalled?: (
+    appId: OmniAppId,
+    pages: ProvisionedAppPagePayload[],
+    meta?: { alreadyInstalled?: boolean },
+  ) => void;
 }
 
 const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
   ShoppingCart: ShoppingBag,
   UtensilsCrossed,
+  Plane,
   Calendar,
   Clock,
   Store,
@@ -54,14 +70,62 @@ export function OmniAppMarketModal({
   isOpen,
   onClose,
   storeId,
+  storeNiche,
+  installedAppKeys = [],
+  existingPageSlugs = [],
   onAppInstalled,
 }: OmniAppMarketModalProps) {
   const [installingAppId, setInstallingAppId] = useState<OmniAppId | null>(null);
-  const [selectedApp, setSelectedApp] = useState<OmniAppBlueprint>(OMNI_APP_BLUEPRINTS.supermarket);
+  const [serverInstalledAppIds, setServerInstalledAppIds] = useState<string[]>([]);
+  const [serverInstalledSlugs, setServerInstalledSlugs] = useState<string[]>([]);
 
-  const appsList = Object.values(OMNI_APP_BLUEPRINTS);
+  const appsList = React.useMemo(
+    () => sortOmniAppBlueprintsForNiche(Object.values(OMNI_APP_BLUEPRINTS), storeNiche),
+    [storeNiche],
+  );
 
-  const handleInstall = async (app: OmniAppBlueprint) => {
+  const [selectedApp, setSelectedApp] = useState<OmniAppBlueprint>(
+    () => appsList[0] || OMNI_APP_BLUEPRINTS.supermarket,
+  );
+
+  React.useEffect(() => {
+    if (isOpen && appsList.length > 0) {
+      setSelectedApp(appsList[0]);
+    }
+  }, [isOpen, appsList]);
+
+  React.useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    listOmniAppBlueprints({ data: storeId ? { storeId } : {} })
+      .then((res) => {
+        if (!active || !res) return;
+        const ids = (res.installed || []).map((i) => String(i.appId));
+        const slugs = (res.installed || []).flatMap((i) => i.provisionedPageSlugs || []);
+        setServerInstalledAppIds(ids);
+        setServerInstalledSlugs(slugs);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [isOpen, storeId]);
+
+  const combinedInstalledKeys = React.useMemo(
+    () => Array.from(new Set([...installedAppKeys, ...serverInstalledAppIds])),
+    [installedAppKeys, serverInstalledAppIds],
+  );
+  const combinedExistingSlugs = React.useMemo(
+    () => Array.from(new Set([...existingPageSlugs, ...serverInstalledSlugs])),
+    [existingPageSlugs, serverInstalledSlugs],
+  );
+
+  const handleInstallOrOpen = async (app: OmniAppBlueprint) => {
+    const alreadyKnownInstalled = isOmniAppInstalled(
+      app,
+      combinedInstalledKeys,
+      combinedExistingSlugs,
+    );
     try {
       setInstallingAppId(app.id);
       const res = await installOmniApp({
@@ -71,61 +135,64 @@ export function OmniAppMarketModal({
         },
       });
 
-      toast.success(`App "${app.name}" instalado com sucesso! ${res.provisionedCount} página(s) provisionada(s).`);
-      onAppInstalled?.(app.id, res.pages);
+      const primaryTitle = res.pages?.[0]?.title || app.name;
+      const wasAlreadyInstalled = Boolean(res.alreadyInstalled || alreadyKnownInstalled);
+      setServerInstalledAppIds((prev) => (prev.includes(app.id) ? prev : [...prev, app.id]));
+      setServerInstalledSlugs((prev) =>
+        Array.from(new Set([...prev, ...(res.pages || []).map((p) => p.slug)])),
+      );
+
+      if (wasAlreadyInstalled) {
+        toast.info(`"${app.name}" já está instalado. Abrindo "${primaryTitle}".`);
+      } else {
+        toast.success(`"${app.name}" instalado. Abrindo "${primaryTitle}" no editor.`);
+      }
+      onAppInstalled?.(app.id, res.pages, { alreadyInstalled: wasAlreadyInstalled });
     } catch (err: any) {
-      toast.error(err?.message || "Erro ao instalar o Omni App.");
+      toast.error(err?.message || "Não foi possível ativar o módulo.");
     } finally {
       setInstallingAppId(null);
     }
   };
 
   const SelectedIcon = ICON_MAP[selectedApp.iconName] || Layers;
+  const isSelectedInstalled = isOmniAppInstalled(
+    selectedApp,
+    combinedInstalledKeys,
+    combinedExistingSlugs,
+  );
+  const isSelectedRecommended = isOmniAppRecommendedForStore(selectedApp.id, storeNiche);
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-4xl h-full max-h-modal p-0 flex flex-col gap-0 overflow-hidden bg-background border border-border/80 shadow-overlay">
+      <DialogContent
+        size="full"
+        className="sm:max-w-4xl h-full max-h-modal p-0 flex flex-col gap-0 overflow-hidden bg-background border border-border/80 shadow-overlay"
+      >
         {/* Header Superior */}
-        <DialogHeader className="h-14 px-6 border-b border-border/80 flex flex-row items-center justify-between flex-none bg-card select-none">
-          <div className="flex items-center gap-3">
-            <div className="size-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center font-bold">
-              <Layers className="size-4" />
-            </div>
-            <div>
-              <DialogTitle className="text-sm font-bold flex items-center gap-2">
-                Módulos de Negócio
-                <Badge variant="outline" className="text-2xs font-normal">
-                  Módulos Oficiais
-                </Badge>
-              </DialogTitle>
-              <p className="text-2xs text-muted-foreground">
-                Ativação em cascata de páginas e rotas transacionais
-              </p>
-            </div>
-          </div>
-
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            onClick={onClose}
-            className="size-11 min-h-11 min-w-11 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-          >
-            <X className="size-4" />
-          </Button>
+        <DialogHeader className="h-auto min-h-14 py-3 px-6 pr-14 border-b border-border/80 flex flex-row flex-wrap items-center justify-between gap-3 flex-none bg-card select-none">
+          <DialogTitle className="text-sm font-bold text-foreground">
+            Módulos de Negócio
+          </DialogTitle>
         </DialogHeader>
 
-        {/* Corpo do Mercado: Lista à Esquerda + Detalhes do Blueprint à Direita */}
-        <div className="flex-1 flex overflow-hidden">
+        {/* Corpo do Mercado: Lista à Esquerda + Detalhes à Direita */}
+        <div className="flex-1 flex flex-col sm:flex-row overflow-hidden">
           {/* Coluna 1: Lista de Apps */}
-          <aside className="w-72 border-r border-border/80 bg-muted/20 flex flex-col flex-none select-none overflow-y-auto p-3 gap-2">
+          <aside className="w-full sm:w-72 border-b sm:border-b-0 sm:border-r border-border/80 bg-muted/20 flex flex-col flex-none select-none overflow-y-auto p-3 gap-2 max-h-56 sm:max-h-none">
             <span className="text-2xs font-bold uppercase tracking-wider text-muted-foreground px-2">
-              Apps Disponíveis ({appsList.length})
+              Disponíveis ({appsList.length})
             </span>
 
             {appsList.map((app) => {
               const Icon = ICON_MAP[app.iconName] || Layers;
               const isSelected = selectedApp.id === app.id;
+              const isInstalled = isOmniAppInstalled(
+                app,
+                combinedInstalledKeys,
+                combinedExistingSlugs,
+              );
+              const isRecommended = isOmniAppRecommendedForStore(app.id, storeNiche);
 
               return (
                 <button
@@ -133,58 +200,79 @@ export function OmniAppMarketModal({
                   type="button"
                   onClick={() => setSelectedApp(app)}
                   className={cn(
-                    "w-full text-left p-3 rounded-xl border flex items-center gap-3 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    "w-full text-left p-3 min-h-11 rounded-xl border flex items-center gap-3 transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     isSelected
-                      ? "bg-primary/10 border-primary/30 text-foreground shadow-2xs"
-                      : "bg-card/40 border-border/60 hover:bg-muted/60 text-muted-foreground hover:text-foreground"
+                      ? "bg-primary/10 border-primary/30 text-foreground"
+                      : "bg-background border-border/60 hover:bg-muted/60 text-muted-foreground hover:text-foreground",
                   )}
                 >
-                  <div className={cn(
-                    "size-9 rounded-lg flex items-center justify-center shrink-0",
-                    isSelected ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
-                  )}>
+                  <div
+                    className={cn(
+                      "size-9 rounded-lg flex items-center justify-center shrink-0",
+                      isSelected
+                        ? "bg-primary text-primary-foreground"
+                        : "bg-muted text-muted-foreground",
+                    )}
+                  >
                     <Icon className="size-4" />
                   </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="text-xs font-bold truncate text-foreground">{app.name}</div>
-                    <div className="text-2xs text-muted-foreground truncate">{app.tagline}</div>
+                  <div className="flex-1 min-w-0 space-y-1">
+                    <div className="flex items-center gap-1">
+                      <span className="text-xs font-bold break-words leading-snug text-foreground">
+                        {app.name}
+                      </span>
+                      {isInstalled && <Check className="size-3.5 text-emerald-600 shrink-0" />}
+                    </div>
+                    <div className="text-2xs text-muted-foreground">
+                      {isInstalled
+                        ? "Já instalado"
+                        : isRecommended
+                          ? "Recomendado para seu segmento"
+                          : `${app.pages.length} página(s)`}
+                    </div>
                   </div>
                 </button>
               );
             })}
           </aside>
 
-          {/* Coluna 2: Detalhes do App Selecionado */}
-          <main className="flex-1 bg-card/40 flex flex-col overflow-y-auto p-6 gap-6">
-            {/* Banner do App */}
-            <div className="flex items-start justify-between gap-4 pb-6 border-b border-border/60">
-              <div className="flex items-start gap-4">
-                <div className="size-14 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shadow-xs">
-                  <SelectedIcon className="size-7" />
+          {/* Coluna 2: Detalhes do App Selecionado (Zero Containeritis DL-31) */}
+          <main className="flex-1 bg-background flex flex-col overflow-y-auto p-6 gap-6">
+            {/* Cabeçalho do App */}
+            <div className="flex flex-wrap items-start justify-between gap-4 pb-6 border-b border-border/60">
+              <div className="flex items-start gap-4 min-w-0 flex-1">
+                <div className="size-12 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                  <SelectedIcon className="size-6" />
                 </div>
-                <div>
-                  <h3 className="text-lg font-bold text-foreground">{selectedApp.name}</h3>
-                   <p className="text-xs text-muted-foreground font-medium mt-1">{selectedApp.tagline}</p>
-                   <div className="flex items-center gap-2 mt-2">
-                    <Badge variant="secondary" className="text-2xs font-mono">v{selectedApp.version}</Badge>
-                    <Badge variant="outline" className="text-2xs uppercase">{selectedApp.category}</Badge>
-                    <Badge variant="outline" className="text-2xs text-emerald-600 border-emerald-500/20 bg-emerald-500/10">
-                      BFF Nativo Ativo
+                <div className="min-w-0 space-y-1">
+                  <h3 className="text-base font-bold text-foreground break-words leading-snug">
+                    {selectedApp.name}
+                  </h3>
+                  <p className="text-xs text-muted-foreground">{selectedApp.tagline}</p>
+                  {isSelectedRecommended && (
+                    <Badge variant="secondary" className="text-2xs mt-1">
+                      Recomendado para seu segmento
                     </Badge>
-                  </div>
+                  )}
                 </div>
               </div>
 
               <Button
                 type="button"
-                onClick={() => handleInstall(selectedApp)}
+                variant={isSelectedInstalled ? "outline" : "default"}
+                onClick={() => handleInstallOrOpen(selectedApp)}
                 disabled={installingAppId === selectedApp.id}
-                className="h-11 px-5 rounded-xl font-bold text-xs gap-2 bg-primary text-primary-foreground hover:bg-primary/90 shadow-xs cursor-pointer shrink-0"
+                className="h-11 min-h-11 px-5 rounded-lg font-semibold text-xs gap-2 cursor-pointer shrink-0"
               >
                 {installingAppId === selectedApp.id ? (
                   <>
                     <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
-                    <span>Provisionando...</span>
+                    <span>{isSelectedInstalled ? "Abrindo..." : "Instalando..."}</span>
+                  </>
+                ) : isSelectedInstalled ? (
+                  <>
+                    <ExternalLink className="size-4" />
+                    <span>Já Instalado · Abrir</span>
                   </>
                 ) : (
                   <>
@@ -195,43 +283,42 @@ export function OmniAppMarketModal({
               </Button>
             </div>
 
-            {/* Descrição e Funcionalidades */}
+            {/* Descrição */}
             <div className="space-y-2">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Visão Geral</h4>
+              <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                Visão geral
+              </h4>
               <p className="text-xs leading-relaxed text-foreground">{selectedApp.description}</p>
             </div>
 
-            {/* Páginas e Rotas Provisionadas Atomicamente */}
-            <div className="space-y-3">
+            {/* Lista Plana de Páginas Provisionadas (Zero Containeritis DL-31) */}
+            <div className="space-y-2">
               <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                Páginas Provisionadas Automaticamente ({selectedApp.pages.length})
+                Páginas incluídas ({selectedApp.pages.length})
               </h4>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="divide-y divide-border/60 border-y border-border/60">
                 {selectedApp.pages.map((p) => (
-                  <div key={p.slug} className="p-3 rounded-xl border border-border/80 bg-background/80 flex flex-col gap-2 shadow-2xs">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-foreground">{p.title}</span>
-                      <span className="text-2xs font-mono text-muted-foreground">/{p.slug}</span>
+                  <div key={p.slug} className="py-3 flex items-start justify-between gap-4">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-semibold text-foreground break-words">
+                          {p.title}
+                        </span>
+                        {p.isHome && (
+                          <Badge variant="secondary" className="text-2xs">
+                            Principal
+                          </Badge>
+                        )}
+                      </div>
+                      <p className="text-2xs text-muted-foreground leading-relaxed">
+                        {p.seo.description}
+                      </p>
                     </div>
-                    <span className="text-2xs text-muted-foreground leading-normal">{p.seo.description}</span>
-                    <div className="flex items-center gap-2 mt-1">
-                      <Badge variant="outline" className="text-2xs py-0 px-2">{p.pageType}</Badge>
-                      {p.isHome && (
-                        <Badge className="text-2xs py-0 px-2 bg-warning/10 text-warning-strong border-warning/20">
-                          Página Inicial
-                        </Badge>
-                      )}
-                    </div>
+                    <span className="text-2xs font-mono text-muted-foreground shrink-0">
+                      /{p.slug}
+                    </span>
                   </div>
                 ))}
-              </div>
-            </div>
-
-            {/* Requisitos de Dados e Centralização */}
-            <div className="p-4 rounded-xl border border-border/60 bg-muted/30 flex items-center gap-3 mt-auto">
-              <ShieldCheck className="size-5 text-emerald-500 shrink-0" />
-              <div className="text-2xs text-muted-foreground leading-relaxed">
-                <strong className="text-foreground">Governança Centralizada no Workspace:</strong> Todos os pedidos, agendamentos e transações gerados por este App confluem diretamente para a sua esteira operacional, com suporte a múltiplos canais e integridade RLS.
               </div>
             </div>
           </main>

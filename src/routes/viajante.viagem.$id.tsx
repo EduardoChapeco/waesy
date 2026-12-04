@@ -30,16 +30,27 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { formatMoney } from "@/lib/money";
+import { readFileAsDataUrl } from "@/lib/media-utils";
 import {
-  buildAutomaticTripItineraryFallback,
   getOperatorPaymentGuidance,
-  autoMatchCustomerReceiptToInstallment,
   answerTripCopilotGroundedQuestion,
+  submitAndAutoMatchCustomerReceiptFn,
   type TripInstallmentBoletoDTO,
   type TripGroundedCopilotContext,
   type PaymentChannelType,
 } from "@/services/travel-ecosystem-engines.functions";
-import { getTravelerTripPortalDossier } from "@/services/travel-lifecycle.functions";
+import { getTravelerTripPortalDossier, addTripGroupMemoryMedia } from "@/services/travel-lifecycle.functions";
+import { uploadTravelerTripAttachment } from "@/services/storage.functions";
+
+function toSafeHref(url: string | null | undefined): string | null {
+  if (!url || typeof url !== "string") return null;
+  const trimmed = url.trim();
+  if (trimmed.startsWith("/") || trimmed.startsWith("https://") || trimmed.startsWith("http://")) {
+    return trimmed;
+  }
+  return null;
+}
+
 import { createTourismIncident } from "@/services/tourism-incidents.functions";
 import { updateChangeCaseWorkflow } from "@/services/travel-reaccommodation.functions";
 import { PreBoardingPresentationStudio } from "@/components/tourism/boarding/PreBoardingPresentationStudio";
@@ -47,6 +58,28 @@ import { PaxAnamnesisCard } from "@/components/turismo/pax-anamnesis-card";
 import type { PaxAnamnesisDTO } from "@/lib/travel/pax-anamnesis-and-accessibility";
 import { downloadTripIcsFile } from "@/services/travel-calendar-export";
 import { SmartPackingChecklist } from "@/components/tourism/boarding/smart-packing-checklist";
+import {
+  ProposalHotelMediaGallery,
+  ProposalItineraryMediaGrid,
+} from "@/components/tourism/proposals/templates/blocks/UI";
+import {
+  TripPoliciesAndPenaltyModal,
+  SectionPolicyInfoButton,
+  PenaltyMiniTimer,
+  type SectionPolicyPayload,
+} from "@/components/turismo/trip-policies-and-penalty-modal";
+import { TripPaymentReceiptCard } from "@/components/turismo/trip-payment-receipt-card";
+import {
+  FlightReaccommodationComparator,
+  DepartureDayVisualChecklistBanner,
+  TravelerOperationalPreBoardingSection,
+  TravelerAgencyCurationAndMapSection,
+} from "@/components/turismo/traveler-reaccommodation-and-curation";
+import {
+  normalizeEntityMediaList,
+  resolveTransferDisplayTitle,
+  resolveTransferKindBadge,
+} from "@/lib/tourism/proposal-normalization";
 
 export const Route = createFileRoute("/viajante/viagem/$id")({
   head: () => ({
@@ -55,10 +88,17 @@ export const Route = createFileRoute("/viajante/viagem/$id")({
   loader: async ({ params }) => {
     try {
       const dossier = await getTravelerTripPortalDossier({ data: { tripIdOrCode: params.id } });
-      return { dossier };
-    } catch (err) {
+      return { dossier, accessDeniedReason: null as "auth_required" | "forbidden" | "error" | null };
+    } catch (err: any) {
+      const msg = String(err?.message || "");
+      if (msg.includes("AUTH_REQUIRED")) {
+        return { dossier: null, accessDeniedReason: "auth_required" as const };
+      }
+      if (msg.includes("FORBIDDEN")) {
+        return { dossier: null, accessDeniedReason: "forbidden" as const };
+      }
       console.warn("[loader:viajante.viagem.$id] Erro ao carregar dossiê da viagem:", err);
-      return { dossier: null };
+      return { dossier: null, accessDeniedReason: "error" as const };
     }
   },
   component: TripPortalPage,
@@ -68,10 +108,15 @@ type PortalTabKey = "resumo" | "pre_embarque" | "roteiro" | "financeiro" | "copi
 
 export default function TripPortalPage() {
   const { id } = Route.useParams();
-  const loaderData = Route.useLoaderData?.() as { dossier: any } | undefined;
+  const loaderData = Route.useLoaderData?.() as {
+    dossier: any;
+    accessDeniedReason?: "auth_required" | "forbidden" | "error" | null;
+  } | undefined;
   const dossier = loaderData?.dossier;
+  const accessDeniedReason = loaderData?.accessDeniedReason ?? null;
 
   const [activeTab, setActiveTab] = useState<PortalTabKey>("resumo");
+  const [activePolicyModal, setActivePolicyModal] = useState<SectionPolicyPayload | null>(null);
 
   // Estado para suporte emergencial in-situ
   const [supportModalOpen, setSupportModalOpen] = useState(false);
@@ -79,38 +124,103 @@ export default function TripPortalPage() {
   const [supportCategory, setSupportCategory] = useState<"flight" | "hotel" | "transfer" | "health" | "document" | "general">("flight");
   const [supportSummary, setSupportSummary] = useState("");
   const [isSubmittingSupport, setIsSubmittingSupport] = useState(false);
+  const [isUploadingReceipt, setIsUploadingReceipt] = useState(false);
+  const [isUploadingGroupMedia, setIsUploadingGroupMedia] = useState(false);
+  const [groupAlbumItems, setGroupAlbumItems] = useState<
+    Array<{ id: string; url: string; mediaType: "image" | "video"; caption?: string | null; uploadedAt?: string }>
+  >(() =>
+    Array.isArray(dossier?.trip?.portal_content?.group_album)
+      ? dossier.trip.portal_content.group_album.map((item: any, idx: number) => ({
+          id: String(item.id || `gm-${idx}`),
+          url: String(item.url || ""),
+          mediaType: item.mediaType === "video" || item.type === "video" ? "video" : "image",
+          caption: item.caption || null,
+          uploadedAt: item.created_at || item.uploadedAt || undefined,
+        }))
+      : [],
+  );
 
-  // Se viagem não existir no banco, renderizar Empty State amigável (DL-12)
+  // Barreira honesta de autenticação / propriedade (Zero-Trust B.31)
   if (!dossier || !dossier.trip) {
+    const isAuthRequired = accessDeniedReason === "auth_required";
+    const isForbidden = accessDeniedReason === "forbidden";
+    const isLoadError = accessDeniedReason === "error";
     return (
       <div className="min-h-dvh bg-background text-foreground flex flex-col items-center justify-center p-6">
         <div className="max-w-md w-full p-8 rounded-lg border border-border bg-card text-center space-y-4">
           <div className="size-12 rounded-lg bg-muted text-muted-foreground mx-auto flex items-center justify-center">
-            <Compass className="size-6" />
+            {isAuthRequired || isForbidden ? (
+              <ShieldCheck className="size-6 text-primary" />
+            ) : isLoadError ? (
+              <AlertTriangle className="size-6 text-warning-strong" />
+            ) : (
+              <Compass className="size-6" />
+            )}
           </div>
           <h1 className="text-xl font-bold tracking-tight text-foreground">
-            Viagem não localizada
+            {isAuthRequired
+              ? "Acesso exclusivo do viajante"
+              : isForbidden
+                ? "Acesso restrito ao titular"
+                : isLoadError
+                  ? "Falha temporária ao carregar viagem"
+                  : "Viagem não localizada"}
           </h1>
           <p className="text-xs text-muted-foreground leading-relaxed">
-            Não encontramos a reserva com identificador <span className="font-mono text-foreground font-semibold">#{id}</span>.
-            Verifique o código ou consulte suas viagens confirmadas no painel.
+            {isAuthRequired
+              ? "Faça login com a conta vinculada ao CPF ou e-mail do passageiro para acessar seus vouchers, contratos e boletos."
+              : isForbidden
+                ? "Esta viagem está vinculada a outro titular ou CPF. Verifique a conta conectada ou consulte suas reservas."
+                : isLoadError
+                  ? "Não foi possível consultar os dados desta viagem no momento. Tente recarregar a página."
+                  : (
+                  <>
+                    Não encontramos a reserva com identificador <span className="font-mono text-foreground font-semibold">#{id}</span>.
+                    Verifique o código ou consulte suas viagens confirmadas no painel.
+                  </>
+                )}
           </p>
-          <Button asChild className="h-11 min-h-11 px-5 rounded-lg text-xs font-semibold w-full cursor-pointer">
-            <Link to="/conta/viagens">
-              <ArrowLeft className="size-4 mr-2" />
-              <span>Ver Minhas Viagens</span>
-            </Link>
-          </Button>
+          <div className="flex flex-col gap-2">
+            {isAuthRequired && (
+              <Button asChild className="h-11 min-h-11 px-5 rounded-lg text-xs font-semibold w-full cursor-pointer">
+                <Link to="/entrar" search={{ returnUrl: `/viajante/viagem/${id}` }}>
+                  Entrar para Ver Minha Viagem
+                </Link>
+              </Button>
+            )}
+            <Button
+              asChild
+              variant={isAuthRequired ? "outline" : "default"}
+              className="h-11 min-h-11 px-5 rounded-lg text-xs font-semibold w-full cursor-pointer"
+            >
+              <Link to="/conta/viagens">
+                <ArrowLeft className="size-4 mr-2" />
+                <span>Ver Minhas Viagens</span>
+              </Link>
+            </Button>
+          </div>
         </div>
       </div>
     );
   }
 
   const { trip, passengers, confirmationItems, vouchers, boletos, officialDocuments, incidents, flightChanges, agency } = dossier;
-  const hotel = (trip.hotels && trip.hotels.length > 0 && trip.hotels[0]?.name) ? trip.hotels[0] : null;
-  const hasHotel = Boolean(hotel && hotel.name);
+  const hotelsList = Array.isArray(trip.hotels) ? trip.hotels.filter((h: any) => h && (h.hotel_name || h.name)) : [];
+  const hotel = hotelsList.length > 0 ? hotelsList[0] : null;
+  const hasHotel = Boolean(hotel && (hotel.hotel_name || hotel.name));
   const leadPassenger = passengers.find((p: any) => p.is_lead_passenger) || passengers[0];
   const leadPayerName = leadPassenger?.full_name || trip.client_name || "Passageiro Principal";
+
+  const openAgencyWhatsApp = (messageText: string) => {
+    const rawDigits = String(agency?.phone || "").replace(/\D/g, "");
+    if (!rawDigits) {
+      toast.info("Consulte os canais da agência cadastrados no seu voucher para cotações extras.");
+      return;
+    }
+    const normalized = rawDigits.startsWith("55") ? rawDigits : `55${rawDigits}`;
+    const msg = encodeURIComponent(messageText);
+    window.open(`https://wa.me/${normalized}?text=${msg}`, "_blank", "noopener,noreferrer");
+  };
 
   // Contexto Canônico Real da Viagem (zero mocks — B.33)
   const tripContext: TripGroundedCopilotContext = useMemo(
@@ -121,11 +231,14 @@ export default function TripPortalPage() {
       travelEndDate: trip.travel_end_date ? new Date(trip.travel_end_date).toLocaleDateString("pt-BR") : "A definir",
       operatorName: trip.operator_name || agency.name || "Agência de Viagens",
       reservationCode: trip.trip_number || id,
-      hotelName: hotel.name || "Hospedagem Confirmada",
-      hotelAddress: hotel.address || hotel.city || trip.destination_city,
-      hotelConfirmationId: hotel.confirmation_id || `HT-${trip.trip_number || id.slice(0, 8)}`,
-      mealPlan: hotel.meal_plan || hotel.board_basis || "Conforme Contrato",
-      roomDescription: hotel.room_type ? `Quarto — ${hotel.room_type}` : `${passengers.length || 1} Passageiro(s)`,
+      hotelName: hotel?.hotel_name || hotel?.name || "Hospedagem Confirmada",
+      hotelAddress: hotel?.address || hotel?.city || hotel?.destination || trip.destination_city,
+      hotelConfirmationId:
+        hotel?.confirmation_id ||
+        confirmationItems.find((c: any) => c.item_type === "hotel")?.locator_code ||
+        "",
+      mealPlan: hotel?.meal_plan || hotel?.board_basis || "Conforme Contrato",
+      roomDescription: hotel?.room_type ? `Quarto — ${hotel.room_type}` : `${passengers.length || 1} Passageiro(s)`,
       flights: (trip.flights || []).map((fl: any) => ({
         direction: fl.direction || "ida",
         airline: fl.airline || fl.airline_name || "Companhia Aérea",
@@ -134,12 +247,20 @@ export default function TripPortalPage() {
         destinationIata: fl.destinationIata || fl.destination_iata || "Destino",
         departureTime: fl.departureTime || fl.departure_time || "",
         arrivalTime: fl.arrivalTime || fl.arrival_time || "",
-        pnr: fl.pnr || fl.locator_code || confirmationItems.find((c: any) => c.item_type === "flight")?.locator_code || "CONFIRMED",
-        handBaggageKg: fl.handBaggageKg ?? 10,
-        checkedBaggageCount: fl.checkedBaggageCount ?? 1,
+        pnr:
+          fl.pnr ||
+          fl.locator_code ||
+          fl.locator ||
+          confirmationItems.find((c: any) => c.item_type === "flight")?.locator_code ||
+          "",
+        handBaggageKg: fl.handBaggageKg ?? null,
+        checkedBaggageCount: fl.checkedBaggageCount ?? null,
       })),
-      transferDetails: trip.transfers?.[0]?.description || "Transfer conforme voucher oficial",
-      transferConfirmationId: trip.transfers?.[0]?.confirmation_id || `TR-${id.slice(0, 8)}`,
+      transferDetails: trip.transfers?.[0]?.description || "",
+      transferConfirmationId:
+        trip.transfers?.[0]?.confirmation_id ||
+        confirmationItems.find((c: any) => c.item_type === "transfer")?.locator_code ||
+        "",
       emergencyPhone24h: agency.phone || "",
       cancellationRulesText:
         trip.cancellation_policy_snapshot?.contractClausesTemplate ||
@@ -171,7 +292,7 @@ export default function TripPortalPage() {
       fullName: leadPassenger?.full_name || trip.client_name || "Passageiro Principal",
       documentType: (meta.document_type as any) || (leadPassenger?.cpf ? "cpf" : "rg"),
       documentNumber: leadPassenger?.cpf || meta.document_number || "Não Informado",
-      birthDate: leadPassenger?.birth_date || meta.birth_date || "1990-01-01",
+      birthDate: leadPassenger?.birth_date || meta.birth_date || "",
       nationality: meta.nationality || "BRA",
       pcdAssistanceCodes: (meta.pcd_assistance_codes as any) || ["NONE"],
       requiresCompanion: Boolean(meta.requires_companion),
@@ -180,58 +301,102 @@ export default function TripPortalPage() {
       allergiesNotes: meta.allergies_notes || null,
       emergencyContact: meta.emergency_contact || {
         name: agency.name || "Central de Atendimento",
-        phone: agency.phone || "+55 (49) 99999-1372",
+        phone: agency.phone || "",
         relationship: "Agência Emissora",
       },
       documentStatus: (meta.document_status as any) || "agent_homologated",
-      ocrConfidenceScore: meta.ocr_confidence_score ?? 99.8,
+      ocrConfidenceScore: meta.ocr_confidence_score ?? null,
       appleWalletPassUrl: meta.apple_wallet_pass_url || null,
       googleWalletPassUrl: meta.google_wallet_pass_url || null,
       updatedAt: leadPassenger?.updated_at || new Date().toISOString(),
     };
   }, [leadPassenger, trip, id, agency]);
 
-  // Documentos Oficiais Reais da Viagem
+  // Documentos Oficiais Reais da Viagem (contratos, documentos oficiais e vouchers reais — B.33)
   const documentsList = useMemo(() => {
-    if (officialDocuments && officialDocuments.length > 0) {
-      return officialDocuments.map((doc: any) => ({
-        id: doc.id,
-        categoryLabel:
-          doc.doc_category === "operator_confirmation"
-            ? "Confirmação Oficial da Operadora"
-            : doc.doc_category === "signed_contract"
-            ? "Contrato de Prestação de Serviços"
-            : doc.doc_category === "payment_receipt"
-            ? "Recibo Financeiro"
-            : "Documento de Viagem",
-        title: doc.title || `Documento #${doc.id.slice(0, 8)}`,
-        code: doc.reservation_code || tripContext.reservationCode,
-        fileName: doc.original_pdf_url?.split("/").pop() || `${doc.title}.pdf`,
-        fileUrl: doc.original_pdf_url,
-      }));
+    const items: Array<{
+      id: string;
+      categoryLabel: string;
+      title: string;
+      code: string;
+      fileName: string;
+      fileUrl: string | null;
+    }> = [];
+
+    if (Array.isArray(officialDocuments) && officialDocuments.length > 0) {
+      for (const doc of officialDocuments) {
+        items.push({
+          id: doc.id,
+          categoryLabel:
+            doc.doc_category === "operator_confirmation"
+              ? "Confirmação Oficial da Operadora"
+              : doc.doc_category === "signed_contract"
+                ? "Contrato de Prestação de Serviços"
+                : doc.doc_category === "payment_receipt"
+                  ? "Recibo Financeiro"
+                  : doc.doc_category === "hotel_voucher"
+                    ? "Voucher de Hospedagem"
+                    : doc.doc_category === "flight_eticket"
+                      ? "Bilhete Aéreo (E-Ticket)"
+                      : doc.doc_category === "insurance_policy"
+                        ? "Apólice de Seguro Viagem"
+                        : "Documento de Viagem",
+          title: doc.title || `Documento #${String(doc.id).slice(0, 8)}`,
+          code: doc.reservation_code || tripContext.reservationCode,
+          fileName: doc.original_pdf_url?.split("/").pop() || `${doc.title || "documento"}.pdf`,
+          fileUrl: doc.original_pdf_url || null,
+        });
+      }
     }
-    // Fallback limpo caso não haja PDFs anexados ainda
-    return [
-      {
-        id: "doc-confirmacao",
-        categoryLabel: "Confirmação da Agência",
-        title: `Reserva #${tripContext.reservationCode} (${tripContext.operatorName})`,
+
+    if (dossier.contract?.public_token) {
+      const isSigned =
+        dossier.contract.status === "signed" || dossier.contract.status === "completed";
+      items.push({
+        id: `contract-${dossier.contract.id}`,
+        categoryLabel: isSigned ? "Contrato Digital Assinado" : "Contrato Pendente de Assinatura",
+        title: dossier.contract.contract_title || `Contrato #${tripContext.reservationCode}`,
         code: tripContext.reservationCode,
-        fileName: `confirmacao-${tripContext.reservationCode}.pdf`,
-        fileUrl: vouchers?.[0]?.public_token ? `/voucher/${vouchers[0].public_token}` : null,
-      },
-    ];
-  }, [officialDocuments, vouchers, tripContext]);
+        fileName: `contrato-${tripContext.reservationCode}.pdf`,
+        fileUrl: `/contrato/${dossier.contract.public_token}`,
+      });
+    }
+
+    if (Array.isArray(vouchers)) {
+      for (const v of vouchers) {
+        if (!v?.public_token) continue;
+        items.push({
+          id: `voucher-${v.id}`,
+          categoryLabel: "Voucher Oficial da Viagem",
+          title: v.title || `Voucher #${v.voucher_number || tripContext.reservationCode}`,
+          code: v.voucher_number || tripContext.reservationCode,
+          fileName: `voucher-${v.voucher_number || v.id}.pdf`,
+          fileUrl: `/voucher/${v.public_token}`,
+        });
+      }
+    }
+
+    return items;
+  }, [officialDocuments, dossier.contract, vouchers, tripContext]);
 
   // Roteiro Real ou Derivado com Base no Destino e Datas
   const itineraryDays = useMemo(() => {
     if (trip.itinerary && Array.isArray(trip.itinerary) && trip.itinerary.length > 0) {
       return trip.itinerary.map((dayItem: any, idx: number) => ({
-        dayIndex: dayItem.day || idx + 1,
-        dateFormatted: dayItem.date || `Dia ${dayItem.day || idx + 1}`,
+        dayIndex: dayItem.day || dayItem.day_number || idx + 1,
+        dateFormatted: dayItem.date || `Dia ${dayItem.day || dayItem.day_number || idx + 1}`,
         title: dayItem.title || `Roteiro do Dia ${idx + 1}`,
         summary: dayItem.description || dayItem.summary || "",
         location: dayItem.location || dayItem.city || "",
+        images: Array.isArray(dayItem.images)
+          ? dayItem.images.filter(Boolean)
+          : dayItem.image_url
+            ? [dayItem.image_url]
+            : [],
+        media: Array.isArray(dayItem.media) ? dayItem.media : [],
+        video_url: dayItem.video_url || null,
+        object_position: dayItem.object_position || "center center",
+        image_scale: typeof dayItem.image_scale === "number" ? dayItem.image_scale : 1,
         meals: Array.isArray(dayItem.meals)
           ? dayItem.meals
           : Array.isArray(dayItem.included_meals)
@@ -246,16 +411,8 @@ export default function TripPortalPage() {
         })),
       }));
     }
-    return buildAutomaticTripItineraryFallback({
-      destination: tripContext.destination,
-      startDate: trip.travel_start_date || "",
-      endDate: trip.travel_end_date || "",
-      hotelName: tripContext.hotelName,
-      arrivalTime: tripContext.flights[0]?.arrivalTime || "",
-      departureTime: tripContext.flights[1]?.departureTime || "",
-      includedTours: trip.tours?.map((t: any) => t.title || t.name) || [],
-    });
-  }, [trip, tripContext]);
+    return [];
+  }, [trip]);
   // Paradas Técnicas e Pontos de Embarque Rodoviários (Excursões e Viagens Terrestres)
   const roadStops = useMemo(() => {
     if (Array.isArray(trip?.technical_stops) && trip.technical_stops.length > 0) {
@@ -316,31 +473,33 @@ export default function TripPortalPage() {
         ocrMatchConfidence: b.ocr_match_confidence,
       }));
     }
-    // Caso padrão baseado no total_cents da viagem
-    const totalCents = trip.total_cents || 0;
-    return [
-      {
-        id: "inst-single",
+    const rawFinancialInsts = Array.isArray((trip as any).financial_details?.installments)
+      ? (trip as any).financial_details.installments
+      : [];
+    if (rawFinancialInsts.length > 0) {
+      return rawFinancialInsts.map((inst: any, idx: number) => ({
+        id: String(inst.id || `inst-${idx + 1}`),
         tripId: trip.id,
-        installmentNumber: 1,
-        totalInstallments: 1,
-        dueDate: trip.travel_start_date || new Date().toISOString().slice(0, 10),
-        amountCents: totalCents,
+        installmentNumber: Number(inst.installment_number || inst.number || idx + 1),
+        totalInstallments: Number(inst.total_installments || rawFinancialInsts.length),
+        dueDate: String(inst.due_date || trip.travel_start_date || new Date().toISOString().slice(0, 10)),
+        amountCents: Number(inst.amount_cents || 0),
         currency: trip.currency || "BRL",
         operatorSlug: "agency_direct",
         paymentChannel: "agency_pix",
-        boletoPdfUrl: null,
-        digitableLine: null,
-        pixCopiaECola: null,
-        externalPaymentLink: null,
-        status: trip.status === "confirmed" ? "reconciled" : "pending",
-        receiptFileUrl: null,
+        boletoPdfUrl: inst.boleto_pdf_url || null,
+        digitableLine: inst.digitable_line || null,
+        pixCopiaECola: inst.pix_copia_e_cola || null,
+        externalPaymentLink: inst.external_payment_link || null,
+        status: inst.status === "paid" || inst.status === "reconciled" ? "reconciled" : "pending",
+        receiptFileUrl: inst.receipt_url || inst.receipt_file_url || null,
         ocrExtractedAmountCents: null,
         ocrExtractedDate: null,
         ocrExtractedPayer: null,
         ocrMatchConfidence: null,
-      },
-    ];
+      }));
+    }
+    return [];
   });
 
   const [declaredReceiptAmount, setDeclaredReceiptAmount] = useState(() =>
@@ -352,35 +511,99 @@ export default function TripPortalPage() {
     [selectedPaymentChannel, tripContext.operatorName]
   );
 
-  const handleReceiptFileUpload = (file: File) => {
-    const amountCents = Math.round((parseFloat(declaredReceiptAmount) || 0) * 100);
-    const match = autoMatchCustomerReceiptToInstallment(
-      {
-        amountCents,
-        paymentDate: new Date().toISOString().slice(0, 10),
-        payerName: leadPayerName,
-      },
-      installments
-    );
+  const handleReceiptFileUpload = async (file: File | undefined) => {
+    if (!file) return;
+    setIsUploadingReceipt(true);
+    try {
+      const base64Data = await readFileAsDataUrl(file);
+      const uploaded = await uploadTravelerTripAttachment({
+        data: {
+          tripId: trip.id,
+          kind: "receipt",
+          fileName: file.name,
+          fileType: file.type || "application/pdf",
+          base64Data,
+        },
+      });
 
-    if (match.matchedInstallmentId) {
-      setInstallments((prev) =>
-        prev.map((inst) =>
-          inst.id === match.matchedInstallmentId
-            ? {
-                ...inst,
-                status: match.newStatus,
-                receiptFileUrl: URL.createObjectURL(file),
-                ocrExtractedAmountCents: amountCents,
-                ocrExtractedDate: new Date().toISOString().slice(0, 10),
-                ocrMatchConfidence: match.confidence,
-              }
-            : inst
-        )
-      );
-      toast.success(match.explanationPt);
-    } else {
-      toast.info(match.explanationPt);
+      const amountCents = Math.round((parseFloat(declaredReceiptAmount.replace(",", ".")) || 0) * 100);
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const match = await submitAndAutoMatchCustomerReceiptFn({
+        data: {
+          tripId: trip.id,
+          receiptFileUrl: uploaded.url,
+          ocrAmountCents: amountCents,
+          ocrPaymentDate: todayIso,
+          ocrPayerName: leadPayerName,
+          installments,
+        },
+      });
+
+      if (match.matchedInstallmentId) {
+        setInstallments((prev) =>
+          prev.map((inst) =>
+            inst.id === match.matchedInstallmentId
+              ? {
+                  ...inst,
+                  status: match.newStatus,
+                  receiptFileUrl: uploaded.url,
+                  ocrExtractedAmountCents: amountCents,
+                  ocrExtractedDate: todayIso,
+                  ocrMatchConfidence: match.confidence,
+                }
+              : inst,
+          ),
+        );
+        toast.success(match.explanationPt);
+      } else {
+        toast.info(match.explanationPt);
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao enviar comprovante financeiro.");
+    } finally {
+      setIsUploadingReceipt(false);
+    }
+  };
+
+  const handleUploadGroupMemory = async (file: File | undefined) => {
+    if (!file) return;
+    setIsUploadingGroupMedia(true);
+    try {
+      const base64Data = await readFileAsDataUrl(file);
+      const isVideo = (file.type || "").startsWith("video/");
+      const uploaded = await uploadTravelerTripAttachment({
+        data: {
+          tripId: trip.id,
+          kind: "group_memory",
+          fileName: file.name,
+          fileType: file.type || (isVideo ? "video/mp4" : "image/jpeg"),
+          base64Data,
+        },
+      });
+      const saved = await addTripGroupMemoryMedia({
+        data: {
+          tripId: trip.id,
+          url: uploaded.url,
+          mediaType: isVideo ? "video" : "image",
+          caption: file.name.replace(/\.[^.]+$/, ""),
+        },
+      });
+      if (Array.isArray(saved.album)) {
+        setGroupAlbumItems(
+          saved.album.map((item: any) => ({
+            id: String(item.id),
+            url: String(item.url),
+            mediaType: item.type === "video" ? "video" : "image",
+            caption: item.caption || null,
+            uploadedAt: item.created_at || undefined,
+          })),
+        );
+      }
+      toast.success("Mídia publicada no álbum coletivo da viagem.");
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao publicar foto ou vídeo.");
+    } finally {
+      setIsUploadingGroupMedia(false);
     }
   };
 
@@ -430,12 +653,28 @@ export default function TripPortalPage() {
     }
     setIsSubmittingSupport(true);
     try {
+      const incidentTypeMap: Record<typeof supportCategory, "flight_change" | "hotel_issue" | "transfer_delay" | "visa_issue" | "other"> = {
+        flight: "flight_change",
+        hotel: "hotel_issue",
+        transfer: "transfer_delay",
+        health: "other",
+        document: "visa_issue",
+        general: "other",
+      };
+      const priorityMap: Record<typeof supportUrgency, "low" | "normal" | "high" | "urgent"> = {
+        low: "low",
+        medium: "normal",
+        high: "high",
+        critical: "urgent",
+      };
       await createTourismIncident({
         data: {
           store_id: trip.store_id,
-          incident_type: (supportCategory as any) || "other",
-          priority: (supportUrgency as any) || "normal",
+          trip_id: trip.id,
+          incident_type: incidentTypeMap[supportCategory] || "other",
+          priority: priorityMap[supportUrgency] || "normal",
           passenger_name: leadPayerName,
+          booking_reference: tripContext.reservationCode,
           description: supportSummary.trim(),
         },
       });
@@ -468,8 +707,12 @@ export default function TripPortalPage() {
   const totalPaidCents = installments
     .filter((i) => i.status === "reconciled")
     .reduce((acc, i) => acc + i.amountCents, 0);
-  const totalTripCents = installments.reduce((acc, i) => acc + i.amountCents, 0);
-  const pendingCents = Math.max(0, totalTripCents - totalPaidCents);
+  const installmentsSumCents = installments.reduce((acc, i) => acc + i.amountCents, 0);
+  const totalTripCents =
+    installmentsSumCents > 0
+      ? installmentsSumCents
+      : Number(trip.total_cents || trip.financial_details?.total_amount_cents || 0);
+  const pendingCents = Math.max(0, installmentsSumCents > 0 ? totalTripCents - totalPaidCents : 0);
 
   return (
     <div className="min-h-dvh bg-background text-foreground flex flex-col items-center pb-24 pb-safe">
@@ -526,7 +769,7 @@ export default function TripPortalPage() {
                   hotel: {
                     hotelName: tripContext.hotelName,
                     hotelAddress: tripContext.hotelAddress,
-                    confirmationId: tripContext.hotelConfirmationId,
+                    confirmationId: tripContext.hotelConfirmationId || tripContext.reservationCode,
                     mealPlan: tripContext.mealPlan,
                   },
                 });
@@ -552,46 +795,17 @@ export default function TripPortalPage() {
         </div>
       </div>
 
-      {/* Alerta de Reacomodação de Voo Pendente */}
-      {flightChanges && flightChanges.length > 0 && flightChanges.some((c: any) => c.status === "pending_customer") && (
+      {/* Alerta de Reacomodação de Voo Pendente (Múltiplas Opções + Reembolso ANAC/Voluntário) */}
+      {flightChanges && flightChanges.length > 0 && (
         <div className="max-w-5xl w-full px-4 sm:px-6 pt-4">
-          {flightChanges
-            .filter((c: any) => c.status === "pending_customer")
-            .map((changeCase: any) => (
-              <div
-                key={changeCase.id}
-                className="p-4 rounded-lg border border-warning/30 bg-warning/10 space-y-3"
-              >
-                <div className="flex items-center gap-2 text-warning-strong  font-bold text-xs sm:text-sm">
-                  <AlertTriangle className="size-4 shrink-0" />
-                  <span>Alteração de Voo Compulsória pela Companhia Aérea (PNR: {changeCase.pnr})</span>
-                </div>
-                <p className="text-xs text-foreground/90 leading-relaxed">
-                  A companhia aérea ajustou a malha de voos. Revise o novo itinerário proposto e confirme o seu aceite para reemissão imediata sem taxas adicionais.
-                </p>
-                <div className="flex flex-wrap items-center gap-2 pt-1">
-                  <Button
-                    type="button"
-                    onClick={() => handleAcceptReaccommodation(changeCase.id)}
-                    className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold cursor-pointer"
-                  >
-                    Aceitar Novo Voo Proposto
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => {
-                      setActiveTab("emergencia");
-                      setSupportSummary(`Desejo opções alternativas para o voo alterado PNR ${changeCase.pnr}`);
-                      setSupportModalOpen(true);
-                    }}
-                    className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold cursor-pointer"
-                  >
-                    Solicitar Alternativas ao Consultor
-                  </Button>
-                </div>
-              </div>
-            ))}
+          <FlightReaccommodationComparator
+            flightChanges={flightChanges}
+            originalFlights={trip.flights}
+            totalPackageCents={totalTripCents}
+            departureDate={trip.travel_start_date}
+            issuedAt={trip.created_at}
+            agencyPenaltyPct={trip.tariff_rules?.agency_penalty_pct ?? 30}
+          />
         </div>
       )}
 
@@ -600,14 +814,23 @@ export default function TripPortalPage() {
         <div className="tab-list flex flex-nowrap items-center gap-2 overflow-x-auto no-scrollbar pb-2 border-b border-border">
           {[
             { id: "resumo", label: "Resumo & Documentos", icon: FileText },
-            { id: "pre_embarque", label: "Guia de Embarque", icon: Calendar },
-            { id: "roteiro", label: `Roteiro Dia a Dia (${itineraryDays.length} Dias)`, icon: Compass },
-            ...(pendingCents > 0
-              ? [{ id: "financeiro", label: "Financeiro & Pagamentos", icon: CreditCard }]
+            ...(!(trip as any).portal_content?.visibility?.hide_pre_boarding
+              ? [{ id: "pre_embarque", label: "Guia de Embarque", icon: Calendar }]
               : []),
-            { id: "grupo", label: "Grupo & Mural da Excursão", icon: MessageSquare },
+            ...(!(trip as any).portal_content?.visibility?.hide_itinerary
+              ? [{ id: "roteiro", label: "Roteiro & Mapa Curado", icon: Compass }]
+              : []),
+            ...(!(trip as any).portal_content?.visibility?.hide_financial &&
+            (installments.length > 0 || Boolean(trip.financial_details) || totalTripCents > 0)
+              ? [{ id: "financeiro", label: "Financeiro & Recibo", icon: CreditCard }]
+              : []),
+            ...(!(trip as any).portal_content?.visibility?.hide_group_album
+              ? [{ id: "grupo", label: "Minhas Memórias & Grupo", icon: MessageSquare }]
+              : []),
             { id: "copilot", label: "Assistente da Viagem", icon: MessageSquare },
-            { id: "emergencia", label: "Plantão 24h & Emergência", icon: PhoneCall },
+            ...(!(trip as any).portal_content?.visibility?.hide_support
+              ? [{ id: "emergencia", label: "Plantão 24h & Emergência", icon: PhoneCall }]
+              : []),
           ].map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
@@ -638,21 +861,51 @@ export default function TripPortalPage() {
                 {/* Voos Confirmados (Renderizado estritamente quando há voos reais - Invariante B.33) */}
                 {tripContext.flights.length > 0 && tripContext.flights.some((f) => f.flightNumber || f.pnr) && (
                   <div className="p-5 rounded-xl border border-border bg-card space-y-4">
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2 text-foreground font-bold text-sm">
                         <Plane className="size-4 shrink-0 text-sky-500" />
                         <span>Passagens Aéreas Confirmadas</span>
                       </div>
-                      <Badge variant="secondary" className="text-xs font-mono font-bold">
-                        Código: {tripContext.flights[0]?.pnr || "EMITIDO"}
-                      </Badge>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge variant="secondary" className="text-xs font-mono font-bold">
+                          {tripContext.flights.find((f) => f.pnr)?.pnr
+                            ? `Código: ${tripContext.flights.find((f) => f.pnr)?.pnr}`
+                            : "Localizador em emissão"}
+                        </Badge>
+                        <SectionPolicyInfoButton
+                          label="Tarifas e Políticas Aéreas"
+                          onClick={() =>
+                            setActivePolicyModal({
+                              category: "flight",
+                              title: "Regras Tarifárias e Políticas Aéreas",
+                              subtitle: `Trechos confirmados · ${tripContext.destination}`,
+                              summaryText:
+                                trip.tariff_rules?.air_policies ||
+                                (trip.flights || []).map((f: any) => f.fare_rules).filter(Boolean).join("\n\n") ||
+                                trip.tariff_rules?.cancellation_penalty ||
+                                tripContext.cancellationRulesText,
+                              fullText: trip.tariff_rules?.general_operator_policies || null,
+                              baggageRules:
+                                trip.tariff_rules?.baggage_rules ||
+                                (trip.flights || []).map((f: any) => f.baggage).filter(Boolean).join(" · ") ||
+                                null,
+                              penaltyTiers: trip.tariff_rules?.penalty_tiers || null,
+                              totalPackageCents: totalTripCents,
+                              departureDate: trip.travel_start_date,
+                              issuedAt: trip.created_at,
+                              cancellationDeadline: trip.tariff_rules?.cancellation_deadline || null,
+                              agencyPenaltyPct: trip.tariff_rules?.agency_penalty_pct ?? 30,
+                            })
+                          }
+                        />
+                      </div>
                     </div>
 
-                    <div className="space-y-3">
+                    <div className="divide-y divide-border/60">
                       {tripContext.flights.map((fl, idx) => (
                         <div
                           key={idx}
-                          className="p-4 rounded-lg bg-muted/30 border border-border/70 space-y-2 text-xs"
+                          className="py-3 first:pt-0 last:pb-0 space-y-2 text-xs"
                         >
                           <div className="flex items-center justify-between font-bold text-foreground">
                             <span>
@@ -662,9 +915,11 @@ export default function TripPortalPage() {
                               {fl.originIata} {fl.departureTime} → {fl.destinationIata} {fl.arrivalTime}
                             </span>
                           </div>
-                          <div className="flex items-center justify-between text-muted-foreground pt-1 border-t border-border/40">
+                          <div className="flex items-center justify-between text-muted-foreground pt-1">
                             <span>Bagagem: Mala de mão ({fl.handBaggageKg}kg) + {fl.checkedBaggageCount} despachada (23kg)</span>
-                            <span className="text-emerald-600 font-semibold font-mono">No Horário</span>
+                            {fl.pnr && (
+                              <span className="text-emerald-600 font-semibold font-mono">Confirmado</span>
+                            )}
                           </div>
                         </div>
                       ))}
@@ -672,36 +927,348 @@ export default function TripPortalPage() {
                   </div>
                 )}
 
-                {/* Hospedagem Confirmada (Renderizado estritamente quando há hotel real no banco) */}
+                {/* Destaque Editorial da Viagem (Capa + Nota de Boas-Vindas da Agência) */}
+                {(() => {
+                  const portalContent = ((trip as any).portal_content && typeof (trip as any).portal_content === "object")
+                    ? (trip as any).portal_content
+                    : {};
+                  const coverUrl = trip.cover_image_url || null;
+                  const welcomeNote = portalContent.welcome_note || null;
+                  const portalMedia = normalizeEntityMediaList({ media: portalContent.portal_media });
+                  const portalTips = Array.isArray(portalContent.portal_tips) ? portalContent.portal_tips : [];
+                  if (!coverUrl && !welcomeNote && portalMedia.length === 0 && portalTips.length === 0) return null;
+                  return (
+                    <div className="md:col-span-2 rounded-xl border border-border bg-card overflow-hidden">
+                      {coverUrl && (
+                        <div className="h-48 sm:h-64 w-full overflow-hidden bg-muted">
+                          <img
+                            src={coverUrl}
+                            alt={tripContext.destination}
+                            className="w-full h-full object-cover"
+                            loading="lazy"
+                          />
+                        </div>
+                      )}
+                      {(welcomeNote || portalMedia.length > 0 || portalTips.length > 0) && (
+                        <div className="p-5 space-y-4">
+                          {welcomeNote && (
+                            <div className="space-y-1">
+                              <span className="text-xs font-bold uppercase tracking-wider text-primary">
+                                Orientações da {agency?.name || "Agência"}
+                              </span>
+                              <p className="text-sm text-foreground/90 whitespace-pre-line break-words leading-relaxed">
+                                {welcomeNote}
+                              </p>
+                            </div>
+                          )}
+
+                          {portalMedia.length > 0 && (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                              {portalMedia.map((m, mIdx) => (
+                                <figure key={m.id || mIdx} className="rounded-lg overflow-hidden border border-border/70 bg-muted/20">
+                                  {m.type === "video" ? (
+                                    <video
+                                      src={m.url}
+                                      controls
+                                      preload="metadata"
+                                      className="w-full aspect-video object-cover bg-muted"
+                                    />
+                                  ) : (
+                                    <div className="aspect-video w-full overflow-hidden">
+                                      <img
+                                        src={m.url}
+                                        alt={m.caption || `${tripContext.destination} — Mídia ${mIdx + 1}`}
+                                        className="w-full h-full object-cover"
+                                        loading="lazy"
+                                      />
+                                    </div>
+                                  )}
+                                  {m.caption && (
+                                    <figcaption className="px-3 py-2 text-xs text-muted-foreground truncate">
+                                      {m.caption}
+                                    </figcaption>
+                                  )}
+                                </figure>
+                              ))}
+                            </div>
+                          )}
+
+                          {portalTips.length > 0 && (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              {portalTips.map((tip: any, tIdx: number) => (
+                                <div key={tip.id || tIdx} className="p-3 rounded-lg border border-border/60 bg-muted/20 space-y-1 text-xs">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="font-bold text-foreground">{tip.title}</span>
+                                    {tip.category && (
+                                      <Badge variant="outline" className="text-2xs uppercase">
+                                        {tip.category}
+                                      </Badge>
+                                    )}
+                                  </div>
+                                  <p className="text-muted-foreground whitespace-pre-line break-words leading-relaxed">
+                                    {tip.description}
+                                  </p>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+
+                {/* Hospedagens Confirmadas (Suporta Multi-Hotel / Split Stay com Galerias) */}
                 {hasHotel && (
                   <div className="p-5 rounded-xl border border-border bg-card space-y-4">
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2 text-foreground font-bold text-sm">
                         <Hotel className="size-4 shrink-0 text-rose-500" />
-                        <span>Hospedagem Reservada</span>
+                        <span>
+                          {hotelsList.length > 1 ? `Hospedagens Reservadas (${hotelsList.length})` : "Hospedagem Reservada"}
+                        </span>
                       </div>
-                      <Badge variant="outline" className="text-xs font-mono">
-                        Reserva: {tripContext.hotelConfirmationId}
-                      </Badge>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {tripContext.hotelConfirmationId && (
+                          <Badge variant="outline" className="text-xs font-mono">
+                            Reserva: {tripContext.hotelConfirmationId}
+                          </Badge>
+                        )}
+                        <SectionPolicyInfoButton
+                          label="Políticas do Hotel"
+                          onClick={() =>
+                            setActivePolicyModal({
+                              category: "hotel",
+                              title: `Políticas de Hospedagem — ${hotel?.hotel_name || hotel?.name || "Hotel"}`,
+                              subtitle: hotel?.address || hotel?.city || tripContext.destination,
+                              summaryText:
+                                hotel?.cancellation_policy ||
+                                trip.tariff_rules?.hotel_policies ||
+                                tripContext.cancellationRulesText,
+                              fullText: [
+                                hotel?.description,
+                                hotel?.child_policy ? `Política de Crianças: ${hotel.child_policy}` : null,
+                                hotel?.no_show_policy ? `No-Show: ${hotel.no_show_policy}` : null,
+                                hotel?.general_policies,
+                              ]
+                                .filter(Boolean)
+                                .join("\n\n") || null,
+                              extraMeta: [
+                                hotel?.checkin_time ? { label: "Horário Check-in", value: hotel.checkin_time } : null,
+                                hotel?.checkout_time ? { label: "Horário Check-out", value: hotel.checkout_time } : null,
+                                hotel?.phone ? { label: "Telefone do Hotel", value: hotel.phone } : null,
+                                hotel?.meal_plan ? { label: "Regime", value: hotel.meal_plan } : null,
+                              ].filter(Boolean) as Array<{ label: string; value: string }>,
+                              penaltyTiers: trip.tariff_rules?.penalty_tiers || null,
+                              totalPackageCents: totalTripCents,
+                              departureDate: trip.travel_start_date,
+                              issuedAt: trip.created_at,
+                              cancellationDeadline: trip.tariff_rules?.cancellation_deadline || null,
+                              agencyPenaltyPct: trip.tariff_rules?.agency_penalty_pct ?? 30,
+                            })
+                          }
+                        />
+                      </div>
                     </div>
 
-                    <div className="p-4 rounded-lg bg-muted/30 border border-border/70 space-y-2 text-xs">
-                      <p className="text-sm font-bold text-foreground break-words">
-                        {tripContext.hotelName}
-                      </p>
-                      <p className="text-muted-foreground break-words">{tripContext.hotelAddress}</p>
-                      <div className="pt-1 border-t border-border/40 flex flex-wrap gap-2">
-                        <Badge variant="secondary" className="text-xs">
-                          {tripContext.mealPlan}
-                        </Badge>
-                        <Badge variant="outline" className="text-xs">
-                          Entrada: {tripContext.travelStartDate} · Saída: {tripContext.travelEndDate}
-                        </Badge>
-                      </div>
-                      <p className="text-foreground/90 font-medium break-words pt-1">
-                        {tripContext.roomDescription}
-                      </p>
+                    <div className="space-y-3">
+                      {hotelsList.map((h: any, hIdx: number) => {
+                        const hName = h.hotel_name || h.name || "Hospedagem";
+                        const hMediaImages = Array.isArray(h.images) && h.images.length > 0
+                          ? h.images.filter(Boolean)
+                          : h.image_url
+                            ? [h.image_url]
+                            : [];
+                        return (
+                          <div key={h.id || hIdx} className="p-4 rounded-lg bg-muted/30 border border-border/70 space-y-2 text-xs">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <p className="text-sm font-bold text-foreground break-words">{hName}</p>
+                              {(h.destination || h.city) && (
+                                <Badge variant="outline" className="text-2xs">{h.destination || h.city}</Badge>
+                              )}
+                            </div>
+                            {(h.address || h.city || h.destination) && (
+                              <p className="text-muted-foreground break-words">
+                                {h.address || h.city || h.destination}
+                              </p>
+                            )}
+                            <div className="pt-1 border-t border-border/40 flex flex-wrap gap-2">
+                              {(h.meal_plan || h.board_basis) && (
+                                <Badge variant="secondary" className="text-xs">
+                                  {h.meal_plan || h.board_basis}
+                                </Badge>
+                              )}
+                              <Badge variant="outline" className="text-xs">
+                                Entrada: {h.checkin_date || h.check_in || h.checkin || tripContext.travelStartDate} · Saída: {h.checkout_date || h.check_out || h.checkout || tripContext.travelEndDate}
+                              </Badge>
+                            </div>
+                            {h.room_type && (
+                              <p className="text-foreground/90 font-medium break-words pt-1">
+                                Quarto — {h.room_type}
+                              </p>
+                            )}
+                            {(hMediaImages.length > 0 || (Array.isArray(h.media) && h.media.length > 0)) && (
+                              <ProposalHotelMediaGallery
+                                images={hMediaImages}
+                                media={h.media}
+                                title={hName}
+                                objectPosition={h.object_position}
+                                scale={h.image_scale}
+                              />
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
+                  </div>
+                )}
+
+                {/* Traslados e Passeios Confirmados */}
+                {((Array.isArray(trip.transfers) && trip.transfers.length > 0) ||
+                  (Array.isArray(trip.tours) && trip.tours.length > 0)) && (
+                  <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {Array.isArray(trip.transfers) && trip.transfers.length > 0 && (
+                      <div className="p-5 rounded-xl border border-border bg-card space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-sm font-bold text-foreground">
+                            Traslados e Receptivo ({trip.transfers.length})
+                          </span>
+                          <SectionPolicyInfoButton
+                            label="Regras do Transfer"
+                            onClick={() => {
+                              const firstTr = trip.transfers[0] || {};
+                              setActivePolicyModal({
+                                category: "transfer",
+                                title: "Políticas e Regras de Traslados",
+                                subtitle: firstTr.supplier || "Receptivo Local",
+                                summaryText:
+                                  trip.tariff_rules?.transfer_tour_policies ||
+                                  firstTr.observations ||
+                                  tripContext.cancellationRulesText,
+                                fullText: trip.transfers
+                                  .map((t: any) => t.description || t.notes)
+                                  .filter(Boolean)
+                                  .join("\n\n") || null,
+                                baggageRules: firstTr.baggage_rules || null,
+                                included: firstTr.included || null,
+                                notIncluded: firstTr.not_included || null,
+                                whatToBring: firstTr.what_to_bring || null,
+                                extraMeta: [
+                                  firstTr.emergency_phone ? { label: "Plantão Receptivo", value: firstTr.emergency_phone } : null,
+                                  firstTr.address ? { label: "Endereço Base", value: firstTr.address } : null,
+                                ].filter(Boolean) as Array<{ label: string; value: string }>,
+                                penaltyTiers: trip.tariff_rules?.penalty_tiers || null,
+                                totalPackageCents: totalTripCents,
+                                departureDate: trip.travel_start_date,
+                                issuedAt: trip.created_at,
+                                agencyPenaltyPct: trip.tariff_rules?.agency_penalty_pct ?? 30,
+                              });
+                            }}
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          {trip.transfers.map((tr: any, tIdx: number) => (
+                            <div key={tr.id || tIdx} className="p-3 rounded-lg bg-muted/30 border border-border/60 text-xs space-y-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-bold text-foreground break-words">
+                                  {resolveTransferDisplayTitle(tr, tIdx)}
+                                </span>
+                                <Badge variant="secondary" className="text-2xs shrink-0">
+                                  {resolveTransferKindBadge(tr.kind || tr.type)}
+                                </Badge>
+                              </div>
+                              <p className="text-muted-foreground">
+                                {[tr.vehicle || tr.vehicle_type, tr.date, tr.pickup_time].filter(Boolean).join(" · ") || "Receptivo agendado"}
+                              </p>
+                              {tr.notes && <p className="text-muted-foreground/90">{tr.notes}</p>}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {Array.isArray(trip.tours) && trip.tours.length > 0 && (
+                      <div className="p-5 rounded-xl border border-border bg-card space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-sm font-bold text-foreground">
+                            Passeios e Experiências ({trip.tours.length})
+                          </span>
+                          <SectionPolicyInfoButton
+                            label="Regras e Detalhes"
+                            onClick={() => {
+                              const firstTour = trip.tours[0] || {};
+                              setActivePolicyModal({
+                                category: "tour",
+                                title: "Detalhes e Políticas dos Passeios",
+                                subtitle: `${trip.tours.length} passeio(s) / combo(s) vinculados`,
+                                summaryText:
+                                  trip.tariff_rules?.transfer_tour_policies ||
+                                  firstTour.observations ||
+                                  tripContext.cancellationRulesText,
+                                fullText: trip.tours
+                                  .map((t: any) =>
+                                    [
+                                      t.title,
+                                      t.description,
+                                      Array.isArray(t.options) && t.options.length > 0
+                                        ? `Opções: ${t.options.join(" | ")}`
+                                        : null,
+                                      t.observations,
+                                    ]
+                                      .filter(Boolean)
+                                      .join("\n"),
+                                  )
+                                  .join("\n\n") || null,
+                                included: firstTour.included || null,
+                                notIncluded: firstTour.not_included || null,
+                                whatToBring: firstTour.what_to_bring || null,
+                                penaltyTiers: trip.tariff_rules?.penalty_tiers || null,
+                                totalPackageCents: totalTripCents,
+                                departureDate: trip.travel_start_date,
+                                issuedAt: trip.created_at,
+                                agencyPenaltyPct: trip.tariff_rules?.agency_penalty_pct ?? 30,
+                              });
+                            }}
+                          />
+                        </div>
+                        <div className="space-y-3">
+                          {trip.tours.map((tu: any, tuIdx: number) => {
+                            const tuImages = Array.isArray(tu.images) && tu.images.length > 0
+                              ? tu.images.filter(Boolean)
+                              : tu.image_url
+                                ? [tu.image_url]
+                                : [];
+                            return (
+                              <div key={tu.id || tuIdx} className="p-3 rounded-lg bg-muted/30 border border-border/60 text-xs space-y-2">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-bold text-foreground break-words">
+                                    {tu.title || tu.name || `Passeio ${tuIdx + 1}`}
+                                  </span>
+                                  <Badge variant="outline" className="text-2xs shrink-0">
+                                    {tu.included === false ? "Opcional" : "Incluso"}
+                                  </Badge>
+                                </div>
+                                {(tu.date || tu.duration) && (
+                                  <p className="text-muted-foreground">
+                                    {[tu.date, tu.duration].filter(Boolean).join(" · ")}
+                                  </p>
+                                )}
+                                {tu.description && tu.description !== tu.title && (
+                                  <p className="text-muted-foreground whitespace-pre-line break-words">{tu.description}</p>
+                                )}
+                                {(tuImages.length > 0 || (Array.isArray(tu.media) && tu.media.length > 0)) && (
+                                  <ProposalHotelMediaGallery
+                                    images={tuImages}
+                                    media={tu.media}
+                                    title={tu.title}
+                                  />
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -715,10 +1282,11 @@ export default function TripPortalPage() {
                       <Button
                         type="button"
                         variant="outline"
-                        onClick={() => {
-                          const msg = encodeURIComponent(`Olá! Gostaria de cotar opções de hotel para minha viagem a ${tripContext.destination}.`);
-                          window.open(`https://wa.me/5549999991372?text=${msg}`, "_blank", "noopener,noreferrer");
-                        }}
+                        onClick={() =>
+                          openAgencyWhatsApp(
+                            `Olá! Gostaria de cotar opções de hotel para minha viagem a ${tripContext.destination}.`,
+                          )
+                        }
                         className="h-11 min-h-11 px-4 text-xs font-semibold rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
                       >
                         <Hotel className="size-4 mr-2 text-rose-500" />
@@ -729,10 +1297,11 @@ export default function TripPortalPage() {
                       <Button
                         type="button"
                         variant="outline"
-                        onClick={() => {
-                          const msg = encodeURIComponent(`Olá! Gostaria de cotar passagens aéreas para minha viagem a ${tripContext.destination}.`);
-                          window.open(`https://wa.me/5549999991372?text=${msg}`, "_blank", "noopener,noreferrer");
-                        }}
+                        onClick={() =>
+                          openAgencyWhatsApp(
+                            `Olá! Gostaria de cotar passagens aéreas para minha viagem a ${tripContext.destination}.`,
+                          )
+                        }
                         className="h-11 min-h-11 px-4 text-xs font-semibold rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
                       >
                         <Plane className="size-4 mr-2 text-sky-500" />
@@ -742,10 +1311,11 @@ export default function TripPortalPage() {
                     <Button
                       type="button"
                       variant="outline"
-                      onClick={() => {
-                        const msg = encodeURIComponent(`Olá! Gostaria de cotar aluguel de carro ou transfer para minha viagem a ${tripContext.destination}.`);
-                        window.open(`https://wa.me/5549999991372?text=${msg}`, "_blank", "noopener,noreferrer");
-                      }}
+                      onClick={() =>
+                        openAgencyWhatsApp(
+                          `Olá! Gostaria de cotar aluguel de carro ou transfer para minha viagem a ${tripContext.destination}.`,
+                        )
+                      }
                       className="h-11 min-h-11 px-4 text-xs font-semibold rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
                     >
                       <Luggage className="size-4 mr-2 text-warning-strong" />
@@ -759,41 +1329,55 @@ export default function TripPortalPage() {
               <PaxAnamnesisCard anamnesis={leadAnamnesis} />
 
               {/* Documentos & Vouchers em PDF */}
-              <div className="p-5 rounded-lg border border-border bg-card space-y-4">
+              <div className="space-y-4">
                 <div className="flex items-center gap-2 text-primary font-bold text-sm">
                   <FileText className="size-4 shrink-0" />
                   <span>Documentos e Vouchers da Viagem</span>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-                  {documentsList.map((docItem: any) => (
-                    <div
-                      key={docItem.id}
-                      className="p-4 rounded-lg bg-muted/30 border border-border flex flex-col justify-between gap-3 text-xs"
-                    >
-                      <div className="space-y-1">
-                        <span className="text-xs text-muted-foreground font-semibold uppercase tracking-wider">
-                          {docItem.categoryLabel}
-                        </span>
-                        <p className="font-bold text-foreground break-words">{docItem.title}</p>
-                      </div>
-                      {docItem.fileUrl ? (
-                        <Button
-                          asChild
-                          variant="outline"
-                          size="sm"
-                          className="h-11 min-h-11 w-full text-xs font-semibold gap-2 cursor-pointer"
+                {documentsList.length === 0 ? (
+                  <div className="p-6 rounded-lg border border-dashed border-border bg-muted/20 text-center space-y-1 text-xs">
+                    <p className="font-semibold text-foreground">
+                      Nenhum documento publicado pela agência até o momento
+                    </p>
+                    <p className="text-muted-foreground">
+                      Assim que o contrato, voucher oficial ou confirmação da operadora for emitido, ele aparecerá aqui para download.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                    {documentsList.map((docItem: any) => {
+                      const safeDocHref = toSafeHref(docItem.fileUrl);
+                      return (
+                        <div
+                          key={docItem.id}
+                          className="p-4 rounded-lg bg-card border border-border flex flex-col justify-between gap-3 text-xs"
                         >
-                          <a href={docItem.fileUrl} target="_blank" rel="noopener noreferrer">
-                            <Download className="size-4" />
-                            <span>Visualizar Documento</span>
-                          </a>
-                        </Button>
-                      ) : (
-                        <span className="text-xs text-muted-foreground italic">Disponível em breve</span>
-                      )}
-                    </div>
-                  ))}
-                </div>
+                          <div className="space-y-1">
+                            <span className="text-xs text-muted-foreground font-semibold uppercase tracking-wider">
+                              {docItem.categoryLabel}
+                            </span>
+                            <p className="font-bold text-foreground break-words">{docItem.title}</p>
+                          </div>
+                          {safeDocHref ? (
+                            <Button
+                              asChild
+                              variant="outline"
+                              size="sm"
+                              className="h-11 min-h-11 w-full text-xs font-semibold gap-2 cursor-pointer"
+                            >
+                              <a href={safeDocHref} target="_blank" rel="noopener noreferrer">
+                                <Download className="size-4" />
+                                <span>Visualizar Documento</span>
+                              </a>
+                            </Button>
+                          ) : (
+                            <span className="text-xs text-muted-foreground italic">Disponível em breve</span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -801,6 +1385,15 @@ export default function TripPortalPage() {
           {/* ABA 2: APRESENTAÇÃO DE PRÉ-EMBARQUE & CHECKLIST DE MALA */}
           {activeTab === "pre_embarque" && (
             <div className="space-y-6">
+              <DepartureDayVisualChecklistBanner
+                departureDate={trip.travel_start_date}
+                voucherUrl={vouchers?.[0]?.public_token ? `/voucher/${vouchers[0].public_token}` : null}
+                officialDocuments={officialDocuments}
+              />
+              <TravelerOperationalPreBoardingSection
+                tripId={trip.id}
+                portalContent={trip.portal_content}
+              />
               <SmartPackingChecklist tripId={trip.id} destination={tripContext.destination} />
               <PreBoardingPresentationStudio
                 tripId={trip.id}
@@ -849,6 +1442,11 @@ export default function TripPortalPage() {
           {/* ABA 3: ROTEIRO DIA A DIA */}
           {activeTab === "roteiro" && (
             <div className="space-y-4">
+              <TravelerAgencyCurationAndMapSection
+                destination={tripContext.destination}
+                portalContent={trip.portal_content}
+                agencyWhatsapp={agency?.phone}
+              />
               {/* Bloco de Paradas Técnicas e Pontos de Encontro (Excursão / Rodoviário) */}
               {roadStops.length > 0 && (
                 <div className="p-5 rounded-lg border border-primary/20 bg-primary/5 space-y-3">
@@ -951,9 +1549,25 @@ export default function TripPortalPage() {
                     </Badge>
                   </div>
                   {day.summary && (
-                    <p className="text-xs text-muted-foreground leading-relaxed break-words">
+                    <p className="text-xs text-muted-foreground leading-relaxed whitespace-pre-line break-words">
                       {day.summary}
                     </p>
+                  )}
+                  {Array.isArray(day.images) && day.images.length > 0 && (
+                    <ProposalItineraryMediaGrid
+                      images={day.images}
+                      title={day.title}
+                      objectPosition={day.object_position}
+                      scale={day.image_scale}
+                    />
+                  )}
+                  {day.video_url && (
+                    <video
+                      src={day.video_url}
+                      controls
+                      preload="metadata"
+                      className="w-full max-w-lg rounded-lg border border-border aspect-video bg-muted"
+                    />
                   )}
                   {Array.isArray(day.meals) && day.meals.length > 0 && (
                     <div className="flex flex-wrap gap-2">
@@ -965,14 +1579,14 @@ export default function TripPortalPage() {
                     </div>
                   )}
                   {day.timeline && day.timeline.length > 0 && (
-                    <div className="space-y-2 pt-2">
+                    <div className="divide-y divide-border/50 pt-2">
                       {day.timeline.map((act: any, aIdx: number) => {
                         const actLocation = act.location || (act.category === "stop" ? act.title : null);
                         const actLocQuery = actLocation ? encodeURIComponent(actLocation) : null;
                         return (
                           <div
                             key={aIdx}
-                            className="p-3 rounded-lg bg-muted/40 border border-border/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                            className="py-3 first:pt-1 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
                           >
                             <div className="flex items-start gap-3 min-w-0">
                               <span className="font-mono text-primary font-bold shrink-0">{act.time}</span>
@@ -1109,6 +1723,85 @@ export default function TripPortalPage() {
                 </div>
               </div>
 
+              <TripPaymentReceiptCard
+                financialDetails={trip.financial_details}
+                operatorName={trip.operator_name}
+                totalTripCents={totalTripCents}
+              />
+
+              <PenaltyMiniTimer
+                tiers={trip.tariff_rules?.penalty_tiers}
+                agencyPenaltyPct={trip.tariff_rules?.agency_penalty_pct ?? 30}
+                totalPackageCents={totalTripCents}
+                onSimulateCancel={() =>
+                  setActivePolicyModal({
+                    category: "general",
+                    title: "Simulador de Cancelamento e Multas",
+                    subtitle: tripContext.destination,
+                    summaryText: tripContext.cancellationRulesText,
+                    fullText: trip.tariff_rules?.general_operator_policies || null,
+                    penaltyTiers: trip.tariff_rules?.penalty_tiers || null,
+                    totalPackageCents: totalTripCents,
+                    departureDate: trip.travel_start_date,
+                    issuedAt: trip.created_at,
+                    cancellationDeadline: trip.tariff_rules?.cancellation_deadline || null,
+                    agencyPenaltyPct: trip.tariff_rules?.agency_penalty_pct ?? 30,
+                  })
+                }
+              />
+
+              <div className="p-4 rounded-lg border border-border bg-card space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-1">
+                    <h3 className="text-sm font-bold text-foreground">Enviar Comprovante de Pagamento</h3>
+                    <p className="text-xs text-muted-foreground">
+                      {paymentGuidance.headline}: {paymentGuidance.instructionsPt}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="space-y-1">
+                      <Label htmlFor="receipt-amount-input" className="text-xs font-semibold">
+                        Valor pago (R$)
+                      </Label>
+                      <Input
+                        id="receipt-amount-input"
+                        type="text"
+                        inputMode="decimal"
+                        value={declaredReceiptAmount}
+                        onChange={(e) => setDeclaredReceiptAmount(e.target.value)}
+                        className="h-11 w-32 text-xs font-mono"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="receipt-file-upload" className="text-xs font-semibold block">
+                        Anexar comprovante
+                      </Label>
+                      <label
+                        htmlFor="receipt-file-upload"
+                        className={`h-11 min-h-11 px-4 rounded-lg border border-input bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-semibold inline-flex items-center gap-2 cursor-pointer focus-within:ring-2 focus-within:ring-ring ${
+                          isUploadingReceipt ? "opacity-60 pointer-events-none" : ""
+                        }`}
+                      >
+                        <Upload className="size-4 shrink-0" />
+                        <span>{isUploadingReceipt ? "Enviando..." : "Enviar PDF / Imagem"}</span>
+                        <input
+                          id="receipt-file-upload"
+                          type="file"
+                          accept="application/pdf,image/*"
+                          disabled={isUploadingReceipt}
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            e.target.value = "";
+                            void handleReceiptFileUpload(f);
+                          }}
+                          className="sr-only"
+                        />
+                      </label>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
               <div className="space-y-3">
                 <h3 className="text-sm font-bold text-foreground">Parcelas e Boletos</h3>
                 {installments.map((inst) => (
@@ -1125,7 +1818,11 @@ export default function TripPortalPage() {
                           variant={inst.status === "reconciled" ? "default" : "secondary"}
                           className="text-xs"
                         >
-                          {inst.status === "reconciled" ? "Pago / Conciliado" : "Pendente"}
+                          {inst.status === "reconciled"
+                            ? "Pago / Conciliado"
+                            : inst.status === "receipt_uploaded"
+                              ? "Comprovante Enviado"
+                              : "Pendente"}
                         </Badge>
                       </div>
                       <p className="text-muted-foreground">
@@ -1134,14 +1831,14 @@ export default function TripPortalPage() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                      {inst.boletoPdfUrl && (
+                      {toSafeHref(inst.boletoPdfUrl) && (
                         <Button
                           asChild
                           variant="outline"
                           size="sm"
                           className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 cursor-pointer"
                         >
-                          <a href={inst.boletoPdfUrl} target="_blank" rel="noopener noreferrer">
+                          <a href={toSafeHref(inst.boletoPdfUrl)!} target="_blank" rel="noopener noreferrer">
                             <Download className="size-4" />
                             <span>Boleto PDF</span>
                           </a>
@@ -1162,6 +1859,19 @@ export default function TripPortalPage() {
                           <span>Copiar Código</span>
                         </Button>
                       )}
+                      {toSafeHref(inst.receiptFileUrl) && (
+                        <Button
+                          asChild
+                          variant="outline"
+                          size="sm"
+                          className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 cursor-pointer"
+                        >
+                          <a href={toSafeHref(inst.receiptFileUrl)!} target="_blank" rel="noopener noreferrer">
+                            <ExternalLink className="size-4" />
+                            <span>Ver Comprovante</span>
+                          </a>
+                        </Button>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -1171,7 +1881,7 @@ export default function TripPortalPage() {
 
           {/* ABA GRUPO & MURAL DA EXCURSÃO (TIMELINE COLETIVA E FOTOS) */}
           {activeTab === "grupo" && (
-            <div className="space-y-6 animate-in fade-in duration-200">
+            <div className="space-y-6 animate-in fade-in duration-200 motion-reduce:animate-none">
               <div className="p-5 rounded-lg border border-border bg-card space-y-2">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2 text-primary font-bold text-sm">
@@ -1189,36 +1899,37 @@ export default function TripPortalPage() {
 
               {/* Linha do Tempo e Avisos do Guia */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                <div className="p-5 rounded-lg border border-border bg-card space-y-3">
-                  <span className="font-bold uppercase tracking-wider text-muted-foreground block text-xs">
+                <div className="p-5 rounded-lg border border-border bg-card divide-y divide-border/60">
+                  <span className="font-bold uppercase tracking-wider text-muted-foreground block text-xs pb-3">
                     Pontos de Encontro & Avisos da Coordenação
                   </span>
-                  <div className="space-y-3">
-                    <div className="p-3 rounded-lg bg-muted/40 border border-border/50 space-y-1">
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-foreground">Horário Limite de Embarque</span>
-                        <Badge variant="secondary" className="font-mono text-xs">05:45</Badge>
-                      </div>
-                      <p className="text-muted-foreground">
-                        Chegue com 15 minutos de antecedência no ponto cadastrado portando documento com foto (RG/Passaporte).
-                      </p>
+                  <div className="py-3 space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-foreground">Horário de Embarque</span>
+                      {(roadStops[0]?.time || trip?.transfers?.[0]?.pickup_time) && (
+                        <Badge variant="secondary" className="font-mono text-xs">
+                          {roadStops[0]?.time || trip?.transfers?.[0]?.pickup_time}
+                        </Badge>
+                      )}
                     </div>
+                    <p className="text-muted-foreground">
+                      Apresente-se com antecedência no ponto combinado portando documento oficial com foto (RG ou Passaporte).
+                    </p>
+                  </div>
 
-                    <div className="p-3 rounded-lg bg-muted/40 border border-border/50 space-y-1">
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-foreground">Bagagem no Bagageiro</span>
-                        <Badge variant="secondary" className="font-mono text-xs">1 Mala + 1 Mochila</Badge>
-                      </div>
-                      <p className="text-muted-foreground">
-                        Malas identificadas com etiquetas oficiais fornecidas no embarque. Remédios e eletrônicos devem permanecer na bolsa de mão.
-                      </p>
-                    </div>
+                  <div className="py-3 space-y-1">
+                    <span className="font-bold text-foreground block">Bagagem e Documentos</span>
+                    <p className="text-muted-foreground">
+                      Respeite a franquia prevista em seu contrato e mantenha documentos, remédios e eletrônicos na bagagem de mão.
+                    </p>
+                  </div>
 
-                    <div className="p-4 rounded-lg bg-emerald-500/10 border border-emerald-500/20 space-y-3 text-emerald-800 dark:text-emerald-300">
+                  <div className="pt-3">
+                    <div className="p-4 rounded-lg bg-emerald-500/10 space-y-3 text-emerald-800 dark:text-emerald-300">
                       <div className="flex items-center justify-between">
                         <span className="font-bold text-xs sm:text-sm flex items-center gap-2">
                           <CheckCircle2 className="size-4 text-emerald-600" />
-                          <span>Grupo Oficial de Avisos Ativo</span>
+                          <span>Canal Oficial de Avisos</span>
                         </span>
                         <Badge variant="outline" className="text-xs font-mono border-emerald-600/30 text-emerald-700 dark:text-emerald-300">
                           {trip?.guide_name ? `Guia: ${trip.guide_name}` : "Equipe Oficial"}
@@ -1226,18 +1937,18 @@ export default function TripPortalPage() {
                       </div>
 
                       <p className="text-xs leading-relaxed">
-                        O guia responsável enviará atualizações de tráfego, chamadas de embarque e previsão do tempo em tempo real.
+                        Consulte o guia responsável ou o canal oficial para avisos de embarque e alterações locais.
                       </p>
 
                       <div className="flex flex-wrap items-center gap-2 pt-1">
-                        {(trip?.whatsapp_group_url || (trip as any)?.metadata?.whatsapp_group_url) && (
+                        {toSafeHref(trip?.whatsapp_group_url || (trip as any)?.metadata?.whatsapp_group_url) && (
                           <Button
                             asChild
                             size="sm"
                             className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold gap-2 bg-emerald-600 hover:bg-emerald-700 text-primary-foreground cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             <a
-                              href={trip?.whatsapp_group_url || (trip as any)?.metadata?.whatsapp_group_url}
+                              href={toSafeHref(trip?.whatsapp_group_url || (trip as any)?.metadata?.whatsapp_group_url)!}
                               target="_blank"
                               rel="noreferrer"
                             >
@@ -1270,27 +1981,79 @@ export default function TripPortalPage() {
                 </div>
 
                 {/* Galeria de Fotos e Memórias do Grupo */}
-                <div className="p-5 rounded-lg border border-border bg-card space-y-3">
-                  <div className="flex items-center justify-between">
+                <div className="p-5 rounded-lg border border-border bg-card space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-bold uppercase tracking-wider text-muted-foreground block text-xs">
-                      Álbum Coletivo de Memórias
+                      Álbum Coletivo de Memórias ({groupAlbumItems.length})
                     </span>
-                    <Badge variant="outline" className="text-xs">
-                      Fotos Compartilhadas
-                    </Badge>
+                    <label
+                      htmlFor="group-memory-upload"
+                      className={`h-11 min-h-11 px-4 rounded-lg border border-input bg-background hover:bg-muted text-foreground text-xs font-semibold inline-flex items-center gap-2 cursor-pointer focus-within:ring-2 focus-within:ring-ring ${
+                        isUploadingGroupMedia ? "opacity-60 pointer-events-none" : ""
+                      }`}
+                    >
+                      <Upload className="size-4 shrink-0" />
+                      <span>{isUploadingGroupMedia ? "Publicando..." : "Enviar Foto ou Vídeo"}</span>
+                      <input
+                        id="group-memory-upload"
+                        type="file"
+                        accept="image/*,video/mp4,video/webm,video/quicktime"
+                        disabled={isUploadingGroupMedia}
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          e.target.value = "";
+                          void handleUploadGroupMemory(f);
+                        }}
+                        className="sr-only"
+                      />
+                    </label>
                   </div>
 
-                  <div className="p-6 rounded-lg bg-muted/20 border border-dashed border-border flex flex-col items-center justify-center text-center space-y-2">
-                    <div className="size-10 rounded-full bg-primary/10 text-primary flex items-center justify-center">
-                      <Upload className="size-5" />
+                  {groupAlbumItems.length === 0 ? (
+                    <div className="p-6 rounded-lg bg-muted/20 border border-dashed border-border flex flex-col items-center justify-center text-center space-y-2">
+                      <div className="size-10 rounded-full bg-primary/10 text-primary flex items-center justify-center">
+                        <Upload className="size-5" />
+                      </div>
+                      <p className="font-semibold text-foreground text-xs">
+                        Nenhuma foto ou vídeo publicado ainda
+                      </p>
+                      <p className="text-xs text-muted-foreground max-w-xs">
+                        Publique fotos e vídeos dos passeios e paradas para montar o álbum oficial desta viagem.
+                      </p>
                     </div>
-                    <p className="font-semibold text-foreground text-xs">
-                      As fotos do grupo estarão disponíveis durante o roteiro
-                    </p>
-                    <p className="text-xs text-muted-foreground max-w-xs">
-                      Os viajantes poderão subir fotos dos passeios e paradas para montar o álbum oficial da viagem.
-                    </p>
-                  </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {groupAlbumItems.map((item) => (
+                        <figure
+                          key={item.id}
+                          className="rounded-lg overflow-hidden border border-border/70 bg-muted/20"
+                        >
+                          {item.mediaType === "video" ? (
+                            <video
+                              src={item.url}
+                              controls
+                              preload="metadata"
+                              className="w-full aspect-video object-cover bg-muted"
+                            />
+                          ) : (
+                            <div className="aspect-video w-full overflow-hidden">
+                              <img
+                                src={item.url}
+                                alt={item.caption || `${tripContext.destination} — Memória do Grupo`}
+                                className="w-full h-full object-cover"
+                                loading="lazy"
+                              />
+                            </div>
+                          )}
+                          {item.caption && (
+                            <figcaption className="px-3 py-2 text-xs text-muted-foreground truncate">
+                              {item.caption}
+                            </figcaption>
+                          )}
+                        </figure>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -1402,7 +2165,7 @@ export default function TripPortalPage() {
 
       {/* Modal de Abertura de Chamado Emergencial */}
       {supportModalOpen && (
-        <div className="fixed inset-0 z-50 bg-background/80 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-overlay flex items-center justify-center p-4">
           <div className="bg-card text-card-foreground border border-border rounded-lg max-w-lg w-full p-6 space-y-4">
             <div className="flex items-center justify-between border-b border-border pb-3">
               <h3 className="font-bold text-base text-foreground flex items-center gap-2">
@@ -1428,7 +2191,7 @@ export default function TripPortalPage() {
                   id="urgency-select"
                   value={supportUrgency}
                   onChange={(e) => setSupportUrgency(e.target.value as any)}
-                  className="h-11 w-full rounded-lg border border-border bg-background px-3 text-xs"
+                  className="h-11 w-full rounded-lg border border-border bg-background px-3 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
                   <option value="critical">Crítico — Em trânsito / Aeroporto / Embarque imediato</option>
                   <option value="high">Alto — Hospedagem / Traslado nas próximas horas</option>
@@ -1443,7 +2206,7 @@ export default function TripPortalPage() {
                   id="category-select"
                   value={supportCategory}
                   onChange={(e) => setSupportCategory(e.target.value as any)}
-                  className="h-11 w-full rounded-lg border border-border bg-background px-3 text-xs"
+                  className="h-11 w-full rounded-lg border border-border bg-background px-3 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
                   <option value="flight">Voo / Aéreo / Conexão</option>
                   <option value="hotel">Hospedagem / Check-in</option>
@@ -1488,6 +2251,14 @@ export default function TripPortalPage() {
           </div>
         </div>
       )}
+
+      <TripPoliciesAndPenaltyModal
+        open={Boolean(activePolicyModal)}
+        onOpenChange={(open) => {
+          if (!open) setActivePolicyModal(null);
+        }}
+        policy={activePolicyModal}
+      />
     </div>
   );
 }

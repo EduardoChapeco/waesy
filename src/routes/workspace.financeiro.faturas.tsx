@@ -15,6 +15,8 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { WaesyStudioShell } from "@/components/studio/WaesyStudioShell";
+import { WaesyDocumentEditor } from "@/components/studio/WaesyDocumentEditor";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { getStoreInvoicesList, submitStoreInvoicePaymentProof, getStoreInvoicePixDetails, type StoreInvoiceDTO } from "@/services/invoices.functions";
@@ -44,7 +46,12 @@ function WorkspaceFaturasPage() {
   const [invoices, setInvoices] = useState<StoreInvoiceDTO[]>(initialInvoices);
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [viewMode, setViewMode] = useState<"invoices" | "ledger">("invoices");
+  const [viewMode, setViewMode] = useState<"invoices" | "ledger" | "studio">("invoices");
+  const [invoiceStudioTitle, setInvoiceStudioTitle] = useState("Memorial de Faturamento & Cobrança");
+  const [invoiceStudioInvoiceId, setInvoiceStudioInvoiceId] = useState<string>(initialInvoices[0]?.id || "");
+  const [invoiceStudioContent, setInvoiceStudioContent] = useState<string>(
+    "<h2>Demonstrativo de Faturamento</h2><p>Prezado(a) <strong>{{cliente_nome}}</strong>, segue o detalhamento da fatura <strong>{{fatura_numero}}</strong> com vencimento em <strong>{{fatura_vencimento}}</strong> no valor total de <strong>{{fatura_valor}}</strong>.</p><table><thead><tr><th>Descrição</th><th>Referência</th><th>Valor</th></tr></thead><tbody><tr><td>Serviços contratados</td><td>{{fatura_numero}}</td><td>{{fatura_valor}}</td></tr></tbody></table><p>Pagamento instantâneo via Pix: {{chave_pix}}</p>",
+  );
 
   const { data: ledgerStatementData, isLoading: loadingLedger, refetch: refetchLedger } = useQuery({
     queryKey: ["store-billing-statement"],
@@ -199,21 +206,10 @@ function WorkspaceFaturasPage() {
 
   return (
     <div className="w-full px-0 sm:px-4 space-y-6 pb-20">
-      {/* ── 1. Cabeçalho Clean ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-border/60 pb-5">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="p-2 rounded-lg bg-muted text-foreground">
-              <Receipt className="size-5" />
-            </span>
-            <h1 className="text-xl sm:text-2xl font-bold text-foreground tracking-tight">
-              Faturas & Conciliação
-            </h1>
-          </div>
-          <p className="text-xs text-muted-foreground mt-1">
-            Mensalidades, razão contábil de microtaxas e conciliação financeira auditável.
-          </p>
-        </div>
+      <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-border/60 pb-4">
+        <h1 className="text-xl sm:text-2xl font-semibold text-foreground tracking-tight">
+          Faturas
+        </h1>
 
         <div className="flex items-center gap-2 p-1 bg-muted/40 rounded-lg border border-border/60">
           <Button
@@ -233,10 +229,77 @@ function WorkspaceFaturasPage() {
             <Scale className="size-3.5" />
             Razão & Microtaxas
           </Button>
+          <Button
+            variant={viewMode === "studio" ? "default" : "ghost"}
+            size="sm"
+            onClick={() => setViewMode("studio")}
+            className="h-8 text-xs font-semibold rounded-lg gap-2 min-h-11 sm:min-h-0"
+          >
+            <FileText className="size-3.5" />
+            Estúdio de Fatura
+          </Button>
         </div>
-      </div>
+      </header>
 
-      {viewMode === "invoices" ? (
+      {viewMode === "studio" ? (
+        <WaesyStudioShell
+          kind="fatura"
+          title={invoiceStudioTitle}
+          onTitleChange={setInvoiceStudioTitle}
+          statusLabel="Editor Rico"
+          onSave={() => {
+            const selected = invoices.find((inv) => inv.id === invoiceStudioInvoiceId);
+            const compiled = invoiceStudioContent
+              .replace(/\{\{fatura_numero\}\}/g, selected?.id?.slice(0, 8).toUpperCase() || "FAT-001")
+              .replace(/\{\{fatura_valor\}\}/g, formatMoney(selected?.total_payable_cents || selected?.amount_cents || 0))
+              .replace(/\{\{fatura_vencimento\}\}/g, selected?.due_date ? formatDate(selected.due_date) : "A definir");
+            if (typeof navigator !== "undefined" && navigator.clipboard) {
+              navigator.clipboard.writeText(compiled.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim()).catch(() => {});
+            }
+            toast.success("Memorial de fatura salvo e texto compilado copiado para a área de transferência.");
+          }}
+          saveLabel="Salvar & Copiar"
+          leftPanel={
+            <div className="space-y-4">
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-foreground">Vincular Fatura</Label>
+                <select
+                  aria-label="Selecionar fatura vinculada"
+                  value={invoiceStudioInvoiceId}
+                  onChange={(e) => setInvoiceStudioInvoiceId(e.target.value)}
+                  className="w-full h-11 min-h-11 rounded-lg border border-border bg-background px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <option value="">Fatura avulsa / modelo geral</option>
+                  {invoices.map((inv) => (
+                    <option key={inv.id} value={inv.id}>
+                      {inv.description} — {formatMoney(inv.total_payable_cents || inv.amount_cents)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="rounded-lg border border-border bg-muted/20 p-3 space-y-2 text-xs text-muted-foreground">
+                <p className="font-semibold text-foreground">Dica do Estúdio</p>
+                <p>Use tabelas, imagens de comprovantes, espaçamento configurável e variáveis dinâmicas para montar cartas de cobrança e demonstrativos executivos.</p>
+              </div>
+            </div>
+          }
+        >
+          <WaesyDocumentEditor
+            value={invoiceStudioContent}
+            onChange={setInvoiceStudioContent}
+            minHeightClass="min-h-96"
+            placeholder="Redija o demonstrativo de faturamento, insira tabelas de itens ou {{variáveis}}..."
+            variables={[
+              { key: "{{cliente_nome}}", label: "Cliente" },
+              { key: "{{fatura_numero}}", label: "Nº Fatura" },
+              { key: "{{fatura_valor}}", label: "Valor Total" },
+              { key: "{{fatura_vencimento}}", label: "Vencimento" },
+              { key: "{{chave_pix}}", label: "Chave Pix" },
+              { key: "{{empresa_nome}}", label: "Empresa" },
+            ]}
+          />
+        </WaesyStudioShell>
+      ) : viewMode === "invoices" ? (
         <>
           {/* ── 2. Grid de KPIs (Paradigma Clean) ── */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -548,7 +611,7 @@ function WorkspaceFaturasPage() {
                 <div className="p-4 border-b border-border/60 flex items-center justify-between">
                   <div>
                     <h3 className="text-sm font-bold text-foreground">Extrato Detalhado de Lançamentos</h3>
-                    <p className="text-xs text-muted-foreground">Cada pedido e microtaxa registrados atomicamente com rastreabilidade auditável.</p>
+                    <p className="text-xs text-muted-foreground">Histórico completo de pedidos e taxas de serviço.</p>
                   </div>
                   <Button
                     variant="outline"

@@ -33,7 +33,7 @@ export const settleCommercialInvoicePayment = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<SettleCommercialInvoiceResult> => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
-    assertStoreAccess(identity, ["owner", "admin", "manager", "finance", "seller"]);
+    assertStoreAccess(identity, ["owner", "admin", "manager", "finance"]);
 
     const storeId = identity.store_id;
 
@@ -49,10 +49,19 @@ export const settleCommercialInvoicePayment = createServerFn({ method: "POST" })
       throw new Error(`Fatura comercial não encontrada: ${invoiceErr?.message || "ID inválido"}`);
     }
 
-    const grossAmountCents = data.paidAmountCents || Number(invoice.total_cents || 0);
-    const operatorNetCents = data.operatorNetCents ?? 0;
+    if (invoice.status === "paid") {
+      throw new Error("Esta fatura comercial já foi liquidada anteriormente.");
+    }
+
+    const expectedTotalCents = Math.max(0, Number(invoice.total_cents || 0));
+    const grossAmountCents = data.paidAmountCents !== undefined ? Math.max(0, Math.round(data.paidAmountCents)) : expectedTotalCents;
+    if (grossAmountCents <= 0) {
+      throw new Error("Valor liquidado deve ser maior que zero.");
+    }
+    const isFullSettlement = grossAmountCents >= expectedTotalCents;
+    const operatorNetCents = Math.min(grossAmountCents, Math.max(0, data.operatorNetCents ?? 0));
     const agencyGrossMarginCents = Math.max(0, grossAmountCents - operatorNetCents);
-    const consultantPercent = data.consultantPercent ?? 0;
+    const consultantPercent = Math.min(50, Math.max(0, data.consultantPercent ?? 0));
     const consultantCommissionCents = consultantPercent > 0
       ? Math.round(agencyGrossMarginCents * (consultantPercent / 100))
       : 0;
@@ -64,25 +73,30 @@ export const settleCommercialInvoicePayment = createServerFn({ method: "POST" })
       settled_method: data.paymentMethod,
       settled_by: identity.id,
       gross_amount_cents: grossAmountCents,
+      expected_total_cents: expectedTotalCents,
+      is_full_settlement: isFullSettlement,
       operator_net_cents: operatorNetCents,
       agency_margin_cents: agencyGrossMarginCents,
       consultant_commission_cents: consultantCommissionCents,
       settlement_notes: data.notes || null,
     };
 
-    // 2. Atualiza fatura para status pago
-    const { error: updateInvoiceErr } = await supabase
+    // 2. Atualiza fatura com trava otimista contra liquidação concorrente
+    const { data: updatedInvoice, error: updateInvoiceErr } = await supabase
       .from("commercial_invoices")
       .update({
-        status: "paid",
+        status: isFullSettlement ? "paid" : "partial",
         payment_terms: updatedTerms,
         updated_at: new Date().toISOString(),
       })
       .eq("id", invoice.id)
-      .eq("store_id", storeId);
+      .eq("store_id", storeId)
+      .neq("status", "paid")
+      .select("id")
+      .maybeSingle();
 
-    if (updateInvoiceErr) {
-      throw new Error(`Falha ao liquidar fatura comercial: ${updateInvoiceErr.message}`);
+    if (updateInvoiceErr || !updatedInvoice) {
+      throw new Error(`Falha ao liquidar fatura comercial: ${updateInvoiceErr?.message || "Fatura já liquidada"}`);
     }
 
     // 3. Se houver contrato digital vinculado, avança para ativo / em execução

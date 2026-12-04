@@ -1,5 +1,6 @@
 import React, { useState } from "react";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
+import { ErrorState } from "@/components/state/states";
 import {
   Plus,
   Trash2,
@@ -13,7 +14,6 @@ import {
   Eye,
   CheckCircle2,
   Grid,
-  Sparkles,
   Search,
   ArrowUpRight,
 } from "lucide-react";
@@ -69,13 +69,21 @@ export const Route = createFileRoute("/admin-master/home-editor")({
   loader: async () => {
     try {
       const [sections, menus] = await Promise.all([
-        listAdminHomePageSections().catch(() => []),
-        getNavigationMenus().catch(() => []),
+        listAdminHomePageSections(),
+        getNavigationMenus(),
       ]);
-      return { sections, menus };
-    } catch (err) {
+      return {
+        sections: sections || [],
+        menus: menus || [],
+        loadError: null as string | null,
+      };
+    } catch (err: any) {
       console.error("[loader:admin-master.home-editor] Erro:", err);
-      return { sections: [], menus: [] };
+      return {
+        sections: [],
+        menus: [],
+        loadError: err?.message || "Não foi possível carregar as seções e menus da Home.",
+      };
     }
   },
   component: AdminMasterHomeEditorPage,
@@ -126,6 +134,7 @@ export const CANONICAL_PRESETS = [
 ];
 
 function AdminMasterHomeEditorPage() {
+  const router = useRouter();
   const loaderData = (Route.useLoaderData?.() as any) || {};
   const [sections, setSections] = useState<HomePageSectionDTO[]>(loaderData.sections || []);
   const [menus, setMenus] = useState<any[]>(loaderData.menus || []);
@@ -191,7 +200,7 @@ function AdminMasterHomeEditorPage() {
     try {
       const [data, navData] = await Promise.all([
         listAdminHomePageSections(),
-        getNavigationMenus().catch(() => []),
+        getNavigationMenus(),
       ]);
       setSections(data || []);
       if (navData && navData.length > 0) setMenus(navData);
@@ -530,6 +539,18 @@ function AdminMasterHomeEditorPage() {
     return true;
   });
 
+  if (loaderData.loadError) {
+    return (
+      <div className="p-6 max-w-4xl mx-auto">
+        <ErrorState
+          title="Erro ao carregar editor da Home"
+          description={loaderData.loadError}
+          onRetry={() => router.invalidate()}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="w-full space-y-6 pb-20">
       {/* ── Top Header Canônico ── */}
@@ -565,7 +586,7 @@ function AdminMasterHomeEditorPage() {
             }
             className="gap-2 h-11 min-h-11 font-semibold cursor-pointer"
           >
-            <Sparkles size={16} />
+            <Layout size={16} />
             <span>{isOpeningOmniBuilder ? "Abrindo..." : "Editar no Omni Builder"}</span>
           </Button>
 
@@ -775,16 +796,6 @@ function AdminMasterHomeEditorPage() {
                   className="h-9 text-xs font-mono"
                 />
                 <Input
-                  value={navItem.image_url || ""}
-                  onChange={(e) => {
-                    const next = [...(activeMenuObj.items || [])];
-                    next[nIdx] = { ...next[nIdx], image_url: e.target.value };
-                    updateActiveMenuItems(next);
-                  }}
-                  placeholder="URL Ícone Upload (opcional)"
-                  className="h-9 text-xs font-mono"
-                />
-                <Input
                   value={navItem.badge_text || ""}
                   onChange={(e) => {
                     const next = [...(activeMenuObj.items || [])];
@@ -875,9 +886,9 @@ function AdminMasterHomeEditorPage() {
       )}
 
       {/* ── Barra de Ferramentas Integrada ── */}
-      <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 bg-card p-3 rounded-2xl border border-border/60 shadow-xs">
-        <div className="flex flex-1 items-center gap-3 flex-wrap">
-          <div className="relative flex-1 min-w-56 max-w-sm">
+      <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 bg-card p-3 rounded-2xl border border-border/60 shadow-xs min-w-0">
+        <div className="flex flex-1 items-center gap-3 flex-wrap min-w-0">
+          <div className="relative flex-1 min-w-44 max-w-sm">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
             <Input
               placeholder="Buscar seção por título ou chave..."
@@ -887,12 +898,12 @@ function AdminMasterHomeEditorPage() {
             />
           </div>
 
-          <div className="inline-flex p-1 rounded-xl bg-muted/40 border border-border/50 gap-1">
+          <div className="waesy-tab-strip items-center p-1 rounded-xl bg-muted/40 border border-border/50 gap-1 max-w-full min-w-0">
             <button
               type="button"
               onClick={() => setStatusFilter("all")}
               className={cn(
-                "h-11 min-h-11 sm:h-8 px-3 text-xs font-semibold rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                "h-11 min-h-11 sm:h-8 px-3 text-xs font-semibold rounded-lg shrink-0 whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
                 statusFilter === "all" ? "bg-background text-foreground shadow-xs font-bold" : "text-muted-foreground hover:text-foreground"
               )}
             >
@@ -902,7 +913,7 @@ function AdminMasterHomeEditorPage() {
               type="button"
               onClick={() => setStatusFilter("active")}
               className={cn(
-                "h-11 min-h-11 sm:h-8 px-3 text-xs font-semibold rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                "h-11 min-h-11 sm:h-8 px-3 text-xs font-semibold rounded-lg shrink-0 whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
                 statusFilter === "active" ? "bg-background text-foreground shadow-xs font-bold" : "text-muted-foreground hover:text-foreground"
               )}
             >
@@ -912,7 +923,7 @@ function AdminMasterHomeEditorPage() {
               type="button"
               onClick={() => setStatusFilter("inactive")}
               className={cn(
-                "h-11 min-h-11 sm:h-8 px-3 text-xs font-semibold rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                "h-11 min-h-11 sm:h-8 px-3 text-xs font-semibold rounded-lg shrink-0 whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
                 statusFilter === "inactive" ? "bg-background text-foreground shadow-xs font-bold" : "text-muted-foreground hover:text-foreground"
               )}
             >
@@ -921,13 +932,13 @@ function AdminMasterHomeEditorPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0 justify-between lg:justify-end">
-          <div className="inline-flex p-1 rounded-xl bg-muted/40 border border-border/50 gap-1">
+        <div className="waesy-tab-strip items-center gap-2 min-w-0 max-w-full justify-between lg:justify-end">
+          <div className="waesy-tab-strip items-center p-1 rounded-xl bg-muted/40 border border-border/50 gap-1 shrink-0 max-w-full">
             <button
               type="button"
               onClick={() => setSectionViewMode("cards")}
               className={cn(
-                "h-11 min-h-11 sm:h-8 px-3 text-xs font-semibold rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                "h-11 min-h-11 sm:h-8 px-3 text-xs font-semibold rounded-lg shrink-0 whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
                 sectionViewMode === "cards" ? "bg-background text-foreground shadow-xs font-bold" : "text-muted-foreground hover:text-foreground"
               )}
             >
@@ -937,7 +948,7 @@ function AdminMasterHomeEditorPage() {
               type="button"
               onClick={() => setSectionViewMode("sheet")}
               className={cn(
-                "h-11 min-h-11 sm:h-8 px-3 text-xs font-semibold rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                "h-11 min-h-11 sm:h-8 px-3 text-xs font-semibold rounded-lg shrink-0 whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
                 sectionViewMode === "sheet" ? "bg-background text-foreground shadow-xs font-bold" : "text-muted-foreground hover:text-foreground"
               )}
             >
@@ -981,7 +992,7 @@ function AdminMasterHomeEditorPage() {
         <div className="p-4 rounded-lg bg-muted/30 border border-border/60 space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <Sparkles size={16} className="text-primary" />
+              <Layers size={16} className="text-primary" />
               <span className="text-xs font-bold text-foreground">Pré-Visualização Dinâmica</span>
             </div>
             <div className="flex items-center gap-1 bg-background p-1 rounded-lg border border-border/60">
@@ -1344,7 +1355,7 @@ function AdminMasterHomeEditorPage() {
                               <Input
                                 value={item.icon_name || ""}
                                 onChange={(e) => updateLocalItem({ icon_name: e.target.value })}
-                                placeholder="Ícone ou URL"
+                                placeholder="Ícone Lucide (ex: Compass, Store)"
                                 className="h-9 text-2xs font-mono"
                               />
                               <MediaUploader

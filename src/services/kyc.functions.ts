@@ -39,7 +39,7 @@ export const auditKycVerificationSchema = z.object({
  */
 export const getMyKycStatus = createServerFn({ method: "GET" }).handler(async () => {
  const identity = await getServerIdentity();
- if (!identity) throw new Error("Não autenticado");
+ if (!identity?.id) throw new Error("Não autenticado");
 
  const supabase = getServerClient();
  const { data: kyc, error } = await supabase
@@ -60,7 +60,7 @@ export const submitKycVerification = createServerFn({ method: "POST" })
  .validator(submitKycVerificationSchema)
  .handler(async ({ data }) => {
  const identity = await getServerIdentity();
- if (!identity) throw new Error("Não autenticado");
+ if (!identity?.id) throw new Error("Não autenticado");
 
  const supabase = getServerClient();
  const { data: kyc, error } = await supabase
@@ -95,14 +95,14 @@ export const listKycVerificationsForAdmin = createServerFn({ method: "GET" })
  .validator(z.object({ status: z.string().optional() }).optional())
  .handler(async ({ data }) => {
  const identity = await getServerIdentity();
- if (!identity || !["admin", "master", "platform_admin"].includes(identity.role)) {
+ if (!identity?.id || (!identity.isPlatformAdmin && !["master", "platform_admin", "admin_master", "superadmin"].includes(identity.role))) {
  throw new Error("Acesso restrito à governança master");
  }
 
  const supabase = getServerClient();
  let query = supabase
  .from("kyc_verifications")
- .select("*, profile:profiles(full_name, email, phone, cpf)")
+ .select("*, profile:profiles(full_name, phone, cpf)")
  .order("created_at", { ascending: false });
 
  if (data?.status && data.status !== "all") {
@@ -121,7 +121,7 @@ export const auditKycVerification = createServerFn({ method: "POST" })
  .validator(auditKycVerificationSchema)
  .handler(async ({ data }) => {
  const identity = await getServerIdentity();
- if (!identity || !["admin", "master", "platform_admin"].includes(identity.role)) {
+ if (!identity?.id || (!identity.isPlatformAdmin && !["master", "platform_admin", "admin_master", "superadmin"].includes(identity.role))) {
  throw new Error("Acesso restrito à governança master");
  }
 

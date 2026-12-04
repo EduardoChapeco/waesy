@@ -11,6 +11,8 @@ import { formatMoney } from "@/lib/money";
 import { formatDateTime } from "@/lib/datetime";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { WorkspaceDashboardSheet } from "@/components/workspace/workspace-dashboard-sheet";
+import { HrSubmoduleNavigation } from "@/components/hr/HrSubmoduleNavigation";
+import { PageHeader } from "@/components/commerce/page-header";
 
 export const Route = createFileRoute("/workspace/rh/compliance")({
   head: () => ({ meta: [{ title: "Compliance Trabalhista & Riscos DP | Gestão RH Waesy" }] }),
@@ -64,7 +66,100 @@ function WorkspaceRHCompliancePage() {
   };
 
   return (
-    <div className="flex-1 space-y-4 p-4 md:p-6 w-full">
+    <div className="w-full space-y-6 pb-16">
+      {/* ── Navegação de Submódulos de RH ── */}
+      <HrSubmoduleNavigation
+        activeModule="compliance"
+        openIssuesCount={report?.items?.length}
+      />
+
+      {/* ── Cabeçalho Unificado ── */}
+      <PageHeader
+        title="Compliance Trabalhista & DP"
+        description="Mapeamento preventivo de riscos CLT, contingências fiscais, ASO e prazos regulatórios."
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              asChild
+              variant="outline"
+              size="sm"
+              className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-xl font-semibold text-xs gap-2 cursor-pointer border-border/70 focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Link to="/workspace/rh/ponto">
+                <Clock className="size-3.5 text-primary" />
+                <span>Espelho de Ponto</span>
+              </Link>
+            </Button>
+
+            <Button
+              type="button"
+              size="sm"
+              onClick={handleRefresh}
+              disabled={isRefetching}
+              className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-xl font-bold text-xs gap-2 cursor-pointer bg-primary text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <RefreshCw className={`size-3.5 ${isRefetching ? "animate-spin motion-reduce:animate-none" : ""}`} />
+              <span>Re-auditar Conformidade</span>
+            </Button>
+          </div>
+        }
+      />
+
+      {/* ── KPIs de Conformidade Trabalhista ── */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <div className="p-5 rounded-2xl border border-border/70 bg-card flex flex-col justify-between gap-2">
+          <div className="flex items-center justify-between text-muted-foreground">
+            <span className="text-xs font-bold uppercase tracking-wider">Score Geral</span>
+            <span className="size-8 rounded-xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center shrink-0">
+              <ShieldCheck className="size-4" />
+            </span>
+          </div>
+          <div className="text-2xl sm:text-3xl font-bold text-foreground tracking-tight tabular-nums">
+            {report?.complianceScore ?? 100}%
+          </div>
+          <p className="text-xs text-muted-foreground">Índice de conformidade legal</p>
+        </div>
+
+        <div className="p-5 rounded-2xl border border-border/70 bg-card flex flex-col justify-between gap-2">
+          <div className="flex items-center justify-between text-muted-foreground">
+            <span className="text-xs font-bold uppercase tracking-wider">Alertas Críticos</span>
+            <span className="size-8 rounded-xl bg-destructive/10 text-destructive flex items-center justify-center shrink-0">
+              <ShieldAlert className="size-4" />
+            </span>
+          </div>
+          <div className="text-2xl sm:text-3xl font-bold text-destructive tracking-tight tabular-nums">
+            {report?.criticalAlertsCount ?? 0}
+          </div>
+          <p className="text-xs text-muted-foreground">Ação imediata requerida</p>
+        </div>
+
+        <div className="p-5 rounded-2xl border border-border/70 bg-card flex flex-col justify-between gap-2">
+          <div className="flex items-center justify-between text-muted-foreground">
+            <span className="text-xs font-bold uppercase tracking-wider">Alertas Moderados</span>
+            <span className="size-8 rounded-xl bg-warning/10 text-warning flex items-center justify-center shrink-0">
+              <AlertTriangle className="size-4" />
+            </span>
+          </div>
+          <div className="text-2xl sm:text-3xl font-bold text-foreground tracking-tight tabular-nums">
+            {report?.warningsCount ?? 0}
+          </div>
+          <p className="text-xs text-muted-foreground">Monitoramento preventivo</p>
+        </div>
+
+        <div className="p-5 rounded-2xl border border-border/70 bg-card flex flex-col justify-between gap-2">
+          <div className="flex items-center justify-between text-muted-foreground">
+            <span className="text-xs font-bold uppercase tracking-wider">Exposição Mapeada</span>
+            <span className="size-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+              <DollarSign className="size-4" />
+            </span>
+          </div>
+          <div className="text-2xl sm:text-3xl font-bold text-foreground tracking-tight font-mono tabular-nums">
+            {formatMoney(report?.totalRiskExposureCents ?? 0)}
+          </div>
+          <p className="text-xs text-muted-foreground">Passivo contingente estimado</p>
+        </div>
+      </div>
+
       {/* ── 1. Barra Canônica de Operação Silenciosa ── */}
       <WorkspaceCanonicalToolbar
         tabs={[
@@ -79,7 +174,6 @@ function WorkspaceRHCompliancePage() {
         onSearchChange={setSearchQuery}
         searchPlaceholder="Buscar por colaborador, artigo ou irregularidade..."
         onMetricsClick={() => setIsDashboardOpen(true)}
-        metricsBadge={`Score: ${report?.complianceScore ?? 100}%`}
         primaryAction={{ label: "Re-auditar com IA", onClick: handleRefresh }}
       />
 
@@ -113,11 +207,11 @@ function WorkspaceRHCompliancePage() {
 
       {/* ── 3. Lista de Apontamentos & Ações Mitigatórias ── */}
       {isLoading ? (
-        <div className="p-12 text-center text-xs text-muted-foreground">
+        <div className="p-12 rounded-2xl border border-border/70 bg-card text-center text-xs text-muted-foreground">
           Calculando conformidade legal e cruzando telemetria de ponto, caixa e admissões...
         </div>
       ) : filteredItems.length === 0 ? (
-        <div className="p-12 text-center rounded-lg border border-border bg-card space-y-2">
+        <div className="p-12 text-center rounded-2xl border border-border/70 bg-card space-y-2">
           <ShieldCheck className="size-8 mx-auto text-emerald-500" />
           <h3 className="text-sm font-bold text-foreground">Nenhuma Irregularidade Detectada</h3>
           <p className="text-xs text-muted-foreground max-w-md mx-auto">
@@ -125,11 +219,11 @@ function WorkspaceRHCompliancePage() {
           </p>
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {filteredItems.map((item) => (
             <div
               key={item.id}
-              className="p-4 rounded-lg border border-border bg-card hover:border-primary/30 transition-colors space-y-3"
+              className="p-5 rounded-2xl border border-border/70 bg-card hover:border-primary/30 transition-colors space-y-3"
             >
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="flex items-center gap-2">

@@ -33,6 +33,7 @@ import { OfficialPayslipModal, type OfficialPayslipData } from "@/components/hr/
 import { EmployeeDossierModal } from "@/components/hr/employee-dossier-modal";
 import { PayrollKanbanBoard, type KanbanPayrollItem, type KanbanPayrollStage } from "@/components/hr/payroll-kanban-board";
 import { MedicalCertificateModal } from "@/components/hr/medical-certificate-modal";
+import { HrSubmoduleNavigation } from "@/components/hr/HrSubmoduleNavigation";
 import {
   Wallet,
   ArrowDownRight,
@@ -48,6 +49,7 @@ import {
   Plus,
   Calculator,
   Printer,
+  DollarSign,
   AlertCircle,
   Building2,
   ShieldCheck,
@@ -366,6 +368,7 @@ function HrPayrollPage() {
 
   // Dossiê Digital, ASO & Benefícios em Lote
   const [selectedDossierEmployee, setSelectedDossierEmployee] = useState<StoreEmployeeDTO | null>(null);
+  const [dossierInitialTab, setDossierInitialTab] = useState<"aso" | "commercial">("aso");
   const [isBatchBenefitsOpen, setIsBatchBenefitsOpen] = useState(false);
   const [batchDeptForm, setBatchDeptForm] = useState({
     departmentName: "Operações",
@@ -688,7 +691,13 @@ function HrPayrollPage() {
   };
 
   return (
-    <div className="flex-1 space-y-4 p-4 md:p-6 max-w-7xl mx-auto">
+    <div className="w-full space-y-6 pb-16">
+      {/* ── NAVEGAÇÃO DE SUBMÓDULOS DE RH / DP ── */}
+      <HrSubmoduleNavigation
+        activeModule="folha"
+        totalEmployees={storeEmployees.length}
+      />
+
       {/* ── CABEÇALHO SOBERANO RH & DP ── */}
       <PageHeader
         title="Folha de Pagamento Contábil CLT/PJ"
@@ -763,10 +772,22 @@ function HrPayrollPage() {
         }
       />
 
+      <div className="p-3 rounded-xl border border-border bg-muted/40 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div className="flex items-center gap-2 text-foreground">
+          <ShieldCheck className="size-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+          <span>
+            <strong>Separação Trabalhista:</strong> Comissões e premiações comerciais de turismo pagas &ldquo;por fora&rdquo; não entram neste holerite CLT e possuem recibos próprios.
+          </span>
+        </div>
+        <Button asChild variant="outline" size="sm" className="h-11 min-h-11 sm:h-9 focus-visible:ring-2">
+          <Link to="/workspace/turismo/minhas-vendas">Abrir Painel & Recibos Por Fora</Link>
+        </Button>
+      </div>
+
       {/* ── BARRA DE SELEÇÃO DE COMPETÊNCIA & ABAS SOBERANAS ── */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-card p-3 rounded-lg border border-border">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-card p-3 rounded-lg border border-border min-w-0">
         {/* Seletor de Competência */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <Calendar className="size-4 text-primary shrink-0" />
           <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Competência:</span>
           <Select value={selectedPeriod} onValueChange={setSelectedPeriod}>
@@ -782,12 +803,12 @@ function HrPayrollPage() {
           </Select>
         </div>
 
-        {/* Abas */}
-        <div className="flex items-center gap-1 bg-muted/60 p-1 rounded-lg border border-border/60 overflow-x-auto scroll-area">
+        {/* Abas com scroll horizontal interno */}
+        <div className="waesy-tab-strip items-center gap-1 bg-muted/60 p-1 rounded-lg border border-border/60 min-w-0 max-w-full">
           <button
             type="button"
             onClick={() => setActiveTab("folha")}
-            className={`px-3 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+            className={`px-3 py-2 h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg text-xs font-bold transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
               activeTab === "folha"
                 ? "bg-background text-foreground shadow-2xs"
                 : "text-muted-foreground hover:text-foreground"
@@ -798,7 +819,7 @@ function HrPayrollPage() {
           <button
             type="button"
             onClick={() => setActiveTab("colaboradores")}
-            className={`px-3 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+            className={`px-3 py-2 h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg text-xs font-bold transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
               activeTab === "colaboradores"
                 ? "bg-background text-foreground shadow-2xs"
                 : "text-muted-foreground hover:text-foreground"
@@ -809,7 +830,7 @@ function HrPayrollPage() {
           <button
             type="button"
             onClick={() => setActiveTab("simulador")}
-            className={`px-3 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+            className={`px-3 py-2 h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg text-xs font-bold transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
               activeTab === "simulador"
                 ? "bg-background text-foreground shadow-2xs"
                 : "text-muted-foreground hover:text-foreground"
@@ -1219,9 +1240,9 @@ function HrPayrollPage() {
         <div className="space-y-6">
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-card p-4 rounded-lg border border-border">
             <div>
-              <h2 className="text-sm font-bold text-foreground">Dossiês Digitais & Benefícios por Setor</h2>
+              <h2 className="text-sm font-bold text-foreground">Benefícios por Setor</h2>
               <p className="text-xs text-muted-foreground">
-                Cadastros completos com ASO, CBO, dependentes e aplicação de benefícios em lote por departamento.
+                Cadastros de ASO, CBO, dependentes e regras por departamento.
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -1302,7 +1323,23 @@ function HrPayrollPage() {
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => setSelectedDossierEmployee(emp)}
+                    onClick={() => {
+                      setDossierInitialTab("commercial");
+                      setSelectedDossierEmployee(emp);
+                    }}
+                    className="flex-1 h-11 min-h-11 sm:h-9 text-xs font-bold gap-1 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  >
+                    <DollarSign className="size-3.5 text-primary" />
+                    <span>Vendas & Prêmios</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setDossierInitialTab("aso");
+                      setSelectedDossierEmployee(emp);
+                    }}
                     className="flex-1 h-11 min-h-11 sm:h-9 text-xs font-bold gap-1 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                   >
                     <FolderLock className="size-3.5 text-primary" />
@@ -1545,6 +1582,7 @@ function HrPayrollPage() {
         isOpen={Boolean(selectedDossierEmployee)}
         onClose={() => setSelectedDossierEmployee(null)}
         employee={selectedDossierEmployee}
+        initialTab={dossierInitialTab}
         onSaved={() => router.invalidate()}
       />
 

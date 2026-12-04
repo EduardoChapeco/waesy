@@ -1,9 +1,11 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { getAgencySalesAndCommissionConfigFn } from "@/services/travel-pre-boarding-and-commissions.functions";
 import { ArrowLeft, Plane, Building2, Users, FileText, Ticket, Calendar, Phone, Mail, Copy, Check, ExternalLink, Plus, Printer, Download, Luggage, Shield, Clock, Car, RefreshCw, FileCheck2, Loader2, Compass, AlertTriangle, CheckCircle2, Trash2, Edit2, CreditCard, Receipt, ShieldAlert, DollarSign, Building, Barcode, Calculator } from "lucide-react";
 import { WhatsappLogo } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
+import { SegmentedControl } from "@/design-system/components";
 import { NativeBackButton } from "@/components/ui/native-back-button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -11,15 +13,24 @@ import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
-import { getTripAggregate, saveConfirmationItem, saveTripPassenger, deleteTripPassenger, saveTripFinancialDetails, type TripAggregateDTO, type TripConfirmationItemDTO, type TripPassengerDTO } from "@/services/travel-lifecycle.functions";
+import { getTripAggregate, saveConfirmationItem, saveTripPassenger, deleteTripPassenger, saveTripFinancialDetails, updateTripPortalCustomization, type TripAggregateDTO, type TripConfirmationItemDTO, type TripPassengerDTO } from "@/services/travel-lifecycle.functions";
+import { releaseTripVouchersToTraveler } from "@/services/travel-vouchers.functions";
+import { TripOperationalStructureEditor, TripOfficialDocumentsPanel } from "@/components/tourism/trips/trip-post-sale-editors";
+import { MediaGalleryField } from "@/components/ui/media-gallery-field";
+import { ImageUpload } from "@/components/ui/image-upload";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
 import { importInfotravelBookingToTrip, syncInfotravelTrip } from "@/services/infotravel";
 import { processBoletoOcr } from "@/services/travel-operator-ocr.functions";
-import { VoucherBoardingCard } from "@/components/tourism/voucher-boarding-card";
+import { VoucherCanvasRenderer } from "@/components/tourism/vouchers/VoucherCanvasRenderer";
 import { OperatorVoucherImportSheet } from "@/components/tourism/vouchers/operator-voucher-import-sheet";
 import { exportElementAsPdf } from "@/lib/pdf-export";
 import { formatMoney } from "@/lib/money";
-import { FAMOUS_HOTEL_PRESETS } from "@/lib/hotel-presets";
+import { FAMOUS_HOTEL_PRESETS } from "@/lib/tourism/hotel-presets";
 import { CancellationPenaltyCalculatorDialog } from "@/components/turismo/cancellation-penalty-calculator-dialog";
+import { TripPaymentReceiptCard } from "@/components/turismo/trip-payment-receipt-card";
+import { PenaltyMiniTimer } from "@/components/turismo/trip-policies-and-penalty-modal";
+import { AgencyPostIssuanceCurationPanel } from "@/components/turismo/agency-post-issuance-curation-panel";
 
 export const Route = createFileRoute("/workspace/turismo/viagens/$id")({
   head: ({ loaderData }: any) => ({
@@ -34,15 +45,19 @@ export const Route = createFileRoute("/workspace/turismo/viagens/$id")({
   loader: async ({ params }) => {
     try {
       const aggregate = await getTripAggregate({ data: { tripId: params.id } });
-      return { aggregate };
-    } catch {
-      return { aggregate: null };
+      return { aggregate, loadError: null as string | null };
+    } catch (err: any) {
+      console.error("[loader:workspace.turismo.viagens.$id] Error:", err);
+      return {
+        aggregate: null,
+        loadError: err?.message || "Não foi possível carregar os detalhes da viagem.",
+      };
     }
   },
   component: WorkspaceTripDetailPage,
 });
 
-type ActiveTab = "overview" | "passengers" | "services" | "locators" | "contract" | "vouchers" | "financial";
+type ActiveTab = "overview" | "passengers" | "services" | "locators" | "contract" | "vouchers" | "financial" | "portal";
 
 function checkDocumentValidity(
   expiryDateStr?: string | null,
@@ -81,7 +96,7 @@ function checkDocumentValidity(
 }
 
 function WorkspaceTripDetailPage() {
-  const { aggregate: initialAggregate } = ((Route.useLoaderData?.() as any) || {});
+  const { aggregate: initialAggregate, loadError } = ((Route.useLoaderData?.() as any) || {});
   const [aggregate, setAggregate] = useState<TripAggregateDTO | null>(initialAggregate);
   const [activeTab, setActiveTab] = useState<ActiveTab>("overview");
   const [isCopied, setIsCopied] = useState(false);
@@ -110,11 +125,40 @@ function WorkspaceTripDetailPage() {
   const [financialPaymentMethod, setFinancialPaymentMethod] = useState<string>(
     tripFinancialDetails.payment_method || aggregate?.trip?.payment_method || "boleto_parcelado"
   );
-  const [financialInstallments, setFinancialInstallments] = useState<any[]>(
-    Array.isArray(tripFinancialDetails.installments) ? tripFinancialDetails.installments : []
-  );
+  const [financialInstallments, setFinancialInstallments] = useState<any[]>(() => {
+    const canonicalBoletos = Array.isArray(aggregate?.boletos) ? aggregate.boletos : [];
+    if (canonicalBoletos.length > 0) {
+      return canonicalBoletos.map((b: any) => ({
+        id: b.id,
+        installment_number: b.installment_number,
+        total_installments: b.total_installments,
+        due_date: b.due_date,
+        amount_cents: b.amount_cents,
+        digitable_line: b.digitable_line || "",
+        pdf_url: b.boleto_pdf_url || "",
+        receipt_file_url: b.receipt_file_url || null,
+        bank_name: b.operator_slug || undefined,
+        status:
+          b.status === "reconciled" || b.status === "paid"
+            ? "paid"
+            : b.status === "receipt_uploaded"
+              ? "receipt_uploaded"
+              : b.status === "overdue"
+                ? "overdue"
+                : "pending",
+        paid_at: b.reconciled_at || null,
+      }));
+    }
+    return Array.isArray(tripFinancialDetails.installments) ? tripFinancialDetails.installments : [];
+  });
   const [isOcrBoletoLoading, setIsOcrBoletoLoading] = useState(false);
   const [isSavingFinancial, setIsSavingFinancial] = useState(false);
+
+  const { data: tripCommPermissions } = useQuery({
+    queryKey: ["trip-detail-financial-rbac"],
+    queryFn: () => getAgencySalesAndCommissionConfigFn({ data: {} }),
+  });
+  const canEditTripFinancials = Boolean(tripCommPermissions?.isManagerOrOwner);
   const [isAddInstallmentOpen, setIsAddInstallmentOpen] = useState(false);
   const [newInstNumber, setNewInstNumber] = useState(1);
   const [newInstTotal, setNewInstTotal] = useState(10);
@@ -122,6 +166,36 @@ function WorkspaceTripDetailPage() {
   const [newInstAmountCents, setNewInstAmountCents] = useState(0);
   const [newInstDigitableLine, setNewInstDigitableLine] = useState("");
   const [newInstBankName, setNewInstBankName] = useState("Banco");
+
+  // ── Estados do Portal do Viajante Personalizado (Fotos, Vídeos e Dicas) ──
+  const initialPortalContent = ((aggregate?.trip as any)?.portal_content && typeof (aggregate?.trip as any)?.portal_content === "object")
+    ? (aggregate?.trip as any).portal_content
+    : {};
+  const [portalCoverUrl, setPortalCoverUrl] = useState<string>(aggregate?.trip?.cover_image_url || "");
+  const [portalWelcomeNote, setPortalWelcomeNote] = useState<string>(initialPortalContent.welcome_note || "");
+  const [portalMediaItems, setPortalMediaItems] = useState<any[]>(
+    Array.isArray(initialPortalContent.portal_media) ? initialPortalContent.portal_media : [],
+  );
+  const [portalTipsList, setPortalTipsList] = useState<Array<{ id: string; category: string; title: string; description: string }>>(
+    Array.isArray(initialPortalContent.portal_tips) ? initialPortalContent.portal_tips : [],
+  );
+  const [portalVisibility, setPortalVisibility] = useState<{
+    hide_financial: boolean;
+    hide_pre_boarding: boolean;
+    hide_itinerary: boolean;
+    hide_support: boolean;
+    hide_group_album: boolean;
+  }>({
+    hide_financial: Boolean(initialPortalContent.visibility?.hide_financial),
+    hide_pre_boarding: Boolean(initialPortalContent.visibility?.hide_pre_boarding),
+    hide_itinerary: Boolean(initialPortalContent.visibility?.hide_itinerary),
+    hide_support: Boolean(initialPortalContent.visibility?.hide_support),
+    hide_group_album: Boolean(initialPortalContent.visibility?.hide_group_album),
+  });
+  const [newTipCategory, setNewTipCategory] = useState("Dica");
+  const [newTipTitle, setNewTipTitle] = useState("");
+  const [newTipDescription, setNewTipDescription] = useState("");
+  const [isSavingPortal, setIsSavingPortal] = useState(false);
 
   // Modal de Adicionar Localizador
   const [isAddLocatorOpen, setIsAddLocatorOpen] = useState(false);
@@ -282,9 +356,13 @@ function WorkspaceTripDetailPage() {
           <Compass className="size-6" />
         </div>
         <div className="space-y-1">
-          <h2 className="text-sm font-bold text-foreground">Viagem não encontrada</h2>
+          <h2 className="text-sm font-bold text-foreground">
+            {loadError && !String(loadError).toLowerCase().includes("não encontrada")
+              ? "Erro ao carregar viagem"
+              : "Viagem não encontrada"}
+          </h2>
           <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-            A reserva solicitada não existe ou ainda não foi confirmada.
+            {loadError || "A reserva solicitada não existe ou ainda não foi confirmada."}
           </p>
         </div>
         <Button asChild  variant="outline" className="rounded-lg text-xs font-bold h-11 min-h-11 px-3 text-xs">
@@ -380,22 +458,19 @@ function WorkspaceTripDetailPage() {
             <NativeBackButton fallbackHref="/workspace/turismo/viagens" />
 
             <div className="space-y-1 min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xs font-mono font-bold text-muted-foreground uppercase">
-                  {trip.trip_number}
-                </span>
-                <Badge variant="outline" className="text-xs font-bold uppercase">
+              <h1 className="text-base sm:text-lg font-semibold text-foreground truncate">
+                {trip.destination_city || trip.title}
+              </h1>
+              <div className="flex items-center gap-2 flex-wrap text-xs text-muted-foreground">
+                <span className="font-mono uppercase">{trip.trip_number}</span>
+                <span>·</span>
+                <Badge variant="outline" className="text-xs font-medium uppercase">
                   {trip.status}
                 </Badge>
                 {trip.operator_name && (
-                  <Badge variant="secondary" className="text-xs font-semibold bg-primary/10 text-primary border-primary/20">
-                    Operadora: {trip.operator_name}
-                  </Badge>
+                  <span className="font-medium text-foreground">{trip.operator_name}</span>
                 )}
               </div>
-              <h1 className="text-base font-bold text-foreground truncate">
-                {trip.destination_city || trip.title}
-              </h1>
             </div>
           </div>
 
@@ -405,9 +480,9 @@ function WorkspaceTripDetailPage() {
               variant="outline"
               onClick={handleImportInfotravel}
               disabled={isInfotravelBusy}
-              className="rounded-lg text-xs font-bold gap-2 h-11 px-4 sm:px-3 border-sky-500/30 text-sky-700 hover:bg-sky-500/10 cursor-pointer"
+              className="rounded-lg text-xs font-semibold gap-2 h-11 min-h-11 px-4 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              {isInfotravelBusy ? <Loader2 className="size-4 sm:size-3.5 animate-spin" /> : <Plane className="size-4 sm:size-3.5" />}
+              {isInfotravelBusy ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" /> : <Plane className="size-4" />}
               <span>Importar InfoTravel</span>
             </Button>
             <Button
@@ -415,9 +490,9 @@ function WorkspaceTripDetailPage() {
               variant="outline"
               onClick={handleSyncInfotravel}
               disabled={isInfotravelBusy}
-              className="rounded-lg text-xs font-bold gap-2 h-11 px-4 sm:px-3 border-sky-500/30 text-sky-700 hover:bg-sky-500/10 cursor-pointer"
+              className="rounded-lg text-xs font-semibold gap-2 h-11 min-h-11 px-4 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <RefreshCw className={`size-4 sm:size-3.5 ${isInfotravelBusy ? "animate-spin" : ""}`} />
+              <RefreshCw className={`size-4 sm:size-3.5 ${isInfotravelBusy ? "animate-spin motion-reduce:animate-none" : ""}`} />
               <span>Sincronizar GDS</span>
             </Button>
             <Button
@@ -486,18 +561,19 @@ function WorkspaceTripDetailPage() {
                   return;
                 }
                 const origin = typeof window !== "undefined" ? window.location.origin : "";
-                const walletUrl = `${origin}/viajante/carteira`;
-                const contractUrl = (trip as any).contract_token ? `${origin}/contrato/${(trip as any).contract_token}` : "";
+                const travelerPortalUrl = `${origin}/viajante/viagem/${trip.id}`;
+                const contractToken = aggregate.contract?.public_token || (trip as any).contract_token || "";
+                const contractUrl = contractToken ? `${origin}/contrato/${contractToken}` : "";
                 const msg = encodeURIComponent(
-                  `Olá ${trip.client_name}! ️ Segue o seu Kit de Viagem para ${trip.destination_city} (Ref: ${trip.trip_number}):\n\n` +
-                  `️ Carteira Digital de Embarque & Vouchers: ${walletUrl}\n` +
-                  (contractUrl ? ` Contrato de Intermediação Assinado: ${contractUrl}\n\n` : "\n") +
+                  `Olá ${trip.client_name}! Segue o seu Kit de Viagem para ${trip.destination_city} (Ref: ${trip.trip_number}):\n\n` +
+                  `Portal Minha Viagem & Vouchers: ${travelerPortalUrl}\n` +
+                  (contractUrl ? `Contrato de Intermediação Assinado: ${contractUrl}\n\n` : "\n") +
                   `Estamos à disposição no plantão da agência para qualquer apoio antes ou durante a viagem!`
                 );
-                window.open(`https://wa.me/55${rawPhone}?text=${msg}`, "_blank");
+                window.open(`https://wa.me/55${rawPhone}?text=${msg}`, "_blank", "noopener,noreferrer");
                 toast.success("Abrindo WhatsApp com Kit de Viagem...");
               }}
-              className="rounded-lg text-xs font-bold gap-2 h-11 sm:h-11 px-4 sm:px-3 bg-primary hover:bg-primary/90 text-primary-foreground cursor-pointer shadow-xs"
+              className="rounded-lg text-xs font-bold gap-2 h-11 px-4 sm:px-3 bg-primary hover:bg-primary/90 text-primary-foreground cursor-pointer"
             >
               <WhatsappLogo size={16} weight="fill" />
               <span>Disparar Kit WhatsApp</span>
@@ -536,90 +612,22 @@ function WorkspaceTripDetailPage() {
 
       {/* ── 2. ABAS DE NAVEGAÇÃO ── */}
       {/* design-lint-ignore DL-30 reason:"Horizontal scrollable tabs navigation bar" expiry:"2027-12-31" */}
-      <div className="flex items-center gap-1 border-b border-border/80 overflow-x-auto scroll-area-carousel pb-px">
-        <button /* focus-visible:ring-2 */
-          onClick={() => setActiveTab("overview")} /* focus-visible:ring-2 */
-          className={`h-11 px-4 py-2 text-xs font-bold transition-colors border-b-2 whitespace-nowrap flex items-center gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary/20 outline-none rounded-t ${
-            activeTab === "overview"
-              ? "border-primary text-foreground"
-              : "border-transparent text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <Compass className="size-3.5" />
-          <span>Visão Geral e Roteiro</span>
-        </button>
-
-        <button /* focus-visible:ring-2 */
-          onClick={() => setActiveTab("passengers")} /* focus-visible:ring-2 */
-          className={`h-11 px-4 py-2 text-xs font-bold transition-colors border-b-2 whitespace-nowrap flex items-center gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary/20 outline-none rounded-t ${
-            activeTab === "passengers"
-              ? "border-primary text-foreground"
-              : "border-transparent text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <Users className="size-3.5" />
-          <span>Viajantes & Validades ({aggregate.passengers.length})</span>
-        </button>
-
-        <button /* focus-visible:ring-2 */
-          onClick={() => setActiveTab("services")} /* focus-visible:ring-2 */
-          className={`h-11 px-4 py-2 text-xs font-bold transition-colors border-b-2 whitespace-nowrap flex items-center gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary/20 outline-none rounded-t ${
-            activeTab === "services"
-              ? "border-primary text-foreground"
-              : "border-transparent text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <Compass className="size-3.5" />
-          <span>Serviços & Ingressos</span>
-        </button>
-
-        <button /* focus-visible:ring-2 */
-          onClick={() => setActiveTab("locators")} /* focus-visible:ring-2 */
-          className={`h-11 px-4 py-2 text-xs font-bold transition-colors border-b-2 whitespace-nowrap flex items-center gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary/20 outline-none rounded-t ${
-            activeTab === "locators"
-              ? "border-primary text-foreground"
-              : "border-transparent text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <Ticket className="size-3.5" />
-          <span>Localizadores PNR ({aggregate.confirmationItems.length})</span>
-        </button>
-
-        <button /* focus-visible:ring-2 */
-          onClick={() => setActiveTab("contract")} /* focus-visible:ring-2 */
-          className={`h-11 px-4 py-2 text-xs font-bold transition-colors border-b-2 whitespace-nowrap flex items-center gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary/20 outline-none rounded-t ${
-            activeTab === "contract"
-              ? "border-primary text-foreground"
-              : "border-transparent text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <FileCheck2 className="size-3.5" />
-          <span>Contrato Digital</span>
-        </button>
-
-        <button /* focus-visible:ring-2 */
-          onClick={() => setActiveTab("vouchers")} /* focus-visible:ring-2 */
-          className={`h-11 px-4 py-2 text-xs font-bold transition-colors border-b-2 whitespace-nowrap flex items-center gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary/20 outline-none rounded-t ${
-            activeTab === "vouchers"
-              ? "border-primary text-foreground"
-              : "border-transparent text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <Plane className="size-3.5" />
-          <span>Vouchers A4</span>
-        </button>
-
-        <button /* focus-visible:ring-2 */
-          onClick={() => setActiveTab("financial")} /* focus-visible:ring-2 */
-          className={`h-11 px-4 py-2 text-xs font-bold transition-colors border-b-2 whitespace-nowrap flex items-center gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary/20 outline-none rounded-t ${
-            activeTab === "financial"
-              ? "border-primary text-foreground"
-              : "border-transparent text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <CreditCard className="size-3.5" />
-          <span>Financeiro, Boletos e Comissões</span>
-        </button>
+      <div className="flex items-center overflow-x-auto scroll-area-carousel pb-1">
+        <SegmentedControl
+          size="sm"
+          value={activeTab}
+          onChange={(val) => setActiveTab(val as any)}
+          options={[
+            { id: "overview", label: "Visão Geral e Roteiro", icon: <Compass className="size-3.5" /> },
+            { id: "passengers", label: "Viajantes & Validades", icon: <Users className="size-3.5" />, badge: String(aggregate.passengers.length) },
+            { id: "services", label: "Serviços & Ingressos", icon: <Compass className="size-3.5" /> },
+            { id: "locators", label: "Localizadores PNR", icon: <Ticket className="size-3.5" />, badge: String(aggregate.confirmationItems.length) },
+            { id: "contract", label: "Contrato Digital", icon: <FileCheck2 className="size-3.5" /> },
+            { id: "vouchers", label: "Vouchers A4", icon: <Plane className="size-3.5" /> },
+            { id: "financial", label: "Financeiro, Boletos e Comissões", icon: <CreditCard className="size-3.5" /> },
+            { id: "portal", label: "Portal do Viajante", icon: <ExternalLink className="size-3.5" /> },
+          ]}
+        />
       </div>
 
       {/* ── 3. CONTEÚDO DAS ABAS ── */}
@@ -656,7 +664,11 @@ function WorkspaceTripDetailPage() {
               <label className="flex items-start gap-2 p-3 rounded-lg border border-border/60 bg-muted/20 hover:bg-muted/30 transition-colors cursor-pointer">
                 <input
                   type="checkbox"
-                  defaultChecked={Boolean((trip as any).contract_token)}
+                  defaultChecked={Boolean(
+                    (trip as any).contract_token ||
+                      aggregate.contract?.status === "signed" ||
+                      aggregate.contract?.status === "completed",
+                  )}
                   className="mt-1 size-4 rounded border-border text-primary focus:ring-primary cursor-pointer"
                 />
                 <div className="space-y-1 min-w-0">
@@ -793,8 +805,20 @@ function WorkspaceTripDetailPage() {
                   </div>
                 )}
               </div>
+
+              <PenaltyMiniTimer
+                tiers={trip.tariff_rules?.penalty_tiers}
+                agencyPenaltyPct={trip.tariff_rules?.agency_penalty_pct ?? 30}
+                totalPackageCents={trip.total_cents || 0}
+              />
             </div>
           )}
+
+          <TripPaymentReceiptCard
+            financialDetails={trip.financial_details}
+            operatorName={trip.operator_name}
+            totalTripCents={trip.total_cents || 0}
+          />
 
           {/* Card de Condições Financeiras & Boletos */}
           {(trip.financial_details || trip.payment_method) && (
@@ -835,44 +859,52 @@ function WorkspaceTripDetailPage() {
               </div>
 
               {/* Boletos / Linhas digitáveis se houver */}
-              {trip.financial_details?.installments && trip.financial_details.installments.length > 0 && (
+              {((Array.isArray(aggregate.boletos) && aggregate.boletos.length > 0) ||
+                (trip.financial_details?.installments && trip.financial_details.installments.length > 0)) && (
                 <div className="space-y-2 pt-2 border-t border-border/60">
                   <span className="text-xs font-bold text-foreground flex items-center gap-2">
                     <Barcode className="size-4 text-primary" /> Parcelas / Boletos Bancários
                   </span>
                   <div className="divide-y divide-border/60 rounded-lg border border-border/60 bg-muted/10">
-                    {trip.financial_details.installments.map((inst: any, idx: number) => (
-                      <div key={idx} className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-                        <div className="space-y-1">
-                          <span className="font-bold text-foreground">
-                            Parcela {inst.number || idx + 1}: {inst.amount_cents ? formatMoney(inst.amount_cents) : "—"}
-                          </span>
-                          {inst.due_date && (
-                            <p className="text-xs text-muted-foreground/75 text-muted-foreground">Vencimento: {inst.due_date}</p>
-                          )}
-                          {inst.barcode && (
-                            <p className="font-mono text-xs text-muted-foreground break-all">
-                              Linha: {inst.barcode}
-                            </p>
+                    {(Array.isArray(aggregate.boletos) && aggregate.boletos.length > 0
+                      ? aggregate.boletos
+                      : trip.financial_details.installments
+                    ).map((inst: any, idx: number) => {
+                      const barcodeValue = inst.digitable_line || inst.barcode || "";
+                      const instNum = inst.installment_number || inst.number || idx + 1;
+                      return (
+                        <div key={inst.id || idx} className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                          <div className="space-y-1">
+                            <span className="font-bold text-foreground">
+                              Parcela {instNum}: {inst.amount_cents ? formatMoney(inst.amount_cents) : "—"}
+                            </span>
+                            {inst.due_date && (
+                              <p className="text-xs text-muted-foreground/75 text-muted-foreground">Vencimento: {inst.due_date}</p>
+                            )}
+                            {barcodeValue && (
+                              <p className="font-mono text-xs text-muted-foreground break-all">
+                                Linha: {barcodeValue}
+                              </p>
+                            )}
+                          </div>
+                          {barcodeValue && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                navigator.clipboard.writeText(barcodeValue);
+                                toast.success("Código do boleto copiado!");
+                              }}
+                              className="rounded-lg text-xs font-bold gap-2 h-11 self-start sm:self-auto px-3 cursor-pointer"
+                            >
+                              <Copy className="size-3" />
+                              <span>Copiar Código</span>
+                            </Button>
                           )}
                         </div>
-                        {inst.barcode && (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            onClick={() => { /* focus-visible:ring-2 */
-                              navigator.clipboard.writeText(inst.barcode);
-                              toast.success("Código do boleto copiado!");
-                            }}
-                            className="rounded-lg text-xs font-bold gap-2 h-11 self-start sm:self-auto px-3 cursor-pointer"
-                          >
-                            <Copy className="size-3" />
-                            <span>Copiar Código</span>
-                          </Button>
-                        )}
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -897,18 +929,18 @@ function WorkspaceTripDetailPage() {
                   >
                     <div>
                       <span className="font-bold text-foreground">
-                        {f.origin}  {f.destination}
+                        {(f.origin_iata || f.origin || "Origem")} → {(f.destination_iata || f.destination || "Destino")}
                       </span>
                       <p className="text-xs text-muted-foreground/75 text-muted-foreground">
-                        {f.airline || "Cia Aérea"} • Voo {f.flight_number || "—"} {f.date && `• ${f.date}`}
+                        {f.airline_name || f.airline || "Cia Aérea"} • Voo {f.flight_number || "—"} {f.date && `• ${f.date}`}
                       </p>
                     </div>
 
                     <div className="flex items-center gap-3 font-mono text-xs text-muted-foreground/75">
-                      {f.locator && (
+                      {(f.locator || f.locator_code) && (
                         <div className="bg-card px-3 py-1 rounded-lg border border-border/80">
                           <span className="text-xs text-muted-foreground block uppercase">PNR</span>
-                          <span className="font-bold text-foreground">{f.locator}</span>
+                          <span className="font-bold text-foreground">{f.locator || f.locator_code}</span>
                         </div>
                       )}
                       {(f.departure_time || f.arrival_time) && (
@@ -940,10 +972,10 @@ function WorkspaceTripDetailPage() {
                     className="p-3 rounded-lg border border-border/60 bg-muted/20 space-y-2 text-xs"
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <span className="font-bold text-foreground">{h.name}</span>
-                      {h.confirmation && (
+                      <span className="font-bold text-foreground">{h.hotel_name || h.name}</span>
+                      {(h.confirmation || h.confirmation_id) && (
                         <span className="font-mono text-xs bg-card px-2 py-1 rounded border border-border">
-                          Loc: {h.confirmation}
+                          Loc: {h.confirmation || h.confirmation_id}
                         </span>
                       )}
                     </div>
@@ -951,8 +983,8 @@ function WorkspaceTripDetailPage() {
                     <div className="grid grid-cols-2 gap-2 text-xs text-muted-foreground/75 text-muted-foreground">
                       <span>Regime: <strong className="text-foreground">{h.meal_plan || "Café"}</strong></span>
                       <span>Quarto: <strong className="text-foreground">{h.room_type || "Standard"}</strong></span>
-                      <span>Check-in: <strong className="text-foreground">{h.checkin || "—"}</strong></span>
-                      <span>Check-out: <strong className="text-foreground">{h.checkout || "—"}</strong></span>
+                      <span>Check-in: <strong className="text-foreground">{h.checkin_date || h.checkin || "—"}</strong></span>
+                      <span>Check-out: <strong className="text-foreground">{h.checkout_date || h.checkout || "—"}</strong></span>
                     </div>
                   </div>
                 ))}
@@ -1036,6 +1068,14 @@ function WorkspaceTripDetailPage() {
               )}
             </div>
           )}
+
+          <TripOperationalStructureEditor
+            aggregate={aggregate}
+            onSaved={async () => {
+              const updated = await getTripAggregate({ data: { tripId: trip.id } }).catch(() => null);
+              if (updated) setAggregate(updated);
+            }}
+          />
         </div>
       )}
 
@@ -1058,13 +1098,20 @@ function WorkspaceTripDetailPage() {
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => { /* focus-visible:ring-2 */
-                    toast.success(`Vouchers emitidos e atualizados para todos os ${aggregate.passengers.length} viajantes! Disponíveis na Carteira Digital.`);
+                  onClick={async () => {
+                    try {
+                      await releaseTripVouchersToTraveler({ data: { tripId: trip.id } });
+                      const refreshed = await getTripAggregate({ data: { tripId: trip.id } }).catch(() => null);
+                      if (refreshed) setAggregate(refreshed);
+                      toast.success(`Vouchers liberados para todos os ${aggregate.passengers.length} viajantes no Portal Digital.`);
+                    } catch (err: any) {
+                      toast.error(err?.message || "Erro ao liberar vouchers para os viajantes.");
+                    }
                   }}
                   className="rounded-lg text-xs font-bold gap-2 h-11 px-4 cursor-pointer border-primary/30 text-primary hover:bg-primary/5"
                 >
                   <Ticket className="size-3.5" />
-                  <span>Emitir Vouchers para Todos ({aggregate.passengers.length})</span>
+                  <span>Liberar Vouchers para Todos ({aggregate.passengers.length})</span>
                 </Button>
               )}
 
@@ -1239,7 +1286,7 @@ function WorkspaceTripDetailPage() {
                     <div key={idx} className="p-3 rounded bg-background text-xs space-y-1">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-bold text-foreground">
-                          {tr.title || tr.description || tr.vehicle || `Transfer #${idx + 1}`}
+                          {tr.title || tr.name || tr.description || tr.vehicle || `Transfer #${idx + 1}`}
                         </span>
                         {(tr.type || tr.vehicle) && (
                           <span className="px-2 py-1 rounded bg-muted text-xs font-mono text-muted-foreground">
@@ -1247,9 +1294,14 @@ function WorkspaceTripDetailPage() {
                           </span>
                         )}
                       </div>
-                      <p className="text-muted-foreground">
-                        {tr.route || `${tr.pickup || tr.pickup_location || "Origem"} → ${tr.dropoff || tr.dropoff_location || "Destino"}`}
-                      </p>
+                      {(tr.route || tr.pickup || tr.pickup_location || tr.dropoff || tr.dropoff_location) && (
+                        <p className="text-muted-foreground">
+                          {tr.route ||
+                            [tr.pickup || tr.pickup_location, tr.dropoff || tr.dropoff_location]
+                              .filter(Boolean)
+                              .join(" → ")}
+                        </p>
+                      )}
                       {(tr.service_date || tr.date || tr.pickup_time || tr.dropoff_time) && (
                         <span className="text-xs text-muted-foreground block font-mono">
                           {[
@@ -1417,12 +1469,14 @@ function WorkspaceTripDetailPage() {
                 <Badge
                   variant="outline"
                   className={`text-xs font-bold uppercase ${
-                    aggregate.contract.status === "signed"
+                    aggregate.contract.status === "signed" || aggregate.contract.status === "completed"
                       ? "text-emerald-600 border-emerald-500/30 bg-emerald-500/10"
                       : "text-warning-strong border-warning/30 bg-warning/10"
                   }`}
                 >
-                  {aggregate.contract.status === "signed" ? "Assinado" : "Pendente de Assinatura"}
+                  {aggregate.contract.status === "signed" || aggregate.contract.status === "completed"
+                    ? "Assinado"
+                    : "Pendente de Assinatura"}
                 </Badge>
               </div>
 
@@ -1431,10 +1485,20 @@ function WorkspaceTripDetailPage() {
                 <p className="text-muted-foreground leading-relaxed text-xs text-muted-foreground/75">
                   {aggregate.contract.package_summary}
                 </p>
-                <div className="pt-2 flex items-center gap-2">
-                  <Button asChild  variant="outline" className="rounded-lg text-xs font-bold h-11 min-h-11 px-3 text-xs">
+                <div className="pt-2 flex flex-wrap items-center gap-2">
+                  <Button asChild variant="outline" className="rounded-lg text-xs font-bold h-11 min-h-11 px-3">
                     <Link to="/workspace/turismo/contratos">Abrir Central de Contratos</Link>
                   </Button>
+                  {(aggregate.contract as any).public_token && (
+                    <Button asChild variant="ghost" className="rounded-lg text-xs font-bold h-11 min-h-11 px-3">
+                      <Link
+                        to="/contrato/$token"
+                        params={{ token: String((aggregate.contract as any).public_token) }}
+                      >
+                        Ver Portal de Assinatura
+                      </Link>
+                    </Button>
+                  )}
                 </div>
               </div>
             </div>
@@ -1442,11 +1506,28 @@ function WorkspaceTripDetailPage() {
             <div className="py-8 text-center text-xs text-muted-foreground space-y-2">
               <FileCheck2 className="size-8 mx-auto text-muted-foreground/50" />
               <p>Nenhum contrato digital foi gerado automaticamente.</p>
-              <Button asChild  className="rounded-lg text-xs font-bold h-11 min-h-11 px-3 text-xs">
-                <Link to="/workspace/turismo/contratos">Emitir Novo Contrato</Link>
+              <Button asChild className="rounded-lg text-xs font-bold h-11 min-h-11 px-3">
+                <Link
+                  to="/workspace/contratos/novo"
+                  search={{
+                    source: trip.proposal_id ? "proposal" : "blank",
+                    proposalId: trip.proposal_id || undefined,
+                    niche: "tourism",
+                  } as any}
+                >
+                  Emitir Novo Contrato
+                </Link>
               </Button>
             </div>
           )}
+
+          <TripOfficialDocumentsPanel
+            aggregate={aggregate}
+            onChanged={async () => {
+              const updated = await getTripAggregate({ data: { tripId: trip.id } }).catch(() => null);
+              if (updated) setAggregate(updated);
+            }}
+          />
         </div>
       )}
 
@@ -1464,6 +1545,21 @@ function WorkspaceTripDetailPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {mainVoucher?.id && (
+                <Button
+                  asChild
+                  className="rounded-lg text-xs font-bold gap-2 h-11 px-4 sm:px-3 cursor-pointer"
+                >
+                  <Link
+                    to="/workspace/turismo/vouchers/$id"
+                    params={{ id: String(mainVoucher.id) }}
+                  >
+                    <FileText className="size-4 sm:size-3.5" />
+                    <span>Editar no Voucher Studio</span>
+                  </Link>
+                </Button>
+              )}
+
               <Button
                 type="button"
                 variant="outline"
@@ -1498,13 +1594,17 @@ function WorkspaceTripDetailPage() {
 
           {/* Cartão de Embarque A4 Renderizado */}
           <div id="voucher-printable-area" className="flex justify-center">
-            <VoucherBoardingCard
-              trip={trip}
-              voucher={mainVoucher}
-              passengers={aggregate.passengers}
-              confirmationItems={aggregate.confirmationItems}
-              store={store}
-            />
+            <div className="w-full max-w-4xl rounded-2xl overflow-hidden border border-border/80 bg-card">
+              <VoucherCanvasRenderer
+                trip={trip}
+                voucher={mainVoucher}
+                store={{
+                  name: store?.name,
+                  logo_url: store?.logo_url || null,
+                  whatsapp_phone: store?.whatsapp_phone || null,
+                }}
+              />
+            </div>
           </div>
         </div>
       )}
@@ -1563,9 +1663,13 @@ function WorkspaceTripDetailPage() {
                 <Input
                   type="number"
                   step="0.01"
+                  disabled={!canEditTripFinancials}
                   value={(financialGrossCents / 100).toFixed(2)}
-                  onChange={(e) => setFinancialGrossCents(Math.round(parseFloat(e.target.value || "0") * 100))}
-                  className="h-9 text-xs rounded-lg font-mono"
+                  onChange={(e) => {
+                    if (!canEditTripFinancials) return;
+                    setFinancialGrossCents(Math.round(parseFloat(e.target.value || "0") * 100));
+                  }}
+                  className="h-11 text-xs rounded-lg font-mono disabled:opacity-75"
                 />
               </div>
 
@@ -1574,19 +1678,27 @@ function WorkspaceTripDetailPage() {
                 <Input
                   type="number"
                   step="0.01"
+                  disabled={!canEditTripFinancials}
                   value={(financialOperatorNetCents / 100).toFixed(2)}
-                  onChange={(e) => setFinancialOperatorNetCents(Math.round(parseFloat(e.target.value || "0") * 100))}
-                  className="h-9 text-xs rounded-lg font-mono"
+                  onChange={(e) => {
+                    if (!canEditTripFinancials) return;
+                    setFinancialOperatorNetCents(Math.round(parseFloat(e.target.value || "0") * 100));
+                  }}
+                  className="h-11 text-xs rounded-lg font-mono disabled:opacity-75"
                 />
               </div>
 
               <div className="space-y-2">
                 <Label className="text-xs font-semibold">Operadora / Consolidadora</Label>
                 <Input
+                  disabled={!canEditTripFinancials}
                   value={financialOperatorName}
-                  onChange={(e) => setFinancialOperatorName(e.target.value)}
+                  onChange={(e) => {
+                    if (!canEditTripFinancials) return;
+                    setFinancialOperatorName(e.target.value);
+                  }}
                   placeholder="Ex: CVC, Trend, Orinter, Visual"
-                  className="h-9 text-xs rounded-lg"
+                  className="h-11 text-xs rounded-lg disabled:opacity-75"
                 />
               </div>
 
@@ -1596,9 +1708,13 @@ function WorkspaceTripDetailPage() {
                   type="number"
                   min="0"
                   max="100"
+                  disabled={!canEditTripFinancials}
                   value={financialAgentPercent}
-                  onChange={(e) => setFinancialAgentPercent(Number(e.target.value || 0))}
-                  className="h-9 text-xs rounded-lg font-mono"
+                  onChange={(e) => {
+                    if (!canEditTripFinancials) return;
+                    setFinancialAgentPercent(Number(e.target.value || 0));
+                  }}
+                  className="h-11 text-xs rounded-lg font-mono disabled:opacity-75"
                 />
               </div>
             </div>
@@ -1607,7 +1723,7 @@ function WorkspaceTripDetailPage() {
               <div className="space-y-2">
                 <Label className="text-xs font-semibold">Forma de Pagamento Contratada</Label>
                 <Select value={financialPaymentMethod} onValueChange={setFinancialPaymentMethod}>
-                  <SelectTrigger className="h-9 text-xs rounded-lg">
+                  <SelectTrigger className="h-11 text-xs rounded-lg">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -1666,39 +1782,48 @@ function WorkspaceTripDetailPage() {
                   className="hidden"
                   onChange={async (e) => {
                     const file = e.target.files?.[0];
+                    e.target.value = "";
                     if (!file) return;
+                    if (file.size > 15 * 1024 * 1024) {
+                      toast.error("O arquivo de carnê/boleto deve ter no máximo 15 MB.");
+                      return;
+                    }
                     setIsOcrBoletoLoading(true);
                     try {
-                      const reader = new FileReader();
-                      reader.onload = async () => {
-                        const base64 = (reader.result as string).split(",")[1];
-                        const res = await processBoletoOcr({
-                          data: {
-                            fileBase64: base64,
-                            fileMime: file.type,
-                            fileName: file.name,
-                          },
-                        });
-                        const installments = res.data.installments ?? [];
-                        if (res.success && installments.length > 0) {
-                          setFinancialInstallments((prev) => [
-                            ...prev,
-                            ...installments.map((inst, i) => ({
-                              id: crypto.randomUUID(),
-                              ...inst,
-                            })),
-                          ]);
-                          toast.success(`OCR concluído: ${installments.length} parcelas extraídas com sucesso!`);
-                        } else {
-                          toast.warning("Nenhuma parcela foi identificada no arquivo.");
-                        }
-                      };
-                      reader.readAsDataURL(file);
+                      const dataUrl = await new Promise<string>((resolve, reject) => {
+                        const reader = new FileReader();
+                        reader.onload = () => resolve(String(reader.result || ""));
+                        reader.onerror = () => reject(reader.error || new Error("Falha ao ler arquivo local."));
+                        reader.readAsDataURL(file);
+                      });
+                      const base64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl;
+                      const resolvedMime =
+                        file.type ||
+                        (file.name.toLowerCase().endsWith(".pdf") ? "application/pdf" : "image/jpeg");
+                      const res = await processBoletoOcr({
+                        data: {
+                          fileBase64: base64,
+                          fileMime: resolvedMime,
+                          fileName: file.name,
+                        },
+                      });
+                      const installments = res.data.installments ?? [];
+                      if (res.success && installments.length > 0) {
+                        setFinancialInstallments((prev) => [
+                          ...prev,
+                          ...installments.map((inst) => ({
+                            id: crypto.randomUUID(),
+                            ...inst,
+                          })),
+                        ]);
+                        toast.success(`OCR concluído: ${installments.length} parcelas extraídas com sucesso!`);
+                      } else {
+                        toast.warning("Nenhuma parcela foi identificada no arquivo.");
+                      }
                     } catch (err: any) {
                       toast.error(err?.message || "Erro ao processar boleto com IA.");
                     } finally {
                       setIsOcrBoletoLoading(false);
-                      e.target.value = "";
                     }
                   }}
                 />
@@ -1749,29 +1874,41 @@ function WorkspaceTripDetailPage() {
             ) : (
               <div className="border border-border/70 rounded-lg overflow-hidden divide-y divide-border/60">
                 {financialInstallments.map((inst, idx) => {
-                  const isPaid = inst.status === "paid";
+                  const isPaid = inst.status === "paid" || inst.status === "reconciled";
+                  const isReceiptUploaded = inst.status === "receipt_uploaded";
                   return (
                     <div key={inst.id || idx} className="p-3 bg-card hover:bg-muted/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div className="flex items-center gap-3">
-                        <button /* focus-visible:ring-2 */
+                        <Button
                           type="button"
-                          onClick={() => { /* focus-visible:ring-2 */
+                          variant="outline"
+                          size="icon"
+                          aria-label={isPaid ? "Marcar parcela como pendente" : "Marcar parcela como paga"}
+                          onClick={() => {
                             setFinancialInstallments((prev) =>
                               prev.map((item, i) =>
                                 i === idx
-                                  ? { ...item, status: item.status === "paid" ? "pending" : "paid", paid_at: item.status === "paid" ? null : new Date().toISOString() }
+                                  ? {
+                                      ...item,
+                                      status:
+                                        item.status === "paid" || item.status === "reconciled" ? "pending" : "paid",
+                                      paid_at:
+                                        item.status === "paid" || item.status === "reconciled"
+                                          ? null
+                                          : new Date().toISOString(),
+                                    }
                                   : item
                               )
                             );
                           }}
-                          className={`size-11 rounded-lg border flex items-center justify-center transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-primary/20 ${
+                          className={
                             isPaid
-                              ? "bg-emerald-600 border-emerald-600 text-primary-foreground"
+                              ? "bg-emerald-600 border-emerald-600 text-primary-foreground hover:bg-emerald-700"
                               : "border-border/80 hover:border-primary text-transparent"
-                          }`}
+                          }
                         >
                           <Check className="size-4" />
-                        </button>
+                        </Button>
 
                         <div>
                           <div className="flex items-center gap-2">
@@ -1781,10 +1918,14 @@ function WorkspaceTripDetailPage() {
                             <Badge
                               variant={isPaid ? "default" : "secondary"}
                               className={`text-xs px-2 py-0 font-bold ${
-                                isPaid ? "bg-emerald-600 text-primary-foreground" : "bg-muted text-muted-foreground"
+                                isPaid
+                                  ? "bg-emerald-600 text-primary-foreground"
+                                  : isReceiptUploaded
+                                    ? "bg-primary/15 text-primary border border-primary/30"
+                                    : "bg-muted text-muted-foreground"
                               }`}
                             >
-                              {isPaid ? "PAGA" : "PENDENTE"}
+                              {isPaid ? "PAGA" : isReceiptUploaded ? "COMPROVANTE ENVIADO" : "PENDENTE"}
                             </Badge>
                             {inst.bank_name && (
                               <span className="text-xs text-muted-foreground">({inst.bank_name})</span>
@@ -1843,12 +1984,13 @@ function WorkspaceTripDetailPage() {
               </div>
             )}
 
-            {/* BOTÃO SALVAR ALTERAÇÕES FINANCEIRAS */}
-            <div className="flex justify-end pt-3">
-              <Button
-                type="button"
-                disabled={isSavingFinancial}
-                onClick={async () => { /* focus-visible:ring-2 */
+            {/* BOTÃO SALVAR ALTERAÇÕES FINANCEIRAS (EXCLUSIVO GESTOR / FINANCEIRO) */}
+            {canEditTripFinancials ? (
+              <div className="flex justify-end pt-3">
+                <Button
+                  type="button"
+                  disabled={isSavingFinancial}
+                  onClick={async () => { /* focus-visible:ring-2 */
                   setIsSavingFinancial(true);
                   try {
                     await saveTripFinancialDetails({
@@ -1863,9 +2005,19 @@ function WorkspaceTripDetailPage() {
                         paymentMethod: financialPaymentMethod,
                         installmentsCount: financialInstallments.length || undefined,
                         externalFinanceUrl: financialExternalUrl || undefined,
-                        installments: financialInstallments,
+                        installments: financialInstallments.map((it) => ({
+                          ...it,
+                          status:
+                            it.status === "paid" || it.status === "reconciled"
+                              ? ("paid" as const)
+                              : it.status === "overdue"
+                                ? ("overdue" as const)
+                                : ("pending" as const),
+                        })),
                       },
                     });
+                    const updated = await getTripAggregate({ data: { tripId: trip.id } }).catch(() => null);
+                    if (updated) setAggregate(updated);
                     toast.success("Dados financeiros e boletos salvos com sucesso!");
                   } catch (err: any) {
                     toast.error(err?.message || "Erro ao salvar dados financeiros.");
@@ -1873,12 +2025,17 @@ function WorkspaceTripDetailPage() {
                     setIsSavingFinancial(false);
                   }
                 }}
-                className="rounded-lg text-xs font-bold gap-2 h-11 px-5 bg-primary hover:bg-primary/90 text-primary-foreground shadow-xs cursor-pointer"
+                className="rounded-lg text-xs font-bold gap-2 h-11 px-5 bg-primary hover:bg-primary/90 text-primary-foreground cursor-pointer"
               >
-                {isSavingFinancial ? <Loader2 className="size-4 animate-spin" /> : <CheckCircle2 className="size-4" />}
-                <span>{isSavingFinancial ? "Salvando..." : "Salvar Alterações Financeiras"}</span>
-              </Button>
-            </div>
+                {isSavingFinancial ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" /> : <CheckCircle2 className="size-4" />}
+                  <span>{isSavingFinancial ? "Salvando..." : "Salvar Financeiro"}</span>
+                </Button>
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground pt-2">
+                Edição financeira e ajuste de comissão restritos à gerência/financeiro.
+              </p>
+            )}
           </div>
 
           {/* MODAL PARA ADICIONAR PARCELA MANUAL */}
@@ -1990,13 +2147,223 @@ function WorkspaceTripDetailPage() {
                     setIsAddInstallmentOpen(false);
                     toast.success("Parcela adicionada!");
                   }}
-                  className="rounded-xl h-11 min-h-11 text-xs font-bold"
+                  className="rounded-lg h-11 min-h-11 text-xs font-bold"
                 >
                   Adicionar
                 </Button>
               </div>
             </SheetContent>
           </Sheet>
+        </div>
+      )}
+
+      {/* ABA 8: PORTAL DO VIAJANTE (MÍDIAS, VÍDEOS, CAPA & DICAS PÓS-VENDA) */}
+      {activeTab === "portal" && (
+        <div className="p-4 sm:p-5 rounded-lg bg-card border border-border/80 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border/60">
+            <div>
+              <h3 className="text-xs font-bold text-foreground uppercase tracking-wider">
+                Personalizar Portal Minha Viagem
+              </h3>
+              <p className="text-xs text-muted-foreground">
+                Fotos, vídeos do destino e dicas práticas exibidas diretamente no painel do passageiro.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button asChild variant="outline" className="h-11 px-4 rounded-lg text-xs font-semibold gap-2">
+                <a href={`/viajante/viagem/${trip.id}`} target="_blank" rel="noopener noreferrer">
+                  <ExternalLink className="size-3.5" />
+                  <span>Abrir Portal do Viajante</span>
+                </a>
+              </Button>
+              <Button
+                type="button"
+                disabled={isSavingPortal}
+                onClick={async () => {
+                  setIsSavingPortal(true);
+                  try {
+                    await updateTripPortalCustomization({
+                      data: {
+                        tripId: trip.id,
+                        coverImageUrl: portalCoverUrl || null,
+                        welcomeNote: portalWelcomeNote || null,
+                        portalMedia: portalMediaItems,
+                        portalTips: portalTipsList,
+                        visibility: portalVisibility,
+                      },
+                    });
+                    const updated = await getTripAggregate({ data: { tripId: trip.id } }).catch(() => null);
+                    if (updated) setAggregate(updated);
+                    toast.success("Portal do Viajante atualizado!");
+                  } catch (err: any) {
+                    toast.error(err?.message || "Erro ao salvar personalização do portal.");
+                  } finally {
+                    setIsSavingPortal(false);
+                  }
+                }}
+                className="h-11 px-5 rounded-lg text-xs font-bold gap-2 cursor-pointer"
+              >
+                {isSavingPortal ? <Loader2 className="size-3.5 animate-spin" /> : null}
+                <span>Salvar Portal</span>
+              </Button>
+            </div>
+          </div>
+
+          <div className="space-y-3 pt-2 border-t border-border/50">
+            <div>
+              <Label className="text-xs font-bold text-foreground block">
+                Visibilidade de Módulos no App & Portal do Viajante
+              </Label>
+              <p className="text-xs text-muted-foreground">
+                Controle quais abas e informações financeiras ficam visíveis para o cliente.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+              {([
+                { key: "hide_financial", label: "Financeiro, Valores & Recibos" },
+                { key: "hide_pre_boarding", label: "Pré-Embarque & Reuniões" },
+                { key: "hide_itinerary", label: "Roteiro & Mapa Curado" },
+                { key: "hide_support", label: "Suporte & Plantão 24h" },
+                { key: "hide_group_album", label: "Memórias & Álbum do Grupo" },
+              ] as const).map((item) => (
+                <div
+                  key={item.key}
+                  className="flex items-center justify-between gap-3 px-3 py-3 rounded-lg border border-border/70 bg-muted/20"
+                >
+                  <span className="text-xs font-semibold text-foreground">{item.label}</span>
+                  <Switch
+                    checked={!portalVisibility[item.key]}
+                    onCheckedChange={(visible) =>
+                      setPortalVisibility((prev) => ({ ...prev, [item.key]: !visible }))
+                    }
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <Label className="text-xs font-bold text-foreground">Foto de Capa da Viagem</Label>
+            <ImageUpload
+              value={portalCoverUrl}
+              onChange={(url) => setPortalCoverUrl(url)}
+              onRemove={() => setPortalCoverUrl("")}
+              aspectPreset="free"
+              allowAspectSwitch={true}
+              bucket="cms-media"
+              helperText="Capa exibida em Minhas Viagens e no topo do Guia do Passageiro"
+            />
+          </div>
+
+          <div className="space-y-2">
+            <Label className="text-xs font-bold text-foreground">Mensagem de Boas-vindas & Orientações Gerais</Label>
+            <Textarea
+              value={portalWelcomeNote}
+              onChange={(e) => setPortalWelcomeNote(e.target.value)}
+              placeholder="Escreva boas-vindas, regras de bagagem, recomendações de clima ou informações de embarque..."
+              className="min-h-24 text-xs rounded-lg"
+            />
+          </div>
+
+          <div className="space-y-2 pt-2 border-t border-border/50">
+            <MediaGalleryField
+              label="Galeria de Fotos & Vídeos do Destino"
+              items={portalMediaItems}
+              onChange={setPortalMediaItems}
+              bucket="cms-media"
+              allowVideos={true}
+              defaultAspectPreset="16:9"
+            />
+          </div>
+
+          <div className="space-y-3 pt-2 border-t border-border/50">
+            <Label className="text-xs font-bold text-foreground block">
+              Dicas Práticas & Recomendações ({portalTipsList.length})
+            </Label>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <Input
+                value={newTipCategory}
+                onChange={(e) => setNewTipCategory(e.target.value)}
+                placeholder="Categoria (Ex: Clima)"
+                className="h-11 text-xs rounded-lg"
+              />
+              <Input
+                value={newTipTitle}
+                onChange={(e) => setNewTipTitle(e.target.value)}
+                placeholder="Título da dica"
+                className="h-11 text-xs rounded-lg sm:col-span-2"
+              />
+            </div>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <Input
+                value={newTipDescription}
+                onChange={(e) => setNewTipDescription(e.target.value)}
+                placeholder="Descrição completa da recomendação para o passageiro..."
+                className="h-11 text-xs rounded-lg flex-1"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  if (!newTipTitle.trim() || !newTipDescription.trim()) {
+                    toast.info("Informe título e descrição da dica.");
+                    return;
+                  }
+                  setPortalTipsList((prev) => [
+                    ...prev,
+                    {
+                      id: `tip_${Date.now()}`,
+                      category: newTipCategory.trim() || "Dica",
+                      title: newTipTitle.trim(),
+                      description: newTipDescription.trim(),
+                    },
+                  ]);
+                  setNewTipTitle("");
+                  setNewTipDescription("");
+                }}
+                className="h-11 px-4 rounded-lg text-xs font-bold gap-1 shrink-0"
+              >
+                <Plus className="size-3.5" />
+                <span>Adicionar Dica</span>
+              </Button>
+            </div>
+
+            {portalTipsList.length > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {portalTipsList.map((tip, tIdx) => (
+                  <div key={tip.id || tIdx} className="p-3 rounded-lg border border-border bg-muted/20 flex items-start justify-between gap-2 text-xs">
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <Badge variant="outline" className="text-2xs">{tip.category}</Badge>
+                        <span className="font-bold text-foreground truncate">{tip.title}</span>
+                      </div>
+                      <p className="text-muted-foreground break-words">{tip.description}</p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      aria-label="Remover dica"
+                      onClick={() => setPortalTipsList((prev) => prev.filter((_, i) => i !== tIdx))}
+                      className="h-11 w-11 p-0 text-destructive shrink-0"
+                    >
+                      <Trash2 className="size-3.5" />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <AgencyPostIssuanceCurationPanel
+            tripId={trip.id}
+            initialPortalContent={initialPortalContent}
+            onSaved={async () => {
+              const updated = await getTripAggregate({ data: { tripId: trip.id } }).catch(() => null);
+              if (updated) setAggregate(updated);
+            }}
+          />
         </div>
       )}
 
@@ -2120,21 +2487,24 @@ function WorkspaceTripDetailPage() {
                   value={passengerForm.email}
                   onChange={(e) => setPassengerForm((p) => ({ ...p, email: e.target.value }))}
                   placeholder="cliente@email.com"
-                  className="h-9 text-xs rounded-lg"
+                  className="h-11 text-xs rounded-lg"
                 />
               </div>
             </div>
 
             <div className="flex items-center gap-2 pt-2">
-              <input
-                type="checkbox"
-                id="isLeadCheck"
-                checked={passengerForm.isLeadPassenger}
-                onChange={(e) => setPassengerForm((p) => ({ ...p, isLeadPassenger: e.target.checked }))}
-                className="size-4 rounded border-border text-primary focus:ring-primary"
-              />
-              <label htmlFor="isLeadCheck" className="text-xs font-medium text-foreground cursor-pointer">
-                Passageiro Titular / Responsável pela Reserva
+              <label
+                htmlFor="isLeadCheck"
+                className="min-h-11 inline-flex items-center gap-2 text-xs font-medium text-foreground cursor-pointer"
+              >
+                <input
+                  type="checkbox"
+                  id="isLeadCheck"
+                  checked={passengerForm.isLeadPassenger}
+                  onChange={(e) => setPassengerForm((p) => ({ ...p, isLeadPassenger: e.target.checked }))}
+                  className="size-5 rounded border-border text-primary focus-visible:ring-2 focus-visible:ring-primary"
+                />
+                <span>Passageiro Titular / Responsável pela Reserva</span>
               </label>
             </div>
           </div>
@@ -2143,7 +2513,7 @@ function WorkspaceTripDetailPage() {
             <Button
               type="button"
               variant="outline"
-              onClick={() => setIsPassengerSheetOpen(false)} /* focus-visible:ring-2 */
+              onClick={() => setIsPassengerSheetOpen(false)}
               className="h-11 px-4 rounded-lg text-xs font-semibold cursor-pointer"
             >
               Cancelar
@@ -2151,10 +2521,10 @@ function WorkspaceTripDetailPage() {
             <Button
               type="button"
               disabled={savePassengerMut.isPending || Boolean(passengerForm.fullName) === false}
-              onClick={() => savePassengerMut.mutate(passengerForm)} /* focus-visible:ring-2 */
-              className="h-11 px-5 rounded-lg text-xs font-bold gap-2 cursor-pointer shadow-xs"
+              onClick={() => savePassengerMut.mutate(passengerForm)}
+              className="h-11 px-5 rounded-lg text-xs font-bold gap-2 cursor-pointer"
             >
-              {savePassengerMut.isPending ? <Loader2 className="size-3.5 animate-spin" /> : null}
+              {savePassengerMut.isPending ? <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" /> : null}
               <span>Salvar Passageiro</span>
             </Button>
           </SheetFooter>
@@ -2187,7 +2557,7 @@ function WorkspaceTripDetailPage() {
                     setLocatorForm((prev) => ({ ...prev, itemType: val }))
                   }
                 >
-                  <SelectTrigger className="h-9 text-xs rounded-lg">
+                  <SelectTrigger className="h-11 text-xs rounded-lg">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -2215,7 +2585,7 @@ function WorkspaceTripDetailPage() {
                         setLocatorForm((prev) => ({
                           ...prev,
                           providerName: preset.name,
-                          notes: `${preset.city}/${preset.state}${preset.regime_options?.[0] ? ` · ${preset.regime_options[0]}` : ""} · ⭐ ${preset.stars} estrelas`,
+                          notes: `${preset.city}/${preset.state}${preset.regime_options?.[0] ? ` · ${preset.regime_options[0]}` : ""} · ${preset.stars} estrelas`,
                         }));
                         toast.success(`Dados de ${preset.name} carregados com sucesso!`);
                       }
@@ -2305,7 +2675,7 @@ function WorkspaceTripDetailPage() {
       <CancellationPenaltyCalculatorDialog
         open={isPenaltyCalculatorOpen}
         onOpenChange={setIsPenaltyCalculatorOpen}
-        defaultTripTotalCents={trip.total_cents || 100000}
+        defaultTripTotalCents={trip.total_cents || 0}
         departureDate={trip.travel_start_date || undefined}
       />
     </div>

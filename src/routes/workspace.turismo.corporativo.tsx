@@ -19,6 +19,7 @@ import {
   Send,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SegmentedControl } from "@/design-system/components";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
@@ -41,13 +42,15 @@ import { DialogDescription } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { ScheduleWhatsAppMessageModal } from "@/components/chat/ScheduleWhatsAppMessageModal";
+import { CorporateRfpSheet } from "@/components/corporate/corporate-rfp-sheet";
+import { CorporateGovernanceFinancePanel } from "@/components/tourism/corporate/corporate-governance-finance-panel";
 
 export const Route = createFileRoute("/workspace/turismo/corporativo")({
   head: () => ({ meta: [{ title: "Viagens Corporativas & Gestão B2B | Workspace" }] }),
   component: AgencyCorporateCockpitPage,
 });
 
-type TabType = "contas" | "pendencias" | "faturamento" | "conciliacao" | "creditos" | "whatsapp_ia";
+type TabType = "contas" | "pendencias" | "faturamento" | "conciliacao" | "creditos" | "governanca" | "whatsapp_ia";
 
 export default function AgencyCorporateCockpitPage() {
   const { currentStore } = useWorkspaceStore();
@@ -88,12 +91,19 @@ export default function AgencyCorporateCockpitPage() {
   const [linkCompanyOpen, setLinkCompanyOpen] = useState(false);
   const [targetCompanyId, setTargetCompanyId] = useState("");
   const [isLinking, setIsLinking] = useState(false);
+  const [configuringAccount, setConfiguringAccount] = useState<any | null>(null);
+  const [configWhatsapp, setConfigWhatsapp] = useState("");
+  const [configEmail, setConfigEmail] = useState("");
+  const [configAutonomyAir, setConfigAutonomyAir] = useState("SELF_BOOK");
+  const [configStatus, setConfigStatus] = useState<"active" | "suspended" | "pending">("active");
+  const [isSavingConfig, setIsSavingConfig] = useState(false);
   const [isRefreshingSupport, setIsRefreshingSupport] = useState(false);
   const [isRecipientDialogOpen, setIsRecipientDialogOpen] = useState(false);
   const [isScheduleWhatsAppOpen, setIsScheduleWhatsAppOpen] = useState(false);
   const [whatsappRecipientPhone, setWhatsappRecipientPhone] = useState("");
   const [whatsappRecipientName, setWhatsappRecipientName] = useState("");
   const [selectedInvoice, setSelectedInvoice] = useState<any | null>(null);
+  const [rfpSheetOpen, setRfpSheetOpen] = useState(false);
 
   const handleRefreshSupport = async () => {
     setIsRefreshingSupport(true);
@@ -117,11 +127,11 @@ export default function AgencyCorporateCockpitPage() {
       await updateAgencyCorporateCapability({
         data: {
           storeId: agencyId,
-          status: "approved",
+          status: "pending",
           allowedCapabilities: ["flight", "hotel", "car", "bus", "transfer", "insurance", "package"],
         },
       });
-      toast.success("Capacidade corporativa homologada com sucesso!");
+      toast.success("Solicitação de homologação corporativa enviada para análise!");
     } catch (err: any) {
       toast.error("Erro ao solicitar homologação: " + (err?.message || "Falha desconhecida"));
     }
@@ -289,6 +299,16 @@ export default function AgencyCorporateCockpitPage() {
     <div className="flex flex-col min-h-dvh bg-background text-foreground">
       <WorkspaceCanonicalToolbar title="Gestão de Viagens Corporativas & B2B">
         <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setRfpSheetOpen(true)}
+            className="h-11 min-h-11 gap-2 rounded-lg px-4 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <FileText className="size-4 text-primary" aria-hidden="true" />
+            <span>Solicitações RFP</span>
+          </Button>
           <Badge variant="outline" className="text-xs font-mono">
             Agência Homologada
           </Badge>
@@ -336,7 +356,7 @@ export default function AgencyCorporateCockpitPage() {
 
         {/* Métricas Principais (Tufte Data-Ink / Sem Card Soup) */}
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
-          <div className="p-4 rounded-2xl border border-black/[0.06] dark:border-white/[0.08] bg-card space-y-1">
+          <div className="p-4 rounded-2xl border border-border bg-card space-y-1">
             <span className="text-xs text-muted-foreground">Empresas Clientes</span>
             <p className="text-2xl font-bold text-foreground">{accounts.length}</p>
           </div>
@@ -359,33 +379,21 @@ export default function AgencyCorporateCockpitPage() {
         </div>
 
         {/* Régua de Navegação Horizontal Contínua (B.39) */}
-        <div className="flex flex-nowrap items-center gap-2 overflow-x-auto no-scrollbar border-b border-border pb-2 tab-list" role="tablist">
-          {[
-            { id: "contas", label: `Empresas Clientes (${accounts.length})`, icon: Building2 },
-            { id: "pendencias", label: "Fila 'Precisa de Você'", icon: AlertTriangle },
-            { id: "faturamento", label: `Faturamento (${invoices.length})`, icon: CreditCard },
-            { id: "conciliacao", label: `Conciliação (${reconciliationCases.length})`, icon: RefreshCw },
-            { id: "creditos", label: "Créditos Aéreos (EMD)", icon: FileText },
-            { id: "whatsapp_ia", label: "Suporte & WhatsApp IA", icon: MessageSquare },
-          ].map((tab) => {
-            const Icon = tab.icon;
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id as TabType)}
-                className={`h-11 min-h-11 px-4 rounded-lg text-xs font-semibold flex items-center gap-2 whitespace-nowrap cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                  active
-                    ? "bg-primary text-primary-foreground"
-                    : "bg-muted/40 text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                <Icon className="size-4 shrink-0" />
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
+        <div className="waesy-tab-strip flex flex-nowrap items-center border-b border-border pb-3">
+          <SegmentedControl
+            size="sm"
+            value={activeTab}
+            onChange={(val) => setActiveTab(val as TabType)}
+            options={[
+              { id: "contas", label: "Empresas Clientes", icon: <Building2 className="size-3.5" />, badge: String(accounts.length) },
+              { id: "pendencias", label: "Fila 'Precisa de Você'", icon: <AlertTriangle className="size-3.5" /> },
+              { id: "faturamento", label: "Faturamento", icon: <CreditCard className="size-3.5" />, badge: String(invoices.length) },
+              { id: "conciliacao", label: "Conciliação", icon: <RefreshCw className="size-3.5" />, badge: String(reconciliationCases.length) },
+              { id: "creditos", label: "Créditos Aéreos (EMD)", icon: <FileText className="size-3.5" /> },
+              { id: "governanca", label: "Contratos & Crédito", icon: <ShieldCheck className="size-3.5" /> },
+              { id: "whatsapp_ia", label: "Suporte & WhatsApp IA", icon: <MessageSquare className="size-3.5" /> },
+            ]}
+          />
         </div>
 
         {/* ABA 1: EMPRESAS CLIENTES */}
@@ -406,7 +414,7 @@ export default function AgencyCorporateCockpitPage() {
                 <p>Empresas podem solicitar vinculação a partir do portal corporativo.</p>
               </div>
             ) : (
-              <div className="border border-black/[0.06] dark:border-white/[0.08] rounded-2xl overflow-hidden bg-card">
+              <div className="border border-border rounded-2xl scroll-area-table overflow-x-auto bg-card">
                 <table className="w-full text-xs text-left">
                   <thead className="bg-muted/50 border-b border-border text-muted-foreground font-semibold">
                     <tr>
@@ -454,7 +462,13 @@ export default function AgencyCorporateCockpitPage() {
                             <Button
                               variant="outline"
                               size="sm"
-                              onClick={() => toast.info(`Conta Corporativa: ${acc.company_name || "Empresa"} | Autonomia: ${acc.autonomy_matrix?.air_domestic || "SELF_BOOK"}`)}
+                              onClick={() => {
+                                setConfiguringAccount(acc);
+                                setConfigWhatsapp(acc.support_whatsapp || "");
+                                setConfigEmail(acc.support_email || "");
+                                setConfigAutonomyAir(acc.autonomy_matrix?.air_domestic || "SELF_BOOK");
+                                setConfigStatus((acc.status as any) || "active");
+                              }}
                               className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer"
                             >
                               Configurar
@@ -473,7 +487,7 @@ export default function AgencyCorporateCockpitPage() {
         {/* ABA 2: FILA "PRECISA DE VOCÊ" */}
         {activeTab === "pendencias" && (
           <div className="space-y-4">
-            <div className="p-5 rounded-2xl border border-black/[0.06] dark:border-white/[0.08] bg-card space-y-2">
+            <div className="p-5 rounded-2xl border border-border bg-card space-y-2">
               <h3 className="font-bold text-sm text-foreground">Itens Requerendo Intervenção da Agência</h3>
               <p className="text-xs text-muted-foreground">
                 Solicitações de aprovação com prazo de expiração de tarifa, alterações involuntárias de malha aérea e análise de limites de faturamento.
@@ -515,7 +529,7 @@ export default function AgencyCorporateCockpitPage() {
         {/* ABA 3: FATURAMENTO */}
         {activeTab === "faturamento" && (
           <div className="space-y-4">
-            <div className="p-5 rounded-2xl border border-black/[0.06] dark:border-white/[0.08] bg-card space-y-1">
+            <div className="p-5 rounded-2xl border border-border bg-card space-y-1">
               <h3 className="font-bold text-sm text-foreground">Faturas Corporativas Consolidadas</h3>
               <p className="text-xs text-muted-foreground">
                 Fechamento por centro de custo, período e projeto. Prazos contratuais de pagamento conforme acordo comercial.
@@ -637,8 +651,10 @@ export default function AgencyCorporateCockpitPage() {
                     </span>
                   </div>
                   <Link
-                    to={"/workspace/atendimento" as any}
-                    search={{ search: "Carlos Eduardo" } as any}
+                    to="/workspace/atendimento/chat"
+                    search={{ search: "Carlos Eduardo" }}
+                    target="_blank"
+                    rel="noopener noreferrer"
                     className="inline-flex h-11 min-h-11 items-center justify-center rounded-lg px-4 text-xs font-semibold shrink-0 text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     Assumir Atendimento
@@ -839,6 +855,11 @@ export default function AgencyCorporateCockpitPage() {
             )}
           </div>
         )}
+
+        {/* ABA: CONTRATOS, CRÉDITO, ORÇAMENTOS, DESPESAS & MAGIC LINK (REG-13) */}
+        {activeTab === "governanca" && (
+          <CorporateGovernanceFinancePanel agencyId={agencyId} accounts={accounts} />
+        )}
       </div>
       {/* ── MODAL: VINCULAR EMPRESA PARCEIRA ── */}
       <Dialog open={linkCompanyOpen} onOpenChange={setLinkCompanyOpen}>
@@ -875,6 +896,107 @@ export default function AgencyCorporateCockpitPage() {
               className="h-11 min-h-11 px-5 text-xs font-semibold focus-visible:ring-2 focus-visible:ring-primary cursor-pointer"
             >
               {isLinking ? "Vinculando..." : "Confirmar Vínculo"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <CorporateRfpSheet
+        open={rfpSheetOpen}
+        onOpenChange={setRfpSheetOpen}
+        storeId={agencyId}
+      />
+
+      {/* Modal Configurar Conta Corporativa (updateCorporateAccount BFF real) */}
+      <Dialog open={Boolean(configuringAccount)} onOpenChange={(v) => !v && setConfiguringAccount(null)}>
+        <DialogContent className="sm:max-w-md bg-card text-foreground border border-border rounded-xl">
+          <DialogHeader>
+            <DialogTitle className="text-sm font-bold">
+              Configurar Conta: {configuringAccount?.company_name || "Empresa"}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3 py-2 text-xs">
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold">Status da Conta</Label>
+              <select
+                value={configStatus}
+                onChange={(e) => setConfigStatus(e.target.value as any)}
+                className="w-full h-11 min-h-11 px-3 rounded-lg border border-border bg-background text-xs"
+              >
+                <option value="active">Ativa</option>
+                <option value="pending">Pendente</option>
+                <option value="suspended">Suspensa</option>
+              </select>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold">Autonomia Aéreo Nacional</Label>
+              <select
+                value={configAutonomyAir}
+                onChange={(e) => setConfigAutonomyAir(e.target.value)}
+                className="w-full h-11 min-h-11 px-3 rounded-lg border border-border bg-background text-xs"
+              >
+                <option value="SELF_BOOK">Self-Booking (Viajante emite direto)</option>
+                <option value="APPROVAL_REQUIRED">Requer Aprovação do Gestor</option>
+                <option value="CONCIERGE_ONLY">Somente Concierge da Agência</option>
+              </select>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold">WhatsApp de Suporte Dedicado</Label>
+              <Input
+                value={configWhatsapp}
+                onChange={(e) => setConfigWhatsapp(e.target.value)}
+                placeholder="(00) 90000-0000"
+                className="h-11 min-h-11 text-xs"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold">E-mail de Suporte / Faturamento</Label>
+              <Input
+                value={configEmail}
+                onChange={(e) => setConfigEmail(e.target.value)}
+                placeholder="corporativo@empresa.com.br"
+                className="h-11 min-h-11 text-xs"
+              />
+            </div>
+          </div>
+          <DialogFooter className="gap-2 pt-2 border-t border-border/50">
+            <Button
+              variant="outline"
+              onClick={() => setConfiguringAccount(null)}
+              disabled={isSavingConfig}
+              className="h-11 min-h-11 px-4 text-xs"
+            >
+              Cancelar
+            </Button>
+            <Button
+              disabled={isSavingConfig || !configuringAccount}
+              onClick={async () => {
+                if (!configuringAccount) return;
+                setIsSavingConfig(true);
+                try {
+                  await updateCorporateAccount({
+                    data: {
+                      accountId: configuringAccount.id,
+                      status: configStatus,
+                      supportWhatsapp: configWhatsapp.trim() || null,
+                      supportEmail: configEmail.trim() || null,
+                      autonomyMatrix: {
+                        ...(configuringAccount.autonomy_matrix || {}),
+                        air_domestic: configAutonomyAir,
+                      },
+                    },
+                  });
+                  toast.success("Configurações da conta corporativa salvas!");
+                  setConfiguringAccount(null);
+                } catch (err: any) {
+                  toast.error(err?.message || "Erro ao salvar conta corporativa.");
+                } finally {
+                  setIsSavingConfig(false);
+                }
+              }}
+              className="h-11 min-h-11 px-5 text-xs font-semibold"
+            >
+              {isSavingConfig ? "Salvando..." : "Salvar Alterações"}
             </Button>
           </DialogFooter>
         </DialogContent>

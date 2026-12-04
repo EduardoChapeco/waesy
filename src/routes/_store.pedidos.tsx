@@ -103,7 +103,7 @@ export function PublicPedidosTrackingPage() {
 
           <Button
             type="submit"
-            className="w-full h-11 min-h-11 rounded-xl font-bold text-xs gap-2 focus-visible:ring-2 focus-visible:ring-primary shadow-xs"
+            className="w-full h-11 min-h-11 rounded-lg font-bold text-xs gap-2 focus-visible:ring-2 focus-visible:ring-primary"
           >
             <span>Rastrear Pedido</span>
             <ArrowRight size={14} weight="bold" />
@@ -137,7 +137,7 @@ export function PublicPedidosTrackingPage() {
           <Button
             asChild
             variant="outline"
-            className="w-full h-11 min-h-11 rounded-xl font-bold text-xs border-border/70 hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-primary"
+            className="w-full h-11 min-h-11 rounded-lg font-bold text-xs border-border/70 hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-primary"
           >
             <Link to="/entrar" search={{ returnUrl: "/conta/pedidos" }}>
               <span>Entrar na Minha Conta</span>

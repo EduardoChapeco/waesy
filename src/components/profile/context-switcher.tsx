@@ -243,7 +243,7 @@ export const ContextSwitcher: React.FC<ContextSwitcherProps> = ({
             variant="outline"
             size="sm"
             className={cn(
-              "h-11 min-h-11 px-3 rounded-full border-border/80 bg-background hover:bg-muted/40 text-xs font-semibold flex items-center gap-2 max-w-56 cursor-pointer shadow-2xs focus-visible:ring-2 focus-visible:ring-primary",
+              "h-11 min-h-11 px-3 rounded-lg border-border/80 bg-background hover:bg-muted/40 text-xs font-semibold flex items-center gap-2 max-w-56 cursor-pointer shadow-2xs focus-visible:ring-2 focus-visible:ring-primary",
               className
             )}
           >
@@ -410,7 +410,7 @@ export const ContextSwitcher: React.FC<ContextSwitcherProps> = ({
         {stores.length > 0 && (
           <div className="mt-2 space-y-1">
             <span className="px-3 py-1 text-2xs font-bold uppercase tracking-wider text-muted-foreground block">
-              Minhas Empresas e Lojas
+              Workspaces e Unidades
             </span>
 
             {stores.map((store) => {

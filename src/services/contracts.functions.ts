@@ -1,16 +1,28 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { TOKEN_HEX } from "@/lib/design-tokens";
 import { getServerClient } from "@/lib/supabase";
-import { requireStaff } from "@/lib/server-access";
+import { assertStoreAccess, getServerIdentity, requireStaff, STAFF_ROLES } from "@/lib/server-access";
 import { enforceRateLimit } from "@/lib/rate-limiter";
 import type { Json } from "@/integrations/supabase/types";
 import { getIdentity } from "./identity.functions";
 import { executeUnifiedAiCall } from "./api-orchestrator.functions";
+import { extractJsonFromAiText, inferMimeTypeFromFileName } from "@/lib/ai/multimodal-payload";
 import {
   interpolateContractVariables,
   autoPositionSignatureFieldsFromContent,
 } from "@/lib/contracts/contract-semantic-dictionary";
-import { assertUserKycVerified } from "./kyc.functions";
+import { buildGfmMarkdownTable, compileContractDocument } from "@/lib/contracts/contract-compiler";
+import {
+  formatDynamicFieldLabel,
+  formatFieldPrimitiveValue,
+  normalizeCustomFieldMap,
+} from "@/lib/niches/unified-field-bridge";
+import {
+  recordContractAuditEvent,
+  resolveLegalDocumentSignedUrl,
+} from "./contracts-vault.functions";
+import { resolveViewedStatusTransition } from "@/lib/contracts/contract-vault-rules";
 
 async function rollbackGeneratedContract(
   supabase: ReturnType<typeof getServerClient>,
@@ -28,7 +40,7 @@ async function rollbackGeneratedContract(
   await supabase.from("contracts").delete().eq("id", contractId);
 }
 
-export const ContractCategoryEnum = z.enum([
+export const ContractCategoryBaseEnum = z.enum([
   "real_estate_rental",
   "real_estate_sale",
   "vehicle_sale",
@@ -44,13 +56,36 @@ export const ContractCategoryEnum = z.enum([
   "equipment_loan",
 ]);
 
+export const ContractCategoryEnum = z.preprocess(
+  (val) => (val === "tourism" ? "tourism_package" : val),
+  ContractCategoryBaseEnum,
+);
+
 // ─── Tipagens Canônicas de Posicionamento Visual & Despacho Multi-Canal ───────
 
 export interface SignatureFieldDTO {
   id: string;
   signerIndex: number;
   signerEmail?: string;
-  type: "signature" | "initials" | "name" | "cpf" | "date" | "checkbox";
+  type:
+    | "signature"
+    | "initials"
+    | "name"
+    | "cpf"
+    | "rg"
+    | "cnpj"
+    | "company_name"
+    | "role_title"
+    | "email"
+    | "phone"
+    | "address"
+    | "city_state"
+    | "date"
+    | "datetime"
+    | "text"
+    | "number"
+    | "checkbox"
+    | "stamp";
   page: number; // 1-indexed
   x: number; // Porcentagem 0-100 do container
   y: number; // Porcentagem 0-100 do container
@@ -108,8 +143,11 @@ export const createContract = createServerFn({ method: "POST" })
       signatureFields: z.array(z.any()).optional().default([]),
       pageCount: z.number().int().min(1).optional().default(1),
       sourceFileUrl: z.string().optional(),
+      sourceFileName: z.string().max(260).optional(),
+      sourceFileMime: z.string().max(160).optional(),
       dispatchSettings: z.record(z.any()).optional(),
       observers: z.array(z.any()).optional().default([]),
+      metadata: z.record(z.any()).optional(),
       isWhatsappNative: z.boolean().optional().default(false),
     }),
   )
@@ -118,13 +156,6 @@ export const createContract = createServerFn({ method: "POST" })
     const identity = await requireStaff();
     if (input.storeId && input.storeId !== identity.store_id) {
       throw new Error("A loja do contrato não corresponde ao tenant autenticado.");
-    }
-
-    const isKycVerified = await assertUserKycVerified(identity.id);
-    if (!isKycVerified) {
-      throw new Error(
-        "A criação de contratos digitais exige verificação de identidade (KYC). Complete seu perfil em /conta/verificacao.",
-      );
     }
 
     const defaultDispatch: DispatchSettingsDTO = {
@@ -152,6 +183,7 @@ export const createContract = createServerFn({ method: "POST" })
         current_version: 1,
         dispatch_settings: input.dispatchSettings || defaultDispatch,
         observers: input.observers || [],
+        ...(input.metadata ? { metadata: { store_id: identity.store_id, ...input.metadata } as Json } : {}),
         is_whatsapp_native: input.isWhatsappNative || false,
       })
       .select()
@@ -174,6 +206,8 @@ export const createContract = createServerFn({ method: "POST" })
         signature_fields: input.signatureFields,
         page_count: input.pageCount,
         source_file_url: input.sourceFileUrl || null,
+        source_file_name: input.sourceFileName || null,
+        source_file_mime: input.sourceFileMime || null,
         is_sealed: false,
       })
       .select()
@@ -182,6 +216,19 @@ export const createContract = createServerFn({ method: "POST" })
     if (versionErr) {
       throw new Error("Erro ao criar primeira versão do contrato.");
     }
+
+    await recordContractAuditEvent(supabase, {
+      contractId: contract.id,
+      storeId: identity.store_id,
+      action: "CREATED",
+      actorProfile: identity.id,
+      payloadHash: version.id,
+      metadata: {
+        title: input.title,
+        category: input.category,
+        has_source_file: Boolean(input.sourceFileUrl),
+      },
+    });
 
     return { contract, version };
   });
@@ -200,7 +247,9 @@ export const updateContractDraft = createServerFn({ method: "POST" })
       variables: z.record(z.any()).optional(),
       signatureFields: z.array(z.any()).optional(),
       pageCount: z.number().int().min(1).optional(),
-      sourceFileUrl: z.string().optional(),
+      sourceFileUrl: z.string().nullable().optional(),
+      sourceFileName: z.string().max(260).nullable().optional(),
+      sourceFileMime: z.string().max(160).nullable().optional(),
       dispatchSettings: z.record(z.any()).optional(),
       observers: z.array(z.any()).optional(),
       folderId: z.string().uuid().nullable().optional(),
@@ -267,6 +316,8 @@ export const updateContractDraft = createServerFn({ method: "POST" })
     if (input.signatureFields !== undefined) versionUpdate.signature_fields = input.signatureFields;
     if (input.pageCount !== undefined) versionUpdate.page_count = input.pageCount;
     if (input.sourceFileUrl !== undefined) versionUpdate.source_file_url = input.sourceFileUrl;
+    if (input.sourceFileName !== undefined) versionUpdate.source_file_name = input.sourceFileName;
+    if (input.sourceFileMime !== undefined) versionUpdate.source_file_mime = input.sourceFileMime;
 
     if (Object.keys(versionUpdate).length > 0) {
       const { data: updatedVersion, error: vErr } = await supabase
@@ -303,7 +354,7 @@ export const sealAndIssueContract = createServerFn({ method: "POST" })
               email: z.string().trim().email().max(320),
               phone: z.string().trim().max(40).optional(),
               cpf: z.string().trim().max(40).optional(),
-              role: z.enum(["party", "witness", "guarantor"]).default("party"),
+              role: z.string().trim().min(2).max(48).regex(/^[a-z0-9_]+$/).default("party"),
               authLevel: z.enum(["basic", "advanced", "qualified"]).default("basic"),
               dispatchChannel: z.enum(["email", "whatsapp", "sms", "direct_link"]).default("email"),
               signingOrderIndex: z.number().int().min(1).max(50).default(1),
@@ -311,7 +362,7 @@ export const sealAndIssueContract = createServerFn({ method: "POST" })
                 .string()
                 .trim()
                 .regex(/^#[0-9a-fA-F]{6}$/)
-                .default("#2563eb"),
+                .default(TOKEN_HEX.blue600),
               requireFacialBiometrics: z.boolean().default(false),
               requireCpfConfirmation: z.boolean().default(false),
               profileId: z.string().uuid().optional(),
@@ -457,6 +508,18 @@ export const sealAndIssueContract = createServerFn({ method: "POST" })
       };
     });
 
+    await recordContractAuditEvent(supabase, {
+      contractId: contract.id,
+      storeId: actor.store_id,
+      action: "ISSUED",
+      actorProfile: actor.id,
+      payloadHash: hashHex,
+      metadata: {
+        version_id: version.id,
+        signer_count: rpcSigners.length,
+      },
+    });
+
     return {
       status: "sealed",
       hashSha256: hashHex,
@@ -479,6 +542,21 @@ export const extractContractDataFromOcr = createServerFn({ method: "POST" })
     const imageBase64 = input.base64;
     let mimeType = input.mimeType || "image/jpeg";
 
+    let mechanicalText = "";
+    let effectiveImages: Array<{ mimeType: string; base64: string }> = [{ mimeType, base64: imageBase64 }];
+    try {
+      const { extractDocumentMechanically } = await import("./mechanical-document-extractor.server");
+      const mech = await extractDocumentMechanically({ base64: imageBase64, mimeType });
+      if (mech?.text && !mech.needsVisionModel && mech.text.trim().length >= 20) {
+        mechanicalText = mech.text.trim();
+        effectiveImages = [];
+      } else if (mech?.imagePages && mech.imagePages.length > 0) {
+        effectiveImages = mech.imagePages;
+      }
+    } catch {
+      // prossegue diretamente com OCR multimodal
+    }
+
     const systemPrompt = `Você é o Agente Especialista em OCR e Extração de Documentos Oficiais Brasileiros da Waesy Platform (Padrão BigTech).
 Sua missão é extrair com precisão cirúrgica os dados de CNH, RG, Passaporte ou contratos comerciais escaneados.
 Retorne ESTRITAMENTE um JSON com este formato (sem markdown \`\`\`json):
@@ -495,36 +573,339 @@ Retorne ESTRITAMENTE um JSON com este formato (sem markdown \`\`\`json):
   "confidence": "<'high', 'medium' ou 'low'>"
 }`;
 
-    const userPrompt = `Analise a imagem deste documento oficial ou contrato e extraia os dados cadastrais estruturados.`;
+    const userPrompt = mechanicalText
+      ? `Analise o texto extraído deste documento oficial ou contrato e retorne os dados cadastrais estruturados:\n\n${mechanicalText.slice(0, 20_000)}`
+      : `Analise a imagem/documento oficial ou contrato anexado e extraia os dados cadastrais estruturados.`;
 
     try {
       const aiRes = await executeUnifiedAiCall({
         systemPrompt,
         userPrompt,
-        images: [{ mimeType, base64: imageBase64 }],
-        preferredProvider: "gemini",
+        images: effectiveImages,
+        taskType: effectiveImages.length === 0 ? "fast_json" : "ocr",
+        preferredProvider: effectiveImages.length === 0 ? "groq" : "gemini",
+        storeId: identity.store_id || undefined,
+        ownerId: identity.id,
         responseFormat: "json_object",
+        expectJson: true,
         temperature: 0.1,
       });
 
-      if (aiRes.parsedJson) {
-        return aiRes.parsedJson as OcrContractExtractionResult;
+      const rawParsed =
+        aiRes.parsedJson ?? extractJsonFromAiText(aiRes.text || aiRes.content || "");
+      const parsed = (rawParsed && typeof rawParsed === "object"
+        ? rawParsed
+        : {}) as OcrContractExtractionResult;
+      if (!parsed?.name && !parsed?.document && (!parsed?.suggestedClauses || parsed.suggestedClauses.length === 0)) {
+        throw new Error("A imagem não apresentou dados cadastrais ou contratuais legíveis.");
       }
-      return JSON.parse(aiRes.content) as OcrContractExtractionResult;
+      return parsed;
     } catch (err: any) {
+      throw new Error(
+        `Falha na leitura OCR do documento: ${err?.message || "provedor de visão indisponível"}.`,
+      );
+    }
+  });
+
+export interface OcrBatchPayerItem {
+  personType: "pf" | "pj";
+  name: string;
+  legalName: string;
+  document: string;
+  rg: string;
+  birthDate: string;
+  phone: string;
+  email: string;
+  address: string;
+  cityState: string;
+  legalRepresentativeName: string;
+  legalRepresentativeCpf: string;
+  isAlsoTraveler: boolean;
+}
+
+export interface OcrBatchPassengerItem {
+  name: string;
+  document: string;
+  birthDate: string;
+  boardingPoint: string;
+}
+
+export interface OcrBatchContractPackageResult {
+  payers: OcrBatchPayerItem[];
+  passengers: OcrBatchPassengerItem[];
+  package: {
+    reservationCode: string;
+    operatorName: string;
+    destination: string;
+    departureDate: string;
+    returnDate: string;
+    items: string[];
+    totalCents: number;
+    paymentMethod: string;
+    paymentConditions: string;
+  };
+  suggestedClauses: string[];
+  storeExcluded: {
+    name: string;
+    cnpj: string;
+  };
+}
+
+export const extractContractPackageFromOcrBatch = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      files: z
+        .array(
+          z.object({
+            base64: z.string().max(15_000_000, "Arquivo excede o limite de 11 MB."),
+            mimeType: z.string().trim().max(120).default("image/jpeg"),
+            fileName: z.string().trim().max(255).optional(),
+          }),
+        )
+        .min(1, "Envie ao menos 1 arquivo para leitura OCR.")
+        .max(10, "Máximo de 10 arquivos por lote."),
+    }),
+  )
+  .handler(async ({ data: input }): Promise<OcrBatchContractPackageResult> => {
+    const identity = await requireStaff();
+    enforceRateLimit(`${identity.store_id}:${identity.id}`, "ai_generation");
+    const supabase = getServerClient();
+
+    const { data: storeRow } = await supabase
+      .from("stores")
+      .select("name, cnpj, email")
+      .eq("id", identity.store_id)
+      .maybeSingle();
+
+    const excludedName = String(storeRow?.name || "").trim();
+    const excludedCnpj = String(storeRow?.cnpj || "").replace(/\D+/g, "");
+
+    const { extractDocumentMechanically } = await import("./mechanical-document-extractor.server");
+    const { sanitizeAiExtractionPayload } = await import("@/lib/contracts/contract-parties-model");
+
+    const mechanicalChunks: string[] = [];
+    const visionImages: Array<{ mimeType: string; base64: string }> = [];
+
+    for (const f of input.files) {
+      const cleanB64 = f.base64.includes(",") ? f.base64.split(",", 2)[1].trim() : f.base64.trim();
+      const mimeType = f.mimeType || "image/jpeg";
+      try {
+        const mech = await extractDocumentMechanically({
+          base64: cleanB64,
+          mimeType,
+          name: f.fileName,
+        });
+        if (mech?.text && !mech.needsVisionModel && mech.text.trim().length >= 20) {
+          mechanicalChunks.push(`--- ARQUIVO: ${f.fileName || "documento"} ---\n${mech.text.trim()}`);
+        } else if (mech?.imagePages && mech.imagePages.length > 0) {
+          for (const page of mech.imagePages.slice(0, 4)) {
+            visionImages.push(page);
+          }
+        } else {
+          visionImages.push({ mimeType, base64: cleanB64 });
+        }
+      } catch {
+        visionImages.push({ mimeType, base64: cleanB64 });
+      }
+    }
+
+    const exclusionNotice = [
+      excludedName ? `Nome da empresa contratada (EXCLUIR de clientes/viajantes): "${excludedName}"` : "",
+      excludedCnpj ? `CNPJ da empresa contratada (EXCLUIR de clientes/viajantes): "${storeRow?.cnpj}"` : "",
+      storeRow?.email ? `E-mail da contratada (EXCLUIR): "${storeRow.email}"` : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    const systemPrompt = `Você é um auditor sênior de contratos e documentos comerciais/turísticos (Motor OCR Supervisionado).
+Analise TODOS os arquivos enviados em conjunto (RG/CNH, Passaportes, Cartão CNPJ, Comprovantes de Pagamento, Cotações/Vouchers).
+${exclusionNotice ? `\nREGRA CRÍTICA ANTI-COLISÃO (CONTRATADA):\n${exclusionNotice}\nNUNCA classifique a empresa contratada acima ou seus sócios/funcionários citados como emissora como pagador, contratante ou passageiro.\n` : ""}
+Retorne ESTRITAMENTE um JSON válido com esta estrutura (sem markdown):
+{
+  "payers": [
+    {
+      "personType": "pf ou pj",
+      "name": "<Nome completo (PF) ou Nome Fantasia (PJ)>",
+      "legalName": "<Razão Social se PJ, ou ''>",
+      "document": "<CPF (11 dígitos) ou CNPJ (14 dígitos) formatado>",
+      "rg": "<RG se houver>",
+      "birthDate": "<DD/MM/AAAA se houver>",
+      "phone": "<Telefone/WhatsApp>",
+      "email": "<E-mail>",
+      "address": "<Endereço completo>",
+      "cityState": "<Cidade - UF>",
+      "legalRepresentativeName": "<Nome do representante legal se PJ>",
+      "legalRepresentativeCpf": "<CPF do representante legal se PJ>",
+      "isAlsoTraveler": false
+    }
+  ],
+  "passengers": [
+    {
+      "name": "<Nome completo do viajante>",
+      "document": "<CPF, RG ou Passaporte>",
+      "birthDate": "<DD/MM/AAAA>",
+      "boardingPoint": "<Ponto de embarque se houver>"
+    }
+  ],
+  "package": {
+    "reservationCode": "<Código/Localizador da reserva>",
+    "operatorName": "<Operadora ex: FRT, Orinter, CVC>",
+    "destination": "<Destino principal>",
+    "departureDate": "<DD/MM/AAAA>",
+    "returnDate": "<DD/MM/AAAA>",
+    "items": ["<Descrição detalhada de voo, hotel, transfer ou serviço incluso>"],
+    "totalCents": 0,
+    "paymentMethod": "<PIX, Cartão de Crédito, Boleto, etc.>",
+    "paymentConditions": "<Descrição completa da forma de pagamento e parcelas>"
+  },
+  "suggestedClauses": ["<Cláusulas ou observações específicas encontradas nos documentos>"]
+}
+Se um campo não existir, retorne string vazia "" (ou 0 para totalCents).`;
+
+    const userPrompt =
+      mechanicalChunks.length > 0
+        ? `Extraia os dados estruturados do lote abaixo:\n\n${mechanicalChunks.join("\n\n").slice(0, 28_000)}`
+        : "Extraia os dados estruturados de todos os documentos anexados.";
+
+    try {
+      const aiRes = await executeUnifiedAiCall({
+        systemPrompt,
+        userPrompt,
+        images: visionImages,
+        taskType: visionImages.length === 0 ? "fast_json" : "ocr",
+        preferredProvider: visionImages.length === 0 ? "groq" : "gemini",
+        storeId: identity.store_id || undefined,
+        ownerId: identity.id,
+        responseFormat: "json_object",
+        expectJson: true,
+        temperature: 0.1,
+      });
+
+      const rawParsed =
+        aiRes.parsedJson ?? extractJsonFromAiText(aiRes.text || aiRes.content || "");
+      const sanitized = sanitizeAiExtractionPayload((rawParsed && typeof rawParsed === "object" ? rawParsed : {}) as any);
+
+      const isExcludedEntity = (name?: string, doc?: string) => {
+        const cleanDoc = String(doc || "").replace(/\D+/g, "");
+        if (excludedCnpj && cleanDoc && cleanDoc === excludedCnpj) return true;
+        const cleanName = String(name || "").trim().toLowerCase();
+        if (excludedName && cleanName && cleanName.includes(excludedName.toLowerCase())) return true;
+        return false;
+      };
+
+      const payers: OcrBatchPayerItem[] = (Array.isArray(sanitized.payers) ? sanitized.payers : [])
+        .filter((p: any) => (p?.name || p?.legalName) && !isExcludedEntity(p.name || p.legalName, p.document))
+        .map((p: any) => ({
+          personType: p.personType === "pj" ? "pj" : "pf",
+          name: String(p.name || p.legalName || ""),
+          legalName: String(p.legalName || ""),
+          document: String(p.document || ""),
+          rg: String(p.rg || ""),
+          birthDate: String(p.birthDate || ""),
+          phone: String(p.phone || ""),
+          email: String(p.email || ""),
+          address: String(p.address || ""),
+          cityState: String(p.cityState || ""),
+          legalRepresentativeName: String(p.legalRepresentativeName || ""),
+          legalRepresentativeCpf: String(p.legalRepresentativeCpf || ""),
+          isAlsoTraveler: Boolean(p.isAlsoTraveler),
+        }));
+
+      const passengers: OcrBatchPassengerItem[] = (Array.isArray(sanitized.passengers) ? sanitized.passengers : [])
+        .filter((p: any) => p?.name && !isExcludedEntity(p.name, p.document))
+        .map((p: any) => ({
+          name: String(p.name || ""),
+          document: String(p.document || ""),
+          birthDate: String(p.birthDate || ""),
+          boardingPoint: String(p.boardingPoint || ""),
+        }));
+
+      const pkg = sanitized.package || {};
       return {
-        name: null,
-        document: null,
-        documentType: "other",
-        birthDate: null,
-        nationality: "Brasileira",
-        documentExpiry: null,
-        address: null,
-        suggestedClauses: [],
-        rawText: `Falha na leitura automática: ${err.message}`,
-        confidence: "low",
+        payers,
+        passengers,
+        package: {
+          reservationCode: String(pkg.reservationCode || ""),
+          operatorName: String(pkg.operatorName || ""),
+          destination: String(pkg.destination || ""),
+          departureDate: String(pkg.departureDate || ""),
+          returnDate: String(pkg.returnDate || ""),
+          items: Array.isArray(pkg.items) ? pkg.items.map(String).filter(Boolean) : [],
+          totalCents: Math.max(0, Math.round(Number(pkg.totalCents || 0))),
+          paymentMethod: String(pkg.paymentMethod || ""),
+          paymentConditions: String(pkg.paymentConditions || ""),
+        },
+        suggestedClauses: Array.isArray(sanitized.suggestedClauses)
+          ? sanitized.suggestedClauses.map(String).filter(Boolean)
+          : [],
+        storeExcluded: {
+          name: excludedName,
+          cnpj: String(storeRow?.cnpj || ""),
+        },
+      };
+    } catch (err: any) {
+      throw new Error(
+        `Falha na leitura OCR em lote: ${err?.message || "provedor de visão indisponível"}.`,
+      );
+    }
+  });
+
+export const extractContractDocumentMarkdown = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      base64: z.string().max(22_000_000, "Documento excede o limite de 16 MB."),
+      mimeType: z.string().trim().max(120).default("application/pdf"),
+      fileName: z.string().trim().max(255).optional(),
+    }),
+  )
+  .handler(async ({ data: input }): Promise<{ markdown: string; pageCount: number; method: string }> => {
+    const identity = await requireStaff();
+    enforceRateLimit(`${identity.store_id}:${identity.id}`, "ai_generation");
+
+    const cleanB64 = input.base64.includes(",") ? input.base64.split(",", 2)[1].trim() : input.base64.trim();
+    const { extractDocumentMechanically } = await import("./mechanical-document-extractor.server");
+    const mech = await extractDocumentMechanically({
+      base64: cleanB64,
+      mimeType: input.mimeType,
+      name: input.fileName,
+    });
+
+    if (mech.text && !mech.needsVisionModel && mech.text.trim().length >= 40) {
+      return {
+        markdown: mech.text.trim(),
+        pageCount: mech.pageCount || 1,
+        method: mech.method,
       };
     }
+
+    const images = mech.imagePages?.length
+      ? mech.imagePages
+      : [{ mimeType: input.mimeType || "application/pdf", base64: cleanB64 }];
+
+    const aiRes = await executeUnifiedAiCall({
+      systemPrompt:
+        "Você é um transcritor jurídico de alta precisão. Converta integralmente o contrato/documento anexado para Markdown limpo preservando títulos, cláusulas numeradas, tabelas, datas, valores e qualificação das partes. Nunca invente cláusulas ausentes.",
+      userPrompt: `Transcreva integralmente o documento "${input.fileName || "contrato"}" em Markdown estruturado.`,
+      images,
+      taskType: "ocr",
+      feature: "contract_document_markdown_ocr",
+      preferredProvider: "gemini",
+      storeId: identity.store_id || undefined,
+      ownerId: identity.id,
+      temperature: 0.1,
+      maxTokens: 8192,
+    });
+
+    const markdown = (aiRes.text || aiRes.content || "").trim();
+    if (!markdown) {
+      throw new Error("Não foi possível extrair texto legível deste documento contratual.");
+    }
+
+    return {
+      markdown,
+      pageCount: mech.pageCount || 1,
+      method: `ocr_${aiRes.provider}`,
+    };
   });
 
 // ─── Assinatura do Envelope & Registro de Telemetria Forense ─────────────────
@@ -598,11 +979,111 @@ async function finalizeContractSignature(
   };
 }
 
+export const requestContractEnvelopeOtp = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      signingToken: z.string().trim().min(16).max(240),
+    }),
+  )
+  .handler(async ({ data: { signingToken } }) => {
+    const supabase = getServerClient();
+    const { data: envelope, error: envErr } = await supabase
+      .from("signature_envelopes")
+      .select("id, status, expires_at, signer_name, signer_email, signer_phone, contract_version:contract_version_id(contract:contract_id(store_id, title))")
+      .eq("signing_token", signingToken)
+      .maybeSingle();
+
+    if (envErr || !envelope) {
+      throw new Error("Envelope de assinatura inválido ou não encontrado.");
+    }
+    if (envelope.status === "signed") {
+      throw new Error("Este documento já foi assinado.");
+    }
+    if (envelope.expires_at && new Date(envelope.expires_at).getTime() <= Date.now()) {
+      throw new Error("O link de assinatura expirou.");
+    }
+
+    const { createHash, randomInt } = await import("node:crypto");
+    const otpCode = String(randomInt(100000, 999999));
+    const otpHash = createHash("sha256").update(`${envelope.id}:${otpCode}`).digest("hex");
+    const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+
+    const phoneDigits = String((envelope as any).signer_phone || "").replace(/\D/g, "");
+    const storeId = (envelope.contract_version as any)?.contract?.store_id as string | undefined;
+    const contractTitle = (envelope.contract_version as any)?.contract?.title || "Contrato Digital";
+    let deliveryChannel: "whatsapp" | "email" | "unavailable" = "unavailable";
+    let maskedTarget = envelope.signer_email || "";
+
+    if (phoneDigits.length >= 10 && storeId) {
+      const { data: waInstance } = await supabase
+        .from("whatsapp_channel_instances")
+        .select("id, provider")
+        .eq("store_id", storeId)
+        .eq("is_active", true)
+        .order("updated_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (waInstance?.id) {
+        const { error: outboxErr } = await supabase.from("whatsapp_outbox").upsert(
+          {
+            store_id: storeId,
+            channel_instance_id: waInstance.id,
+            provider: waInstance.provider || "evolution_api",
+            idempotency_key: `signflow-otp:${envelope.id}:${Math.floor(Date.now() / 60000)}`,
+            recipient_phone: phoneDigits,
+            message_type: "text",
+            payload: {
+              text: `Waesy SignFlow — Seu código de verificação para assinar "${contractTitle}" é: *${otpCode}* (válido por 15 minutos). Não compartilhe este código.`,
+              envelope_id: envelope.id,
+            },
+            status: "pending",
+          },
+          { onConflict: "store_id,idempotency_key" },
+        );
+        if (!outboxErr) {
+          deliveryChannel = "whatsapp";
+          maskedTarget = `****${phoneDigits.slice(-4)}`;
+        }
+      }
+    }
+
+    if (deliveryChannel === "unavailable") {
+      return {
+        sent: false,
+        channel: "unavailable" as const,
+        message: "Nenhum canal OTP ativo (WhatsApp da agência) disponível no momento. A assinatura prosseguirá com consentimento eletrônico auditado.",
+      };
+    }
+
+    const { error: updErr } = await supabase
+      .from("signature_envelopes")
+      .update({
+        otp_code_hash: otpHash,
+        otp_expires_at: expiresAt,
+        otp_attempts: 0,
+        otp_sent_to: maskedTarget,
+      })
+      .eq("id", envelope.id);
+
+    if (updErr) {
+      throw new Error("Não foi possível registrar o código de verificação.");
+    }
+
+    return {
+      sent: true,
+      channel: deliveryChannel,
+      target: maskedTarget,
+      expiresAt,
+      message: `Código de 6 dígitos enviado via WhatsApp para ${maskedTarget}.`,
+    };
+  });
+
 export const signContractEnvelope = createServerFn({ method: "POST" })
   .validator(
     z.object({
       signingToken: z.string().trim().min(16).max(240),
       consent: z.boolean(),
+      otpCode: z.string().trim().max(12).optional(),
       signatureImageBase64: z.string().max(2_000_000).optional(),
       ipAddress: z.string().max(80).optional(),
       userAgent: z.string().max(500).optional(),
@@ -634,15 +1115,43 @@ export const signContractEnvelope = createServerFn({ method: "POST" })
       throw new Error("O link de assinatura expirou.");
     }
 
-    const identity = await getIdentity();
-    if (identity?.id) {
-      const isKycVerified = await assertUserKycVerified(identity.id);
-      if (!isKycVerified) {
-        throw new Error(
-          "A assinatura de contratos digitais na plataforma exige verificação de identidade (KYC). Complete seu perfil em /conta/verificacao.",
-        );
-      }
+    if (envelope.require_facial_biometrics && !input.facialBiometricsHash && !input.faceImageUrl) {
+      throw new Error("Este envelope exige validação biométrica facial antes de assinar.");
     }
+
+    let otpVerified = false;
+    const storedOtpHash = (envelope as any).otp_code_hash as string | null | undefined;
+    const storedOtpExpires = (envelope as any).otp_expires_at as string | null | undefined;
+    const storedOtpAttempts = Number((envelope as any).otp_attempts || 0);
+    if (storedOtpHash) {
+      if (storedOtpAttempts >= 5) {
+        throw new Error("Limite de tentativas do código OTP atingido. Solicite um novo código.");
+      }
+      if (!storedOtpExpires || new Date(storedOtpExpires).getTime() <= Date.now()) {
+        throw new Error("O código OTP expirou. Solicite um novo código de verificação.");
+      }
+      const cleanOtp = String(input.otpCode || "").replace(/\D/g, "");
+      if (cleanOtp.length !== 6) {
+        throw new Error("Informe o código OTP de 6 dígitos enviado para o seu canal de contato.");
+      }
+      const { createHash } = await import("node:crypto");
+      const { timingSafeCompare } = await import("@/lib/crypto-vault.server");
+      const providedHash = createHash("sha256").update(`${envelope.id}:${cleanOtp}`).digest("hex");
+      if (!timingSafeCompare(providedHash, storedOtpHash)) {
+        await supabase
+          .from("signature_envelopes")
+          .update({ otp_attempts: storedOtpAttempts + 1 })
+          .eq("id", envelope.id);
+        throw new Error("Código OTP incorreto. Verifique a mensagem recebida e tente novamente.");
+      }
+      otpVerified = true;
+      await supabase
+        .from("signature_envelopes")
+        .update({ otp_verified_at: new Date().toISOString() })
+        .eq("id", envelope.id);
+    }
+
+    const identity = await getIdentity();
 
     if (envelope.status === "signed") {
       const { data: evidence, error: evidenceError } = await supabase
@@ -671,7 +1180,13 @@ export const signContractEnvelope = createServerFn({ method: "POST" })
       };
     }
 
-    const digest = `SIG-${envelope.id}-${Date.now()}-${Math.random().toString(36).substring(2, 10)}`;
+    const { randomUUID } = await import("node:crypto");
+    const digest = `SIG-${envelope.id}-${Date.now()}-${randomUUID().replace(/-/g, "").slice(0, 10)}`;
+    const honestAuthMethod = otpVerified
+      ? "whatsapp_otp"
+      : input.facialBiometricsHash
+        ? "facial_biometrics"
+        : "electronic_consent";
     const evidencePayload: Json = {
       ip_address: input.ipAddress || "127.0.0.1",
       user_agent: input.userAgent || "Browser",
@@ -681,7 +1196,7 @@ export const signContractEnvelope = createServerFn({ method: "POST" })
       geo_longitude: input.geoLongitude ?? null,
       geo_city: input.geoCity || null,
       geo_state: input.geoState || null,
-      auth_method: envelope.auth_level === "advanced" ? "email_otp" : "electronic_consent",
+      auth_method: honestAuthMethod,
       consent_given: true,
       signature_digest: digest,
       facial_biometrics_hash: input.facialBiometricsHash || null,
@@ -689,6 +1204,7 @@ export const signContractEnvelope = createServerFn({ method: "POST" })
         signer_email: envelope.signer_email,
         signer_phone: envelope.signer_phone,
         signer_cpf: envelope.signer_cpf,
+        otp_verified: otpVerified,
         document_hash: (envelope.contract_version as any)?.hash_sha256,
         signature_image: input.signatureImageBase64 || null,
         face_image: input.faceImageUrl || null,
@@ -701,6 +1217,33 @@ export const signContractEnvelope = createServerFn({ method: "POST" })
         signatureDigest: digest,
         evidencePayload,
       });
+
+      const cv = envelope.contract_version as { contract_id?: string } | null;
+      if (cv?.contract_id) {
+        const { data: cMeta } = await supabase
+          .from("contracts")
+          .select("id, store_id")
+          .eq("id", cv.contract_id)
+          .maybeSingle();
+        if (cMeta?.store_id) {
+          await recordContractAuditEvent(supabase, {
+            contractId: cMeta.id,
+            storeId: cMeta.store_id,
+            action: "SIGNED",
+            actorProfile: identity?.id || envelope.signer_profile_id || null,
+            payloadHash: digest,
+            ipAddress: input.ipAddress || null,
+            userAgent: input.userAgent || null,
+            metadata: {
+              envelope_id: envelope.id,
+              signer_name: envelope.signer_name,
+              signer_role: envelope.signer_role,
+              contract_status: finalized.contractStatus,
+            },
+          });
+        }
+      }
+
       return { success: true, signatureDigest: digest, ...finalized };
     } catch {
       const { data: latestEnvelope, error: stateError } = await supabase
@@ -751,7 +1294,7 @@ export const verifyDocumentPublic = createServerFn({ method: "GET" })
       id, title, category, status, verification_code, created_at, is_settled, discharge_hash_sha256, discharge_issued_at,
       versions:contract_versions (
         version_number, hash_sha256, sealed_at, is_sealed, signature_fields, page_count,
-        envelopes:signature_envelopes (signer_name, signer_role, status, signed_at, auth_level, color_code)
+        envelopes:signature_envelopes (signer_name, signer_role, status, viewed_at, signed_at, auth_level, color_code)
       )
     `);
 
@@ -815,7 +1358,7 @@ export const verifyDocumentPublic = createServerFn({ method: "GET" })
                   status: meta.signed_at ? "signed" : "pending",
                   signed_at: meta.signed_at || null,
                   auth_level: "advanced",
-                  color_code: "#2563eb",
+                  color_code: TOKEN_HEX.blue600,
                 },
               ],
             },
@@ -855,9 +1398,16 @@ export const listContracts = createServerFn({ method: "GET" }).handler(async () 
     .from("contracts")
     .select(
       `
-      id, title, category, status, created_at, updated_at, verification_code, dispatch_settings,
+      id, title, category, status, folder_id, store_id, current_version, cancelled_at, void_reason, is_settled, created_at, updated_at, verification_code, dispatch_settings,
+      folder:folder_id (id, name),
       creator:creator_id (id, full_name),
-      deal:deal_id (id, status, proposed_price_cents)
+      deal:deal_id (id, status, proposed_price_cents),
+      versions:contract_versions (
+        id, version_number, is_sealed, sealed_at, page_count, source_file_name,
+        envelopes:signature_envelopes (
+          id, signer_name, signer_email, signer_phone, signer_role, status, viewed_at, signed_at, signing_token, last_reminder_at, reminder_count, dispatch_channel, signing_order_index, signer_profile_id
+        )
+      )
     `,
     )
     .or(accessFilter)
@@ -889,6 +1439,7 @@ export const getContractById = createServerFn({ method: "GET" })
       .select(
         `
         *,
+        folder:folder_id (id, name),
         creator:creator_id (id, full_name, avatar_url),
         deal:deal_id (*),
         versions:contract_versions (
@@ -901,7 +1452,29 @@ export const getContractById = createServerFn({ method: "GET" })
       .or(accessFilter)
       .maybeSingle();
 
-    if (contract) return contract;
+    if (contract) {
+      const [{ data: auditChain }, hydratedVersions] = await Promise.all([
+        supabase
+          .from("contract_audit_chain")
+          .select("id, action, actor_profile, payload_hash, metadata, created_at, ip_address")
+          .eq("contract_id", contract.id)
+          .order("created_at", { ascending: true }),
+        Promise.all(
+          ((contract.versions as any[]) || []).map(async (version) => ({
+            ...version,
+            sourceFileSignedUrl: version.source_file_url
+              ? await resolveLegalDocumentSignedUrl(supabase, version.source_file_url)
+              : null,
+          })),
+        ),
+      ]);
+
+      return {
+        ...contract,
+        versions: hydratedVersions,
+        auditChain: auditChain || [],
+      };
+    }
 
     // Fallback e auto-reconciliação: caso o contrato tenha sido gerado na tabela travel_contracts antes da unificação
     const { data: legacyTravelContract } = await supabase
@@ -915,25 +1488,39 @@ export const getContractById = createServerFn({ method: "GET" })
       (legacyTravelContract.created_by_profile_id === identity.id ||
         (identity.store_id && legacyTravelContract.store_id === identity.store_id))
     ) {
-      const formattedValue = new Intl.NumberFormat("pt-BR", {
-        style: "currency",
-        currency: "BRL",
-      }).format((legacyTravelContract.total_value_cents || 0) / 100);
-      const clauses = [
-        {
-          title: "CLÁUSULA 1ª - DO OBJETO E ROTEIRO CONTRATADO",
-          content: `O presente instrumento tem por objeto a intermediação e prestação de serviços de turismo para o destino ${legacyTravelContract.destination || "Não informado"}.\n\nResumo dos serviços inclusos:\n${legacyTravelContract.package_summary || ""}`,
+      const compiledLegacy = compileContractDocument({
+        title: legacyTravelContract.contract_title || "Contrato de Viagem",
+        nicheHint: "tourism",
+        customer: {
+          name: legacyTravelContract.client_name || "Cliente",
+          document: legacyTravelContract.client_document || undefined,
+          email: legacyTravelContract.client_email || undefined,
+          phone: legacyTravelContract.client_phone || undefined,
         },
-        {
-          title: "CLÁUSULA 2ª - DO VALOR E CONDIÇÕES DE PAGAMENTO",
-          content: `Pelos serviços descritos na Cláusula 1ª, o CONTRATANTE (${legacyTravelContract.client_name || "Cliente"}, CPF/CNPJ: ${legacyTravelContract.client_document || "Não informado"}) pagará à CONTRATADA o valor total de ${formattedValue}, sob a seguinte modalidade: ${legacyTravelContract.payment_conditions || "À vista"}.`,
-        },
-        {
-          title: "CLÁUSULA 3ª - DAS REGRAS DE ALTERAÇÃO, CANCELAMENTO E NO-SHOW",
-          content: `Eventuais pedidos de cancelamento, remarcação ou reembolso obedecerão às normas da EMBRATUR (Deliberação Normativa nº 161/85), Código de Defesa do Consumidor e políticas tarifárias dos fornecedores aéreos e hoteleiros.`,
-        },
-      ];
-      const contentMarkdown = clauses.map((c) => `### ${c.title}\n\n${c.content}`).join("\n\n");
+        items: [
+          {
+            title: legacyTravelContract.package_summary || legacyTravelContract.destination || "Pacote Turístico",
+            unit: "pacote",
+            quantity: 1,
+            unitPriceCents: Number(legacyTravelContract.total_value_cents || 0),
+            totalPriceCents: Number(legacyTravelContract.total_value_cents || 0),
+          },
+        ],
+        passengers: Array.isArray(legacyTravelContract.passengers)
+          ? legacyTravelContract.passengers.map((p: any) => ({
+              name: String(p?.name || p?.full_name || "Passageiro"),
+              document: p?.document || p?.cpf || undefined,
+            }))
+          : [],
+        summaryText: legacyTravelContract.package_summary || undefined,
+        totalValueCents: Number(legacyTravelContract.total_value_cents || 0),
+        paymentConditions: legacyTravelContract.payment_conditions || "À vista",
+        travelStartDate: legacyTravelContract.travel_start_date || null,
+        travelEndDate: legacyTravelContract.travel_end_date || null,
+        destination: legacyTravelContract.destination || undefined,
+      });
+      const clauses = compiledLegacy.clauses;
+      const contentMarkdown = compiledLegacy.contentMarkdown;
       const hashBuffer = await crypto.subtle.digest(
         "SHA-256",
         new TextEncoder().encode(contentMarkdown),
@@ -964,23 +1551,39 @@ export const getContractById = createServerFn({ method: "GET" })
           destination: legacyTravelContract.destination,
           travel_start_date: legacyTravelContract.travel_start_date,
           travel_end_date: legacyTravelContract.travel_end_date,
-          package_summary: legacyTravelContract.package_summary,
+          package_summary: compiledLegacy.summaryText,
           total_value_cents: legacyTravelContract.total_value_cents,
           payment_conditions: legacyTravelContract.payment_conditions,
           passengers: legacyTravelContract.passengers || [],
         },
       });
 
-      await supabase.from("contract_versions").insert({
-        contract_id: legacyTravelContract.id,
-        version_number: 1,
-        title: legacyTravelContract.contract_title || "Contrato de Viagem",
-        content_markdown: contentMarkdown,
-        clauses,
-        variables: {},
-        hash_sha256: versionHashHex,
-        is_sealed: legacyTravelContract.status === "signed",
-      });
+      const { data: syncedVersion } = await supabase
+        .from("contract_versions")
+        .insert({
+          contract_id: legacyTravelContract.id,
+          version_number: 1,
+          title: legacyTravelContract.contract_title || "Contrato de Viagem",
+          content_markdown: contentMarkdown,
+          clauses,
+          variables: compiledLegacy.variablesApplied,
+          hash_sha256: versionHashHex,
+          is_sealed: legacyTravelContract.status === "signed",
+        })
+        .select("id")
+        .maybeSingle();
+
+      if (syncedVersion?.id) {
+        await supabase.from("signature_envelopes").insert({
+          contract_version_id: syncedVersion.id,
+          signer_name: legacyTravelContract.client_name || "Cliente",
+          signer_email: legacyTravelContract.client_email || "cliente@waesy.com",
+          signer_phone: legacyTravelContract.client_phone || null,
+          signer_cpf: legacyTravelContract.client_document || null,
+          dispatch_channel: legacyTravelContract.client_phone ? "whatsapp" : "email",
+          status: legacyTravelContract.status === "signed" ? "signed" : "pending",
+        });
+      }
 
       const { data: provisioned } = await supabase
         .from("contracts")
@@ -1015,8 +1618,10 @@ export const getEnvelopeByToken = createServerFn({ method: "GET" })
       .select(
         `
         id, signing_token, status, signed_at, signer_name, signer_email, signer_phone, signer_role,
+        viewed_at, signing_order_index,
         contract_version:contract_version_id (
           id, version_number, title, content_markdown, hash_sha256, sealed_at, signature_fields, page_count,
+          source_file_url, source_file_name, source_file_mime,
           contract:contract_id (id, title, category, verification_code)
         )
         `,
@@ -1028,7 +1633,65 @@ export const getEnvelopeByToken = createServerFn({ method: "GET" })
       return null;
     }
 
-    return envelope;
+    const viewTransition = resolveViewedStatusTransition(envelope.status, envelope.viewed_at);
+    let currentViewedAt = envelope.viewed_at;
+    let currentStatus = envelope.status;
+
+    if (viewTransition.shouldMarkViewed) {
+      const nowIso = new Date().toISOString();
+      const { data: stamped } = await supabase
+        .from("signature_envelopes")
+        .update({
+          viewed_at: currentViewedAt || nowIso,
+          status: viewTransition.nextStatus,
+        })
+        .eq("id", envelope.id)
+        .select("viewed_at, status")
+        .maybeSingle();
+
+      if (stamped) {
+        currentViewedAt = stamped.viewed_at;
+        currentStatus = stamped.status;
+      }
+
+      const cvMeta = envelope.contract_version as { contract?: { id?: string } | null } | null;
+      if (cvMeta?.contract?.id && !envelope.viewed_at) {
+        const { data: cStore } = await supabase
+          .from("contracts")
+          .select("id, store_id")
+          .eq("id", cvMeta.contract.id)
+          .maybeSingle();
+        if (cStore?.store_id) {
+          await recordContractAuditEvent(supabase, {
+            contractId: cStore.id,
+            storeId: cStore.store_id,
+            action: "VIEWED",
+            payloadHash: envelope.id,
+            metadata: {
+              envelope_id: envelope.id,
+              signer_name: envelope.signer_name,
+            },
+          });
+        }
+      }
+    }
+
+    const cv = envelope.contract_version as Record<string, any> | null;
+    const sourceFileSignedUrl = cv?.source_file_url
+      ? await resolveLegalDocumentSignedUrl(supabase, cv.source_file_url)
+      : null;
+
+    return {
+      ...envelope,
+      status: currentStatus,
+      viewed_at: currentViewedAt,
+      contract_version: cv
+        ? {
+            ...cv,
+            sourceFileSignedUrl,
+          }
+        : cv,
+    };
   });
 
 // ─── Reconciliação Automática de Contratos por CPF / E-mail ──────────────────
@@ -1040,7 +1703,7 @@ export const reconcileUserContractsByCpf = createServerFn({ method: "POST" }).ha
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("id, cpf, email")
+    .select("id, cpf")
     .eq("id", identity.id)
     .maybeSingle();
 
@@ -1057,11 +1720,12 @@ export const reconcileUserContractsByCpf = createServerFn({ method: "POST" }).ha
     updatedCount += byCpf?.length || 0;
   }
 
-  if (profile.email) {
+  const profileEmail = (identity as any)?.email || null;
+  if (profileEmail) {
     const { data: byEmail } = await supabase
       .from("signature_envelopes")
       .update({ signer_profile_id: identity.id })
-      .ilike("signer_email", profile.email)
+      .ilike("signer_email", profileEmail)
       .is("signer_profile_id", null)
       .select("id");
     updatedCount += byEmail?.length || 0;
@@ -1095,7 +1759,12 @@ export const listUserEnvelopesAndContracts = createServerFn({ method: "GET" }).h
     if (!identity?.id) return [];
 
     // Executa reconciliação automática defensiva
-    await reconcileUserContractsByCpf().catch(() => {});
+    await reconcileUserContractsByCpf().catch((err) => {
+      console.warn(
+        "[contracts.functions] Falha na reconciliação automática de contratos por CPF:",
+        err instanceof Error ? err.message : err,
+      );
+    });
 
     const { data: envelopes, error } = await supabase
       .from("signature_envelopes")
@@ -1114,12 +1783,12 @@ export const listUserEnvelopesAndContracts = createServerFn({ method: "GET" }).h
       .eq("signer_profile_id", identity.id)
       .order("created_at", { ascending: false });
 
-    if (error || !envelopes) {
+    if (error) {
       console.error("[contracts] Erro ao listar contratos do usuário:", error);
       return [];
     }
 
-    return envelopes.map((env: any) => {
+    const items: UserContractVaultItemDTO[] = (envelopes || []).map((env: any) => {
       const contract = env.contract_version?.contract;
       return {
         envelopeId: env.id,
@@ -1137,6 +1806,56 @@ export const listUserEnvelopesAndContracts = createServerFn({ method: "GET" }).h
         createdAt: env.created_at,
       };
     });
+
+    // Complementar com contratos turísticos canônicos (category = 'tourism') reconciliados por CPF/e-mail/customer_id
+    try {
+      const { data: profile } = await supabase
+        .from("profiles")
+        .select("cpf, full_name")
+        .eq("id", identity.id)
+        .maybeSingle();
+
+      const cleanCpf = String(profile?.cpf || "").replace(/\D/g, "");
+      const cleanEmail = String((identity as any)?.email || "").trim().toLowerCase();
+      const orFilters: string[] = [`customer_id.eq.${identity.id}`];
+      if (cleanCpf.length >= 9) orFilters.push(`metadata->>client_document.ilike.%${cleanCpf}%`);
+      if (cleanEmail && cleanEmail.includes("@")) orFilters.push(`metadata->>client_email.ilike.${cleanEmail}`);
+
+      const { data: tourismContracts } = await supabase
+        .from("contracts")
+        .select("id, title, category, status, verification_code, is_settled, metadata, created_at, store:store_id(name)")
+        .eq("category", "tourism")
+        .or(orFilters.join(","))
+        .order("created_at", { ascending: false })
+        .limit(40);
+
+      const knownContractIds = new Set(items.map((it) => it.contractId).filter(Boolean));
+      for (const tc of tourismContracts || []) {
+        if (!tc?.id || knownContractIds.has(tc.id)) continue;
+        knownContractIds.add(tc.id);
+        const meta = (tc.metadata as Record<string, any>) || {};
+        const isSigned = tc.status === "completed" || tc.status === "signed";
+        items.push({
+          envelopeId: tc.id,
+          contractId: tc.id,
+          title: tc.title || "Contrato de Viagem",
+          category: "tourism",
+          status: isSigned ? "signed" : tc.status === "cancelled" ? "rejected" : "pending",
+          signingToken: tc.verification_code || meta.public_token || tc.id,
+          signedAt: meta.signed_at || null,
+          verificationCode: tc.verification_code || "",
+          hashSha256: meta.content_hash || null,
+          storeName: (tc as any).store?.name || meta.agency_name || null,
+          isSettled: Boolean(tc.is_settled),
+          govBrVerified: false,
+          createdAt: tc.created_at,
+        });
+      }
+    } catch (tourismErr) {
+      console.warn("[contracts] Aviso ao reconciliar contratos de turismo do usuário:", tourismErr);
+    }
+
+    return items;
   },
 );
 
@@ -1175,11 +1894,11 @@ export const getUserSavedSignature = createServerFn({ method: "GET" }).handler(a
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("saved_signature_url")
+    .select("saved_signature_url, saved_initials_url")
     .eq("id", identity.id)
     .maybeSingle();
 
-  return { savedSignature: profile?.saved_signature_url || null };
+  return { savedSignature: profile?.saved_signature_url || profile?.saved_initials_url || null };
 });
 
 // ─── Verificação Pública de Ativação do Assinador GOV.BR ───────────────────────
@@ -1462,62 +2181,68 @@ export const generateContractFromOrder = createServerFn({ method: "POST" })
     const clientPhone = customer.phone || "";
     const clientEmail = customer.email || "";
 
-    // Formata tabela de itens a partir de items_snapshot
+    // Formata tabela GFM estruturada de itens a partir de items_snapshot
     const items = Array.isArray(order.items_snapshot) ? order.items_snapshot : [];
-    const itemsTable =
+    const compiledItems =
       items.length > 0
-        ? items
-            .map(
-              (it: any) =>
-                `• ${it.quantity || 1}x ${it.title || it.name || "Item"} — R$ ${(Number(it.price_cents || it.total_cents || 0) / 100).toFixed(2)}`,
-            )
-            .join("\n")
-        : "• Produtos e serviços descritos no pedido de venda.";
-
-    const valorTotalFormatado = `R$ ${(Number(order.total_cents || 0) / 100).toFixed(2)}`;
-    const dataExtenso = new Intl.DateTimeFormat("pt-BR", { dateStyle: "long" }).format(new Date());
-
-    // Template com Variáveis Inteligentes e Campos Dinâmicos
-    const baseTemplate = `# {{titulo}}
-
-**CONTRATADA:** {{empresa_nome}}
-**CONTRATANTE:** {{cliente_nome}}, CPF/Documento: {{cpf}}
-**CONTATO:** {{telefone}} | {{email}}
-
----
-
-### CLÁUSULA 1ª — DO PEDIDO E OBJETO
-O presente instrumento formaliza a aquisição e o fornecimento dos seguintes itens discriminados no pedido nº ${order.id}:
-
-{{tabela_itens}}
-
-### CLÁUSULA 2ª — DO VALOR TOTAL E CONDIÇÕES DE PAGAMENTO
-O valor total ajustado entre as partes é de **{{valor_total}}**, liquidado e ajustado conforme as condições pactuadas na transação comercial.
-
-### CLÁUSULA 3ª — DA CONFISSÃO DE DÍVIDA E CONFORMIDADE LEGAL
-O presente instrumento constitui título executivo extrajudicial (Art. 784, III do Código de Processo Civil), respaldado pela Medida Provisória nº 2.200-2/2001 e Lei Federal nº 14.063/2020 para assinaturas eletrônicas avançadas.
-
-### CLÁUSULA 4ª — DA PRIVACIDADE E PROTEÇÃO DE DADOS (LGPD)
-As partes comprometem-se a proteger mutuamente os dados cadastrais trocados em estrita observância à Lei Geral de Proteção de Dados (Lei nº 13.709/2018).
-
-### ELEIÇÃO DE FORO
-As partes elegem o foro de domicílio do consumidor para dirimir eventuais controvérsias decorrentes deste instrumento.
-
-Data de emissão: {{data_extenso}}`;
+        ? items.map((it: any) => {
+            const qty = Number(it.quantity || 1);
+            const unitCents = Number(it.unit_price_cents || it.price_cents || 0);
+            const totalCents = Number(it.total_cents ?? unitCents * qty);
+            return {
+              title: String(it.title || it.name || "Item"),
+              sku: it.sku || undefined,
+              unit: it.unit || "un",
+              quantity: qty,
+              unitPriceCents: unitCents || (qty > 0 ? Math.round(totalCents / qty) : totalCents),
+              totalPriceCents: totalCents,
+            };
+          })
+        : [
+            {
+              title: `Pedido Comercial #${order.id.slice(0, 8)}`,
+              unit: "pedido",
+              quantity: 1,
+              unitPriceCents: Number(order.total_cents || 0),
+              totalPriceCents: Number(order.total_cents || 0),
+            },
+          ];
 
     const title = input.templateTitle || `Contrato Comercial · Pedido #${order.id.slice(0, 8)}`;
-
-    const contentMarkdown = interpolateContractVariables(baseTemplate, {
-      titulo: title,
-      empresa_nome: (order.store as any)?.name || "Estabelecimento Parceiro Waesy",
-      cliente_nome: clientName,
-      cpf: clientCpf || "Identificado na assinatura",
-      telefone: clientPhone || "Não informado",
-      email: clientEmail || "Não informado",
-      tabela_itens: itemsTable,
-      valor_total: valorTotalFormatado,
-      data_extenso: dataExtenso,
+    const compiledOrderDoc = compileContractDocument({
+      title,
+      issuer: {
+        name: (order.store as any)?.name || "Estabelecimento Parceiro Waesy",
+      },
+      customer: {
+        name: clientName,
+        document: clientCpf || "Identificado na assinatura",
+        phone: clientPhone || "Não informado",
+        email: clientEmail || "Não informado",
+        address: customer.address || "",
+      },
+      items: compiledItems,
+      customFields:
+        customer.custom_fields && typeof customer.custom_fields === "object"
+          ? customer.custom_fields
+          : undefined,
+      totalValueCents: Number(order.total_cents || 0),
+      paymentConditions: String(customer.payment_method || "Conforme condições da compra"),
     });
+    const contentMarkdown = compiledOrderDoc.contentMarkdown;
+
+    // Idempotência: evita duplicar contrato para o mesmo pedido
+    const { data: existingOrderContract } = await supabase
+      .from("contracts")
+      .select("id")
+      .eq("order_id", order.id)
+      .eq("store_id", order.store_id)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (existingOrderContract?.id) {
+      return { success: true, contractId: existingOrderContract.id, alreadyExists: true };
+    }
 
     // Cria o contrato no banco
     const { data: contract, error: cErr } = await supabase
@@ -1641,6 +2366,18 @@ export const generateContractFromDeal = createServerFn({ method: "POST" })
   .validator(
     z.object({
       dealId: z.string().uuid(),
+      templateId: z.string().optional(),
+      sectionConfig: z
+        .object({
+          showItemsTable: z.boolean().optional(),
+          showSpecsTable: z.boolean().optional(),
+          showItineraryTable: z.boolean().optional(),
+          showPassengersTable: z.boolean().optional(),
+          showFinancialTable: z.boolean().optional(),
+          showCustomFieldsTable: z.boolean().optional(),
+          includeLegalClauses: z.boolean().optional(),
+        })
+        .optional(),
     }),
   )
   .handler(async ({ data: input }) => {
@@ -1654,7 +2391,7 @@ export const generateContractFromDeal = createServerFn({ method: "POST" })
         `
         id, classified_id, buyer_id, seller_id, proposed_price_cents, installments_count,
         deal_type, terms, start_date, end_date, nights_count,
-        classified:classified_id (id, title, category, location_name, attributes),
+        classified:classified_id (id, store_id, title, category, location_name, attributes),
         buyer:buyer_id (id, full_name, phone, email, document),
         seller:seller_id (id, full_name, phone, email, document)
       `,
@@ -1671,79 +2408,184 @@ export const generateContractFromDeal = createServerFn({ method: "POST" })
     const buyer = (deal.buyer as any) || {};
     const seller = (deal.seller as any) || {};
     const classified = (deal.classified as any) || {};
+    const attrs =
+      classified.attributes && typeof classified.attributes === "object"
+        ? (classified.attributes as Record<string, unknown>)
+        : {};
+
+    const [{ data: dealEvents }, { data: storeRow }] = await Promise.all([
+      supabase
+        .from("deal_events")
+        .select("event_type, payload, created_at")
+        .eq("deal_id", deal.id)
+        .order("created_at", { ascending: true })
+        .limit(20),
+      classified.store_id
+        ? supabase
+            .from("stores")
+            .select("id, name, cnpj, address, city, state, phone, email, primary_niche_id, settings")
+            .eq("id", classified.store_id)
+            .maybeSingle()
+        : Promise.resolve({ data: null }),
+    ]);
+
+    const rawEventCustom: Record<string, unknown> = {};
+    for (const ev of dealEvents || []) {
+      const payload =
+        ev.payload && typeof ev.payload === "object" ? (ev.payload as Record<string, any>) : {};
+      Object.assign(
+        rawEventCustom,
+        normalizeCustomFieldMap(payload.custom_answers || {}),
+        normalizeCustomFieldMap(payload.structured_selection || {}),
+      );
+    }
+
+    const scalarAttrs: Record<string, unknown> = {};
+    const specs: Array<{ label: string; value: string }> = [
+      { label: "Modalidade", value: deal.deal_type === "rental" ? "Locação / Reserva" : "Compra e Venda" },
+      { label: "Localização", value: String(classified.location_name || "Local acordado") },
+    ];
+    if (deal.start_date || deal.end_date) {
+      const startLabel = deal.start_date
+        ? new Date(deal.start_date).toLocaleDateString("pt-BR")
+        : "A definir";
+      const endLabel = deal.end_date
+        ? new Date(deal.end_date).toLocaleDateString("pt-BR")
+        : "A definir";
+      specs.push({
+        label: "Período",
+        value: `${startLabel} a ${endLabel}${deal.nights_count ? ` (${deal.nights_count} diária(s))` : ""}`,
+      });
+    }
+    for (const [k, v] of Object.entries(attrs)) {
+      if (v === null || v === undefined || v === "") continue;
+      if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") {
+        scalarAttrs[k] = v;
+        specs.push({
+          label: formatDynamicFieldLabel(k),
+          value: formatFieldPrimitiveValue(v),
+        });
+      }
+    }
+
+    const mergedCustomFields = normalizeCustomFieldMap({
+      ...scalarAttrs,
+      ...rawEventCustom,
+    });
 
     const isRental = deal.deal_type === "rental";
-    const category = isRental ? "real_estate_rental" : "general_deal";
+    const resolvedNicheHint =
+      (storeRow as any)?.primary_niche_id ||
+      ((storeRow as any)?.settings && typeof (storeRow as any).settings === "object"
+        ? ((storeRow as any).settings as any).niche_id || ((storeRow as any).settings as any).niche
+        : undefined) ||
+      attrs.niche_id ||
+      (classified.category === "vehicle" || classified.category === "vehicles"
+        ? "automotive"
+        : isRental || classified.category === "real_estate"
+        ? "real_estate"
+        : classified.category || "general_deal");
+
     const title = isRental
       ? `Contrato de Locação — ${classified.title || "Imóvel"}`
       : `Contrato de Compra e Venda — ${classified.title || "Acordo"}`;
 
-    const valorFormatado = `R$ ${(Number(deal.proposed_price_cents || 0) / 100).toFixed(2)}`;
-    const dataExtenso = new Intl.DateTimeFormat("pt-BR", { dateStyle: "long" }).format(new Date());
+    const totalCents = Number(deal.proposed_price_cents || 0);
+    const qty = isRental && Number(deal.nights_count || 0) > 1 ? Number(deal.nights_count) : 1;
+    const unitCents = qty > 1 ? Math.round(totalCents / qty) : totalCents;
+    const installmentsCount = Math.max(1, Number(deal.installments_count || 1));
+    const perInstallmentCents = Math.round(totalCents / installmentsCount);
+    const installments =
+      installmentsCount > 1 && installmentsCount <= 24
+        ? Array.from({ length: installmentsCount }, (_, idx) => ({
+            installmentNumber: `${idx + 1}/${installmentsCount}`,
+            dueDate: idx === 0 ? "Na assinatura" : `${idx * 30} dias`,
+            amountCents:
+              idx === installmentsCount - 1
+                ? totalCents - perInstallmentCents * (installmentsCount - 1)
+                : perInstallmentCents,
+            method: "Conforme negociação",
+          }))
+        : [];
 
-    let contentMarkdown = "";
-    if (isRental) {
-      contentMarkdown = `INSTRUMENTO PARTICULAR DE LOCAÇÃO E RESERVA
+    const compiledDeal = compileContractDocument({
+      title,
+      nicheHint: resolvedNicheHint,
+      templateId: input.templateId || undefined,
+      sectionConfig: input.sectionConfig,
+      issuer: {
+        name: (storeRow as any)?.name || seller.full_name || "Contratado / Vendedor",
+        document: (storeRow as any)?.cnpj || seller.document || "Não informado",
+        address: (storeRow as any)?.address || "",
+        cityState: [(storeRow as any)?.city, (storeRow as any)?.state].filter(Boolean).join(" / "),
+        phone: (storeRow as any)?.phone || seller.phone || "",
+        email: (storeRow as any)?.email || seller.email || "",
+      },
+      customer: {
+        name: buyer.full_name || "Comprador / Locatário",
+        document: buyer.document || "Não informado",
+        phone: buyer.phone || "",
+        email: buyer.email || "",
+      },
+      items: [
+        {
+          title: classified.title || (isRental ? "Locação / Reserva" : "Produto / Serviço"),
+          unit: isRental ? "diária/período" : "un",
+          quantity: qty,
+          unitPriceCents: unitCents,
+          totalPriceCents: totalCents,
+        },
+      ],
+      specs,
+      installments,
+      customFields: mergedCustomFields,
+      totalValueCents: totalCents,
+      paymentConditions:
+        deal.terms ||
+        `Valor ajustado em ${installmentsCount}x parcela(s) conforme aceite registrado no ecossistema Waesy.`,
+      travelStartDate: deal.start_date || null,
+      travelEndDate: deal.end_date || null,
+      destination: classified.location_name || null,
+    });
 
-1. PARTES CONTRATANTES
-LOCADOR (Proprietário): ${seller.full_name || "Proprietário"} — CPF/Doc: ${seller.document || "Não informado"}
-LOCATÁRIO (Hóspede/Inquilino): ${buyer.full_name || "Inquilino"} — CPF/Doc: ${buyer.document || "Não informado"}
+    const category = isRental
+      ? "real_estate_rental"
+      : compiledDeal.nicheId === "automotive"
+      ? "vehicle_sale"
+      : compiledDeal.nicheId === "tourism"
+      ? "tourism"
+      : "general_deal";
+    const contentMarkdown = compiledDeal.contentMarkdown;
 
-2. OBJETO DO CONTRATO
-Imóvel / Acomodação: ${classified.title || "Imóvel"}
-Localização: ${classified.location_name || "Conforme cadastro no anúncio"}
-Período: ${deal.start_date ? new Date(deal.start_date).toLocaleDateString("pt-BR") : "A definir"} a ${deal.end_date ? new Date(deal.end_date).toLocaleDateString("pt-BR") : "A definir"} (${deal.nights_count || 1} diária(s)/período)
-
-3. VALOR E FORMA DE PAGAMENTO
-Valor Total Ajustado: ${valorFormatado}
-Condições: ${deal.terms || "Pagamento acordado entre as partes na plataforma Waesy."}
-
-4. DISPOSIÇÕES GERAIS
-O Locatário declara que vistoriou o imóvel e se compromete a conservá-lo, respondendo por quaisquer danos.
-
-Data: ${dataExtenso}
-
-____________________________________
-Assinatura do Locatário: ${buyer.full_name || "Locatário"}
-
-____________________________________
-Assinatura do Locador: ${seller.full_name || "Locador"}`;
-    } else {
-      contentMarkdown = `INSTRUMENTO PARTICULAR DE COMPRA, VENDA E TRANSAÇÃO
-
-1. PARTES CONTRATANTES
-VENDEDOR: ${seller.full_name || "Vendedor"} — CPF/Doc: ${seller.document || "Não informado"}
-COMPRADOR: ${buyer.full_name || "Comprador"} — CPF/Doc: ${buyer.document || "Não informado"}
-
-2. OBJETO DO NEGÓCIO
-Item / Negócio: ${classified.title || "Produto / Serviço"}
-Localização: ${classified.location_name || "Local acordado"}
-
-3. PREÇO E CONDIÇÕES
-Valor Total: ${valorFormatado} em ${deal.installments_count || 1}x parcela(s).
-Termos Específicos: ${deal.terms || "Negociação formalizada e aceita através do ecossistema Waesy."}
-
-4. DECLARAÇÃO DE VONTADE
-As partes firmam o presente contrato de comum acordo, com plena eficácia legal nos termos do Art. 10 da MP 2.200-2/2001 e Lei 14.063/2020.
-
-Data: ${dataExtenso}
-
-____________________________________
-Assinatura do Comprador: ${buyer.full_name || "Comprador"}
-
-____________________________________
-Assinatura do Vendedor: ${seller.full_name || "Vendedor"}`;
+    // Idempotência: evita duplicar contrato para o mesmo deal
+    const { data: existingDealContract } = await supabase
+      .from("contracts")
+      .select("id")
+      .eq("deal_id", deal.id)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (existingDealContract?.id) {
+      return { success: true, contractId: existingDealContract.id, alreadyExists: true };
     }
 
     const { data: contract, error: cErr } = await supabase
       .from("contracts")
       .insert({
         creator_id: identity.id,
+        store_id: classified.store_id || null,
         deal_id: deal.id,
         title,
         category,
         status: "draft",
         current_version: 1,
+        metadata: {
+          source: "deal",
+          deal_id: deal.id,
+          classified_id: classified.id || null,
+          package_summary: compiledDeal.summaryText,
+          template_id: compiledDeal.templateIdUsed,
+        },
       })
       .select()
       .single();
@@ -1770,6 +2612,8 @@ Assinatura do Vendedor: ${seller.full_name || "Vendedor"}`;
           version_number: 1,
           title,
           content_markdown: contentMarkdown,
+          clauses: compiledDeal.clauses,
+          variables: compiledDeal.variablesApplied,
           hash_sha256: hashHex,
           signature_fields: autoFields,
           page_count: 1,
@@ -1859,7 +2703,7 @@ export const settleContractAndIssueDischarge = createServerFn({ method: "POST" }
   )
   .handler(async ({ data: input }) => {
     const supabase = getServerClient();
-    const identity = await getIdentity();
+    const identity = await getServerIdentity();
     if (!identity?.id) throw new Error("Não autenticado.");
 
     // Busca o contrato
@@ -1870,6 +2714,7 @@ export const settleContractAndIssueDischarge = createServerFn({ method: "POST" }
       .single();
 
     if (cErr || !contract) throw new Error("Contrato não encontrado.");
+    assertStoreAccess(identity, STAFF_ROLES, contract.store_id);
 
     const nowIso = new Date().toISOString();
     const dischargePayload = `DISCHARGE|CONTRACT:${contract.id}|STORE:${contract.store_id}|AT:${nowIso}|NOTES:${input.notes || "NONE"}`;
@@ -2021,7 +2866,7 @@ export const getOrPrepareCountertopEnvelope = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { contractId, signerName, signerCpf } = data;
     const supabase = getServerClient();
-    const identity = await getIdentity();
+    const identity = await getServerIdentity();
     if (!identity?.id) throw new Error("Acesso não autenticado.");
 
     // Busca o contrato e sua versão ativa
@@ -2029,7 +2874,7 @@ export const getOrPrepareCountertopEnvelope = createServerFn({ method: "POST" })
       .from("contracts")
       .select(
         `
-        id, title, category, status, verification_code,
+        id, store_id, title, category, status, verification_code,
         versions:contract_versions (
           id, version_number, title, content_markdown, clauses,
           envelopes:signature_envelopes (*)
@@ -2040,6 +2885,7 @@ export const getOrPrepareCountertopEnvelope = createServerFn({ method: "POST" })
       .single();
 
     if (cErr || !contract) throw new Error("Contrato não encontrado.");
+    assertStoreAccess(identity, STAFF_ROLES, contract.store_id);
 
     const versions = (contract.versions || []).sort(
       (a: any, b: any) => (b.version_number || 0) - (a.version_number || 0)
@@ -2067,10 +2913,7 @@ export const getOrPrepareCountertopEnvelope = createServerFn({ method: "POST" })
     }
 
     // Caso não exista envelope prévio, emite envelope presencial imediato
-    const signingToken =
-      Math.random().toString(36).substring(2, 15) +
-      Math.random().toString(36).substring(2, 15) +
-      Date.now().toString(36);
+    const signingToken = crypto.randomUUID().replace(/-/g, "");
 
     const { data: newEnv, error: envErr } = await supabase
       .from("signature_envelopes")

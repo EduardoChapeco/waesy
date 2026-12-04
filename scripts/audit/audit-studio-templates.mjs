@@ -1,21 +1,31 @@
-import { createServer } from "vite";
+import { build } from "esbuild";
 import fs from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
+import { pathToFileURL } from "node:url";
 
 const projectRoot = process.cwd();
 const outputArg = process.argv.find((arg) => arg.startsWith("--output="))?.slice("--output=".length);
 const outputPath = path.resolve(projectRoot, outputArg || "docs/builder/template-audit-report.json");
-const server = await createServer({
-  configFile: path.resolve(projectRoot, "vite.config.ts"),
-  root: projectRoot,
-  server: { middlewareMode: true },
-  appType: "custom",
-  logLevel: "error",
-});
+const tmpBundle = path.resolve(projectRoot, `.audit/.tmp-studio-audit-${process.pid}.mjs`);
+await fs.mkdir(path.dirname(tmpBundle), { recursive: true });
 
 try {
-  const module = await server.ssrLoadModule("/src/lib/builder/studio-template-audit.ts");
+  await build({
+    entryPoints: [path.resolve(projectRoot, "src/lib/builder/studio-template-audit.ts")],
+    outfile: tmpBundle,
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    jsx: "automatic",
+    alias: {
+      "@": path.resolve(projectRoot, "src"),
+    },
+    packages: "external",
+    logLevel: "error",
+  });
+
+  const module = await import(pathToFileURL(tmpBundle).href);
   const report = module.auditAllStudioTemplates();
   await fs.mkdir(path.dirname(outputPath), { recursive: true });
   await fs.writeFile(outputPath, `${JSON.stringify(report, null, 2)}\n`, "utf8");
@@ -32,5 +42,5 @@ try {
 
   if (report.summary.publishableFailed > 0) process.exitCode = 1;
 } finally {
-  await server.close();
+  await fs.rm(tmpBundle, { force: true }).catch(() => {});
 }

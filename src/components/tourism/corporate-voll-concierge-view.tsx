@@ -35,6 +35,11 @@ interface CorporateVollConciergeViewProps {
   companyAccount?: any;
   companyName?: string;
   userName?: string;
+  agencyName?: string;
+  agencyId?: string;
+  corporatePortalUrl?: string;
+  corporatePortalLabel?: string;
+  isBrandedApp?: boolean;
   className?: string;
   /** WhatsApp da agencia (somente digitos). Sem valor, o concierge fica oculto. */
   whatsappNumber?: string;
@@ -44,6 +49,11 @@ export function CorporateVollConciergeView({
   companyAccount,
   companyName,
   userName = "Viajante Corporativo",
+  agencyName = "Agência Parceira",
+  agencyId,
+  corporatePortalUrl,
+  corporatePortalLabel = "Abrir App de Viagens Corporativas",
+  isBrandedApp = false,
   className,
   whatsappNumber,
 }: CorporateVollConciergeViewProps) {
@@ -65,7 +75,7 @@ export function CorporateVollConciergeView({
 
     // Redireciona com mensagem pré-formatada para o WhatsApp corporativo da agência
     const encoded = encodeURIComponent(
-      `Olá, Excelência Tour! Sou ${userName} da empresa ${companyName || "Parceira"} e gostaria de suporte para minha viagem: ${conciergeMsg}`
+      `Olá, ${agencyName}! Sou ${userName} da empresa ${companyName || "Parceira"} e gostaria de suporte para minha viagem: ${conciergeMsg}`
     );
     window.open(`https://wa.me/${whatsappNumber.replace(/\D/g, "")}?text=${encoded}`, "_blank", "noopener,noreferrer");
     setConciergeMsg("");
@@ -79,16 +89,23 @@ export function CorporateVollConciergeView({
       return;
     }
 
+    const resolvedCompanyId = companyAccount?.company_id || companyAccount?.id;
+    const resolvedAgencyId = agencyId || companyAccount?.agency_id;
+    if (!resolvedCompanyId || !resolvedAgencyId) {
+      toast.error("Acesse ou cadastre sua conta empresarial para concluir o vínculo corporativo automático.");
+      return;
+    }
+
     setIsSubmittingLink(true);
     try {
       // Disparo real para a Server Function de homologação corporativa B2B
       await requestCompanyAgencyLink({
         data: {
-          companyId: companyAccount?.company_id || companyAccount?.id || "00000000-0000-0000-0000-000000000001",
-          agencyId: companyAccount?.agency_id || "00000000-0000-0000-0000-000000000002",
+          companyId: resolvedCompanyId,
+          agencyId: resolvedAgencyId,
         },
       });
-      toast.success("Solicitação de vínculo corporativo enviada à Excelência Tour! Entraremos em contato para homologar a linha de crédito.");
+      toast.success(`Solicitação de vínculo corporativo enviada para ${agencyName}! Entraremos em contato para homologar a linha de crédito.`);
       setLinkDialogOpen(false);
       setCnpj("");
       setTradeName("");
@@ -137,19 +154,33 @@ export function CorporateVollConciergeView({
           </div>
         </div>
 
-        {/* Acesso ao Painel Completo do Workspace */}
-        <div className="flex items-center gap-2">
-          {isLinked ? (
+        {/* Acesso ao Painel Completo do Workspace ou Portal Externo */}
+        <div className="flex items-center flex-wrap gap-2">
+          {corporatePortalUrl && (
             <Button
               asChild
-              className="h-11 min-h-11 px-4 rounded-lg bg-orange-600 hover:bg-orange-700 text-primary-foreground font-bold text-xs gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-11 min-h-11 px-4 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-xs gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <Link to="/workspace/empresa/viagens">
-                <Buildings size={16} weight="bold" />
-                <span>Painel Corporativo Completo</span>
+              <a href={corporatePortalUrl} target="_blank" rel="noopener noreferrer">
+                <Briefcase size={16} weight="bold" />
+                <span>{corporatePortalLabel}</span>
                 <ArrowRight size={14} />
-              </Link>
+              </a>
             </Button>
+          )}
+          {isLinked ? (
+            !isBrandedApp && (
+              <Button
+                asChild
+                className="h-11 min-h-11 px-4 rounded-lg bg-orange-600 hover:bg-orange-700 text-primary-foreground font-bold text-xs gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <Link to="/workspace/empresa/viagens">
+                  <Buildings size={16} weight="bold" />
+                  <span>Painel Corporativo Completo</span>
+                  <ArrowRight size={14} />
+                </Link>
+              </Button>
+            )
           ) : (
             <Button
               type="button"
@@ -168,7 +199,7 @@ export function CorporateVollConciergeView({
         <div className="rounded-xl border border-dashed border-orange-500/40 bg-orange-500/5 p-5 space-y-4">
           <div className="space-y-1">
             <span className="text-xs font-extrabold uppercase tracking-wider text-orange-600 px-2 py-1 rounded-full bg-orange-500/10 inline-block">
-              Solução Corporativa Waesy & Excelência Tour
+              Solução Corporativa · {agencyName}
             </span>
             <h3 className="text-sm sm:text-base font-bold text-foreground">
               Simplifique 100% das viagens a trabalho da sua equipe
@@ -212,15 +243,17 @@ export function CorporateVollConciergeView({
             >
               Solicitar Associação da Empresa
             </Button>
-            <Button
-              asChild
-              variant="outline"
-              className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-ring w-full sm:w-auto"
-            >
-              <Link to="/workspace/empresa/viagens">
-                Conhecer Recursos Corporativos
-              </Link>
-            </Button>
+            {!isBrandedApp && (
+              <Button
+                asChild
+                variant="outline"
+                className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-ring w-full sm:w-auto"
+              >
+                <Link to="/workspace/empresa/viagens">
+                  Conhecer Recursos Corporativos
+                </Link>
+              </Button>
+            )}
           </div>
         </div>
       )}
@@ -331,14 +364,37 @@ export function CorporateVollConciergeView({
 
       </div>
 
-      {/* ── Vitrine Corporativa B2B Wooba: Locação de Carros (3 diárias / Faturado) ── */}
-      {(selectedQuickModule === "aluguel" || Boolean(selectedQuickModule)) && (
+      {/* ── Vitrine Corporativa B2B Wooba: Locação de Carros (apenas módulo Aluguel) ── */}
+      {selectedQuickModule === "aluguel" && (
         <div className="pt-2 border-t border-border/40">
           <CarRentalShowcaseRail
             mode="b2b"
-            title="Precisa de um carro?"
+            title="Locação Corporativa de Veículos"
             initialDays={3}
+            isBrandedApp={isBrandedApp}
           />
+        </div>
+      )}
+
+      {selectedQuickModule && selectedQuickModule !== "aluguel" && (
+        <div className="pt-2 border-t border-border/40">
+          <div className="rounded-xl border border-border bg-muted/20 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-1">
+              <span className="text-xs font-bold text-foreground block">
+                Atendimento Corporativo: {selectedQuickModule.replace(/_/g, " ").toUpperCase()}
+              </span>
+              <p className="text-xs text-muted-foreground">
+                {isLinked
+                  ? "Acesse o Painel Corporativo da Empresa para solicitações com política e alçada de aprovação."
+                  : "Solicite o vínculo B2B ou envie sua demanda diretamente ao Concierge Corporativo abaixo."}
+              </p>
+            </div>
+            {isLinked && (
+              <Button asChild className="h-11 min-h-11 px-4 text-xs font-bold shrink-0">
+                <a href="/workspace/empresa/viagens">Abrir Painel da Empresa</a>
+              </Button>
+            )}
+          </div>
         </div>
       )}
 
@@ -350,7 +406,7 @@ export function CorporateVollConciergeView({
           <div className="flex items-center gap-2">
             <ChatCircleDots size={18} className="text-orange-500" weight="bold" />
             <span className="text-xs font-bold text-foreground">
-              Concierge de Viagens Excelência Tour
+              Concierge de Viagens · {agencyName}
             </span>
           </div>
           <span className="text-xs text-muted-foreground">

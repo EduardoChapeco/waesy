@@ -81,38 +81,50 @@ function AdminAdsNetworkPage() {
 
   // Form states para o Hub de Integração
   const [takeRateInput, setTakeRateInput] = useState(20);
+  const [metaAppIdInput, setMetaAppIdInput] = useState("");
+  const [metaAppSecretInput, setMetaAppSecretInput] = useState("");
+  const [metaVerifyTokenInput, setMetaVerifyTokenInput] = useState("");
   const [metaTokenInput, setMetaTokenInput] = useState("");
   const [metaAdAccountInput, setMetaAdAccountInput] = useState("");
+  const [metaPageIdInput, setMetaPageIdInput] = useState("");
   const [metaPixelInput, setMetaPixelInput] = useState("");
+  const [googleClientIdInput, setGoogleClientIdInput] = useState("");
+  const [googleClientSecretInput, setGoogleClientSecretInput] = useState("");
   const [googleDevTokenInput, setGoogleDevTokenInput] = useState("");
+  const [googleLoginCustomerInput, setGoogleLoginCustomerInput] = useState("");
   const [googleCustomerInput, setGoogleCustomerInput] = useState("");
+  const [googleConversionActionInput, setGoogleConversionActionInput] = useState("");
 
   const { data: metrics } = useQuery({
     queryKey: ["admin-ads-metrics"],
     queryFn: () => getAdNetworkTreasuryMetrics(),
     initialData: initialMetrics,
-    refetchInterval: 15_000,
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
   });
 
   const { data: campaigns = [] } = useQuery({
     queryKey: ["admin-ads-campaigns", statusFilter],
     queryFn: () => listAllNetworkCampaignsAdmin({ data: { status: statusFilter, limit: 50 } }),
     initialData: initialCampaigns,
-    refetchInterval: 15_000,
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
   });
 
   const { data: globalConfig } = useQuery({
     queryKey: ["admin-global-ad-config"],
     queryFn: () => getGlobalAdNetworkConfig(),
     initialData: initialConfig,
-    refetchInterval: 30_000,
+    refetchInterval: 120_000,
+    refetchOnWindowFocus: true,
   });
 
   const { data: ledgerEntries = [] } = useQuery({
     queryKey: ["admin-ad-ledger", selectedCampaignForLedger],
     queryFn: () => listAdLedgerEntries({ data: { campaignId: selectedCampaignForLedger || undefined, limit: 100 } }),
     enabled: activeViewTab === "ledger" || !!selectedCampaignForLedger,
-    refetchInterval: 15_000,
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
   });
 
   const toggleCampaignMutation = useMutation({
@@ -134,11 +146,19 @@ function AdminAdsNetworkPage() {
       return await updateGlobalAdNetworkConfig({
         data: {
           take_rate: Number(takeRateInput) / 100,
+          meta_app_id: metaAppIdInput || undefined,
+          meta_app_secret: metaAppSecretInput || undefined,
+          meta_webhook_verify_token: metaVerifyTokenInput || undefined,
           meta_access_token: metaTokenInput || undefined,
           meta_ad_account_id: metaAdAccountInput || undefined,
+          meta_page_id: metaPageIdInput || undefined,
           meta_pixel_id: metaPixelInput || undefined,
+          google_client_id: googleClientIdInput || undefined,
+          google_client_secret: googleClientSecretInput || undefined,
           google_developer_token: googleDevTokenInput || undefined,
+          google_login_customer_id: googleLoginCustomerInput || undefined,
           google_customer_id: googleCustomerInput || undefined,
+          google_conversion_action_id: googleConversionActionInput || undefined,
         },
       });
     },
@@ -156,10 +176,18 @@ function AdminAdsNetworkPage() {
   const handleOpenConfig = () => {
     if (globalConfig) {
       setTakeRateInput(Math.round((globalConfig.take_rate || 0.20) * 100));
+      setMetaAppIdInput((globalConfig as any).meta_app_id || "");
       setMetaAdAccountInput(globalConfig.meta_ad_account_id || "");
+      setMetaPageIdInput((globalConfig as any).meta_page_id || "");
       setMetaPixelInput(globalConfig.meta_pixel_id || "");
+      setGoogleClientIdInput((globalConfig as any).google_client_id || "");
+      setGoogleLoginCustomerInput((globalConfig as any).google_login_customer_id || "");
       setGoogleCustomerInput(globalConfig.google_customer_id || "");
+      setGoogleConversionActionInput((globalConfig as any).google_conversion_action_id || "");
+      setMetaAppSecretInput("");
+      setMetaVerifyTokenInput("");
       setMetaTokenInput("");
+      setGoogleClientSecretInput("");
       setGoogleDevTokenInput("");
     }
     setIsConfigModalOpen(true);
@@ -287,22 +315,22 @@ function AdminAdsNetworkPage() {
 
       {/* ── 3. Hub de Integração Global (Bento Card Spatial UI) ── */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 px-4 sm:px-0">
-        <div className="md:col-span-2 p-5 rounded-lg border border-border/60 bg-card space-y-4">
+        <div className="md:col-span-2 p-5 rounded-lg border border-border bg-card space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <div className="size-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
+              <div className="size-8 rounded-lg bg-muted text-foreground flex items-center justify-center">
                 <Sliders className="size-4" />
               </div>
               <div>
-                <h3 className="text-sm font-bold text-foreground">Hub de Integração Ad-Tech</h3>
-                <p className="text-xs text-muted-foreground">Tokens globais e taxa de retenção da plataforma</p>
+                <h3 className="text-sm font-bold text-foreground">Integrações de Anúncios</h3>
+                <p className="text-xs text-muted-foreground">Tokens globais e taxa de retenção</p>
               </div>
             </div>
             <Button
               variant="outline"
               size="sm"
               onClick={handleOpenConfig}
-              className="rounded-lg text-xs font-semibold h-8.5 gap-2 cursor-pointer min-h-11 sm:min-h-0"
+              className="rounded-lg text-xs font-semibold h-11 min-h-11 gap-2 cursor-pointer"
             >
               <Settings className="size-3.5" /> Configurar Credenciais
             </Button>
@@ -310,7 +338,7 @@ function AdminAdsNetworkPage() {
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
             {/* Take Rate */}
-            <div className="p-3 rounded-lg bg-muted/30 border border-border/40 space-y-1">
+            <div className="p-3 rounded-lg bg-muted border border-border space-y-1">
               <span className="text-2xs text-muted-foreground font-medium">Taxa de Arbitragem</span>
               <p className="text-base font-bold font-mono text-foreground">
                 {Math.round((globalConfig?.take_rate ?? 0.20) * 100)}% Waesy
@@ -437,7 +465,11 @@ function AdminAdsNetworkPage() {
           <>
             {/* Mobile View: WhatsApp List Pattern */}
             <div className="block sm:hidden bg-card border-y border-border/40 divide-y divide-border/30">
-              {filteredCampaigns.length > 0 ? (
+              {filteredCampaigns.length === 0 ? (
+                <div className="py-8 text-center text-xs text-muted-foreground px-4">
+                  Nenhuma campanha ativa no momento.
+                </div>
+              ) : (
                 filteredCampaigns.map((c: any) => (
                   <div
                     key={c.id}
@@ -499,10 +531,6 @@ function AdminAdsNetworkPage() {
                     </div>
                   </div>
                 ))
-              ) : (
-                <div className="py-8 text-center text-xs text-muted-foreground px-4">
-                  Nenhuma campanha ativa no momento.
-                </div>
               )}
             </div>
 
@@ -741,37 +769,80 @@ function AdminAdsNetworkPage() {
             {/* Meta Marketing API */}
             <div className="p-4 rounded-lg bg-muted/20 border border-border/40 space-y-3">
               <span className="text-xs font-bold text-foreground flex items-center gap-2">
-                <Instagram className="size-3.5 text-pink-500" /> Credenciais Globais Meta Ads
+                <Instagram className="size-3.5 text-primary" /> Credenciais Globais Meta Ads v22.0 e Lead Ads
               </span>
 
-              <div className="space-y-2">
-                <span className="text-2xs text-muted-foreground font-medium">Meta Access Token (System User):</span>
-                <Input
-                  type="password"
-                  placeholder={globalConfig?.meta_access_token_masked || "EAAB..."}
-                  value={metaTokenInput}
-                  onChange={(e) => setMetaTokenInput(e.target.value)}
-                  className="h-10 rounded-lg text-base sm:text-xs font-mono"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="space-y-1">
+                  <span className="text-2xs text-muted-foreground font-medium">Meta App ID:</span>
+                  <Input
+                    placeholder="1092837465"
+                    value={metaAppIdInput}
+                    onChange={(e) => setMetaAppIdInput(e.target.value)}
+                    className="h-11 rounded-lg text-base sm:text-xs font-mono"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <span className="text-2xs text-muted-foreground font-medium">Meta App Secret:</span>
+                  <Input
+                    type="password"
+                    placeholder={(globalConfig as any)?.meta_app_secret_configured ? "App Secret salvo no cofre" : "App Secret"}
+                    value={metaAppSecretInput}
+                    onChange={(e) => setMetaAppSecretInput(e.target.value)}
+                    className="h-11 rounded-lg text-base sm:text-xs font-mono"
+                  />
+                </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="space-y-1">
+                  <span className="text-2xs text-muted-foreground font-medium">Meta Access Token (System User):</span>
+                  <Input
+                    type="password"
+                    placeholder={globalConfig?.meta_access_token_masked || "EAAB..."}
+                    value={metaTokenInput}
+                    onChange={(e) => setMetaTokenInput(e.target.value)}
+                    className="h-11 rounded-lg text-base sm:text-xs font-mono"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <span className="text-2xs text-muted-foreground font-medium">Webhook Verify Token:</span>
+                  <Input
+                    type="password"
+                    placeholder={globalConfig?.meta_webhook_verify_token_configured ? "Verify Token salvo" : "Token Webhook"}
+                    value={metaVerifyTokenInput}
+                    onChange={(e) => setMetaVerifyTokenInput(e.target.value)}
+                    className="h-11 rounded-lg text-base sm:text-xs font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <div className="space-y-1">
                   <span className="text-2xs text-muted-foreground font-medium">Ad Account ID:</span>
                   <Input
                     placeholder="act_123456789"
                     value={metaAdAccountInput}
                     onChange={(e) => setMetaAdAccountInput(e.target.value)}
-                    className="h-10 rounded-lg text-base sm:text-xs font-mono"
+                    className="h-11 rounded-lg text-base sm:text-xs font-mono"
                   />
                 </div>
                 <div className="space-y-1">
-                  <span className="text-2xs text-muted-foreground font-medium">Pixel ID:</span>
+                  <span className="text-2xs text-muted-foreground font-medium">Facebook Page ID:</span>
+                  <Input
+                    placeholder="1029384756"
+                    value={metaPageIdInput}
+                    onChange={(e) => setMetaPageIdInput(e.target.value)}
+                    className="h-11 rounded-lg text-base sm:text-xs font-mono"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <span className="text-2xs text-muted-foreground font-medium">Pixel / Dataset ID:</span>
                   <Input
                     placeholder="1234567890"
                     value={metaPixelInput}
                     onChange={(e) => setMetaPixelInput(e.target.value)}
-                    className="h-10 rounded-lg text-base sm:text-xs font-mono"
+                    className="h-11 rounded-lg text-base sm:text-xs font-mono"
                   />
                 </div>
               </div>
@@ -780,28 +851,72 @@ function AdminAdsNetworkPage() {
             {/* Google Ads API */}
             <div className="p-4 rounded-lg bg-muted/20 border border-border/40 space-y-3">
               <span className="text-xs font-bold text-foreground flex items-center gap-2">
-                <Globe className="size-3.5 text-blue-500" /> Credenciais Globais Google Ads
+                <Globe className="size-3.5 text-primary" /> Credenciais Globais Google Ads v19 e Data Manager v1
               </span>
 
-              <div className="space-y-2">
-                <span className="text-2xs text-muted-foreground font-medium">Developer Token:</span>
-                <Input
-                  type="password"
-                  placeholder={globalConfig?.google_developer_token_masked || "Dev Token"}
-                  value={googleDevTokenInput}
-                  onChange={(e) => setGoogleDevTokenInput(e.target.value)}
-                  className="h-10 rounded-lg text-base sm:text-xs font-mono"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="space-y-1">
+                  <span className="text-2xs text-muted-foreground font-medium">Google OAuth Client ID:</span>
+                  <Input
+                    placeholder="...apps.googleusercontent.com"
+                    value={googleClientIdInput}
+                    onChange={(e) => setGoogleClientIdInput(e.target.value)}
+                    className="h-11 rounded-lg text-base sm:text-xs font-mono"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <span className="text-2xs text-muted-foreground font-medium">Google OAuth Client Secret:</span>
+                  <Input
+                    type="password"
+                    placeholder={(globalConfig as any)?.google_client_secret_configured ? "Client Secret salvo" : "GOCSPX-..."}
+                    value={googleClientSecretInput}
+                    onChange={(e) => setGoogleClientSecretInput(e.target.value)}
+                    className="h-11 rounded-lg text-base sm:text-xs font-mono"
+                  />
+                </div>
               </div>
 
-              <div className="space-y-1">
-                <span className="text-2xs text-muted-foreground font-medium">Customer ID:</span>
-                <Input
-                  placeholder="123-456-7890"
-                  value={googleCustomerInput}
-                  onChange={(e) => setGoogleCustomerInput(e.target.value)}
-                  className="h-10 rounded-lg text-base sm:text-xs font-mono"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="space-y-1">
+                  <span className="text-2xs text-muted-foreground font-medium">Developer Token:</span>
+                  <Input
+                    type="password"
+                    placeholder={globalConfig?.google_developer_token_masked || "Dev Token"}
+                    value={googleDevTokenInput}
+                    onChange={(e) => setGoogleDevTokenInput(e.target.value)}
+                    className="h-11 rounded-lg text-base sm:text-xs font-mono"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <span className="text-2xs text-muted-foreground font-medium">MCC Login Customer ID:</span>
+                  <Input
+                    placeholder="123-456-7890"
+                    value={googleLoginCustomerInput}
+                    onChange={(e) => setGoogleLoginCustomerInput(e.target.value)}
+                    className="h-11 rounded-lg text-base sm:text-xs font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="space-y-1">
+                  <span className="text-2xs text-muted-foreground font-medium">Customer ID (Operacional):</span>
+                  <Input
+                    placeholder="987-654-3210"
+                    value={googleCustomerInput}
+                    onChange={(e) => setGoogleCustomerInput(e.target.value)}
+                    className="h-11 rounded-lg text-base sm:text-xs font-mono"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <span className="text-2xs text-muted-foreground font-medium">Conversion Action ID (Data Manager):</span>
+                  <Input
+                    placeholder="678901234"
+                    value={googleConversionActionInput}
+                    onChange={(e) => setGoogleConversionActionInput(e.target.value)}
+                    className="h-11 rounded-lg text-base sm:text-xs font-mono"
+                  />
+                </div>
               </div>
             </div>
           </div>

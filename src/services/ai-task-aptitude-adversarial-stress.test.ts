@@ -116,7 +116,7 @@ describe("Adversarial Stress Test: AI Task Aptitude, BYOK Isolation & 429 Failov
     expect(res).toBeDefined();
     expect(res.provider).toBe("anthropic");
     // Garante que roteia para o modelo multimodal Sonnet mesmo sem anexos
-    expect(anthropicModelUsed).toBe("claude-3-5-sonnet-20241022");
+    expect(anthropicModelUsed).toBe("claude-sonnet-4-20250514");
     expect(res.content).toContain("Sonnet");
   });
 

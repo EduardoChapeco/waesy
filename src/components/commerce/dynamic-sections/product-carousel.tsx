@@ -4,6 +4,7 @@ import { ArrowRight, ShoppingBag } from "lucide-react";
 import { ProductCard } from "@/components/commerce/product-card";
 import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious } from "@/components/ui/carousel";
 import { Button } from "@/components/ui/button";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 import { cn } from "@/lib/utils";
 
 interface ProductCarouselProps {
@@ -43,6 +44,7 @@ export function ProductCarousel({
   transientData,
   isEditing,
 }: ProductCarouselProps) {
+  const brandScope = useBrandedAppScope();
   const rawProducts: any[] =
     resolvedProducts ??
     (resolvedData?.products || (Array.isArray(resolvedData) ? resolvedData : null)) ??
@@ -113,12 +115,26 @@ export function ProductCarousel({
             )}
             {subtitle && <p className="text-muted-foreground text-sm @md:text-lg">{subtitle}</p>}
           </div>
-          <Button variant="ghost" className="hidden @md:flex gap-2 group h-11 min-h-11" asChild>
-            <Link to="/mercado">
-              Ver Todos
-              <ArrowRight className="h-4 w-4 group-hover:translate-x-1 transition-transform" />
-            </Link>
-          </Button>
+          {brandScope.isBrandedApp ? (
+            brandScope.onOpenCatalog ? (
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => brandScope.onOpenCatalog?.()}
+                className="hidden @md:flex gap-2 group h-11 min-h-11 cursor-pointer"
+              >
+                Ver Todos
+                <ArrowRight className="h-4 w-4 group-hover:translate-x-1 transition-transform" />
+              </Button>
+            ) : null
+          ) : (
+            <Button variant="ghost" className="hidden @md:flex gap-2 group h-11 min-h-11" asChild>
+              <Link to="/mercado">
+                Ver Todos
+                <ArrowRight className="h-4 w-4 group-hover:translate-x-1 transition-transform" />
+              </Link>
+            </Button>
+          )}
         </div>
 
  {products.length === 0 ? (

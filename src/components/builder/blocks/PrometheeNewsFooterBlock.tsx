@@ -1,6 +1,9 @@
 import React from "react";
 import type { BaseSiteBlockProps, PrometheeNewsFooterBlockData } from "@/types/omni-builder";
 import { Logo } from "@/components/commerce/logo";
+import { useEffectiveViewport } from "@/design-system/vitrine/viewport-context";
+import { sanitizeBrandedAppHref } from "@/lib/branded-app-links";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 
 export interface PrometheeNewsFooterBlockProps extends BaseSiteBlockProps {
   data: PrometheeNewsFooterBlockData;
@@ -14,9 +17,11 @@ export function PrometheeNewsFooterBlock({
   data,
   isEditing = false,
 }: PrometheeNewsFooterBlockProps) {
+  const { isMobile } = useEffectiveViewport();
+  const brandScope = useBrandedAppScope();
   const brandName = data?.brandName || "Waesy News";
   const tagline = data?.tagline || "Jornalismo regional independente";
-  const links =
+  const rawLinks =
     Array.isArray(data?.links) && data.links.length > 0
       ? data.links
       : [
@@ -24,7 +29,18 @@ export function PrometheeNewsFooterBlock({
           { id: "f2", label: "Enviar Pauta", href: "/paginas/enviar-pauta" },
           { id: "f3", label: "Anuncie", href: "/paginas/anuncie" },
         ];
+  const links = brandScope.isBrandedApp
+    ? rawLinks
+        .map((lnk) => ({
+          ...lnk,
+          href: sanitizeBrandedAppHref(lnk.href, { storeSlug: brandScope.storeSlug }) || "",
+        }))
+        .filter((lnk) => Boolean(lnk.href))
+    : rawLinks;
 
+  if (links.length === 0 && brandScope.isBrandedApp) {
+    return null;
+  }
   if (links.length === 0) {
     return null;
   }
@@ -40,7 +56,7 @@ export function PrometheeNewsFooterBlock({
       className={`border-t border-border bg-background text-foreground py-8 ${className}`}
     >
       <div className="mx-auto max-w-6xl px-4 space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className={isMobile ? "flex flex-col items-start justify-between gap-4" : "flex flex-row items-center justify-between gap-4"}>
           <div className="space-y-1">
             <span className="text-base font-black tracking-tight text-foreground block">
               {brandName}
@@ -64,7 +80,7 @@ export function PrometheeNewsFooterBlock({
           </nav>
         </div>
 
-        {data?.showWaesySignature !== false && (
+        {data?.showWaesySignature !== false && !brandScope.isBrandedApp && (
           <div className="pt-4 border-t border-border/50 flex items-center justify-between gap-4 text-xs text-muted-foreground">
             <span>© {new Date().getFullYear()} {brandName}</span>
             <a

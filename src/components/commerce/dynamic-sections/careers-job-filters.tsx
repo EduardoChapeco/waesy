@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 
 interface CareersJobFiltersProps {
  content?: {
+ searchPlaceholder?: string;
  departments?: string[];
  };
  design_tokens?: any;
@@ -39,7 +40,7 @@ export function CareersJobFilters({
  <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
  <Input
  type="text"
- placeholder="Buscar vaga por cargo ou palavra-chave..."
+ placeholder={content?.searchPlaceholder || "Buscar vaga por cargo ou palavra-chave..."}
  value={searchQuery}
  onChange={(e) => onSearchChange?.(e.target.value)}
  className="pl-10 min-h-11 rounded-lg text-xs bg-card"

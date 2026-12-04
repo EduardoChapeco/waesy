@@ -5,6 +5,9 @@ import { usePrometheePortalController } from "@/components/news/promethee-portal
 import { PrometheeLocationSheet } from "@/components/news/promethee-location-sheet";
 import { PrometheeExploreSearchModal } from "@/components/news/promethee-explore-search-modal";
 import { getStoredLocation } from "@/components/location/location-master-pill";
+import { useEffectiveViewport } from "@/design-system/vitrine/viewport-context";
+import { sanitizeBrandedAppHref } from "@/lib/branded-app-links";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 
 export function PrometheeWireframeDomeLogo({ className = "size-8" }: { className?: string }) {
   return (
@@ -55,7 +58,12 @@ export function PrometheeNewsHeaderBlock({
   data,
   isEditing = false,
 }: PrometheeNewsHeaderBlockProps) {
+  const { isMobile } = useEffectiveViewport();
+  const brandScope = useBrandedAppScope();
   const portal = usePrometheePortalController();
+  const safeActionHref = brandScope.isBrandedApp
+    ? sanitizeBrandedAppHref(data?.actionHref, { storeSlug: brandScope.storeSlug })
+    : data?.actionHref;
   const mastheadTitle = data?.brandName || data?.mastheadTitle || "Waesynews";
   const allCitiesLabel = data?.allCitiesLabel || "Todas as Cidades";
 
@@ -78,7 +86,7 @@ export function PrometheeNewsHeaderBlock({
     <header
       id={id}
       style={inlineStyle}
-      className={`sticky top-0 z-30 border-b border-border/80 bg-background/95 backdrop-blur-md text-foreground ${className}`}
+      className={`sticky top-0 z-30 border-b border-border bg-background text-foreground ${className}`}
     >
       <div className="mx-auto max-w-6xl px-4 py-3 flex items-center justify-between gap-2">
         {/* Marca Editorial Limpa */}
@@ -116,10 +124,10 @@ export function PrometheeNewsHeaderBlock({
               aria-label={`Filtrar cidade: ${activeCityLabel}`}
             >
               <MapPin className="size-4 text-foreground shrink-0" />
-              <span className="hidden sm:inline max-w-36 overflow-hidden whitespace-nowrap">
+              <span className={isMobile ? "hidden" : "inline max-w-36 overflow-hidden whitespace-nowrap"}>
                 {activeCityLabel}
               </span>
-              <ChevronDown className="hidden sm:inline size-3 text-muted-foreground" />
+              <ChevronDown className={isMobile ? "hidden" : "inline size-3 text-muted-foreground"} />
             </button>
           )}
 
@@ -145,13 +153,13 @@ export function PrometheeNewsHeaderBlock({
             </button>
           )}
 
-          {data?.actionLabel && data?.actionHref && (
+          {data?.actionLabel && safeActionHref && (
             <a
-              href={isEditing ? undefined : data.actionHref}
+              href={isEditing ? undefined : safeActionHref}
               onClick={(e) => {
                 if (isEditing) e.preventDefault();
               }}
-              className="hidden md:inline-flex h-11 min-h-11 px-4 rounded-full bg-foreground text-background hover:bg-foreground/90 items-center justify-center text-xs font-bold transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className={`${isMobile ? "hidden" : "inline-flex"} h-11 min-h-11 px-4 rounded-full bg-foreground text-background hover:bg-foreground/90 items-center justify-center text-xs font-bold transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
             >
               {data.actionLabel}
             </a>

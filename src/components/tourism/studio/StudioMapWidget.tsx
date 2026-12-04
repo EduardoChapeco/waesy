@@ -36,11 +36,12 @@ export function StudioMapWidget({
   const [capturing, setCapturing] = useState(false);
   const [searching, setSearching] = useState(false);
 
-  const { data: mapConfig } = useQuery({
+  const { data: mapConfig, isLoading: isMapConfigLoading } = useQuery({
     queryKey: ["public-map-config"],
     queryFn: () => getPublicMapConfig(),
     staleTime: 5 * 60 * 1000,
   });
+  void isMapConfigLoading;
 
   const mapContainer = useRef<HTMLDivElement>(null);
   const mapRef = useRef<any>(null);
@@ -49,6 +50,12 @@ export function StudioMapWidget({
   useEffect(() => {
     setMounted(true);
   }, []);
+
+  useEffect(() => {
+    if (waypoints && waypoints.length > 0) {
+      setLocalWaypoints(waypoints);
+    }
+  }, [waypoints]);
 
   useEffect(() => {
     if (!mounted || !mapContainer.current || mapRef.current) return;
@@ -236,11 +243,11 @@ export function StudioMapWidget({
         </div>
       )}
 
-      <div className="relative h-95 w-full rounded-lg border border-border/60 overflow-hidden bg-muted/20">
+      <div className="relative h-95 w-full rounded-lg border border-border overflow-hidden bg-muted">
         <div ref={mapContainer} className="h-full w-full" />
 
         {capturing && (
-          <div className="absolute inset-0 bg-background/70 backdrop-blur-xs flex items-center justify-center z-20">
+          <div className="absolute inset-0 bg-background/90 flex items-center justify-center z-20">
             <div className="bg-card p-4 rounded-lg border border-border flex items-center gap-3 ">
               <Loader2 className="size-4 animate-spin motion-reduce:animate-none text-primary" />
               <span className="text-xs font-semibold">Capturando mapa em alta resolução...</span>

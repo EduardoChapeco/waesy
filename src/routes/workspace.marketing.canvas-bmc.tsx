@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useRouter } from "@tanstack/react-router";
 import {
   LayoutGrid,
   Target,
@@ -25,6 +25,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
+import { ErrorState } from "@/components/state/states";
 import { getStoreSettings } from "@/services/store.functions";
 import {
   getStoreBmc,
@@ -38,14 +39,18 @@ export const Route = createFileRoute("/workspace/marketing/canvas-bmc")({
   head: () => ({ meta: [{ title: "Business Model Canvas | Waesy" }] }),
   loader: async () => {
     try {
-      const store = await getStoreSettings().catch(() => null);
+      const store = await getStoreSettings();
       const bmcData = store?.id
-        ? await getStoreBmc({ data: { storeId: store.id } }).catch(() => null)
+        ? await getStoreBmc({ data: { storeId: store.id } })
         : null;
-      return { store, initialBmc: bmcData?.bmc || null };
-    } catch (err) {
+      return { store, initialBmc: bmcData?.bmc || null, loadError: null as string | null };
+    } catch (err: any) {
       console.error("[loader:workspace.marketing.canvas-bmc] Falha ao carregar dados:", err);
-      return { store: null, initialBmc: null };
+      return {
+        store: null,
+        initialBmc: null,
+        loadError: err?.message || "Não foi possível carregar o Business Model Canvas.",
+      };
     }
   },
   component: BusinessModelCanvasPage,
@@ -132,7 +137,8 @@ const BLOCKS_META: Record<BmcKey, BlockMeta> = {
 };
 
 export function BusinessModelCanvasPage() {
-  const { store, initialBmc } = (Route.useLoaderData() as any) || {};
+  const router = useRouter();
+  const { store, initialBmc, loadError } = (Route.useLoaderData() as any) || {};
   const storeId = store?.id || "";
 
   const [bmc, setBmc] = useState<StoreBmcDTO>(initialBmc || DEFAULT_BMC);
@@ -146,6 +152,18 @@ export function BusinessModelCanvasPage() {
       setBmc(initialBmc);
     }
   }, [initialBmc]);
+
+  if (loadError) {
+    return (
+      <div className="p-6 max-w-4xl mx-auto">
+        <ErrorState
+          title="Erro ao carregar Modelo BMC"
+          description={loadError}
+          onRetry={() => router.invalidate()}
+        />
+      </div>
+    );
+  }
 
   // ── AÇÕES DE MANIPULAÇÃO ──────────────────────────────────────────────────
   function handleAddItem(key: BmcKey) {
@@ -329,34 +347,23 @@ export function BusinessModelCanvasPage() {
       <div className="sticky top-0 z-20 border-b border-border/40 bg-card ">
         <div className="w-full px-4 sm:px-6 py-4">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="inline-flex items-center px-2 py-1 rounded-md text-xs font-medium bg-primary/10 text-primary border border-primary/20">
-                  Planejamento Estratégico
-                </span>
+            <div className="space-y-1">
+              <h1 className="text-xl font-semibold tracking-tight text-foreground">
+                Modelo de Negócio
+              </h1>
+              <div className="flex flex-wrap items-center gap-2">
                 {lastSaved && (
-                  <span className="text-xs text-muted-foreground flex items-center gap-1">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+                  <span className="text-xs text-muted-foreground flex items-center gap-1 tabular-nums">
+                    <CheckCircle2 className="size-3.5 text-emerald-700 dark:text-emerald-400" />
                     Salvo {lastSaved.toLocaleTimeString("pt-BR")}
                   </span>
                 )}
-                {bmc.edited_by_human && (
-                  <Badge variant="outline" className="text-xs">
-                    Revisado por Humano
-                  </Badge>
-                )}
                 {!bmc.edited_by_human && Object.keys(BLOCKS_META).some((key) => ((bmc as any)[key] || []).length > 0) && (
                   <Badge variant="destructive" className="text-xs">
-                    Rascunho de IA — não validado
+                    Rascunho não validado
                   </Badge>
                 )}
               </div>
-              <h1 className="text-xl font-semibold tracking-tight mt-1 text-foreground">
-                Business Model Canvas (BMC)
-              </h1>
-              <p className="text-xs text-muted-foreground mt-1">
-                Metodologia canônica de 9 blocos para visualização e evolução do modelo de negócio.
-              </p>
             </div>
 
             <div className="flex items-center gap-2 flex-wrap">

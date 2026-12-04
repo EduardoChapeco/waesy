@@ -172,11 +172,11 @@ export function ProductPreviewPane({
       {/* Área da Prévia Adaptativa (R38 / R39) */}
       <div className={cn("transition-colors duration-200 bg-background/50", viewportContainerClasses[viewport])}>
         {isTravelPackageMode ? (
-          <div className="overflow-y-auto no-scrollbar p-4 sm:p-6">
+          <div className="overflow-y-auto no-scrollbar max-h-screen">
             <TravelPackageDetailView
               packageData={travelData}
               productTitle={formValues.title || travelData.destination?.name || "Pacote de Viagem"}
-              priceCents={formValues.price_cents || 425000}
+              priceCents={formValues.price_cents ?? 0}
               compareAtCents={formValues.compare_at_cents}
               coverImageUrl={effectiveImages[0]}
               mediaUrls={effectiveImages}
@@ -202,7 +202,7 @@ export function ProductPreviewPane({
                   </div>
                 )}
                 {isUsingVariantImage && (
-                  <Badge variant="outline" className="absolute bottom-3 left-3 text-xs bg-background/80 backdrop-blur-sm border-border text-foreground font-semibold">
+                  <Badge variant="outline" className="absolute bottom-3 left-3 text-xs bg-card border-border text-foreground font-semibold">
                     Foto da Variação
                   </Badge>
                 )}

@@ -153,9 +153,9 @@ function ResolutionDrawer({
     <Sheet open={isOpen} onOpenChange={(val) => !val && onClose()}>
       <SheetContent size="wide" className="sm:max-w-xl md:max-w-2xl flex flex-col h-full bg-background border-l border-border/60">
         <SheetHeader>
-          <SheetTitle>Finalizar Troca / Devolução</SheetTitle>
+          <SheetTitle>Finalizar Troca</SheetTitle>
           <SheetDescription>
-            Pedido #{exchange?.orderToken} — Defina a resolução para o cliente.
+            Pedido #{exchange?.orderToken} — Defina a resolução.
           </SheetDescription>
         </SheetHeader>
 
@@ -485,25 +485,22 @@ function ExchangesDashboardPage() {
   return (
     <div className="w-full px-0 sm:px-0 space-y-6 pb-20 animate-in fade-in duration-200">
       <PageHeader /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
-        eyebrow="Pós-Venda & Logística Reversa"
         title="Trocas"
-        description="Gerencie solicitações de trocas de produtos, estornos financeiros (Pix/Cartão) e emissão de vale-compras com baixa contábil."
         actions={
           <div className="flex items-center gap-2">
             <Button
               onClick={handleExportCsv}
               variant="outline"
-              size="sm"
-              className="rounded-lg text-xs font-bold h-9 gap-2 cursor-pointer"
+              className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <FileSpreadsheet className="size-3.5 text-emerald-600" />
+              <FileSpreadsheet className="size-4 text-muted-foreground" />
               <span>Exportar CSV</span>
             </Button>
             <div className="flex bg-muted/60 p-1 rounded-lg border border-border/60">
               <Button
                 variant={viewMode === "kanban" ? "secondary" : "ghost"}
                 size="sm"
-                className="rounded-lg h-7 text-xs font-semibold cursor-pointer"
+                className="rounded-lg h-11 min-h-11 sm:h-8 text-xs font-semibold cursor-pointer"
                 onClick={() => setViewMode("kanban")}
               >
                 <KanbanSquare className="h-3.5 w-3.5 mr-2" /> Kanban
@@ -511,7 +508,7 @@ function ExchangesDashboardPage() {
               <Button
                 variant={viewMode === "table" ? "secondary" : "ghost"}
                 size="sm"
-                className="rounded-lg h-7 text-xs font-semibold cursor-pointer"
+                className="rounded-lg h-11 min-h-11 sm:h-8 text-xs font-semibold cursor-pointer"
                 onClick={() => setViewMode("table")}
               >
                 <TableIcon className="h-3.5 w-3.5 mr-2" /> Tabela
@@ -663,23 +660,27 @@ function ExchangesDashboardPage() {
           </Table>
         </div>
       ) : (
-        <div className="flex gap-4 overflow-x-auto scroll-area-carousel no-scrollbar pb-4 items-stretch min-h-144">
-          {KANBAN_COLUMNS.map((col) => {
-            const columnExchanges = filteredExchanges.filter((r: any) => r.status === col.id);
+        <div className="flex gap-4 overflow-x-auto scroll-area-kanban waesy-kanban-strip pb-4 items-stretch min-h-144">
+          {KANBAN_COLUMNS.map((col, colIdx) => {
+            const knownExchangeStatuses = new Set(KANBAN_COLUMNS.map((c) => c.id));
+            const columnExchanges = filteredExchanges.filter(
+              (r: any) => r.status === col.id || (colIdx === 0 && !knownExchangeStatuses.has(r.status)),
+            );
             return (
               <div
                 key={col.id}
-                className="min-w-72 sm:min-w-80 w-72 sm:w-80 min-h-144 bg-muted/50 dark:bg-muted/30 p-3 flex flex-col gap-3 rounded-2xl"
+                className="min-w-72 sm:min-w-80 w-72 sm:w-80 min-h-144 border border-border/50 bg-muted/35 dark:bg-muted/25 flex flex-col rounded-2xl overflow-hidden"
               >
-                <div className="flex justify-between items-center font-medium px-1 pt-1">
-                  <span className="font-bold text-xs text-foreground uppercase tracking-wider">{col.title}</span>
-                  <Badge variant="outline" className="bg-card font-mono text-xs">
+                <div className="flex justify-between items-center px-4 py-3 border-b border-border/40 shrink-0">
+                  <span className="font-semibold text-xs text-foreground">{col.title}</span>
+                  <Badge variant="outline" className="bg-background/80 border-border/50 text-muted-foreground font-mono text-2xs tabular-nums h-5 px-2 rounded-md">
                     {columnExchanges.length}
                   </Badge>
                 </div>
+                <div className="p-3 flex-1 overflow-y-auto overscroll-contain scrollbar-waesy">
                 {columnExchanges.length === 0 ? (
-                  <div className="text-xs text-muted-foreground p-6 text-center rounded-xl bg-card">
-                    Nenhum item nesta etapa
+                  <div className="min-h-24 flex items-center justify-center text-xs text-muted-foreground/70 py-6 px-3 text-center select-none">
+                    Sem solicitações
                   </div>
                 ) : (
                   <div className="space-y-3">
@@ -741,6 +742,7 @@ function ExchangesDashboardPage() {
                     ))}
                   </div>
                 )}
+                </div>
               </div>
             );
           })}

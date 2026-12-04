@@ -2,6 +2,7 @@ import { cn } from "@/lib/utils";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
+import { ImageUpload } from "@/components/ui/image-upload";
 import {
   Users,
   Search,
@@ -29,7 +30,6 @@ import {
   Check,
   XCircle,
   AtSign,
-  Sparkles,
   History,
 } from "lucide-react";
 import {
@@ -76,6 +76,7 @@ import {
 import { formatDateTime } from "@/lib/datetime";
 import { formatMoney } from "@/lib/money";
 import { ErrorState } from "@/components/state/states";
+import { UserGovernanceModal } from "@/components/admin/user-governance-modal";
 
 export const Route = createFileRoute("/admin-master/usuarios")({
   head: () => ({
@@ -141,6 +142,7 @@ function AdminUsuariosPage() {
   const [durationDays, setDurationDays] = useState<number>(7);
   const [isApplyingSanction, setIsApplyingSanction] = useState(false);
   const [updatingRoleId, setUpdatingRoleId] = useState<string | null>(null);
+  const [govModalUser, setGovModalUser] = useState<any | null>(null);
 
   // Reivindicação Soberana de Handle & Proteção de Marca
   const [isReclaimModalOpen, setIsReclaimModalOpen] = useState(false);
@@ -300,7 +302,7 @@ function AdminUsuariosPage() {
       setDossierData(res);
     } catch (e: unknown) {
       toast.error(
-        e instanceof Error ? e.message : "Erro ao carregar Dossiê 360º de governança."
+        e instanceof Error ? e.message : "Erro ao carregar Histórico de Governança."
       );
     } finally {
       setIsLoadingDossier(false);
@@ -683,7 +685,7 @@ function AdminUsuariosPage() {
                         "h-11 min-h-11 px-3 text-xs font-bold gap-2 rounded-lg focus-visible:ring-2 focus-visible:ring-primary",
                         u.is_verified
                           ? "border-sky-500/40 text-sky-600 hover:bg-sky-500/10"
-                          : "bg-sky-600 hover:bg-sky-700 text-white"
+                          : "bg-sky-700 hover:bg-sky-800 text-neutral-50"
                       )}
                       onClick={() => {
                         setVerificationModalUser(u);
@@ -709,11 +711,21 @@ function AdminUsuariosPage() {
                     <Button
                       variant="outline"
                       size="sm"
+                      className="h-11 min-h-11 px-3 text-xs font-bold gap-2 rounded-lg focus-visible:ring-2 focus-visible:ring-primary"
+                      onClick={() => setGovModalUser(u)}
+                    >
+                      <Key className="size-4" />
+                      Plano e Módulos
+                    </Button>
+
+                    <Button
+                      variant="outline"
+                      size="sm"
                       className="h-11 min-h-11 px-4 text-xs font-bold gap-2 rounded-lg focus-visible:ring-2 focus-visible:ring-primary"
                       onClick={() => handleOpenDossier(u)}
                     >
                       <FileText className="size-4" />
-                      Dossiê 360º
+                      Histórico
                     </Button>
 
                     <Button
@@ -736,7 +748,7 @@ function AdminUsuariosPage() {
         </div>
       </div>
 
-      {/* SheetPage de Dossiê 360º com 7 Abas Operacionais */}
+      {/* SheetPage de Histórico de Governança com 7 Abas Operacionais */}
       <SheetPage
         open={!!dossierData || isLoadingDossier}
         onOpenChange={(open) => {
@@ -745,7 +757,7 @@ function AdminUsuariosPage() {
             setSelectedUser(null);
           }
         }}
-        title="Dossiê 360º de Governança & Atividade Integral"
+        title="Histórico de Governança & Atividade Integral"
         size="lg"
         footer={
           <Button
@@ -756,14 +768,14 @@ function AdminUsuariosPage() {
             }}
             className="h-11 min-h-11 px-6 rounded-lg text-xs font-bold focus-visible:ring-2 focus-visible:ring-primary"
           >
-            Fechar Dossiê
+            Fechar Histórico
           </Button>
         }
       >
         {isLoadingDossier ? (
           <div className="py-16 flex flex-col justify-center items-center gap-3 text-sm text-muted-foreground">
             <Loader2 className="size-6 animate-spin text-primary" />
-            <span>Consolidando Dossiê 360º nas 7 dimensões forenses...</span>
+            <span>Consolidando histórico nas 7 dimensões forenses...</span>
           </div>
         ) : dossierData ? (
           <div className="space-y-4 py-2 text-xs">
@@ -1343,7 +1355,7 @@ function AdminUsuariosPage() {
             {reclaimSuggestions.length > 0 && (
               <div className="space-y-2 pt-1">
                 <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1">
-                  <Sparkles className="size-3 text-primary" />
+                  <AtSign className="size-3 text-primary" />
                   Sugestões atômicas disponíveis para o membro:
                 </span>
                 <div className="flex flex-wrap gap-2">
@@ -1441,19 +1453,18 @@ function AdminUsuariosPage() {
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="custom-seal-url" className="text-xs font-bold text-foreground">
-                  URL do Selo Personalizado (PNG / WebP / SVG)
+                <Label className="text-xs font-bold text-foreground">
+                  Selo Personalizado (PNG / WebP / SVG via Bucket)
                 </Label>
-                <Input
-                  id="custom-seal-url"
-                  placeholder="https://.../selo-oficial.png"
-                  value={customBadgeUrlInput}
-                  onChange={(e) => setCustomBadgeUrlInput(e.target.value)}
-                  className="h-11 min-h-11 text-xs font-mono"
+                <ImageUpload
+                  value={customBadgeUrlInput || ""}
+                  onChange={(url) => setCustomBadgeUrlInput(url)}
+                  bucket="brand-assets"
+                  aspectPreset="square"
+                  variant="minimal"
+                  showExternalUrlOption={false}
+                  helperText="Deixe sem imagem para utilizar a roseta geométrica oficial do sistema."
                 />
-                <p className="text-2xs text-muted-foreground">
-                  Deixe em branco para utilizar a roseta geométrica oficial do sistema.
-                </p>
               </div>
 
               <div className="rounded-xl border border-border/60 p-3 bg-background flex items-center justify-between">
@@ -1487,7 +1498,7 @@ function AdminUsuariosPage() {
                     </Button>
                     <Button
                       type="button"
-                      className="h-11 min-h-11 text-xs font-bold bg-sky-600 hover:bg-sky-700 text-white"
+                      className="h-11 min-h-11 text-xs font-bold bg-sky-700 hover:bg-sky-800 text-neutral-50"
                       onClick={() =>
                         handleSaveVerification(
                           verificationModalUser,
@@ -1503,7 +1514,7 @@ function AdminUsuariosPage() {
                 ) : (
                   <Button
                     type="button"
-                    className="w-full h-11 min-h-11 text-xs font-bold bg-sky-600 hover:bg-sky-700 text-white"
+                    className="w-full h-11 min-h-11 text-xs font-bold bg-sky-700 hover:bg-sky-800 text-neutral-50"
                     onClick={() =>
                       handleSaveVerification(
                         verificationModalUser,
@@ -1521,6 +1532,15 @@ function AdminUsuariosPage() {
           )}
         </DialogContent>
       </Dialog>
+
+      <UserGovernanceModal
+        open={Boolean(govModalUser)}
+        onOpenChange={(open) => {
+          if (!open) setGovModalUser(null);
+        }}
+        user={govModalUser}
+        onSaved={() => router.invalidate()}
+      />
     </div>
   );
 }

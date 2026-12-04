@@ -2,12 +2,11 @@ import { NotificationsPopover } from "@/components/notifications/notifications-p
 import { cn } from "@/lib/utils";
 import React, { useState } from "react";
 import { Link, useRouter } from "@tanstack/react-router";
-import { Search, ShoppingBag, Bell, LogOut, User, Store, Check, Plus, LayoutDashboard, Settings, Package, Tag, Bookmark, Edit3, ArrowUpRight, ShieldAlert, Shield, MessageSquare, Ticket, Calendar, Award, ChevronRight, HelpCircle, Lock, RefreshCw, Layers, Bike, DollarSign, TrendingUp, Building2, Sparkles, ArrowRightLeft } from "lucide-react";
+import { Search, ShoppingBag, Bell, LogOut, User, Store, Check, Plus, LayoutDashboard, Settings, Package, Tag, Bookmark, Edit3, ArrowUpRight, ShieldAlert, Shield, MessageSquare, Ticket, Calendar, Award, ChevronRight, HelpCircle, Lock, RefreshCw, Layers, Bike, DollarSign, TrendingUp, Building2, ArrowRightLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { signOut } from "@/services/auth.functions";
 import { setTenantContext } from "@/services/identity.functions";
 import { setClientContextCookies, getClientActiveContext } from "@/lib/context-auth";
@@ -70,13 +69,12 @@ export function UtilityCluster({ session, embedded = false }: UtilityClusterProp
   const userAvatar = session?.avatarUrl || session?.avatar_url || userMeta?.avatar_url || session?.user?.avatar_url || session?.profile?.avatar_url || "";
   const userInitial = userName.charAt(0).toUpperCase();
   const isPlatformAdmin =
+    session?.isPlatformAdmin === true ||
     session?.role === "platform_admin" ||
     session?.role === "master" ||
-    session?.role === "admin" ||
-    session?.user?.role === "platform_admin" ||
-    userMeta?.role === "platform_admin" ||
-    userMeta?.role === "master" ||
-    userMeta?.role === "admin";
+    session?.role === "superadmin" ||
+    session?.user?.app_metadata?.role === "platform_admin" ||
+    Boolean(session?.user?.app_metadata?.is_master);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -88,12 +86,13 @@ export function UtilityCluster({ session, embedded = false }: UtilityClusterProp
     });
   };
 
-  const { data: creatorProfiles = [] } = useQuery({
+  const { data: creatorProfiles = [], isLoading: isLoadingCreatorProfiles } = useQuery({
     queryKey: ["my-creator-profiles-list"],
     queryFn: () => getMyCreatorProfilesList(),
     enabled: Boolean(session),
     staleTime: 60_000,
   });
+  void isLoadingCreatorProfiles;
 
   const rawContext = typeof window !== "undefined"
     ? (document.cookie.match(/waesy_active_context=([^;]+)/)?.[1] as any) || "civil"
@@ -225,9 +224,6 @@ export function UtilityCluster({ session, embedded = false }: UtilityClusterProp
         {/* 3. Notificações */}
         <NotificationsPopover session={session} />
 
-        {/* 4. Alternador de Tema Dark/Light (Desktop >= 768px) */}
-        {/* Tema gerenciado nas preferências */}
-
         <div className="hidden md:block h-4 w-px bg-border/60 mx-1" />
 
         {/* 6. Perfil / Auth Trigger (Drawer Tátil Universal) */}
@@ -247,7 +243,7 @@ export function UtilityCluster({ session, embedded = false }: UtilityClusterProp
                   onError={() => setAvatarError(true)}
                 />
               ) : (
-                <div className="size-full flex items-center justify-center bg-primary text-primary-foreground text-sm font-black">
+                <div className="size-full flex items-center justify-center bg-primary text-primary-foreground text-sm font-semibold">
                   {userInitial}
                 </div>
               )}
@@ -262,7 +258,7 @@ export function UtilityCluster({ session, embedded = false }: UtilityClusterProp
                     {userAvatar && !avatarError ? (
                       <img src={userAvatar} alt={userName} className="size-full object-cover" onError={() => setAvatarError(true)} />
                     ) : (
-                      <span className="text-base font-black text-primary">{userInitial}</span>
+                      <span className="text-base font-semibold text-primary">{userInitial}</span>
                     )}
                   </div>
                   <div className="min-w-0 flex-1">
@@ -316,8 +312,8 @@ export function UtilityCluster({ session, embedded = false }: UtilityClusterProp
                   {/* ── CONTEXTO 1: MODO CRIADOR ATIVO ── */}
                   {activeContext === "creator" && (
                     <>
-                      <div className="text-xs font-bold text-warning-strong  uppercase tracking-wider px-3 py-1 flex items-center gap-2">
-                        <Sparkles className="size-3.5" />
+                      <div className="text-xs font-bold text-warning-strong uppercase tracking-wider px-3 py-1 flex items-center gap-2">
+                        <Award className="size-3.5" />
                         <span>Painel do Criador (@{activeCreatorId || "ativo"})</span>
                       </div>
 
@@ -477,32 +473,32 @@ export function UtilityCluster({ session, embedded = false }: UtilityClusterProp
                       <Link
                         to="/perfil-da-loja"
                         onClick={() => setIsAccountOpen(false)}
-                        className="w-full h-11 min-h-11 px-3 rounded-lg flex items-center justify-between hover:bg-muted/60 transition-colors text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        className="w-full h-11 min-h-11 px-3 rounded-lg flex items-center justify-between hover:bg-muted transition-colors text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         <div className="flex items-center gap-3">
                           <Store className="size-4 text-muted-foreground" />
                           <span>Perfil Público no Marketplace</span>
                         </div>
-                        <ChevronRight className="size-4 text-muted-foreground/60" />
+                        <ChevronRight className="size-4 text-muted-foreground" />
                       </Link>
 
                       <Link
                         to="/conta/suporte"
                         onClick={() => setIsAccountOpen(false)}
-                        className="w-full h-11 min-h-11 px-3 rounded-lg flex items-center justify-between hover:bg-muted/60 transition-colors text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        className="w-full h-11 min-h-11 px-3 rounded-lg flex items-center justify-between hover:bg-muted transition-colors text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         <div className="flex items-center gap-3">
                           <HelpCircle className="size-4 text-muted-foreground" />
                           <span>Suporte Corporativo</span>
                         </div>
-                        <ChevronRight className="size-4 text-muted-foreground/60" />
+                        <ChevronRight className="size-4 text-muted-foreground" />
                       </Link>
 
-                      <div className="pt-4 mt-3 border-t border-border/40">
+                      <div className="pt-4 mt-3 border-t border-border">
                         <button
                           type="button"
                           onClick={handleSwitchCivil}
-                          className="w-full h-11 min-h-11 px-3 rounded-lg flex items-center justify-center gap-2 bg-muted/60 hover:bg-muted text-foreground transition-colors text-xs font-bold cursor-pointer border border-border/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                          className="w-full h-11 min-h-11 px-3 rounded-lg flex items-center justify-center gap-2 bg-muted hover:bg-accent text-foreground transition-colors text-xs font-bold cursor-pointer border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           <ArrowRightLeft className="size-4 text-primary" />
                           <span>Voltar para Minha Conta Pessoal ({userName})</span>
@@ -528,24 +524,24 @@ export function UtilityCluster({ session, embedded = false }: UtilityClusterProp
                             <Link
                               to="/workspace"
                               onClick={() => setIsAccountOpen(false)}
-                              className="col-span-2 p-3 rounded-lg bg-primary/10 border border-primary/20 hover:bg-primary/15 transition-colors flex items-center justify-between min-h-14 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                              className="col-span-2 p-3 rounded-lg bg-muted border border-border hover:bg-accent transition-colors flex items-center justify-between min-h-14 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             >
                               <div className="flex items-center gap-3 min-w-0">
-                                <div className="size-10 rounded-lg bg-primary/20 flex items-center justify-center shrink-0">
-                                  <Building2 className="size-5 text-primary" />
+                                <div className="size-10 rounded-lg bg-card border border-border flex items-center justify-center shrink-0">
+                                  <Building2 className="size-5 text-foreground" />
                                 </div>
                                 <div className="min-w-0">
                                   <div className="text-xs font-bold text-foreground truncate">Painel da Empresa</div>
                                   <div className="text-xs text-muted-foreground truncate">Gerenciar catálogo, pedidos e caixa</div>
                                 </div>
                               </div>
-                              <ArrowUpRight className="size-4 text-primary shrink-0" />
+                              <ArrowUpRight className="size-4 text-foreground shrink-0" />
                             </Link>
                           ) : (
                             <Link
                               to="/criar-negocio"
                               onClick={() => setIsAccountOpen(false)}
-                              className="col-span-2 p-3 rounded-lg bg-primary/10 border border-primary/20 hover:bg-primary/15 transition-colors flex items-center justify-between min-h-14 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                              className="col-span-2 p-3 rounded-lg bg-muted border border-border hover:bg-accent transition-colors flex items-center justify-between min-h-14 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             >
                               <div className="flex items-center gap-3 min-w-0">
                                 <div className="size-10 rounded-lg bg-primary text-primary-foreground flex items-center justify-center shrink-0">
@@ -556,7 +552,7 @@ export function UtilityCluster({ session, embedded = false }: UtilityClusterProp
                                   <div className="text-xs text-muted-foreground truncate">Cadastrar comércio, loja ou serviço</div>
                                 </div>
                               </div>
-                              <ArrowUpRight className="size-4 text-primary shrink-0" />
+                              <ArrowUpRight className="size-4 text-foreground shrink-0" />
                             </Link>
                           )}
 
@@ -564,35 +560,35 @@ export function UtilityCluster({ session, embedded = false }: UtilityClusterProp
                           <Link
                             to="/conta/criadores"
                             onClick={() => setIsAccountOpen(false)}
-                            className="p-3 rounded-lg bg-card border border-border/60 hover:border-primary/40 hover:bg-muted/40 transition-colors flex flex-col justify-between min-h-20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                            className="p-3 rounded-lg bg-card border border-border hover:bg-muted transition-colors flex flex-col justify-between min-h-20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             <div className="flex items-center justify-between w-full">
-                              <div className="size-8 rounded-lg bg-warning/10 text-warning-strong  flex items-center justify-center shrink-0">
-                                <Sparkles className="size-4" />
+                              <div className="size-8 rounded-lg bg-muted text-foreground flex items-center justify-center shrink-0">
+                                <Award className="size-4" />
                               </div>
-                              <ArrowUpRight className="size-3.5 text-muted-foreground/60" />
+                              <ArrowUpRight className="size-3.5 text-muted-foreground" />
                             </div>
                             <div className="mt-2 min-w-0">
                               <div className="text-xs font-bold text-foreground truncate">Perfil Criador</div>
-                              <div className="text-xs text-muted-foreground truncate">Personas & Vitrine</div>
+                              <div className="text-xs text-muted-foreground truncate">Personas e Vitrine</div>
                             </div>
                           </Link>
 
-                          {/* Tile 3: Perfil Marca */}
+                          {/* Tile 3: Gestão de Marca */}
                           <Link
-                            to="/conta/empresa"
+                            to={memberships.length > 0 ? "/workspace" : "/criar-negocio"}
                             onClick={() => setIsAccountOpen(false)}
-                            className="p-3 rounded-lg bg-card border border-border/60 hover:border-primary/40 hover:bg-muted/40 transition-colors flex flex-col justify-between min-h-20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                            className="p-3 rounded-lg bg-card border border-border hover:bg-muted transition-colors flex flex-col justify-between min-h-20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             <div className="flex items-center justify-between w-full">
-                              <div className="size-8 rounded-lg bg-purple-500/10 text-purple-600 dark:text-purple-400 flex items-center justify-center shrink-0">
+                              <div className="size-8 rounded-lg bg-muted text-foreground flex items-center justify-center shrink-0">
                                 <Tag className="size-4" />
                               </div>
-                              <ArrowUpRight className="size-3.5 text-muted-foreground/60" />
+                              <ArrowUpRight className="size-3.5 text-muted-foreground" />
                             </div>
                             <div className="mt-2 min-w-0">
-                              <div className="text-xs font-bold text-foreground truncate">Perfil Marca</div>
-                              <div className="text-xs text-muted-foreground truncate">Presença & Branding</div>
+                              <div className="text-xs font-bold text-foreground truncate">{memberships.length > 0 ? "Workspace" : "Criar Marca"}</div>
+                              <div className="text-xs text-muted-foreground truncate">{memberships.length > 0 ? "Painel do Negócio" : "Cadastrar Loja"}</div>
                             </div>
                           </Link>
 
@@ -600,17 +596,17 @@ export function UtilityCluster({ session, embedded = false }: UtilityClusterProp
                           <Link
                             to="/afiliados"
                             onClick={() => setIsAccountOpen(false)}
-                            className="p-3 rounded-lg bg-card border border-border/60 hover:border-primary/40 hover:bg-muted/40 transition-colors flex flex-col justify-between min-h-20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                            className="p-3 rounded-lg bg-card border border-border hover:bg-muted transition-colors flex flex-col justify-between min-h-20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             <div className="flex items-center justify-between w-full">
-                              <div className="size-8 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                              <div className="size-8 rounded-lg bg-muted text-foreground flex items-center justify-center shrink-0">
                                 <DollarSign className="size-4" />
                               </div>
-                              <ArrowUpRight className="size-3.5 text-muted-foreground/60" />
+                              <ArrowUpRight className="size-3.5 text-muted-foreground" />
                             </div>
                             <div className="mt-2 min-w-0">
                               <div className="text-xs font-bold text-foreground truncate">Perfil Afiliado</div>
-                              <div className="text-xs text-muted-foreground truncate">Comissões & Links</div>
+                              <div className="text-xs text-muted-foreground truncate">Comissões e Links</div>
                             </div>
                           </Link>
 
@@ -618,17 +614,17 @@ export function UtilityCluster({ session, embedded = false }: UtilityClusterProp
                           <Link
                             to="/conta/mobilidade"
                             onClick={() => setIsAccountOpen(false)}
-                            className="p-3 rounded-lg bg-card border border-border/60 hover:border-primary/40 hover:bg-muted/40 transition-colors flex flex-col justify-between min-h-20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                            className="p-3 rounded-lg bg-card border border-border hover:bg-muted transition-colors flex flex-col justify-between min-h-20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             <div className="flex items-center justify-between w-full">
-                              <div className="size-8 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                              <div className="size-8 rounded-lg bg-muted text-foreground flex items-center justify-center shrink-0">
                                 <Bike className="size-4" />
                               </div>
-                              <ArrowUpRight className="size-3.5 text-muted-foreground/60" />
+                              <ArrowUpRight className="size-3.5 text-muted-foreground" />
                             </div>
                             <div className="mt-2 min-w-0">
                               <div className="text-xs font-bold text-foreground truncate">Waesy Go</div>
-                              <div className="text-xs text-muted-foreground truncate">Motorista & Entregas</div>
+                              <div className="text-xs text-muted-foreground truncate">Motorista e Entregas</div>
                             </div>
                           </Link>
 
@@ -659,7 +655,7 @@ export function UtilityCluster({ session, embedded = false }: UtilityClusterProp
                         <div className="space-y-2">
                           <div className="flex items-center justify-between px-1">
                             <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
-                              Minhas Empresas ({memberships.length})
+                              Unidades e Negócios ({memberships.length})
                             </span>
                             <Link
                               to="/criar-negocio"
@@ -681,10 +677,10 @@ export function UtilityCluster({ session, embedded = false }: UtilityClusterProp
                                   disabled={isSwitching}
                                   onClick={() => handleSwitchStore(m.store_id)}
                                   className={cn(
-                                    "w-full h-12 min-h-12 px-3 rounded-lg flex items-center justify-between transition-colors cursor-pointer text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary border",
+                                    "w-full h-12 min-h-12 px-3 rounded-lg flex items-center justify-between transition-colors cursor-pointer text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring border",
                                     isCurrent
-                                      ? "bg-primary/10 border-primary/30 text-primary font-bold"
-                                      : "bg-card border-border/60 hover:bg-muted/60 text-foreground font-medium"
+                                      ? "bg-muted border-border text-foreground font-bold"
+                                      : "bg-card border-border hover:bg-muted text-foreground font-medium"
                                   )}
                                 >
                                   <div className="flex items-center gap-3 min-w-0">
@@ -692,10 +688,10 @@ export function UtilityCluster({ session, embedded = false }: UtilityClusterProp
                                       <img
                                         src={m.logo_url}
                                         alt={m.name || "Logo"}
-                                        className="size-7 rounded-md object-cover border border-border/60 shrink-0"
+                                        className="size-7 rounded-md object-cover border border-border shrink-0"
                                       />
                                     ) : (
-                                      <div className="size-7 rounded-md bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                                      <div className="size-7 rounded-md bg-muted text-primary flex items-center justify-center shrink-0">
                                         <Store className="size-4" />
                                       </div>
                                     )}
@@ -705,11 +701,11 @@ export function UtilityCluster({ session, embedded = false }: UtilityClusterProp
                                     </div>
                                   </div>
                                   {isCurrent ? (
-                                    <span className="text-xs font-bold text-primary px-2 py-1 rounded bg-primary/20 shrink-0">
+                                    <span className="text-xs font-bold text-foreground px-2 py-1 rounded bg-card border border-border shrink-0">
                                       Ativa
                                     </span>
                                   ) : (
-                                    <ArrowUpRight className="size-3.5 text-muted-foreground/70 shrink-0" />
+                                    <ArrowUpRight className="size-3.5 text-muted-foreground shrink-0" />
                                   )}
                                 </button>
                               );
@@ -727,7 +723,7 @@ export function UtilityCluster({ session, embedded = false }: UtilityClusterProp
                           <Link
                             to="/conta/perfil"
                             onClick={() => setIsAccountOpen(false)}
-                            className="text-xs font-medium text-primary hover:underline flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                            className="text-xs font-medium text-primary hover:underline flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             <Edit3 className="size-3" />
                             <span>Editar Perfil</span>
@@ -738,7 +734,7 @@ export function UtilityCluster({ session, embedded = false }: UtilityClusterProp
                           <Link
                             to="/conta/pedidos"
                             onClick={() => setIsAccountOpen(false)}
-                            className="h-11 min-h-11 px-3 rounded-lg bg-card border border-border/60 hover:bg-muted/60 transition-colors flex items-center gap-2 text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                            className="h-11 min-h-11 px-3 rounded-lg bg-card border border-border hover:bg-muted transition-colors flex items-center gap-2 text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             <ShoppingBag className="size-4 text-muted-foreground shrink-0" />
                             <span className="truncate">Meus Pedidos</span>
@@ -747,7 +743,7 @@ export function UtilityCluster({ session, embedded = false }: UtilityClusterProp
                           <Link
                             to="/conta/ingressos"
                             onClick={() => setIsAccountOpen(false)}
-                            className="h-11 min-h-11 px-3 rounded-lg bg-card border border-border/60 hover:bg-muted/60 transition-colors flex items-center gap-2 text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                            className="h-11 min-h-11 px-3 rounded-lg bg-card border border-border hover:bg-muted transition-colors flex items-center gap-2 text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             <Ticket className="size-4 text-muted-foreground shrink-0" />
                             <span className="truncate">Ingressos</span>
@@ -756,7 +752,7 @@ export function UtilityCluster({ session, embedded = false }: UtilityClusterProp
                           <Link
                             to="/conta/agendamentos"
                             onClick={() => setIsAccountOpen(false)}
-                            className="h-11 min-h-11 px-3 rounded-lg bg-card border border-border/60 hover:bg-muted/60 transition-colors flex items-center gap-2 text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                            className="h-11 min-h-11 px-3 rounded-lg bg-card border border-border hover:bg-muted transition-colors flex items-center gap-2 text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             <Calendar className="size-4 text-muted-foreground shrink-0" />
                             <span className="truncate">Agendamentos</span>
@@ -765,7 +761,7 @@ export function UtilityCluster({ session, embedded = false }: UtilityClusterProp
                           <Link
                             to="/conta/negociacoes"
                             onClick={() => setIsAccountOpen(false)}
-                            className="h-11 min-h-11 px-3 rounded-lg bg-card border border-border/60 hover:bg-muted/60 transition-colors flex items-center gap-2 text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                            className="h-11 min-h-11 px-3 rounded-lg bg-card border border-border hover:bg-muted transition-colors flex items-center gap-2 text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             <RefreshCw className="size-4 text-muted-foreground shrink-0" />
                             <span className="truncate">Negociações</span>
@@ -774,7 +770,7 @@ export function UtilityCluster({ session, embedded = false }: UtilityClusterProp
                           <Link
                             to="/conta/classificados"
                             onClick={() => setIsAccountOpen(false)}
-                            className="h-11 min-h-11 px-3 rounded-lg bg-card border border-border/60 hover:bg-muted/60 transition-colors flex items-center gap-2 text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                            className="h-11 min-h-11 px-3 rounded-lg bg-card border border-border hover:bg-muted transition-colors flex items-center gap-2 text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             <Layers className="size-4 text-muted-foreground shrink-0" />
                             <span className="truncate">Meus Anúncios</span>
@@ -783,7 +779,7 @@ export function UtilityCluster({ session, embedded = false }: UtilityClusterProp
                           <Link
                             to="/conta/salvos"
                             onClick={() => setIsAccountOpen(false)}
-                            className="h-11 min-h-11 px-3 rounded-lg bg-card border border-border/60 hover:bg-muted/60 transition-colors flex items-center gap-2 text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                            className="h-11 min-h-11 px-3 rounded-lg bg-card border border-border hover:bg-muted transition-colors flex items-center gap-2 text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             <Bookmark className="size-4 text-muted-foreground shrink-0" />
                             <span className="truncate">Salvos</span>
@@ -792,11 +788,11 @@ export function UtilityCluster({ session, embedded = false }: UtilityClusterProp
                       </div>
 
                       {/* 4. Segurança & Suporte */}
-                      <div className="grid grid-cols-2 gap-2 pt-2 border-t border-border/40">
+                      <div className="grid grid-cols-2 gap-2 pt-2 border-t border-border">
                         <Link
                           to="/conta/seguranca"
                           onClick={() => setIsAccountOpen(false)}
-                          className="h-11 min-h-11 px-3 rounded-lg bg-card border border-border/60 hover:bg-muted/60 transition-colors flex items-center gap-2 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                          className="h-11 min-h-11 px-3 rounded-lg bg-card border border-border hover:bg-muted transition-colors flex items-center gap-2 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           <Lock className="size-4 shrink-0" />
                           <span className="truncate">Segurança</span>
@@ -805,7 +801,7 @@ export function UtilityCluster({ session, embedded = false }: UtilityClusterProp
                         <Link
                           to="/conta/suporte"
                           onClick={() => setIsAccountOpen(false)}
-                          className="h-11 min-h-11 px-3 rounded-lg bg-card border border-border/60 hover:bg-muted/60 transition-colors flex items-center gap-2 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                          className="h-11 min-h-11 px-3 rounded-lg bg-card border border-border hover:bg-muted transition-colors flex items-center gap-2 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           <HelpCircle className="size-4 shrink-0" />
                           <span className="truncate">Suporte</span>
@@ -816,7 +812,7 @@ export function UtilityCluster({ session, embedded = false }: UtilityClusterProp
                 </div>
 
                 {/* Footer Fixo: Sair */}
-                <div className="p-3 border-t border-border/50 bg-muted/10 shrink-0">
+                <div className="p-3 border-t border-border bg-card shrink-0">
                   <button
                     type="button"
                     onClick={handleLogout}
@@ -834,7 +830,7 @@ export function UtilityCluster({ session, embedded = false }: UtilityClusterProp
             asChild
             variant="ghost"
             size="icon"
-            className="size-11 min-h-11 min-w-11 shrink-0 rounded-lg bg-primary/10 text-primary hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer active:scale-95 transition-colors"
+            className="size-11 min-h-11 min-w-11 shrink-0 rounded-lg border border-border bg-muted text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer active:scale-95 transition-colors"
             title="Entrar na conta"
             aria-label="Entrar na conta"
           >
@@ -847,7 +843,7 @@ export function UtilityCluster({ session, embedded = false }: UtilityClusterProp
 
       {/* Modal de Busca Rápida */}
       <Dialog open={searchOpen} onOpenChange={setSearchOpen}>
-        <DialogContent className="sm:max-w-lg sm:rounded-lg p-4 sm:top-[20%] sm:translate-y-0">
+        <DialogContent className="sm:max-w-lg sm:rounded-lg p-4 sm:top-24 sm:translate-y-0">
           <DialogHeader className="sr-only">
             <DialogTitle>Buscar no Waesy</DialogTitle>
           </DialogHeader>
@@ -858,7 +854,7 @@ export function UtilityCluster({ session, embedded = false }: UtilityClusterProp
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Buscar posts, produtos, classificados, eventos ou membros..."
-              className="h-12 pl-10 pr-4 text-sm bg-muted/30 rounded-lg border-border focus-visible:ring-primary"
+              className="h-11 min-h-11 pl-10 pr-4 text-base md:text-sm bg-background rounded-lg border-border focus-visible:ring-ring"
             />
           </form>
         </DialogContent>

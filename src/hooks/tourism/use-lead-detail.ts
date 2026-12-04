@@ -42,17 +42,17 @@ export function useLeadDetail(leadId: string | null, onClose: () => void) {
   const initialMeetings = leadQ.data?.meetings || [];
   const proposals = leadQ.data?.proposals || [];
 
-  // Cálculos de inatividade (staleness)
-  const lastContactDate = lead?.last_contacted_at
-    ? new Date(lead.last_contacted_at)
+  // Cálculos de inatividade (staleness) usando Math.floor seguro
+  const lastContactMs = lead?.last_contacted_at
+    ? Date.parse(lead.last_contacted_at)
     : lead?.created_at
-    ? new Date(lead.created_at)
-    : new Date();
+    ? Date.parse(lead.created_at)
+    : Date.now();
 
-  const diffDays = Math.max(
-    0,
-    Math.ceil(Math.abs(new Date().getTime() - lastContactDate.getTime()) / (1000 * 60 * 60 * 24))
-  );
+  const diffDays =
+    Number.isFinite(lastContactMs) && lastContactMs <= Date.now()
+      ? Math.max(0, Math.floor((Date.now() - lastContactMs) / (1000 * 60 * 60 * 24)))
+      : 0;
 
   // Sub-hooks especializados
   const {
@@ -78,7 +78,7 @@ export function useLeadDetail(leadId: string | null, onClose: () => void) {
     useLeadTags(leadId || undefined, qc);
 
   const { confirmConvertOpen, setConfirmConvertOpen, clientPayload, setClientPayload, handleConvert } =
-    useLeadConvert(lead, "#3b82f6", qc, setEditing);
+    useLeadConvert(lead, "var(--color-blue-500)", qc, setEditing);
 
   // Atualização rápida de inatividade (Botões do Alerta)
   async function handleUpdateStaleness(status: "active" | "disappeared" | "gave_up" | "no_credit" | "postponed", label: string) {
@@ -213,7 +213,7 @@ export function useLeadDetail(leadId: string | null, onClose: () => void) {
     meetings: initialMeetings,
     proposals,
     diffDays,
-    lastContactDate,
+    lastContactDate: Number.isFinite(lastContactMs) ? new Date(lastContactMs).toISOString() : null,
     editing,
     setEditing,
     proposalSheetOpen,

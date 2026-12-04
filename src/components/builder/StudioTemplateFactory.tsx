@@ -181,11 +181,11 @@ export function StudioTemplateFactory({ onApply }: StudioTemplateFactoryProps) {
           <FilePlus2 className="size-3.5" /> Gerar Modelo Customizado
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-screen max-w-4xl overflow-y-auto">
+      <DialogContent size="xl" className="max-h-screen sm:max-w-4xl overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Waesy Studio — Criador de Modelos</DialogTitle>
+          <DialogTitle>Criador de Modelos</DialogTitle>
           <DialogDescription>
-            Defina o nicho e seções para estruturar uma nova página pronta para edição.
+            Defina nicho e seções para gerar uma página editável.
           </DialogDescription>
         </DialogHeader>
 

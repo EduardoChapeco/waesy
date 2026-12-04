@@ -11,6 +11,7 @@ import { formatHumanOrderId } from "@/lib/order-id";
 import { PostOrderAuditModal } from "@/components/commerce/post-order-audit-modal";
 import { subscribeToTableChanges } from "@/services/realtime-channel";
 import { trackPurchaseEvent } from "@/components/commerce/product-telemetry";
+import { StoreAnalyticsInjector } from "@/components/analytics/StoreAnalyticsInjector";
 import { generateContractFromOrder } from "@/services/contracts.functions";
 import { toast } from "sonner";
 import { sanitizeWhatsAppPhone } from "@/lib/whatsapp";
@@ -18,6 +19,9 @@ import { sanitizeWhatsAppPhone } from "@/lib/whatsapp";
 export const Route = createFileRoute("/_store/pedido/$publicToken/confirmacao")({
  head: () => ({
  meta: [{ title: "Pedido Confirmado | Waesy" }],
+ }),
+ validateSearch: (search: Record<string, unknown>): { app?: string } => ({
+   app: typeof search?.app === "string" ? search.app : undefined,
  }),
   loader: async ({ params }) => {
     try {
@@ -34,9 +38,18 @@ export const Route = createFileRoute("/_store/pedido/$publicToken/confirmacao")(
 function ConfirmationPage() {
   const { order: initialOrder } = ((Route.useLoaderData() as any) || {});
   const { publicToken } = Route.useParams();
- const [order, setOrder] = useState<any>(initialOrder);
- const [isAuditOpen, setIsAuditOpen] = useState(false);
- const trackedPurchaseRef = useRef<string | null>(null);
+  const search = Route.useSearch();
+  const [order, setOrder] = useState<any>(initialOrder);
+  const [isAuditOpen, setIsAuditOpen] = useState(false);
+  const trackedPurchaseRef = useRef<string | null>(null);
+
+  const resolvedStoreIdForPixels = order?.store_id || order?.stores?.id || order?.store?.id || null;
+  const resolvedStoreSettingsForPixels = order?.stores?.settings || order?.store?.settings || null;
+  const targetAppSlug =
+    search?.app ||
+    (order as any)?.stores?.slug ||
+    (order as any)?.store?.slug ||
+    null;
 
   // Contrato Digital do Pedido
   const [isGeneratingContract, setIsGeneratingContract] = useState(false);
@@ -47,7 +60,7 @@ function ConfirmationPage() {
     setIsGeneratingContract(true);
     try {
       const res = await generateContractFromOrder({ data: { orderId: order.id, publicToken } });
-      setContractInfo({ signingUrl: res.signingUrl, whatsappLink: res.whatsappLink });
+      setContractInfo({ signingUrl: res.signingUrl || "", whatsappLink: res.whatsappLink ?? null });
       toast.success("Contrato digital gerado com sucesso!");
     } catch (err: any) {
       toast.error(err?.message || "Erro ao gerar contrato.");
@@ -174,6 +187,13 @@ function ConfirmationPage() {
 
  return (
  <div className="mx-auto max-w-screen-xl px-4 py-8 md:px-6 md:py-12">
+ {resolvedStoreIdForPixels && (
+   <StoreAnalyticsInjector
+     storeId={resolvedStoreIdForPixels}
+     storeSettings={resolvedStoreSettingsForPixels}
+     pageContext="purchase"
+   />
+ )}
  <div className="mx-auto max-w-3xl space-y-8">
  <div className="flex flex-col items-center text-center">
  <PageHeader title="Confirmação" />
@@ -770,7 +790,7 @@ function ConfirmationPage() {
  <Button
  asChild
  size="lg"
- className="bg-[#25D366] hover:bg-[#20bd5a] text-foreground font-bold rounded-lg text-sm gap-2"
+ className="bg-emerald-700 hover:bg-emerald-800 text-neutral-50 font-bold rounded-lg text-sm gap-2"
  >
  <a
  href={`https://wa.me/${whatsappPhone}?text=${encodeURIComponent(
@@ -784,6 +804,14 @@ function ConfirmationPage() {
  </a>
  </Button>
  )}
+ {targetAppSlug ? (
+ <Button asChild size="lg" className="rounded-lg font-bold text-sm bg-foreground text-background hover:bg-foreground/90">
+ <Link to="/app/$slug" params={{ slug: targetAppSlug }}>
+ Voltar ao Aplicativo <ArrowRight className="ml-2 size-4" />
+ </Link>
+ </Button>
+ ) : (
+ <>
  <Button asChild size="lg" variant="outline" className="rounded-lg font-bold text-sm">
  <Link to="/conta/pedidos">Acompanhar Pedido</Link>
  </Button>
@@ -792,6 +820,8 @@ function ConfirmationPage() {
  Continuar Comprando <ArrowRight className="ml-2 size-4" />
  </Link>
  </Button>
+ </>
+ )}
  </div>
 
  {/* Modal de Auditoria de 3 Cliques */}

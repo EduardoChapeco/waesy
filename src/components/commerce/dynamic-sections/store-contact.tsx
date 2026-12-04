@@ -1,6 +1,8 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
 import { MapPin, Phone, MessageCircle, Mail, Globe, ExternalLink, Navigation } from "lucide-react";
+import { sanitizeBrandedAppHref } from "@/lib/branded-app-links";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 
 type ActionType = "whatsapp" | "phone" | "email" | "maps" | "website" | "catalog" | "custom";
 
@@ -69,6 +71,7 @@ export function StoreContact({
  storeData,
  transient_data,
 }: StoreContactProps) {
+ const brandScope = useBrandedAppScope();
  const store = storeData ?? transient_data?.store_contact;
  const resolvedTitle = title ?? "Fale Conosco";
  const showMapLink = show_map_link !== false;
@@ -148,7 +151,11 @@ export function StoreContact({
  <div className="mx-auto max-w-xl px-4 @md:px-6">
  <h2 className="text-xl font-semibold mb-6">{title}</h2>
 
- {contactItems.length > 0 && (
+ {contactItems.length === 0 ? (
+ <div className="py-6 text-center text-muted-foreground text-sm">
+ Nenhum canal de contato disponível.
+ </div>
+ ) : (
  <div className="divide-y divide-border border overflow-hidden mb-6">
  {contactItems.map((item, i) => {
  const Icon = item.icon;
@@ -190,14 +197,18 @@ export function StoreContact({
  {showActionButtons && store.action_buttons && store.action_buttons.length > 0 && (
  <div className="flex flex-wrap gap-2">
  {store.action_buttons.map((btn) => {
+ const safeBtnUrl = brandScope.isBrandedApp
+ ? sanitizeBrandedAppHref(btn.url, { storeSlug: brandScope.storeSlug })
+ : btn.url;
+ if (!safeBtnUrl) return null;
  const Icon = ICON_MAP[btn.icon] ?? ExternalLink;
  return (
  <a
  key={btn.id}
- href={btn.url}
+ href={safeBtnUrl}
  target="_blank"
  rel="noopener noreferrer"
- className="flex items-center gap-2 px-4 py-2 rounded-full bg-background hover:bg-muted transition-colors text-sm font-medium"
+ className="flex items-center gap-2 px-4 py-2 rounded-full bg-background hover:bg-muted transition-colors text-sm font-medium min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
  >
  <Icon className="h-4 w-4 text-primary" />
  {btn.label}

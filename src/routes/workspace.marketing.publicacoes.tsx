@@ -1,18 +1,21 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Plus, Clock, CheckCircle2, AlertCircle, Globe, Trash2, Image as ImageIcon, CalendarCheck, Send } from "lucide-react";
+import { Plus, Clock, CheckCircle2, AlertCircle, Globe, Trash2, Image as ImageIcon, CalendarCheck, Send, Users, Loader2 } from "lucide-react";
 import { InstagramLogo, FacebookLogo, TiktokLogo, TwitterLogo, ThreadsLogo } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
+import { ErrorState } from "@/components/state/states";
 import { listSocialPosts, createSocialPost, publishSocialPost, deleteSocialPost, type SocialPostDTO, type SocialNetwork } from "@/services/social-publisher.functions";
+import { listStoreFollowers } from "@/services/social.functions";
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { formatDistanceToNow } from "date-fns";
-import { ptBR } from "date-fns/locale";
+import { ptBR } from "date-fns/locale/pt-BR";
 
 export const Route = createFileRoute("/workspace/marketing/publicacoes")({
   head: () => ({
@@ -21,9 +24,12 @@ export const Route = createFileRoute("/workspace/marketing/publicacoes")({
   loader: async () => {
     try {
       const posts = await listSocialPosts();
-      return { initialPosts: posts };
-    } catch {
-      return { initialPosts: [] };
+      return { initialPosts: posts, loadError: null as string | null };
+    } catch (err: any) {
+      return {
+        initialPosts: [] as SocialPostDTO[],
+        loadError: err?.message || "Não foi possível carregar as publicações.",
+      };
     }
   },
   component: SocialPublicacoesPage,
@@ -54,11 +60,28 @@ function NetworkIcon({ network }: { network: SocialNetwork }) {
 }
 
 function SocialPublicacoesPage() {
-  const { initialPosts } = Route.useLoaderData();
+  const router = useRouter();
+  const { initialPosts, loadError } = Route.useLoaderData() as any;
   const qc = useQueryClient();
 
   const [isOpen, setIsOpen] = useState(false);
+  const [isFollowersOpen, setIsFollowersOpen] = useState(false);
+  const [followers, setFollowers] = useState<any[]>([]);
+  const [loadingFollowers, setLoadingFollowers] = useState(false);
   const [filterStatus, setFilterStatus] = useState<string>("all");
+
+  const handleOpenFollowers = async () => {
+    setIsFollowersOpen(true);
+    setLoadingFollowers(true);
+    try {
+      const list = await listStoreFollowers();
+      setFollowers(Array.isArray(list) ? list : []);
+    } catch {
+      setFollowers([]);
+    } finally {
+      setLoadingFollowers(false);
+    }
+  };
   const [content, setContent] = useState("");
   const [selectedNetworks, setSelectedNetworks] = useState<SocialNetwork[]>(["instagram"]);
 
@@ -67,6 +90,7 @@ function SocialPublicacoesPage() {
     queryFn: () => listSocialPosts(),
     initialData: initialPosts,
     staleTime: 30_000,
+    enabled: !loadError,
   });
 
   const createMut = useMutation({
@@ -104,6 +128,18 @@ function SocialPublicacoesPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
+  if (loadError) {
+    return (
+      <div className="p-6 max-w-4xl mx-auto">
+        <ErrorState
+          title="Erro ao carregar publicações"
+          description={loadError}
+          onRetry={() => router.invalidate()}
+        />
+      </div>
+    );
+  }
+
   const toggleNetwork = (net: SocialNetwork) => {
     setSelectedNetworks((prev) =>
       prev.includes(net)
@@ -130,10 +166,22 @@ function SocialPublicacoesPage() {
       {/* Header */}
       <div className="flex items-center justify-between gap-4">
         <h1 className="text-xl font-semibold tracking-tight">Publicações</h1>
-        <Button size="sm" onClick={() => setIsOpen(true)} className="h-9 gap-2 min-h-11 sm:min-h-0">
-          <Plus className="w-4 h-4" />
-          Nova publicação
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleOpenFollowers}
+            className="h-11 min-h-11 sm:h-9 gap-2"
+          >
+            <Users className="w-4 h-4" />
+            Seguidores
+          </Button>
+          <Button size="sm" onClick={() => setIsOpen(true)} className="h-11 min-h-11 sm:h-9 gap-2">
+            <Plus className="w-4 h-4" />
+            Nova publicação
+          </Button>
+        </div>
       </div>
 
       {/* Aviso de configuração OAuth */}
@@ -331,6 +379,49 @@ function SocialPublicacoesPage() {
           </div>
         </DialogContent>
       </Dialog>
+
+      {/* REG-28: Seguidores da Loja */}
+      <Sheet open={isFollowersOpen} onOpenChange={setIsFollowersOpen}>
+        <SheetContent side="right" className="w-full sm:max-w-md overflow-y-auto pt-safe-modal pb-safe">
+          <SheetHeader className="pb-4 border-b border-border/50">
+            <SheetTitle className="text-base font-semibold">Seguidores da Loja</SheetTitle>
+            <SheetDescription className="text-xs">
+              Clientes e visitantes que seguem sua vitrine na plataforma.
+            </SheetDescription>
+          </SheetHeader>
+          <div className="py-4 space-y-2">
+            {loadingFollowers ? (
+              <div className="py-10 flex items-center justify-center gap-2 text-xs text-muted-foreground">
+                <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
+                <span>Carregando seguidores...</span>
+              </div>
+            ) : followers.length === 0 ? (
+              <div className="py-10 text-center text-xs text-muted-foreground border border-dashed border-border/70 rounded-xl">
+                Nenhum seguidor registrado ainda.
+              </div>
+            ) : (
+              followers.map((f, idx) => (
+                <div
+                  key={f.customer?.id || idx}
+                  className="p-3 rounded-xl border border-border/60 bg-card flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-foreground truncate">
+                      {f.customer?.full_name || "Visitante"}
+                    </p>
+                    {f.customer?.username && (
+                      <p className="text-xs text-muted-foreground truncate">@{f.customer.username}</p>
+                    )}
+                  </div>
+                  <span className="text-xs font-mono text-muted-foreground shrink-0">
+                    {f.created_at ? new Date(f.created_at).toLocaleDateString("pt-BR") : ""}
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+        </SheetContent>
+      </Sheet>
     </div>
   );
 }

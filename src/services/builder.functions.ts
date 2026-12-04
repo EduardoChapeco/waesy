@@ -19,7 +19,7 @@ import {
   type ExperienceNode,
   type ExperiencePage,
   type ExperienceType,
-} from "@/lib/builder-types";
+} from "@/lib/builder/builder-types";
 
 // ---------------------------------------------------------------------------
 // Store Profile Hydration Helper
@@ -594,6 +594,7 @@ async function hydrateOmniVitrineCollections(db: any, storeId: string | null): P
   stores: Array<Record<string, any>>;
   banners: Array<Record<string, any>>;
   hotpages: Array<Record<string, any>>;
+  reviews: Array<Record<string, any>>;
 }> {
   const safeQuery = async (promise: PromiseLike<{ data?: any }>): Promise<Array<Record<string, any>>> => {
     try {
@@ -604,7 +605,7 @@ async function hydrateOmniVitrineCollections(db: any, storeId: string | null): P
     }
   };
 
-  const [classifieds, posts, flyers, events, jobs, stores, banners, hotpages] = await Promise.all([
+  const [classifieds, posts, flyers, events, jobs, stores, banners, hotpages, rawReviews] = await Promise.all([
     storeId
       ? safeQuery(
           db
@@ -682,9 +683,38 @@ async function hydrateOmniVitrineCollections(db: any, storeId: string | null): P
         .order("sort_order", { ascending: true })
         .limit(12),
     ),
+    storeId
+      ? safeQuery(
+          db
+            .from("reviews")
+            .select("id, rating, comment, reviewer_name, created_at, profiles(full_name, avatar_url)")
+            .eq("status", "approved")
+            .eq("store_id", storeId)
+            .order("created_at", { ascending: false })
+            .limit(24),
+        )
+      : Promise.resolve([]),
   ]);
 
-  return { classifieds, posts, flyers, events, jobs, stores, banners, hotpages };
+  const reviews = rawReviews.map((r: any) => {
+    const profile = (r.profiles as any) || {};
+    const authorName = (r.reviewer_name as string | null) || profile.full_name || "Cliente";
+    return {
+      id: r.id,
+      name: authorName,
+      author: authorName,
+      role: "Cliente Verificado",
+      comment: r.comment || "",
+      content: r.comment || "",
+      rating: Number(r.rating) || 5,
+      avatarUrl: profile.avatar_url || "",
+      avatar_url: profile.avatar_url || "",
+      verified: true,
+      created_at: r.created_at,
+    };
+  });
+
+  return { classifieds, posts, flyers, events, jobs, stores, banners, hotpages, reviews };
 }
 
 export const getExperienceDocument = createServerFn({ method: "GET" })
@@ -745,13 +775,30 @@ export const getExperienceDocument = createServerFn({ method: "GET" })
         nodes = await hydrateBindings(rawNodes, db, storeId);
       }
 
+      const [vitrineCollections, storeRowRes] = await Promise.all([
+        hydrateOmniVitrineCollections(db, storeId),
+        storeId
+          ? Promise.resolve(
+              db
+                .from("stores")
+                .select("id, name, slug, description, niche, segment, category, address, city, state, phone, email, cnpj, verified_badge_url, settings")
+                .eq("id", storeId)
+                .maybeSingle(),
+            ).then(
+              (r: any) => r?.data ?? null,
+              () => null,
+            )
+          : Promise.resolve(null),
+      ]);
+
       return {
         status: "ok" as const,
         data: {
           document: doc as ExperienceDocument,
           version,
           nodes,
-          ...(await hydrateOmniVitrineCollections(db, storeId)),
+          storeData: storeRowRes,
+          ...vitrineCollections,
         },
       };
     } catch (e: any) {
@@ -1100,7 +1147,7 @@ export const createExperienceDocument = createServerFn({ method: "POST" })
                 description:
                   "Experimente a leveza e a flexibilidade que só os nossos produtos oferecem.",
                 button_text: "Conhecer Coleção",
-                button_link: "/catalog",
+                button_link: "/marketplace",
                 image_position: "right",
               },
             },
@@ -1544,7 +1591,7 @@ export const getOrCreateHomeDocument = createServerFn({ method: "POST" })
 
       // 4. Inject template nodes if requested
       const templateId = input?.template_id ?? "blank";
-      const { HOME_TEMPLATES_LIBRARY } = await import("@/lib/home-templates-library");
+      const { HOME_TEMPLATES_LIBRARY } = await import("@/lib/builder/home-templates-library");
       const preset = HOME_TEMPLATES_LIBRARY[templateId];
       const { randomUUID } = await import("crypto");
       const seedNodes = preset ? preset.nodesFactory(() => randomUUID()) : [];
@@ -1590,7 +1637,7 @@ export const applyHomeTemplate = createServerFn({ method: "POST" })
         throw new Error("Documento não encontrado ou sem permissão.");
       }
 
-      const { HOME_TEMPLATES_LIBRARY } = await import("@/lib/home-templates-library");
+      const { HOME_TEMPLATES_LIBRARY } = await import("@/lib/builder/home-templates-library");
       const { randomUUID } = await import("crypto");
 
       const preset = HOME_TEMPLATES_LIBRARY[input.template_id];
@@ -2516,7 +2563,7 @@ export const getPublicExperienceDocumentBySlug = createServerFn({ method: "GET" 
           effectiveDocStoreId
             ? db
                 .from("stores")
-                .select("id, name, slug, logo_url, cover_url, phone, description, city, state, settings")
+                .select("id, name, slug, logo_url, banner_url, phone, description, city, state, cnpj, verified_badge_url, settings")
                 .eq("id", effectiveDocStoreId)
                 .maybeSingle()
             : Promise.resolve({ data: null }),
@@ -2556,7 +2603,22 @@ export const getPublicExperienceDocumentBySlug = createServerFn({ method: "GET" 
             newsArticles: hydratedNewsArticles,
             sponsors: hydratedSponsors,
             ...(omniDoc.blocks.some(
-              (b: any) => typeof b?.type === "string" && b.type.startsWith("vitrine_"),
+              (b: any) =>
+                (typeof b?.type === "string" &&
+                  (b.type.startsWith("vitrine_") ||
+                    b.type.startsWith("careers_") ||
+                    b.type.startsWith("community_") ||
+                    b.type.startsWith("stories_") ||
+                    b.type.startsWith("mosaic_") ||
+                    b.type === "cms_collection_grid" ||
+                    b.type === "event_rail" ||
+                    b.type === "site_header" ||
+                    b.type === "site_footer" ||
+                    b.type === "testimonials_social_proof" ||
+                    b.type === "testimonial_carousel" ||
+                    b.type === "reputation_score_header")) ||
+                Boolean(b?.dataBinding?.entity) ||
+                b?.dataBinding?.mode === "dynamic",
             )
               ? await hydrateOmniVitrineCollections(db, effectiveDocStoreId)
               : {}),
@@ -2578,7 +2640,7 @@ export const getPublicExperienceDocumentBySlug = createServerFn({ method: "GET" 
       let version = versions && versions.length > 0 ? versions[0] : null;
       if (!version && input.slug === "home" && input.document_type === "storefront") {
         // Auto-seed published version for home document
-        const { HOME_TEMPLATES_LIBRARY } = await import("@/lib/home-templates-library");
+        const { HOME_TEMPLATES_LIBRARY } = await import("@/lib/builder/home-templates-library");
         const { randomUUID } = await import("crypto");
         const defaultPreset =
           HOME_TEMPLATES_LIBRARY["minimalist_luxury"] || Object.values(HOME_TEMPLATES_LIBRARY)[0];
@@ -2969,6 +3031,19 @@ export const publishBuilderVersion = createServerFn({ method: "POST" })
 
       if (pubError) throw pubError;
 
+      const { logAuditAction } = await import("@/services/audit.functions");
+      await logAuditAction(
+        { ...identity, store_id: storeId },
+        "PUBLISH_BUILDER_VERSION",
+        "experience_version",
+        input.version_id,
+        { document_id: version.document_id, version_number: version.version_number, nodes_count: input.nodes.length },
+        {
+          description: `Publicou versão v${version.version_number} no OmniBuilder (${input.nodes.length} blocos)`,
+          route: "builder.publishBuilderVersion",
+        },
+      ).catch(() => {});
+
       return {
         status: "success" as const,
         version: updatedVersion || { ...version, status: "published" },
@@ -3311,7 +3386,7 @@ export const saveExperiencePage = createServerFn({ method: "POST" })
   .handler(async ({ data: input }) => {
     try {
       const { authorizeBuilderStoreContext } = await import("@/lib/server-access");
-      await authorizeBuilderStoreContext({ documentId: input.document_id });
+      const authCtx = await authorizeBuilderStoreContext({ documentId: input.document_id });
 
       const db = getServerClient();
 
@@ -3334,6 +3409,18 @@ export const saveExperiencePage = createServerFn({ method: "POST" })
           .single();
 
         if (error) throw error;
+        const { logAuditAction } = await import("@/services/audit.functions");
+        await logAuditAction(
+          { id: authCtx.actorId, role: authCtx.actorRole as any, store_id: authCtx.storeId, memberships: [] },
+          "UPDATE_EXPERIENCE_PAGE",
+          "experience_page",
+          data.id,
+          { title: input.page.title, path: input.page.path, document_id: input.document_id },
+          {
+            description: `Atualizou página web "${input.page.title}" (${input.page.path})`,
+            route: "builder.saveExperiencePage",
+          },
+        ).catch(() => {});
         return { status: "success" as const, page: data as ExperiencePage };
       } else {
         const { data, error } = await db
@@ -3352,6 +3439,18 @@ export const saveExperiencePage = createServerFn({ method: "POST" })
           .single();
 
         if (error) throw error;
+        const { logAuditAction } = await import("@/services/audit.functions");
+        await logAuditAction(
+          { id: authCtx.actorId, role: authCtx.actorRole as any, store_id: authCtx.storeId, memberships: [] },
+          "CREATE_EXPERIENCE_PAGE",
+          "experience_page",
+          data.id,
+          { title: input.page.title, path: input.page.path, document_id: input.document_id },
+          {
+            description: `Criou página web "${input.page.title}" (${input.page.path})`,
+            route: "builder.saveExperiencePage",
+          },
+        ).catch(() => {});
         return { status: "success" as const, page: data as ExperiencePage };
       }
     } catch (e: unknown) {
@@ -4225,6 +4324,7 @@ export const submitOmniPageLeadFn = createServerFn({ method: "POST" })
       success: boolean;
       leadId: string | null;
       quoteRequestId: string | null;
+      customerId: string | null;
     }> => {
       const db = getServerClient();
       let resolvedStoreId = data.storeId || null;
@@ -4249,63 +4349,83 @@ export const submitOmniPageLeadFn = createServerFn({ method: "POST" })
 
       const now = new Date().toISOString();
       let leadId: string | null = null;
+      let customerId: string | null = null;
       let quoteRequestId: string | null = null;
 
       if (resolvedStoreId) {
-        // 1. Gravar no CRM canônico da loja (leads_crm / crm_leads)
+        // 1. Ingestao canonica unificada no CRM da loja (leads_crm + customers_crm)
         try {
-          const { data: createdLead } = await db
-            .from("leads_crm")
-            .insert({
-              store_id: resolvedStoreId,
-              name: data.name.trim(),
-              phone: data.phone?.trim() || null,
-              email: data.email?.trim() || null,
-              source: `omni_builder:${data.blockType}`,
-              status: "new",
-              notes: data.message?.trim() || null,
-              metadata: {
-                page_slug: data.pageSlug || null,
-                block_id: data.blockId || null,
-                block_type: data.blockType,
-                ...(data.metadata || {}),
-              },
-              created_at: now,
-              updated_at: now,
-            })
-            .select("id")
-            .maybeSingle();
+          const { ingestOmnichannelLead } = await import("./omnichannel-lead-ingestion");
+          const rawMeta = (data.metadata && typeof data.metadata === "object" ? data.metadata : {}) as Record<string, any>;
+          const quizOrFormAnswers =
+            (rawMeta.quizAnswers && typeof rawMeta.quizAnswers === "object" ? rawMeta.quizAnswers : null) ||
+            (rawMeta.answers && typeof rawMeta.answers === "object" ? rawMeta.answers : null) ||
+            rawMeta;
 
-          if (createdLead?.id) {
-            leadId = createdLead.id;
-          }
-        } catch {
-          // Fallback para tabela crm_leads caso o alias seja utilizado no ambiente
-        }
-
-        if (!leadId) {
-          try {
-            const { data: fallbackLead } = await db
-              .from("crm_leads")
-              .insert({
-                store_id: resolvedStoreId,
-                name: data.name.trim(),
-                phone: data.phone?.trim() || null,
-                email: data.email?.trim() || null,
-                source: `omni_builder:${data.blockType}`,
-                status: "new",
-                notes: data.message?.trim() || null,
-                created_at: now,
-              })
-              .select("id")
+          const { extractClassifiedLeadContext } = await import("./lead-forms.functions");
+          const linkedListingId = rawMeta.listingId || rawMeta.classifiedId || rawMeta.productId || null;
+          let listingCtx: ReturnType<typeof extractClassifiedLeadContext> = null;
+          if (linkedListingId && /^[0-9a-f-]{36}$/i.test(String(linkedListingId))) {
+            const { data: clsRow } = await db
+              .from("classifieds")
+              .select("id, title, city, price_cents, niche_id, images, attributes")
+              .eq("id", linkedListingId)
               .maybeSingle();
-
-            if (fallbackLead?.id) {
-              leadId = fallbackLead.id;
-            }
-          } catch {
-            // Segue para cotação caso aplicável
+            listingCtx = extractClassifiedLeadContext(clsRow as any);
           }
+
+          const ingested = await ingestOmnichannelLead(db, {
+            storeId: resolvedStoreId,
+            source: `omni_builder:${data.blockType}`,
+            sourceDetail: data.pageSlug ? `Pagina ${data.pageSlug}` : data.blockType,
+            fullName: data.name.trim(),
+            phone: data.phone?.trim() || null,
+            email: data.email?.trim() || null,
+            destination: data.destination?.trim() || listingCtx?.destination || null,
+            travelStart: rawMeta.departureDate || rawMeta.departure_date || listingCtx?.travelStart || null,
+            travelEnd: rawMeta.returnDate || rawMeta.return_date || listingCtx?.travelEnd || null,
+            estimatedValueCents:
+              (typeof rawMeta.estimatedValueCents === "number" ? rawMeta.estimatedValueCents : null) ??
+              listingCtx?.estimatedValueCents ??
+              undefined,
+            nicheId: listingCtx?.nicheId,
+            message: data.message?.trim() || null,
+            sourceListingId: linkedListingId,
+            sourceListingOrigin: rawMeta.listingId || rawMeta.classifiedId ? "classified" : "builder",
+            sourceListingTitle: rawMeta.listingTitle || rawMeta.packageTitle || listingCtx?.sourceListingTitle || null,
+            customFields: {
+              ...quizOrFormAnswers,
+              ...(listingCtx?.packageImages?.length ? { package_images: listingCtx.packageImages } : {}),
+              ...(listingCtx?.packageUrl ? { package_url: listingCtx.packageUrl } : {}),
+              ...(Array.isArray(rawMeta.packageImages) && rawMeta.packageImages.length > 0
+                ? { package_images: rawMeta.packageImages }
+                : {}),
+              utm_source: rawMeta.utmSource || rawMeta.utm_source || null,
+              utm_medium: rawMeta.utmMedium || rawMeta.utm_medium || null,
+              utm_campaign: rawMeta.utmCampaign || rawMeta.utm_campaign || null,
+              utm_content: rawMeta.utmContent || rawMeta.utm_content || null,
+              utm_term: rawMeta.utmTerm || rawMeta.utm_term || null,
+              fbclid: rawMeta.fbclid || null,
+              fbp: rawMeta.fbp || null,
+              fbc: rawMeta.fbc || null,
+              gclid: rawMeta.gclid || null,
+              ctwa_clid: rawMeta.ctwaClid || rawMeta.ctwa_clid || null,
+              gbraid: rawMeta.gbraid || null,
+              wbraid: rawMeta.wbraid || null,
+              ttclid: rawMeta.ttclid || null,
+              ad_id: rawMeta.adId || rawMeta.ad_id || null,
+              adset_id: rawMeta.adsetId || rawMeta.adset_id || null,
+              campaign_id: rawMeta.campaignId || rawMeta.campaign_id || null,
+              page_slug: data.pageSlug || null,
+              block_id: data.blockId || null,
+              block_type: data.blockType,
+            },
+          });
+
+          if (ingested.leadId) leadId = ingested.leadId;
+          if (ingested.customerId) customerId = ingested.customerId;
+        } catch (err) {
+          console.warn("[builder.functions] Falha na ingestao omnichannel:", err);
         }
 
         // 2. Se for formulário de cotação ou contiver destino turístico, gravar no Kanban de Cotações (travel_quote_requests)
@@ -4316,22 +4436,34 @@ export const submitOmniPageLeadFn = createServerFn({ method: "POST" })
 
         if (isQuoteBlock) {
           try {
-            const { data: createdQuote } = await db
+            const quotePayload: Record<string, any> = {
+              store_id: resolvedStoreId,
+              client_name: data.name.trim(),
+              client_phone: data.phone?.trim() || "",
+              client_email: data.email?.trim() || null,
+              destination: data.destination?.trim() || "Cotação via Vitrine Builder",
+              status: "new",
+              notes: data.message?.trim() || null,
+              source: "omni_builder_vitrine",
+              created_at: now,
+              updated_at: now,
+              ...(leadId ? { lead_id: leadId } : {}),
+            };
+            let { data: createdQuote, error: qErr } = await db
               .from("travel_quote_requests")
-              .insert({
-                store_id: resolvedStoreId,
-                client_name: data.name.trim(),
-                client_phone: data.phone?.trim() || "",
-                client_email: data.email?.trim() || null,
-                destination: data.destination?.trim() || "Cotação via Vitrine Builder",
-                status: "new",
-                notes: data.message?.trim() || null,
-                source: "omni_builder_vitrine",
-                created_at: now,
-                updated_at: now,
-              })
+              .insert(quotePayload)
               .select("id")
               .maybeSingle();
+
+            if (qErr && leadId) {
+              delete quotePayload.lead_id;
+              const retryRes = await db
+                .from("travel_quote_requests")
+                .insert(quotePayload)
+                .select("id")
+                .maybeSingle();
+              createdQuote = retryRes.data;
+            }
 
             if (createdQuote?.id) {
               quoteRequestId = createdQuote.id;
@@ -4346,6 +4478,7 @@ export const submitOmniPageLeadFn = createServerFn({ method: "POST" })
         success: true,
         leadId,
         quoteRequestId,
+        customerId,
       };
     },
   );

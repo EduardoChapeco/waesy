@@ -104,18 +104,60 @@ export const listAbandonedCarts = createServerFn({ method: "GET" }).handler(asyn
  throwIfQueryFailed(error, "Não foi possível listar carrinhos inativos");
  const rows = requireRows(carts, "A consulta de carrinhos inativos não retornou dados válidos");
 
- return rows.map((c) => ({
+ const mappedHeuristic = rows.map((c) => ({
   id: c.id,
   cartId: c.cart_id,
+  sourceTable: "abandoned_carts" as const,
   status: c.status,
-  recoveryAttempts: c.recovery_attempts,
+  recoveryAttempts: c.recovery_attempts ?? 0,
   customerName: c.profiles?.full_name || "Nome não informado",
-  customerEmail: c.profiles?.email,
-  customerPhone: c.profiles?.phone,
+  customerEmail: c.profiles?.email || null,
+  customerPhone: c.profiles?.phone || null,
+  totalCents: null as number | null,
+  utmSource: null as string | null,
+  utmCampaign: null as string | null,
+  recoveryUrl: null as string | null,
   snapshot: c.cart_snapshot,
   createdAt: c.created_at,
   lastActivityAt: c.cart_snapshot?.last_activity_at ?? null,
  }));
+
+ try {
+  const { data: guestLogs } = await supabase
+   .from("abandoned_carts_log")
+   .select("*")
+   .eq("store_id", identity.store_id)
+   .order("updated_at", { ascending: false })
+   .limit(100);
+
+  if (Array.isArray(guestLogs) && guestLogs.length > 0) {
+   const seenCartIds = new Set(mappedHeuristic.map((m) => m.cartId).filter(Boolean));
+   for (const g of guestLogs as any[]) {
+    if (g.cart_id && seenCartIds.has(g.cart_id)) continue;
+    mappedHeuristic.unshift({
+     id: g.id,
+     cartId: g.cart_id,
+     sourceTable: "abandoned_carts_log" as any,
+     status: g.status === "pending" ? "abandoned" : g.status,
+     recoveryAttempts: Number(g.reminder_count || 0),
+     customerName: g.guest_name || "Visitante Checkout",
+     customerEmail: g.guest_email || null,
+     customerPhone: g.guest_phone || null,
+     totalCents: typeof g.total_cents === "number" ? g.total_cents : null,
+     utmSource: g.utm_source || null,
+     utmCampaign: g.utm_campaign || null,
+     recoveryUrl: g.recovery_url || null,
+     snapshot: { items: Array.isArray(g.items_snapshot) ? g.items_snapshot : [] },
+     createdAt: g.created_at,
+     lastActivityAt: g.updated_at || g.created_at,
+    });
+   }
+  }
+ } catch {
+  // Fallback gracioso caso colunas estendidas de abandoned_carts_log nao estejam presentes
+ }
+
+ return mappedHeuristic;
 });
 
 export const markRecoveryAttempt = createServerFn({ method: "POST" })
@@ -135,7 +177,28 @@ export const markRecoveryAttempt = createServerFn({ method: "POST" })
   .maybeSingle();
 
  throwIfQueryFailed(fetchError, "Não foi possível localizar o carrinho para registrar a tentativa");
- if (!cart) throw new Error("Carrinho inativo não encontrado nesta loja.");
+ if (!cart) {
+  const { data: guestCart } = await supabase
+   .from("abandoned_carts_log")
+   .select("id, reminder_count")
+   .eq("id", id)
+   .eq("store_id", identity.store_id)
+   .maybeSingle();
+  if (guestCart?.id) {
+   await supabase
+    .from("abandoned_carts_log")
+    .update({
+     status: "contacted",
+     reminder_count: Number((guestCart as any).reminder_count || 0) + 1,
+     last_reminded_at: new Date().toISOString(),
+     updated_at: new Date().toISOString(),
+    })
+    .eq("id", id)
+    .eq("store_id", identity.store_id);
+   return { success: true };
+  }
+  throw new Error("Carrinho inativo não encontrado nesta loja.");
+ }
 
  const currentAttempts = cart.recovery_attempts ?? 0;
  const { data: updated, error: updateError } = await supabase
@@ -182,9 +245,9 @@ export const generateMatchTimeOffers = createServerFn({ method: "GET" }).handler
  for (let offset = 0; ; offset += MATCH_TIME_PAGE_SIZE) {
   const { data: page, error } = await supabase
    .from("product_variants")
-   .select("id, price_cents, canonical_name, products!inner(id, title, store_id, is_active), product_media(url)")
+   .select("id, display_name, price_override_cents, products!inner(id, title, store_id, status, price_cents, product_media(url, sort_order))")
    .eq("products.store_id", store.id)
-   .eq("products.is_active", true)
+   .in("products.status", ["active", "published"])
    .eq("status", "active")
    .gt("stock_on_hand", 0)
    .order("id", { ascending: true })
@@ -203,14 +266,20 @@ export const generateMatchTimeOffers = createServerFn({ method: "GET" }).handler
   [shuffled[index], shuffled[swapIndex]] = [shuffled[swapIndex], shuffled[index]];
  }
 
- return shuffled.slice(0, 5).map((variant) => ({
-  variantId: variant.id,
-  productId: variant.products?.id,
-  title: variant.products?.title,
-  variantName: variant.canonical_name,
-  image: variant.product_media?.[0]?.url || null,
-  originalPrice: variant.price_cents,
- }));
+ return shuffled.slice(0, 5).map((variant) => {
+  const prod = Array.isArray(variant.products) ? variant.products[0] : variant.products;
+  const media = Array.isArray(prod?.product_media)
+    ? [...prod.product_media].sort((a: any, b: any) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
+    : [];
+  return {
+    variantId: variant.id,
+    productId: prod?.id,
+    title: prod?.title,
+    variantName: variant.display_name || "Padrão",
+    image: media[0]?.url || null,
+    originalPrice: variant.price_override_cents ?? prod?.price_cents ?? 0,
+  };
+ });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -347,7 +416,7 @@ export const getStoreSocialShareSettings = createServerFn({ method: "GET" }).han
 
     const { data: store, error } = await supabase
       .from("stores")
-      .select("id, name, slug, logo_url, banner_url, headline, settings")
+      .select("id, name, slug, logo_url, banner_url, settings")
       .eq("id", identity.store_id)
       .single();
 

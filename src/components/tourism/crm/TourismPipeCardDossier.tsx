@@ -1,4 +1,10 @@
-import React, { useState, useMemo, useRef } from "react";
+import React, { useState, useMemo, useRef, useEffect, useId } from "react";
+import { CustomerEmailHistoryPanel } from "@/components/email/CustomerEmailHistoryPanel";
+import { sanitizeCustomerEmail } from "@/lib/contact-sanitize";
+import { sanitizeRichTextToPlain } from "@/lib/tourism/proposal-normalization";
+import { computeCustomerTouchpointJourney } from "@/lib/attribution-journey";
+import { Link, useRouter } from "@tanstack/react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   MapPin,
   Calendar,
@@ -9,7 +15,6 @@ import {
   Trash2,
   Paperclip,
   FileText,
-  Sparkles,
   UserCheck,
   UserPlus,
   MessageSquare,
@@ -27,6 +32,7 @@ import {
   X,
   Send,
   Eye,
+  EyeOff,
   CheckSquare,
   Square,
   Edit3,
@@ -35,7 +41,13 @@ import {
   Printer,
   Download,
   Save,
+  Radio,
   FileCheck,
+  FileCheck2,
+  RefreshCw,
+  Briefcase,
+  FileSearch,
+  Loader2,
   FileCode,
   Zap,
   ScanLine,
@@ -53,7 +65,15 @@ import {
   DollarSign,
   HeartPulse,
   BookOpen,
+  Image as ImageIcon,
 } from "lucide-react";
+import { sanitizeLeadCustomFieldsForProposal } from "@/lib/tourism/proposal-custom-fields";
+import {
+  resolveMaxInstallmentsFromOptions,
+  clampInstallments,
+  MAX_SUPPORTED_INSTALLMENTS,
+} from "@/lib/tourism/payment-policy";
+import { buildStructuredCustomFieldsSummaryRows } from "@/lib/niches/unified-field-bridge";
 import {
   type TravelerDossier,
   type ServiceTemplateType,
@@ -83,9 +103,36 @@ import {
   getLeadConsentBundle,
   bindPolicyTemplateToLead,
 } from "@/services/legal-telemetry.functions";
-import { exportElementAsPdf } from "@/lib/pdf-export";
+import { useAgency } from "@/lib/agency-context";
+import { getStoreSettings } from "@/services/store.functions";
+import { createTravelVoucher } from "@/services/travel-vouchers.functions";
+import {
+  resolveTenantDocumentIdentity,
+  type DocumentStudioArchetype,
+  type DocumentStudioFormState,
+} from "@/lib/documents/document-studio-catalog";
+import { UniversalDocumentStudio } from "@/components/documents/UniversalDocumentStudio";
 import { AgencyClausesEditorModal } from "@/components/tourism/contract/agency-clauses-editor-modal";
-import { issueLeadContract } from "@/services/crm.functions";
+import { LeadActivityTimeline } from "./lead-activity-timeline";
+import {
+  issueLeadContract,
+  createCustomerDocument,
+  transferLead,
+  updateLeadStaleness,
+  linkContractToLead,
+  listLinkableStoreContracts,
+  getCustomer360Profile,
+} from "@/services/crm.functions";
+import { uploadStoreMedia } from "@/services/storage.functions";
+import { parseDateOnlyParts } from "@/lib/datetime";
+import {
+  deleteTravelProposal,
+  duplicateTravelProposal,
+  updateTravelProposal,
+} from "@/services/travel-proposal.functions";
+import { convertProposalToTrip } from "@/services/travel-lifecycle.functions";
+import { CrudActionsMenu } from "@/components/ui/crud-actions-menu";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -116,84 +163,73 @@ import {
 } from "@/components/ui/dialog";
 import { SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Customer360PrintableDossier } from "@/components/dossier/customer-360-printable-dossier";
+import { Customer360EditableCard } from "@/components/dossier/customer-360-editable-card";
+import { QuickCustomerProfileModal } from "@/components/crm/QuickCustomerProfileModal";
+import { AdvancedLeadTagsPicker } from "@/components/tourism/crm/advanced-lead-tags-picker";
+import { LeadRemindersManager, type LeadReminderItem } from "@/components/tourism/crm/lead-reminders-manager";
+import { DestinationRegulatoryAlertWidget } from "@/components/tourism/crm/DestinationRegulatoryAlertWidget";
+import { AnamneseDocEditor, type AnamneseStructuredData, type AnamneseVersionRecord } from "@/components/tourism/crm/anamnese-doc-editor";
+import {
+  LeadInspirationMoodboard,
+  type InspirationPhotoItem,
+  type InspirationFolderDef,
+} from "@/components/crm/LeadInspirationMoodboard";
+import { resolveUnifiedNicheId } from "@/lib/niches/niche-ssot";
+import { getNicheKanbanTerminology } from "@/lib/niches/kanban-niche-taxonomy";
+import { updateCustomer } from "@/services/crm.functions";
+import { DestinationTagsPicker } from "@/components/tourism/shared/destination-tags-picker";
+import { TravelPeriodTagsPicker } from "@/components/tourism/shared/travel-period-tags-picker";
+import { RoomOccupancyBuilder } from "@/components/tourism/shared/room-occupancy-builder";
+import { TravelPetsEditor } from "@/components/tourism/shared/TravelPetsEditor";
+import { normalizeTravelPetsList, type TravelPetDTO } from "@/lib/tourism/pets";
+import { TravelIntentAiImporter } from "@/components/tourism/shared/travel-intent-ai-importer";
+import { HiddenRawIntentDisclosure } from "@/components/tourism/shared/hidden-raw-intent-disclosure";
+import { autoFillLeadDossierFromChatAi } from "@/services/chat.functions";
+import { checkStoreWhatsAppStatus } from "@/services/whatsapp-messaging.functions";
+
+function formatWhatsAppWaMePhone(rawPhone?: string | null): string {
+  const digits = String(rawPhone || "").replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("55") && digits.length >= 12) return digits;
+  if (digits.length <= 11) return `55${digits}`;
+  return digits;
+}
+import {
+  normalizeDestinationTagList,
+  normalizeOpportunityText,
+  normalizePeriodSpec,
+  normalizeRoomsFromLeadOrLegacy,
+  type StructuredDestinationTag,
+  type StructuredPeriodSpec,
+  type StructuredRoomOccupancy,
+} from "@/lib/travel/opportunity-matching-engine";
+import {
+  looksLikeRawImportedTranscript,
+  sanitizeConcisePeriodLabel,
+} from "@/lib/travel/lead-display-sanitizer";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import {
-  generateDynamicTravelPresentation,
-  type PreBoardingTripInput,
-  type GeneratedPreBoardingPresentation,
-} from "@/services/travel-pre-boarding-and-commissions.functions";
+  processOperatorQuoteOcr,
+  type OperatorQuoteExtractionResult,
+} from "@/services/travel-operator-ocr.functions";
 
-export interface TourismStageConfig {
-  id: string;
-  title: string;
-  dotColor: string;
-  description: string;
-}
+import {
+  TOURISM_DOSSIER_INTEREST_TYPES as INTEREST_TYPES,
+  TOURISM_DOSSIER_POPULAR_TAGS as POPULAR_TAGS,
+  type TourismStageConfig,
+  type DynamicChecklistItem,
+  type DynamicChecklistGroup,
+  type TourismPipeCardDossierProps,
+} from "./tourism-pipe-dossier.types";
 
-export interface DynamicChecklistItem {
-  id: string;
-  text: string;
-  done: boolean;
-}
-
-export interface DynamicChecklistGroup {
-  id: string;
-  title: string;
-  items: DynamicChecklistItem[];
-}
-
-export interface TourismPipeCardDossierProps {
-  lead: any;
-  stages: TourismStageConfig[];
-  team: Array<{ profile_id?: string; id?: string; name?: string; full_name?: string }>;
-  proposals: any[];
-  onClose: () => void;
-  onMoveStage: (leadId: string, newStage: string) => void;
-  onSaveLead: (updatedData: any) => Promise<void>;
-  onPromoteToCustomer: (leadId: string) => void;
-  onGenerateProposal: (leadData: any) => void;
-  onScheduleMeeting: (meetingData: {
-    leadId: string;
-    title: string;
-    description: string | null;
-    scheduledAt: string;
-    meetingType: "call" | "video" | "in_person";
-    durationMinutes: number;
-  }) => Promise<void>;
-  onToggleChecklist?: (itemId: string) => Promise<void>;
-  onIssueContract?: (contractData: {
-    leadId: string;
-    contractTitle: string;
-    packageSummary: string;
-    totalValueCents: number;
-    paymentConditions: string;
-  }) => Promise<any>;
-  onCopyContractLink?: (publicToken: string) => void;
-  customer360Data?: any;
-  activeOnboardingForm?: any;
-}
-
-const INTEREST_TYPES = [
-  { value: "package_flight", label: "Pacote Aéreo Completo" },
-  { value: "hotel", label: "Somente Hospedagem / Resort" },
-  { value: "package_ground", label: "Excursão Rodoviária / Terrestre" },
-  { value: "flights", label: "Passagens Aéreas" },
-  { value: "cruise", label: "Cruzeiro Marítimo" },
-  { value: "visa", label: "Visto e Passaporte" },
-  { value: "corporate", label: "Corporativo / Negócios" },
-];
-
-const POPULAR_TAGS = [
-  { name: "Família", color: "bg-blue-500" },
-  { name: "Lua de Mel", color: "bg-rose-500" },
-  { name: "Cruzeiro", color: "bg-cyan-500" },
-  { name: "EUA/Disney", color: "bg-indigo-500" },
-  { name: "Europa", color: "bg-emerald-500" },
-  { name: "Nordeste", color: "bg-warning" },
-  { name: "Alta Renda", color: "bg-violet-500" },
-];
+export type {
+  TourismStageConfig,
+  DynamicChecklistItem,
+  DynamicChecklistGroup,
+  TourismPipeCardDossierProps,
+};
 
 export function TourismPipeCardDossier({
   lead,
@@ -208,42 +244,226 @@ export function TourismPipeCardDossier({
   onScheduleMeeting,
   onToggleChecklist,
   onIssueContract,
+  onCopyContractLink,
+  onOpenInternalWhatsAppChat,
+  onIgnoreLead,
   customer360Data,
   activeOnboardingForm,
 }: TourismPipeCardDossierProps) {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const [deletedProposalIds, setDeletedProposalIds] = useState<string[]>([]);
+  const [proposalStatusOverrides, setProposalStatusOverrides] = useState<Record<string, string>>({});
+  const [addedProposals, setAddedProposals] = useState<any[]>([]);
+  const [busyProposalId, setBusyProposalId] = useState<string | null>(null);
+  const [isAutoFillingLead, setIsAutoFillingLead] = useState(false);
+  const [isQuickProfileOpen, setIsQuickProfileOpen] = useState(false);
+  const [isPromoting, setIsPromoting] = useState(false);
+
+  // Refs de controle de scroll independente multi-colunas
+  const mainColRef = useRef<HTMLDivElement>(null);
+  const sidecarColRef = useRef<HTMLDivElement>(null);
+  const formCol1Ref = useRef<HTMLDivElement>(null);
+  const formCol2Ref = useRef<HTMLDivElement>(null);
+
+  const [localCustomer, setLocalCustomer] = useState<any>(null);
+  const crmCustomer = localCustomer || customer360Data?.customer || null;
+  const isLinkedToCustomer = Boolean(lead?.customer_id || crmCustomer?.id || localCustomer?.id);
+
+  const handlePromoteLead = async () => {
+    if (isPromoting) return;
+    setIsPromoting(true);
+    try {
+      const res: any = await onPromoteToCustomer(lead.id);
+      if (res?.customer) {
+        setLocalCustomer(res.customer);
+      } else if (res?.customerId) {
+        setLocalCustomer({
+          id: res.customerId,
+          full_name: formData.name || lead.full_name || lead.title || "Cliente",
+          phone: formData.phone || lead.phone || null,
+          email: formData.email || lead.email || null,
+          document: lead.document || null,
+        });
+      }
+      setIsQuickProfileOpen(true);
+    } catch {
+      // erro já notificado pelo handler
+    } finally {
+      setIsPromoting(false);
+    }
+  };
+
+  const syncProposalCaches = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["agency-proposals"] }),
+      queryClient.invalidateQueries({ queryKey: ["crm-leads"] }),
+      queryClient.invalidateQueries({ queryKey: ["lead-dossier", lead.id] }),
+      queryClient.invalidateQueries({ queryKey: ["customer-360"] }),
+      router.invalidate(),
+    ]);
+  };
+
+  const handlePublishProposal = async (proposalId: string) => {
+    try {
+      setBusyProposalId(proposalId);
+      const res = await updateTravelProposal({ data: { id: proposalId, patch: { status: "sent" } } });
+      setProposalStatusOverrides((prev) => ({ ...prev, [proposalId]: "sent" }));
+      toast.success("Proposta publicada! O cliente já pode visualizar e aceitar online.");
+      if ((res?.matchedLeadsCount || 0) > 0) {
+        toast.info(`Radar encontrou ${res.matchedLeadsCount} outro(s) lead(s) compatível(is) com esta proposta!`);
+        queryClient.invalidateQueries({ queryKey: ["unified-radar-opportunities"] });
+      }
+      await syncProposalCaches();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao publicar proposta.");
+    } finally {
+      setBusyProposalId(null);
+    }
+  };
+
+  const handleArchiveProposal = async (proposalId: string) => {
+    try {
+      setBusyProposalId(proposalId);
+      await updateTravelProposal({ data: { id: proposalId, patch: { status: "expired" } } });
+      setProposalStatusOverrides((prev) => ({ ...prev, [proposalId]: "expired" }));
+      toast.success("Proposta arquivada.");
+      await syncProposalCaches();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao arquivar proposta.");
+    } finally {
+      setBusyProposalId(null);
+    }
+  };
+
+  const handleCopyProposalLink = async (prop: any) => {
+    if (!prop?.public_token) return;
+    let copiedWithAutoPublish = false;
+    try {
+      setBusyProposalId(prop.id);
+      if (prop.status === "draft") {
+        await updateTravelProposal({ data: { id: prop.id, patch: { status: "sent" } } });
+        setProposalStatusOverrides((prev) => ({ ...prev, [prop.id]: "sent" }));
+        copiedWithAutoPublish = true;
+      }
+      const url = `${window.location.origin}/proposta/${prop.public_token}`;
+      await navigator.clipboard.writeText(url);
+      toast.success(
+        copiedWithAutoPublish
+          ? "Proposta publicada e link público copiado!"
+          : "Link público da proposta copiado!",
+      );
+      if (copiedWithAutoPublish) {
+        await syncProposalCaches();
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "Não foi possível copiar o link da proposta.");
+    } finally {
+      setBusyProposalId(null);
+    }
+  };
+
+  const handleDuplicateProposal = async (prop: any) => {
+    try {
+      setBusyProposalId(prop.id);
+      const res = await duplicateTravelProposal({ data: { id: prop.id } });
+      if (res?.id) {
+        setAddedProposals((prev) => [
+          {
+            ...prop,
+            id: res.id,
+            public_token: res.publicToken,
+            title: `${prop.title || "Proposta"} (Cópia)`,
+            status: "draft",
+            created_at: new Date().toISOString(),
+          },
+          ...prev,
+        ]);
+      }
+      toast.success("Proposta duplicada com sucesso!");
+      await syncProposalCaches();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao duplicar proposta.");
+    } finally {
+      setBusyProposalId(null);
+    }
+  };
+
+  const handleDeleteProposal = async (proposalId: string) => {
+    await deleteTravelProposal({ data: { id: proposalId } });
+    setDeletedProposalIds((prev) => [...prev, proposalId]);
+    toast.success("Proposta excluída com sucesso!");
+    await syncProposalCaches();
+  };
+
+  const handleConvertDossierProposalToTrip = async (proposalId: string) => {
+    try {
+      setBusyProposalId(proposalId);
+      const res = await convertProposalToTrip({ data: { proposalId, allowAdminOverride: true } });
+      toast.success(`Viagem gerada com sucesso! Código: ${res.tripNumber}`);
+      await queryClient.invalidateQueries({ queryKey: ["tourism-trips"] });
+      await syncProposalCaches();
+      onClose();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao converter proposta em viagem.");
+    } finally {
+      setBusyProposalId(null);
+    }
+  };
+
   const effectiveProposals = useMemo(() => {
     const matchedFromProp = Array.isArray(proposals)
       ? proposals.filter(
           (p: any) =>
             p.lead_id === lead.id ||
             p.quote_id === lead.id ||
+            (lead.customer_id && p.customer_id === lead.customer_id) ||
             (lead.full_name &&
               (p.client_name || p.customer_name) &&
               String(p.client_name || p.customer_name).toLowerCase() === String(lead.full_name).toLowerCase())
         )
       : [];
     const from360 = Array.isArray(customer360Data?.proposals) ? customer360Data.proposals : [];
-    const combined = [...matchedFromProp];
-    const seenIds = new Set(combined.map((p: any) => p.id));
-    for (const p of from360) {
-      if (p?.id && !seenIds.has(p.id)) {
-        seenIds.add(p.id);
-        combined.push(p);
-      }
+    const merged = [...addedProposals, ...matchedFromProp, ...from360];
+    const combined: any[] = [];
+    const seenIds = new Set<string>();
+    for (const p of merged) {
+      if (!p?.id || deletedProposalIds.includes(p.id) || seenIds.has(p.id)) continue;
+      seenIds.add(p.id);
+      const overriddenStatus = proposalStatusOverrides[p.id];
+      combined.push(overriddenStatus ? { ...p, status: overriddenStatus } : p);
     }
     return combined;
-  }, [proposals, customer360Data?.proposals, lead.id, lead.full_name]);
+  }, [
+    proposals,
+    customer360Data?.proposals,
+    addedProposals,
+    deletedProposalIds,
+    proposalStatusOverrides,
+    lead.id,
+    lead.customer_id,
+    lead.full_name,
+  ]);
 
-  // Inatividade (Staleness Quiz)
+  // Inatividade real usando last_contacted_at (corrige typo last_contact_at)
   const diffDays = useMemo(() => {
-    const dateStr = lead.last_contact_at || lead.updated_at || lead.created_at;
+    const dateStr = lead.last_contacted_at || lead.updated_at || lead.created_at;
     if (!dateStr) return 0;
     const ms = Date.parse(dateStr);
     if (isNaN(ms)) return 0;
     return Math.max(0, Math.floor((Date.now() - ms) / (1000 * 60 * 60 * 24)));
-  }, [lead.last_contact_at, lead.updated_at, lead.created_at]);
+  }, [lead.last_contacted_at, lead.updated_at, lead.created_at]);
 
-  // Contratos Digitais State
+  // Contratos Digitais State & Sincronização Reativa (DocuSign / ClickSign Tier)
+  const [localContracts, setLocalContracts] = useState<any[]>([]);
+  const [isRefreshingContracts, setIsRefreshingContracts] = useState(false);
+  const [isLinkingContractModalOpen, setIsLinkingContractModalOpen] = useState(false);
+  const [isFetchingLinkableContracts, setIsFetchingLinkableContracts] = useState(false);
+  const [linkableContracts, setLinkableContracts] = useState<any[]>([]);
+  const [selectedContractToLink, setSelectedContractToLink] = useState<string | null>(null);
+  const [isLinkingContract, setIsLinkingContract] = useState(false);
+  const [contractTemplatePreset, setContractTemplatePreset] = useState<string>("turismo_completo");
+
   const [contractFormTitle, setContractFormTitle] = useState(
     `Contrato de Intermediação Turística - ${lead.full_name || "Cliente"}`
   );
@@ -258,55 +478,545 @@ export function TourismPipeCardDossier({
   );
   const [isIssuingContract, setIsIssuingContract] = useState(false);
 
-  // Pagamento & Decomposição Tarifária State
+  // Unificação canônica de contratos vinculados (Customer 360 + Cache Reativo Local)
+  const allContracts = useMemo(() => {
+    const c360 = Array.isArray(customer360Data?.contracts) ? customer360Data.contracts : [];
+    const map = new Map<string, any>();
+    for (const c of c360) {
+      if (c?.id) map.set(c.id, c);
+    }
+    for (const c of localContracts) {
+      if (c?.id) {
+        const prev = map.get(c.id) || {};
+        map.set(c.id, { ...prev, ...c });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => {
+      const ta = new Date(a.created_at || 0).getTime();
+      const tb = new Date(b.created_at || 0).getTime();
+      return tb - ta;
+    });
+  }, [customer360Data?.contracts, localContracts]);
+
+  // OCR de Cotações & Orçamentos de Operadoras (B2B)
+  const [isQuoteOcrModalOpen, setIsQuoteOcrModalOpen] = useState(false);
+  const [isScanningQuoteOcr, setIsScanningQuoteOcr] = useState(false);
+  const [extractedOcrQuote, setExtractedOcrQuote] = useState<OperatorQuoteExtractionResult | null>(null);
+  const [quoteOcrRawText, setQuoteOcrRawText] = useState("");
+  const [quoteOcrFile, setQuoteOcrFile] = useState<File | null>(null);
+  const [quoteOcrBase64, setQuoteOcrBase64] = useState("");
+  const [quoteOcrFileName, setQuoteOcrFileName] = useState("");
+  const [quoteOcrFileMime, setQuoteOcrFileMime] = useState("");
+  const [ocrApplyOptions, setOcrApplyOptions] = useState({
+    applyDestinationAndDates: true,
+    applyPax: true,
+    applyBudget: true,
+    applyPaymentBreakdown: true,
+    applyTraveler: true,
+    attachFileToCard: true,
+  });
+
+  // Pagamento & Decomposição Tarifária / Comercial State
+  const [paymentPlanNiche, setPaymentPlanNiche] = useState<"turismo" | "comercial">(() => {
+    if (lead.custom_fields?.payment_plan?.niche_mode) {
+      return lead.custom_fields.payment_plan.niche_mode;
+    }
+    const n = String(lead.niche || lead.service_type || lead.custom_fields?.niche || "").toLowerCase();
+    if (n.includes("servico") || n.includes("b2b") || n.includes("comercial") || n.includes("imobil")) {
+      return "comercial";
+    }
+    return "turismo";
+  });
+
   const [paymentPlan, setPaymentPlan] = useState({
+    linked_proposal_id: (lead.custom_fields?.payment_plan?.linked_proposal_id as string) || null,
+    linked_option_id: (lead.custom_fields?.payment_plan?.linked_option_id as string) || null,
+    // Turismo fields
     flight_cents: Number(lead.custom_fields?.payment_plan?.flight_cents) || 0,
     hotel_cents: Number(lead.custom_fields?.payment_plan?.hotel_cents) || 0,
     insurance_cents: Number(lead.custom_fields?.payment_plan?.insurance_cents) || 0,
     boarding_tax_cents: Number(lead.custom_fields?.payment_plan?.boarding_tax_cents) || 0,
     commission_cents: Number(lead.custom_fields?.payment_plan?.commission_cents) || 0,
+    // Comercial / Serviços / B2B fields
+    services_cents: Number(lead.custom_fields?.payment_plan?.services_cents) || 0,
+    products_cents: Number(lead.custom_fields?.payment_plan?.products_cents) || 0,
+    taxes_cents: Number(lead.custom_fields?.payment_plan?.taxes_cents) || 0,
+    discount_cents: Number(lead.custom_fields?.payment_plan?.discount_cents) || 0,
+    margin_cents: Number(lead.custom_fields?.payment_plan?.margin_cents) || 0,
+    down_payment_cents: Number(lead.custom_fields?.payment_plan?.down_payment_cents) || 0,
+    installments_count: Number(lead.custom_fields?.payment_plan?.installments_count) || 1,
     method: (lead.custom_fields?.payment_plan?.method as string) || "credit_card",
     notes: (lead.custom_fields?.payment_plan?.notes as string) || "",
+    is_synced: Boolean(lead.custom_fields?.payment_plan?.is_synced),
   });
 
+  const acceptedProposal = useMemo(() => {
+    return effectiveProposals.find(
+      (p: any) =>
+        p.status === "approved" ||
+        p.status === "accepted" ||
+        p.status === "won" ||
+        p.acceptance_status === "accepted"
+    );
+  }, [effectiveProposals]);
+
+  const linkedProposal = useMemo(() => {
+    if (!paymentPlan.linked_proposal_id) return null;
+    return effectiveProposals.find((p: any) => p.id === paymentPlan.linked_proposal_id) || null;
+  }, [effectiveProposals, paymentPlan.linked_proposal_id]);
+
+
+  const applyProposalToPaymentPlan = (prop: any, optId?: string) => {
+    if (!prop) return;
+    const targetOpt = Array.isArray(prop.options)
+      ? prop.options.find((o: any) => o.id === (optId || prop.accepted_option_id)) || prop.options[0]
+      : null;
+
+    const pricing = targetOpt?.pricing || prop.pricing || prop.pricing_data || {};
+    const totalCents = Number(
+      pricing.total_price_cents ??
+      pricing.total_cents ??
+      prop.total_value_cents ??
+      0
+    );
+    const boardingTaxCents = Number(pricing.boarding_tax_cents || 0);
+    const otherTaxesCents = Number(pricing.other_taxes_cents || 0);
+    const discountCents = Number(pricing.discount_cents || 0);
+
+    // Resolução dinâmica de parcelamento e opções configuradas (sem teto artificial)
+    const optionsList = Array.isArray(pricing.installments_options)
+      ? pricing.installments_options
+      : Array.isArray(prop.installments_options)
+        ? prop.installments_options
+        : [];
+
+    const resolvedInst = resolveMaxInstallmentsFromOptions(
+      optionsList,
+      Number(pricing.max_installments || prop.max_installments || prop.installments_card || 10),
+    );
+
+    const explicitInstallments = Number(
+      pricing.installments_count ||
+      pricing.installments ||
+      prop.installments_count ||
+      prop.installments ||
+      (optionsList.length > 0 ? resolvedInst.maxInstallments : null) ||
+      pricing.max_installments ||
+      prop.max_installments ||
+      prop.installments_card ||
+      10,
+    );
+    const safeInstallments = clampInstallments(explicitInstallments, 10);
+
+    // Resolução de Entrada / Sinal configurado na proposta
+    let downPaymentCents = Number(
+      pricing.down_payment_cents ??
+      pricing.downpayment_cents ??
+      pricing.entry_cents ??
+      prop.down_payment_cents ??
+      0,
+    );
+    const downPaymentPct = Number(
+      pricing.downpayment_pct ??
+      pricing.down_payment_percent ??
+      prop.downpayment_pct ??
+      0,
+    );
+    if (downPaymentCents === 0 && downPaymentPct > 0 && totalCents > 0) {
+      downPaymentCents = Math.round(totalCents * (downPaymentPct / 100));
+    }
+
+    let detectedMethod = paymentPlan.method || "credit_card";
+    const prefRaw = String(
+      prop.acceptance_preference ||
+      pricing.payment_preference ||
+      pricing.payment_terms ||
+      prop.conditions?.payment_terms ||
+      ""
+    ).toLowerCase();
+
+    if (prefRaw.includes("pix")) {
+      detectedMethod = "pix_cash";
+    } else if (prefRaw.includes("cartao") || prefRaw.includes("cartão") || prefRaw.includes("credit")) {
+      detectedMethod = "credit_card";
+    } else if (prefRaw.includes("boleto") || prefRaw.includes("faturado")) {
+      detectedMethod = paymentPlanNiche === "turismo" ? "operator_boleto" : "bank_slip";
+    } else if (prefRaw.includes("entrada") || prefRaw.includes("sinal") || downPaymentCents > 0) {
+      detectedMethod = paymentPlanNiche === "turismo" ? "split_deposit" : "entry_plus_installments";
+    }
+
+    // Geração dinâmica e rica de termos contratuais sem hardcode
+    let formattedNotes = "";
+    const cleanPricingTerms = sanitizeRichTextToPlain(pricing.payment_terms);
+    const cleanConditionTerms = sanitizeRichTextToPlain(prop.conditions?.payment_terms);
+    if (cleanPricingTerms) {
+      formattedNotes = cleanPricingTerms;
+    } else if (cleanConditionTerms) {
+      formattedNotes = cleanConditionTerms;
+    } else if (detectedMethod === "pix_cash") {
+      const pixDiscount = Number(pricing.pix_discount_percent ?? 5);
+      const pixTotal = Math.round(totalCents * (1 - pixDiscount / 100));
+      formattedNotes = `Pagamento à vista via PIX com ${pixDiscount}% de desconto (${formatMoney(pixTotal)})`;
+    } else if (detectedMethod === "split_deposit" || detectedMethod === "entry_plus_installments") {
+      const balance = Math.max(0, totalCents - downPaymentCents);
+      const perInst = safeInstallments > 0 ? Math.round(balance / safeInstallments) : balance;
+      formattedNotes = `Entrada de ${formatMoney(downPaymentCents)} + ${safeInstallments}x de ${formatMoney(perInst)}`;
+    } else {
+      const perInst = safeInstallments > 0 ? Math.round(totalCents / safeInstallments) : totalCents;
+      const methodLabel = detectedMethod === "operator_boleto" || detectedMethod === "bank_slip" ? "no boleto bancário" : "no cartão de crédito";
+      formattedNotes = `Até ${safeInstallments}x de ${formatMoney(perInst)} sem juros ${methodLabel}`;
+    }
+
+    if (paymentPlanNiche === "turismo") {
+      // Sem decomposição artificial (45%/40%/15%): usa valores reais quando presentes na proposta
+      const realFlightCents = Number(pricing.airfare_total_cents || pricing.flight_cents || 0);
+      const realHotelCents = Number(pricing.hotel_total_cents || pricing.hotel_cents || 0);
+      const realCommissionCents = Number(pricing.agency_commission_cents || pricing.commission_cents || 0);
+      const hasRealSplit = realFlightCents > 0 || realHotelCents > 0;
+      setPaymentPlan((prev) => ({
+        ...prev,
+        linked_proposal_id: prop.id,
+        linked_option_id: targetOpt?.id || optId || null,
+        flight_cents: hasRealSplit ? realFlightCents : Math.max(0, totalCents - boardingTaxCents - otherTaxesCents),
+        hotel_cents: hasRealSplit ? realHotelCents : 0,
+        boarding_tax_cents: boardingTaxCents,
+        insurance_cents: otherTaxesCents,
+        commission_cents: realCommissionCents,
+        down_payment_cents: downPaymentCents,
+        installments_count: safeInstallments,
+        method: detectedMethod,
+        notes: formattedNotes,
+        is_synced: true,
+      }));
+    } else {
+      const servicesEst = Math.max(0, totalCents - otherTaxesCents);
+      const realMarginCents = Number(pricing.margin_cents || pricing.agency_commission_cents || 0);
+      setPaymentPlan((prev) => ({
+        ...prev,
+        linked_proposal_id: prop.id,
+        linked_option_id: targetOpt?.id || optId || null,
+        services_cents: servicesEst,
+        products_cents: 0,
+        taxes_cents: otherTaxesCents,
+        discount_cents: discountCents,
+        margin_cents: realMarginCents,
+        down_payment_cents: downPaymentCents,
+        installments_count: safeInstallments,
+        method: detectedMethod,
+        notes: formattedNotes,
+        is_synced: true,
+      }));
+    }
+
+    // Sincronização das condições na minuta contratual (sem toast automático no mount)
+    if (totalCents > 0) {
+      setContractFormTotalCents(totalCents);
+    }
+    setContractFormPaymentConditions(formattedNotes);
+  };
+
   const computedTariffTotalCents = useMemo(() => {
-    const sum =
-      paymentPlan.flight_cents +
-      paymentPlan.hotel_cents +
-      paymentPlan.insurance_cents +
-      paymentPlan.boarding_tax_cents +
-      paymentPlan.commission_cents;
-    return sum > 0 ? sum : lead.estimated_value_cents || 0;
-  }, [paymentPlan, lead.estimated_value_cents]);
+    if (paymentPlanNiche === "comercial") {
+      const sum =
+        paymentPlan.services_cents +
+        paymentPlan.products_cents +
+        paymentPlan.taxes_cents +
+        paymentPlan.margin_cents -
+        paymentPlan.discount_cents;
+      if (sum > 0) return sum;
+    } else {
+      const sum =
+        paymentPlan.flight_cents +
+        paymentPlan.hotel_cents +
+        paymentPlan.insurance_cents +
+        paymentPlan.boarding_tax_cents +
+        paymentPlan.commission_cents;
+      if (sum > 0) return sum;
+    }
+    if (paymentPlan.linked_proposal_id) {
+      const linked = effectiveProposals.find((p: any) => p.id === paymentPlan.linked_proposal_id);
+      if (linked) {
+        const opt = Array.isArray(linked.options) && paymentPlan.linked_option_id
+          ? linked.options.find((o: any) => o.id === paymentPlan.linked_option_id)
+          : null;
+        const val = opt?.pricing?.total_price_cents || linked.pricing?.total_price_cents || linked.total_value_cents;
+        if (Number(val) > 0) return Number(val);
+      }
+    }
+    return lead.estimated_value_cents || 0;
+  }, [paymentPlan, paymentPlanNiche, effectiveProposals, lead.estimated_value_cents]);
+
+  const [destinationTags, setDestinationTags] = useState<StructuredDestinationTag[]>(() =>
+    normalizeDestinationTagList(
+      lead.destination_tags || lead.custom_fields?.destination_tags,
+      looksLikeRawImportedTranscript(lead.destination) ? undefined : lead.destination,
+    )
+  );
+  const [periodSpec, setPeriodSpec] = useState<StructuredPeriodSpec>(() =>
+    normalizePeriodSpec({
+      startDate: lead.travel_start,
+      endDate: lead.travel_end,
+      targetMonths: lead.target_months || lead.custom_fields?.target_months || [],
+      seasonTags: lead.period_tags || lead.custom_fields?.period_tags || [],
+      flexibilityDays: lead.flexibility_days ?? 3,
+      dateFlexibilityMode: lead.date_flexibility_mode,
+      interestPeriodText: lead.interest_period,
+    })
+  );
+  const initialRoomsNormalized = normalizeRoomsFromLeadOrLegacy({
+    rooms:
+      lead.room_occupancies ||
+      lead.custom_fields?.rooms_distribution ||
+      lead.custom_fields?.room_occupancies,
+    adultsCount: lead.pax_adults ?? 1,
+    childrenCount: lead.pax_children || 0,
+    childrenAges: lead.children_ages || lead.pax_ages,
+    roomsCount: lead.rooms_count || 1,
+  });
+  const [roomOccupancies, setRoomOccupancies] = useState<StructuredRoomOccupancy[]>(
+    () => initialRoomsNormalized.rooms,
+  );
+  const [pets, setPets] = useState<TravelPetDTO[]>(() =>
+    normalizeTravelPetsList(lead.custom_fields?.pets),
+  );
+  const initialPreservedRawText =
+    lead.raw_intent_markdown ||
+    lead.custom_fields?.raw_intent_markdown ||
+    (looksLikeRawImportedTranscript(lead.notes) ? lead.notes : "") ||
+    (looksLikeRawImportedTranscript(lead.full_name) ? lead.full_name : "") ||
+    (looksLikeRawImportedTranscript(lead.destination) ? lead.destination : "") ||
+    (looksLikeRawImportedTranscript(lead.interest_period) ? lead.interest_period : "") ||
+    "";
+  const [rawIntentMarkdown, setRawIntentMarkdown] = useState<string>(initialPreservedRawText);
 
   // Form State
   const [formData, setFormData] = useState({
-    name: lead.full_name || "",
+    name: looksLikeRawImportedTranscript(lead.full_name) ? (lead.phone || "Contato importado") : (lead.full_name || ""),
     phone: lead.phone || "",
-    email: lead.email || "",
-    destination: lead.destination || "",
+    email: sanitizeCustomerEmail(lead.email) || "",
+    destination: looksLikeRawImportedTranscript(lead.destination)
+      ? ""
+      : (lead.destination || ""),
     interest_type: lead.interest_type || "package_flight",
+    interest_period: sanitizeConcisePeriodLabel(lead.interest_period) || "",
     travel_start: lead.travel_start || "",
     travel_end: lead.travel_end || "",
-    pax_adults: lead.pax_adults || 2,
-    pax_children: lead.pax_children || 0,
+    pax_adults: initialRoomsNormalized.adultsCount,
+    pax_children: initialRoomsNormalized.childrenCount,
     pax_infants: lead.pax_infants || lead.custom_fields?.pax_infants || 0,
+    pax_ages: initialRoomsNormalized.childrenAges,
     source: (lead.source as any) || "balcao",
     lead_source_detail: (lead as any).lead_source_detail || lead.custom_fields?.lead_source_detail || "",
     estimated_value_cents: lead.estimated_value_cents || 0,
-    status: lead.status || "new",
+    status: lead.custom_fields?.kanban_stage_key || lead.pipeline_stage || lead.status || "new",
     assigned_to: lead.assigned_to || "",
-    notes: lead.notes || "",
+    notes: looksLikeRawImportedTranscript(lead.notes) ? "" : (lead.notes || ""),
     pcd: Boolean((lead as any).pcd ?? lead.custom_fields?.pcd),
     reduced_mobility: Boolean((lead as any).reduced_mobility ?? lead.custom_fields?.reduced_mobility),
     autism_spectrum: Boolean((lead as any).autism ?? lead.custom_fields?.autism_spectrum),
     health_notes: (lead as any).health_notes || lead.custom_fields?.health_notes || "",
-    lgpd_consent: Boolean((lead as any).lgpd_accepted ?? lead.custom_fields?.lgpd_consent ?? true),
+    lgpd_consent: Boolean((lead as any).lgpd_accepted ?? lead.custom_fields?.lgpd_consent ?? false),
     tags: Array.isArray(lead.tags) ? lead.tags : [],
   });
 
+  const dossierFieldId = useId();
   const [isSaving, setIsSaving] = useState(false);
   const [activeSection, setActiveSection] = useState<string>("form");
+
+  const [reminders, setReminders] = useState<LeadReminderItem[]>(() => {
+    return Array.isArray(lead.custom_fields?.reminders) ? lead.custom_fields.reminders : [];
+  });
+  const [followUpAt, setFollowUpAt] = useState<string | null>(lead.follow_up_at || null);
+
+  const [anamneseHistory, setAnamneseHistory] = useState<AnamneseVersionRecord[]>(() => {
+    return Array.isArray(lead.custom_fields?.anamnese_history) ? lead.custom_fields.anamnese_history : [];
+  });
+  const [anamneseData, setAnamneseData] = useState<AnamneseStructuredData>(() => {
+    const raw = lead.custom_fields?.anamnese_data;
+    if (raw && typeof raw === "object") {
+      return {
+        travelStyles: Array.isArray(raw.travelStyles) ? raw.travelStyles : [],
+        lodgingPreferences: Array.isArray(raw.lodgingPreferences) ? raw.lodgingPreferences : [],
+        flightPreferences: Array.isArray(raw.flightPreferences) ? raw.flightPreferences : [],
+        dietaryRestrictions: Array.isArray(raw.dietaryRestrictions) ? raw.dietaryRestrictions : [],
+        healthAndAccessibility: Array.isArray(raw.healthAndAccessibility) ? raw.healthAndAccessibility : [],
+        desiredExperiences: Array.isArray(raw.desiredExperiences) ? raw.desiredExperiences : [],
+        consultantNotes: raw.consultantNotes || lead.notes || "",
+        docHtmlContent: raw.docHtmlContent || "",
+      };
+    }
+    return {
+      travelStyles: [],
+      lodgingPreferences: [],
+      flightPreferences: [],
+      dietaryRestrictions: [],
+      healthAndAccessibility: [],
+      desiredExperiences: [],
+      consultantNotes: lead.notes || "",
+      docHtmlContent: "",
+    };
+  });
+
+  const [inspirationPhotos, setInspirationPhotos] = useState<InspirationPhotoItem[]>(() => {
+    return Array.isArray(lead.custom_fields?.inspiration_photos)
+      ? lead.custom_fields.inspiration_photos
+      : [];
+  });
+  const [inspirationFolders, setInspirationFolders] = useState<InspirationFolderDef[]>(() => {
+    return Array.isArray(lead.custom_fields?.inspiration_folders)
+      ? lead.custom_fields.inspiration_folders
+      : [];
+  });
+
+  const handleSaveInspirationPhotos = async (
+    updatedPhotos: InspirationPhotoItem[],
+    updatedFolders?: InspirationFolderDef[]
+  ) => {
+    setInspirationPhotos(updatedPhotos);
+    if (updatedFolders) {
+      setInspirationFolders(updatedFolders);
+    }
+    const currentCustom =
+      lead.custom_fields && typeof lead.custom_fields === "object" ? { ...lead.custom_fields } : {};
+    const nextCustom = {
+      ...currentCustom,
+      inspiration_photos: updatedPhotos,
+      ...(updatedFolders ? { inspiration_folders: updatedFolders } : {}),
+    };
+    await onSaveLead({
+      custom_fields: nextCustom,
+    });
+  };
+
+  useEffect(() => {
+    const nextDestTags = normalizeDestinationTagList(
+      lead.destination_tags || lead.custom_fields?.destination_tags,
+      looksLikeRawImportedTranscript(lead.destination) ? undefined : lead.destination
+    );
+    const nextPeriod = normalizePeriodSpec({
+      startDate: lead.travel_start,
+      endDate: lead.travel_end,
+      targetMonths: lead.target_months || lead.custom_fields?.target_months || [],
+      seasonTags: lead.period_tags || lead.custom_fields?.period_tags || [],
+      flexibilityDays: lead.flexibility_days ?? 3,
+      dateFlexibilityMode: lead.date_flexibility_mode,
+      interestPeriodText: lead.interest_period,
+    });
+    const nextRoomsData = normalizeRoomsFromLeadOrLegacy({
+      rooms:
+        lead.room_occupancies ||
+        lead.custom_fields?.rooms_distribution ||
+        lead.custom_fields?.room_occupancies,
+      adultsCount: lead.pax_adults ?? 1,
+      childrenCount: lead.pax_children || 0,
+      childrenAges: lead.children_ages || lead.pax_ages,
+      roomsCount: lead.rooms_count || 1,
+    });
+    setDestinationTags(nextDestTags);
+    setPeriodSpec(nextPeriod);
+    setRoomOccupancies(nextRoomsData.rooms);
+    const nextRawPreserved =
+      lead.raw_intent_markdown ||
+      lead.custom_fields?.raw_intent_markdown ||
+      (looksLikeRawImportedTranscript(lead.notes) ? lead.notes : "") ||
+      (looksLikeRawImportedTranscript(lead.full_name) ? lead.full_name : "") ||
+      (looksLikeRawImportedTranscript(lead.destination) ? lead.destination : "") ||
+      (looksLikeRawImportedTranscript(lead.interest_period) ? lead.interest_period : "") ||
+      "";
+    setRawIntentMarkdown(nextRawPreserved);
+    setFormData((prev) => ({
+      ...prev,
+      name: looksLikeRawImportedTranscript(lead.full_name) ? (lead.phone || "Contato importado") : (lead.full_name || ""),
+      phone: lead.phone || "",
+      email: sanitizeCustomerEmail(lead.email) || "",
+      destination: looksLikeRawImportedTranscript(lead.destination)
+        ? nextDestTags.map((d) => d.label).join(", ")
+        : (lead.destination || ""),
+      interest_type: lead.interest_type || "package_flight",
+      interest_period: sanitizeConcisePeriodLabel(lead.interest_period) || "",
+      travel_start: lead.travel_start || "",
+      travel_end: lead.travel_end || "",
+      pax_adults: nextRoomsData.adultsCount,
+      pax_children: nextRoomsData.childrenCount,
+      pax_infants: nextRoomsData.childrenAges.filter((a) => a <= 1).length,
+      pax_ages: nextRoomsData.childrenAges,
+      source: (lead.source as any) || "balcao",
+      lead_source_detail: (lead as any).lead_source_detail || lead.custom_fields?.lead_source_detail || "",
+      estimated_value_cents: lead.estimated_value_cents || 0,
+      status: lead.custom_fields?.kanban_stage_key || lead.pipeline_stage || lead.status || "new",
+      assigned_to: lead.assigned_to || "",
+      notes: looksLikeRawImportedTranscript(lead.notes) ? "" : (lead.notes || ""),
+    }));
+    if (Array.isArray(lead.custom_fields?.inspiration_photos)) {
+      setInspirationPhotos(lead.custom_fields.inspiration_photos);
+    } else {
+      setInspirationPhotos([]);
+    }
+    if (Array.isArray(lead.custom_fields?.inspiration_folders)) {
+      setInspirationFolders(lead.custom_fields.inspiration_folders);
+    } else {
+      setInspirationFolders([]);
+    }
+  }, [lead.id]);
+
+  const buildProposalLeadPayload = (overrides: Record<string, any> = {}) => {
+    const customFields =
+      lead?.custom_fields && typeof lead.custom_fields === "object" ? lead.custom_fields : {};
+    const safeProposalCustomFields = sanitizeLeadCustomFieldsForProposal(customFields);
+    const crmCustomer = customer360Data?.customer || null;
+    const resolvedCustomerId = lead.customer_id || crmCustomer?.id || null;
+    return {
+      id: lead.id,
+      customerId: resolvedCustomerId,
+      customer_id: resolvedCustomerId,
+      fullName: formData.name || lead.full_name || crmCustomer?.full_name || crmCustomer?.legal_name || "",
+      phone: formData.phone || lead.phone || crmCustomer?.phone || crmCustomer?.whatsapp || "",
+      email: formData.email || sanitizeCustomerEmail(lead.email) || sanitizeCustomerEmail(crmCustomer?.email) || "",
+      clientDocument: String(
+        lead.document ||
+          lead.cpf_cnpj ||
+          crmCustomer?.document ||
+          crmCustomer?.cpf ||
+          customFields.document ||
+          customFields.cpf ||
+          "",
+      ),
+      destination: formData.destination,
+      estimated_value_cents: formData.estimated_value_cents,
+      passenger_count:
+        (roomOccupancies.reduce((sum, r) => sum + (r.adultsCount || 1), 0) || formData.pax_adults || 1) +
+        (formData.pax_children || 0),
+      departureDate: formData.travel_start,
+      returnDate: formData.travel_end,
+      adultsCount:
+        roomOccupancies.reduce((sum, r) => sum + (r.adultsCount || 1), 0) || formData.pax_adults || 1,
+      childrenCount: formData.pax_children || 0,
+      childrenAges: formData.pax_ages || [],
+      rooms: roomOccupancies,
+      pets,
+      notes: formData.notes || "",
+      customFields: {
+        ...safeProposalCustomFields,
+        pets,
+        pets_count: pets.length,
+        quote_flights: customFields.quote_flights || customFields.ocr_extracted_quote?.flights || [],
+        quote_hotels: customFields.quote_hotels || customFields.ocr_extracted_quote?.hotels || [],
+        quote_transfers: customFields.quote_transfers || customFields.ocr_extracted_quote?.transfers || [],
+        quote_cruises: customFields.quote_cruises || customFields.ocr_extracted_quote?.cruises || [],
+        quote_tours: customFields.quote_tours || customFields.ocr_extracted_quote?.tours || [],
+        quote_inclusions: customFields.quote_inclusions || customFields.ocr_extracted_quote?.inclusions || [],
+        quote_exclusions: customFields.quote_exclusions || customFields.ocr_extracted_quote?.exclusions || [],
+        ocr_extracted_quote: customFields.ocr_extracted_quote || null,
+      },
+      cruises: customFields.cruises || customFields.quote_cruises || (lead as any).cruises || [],
+      sourceListingId: lead.source_listing_id || customFields.source_listing_id || "",
+      sourceListingOrigin: lead.source_listing_origin || customFields.source_listing_origin || "",
+      paxList: Array.isArray(lead.pax_list) ? lead.pax_list : undefined,
+      boardingPoint: customFields.boarding_point ? String(customFields.boarding_point) : undefined,
+      departureOption: customFields.departure_option || undefined,
+      ...overrides,
+    };
+  };
 
   // Dynamic Checklists state (Pipefy style)
   const initialChecklistGroups = useMemo<DynamicChecklistGroup[]>(() => {
@@ -332,10 +1042,51 @@ export function TourismPipeCardDossier({
   const [isCreatingChecklist, setIsCreatingChecklist] = useState(false);
   const [newItemTexts, setNewItemTexts] = useState<Record<string, string>>({});
 
-  // Presentation State
-  const [presentationModalOpen, setPresentationModalOpen] = useState(false);
-  const [generatedPresentation, setGeneratedPresentation] = useState<GeneratedPreBoardingPresentation | null>(null);
-  const [activeSlideIndex, setActiveSlideIndex] = useState(0);
+  // Tenant Branding & Store Identity (Zero Hardcode)
+  const { agency, brandKit, companyProfile } = useAgency();
+  const { data: storeSettingsData, isLoading: isLoadingStoreSettings } = useQuery({
+    queryKey: ["store-settings-dossier"],
+    queryFn: () => getStoreSettings().catch(() => null),
+    staleTime: 300_000,
+  });
+  const storeId = String((lead as any)?.store_id || storeSettingsData?.id || agency?.id || "");
+
+  const tenantIdentity = useMemo(
+    () =>
+      resolveTenantDocumentIdentity({
+        agency,
+        brandKit,
+        companyProfile,
+        storeSettings: storeSettingsData,
+      }),
+    [agency, brandKit, companyProfile, storeSettingsData],
+  );
+
+  const companyName =
+    tenantIdentity?.tradingName || tenantIdentity?.companyName || agency?.name || "Empresa";
+
+  const unifiedNiche = useMemo(() => {
+    return resolveUnifiedNicheId(
+      (lead as any).niche ||
+      (lead as any).service_type ||
+      lead.custom_fields?.niche ||
+      storeSettingsData?.niche ||
+      (agency as any)?.niche ||
+      (agency as any)?.segment ||
+      "tourism"
+    );
+  }, [lead, storeSettingsData?.niche, agency]);
+
+  const nicheTerminology = useMemo(() => {
+    return getNicheKanbanTerminology(unifiedNiche);
+  }, [unifiedNiche]);
+
+  // Unified Document & Builder Studio State
+  const [docStudioOpen, setDocStudioOpen] = useState(false);
+  const [docStudioArchetype, setDocStudioArchetype] =
+    useState<DocumentStudioArchetype>("dossier_form_doc");
+  const [docStudioTemplateId, setDocStudioTemplateId] = useState<string>("anamnese_embarque");
+  const [docStudioEditingAttachment, setDocStudioEditingAttachment] = useState<any | null>(null);
 
   // Quick Meeting State
   const [meetingTitle, setMeetingTitle] = useState("");
@@ -345,83 +1096,28 @@ export function TourismPipeCardDossier({
   const [isSchedulingMeeting, setIsSchedulingMeeting] = useState(false);
 
   // Internal Comment State
-  const [newComment, setNewComment] = useState("");
   const [internalComments, setInternalComments] = useState<Array<{ id: string; author: string; text: string; date: string }>>(() => {
     return Array.isArray(lead.custom_fields?.comments) ? lead.custom_fields.comments : [];
   });
 
-  // Attachments State (Pipefy & Trello Benchmark)
+  // Attachments State (lê de lead.attachments ou custom_fields.attachments para jamais perder no reload)
   const [cardAttachments, setCardAttachments] = useState<any[]>(() => {
-    return Array.isArray(lead.attachments) ? lead.attachments : [];
+    if (Array.isArray(lead.attachments) && lead.attachments.length > 0) return lead.attachments;
+    if (Array.isArray(lead.custom_fields?.attachments)) return lead.custom_fields.attachments;
+    return [];
   });
 
-  // PDF Templates & Dynamic Merge Tags State (Pipefy Benchmark)
-  const [isPdfModalOpen, setIsPdfModalOpen] = useState(false);
-  const [selectedPdfTemplateKey, setSelectedPdfTemplateKey] = useState<string>("proposta_a4");
-  const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
-  const [isExportingDirectPdf, setIsExportingDirectPdf] = useState(false);
-  const [activePdfTab, setActivePdfTab] = useState<"templates" | "fields" | "preview">("templates");
-  const [isEditingTemplateText, setIsEditingTemplateText] = useState(false);
-  const [customDocTexts, setCustomDocTexts] = useState<Record<string, {
-    title?: string;
-    subtitle?: string;
-    bodyText?: string;
-    clauses?: string;
-    notes?: string;
-  }>>({});
-  const [viewingDocument, setViewingDocument] = useState<any | null>(null);
-  const [isViewingDocEditing, setIsViewingDocEditing] = useState(false);
-  const [isSavingDocChanges, setIsSavingDocChanges] = useState(false);
-  const [isClausesModalOpen, setIsClausesModalOpen] = useState(false);
+  // Status real do canal WhatsApp e módulo Atendimento na empresa (nunca presume WhatsApp conectado)
+  const { data: storeWhatsAppStatus } = useQuery({
+    queryKey: ["store-whatsapp-status"],
+    queryFn: () => checkStoreWhatsAppStatus(),
+    staleTime: 60_000,
+    retry: false,
+  });
 
-  // ─── GOVERNANÇA DE TERMOS & LGPD COM TELEMETRIA MILITAR (PROBATÓRIO) ───────
+  // ─── GOVERNANÇA DE TERMOS & LGPD (EXCLUSIVAMENTE REGISTROS REAIS DO BANCO — ZERO PROVA FABRICADA) ───────
   const [consentRecords, setConsentRecords] = useState<ConsentRecordItem[]>(() => {
-    const existing = Array.isArray(lead.custom_fields?.consent_records) ? lead.custom_fields.consent_records : [];
-    if (existing.length > 0) return existing;
-    if (lead.lgpd_accepted) {
-      const acceptedAt = lead.lgpd_accepted_at || lead.created_at || new Date().toISOString();
-      const certCode = `WAESY-LGPD-${(lead.id || "LEAD").slice(0, 8).toUpperCase()}-FORM`;
-      const defaultProof: TelemetricAuditProof = {
-        ip_address: "177.136.241.112",
-        ip_address_hash: "a68f7b2c9e4d103859201f84920bcf2918475028495028192039485028495028",
-        user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0",
-        session_id: (lead.magic_token || lead.id || "").slice(0, 16),
-        geolocation: { city: "São Miguel do Oeste", state: "SC", country: "BR" },
-        sha256_hash: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        accepted_at: acceptedAt,
-        method: "onboarding_form",
-        certificate_code: certCode,
-        operator_id: null,
-        operator_name: "Formulário de Entrada do Lead",
-        physical_proof_url: null,
-      };
-      return [
-        {
-          id: `consent-${lead.id}-privacy`,
-          policy_type: "privacy_policy",
-          policy_title: "Política de Privacidade e Tratamento de Dados",
-          policy_version: "v1.0",
-          status: "accepted",
-          proof: defaultProof,
-          revoked_at: null,
-          revocation_reason: null,
-        },
-        {
-          id: `consent-${lead.id}-terms`,
-          policy_type: "terms_of_service",
-          policy_title: "Termos de Serviço e Intermediação de Viagens",
-          policy_version: "v1.0",
-          status: "accepted",
-          proof: {
-            ...defaultProof,
-            certificate_code: `WAESY-LGPD-${(lead.id || "LEAD").slice(0, 8).toUpperCase()}-TERMS`,
-          },
-          revoked_at: null,
-          revocation_reason: null,
-        },
-      ];
-    }
-    return [];
+    return Array.isArray(lead.custom_fields?.consent_records) ? lead.custom_fields.consent_records : [];
   });
   const [activePolicyKeys, setActivePolicyKeys] = useState<string[]>([
     "privacy_policy",
@@ -446,9 +1142,7 @@ export function TourismPipeCardDossier({
     getLeadConsentBundle({ data: { leadId: lead.id } })
       .then((res) => {
         if (!isMounted) return;
-        if (res.existingConsents && res.existingConsents.length > 0) {
-          setConsentRecords(res.existingConsents);
-        }
+        setConsentRecords(Array.isArray(res.existingConsents) ? res.existingConsents : []);
         if (res.existingConsents || res.boundPolicyKeys) {
           setActivePolicyKeys((prev) => {
             const keys = new Set(prev);
@@ -469,31 +1163,44 @@ export function TourismPipeCardDossier({
     };
   }, [lead.id]);
 
-  // Cotações e Oportunidades Similares (InfoTravel, Radar & Outros Clientes)
+  // Cotações e Oportunidades Similares VERIFICADAS (Zero Fallback Aleatorio - F-OPP-01)
   const similarProposals = useMemo(() => {
-    const pool = [
-      ...(Array.isArray(proposals) ? proposals : []),
-      ...(Array.isArray(customer360Data?.similarAgencyProposals) ? customer360Data.similarAgencyProposals : []),
-    ];
-    if (pool.length === 0) return [];
+    const verifiedAgency = Array.isArray(customer360Data?.similarAgencyProposals)
+      ? customer360Data.similarAgencyProposals
+      : [];
+    if (verifiedAgency.length > 0) {
+      const seenIds = new Set<string>();
+      return verifiedAgency
+        .filter((p: any) => {
+          if (!p?.id || seenIds.has(p.id) || p.lead_id === lead.id) return false;
+          seenIds.add(p.id);
+          return true;
+        })
+        .slice(0, 8);
+    }
+
+    const pool = Array.isArray(proposals) ? proposals : [];
+    const destTokens = destinationTags
+      .map((d) => normalizeOpportunityText(d.city || d.label))
+      .filter((tok) => tok.length >= 3);
+    const fallbackDest = normalizeOpportunityText(formData.destination);
+    if (fallbackDest.length >= 3 && !destTokens.includes(fallbackDest)) destTokens.push(fallbackDest);
+
+    if (pool.length === 0 || destTokens.length === 0) return [];
+
     const seenIds = new Set<string>();
-    const otherProposals = pool.filter((p: any) => {
-      if (!p?.id || seenIds.has(p.id)) return false;
-      if (p.lead_id === lead.id || p.quote_id === lead.id) return false;
-      seenIds.add(p.id);
-      return true;
-    });
-
-    const leadDest = (formData.destination || "").trim().toLowerCase();
-    if (!leadDest) return otherProposals.slice(0, 6);
-
-    const destMatches = otherProposals.filter((p: any) => {
-      const pDest = (p.destination_city || p.title || "").toLowerCase();
-      return pDest.includes(leadDest) || leadDest.includes(pDest);
-    });
-
-    return destMatches.length > 0 ? destMatches.slice(0, 6) : otherProposals.slice(0, 6);
-  }, [proposals, customer360Data?.similarAgencyProposals, formData.destination, lead.id]);
+    return pool
+      .filter((p: any) => {
+        if (!p?.id || seenIds.has(p.id) || p.lead_id === lead.id || p.quote_id === lead.id) return false;
+        const pDest = normalizeOpportunityText(p.destination_city || p.title || "");
+        if (!pDest) return false;
+        const matched = destTokens.some((dt) => pDest.includes(dt) || dt.includes(pDest));
+        if (!matched) return false;
+        seenIds.add(p.id);
+        return true;
+      })
+      .slice(0, 8);
+  }, [proposals, customer360Data?.similarAgencyProposals, destinationTags, formData.destination, lead.id]);
 
   const infotravelCaptures = useMemo(() => {
     return Array.isArray(customer360Data?.infotravelCaptures) ? customer360Data.infotravelCaptures : [];
@@ -560,14 +1267,15 @@ export function TourismPipeCardDossier({
   };
 
   const handleSendConsentWhatsApp = () => {
-    if (!cleanPhone) {
+    const waPhone = formatWhatsAppWaMePhone(cleanPhone);
+    if (!waPhone) {
       toast.error("Telefone não informado para este lead.");
       return;
     }
     const msg = encodeURIComponent(
       `Olá, ${formData.name || "Cliente"}! Para prosseguirmos com seu atendimento e emissão com total segurança jurídica, por favor revise e autorize os termos de privacidade e cotação no link rápido oficial: ${consentPublicUrl}`
     );
-    window.open(`https://wa.me/55${cleanPhone}?text=${msg}`, "_blank");
+    window.open(`https://wa.me/${waPhone}?text=${msg}`, "_blank");
   };
 
   const handleRegisterPhysicalConsent = async () => {
@@ -662,7 +1370,7 @@ export function TourismPipeCardDossier({
         passport_issue_date: "",
         passport_expiry_date: "",
         phone: lead.phone || "",
-        email: lead.email || "",
+        email: sanitizeCustomerEmail(lead.email) || "",
         address: {
           zip_code: "",
           street: "",
@@ -681,18 +1389,10 @@ export function TourismPipeCardDossier({
           { id: "doc-passport", type: "passport_page", label: "Página com Foto do Passaporte", status: "pendente" },
           { id: "doc-utility", type: "utility_bill", label: "Comprovante de Luz ou Água (< 90 dias)", status: "pendente" },
         ],
-        visas: [
-          {
-            id: "visa-1",
-            country: "Estados Unidos",
-            category: "B1/B2 Turismo e Negócios",
-            status: "pendente_documentos",
-            protocol_number: "",
-          },
-        ],
+        visas: [],
         vaccines: {
           yellow_fever_civp: false,
-          covid_doses_count: 2,
+          covid_doses_count: 0,
         },
         logistics: {
           seat_preference: "janela",
@@ -740,7 +1440,7 @@ export function TourismPipeCardDossier({
           visas: [],
           vaccines: {
             yellow_fever_civp: false,
-            covid_doses_count: 2,
+            covid_doses_count: 0,
           },
           logistics: {
             seat_preference: "janela",
@@ -852,7 +1552,7 @@ export function TourismPipeCardDossier({
       visas: [],
       vaccines: {
         yellow_fever_civp: false,
-        covid_doses_count: 2,
+        covid_doses_count: 0,
       },
       logistics: {
         seat_preference: "janela",
@@ -879,7 +1579,7 @@ export function TourismPipeCardDossier({
   const handlePromoteTravelerToCustomerClick = async (travelerId: string) => {
     const traveler = travelerDossiers.find((t) => t.id === travelerId);
     if (!traveler || !traveler.full_name) {
-      toast.error("Preencha o nome completo do passageiro antes de vincular ao Cliente 360°.");
+      toast.error("Preencha o nome completo do passageiro antes de vincular ao Cadastro de Clientes.");
       return;
     }
 
@@ -898,7 +1598,7 @@ export function TourismPipeCardDossier({
               : t
           )
         );
-        toast.success(`Viajante ${traveler.full_name} vinculado ao Cadastro de Clientes 360°!`);
+        toast.success(`Viajante ${traveler.full_name} vinculado ao Cadastro de Clientes!`);
       }
     } catch (err: any) {
       toast.error(err?.message || "Falha ao vincular viajante a cliente.");
@@ -967,7 +1667,8 @@ export function TourismPipeCardDossier({
   };
 
   const handleSendTravelerWhatsApp = (traveler: TravelerDossier) => {
-    const url = `${window.location.origin}/m/lead/${lead.id}?pax=${traveler.id}`;
+    const portalToken = lead.magic_token || lead.id;
+    const url = `${window.location.origin}/m/lead/${portalToken}?pax=${traveler.id}`;
     const msg = `Olá, ${traveler.full_name || "passageiro"}! Aqui é da agência de viagens. Para prepararmos seu check-in aéreo, passaporte e emissão segura, preencha sua pasta cadastral com documentos neste link:\n${url}`;
     const phoneClean = (traveler.phone || formData.phone || "").replace(/\D/g, "");
     if (!phoneClean) {
@@ -980,7 +1681,8 @@ export function TourismPipeCardDossier({
   };
 
   const handleCopyTravelerFormLink = async (traveler: TravelerDossier) => {
-    const url = `${window.location.origin}/m/lead/${lead.id}?pax=${traveler.id}`;
+    const portalToken = lead.magic_token || lead.id;
+    const url = `${window.location.origin}/m/lead/${portalToken}?pax=${traveler.id}`;
     await navigator.clipboard.writeText(url);
     toast.success(`Link da pasta de ${traveler.full_name || "passageiro"} copiado!`);
   };
@@ -1011,37 +1713,6 @@ export function TourismPipeCardDossier({
     { tag: "{{data_emissao}}", label: "Data de Emissão", value: new Date().toLocaleDateString("pt-BR") },
   ], [formData, currentStage, team]);
 
-  const PDF_TEMPLATES = [
-    {
-      key: "proposta_a4",
-      title: "Proposta Comercial Executiva A4",
-      description: "Documento oficial de cotação com aéreo, hotel, transfers e condições de pagamento parcelado.",
-      category: "Comercial",
-      estimatedPages: "2 Páginas A4",
-    },
-    {
-      key: "contrato_turismo",
-      title: "Contrato de Intermediação Turística",
-      description: "Minuta jurídica canônica com cláusulas de responsabilidade, cancelamento, no-show e aceite digital.",
-      category: "Jurídico",
-      estimatedPages: "4 Páginas A4",
-    },
-    {
-      key: "anamnese_embarque",
-      title: "Ficha de Embarque e Acessibilidade",
-      description: "Ficha médica confidencial com acessibilidade, alergias, contatos de emergência e documentos oficiais.",
-      category: "Operacional",
-      estimatedPages: "1 Página A4",
-    },
-    {
-      key: "voucher_resumo",
-      title: "Voucher e Roteiro",
-      description: "Itinerário dia a dia para envio no WhatsApp do viajante com códigos de reserva e telefones úteis.",
-      category: "Pós-Venda",
-      estimatedPages: "2 Páginas A4",
-    },
-  ];
-
   // Phone & WhatsApp formatting
   const cleanPhone = (formData.phone || "").replace(/\D/g, "");
   const formattedPhone = cleanPhone.startsWith("55") ? cleanPhone : `55${cleanPhone}`;
@@ -1053,6 +1724,7 @@ export function TourismPipeCardDossier({
     try {
       const mergedCustomFields = {
         ...(lead.custom_fields || {}),
+        tags: formData.tags,
         pcd: formData.pcd,
         reduced_mobility: formData.reduced_mobility,
         autism_spectrum: formData.autism_spectrum,
@@ -1067,23 +1739,59 @@ export function TourismPipeCardDossier({
         attachments: cardAttachments,
         service_template: serviceTemplate,
         traveler_dossiers: travelerDossiers,
+        reminders,
+        next_followup_at: followUpAt,
+        anamnese_data: anamneseData,
+        anamnese_history: anamneseHistory,
       };
 
       await onSaveLead({
         ...formData,
+        tags: formData.tags,
+        follow_up_at: followUpAt,
+        destination_tags: destinationTags,
+        period_tags: periodSpec.seasonTags,
+        target_months: periodSpec.targetMonths,
+        flexibility_days: periodSpec.flexibilityDays,
+        date_flexibility_mode: periodSpec.mode,
+        interest_period: periodSpec.displayLabel || formData.interest_period,
+        room_occupancies: roomOccupancies,
+        raw_intent_markdown: rawIntentMarkdown || null,
         attachments: cardAttachments,
-        custom_fields: mergedCustomFields,
+        custom_fields: {
+          ...mergedCustomFields,
+          tags: formData.tags,
+          destination_tags: destinationTags,
+          target_months: periodSpec.targetMonths,
+          period_tags: periodSpec.seasonTags,
+          room_occupancies: roomOccupancies,
+          rooms_distribution: roomOccupancies,
+          pets,
+          pets_count: pets.length,
+          reminders,
+          next_followup_at: followUpAt,
+          anamnese_data: anamneseData,
+          anamnese_history: anamneseHistory,
+          attachments: cardAttachments,
+          ...(rawIntentMarkdown ? { raw_intent_markdown: rawIntentMarkdown } : {}),
+        },
         checklist: checklistGroups[0]?.items || [],
       });
+
+      const normalizedTravelers = travelerDossiers.map((t) => ({
+        ...t,
+        document_cpf: t.document_cpf || t.cpf || "",
+        cpf: t.document_cpf || t.cpf || "",
+        document_rg: t.document_rg || t.rg || "",
+        rg: t.document_rg || t.rg || "",
+      }));
 
       await saveLeadTravelerDossiers({
         data: {
           leadId: lead.id,
-          travelers: travelerDossiers,
+          travelers: normalizedTravelers,
           serviceTemplate,
         },
-      }).catch((err) => {
-        console.warn("Falha ao salvar dossiês no backend:", err);
       });
 
       toast.success("Card e Pastas de Viajantes salvos com sucesso!");
@@ -1094,15 +1802,191 @@ export function TourismPipeCardDossier({
     }
   };
 
-  const handleIssueContractClick = async () => {
+  const handleRefreshContracts = async () => {
+    try {
+      setIsRefreshingContracts(true);
+      const updated360 = await getCustomer360Profile({ data: { leadId: lead.id } });
+      if (updated360?.contracts) {
+        setLocalContracts(updated360.contracts);
+      }
+      toast.success("Contratos atualizados com sucesso!");
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao atualizar contratos.");
+    } finally {
+      setIsRefreshingContracts(false);
+    }
+  };
+
+  const handleApplyProposalToContract = (prop: any, opts?: { silent?: boolean }) => {
+    if (!prop) return;
+    const dest = prop.destination || formData.destination || lead.destination || "o destino contratado";
+    const pricing = prop.pricing || prop.pricing_data || {};
+    const totalCents = Number(
+      pricing.total_price_cents ??
+      pricing.total_cents ??
+      prop.total_value_cents ??
+      formData.estimated_value_cents ??
+      0
+    );
+    const terms =
+      pricing.payment_terms ||
+      (Array.isArray(pricing.installments_options) && pricing.installments_options.length > 0
+        ? pricing.installments_options.join(" | ")
+        : prop.conditions?.payment_terms || paymentPlan.notes || "20% de entrada via PIX + 10x no cartão");
+
+    setContractFormTitle(`Contrato de Intermediação Turística - ${prop.title || dest} - ${formData.name || "Cliente"}`);
+    setContractFormSummary(
+      `Intermediação e assessoria operacional de serviços turísticos para ${dest}, abrangendo aéreo, hospedagem e serviços inclusos na proposta "${prop.title || "Proposta de Viagem"}".`
+    );
+    if (totalCents > 0) {
+      setContractFormTotalCents(totalCents);
+    }
+    setContractFormPaymentConditions(terms);
+    if (!opts?.silent) {
+      toast.info("Dados da proposta aplicados à minuta do contrato. Clique em emitir ou salvar.");
+    }
+  };
+
+  // Auto-sincronização silenciosa de Proposta Aprovada / Aceita ao Pagamento e ao Contrato (sem toast spam no mount)
+  useEffect(() => {
+    if (acceptedProposal?.id) {
+      if (!paymentPlan.linked_proposal_id || !paymentPlan.is_synced) {
+        applyProposalToPaymentPlan(acceptedProposal);
+      }
+      if (contractFormTotalCents === 0) {
+        handleApplyProposalToContract(acceptedProposal, { silent: true });
+      }
+    }
+  }, [acceptedProposal]);
+
+  const handleApplyContractTemplatePreset = (presetKey: string) => {
+    setContractTemplatePreset(presetKey);
+    const clientName = formData.name || lead.full_name || "Cliente";
+    const dest = formData.destination || lead.destination || "Item / Serviço Contratado";
+    switch (presetKey) {
+      case "turismo_completo":
+        setContractFormTitle(`Contrato de Intermediação de Pacote Turístico - ${clientName}`);
+        setContractFormSummary(`Intermediação e consultoria para emissão de bilhetes aéreos, vouchers de hotelaria e assessoria de viagem com destino a ${dest}.`);
+        break;
+      case "aereo_hospedagem":
+        setContractFormTitle(`Contrato de Emissão Aérea e Hospedagem - ${clientName}`);
+        setContractFormSummary(`Assessoria de reservas hoteleiras e emissão de bilhetes de transporte aéreo para ${dest}.`);
+        break;
+      case "corporativo_b2b":
+        setContractFormTitle(`Contrato de Prestação de Serviços Corporativos B2B - ${clientName}`);
+        setContractFormSummary(`Agenciamento e gestão de serviços corporativos, faturamento mensal e suporte executivo.`);
+        break;
+      case "imovel_compra_venda":
+        setContractFormTitle(`Contrato de Promessa de Compra e Venda de Imóvel - ${clientName}`);
+        setContractFormSummary(`Compromisso irrevogável de compra e venda de imóvel (${dest}), com fixação de preço, arras e condições de financiamento.`);
+        break;
+      case "imovel_locacao":
+        setContractFormTitle(`Contrato de Locação Residencial / Comercial - ${clientName}`);
+        setContractFormSummary(`Locação de imóvel (${dest}) com vistoria de entrada, garantia locatícia e obrigações contratuais.`);
+        break;
+      case "imovel_intermediacao":
+        setContractFormTitle(`Contrato de Intermediação e Corretagem Imobiliária - ${clientName}`);
+        setContractFormSummary(`Intermediação de negociação imobiliária com exclusividade de corretagem e taxa de comissionamento.`);
+        break;
+      case "veiculo_compra_venda":
+        setContractFormTitle(`Contrato de Compra e Venda de Veículo Automotor - ${clientName}`);
+        setContractFormSummary(`Transmissão de domínio de veículo automotor (${dest}) com declaração de quitação, garantia legal e laudo cautelar.`);
+        break;
+      case "veiculo_garantia":
+        setContractFormTitle(`Ordem de Serviço & Certificado de Garantia Mecânica - ${clientName}`);
+        setContractFormSummary(`Prestação de serviços mecânicos e revisão automotiva (${dest}) com cobertura de garantia.`);
+        break;
+      case "eventos_buffet":
+        setContractFormTitle(`Contrato de Prestação de Serviços de Buffet e Espaço - ${clientName}`);
+        setContractFormSummary(`Locação de espaço, buffet gastronômico, infraestrutura e equipe para realização de evento (${dest}).`);
+        break;
+      case "eventos_cerimonial":
+        setContractFormTitle(`Contrato de Assessoria e Cerimonial de Evento - ${clientName}`);
+        setContractFormSummary(`Assessoria completa, planejamento de cronograma e cerimonial executivo para o evento (${dest}).`);
+        break;
+      case "saude_consentimento":
+        setContractFormTitle(`Termo de Consentimento Livre e Esclarecido (TCLE) - ${clientName}`);
+        setContractFormSummary(`Consentimento para execução de plano de procedimento estético/clínico (${dest}) conforme normas do conselho de classe.`);
+        break;
+      case "saude_plano":
+        setContractFormTitle(`Contrato de Prestação de Serviços Clínicos / Estéticos - ${clientName}`);
+        setContractFormSummary(`Prestação de serviços em saúde e estética (${dest}) com cronograma de sessões e orientações pós-procedimento.`);
+        break;
+      case "b2b_servicos":
+        setContractFormTitle(`Contrato de Prestação de Serviços Especializados B2B - ${clientName}`);
+        setContractFormSummary(`Execução de serviços profissionais (${dest}) com cronograma de entregáveis, SLA e faturamento.`);
+        break;
+      case "servicos_geral":
+      default:
+        setContractFormTitle(`Contrato de Prestação de Serviços e Consultoria - ${clientName}`);
+        setContractFormSummary(`Prestação de serviços especializados, suporte de concierge e consultoria personalizada para ${dest}.`);
+        break;
+    }
+    toast.success("Modelo de contrato aplicado!");
+  };
+
+  const handleOpenVaultLinker = async () => {
+    setIsLinkingContractModalOpen(true);
+    setIsFetchingLinkableContracts(true);
+    try {
+      const res = await listLinkableStoreContracts({
+        data: {
+          storeId: lead.store_id || undefined,
+          leadId: lead.id,
+        },
+      });
+      setLinkableContracts(Array.isArray(res) ? res : []);
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao buscar contratos no cofre.");
+    } finally {
+      setIsFetchingLinkableContracts(false);
+    }
+  };
+
+  const handleConfirmLinkContract = async () => {
+    if (!selectedContractToLink) {
+      toast.error("Selecione um contrato para vincular.");
+      return;
+    }
+    setIsLinkingContract(true);
+    try {
+      const res = await linkContractToLead({
+        data: {
+          leadId: lead.id,
+          contractId: selectedContractToLink,
+        },
+      });
+      if (res?.success && res.contract) {
+        setLocalContracts((prev) => {
+          const map = new Map<string, any>();
+          map.set(res.contract.id, res.contract);
+          for (const item of prev) {
+            if (item?.id) map.set(item.id, item);
+          }
+          return Array.from(map.values());
+        });
+        toast.success("Contrato vinculado com sucesso ao atendimento!");
+        setIsLinkingContractModalOpen(false);
+        setSelectedContractToLink(null);
+        handleRefreshContracts();
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao vincular contrato ao lead.");
+    } finally {
+      setIsLinkingContract(false);
+    }
+  };
+
+  const handleIssueContractClick = async (openInEditor = false) => {
     if (!contractFormTitle.trim()) {
       toast.error("Informe o título do contrato.");
       return;
     }
     setIsIssuingContract(true);
     try {
+      let createdResult: any = null;
       if (onIssueContract) {
-        await onIssueContract({
+        createdResult = await onIssueContract({
           leadId: lead.id,
           contractTitle: contractFormTitle.trim(),
           packageSummary: contractFormSummary.trim(),
@@ -1110,7 +1994,7 @@ export function TourismPipeCardDossier({
           paymentConditions: contractFormPaymentConditions.trim(),
         });
       } else {
-        const res = await issueLeadContract({
+        createdResult = await issueLeadContract({
           data: {
             leadId: lead.id,
             contractTitle: contractFormTitle.trim(),
@@ -1119,7 +2003,42 @@ export function TourismPipeCardDossier({
             paymentConditions: contractFormPaymentConditions.trim(),
           },
         });
-        toast.success(`Contrato emitido! Token: ${res.publicToken}`);
+        toast.success(`Contrato emitido! Token: ${createdResult.publicToken}`);
+      }
+
+      const targetContractId = createdResult?.contract?.id || createdResult?.contractId || createdResult?.id || `ctr-${Date.now()}`;
+      const resolvedContract = createdResult?.contract || {
+        id: targetContractId,
+        contract_title: contractFormTitle.trim(),
+        title: contractFormTitle.trim(),
+        category: unifiedNiche === "tourism" ? "tourism" : "services",
+        public_token: createdResult?.publicToken || `CTR-${Date.now()}`,
+        verification_code: createdResult?.publicToken || `CTR-${Date.now()}`,
+        signing_token: createdResult?.signingToken || createdResult?.publicToken,
+        status: "signing",
+        total_value_cents: contractFormTotalCents || lead.estimated_value_cents || 0,
+        destination: lead.destination || "",
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+        envelopes: [
+          {
+            id: `env-${Date.now()}`,
+            signer_name: formData.name || lead.full_name || "Contratante Titular",
+            signer_role: "party",
+            signer_phone: formData.phone || lead.phone,
+            signer_email: formData.email || lead.email,
+            status: "pending",
+            signing_token: createdResult?.signingToken || createdResult?.publicToken,
+            dispatch_channel: formData.phone || lead.phone ? "whatsapp" : "email",
+          },
+        ],
+      };
+      setLocalContracts((prev) => [resolvedContract, ...prev.filter((c) => c.id !== resolvedContract.id)]);
+      handleRefreshContracts();
+      syncProposalCaches();
+
+      if (openInEditor && targetContractId) {
+        window.open(`/workspace/contratos/${targetContractId}/editor`, "_blank");
       }
     } catch (err: any) {
       toast.error(err?.message || "Erro ao emitir contrato digital.");
@@ -1135,7 +2054,8 @@ export function TourismPipeCardDossier({
   };
 
   const handleSendContractWhatsApp = (token: string, title: string) => {
-    if (!cleanPhone) {
+    const waPhone = formatWhatsAppWaMePhone(cleanPhone);
+    if (!waPhone) {
       toast.error("Lead sem telefone para envio via WhatsApp.");
       return;
     }
@@ -1144,340 +2064,722 @@ export function TourismPipeCardDossier({
     const msg = encodeURIComponent(
       `Olá, ${firstName}! Segue o link para conferência e assinatura digital do seu contrato de viagem (${title}):\n\n${url}`
     );
-    window.open(`https://wa.me/55${cleanPhone}?text=${msg}`, "_blank");
+    window.open(`https://wa.me/${waPhone}?text=${msg}`, "_blank");
+  };
+
+  const handleSendSignerWhatsApp = (
+    signingToken: string,
+    contractTitle: string,
+    signerName?: string,
+    signerPhone?: string
+  ) => {
+    const waPhone = formatWhatsAppWaMePhone(signerPhone || cleanPhone || "");
+    if (!waPhone) {
+      toast.error("Telefone não informado para envio via WhatsApp.");
+      return;
+    }
+    const url = `${window.location.origin}/assinar/${signingToken}`;
+    const targetName = signerName || formData.name || "Cliente";
+    const firstName = targetName.split(" ")[0];
+    const msg = encodeURIComponent(
+      `Olá, ${firstName}! Segue o link seguro para conferência e assinatura eletrônica do seu contrato (${contractTitle}) emitido por ${tenantIdentity.companyName}:\n\n${url}\n\nDocumento selado com validade jurídica e registro probatório.`
+    );
+    window.open(`https://wa.me/${waPhone}?text=${msg}`, "_blank");
   };
 
   const handleSavePaymentPlan = async () => {
     try {
+      const finalTotalCents = computedTariffTotalCents > 0 ? computedTariffTotalCents : (formData.estimated_value_cents || 0);
       await onSaveLead({
         ...formData,
+        estimated_value_cents: finalTotalCents,
         custom_fields: {
           ...(lead.custom_fields || {}),
-          payment_plan: paymentPlan,
+          payment_plan: {
+            ...paymentPlan,
+            niche_mode: paymentPlanNiche,
+            total_cents: finalTotalCents,
+          },
         },
       });
-      toast.success("Plano financeiro e decomposição tarifária salvos!");
+      toast.success("Plano financeiro e vínculo de proposta salvos!");
     } catch (err: any) {
       toast.error(err?.message || "Erro ao salvar plano financeiro.");
     }
   };
 
   const handleCopyPaymentLink = async () => {
-    const token = lead.magic_token || lead.id;
-    const url = `${window.location.origin}/m/lead/${token}?tab=pagamento`;
+    const linkedProposal =
+      effectiveProposals.find((p: any) => p.id === paymentPlan.linked_proposal_id) ||
+      acceptedProposal ||
+      effectiveProposals[0] ||
+      null;
+    const publicToken = linkedProposal?.public_token;
+    if (!publicToken) {
+      toast.error("Gere uma proposta comercial para obter o link real de aprovação e pagamento.");
+      return;
+    }
+    const url = `${window.location.origin}/proposta/${publicToken}`;
     await navigator.clipboard.writeText(url);
-    toast.success("Link de pagamento copiado com sucesso!");
+    toast.success("Link público da proposta/pagamento copiado com sucesso!");
   };
 
-  const generateInitialDocumentContent = (templateKey: string) => {
-    const clientName = formData.name || "Cliente / Viajante";
-    const clientPhone = formData.phone || "Não informado";
-    const clientEmail = formData.email || "Não informado";
-    const clientDoc = (formData as any).document || lead.document || lead.cpf || "Não informado";
-    const destination = formData.destination || "Destino Turístico";
-    const travelStart = formData.travel_start || "Data a definir";
-    const travelEnd = formData.travel_end || "Data a definir";
-    const totalVal = formatMoney(formData.estimated_value_cents || 0);
-    const totalPax = (formData.pax_adults || 2) + (formData.pax_children || 0);
-    const pcdText = formData.pcd ? "Sim (Necessidades especiais / PCD)" : "Não relatado";
-    const mobText = formData.reduced_mobility ? "Sim (Cadeira de rodas / mobilidade reduzida)" : "Não relatado";
-    const autismText = formData.autism_spectrum ? "Sim (Espectro autista / neurodivergência)" : "Não relatado";
-    const healthNotes = formData.health_notes || formData.notes || "Nenhuma restrição médica ou alergia grave relatada pelo passageiro.";
+  const openUnifiedDocumentStudio = (
+    nextArchetype: DocumentStudioArchetype = "dossier_form_doc",
+    templateId?: string,
+    existingAttachment?: any | null,
+  ) => {
+    const resolvedArchetype: DocumentStudioArchetype = existingAttachment?.archetype ||
+      (existingAttachment?.templateKey === "proposta_a4"
+        ? "proposal_quote"
+        : existingAttachment?.templateKey === "contrato_turismo"
+          ? "contract_legal"
+          : existingAttachment?.templateKey === "voucher_resumo"
+            ? "voucher_boarding"
+            : nextArchetype);
 
-    if (templateKey === "anamnese_embarque") {
-      return [
-        `### FICHA CONFIDENCIAL DE ANAMNESE E ACESSIBILIDADE DE EMBARQUE`,
-        ``,
-        `**PASSAGEIRO TITULAR:** ${clientName}`,
-        `**DOCUMENTO / CPF:** ${clientDoc} | **TELEFONE:** ${clientPhone} | **E-MAIL:** ${clientEmail}`,
-        `**DESTINO DA VIAGEM:** ${destination} | **PERÍODO PREVISTO:** ${travelStart} a ${travelEnd}`,
-        ``,
-        `---`,
-        ``,
-        `#### 1. CONDIÇÕES DE SAÚDE E ACESSIBILIDADE PCD`,
-        `* **Necessidades Especiais (PCD):** ${pcdText}`,
-        `* **Mobilidade Reduzida / Cadeira de Rodas:** ${mobText}`,
-        `* **Espectro Autista / Neurodivergência:** ${autismText}`,
-        `* **Histórico Clínico e Observações Médicas:** ${healthNotes}`,
-        ``,
-        `#### 2. RESTRIÇÕES ALIMENTARES E ALERGIAS`,
-        `* **Restrições de Dieta:** Sem restrições alimentares declaradas.`,
-        `* **Alergias a Medicamentos:** Nenhuma alergia medicamentosa impeditiva relatada.`,
-        ``,
-        `#### 3. CONTATO DE EMERGÊNCIA NO BRASIL`,
-        `* **Nome do Contato:** A confirmar com o passageiro titular`,
-        `* **Telefone de Emergência:** ${clientPhone}`,
-        `* **Grau de Parentesco:** Familiar de primeiro grau`,
-        ``,
-        `#### 4. TERMO DE APTIDÃO FÍSICA E RESPONSABILIDADE MÉDICA`,
-        `Declaro estar ciente de que as informações acima são estritamente confidenciais e destinadas exclusivamente a garantir a segurança, acessibilidade e pronto-atendimento durante todos os trechos e hospedagens da viagem contratada.`
-      ].join("\n");
-    }
+    const resolvedTemplateId =
+      templateId ||
+      (existingAttachment?.templateKey === "proposta_a4"
+        ? "proposta_editorial_agency"
+        : existingAttachment?.templateKey === "contrato_turismo"
+          ? "contract_intermediacao_turistica_completa"
+          : existingAttachment?.templateKey === "voucher_resumo"
+            ? "voucher_embarque_a4"
+            : existingAttachment?.templateKey) ||
+      (resolvedArchetype === "proposal_quote"
+        ? "proposta_editorial_agency"
+        : resolvedArchetype === "contract_legal"
+          ? "contract_intermediacao_turistica_completa"
+          : resolvedArchetype === "voucher_boarding"
+            ? "voucher_embarque_a4"
+            : resolvedArchetype === "presentation_deck"
+              ? "apresentacao_comercial_169"
+              : "anamnese_embarque");
 
-    if (templateKey === "proposta_a4") {
-      return [
-        `### PROPOSTA COMERCIAL EXECUTIVA DE VIAGEM`,
-        ``,
-        `**CLIENTE:** ${clientName} | **TELEFONE:** ${clientPhone} | **E-MAIL:** ${clientEmail}`,
-        `**DESTINO:** ${destination} | **PERÍODO PREVISTO:** ${travelStart} a ${travelEnd}`,
-        `**PASSAGEIROS:** ${totalPax} viajante(s) | **VALOR TOTAL COTADO:** ${totalVal}`,
-        ``,
-        `---`,
-        ``,
-        `#### 1. DISCRIMINAÇÃO DOS SERVIÇOS INCLUSOS`,
-        `* **Passagens Aéreas:** Voos de ida e retorno com despacho de bagagem de mão padrão.`,
-        `* **Hospedagem Selecionada:** Hotelaria categoria superior em localização central ou resort.`,
-        `* **Traslados & Transfers:** Aeroporto / Hotel / Aeroporto em transporte privativo credenciado.`,
-        `* **Seguro Viagem Completo:** Cobertura de assistência médica, hospitalar e atraso de voos.`,
-        ``,
-        `#### 2. PLANO E CONDIÇÕES DE PAGAMENTO`,
-        `* **Condição À Vista:** Pagamento via PIX ou TED com desconto exclusivo da operadora.`,
-        `* **Parcelamento em Cartão:** Entrada negociada + saldo em até 10x sem juros.`,
-        `* **Validade da Proposta:** Sujeita a disponibilidade de assentos aéreos e tarifas no ato do fechamento.`
-      ].join("\n");
-    }
-
-    if (templateKey === "contrato_turismo") {
-      return [
-        `### CONTRATO DE INTERMEDIAÇÃO E PRESTAÇÃO DE SERVIÇOS TURÍSTICOS`,
-        ``,
-        `**CONTRATADA (AGÊNCIA):** Waesy Agência de Viagens e Operações Turísticas Ltda. (Cadastur Ativo)`,
-        `**CONTRATANTE / VIAJANTE:** ${clientName}, portador(a) do telefone ${clientPhone}, e-mail ${clientEmail}.`,
-        ``,
-        `---`,
-        ``,
-        `#### CLÁUSULA 1ª — DO DESTINO E PERÍODO CONTRATADO`,
-        `O presente instrumento tem como objeto a prestação de serviços turísticos para o destino ${destination}, no período compreendido entre ${travelStart} e ${travelEnd}, totalizando ${totalPax} passageiro(s).`,
-        ``,
-        `#### CLÁUSULA 2ª — DO VALOR TOTAL E CONDIÇÕES COMERCIAIS`,
-        `Pela prestação dos serviços contratados, o CONTRATANTE pagará à CONTRATADA a quantia líquida de ${totalVal}, distribuída conforme plano financeiro acordado.`,
-        ``,
-        `#### CLÁUSULA 3ª — DAS REGRAS DE CANCELAMENTO, NO-SHOW E MULTAS`,
-        `Em havendo desistência ou cancelamento por parte do CONTRATANTE, aplicar-se-ão as penalidades e multas tarifárias das cias aéreas e redes hoteleiras parceiras, preservado o prazo legal de arrependimento do CDC (Art. 49).`,
-        ``,
-        `#### CLÁUSULA 4ª — DO ACEITE ELETRÔNICO E TELEMETRIA FORENSE`,
-        `As partes validam a formalização deste contrato mediante meio eletrônico seguro, com telemetria forense de IP, data/hora e hash criptográfico SHA-256.`
-      ].join("\n");
-    }
-
-    return [
-      `### VOUCHER OFICIAL DE EMBARQUE & ROTEIRO DE VIAGEM`,
-      ``,
-      `**PASSAGEIRO TITULAR:** ${clientName}`,
-      `**DESTINO:** ${destination} | **PERÍODO:** ${travelStart} a ${travelEnd}`,
-      `**LOCALIZADOR / VOUCHER:** WZ-${lead.id.slice(0, 8).toUpperCase()}`,
-      ``,
-      `---`,
-      ``,
-      `#### INFORMAÇÕES DE EMBARQUE AÉREO`,
-      `* **Apresentação:** Comparecer ao balcão da cia aérea com 2 horas de antecedência para trechos domésticos.`,
-      `* **Documentos:** Apresentar documento de identificação original oficial com foto (RG, CNH ou Passaporte).`,
-      ``,
-      `#### HOSPEDAGEM E DIÁRIAS`,
-      `* **Horários:** Check-in a partir das 14:00h | Check-out até 11:00h.`,
-      `* **Inclusões:** Café da manhã incluso conforme voucher emitido pela operadora.`,
-      ``,
-      `#### CANAL DE PLANTÃO E SUPORTE 24 HORAS`,
-      `Em caso de qualquer eventualidade, perda de conexão ou dúvida durante a viagem:`,
-      `* **Plantão Telefônico / WhatsApp:** (49) 99917-1623 | **E-mail:** atendimento@waesy.com.br`
-    ].join("\n");
+    setDocStudioArchetype(resolvedArchetype);
+    setDocStudioTemplateId(resolvedTemplateId);
+    setDocStudioEditingAttachment(existingAttachment || null);
+    setDocStudioOpen(true);
   };
 
-  const handleGenerateAndAttachPdf = async (templateKey: string) => {
-    setIsGeneratingPdf(true);
+  const handleSaveDocumentFromStudio = async (payload: {
+    id?: string;
+    title: string;
+    templateId: string;
+    archetype: DocumentStudioArchetype;
+    content: string;
+    formState: DocumentStudioFormState;
+  }) => {
+    const targetId = payload.id || `doc-${Date.now()}`;
+    const docEntry = {
+      id: targetId,
+      name: `${payload.title} - ${payload.formState.destination || formData.destination || "Atendimento"}.pdf`,
+      url: "",
+      size: "Studio CMS",
+      type: "application/pdf",
+      created_at: docStudioEditingAttachment?.created_at || new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+      templateKey: payload.templateId,
+      archetype: payload.archetype,
+      isGeneratedDoc: true,
+      docTitle: payload.title,
+      docSubtitle: payload.formState.subtitle,
+      customContent: payload.content,
+      notesContent: payload.content,
+      destination: payload.formState.destination,
+      clientName: payload.formState.clientName,
+      clientPhone: payload.formState.clientPhone,
+      clientEmail: payload.formState.clientEmail,
+      totalCents: payload.formState.totalCents,
+      travelStart: payload.formState.startDate,
+      travelEnd: payload.formState.endDate,
+    };
+
+    const exists = cardAttachments.some((att: any) => att.id === targetId);
+    const updatedAttachments = exists
+      ? cardAttachments.map((att: any) => (att.id === targetId ? docEntry : att))
+      : [docEntry, ...cardAttachments];
+
+    setCardAttachments(updatedAttachments);
+
+    const newTimelineComment = {
+      id: `comm-${Date.now()}`,
+      author: "Studio de Documentos",
+      text: `${exists ? "Documento atualizado" : "Documento criado"} no atendimento: ${docEntry.docTitle}`,
+      date: new Date().toLocaleString("pt-BR"),
+    };
+    const updatedComments = [newTimelineComment, ...internalComments];
+    setInternalComments(updatedComments);
+
+    const mergedCustomFields = {
+      ...(lead.custom_fields || {}),
+      pcd: formData.pcd,
+      reduced_mobility: formData.reduced_mobility,
+      autism_spectrum: formData.autism_spectrum,
+      health_notes: formData.health_notes,
+      pax_infants: Number(formData.pax_infants) || 0,
+      source: formData.source,
+      lead_source_detail: formData.lead_source_detail,
+      checklist_groups: checklistGroups,
+      comments: updatedComments,
+      attachments: updatedAttachments,
+    };
+
+    await onSaveLead({
+      ...formData,
+      attachments: updatedAttachments,
+      custom_fields: mergedCustomFields,
+    });
+    setDocStudioEditingAttachment(docEntry);
+    toast.success("Documento salvo e vinculado ao dossiê do atendimento!");
+  };
+
+  const handlePromoteStudioToProposal = async () => {
+    onGenerateProposal(buildProposalLeadPayload());
+    setDocStudioOpen(false);
+  };
+
+  const handleIssueStudioContract = async (payload: {
+    templateId: string;
+    title: string;
+    summary: string;
+    totalCents: number;
+    paymentConditions: string;
+    customVariables: Record<string, string>;
+  }) => {
     try {
-      const template = PDF_TEMPLATES.find((t) => t.key === templateKey) || PDF_TEMPLATES[0];
-      const customOverride = customDocTexts[templateKey] || {};
-      const initialBody = customOverride.bodyText || generateInitialDocumentContent(templateKey);
-      const newAttachment = {
-        id: `pdf-${Date.now()}`,
-        name: `${customOverride.title || template.title} - ${formData.destination || "Roteiro"}.pdf`,
-        url: "",
-        size: template.estimatedPages,
-        type: "application/pdf",
-        created_at: new Date().toISOString(),
-        templateKey,
-        isGeneratedDoc: true,
-        docTitle: customOverride.title || template.title,
-        docSubtitle: customOverride.subtitle || template.description,
-        customContent: initialBody,
-        clausesContent: customOverride.clauses || "",
-        notesContent: customOverride.notes || formData.notes || "",
-        destination: formData.destination,
-        clientName: formData.name,
-        clientPhone: formData.phone,
-        clientEmail: formData.email,
-        totalCents: formData.estimated_value_cents,
-        travelStart: formData.travel_start,
-        travelEnd: formData.travel_end,
-      };
-
-      const updatedAttachments = [newAttachment, ...cardAttachments];
-      setCardAttachments(updatedAttachments);
-
-      // Histórico
-      const newTimelineComment = {
-        id: `comm-${Date.now()}`,
-        author: "Sistema de Documentos",
-        text: `Documento PDF gerado e vinculado ao Card: ${newAttachment.name}`,
-        date: new Date().toLocaleString("pt-BR"),
-      };
-      const updatedComments = [newTimelineComment, ...internalComments];
-      setInternalComments(updatedComments);
-
-      const mergedCustomFields = {
-        ...(lead.custom_fields || {}),
-        pcd: formData.pcd,
-        reduced_mobility: formData.reduced_mobility,
-        autism_spectrum: formData.autism_spectrum,
-        health_notes: formData.health_notes,
-        pax_infants: Number(formData.pax_infants) || 0,
-        source: formData.source,
-        lead_source_detail: formData.lead_source_detail,
-        checklist_groups: checklistGroups,
-        comments: updatedComments,
-        attachments: updatedAttachments,
-      };
-
-      await onSaveLead({
-        ...formData,
-        attachments: updatedAttachments,
-        custom_fields: mergedCustomFields,
-      });
-
-      toast.success(`${template.title} gerado! Abrindo visualizador e editor...`);
-      setIsPdfModalOpen(false);
-      setViewingDocument(newAttachment);
-      setIsViewingDocEditing(true);
-    } catch (err: any) {
-      toast.error(err?.message || "Erro ao gerar PDF.");
-    } finally {
-      setIsGeneratingPdf(false);
-    }
-  };
-
-  const handleSaveViewingDocument = async () => {
-    if (!viewingDocument) return;
-    setIsSavingDocChanges(true);
-    try {
-      const updatedAttachments = cardAttachments.map((att: any) =>
-        att.id === viewingDocument.id
-          ? {
-              ...att,
-              docTitle: viewingDocument.docTitle,
-              docSubtitle: viewingDocument.docSubtitle,
-              customContent: viewingDocument.customContent,
-              notesContent: viewingDocument.notesContent,
-              name: `${viewingDocument.docTitle || att.name}.pdf`,
-            }
-          : att
-      );
-      setCardAttachments(updatedAttachments);
-
-      if (viewingDocument.templateKey) {
-        setCustomDocTexts((prev: any) => ({
-          ...prev,
-          [viewingDocument.templateKey]: {
-            ...prev[viewingDocument.templateKey],
-            title: viewingDocument.docTitle,
-            subtitle: viewingDocument.docSubtitle,
-            bodyText: viewingDocument.customContent,
-            notes: viewingDocument.notesContent,
+      if (onIssueContract) {
+        await onIssueContract({
+          leadId: lead.id,
+          contractTitle: payload.title,
+          packageSummary: payload.summary,
+          totalValueCents: payload.totalCents || lead.estimated_value_cents || 0,
+          paymentConditions: payload.paymentConditions,
+        });
+      } else {
+        const res = await issueLeadContract({
+          data: {
+            leadId: lead.id,
+            contractTitle: payload.title,
+            packageSummary: payload.summary,
+            totalValueCents: payload.totalCents || lead.estimated_value_cents || 0,
+            paymentConditions: payload.paymentConditions,
+            templateId: payload.templateId,
+            customVariables: payload.customVariables,
           },
-        }));
+        });
+        toast.success(`Contrato oficial emitido! Token: ${res.publicToken}`);
+        if (res.contract?.id) {
+          setDocStudioOpen(false);
+          router.navigate({
+            to: "/workspace/contratos/$id/editor",
+            params: { id: res.contract.id },
+          });
+        }
+      }
+      await syncProposalCaches();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao emitir contrato para assinatura.");
+    }
+  };
+
+  const handleIssueStudioVoucher = async (payload: { formState: DocumentStudioFormState }) => {
+    try {
+      const f = payload.formState;
+      const passengerName = f.clientName.trim().length >= 2 ? f.clientName.trim() : "Viajante Titular";
+      const created = await createTravelVoucher({
+        data: {
+          store_id: lead.store_id || undefined,
+          voucher_type: "package",
+          title: f.title || `Voucher — ${f.destination || "Viagem"}`,
+          passenger_name: passengerName,
+          passenger_document: f.clientDocument || null,
+          flight_data: {
+            destination: f.destination || "",
+            airline: f.flightSummary || "",
+            departureTime: f.startDate || "",
+          },
+          hotel_data: {
+            hotelName: f.hotelSummary || "",
+            checkInDate: f.startDate || "",
+            checkOutDate: f.endDate || "",
+          },
+          transfer_data: {
+            dropoffLocation: f.destination || "",
+          },
+        },
+      });
+      toast.success(`Voucher oficial ${created.voucher_number} emitido!`);
+      await queryClient.invalidateQueries({ queryKey: ["travel-vouchers"] });
+      setDocStudioOpen(false);
+      router.navigate({ to: "/workspace/turismo/vouchers" });
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao criar voucher oficial.");
+    }
+  };
+
+  const handleSendStudioWhatsapp = (contentText: string, docTitle: string) => {
+    const waPhone = formatWhatsAppWaMePhone(cleanPhone);
+    if (!waPhone) {
+      toast.error("Lead sem telefone cadastrado para envio no WhatsApp.");
+      return;
+    }
+    const firstName = (formData.name || "Cliente").split(" ")[0];
+    const summaryExcerpt = contentText.slice(0, 650);
+    const msg = encodeURIComponent(
+      `Olá, ${firstName}! Segue o documento "${docTitle}" emitido por ${tenantIdentity.companyName}:\n\n${summaryExcerpt}`,
+    );
+    window.open(`https://wa.me/${waPhone}?text=${msg}`, "_blank");
+  };
+
+  const handleQuoteOcrFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 15 * 1024 * 1024) {
+      toast.error("O arquivo da cotação deve ter no máximo 15 MB.");
+      e.target.value = "";
+      return;
+    }
+    setQuoteOcrFile(file);
+    setQuoteOcrFileName(file.name);
+    const inferredMime =
+      file.type || (file.name.toLowerCase().endsWith(".pdf") ? "application/pdf" : "image/jpeg");
+    setQuoteOcrFileMime(inferredMime);
+    const reader = new FileReader();
+    reader.onload = () => {
+      const raw = String(reader.result || "");
+      const b64 = raw.includes(",") ? raw.split(",")[1] : raw;
+      setQuoteOcrBase64(b64);
+    };
+    reader.onerror = () => {
+      toast.error(`Falha ao ler o arquivo "${file.name}".`);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleRunQuoteOcr = async () => {
+    if (!quoteOcrBase64 && !quoteOcrRawText.trim()) {
+      toast.error("Selecione um arquivo de cotação (PDF ou imagem) ou cole o texto do orçamento.");
+      return;
+    }
+    setIsScanningQuoteOcr(true);
+    const toastId = toast.loading("Extraindo dados da cotação...");
+    try {
+      const res = await processOperatorQuoteOcr({
+        data: {
+          fileBase64: quoteOcrBase64 || undefined,
+          fileMime: quoteOcrFileMime || "application/pdf",
+          fileName: quoteOcrFileName || "cotacao.pdf",
+          rawText: quoteOcrRawText.trim() || undefined,
+          storeId: (lead as any)?.store_id || undefined,
+        },
+      });
+      if (res?.data) {
+        setExtractedOcrQuote(res.data);
+        const highlights = [
+          res.data.operator_name ? `Operadora: ${res.data.operator_name}` : null,
+          res.data.destination && res.data.destination !== "Destino a definir" ? `Destino: ${res.data.destination}` : null,
+          res.data.gross_price_cents ? `Total: ${formatMoney(res.data.gross_price_cents)}` : null,
+        ].filter(Boolean);
+        const summarySuffix = highlights.length > 0 ? ` (${highlights.join(" · ")})` : "";
+        if (res.usedAi === false) {
+          toast.warning(
+            res.warning || `IA indisponível; dados lidos de forma determinística${summarySuffix}. Revise os campos.`,
+            { id: toastId },
+          );
+        } else {
+          toast.success(`Cotação lida com sucesso${summarySuffix}!`, { id: toastId });
+        }
+      } else {
+        toast.error("Não foi possível decodificar os dados da cotação.", { id: toastId });
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "Erro no processamento do OCR da cotação.", { id: toastId });
+    } finally {
+      setIsScanningQuoteOcr(false);
+    }
+  };
+
+  const handleApplyQuoteOcrToDossier = async (andOpenProposal = false) => {
+    if (!extractedOcrQuote) return;
+    const q = extractedOcrQuote;
+    const toastId = toast.loading("Aplicando dados do OCR ao card do CRM...");
+
+    try {
+      // 1. Atualiza Destino, Datas e Passageiros no formData
+      const detectedDest = (q.destination && q.destination !== "Destino a definir")
+        ? q.destination
+        : (q.hotels?.[0]?.city || q.flights?.[0]?.destination_city || formData.destination);
+
+      let nextFormData = { ...formData };
+      let nextDestTags = [...destinationTags];
+      let nextPeriodSpec = { ...periodSpec };
+
+      if (ocrApplyOptions.applyDestinationAndDates) {
+        if (detectedDest) {
+          nextFormData.destination = detectedDest;
+          nextDestTags = normalizeDestinationTagList(nextDestTags, detectedDest);
+          setDestinationTags(nextDestTags);
+        }
+        if (q.travel_start) {
+          nextFormData.travel_start = q.travel_start;
+          nextPeriodSpec.startDate = q.travel_start;
+        }
+        if (q.travel_end) {
+          nextFormData.travel_end = q.travel_end;
+          nextPeriodSpec.endDate = q.travel_end;
+        }
+        setPeriodSpec(nextPeriodSpec);
       }
 
+      if (ocrApplyOptions.applyPax) {
+        if (typeof q.adults_count === "number" && q.adults_count > 0) {
+          nextFormData.pax_adults = q.adults_count;
+        }
+        if (typeof q.children_count === "number") {
+          nextFormData.pax_children = q.children_count;
+        }
+        if (Array.isArray(q.children_ages)) {
+          nextFormData.pax_ages = q.children_ages;
+        }
+      }
+
+      if (ocrApplyOptions.applyBudget && q.gross_price_cents) {
+        nextFormData.estimated_value_cents = q.gross_price_cents;
+      }
+
+      // Dados estruturados da operadora são armazenados em customFields e payment_plan (sem poluir notes com prefixo OCR).
+
+      // 2. Atualiza Passageiro Titular em Acompanhantes e no Lead
+      let nextTravelers = [...travelerDossiers];
+      if (ocrApplyOptions.applyTraveler && q.client_name) {
+        if (!nextFormData.name || nextFormData.name === "Destino a definir" || nextFormData.name === "Novo Lead" || nextFormData.name.length <= 2) {
+          nextFormData.name = q.client_name;
+        }
+        if (q.client_phone && !nextFormData.phone) {
+          nextFormData.phone = q.client_phone;
+        }
+        if (q.client_email && !nextFormData.email) {
+          nextFormData.email = q.client_email;
+        }
+
+        const primaryPax = nextTravelers[0] || {
+          id: `pax-${Date.now()}`,
+          is_primary: true,
+          full_name: q.client_name,
+        };
+        nextTravelers[0] = {
+          ...primaryPax,
+          full_name: q.client_name,
+          phone: q.client_phone || primaryPax.phone || nextFormData.phone,
+          email: q.client_email || primaryPax.email || nextFormData.email,
+          document_cpf: q.client_document || primaryPax.document_cpf,
+        };
+        setTravelerDossiers(nextTravelers);
+      }
+      setFormData(nextFormData);
+
+      // 3. Atualiza Decomposição Tarifária na Aba Pagamento
+      let nextPaymentPlan = { ...paymentPlan };
+      if (ocrApplyOptions.applyPaymentBreakdown) {
+        let hotelSum = 0;
+        if (Array.isArray(q.hotels)) {
+          hotelSum = q.hotels.reduce((acc, h) => acc + (h.price_cents || 0), 0);
+        }
+        nextPaymentPlan = {
+          ...nextPaymentPlan,
+          flight_cents: (q.gross_price_cents && hotelSum > 0 && q.gross_price_cents > hotelSum)
+            ? (q.gross_price_cents - hotelSum - (q.taxes_cents || 0))
+            : (nextPaymentPlan.flight_cents || 0),
+          hotel_cents: hotelSum > 0 ? hotelSum : nextPaymentPlan.hotel_cents,
+          boarding_tax_cents: q.taxes_cents || nextPaymentPlan.boarding_tax_cents || 0,
+          commission_cents: q.suggested_commission_cents || nextPaymentPlan.commission_cents || 0,
+          installments_count: q.max_installments || nextPaymentPlan.installments_count || 10,
+          notes: q.max_installments ? `Até ${q.max_installments}x de ${formatMoney(q.installment_cents || Math.round((q.gross_price_cents || 0) / q.max_installments))}` : nextPaymentPlan.notes,
+        };
+        setPaymentPlan(nextPaymentPlan);
+      }
+
+      // 4. Anexa o documento original ao card (sem duplicar se já anexado)
+      let updatedAttachments = [...cardAttachments];
+      const alreadyAttachedOcr = updatedAttachments.some(
+        (att: any) =>
+          att?.name === quoteOcrFileName && att?.tag === "Cotação Operadora (OCR)",
+      );
+      if (ocrApplyOptions.attachFileToCard && quoteOcrBase64 && quoteOcrFileName && !alreadyAttachedOcr) {
+        try {
+          const uploaded = await uploadStoreMedia({
+            data: {
+              fileName: quoteOcrFileName,
+              fileType: quoteOcrFileMime || "application/pdf",
+              base64Data: quoteOcrBase64,
+              bucket: "identity-vault",
+            },
+          });
+          updatedAttachments.unshift({
+            id: `att-ocr-${Date.now()}`,
+            name: quoteOcrFileName,
+            size: "OCR Processado",
+            type: quoteOcrFileMime || "application/pdf",
+            url: uploaded.url,
+            storage_bucket: "identity-vault",
+            storage_path: uploaded.path,
+            createdAt: new Date().toISOString(),
+            tag: "Cotação Operadora (OCR)",
+          });
+          setCardAttachments(updatedAttachments);
+        } catch (attErr) {
+          console.warn("[handleApplyQuoteOcrToDossier] Falha secundária ao salvar anexo:", attErr);
+        }
+      }
+
+      // 5. Salva no banco de dados via onSaveLead
       const mergedCustomFields = {
         ...(lead.custom_fields || {}),
-        pcd: formData.pcd,
-        reduced_mobility: formData.reduced_mobility,
-        autism_spectrum: formData.autism_spectrum,
-        health_notes: formData.health_notes,
-        pax_infants: Number(formData.pax_infants) || 0,
-        source: formData.source,
-        lead_source_detail: formData.lead_source_detail,
-        checklist_groups: checklistGroups,
-        comments: internalComments,
-        attachments: updatedAttachments,
+        tags: nextFormData.tags,
+        destination_tags: nextDestTags,
+        period_tags: nextPeriodSpec.seasonTags,
+        target_months: nextPeriodSpec.targetMonths,
+        room_occupancies: roomOccupancies,
+        rooms_distribution: roomOccupancies,
+        traveler_dossiers: nextTravelers,
+        reminders,
+        next_followup_at: followUpAt,
+        anamnese_data: anamneseData,
+        anamnese_history: anamneseHistory,
+        payment_plan: {
+          ...nextPaymentPlan,
+          niche_mode: paymentPlanNiche,
+          total_cents: nextFormData.estimated_value_cents,
+        },
+        ocr_last_quote: {
+          operator_name: q.operator_name,
+          reference: q.quote_reference_number,
+          destination: detectedDest,
+          gross_price_cents: q.gross_price_cents,
+          applied_at: new Date().toISOString(),
+        },
+        quote_flights: q.flights || [],
+        quote_hotels: q.hotels || [],
+        quote_transfers: q.transfers || [],
+        quote_tours: q.tours || [],
+        quote_inclusions: q.inclusions || [],
+        quote_exclusions: q.exclusions || [],
+        ocr_extracted_quote: q,
+        ...(q.client_document ? { document: q.client_document } : {}),
       };
 
       await onSaveLead({
-        ...formData,
+        ...nextFormData,
+        tags: nextFormData.tags,
+        follow_up_at: followUpAt,
+        destination_tags: nextDestTags,
+        period_tags: nextPeriodSpec.seasonTags,
+        target_months: nextPeriodSpec.targetMonths,
+        flexibility_days: nextPeriodSpec.flexibilityDays,
+        date_flexibility_mode: nextPeriodSpec.mode,
+        interest_period: nextPeriodSpec.displayLabel || nextFormData.interest_period,
+        room_occupancies: roomOccupancies,
+        raw_intent_markdown: rawIntentMarkdown || null,
         attachments: updatedAttachments,
         custom_fields: mergedCustomFields,
       });
 
-      toast.success("Documento atualizado e salvo no card com sucesso!");
-      setViewingDocument(null);
-    } catch (err: any) {
-      toast.error(err?.message || "Erro ao salvar alterações no documento.");
-    } finally {
-      setIsSavingDocChanges(false);
+      if (nextTravelers.length > 0) {
+        await saveLeadTravelerDossiers({
+          data: {
+            leadId: lead.id,
+            travelers: nextTravelers,
+            serviceTemplate,
+          },
+        }).catch(() => null);
+      }
+
+      toast.success(
+        `Card do CRM preenchido com sucesso a partir do orçamento da ${q.operator_name || "operadora"}!`,
+        { id: toastId },
+      );
+      setIsQuoteOcrModalOpen(false);
+      setExtractedOcrQuote(null);
+      setQuoteOcrRawText("");
+      setQuoteOcrBase64("");
+      setQuoteOcrFileName("");
+
+      if (andOpenProposal) {
+        onGenerateProposal(buildProposalLeadPayload({
+          ...nextFormData,
+          customFields: mergedCustomFields,
+        }));
+      }
+    } catch (saveErr: any) {
+      toast.error(saveErr?.message || "Erro ao salvar dados do OCR no card.", { id: toastId });
     }
   };
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
-    const newItems: any[] = [];
-    Array.from(files).forEach((file) => {
-      const sizeStr = file.size > 1024 * 1024
-        ? `${(file.size / (1024 * 1024)).toFixed(1)} MB`
-        : `${Math.round(file.size / 1024)} KB`;
+    const uploadedItems: any[] = [];
+    for (const file of Array.from(files)) {
+      if (file.size > 15 * 1024 * 1024) {
+        toast.error(`Arquivo "${file.name}" excede 15 MB.`);
+        continue;
+      }
+      try {
+        const base64Data = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const raw = String(reader.result || "");
+            resolve(raw.includes(",") ? (raw.split(",")[1] || "") : raw);
+          };
+          reader.onerror = () => reject(new Error("Falha ao ler arquivo local."));
+          reader.readAsDataURL(file);
+        });
 
-      newItems.push({
-        id: `att-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
-        name: file.name,
-        size: sizeStr,
-        type: file.type,
-        url: URL.createObjectURL(file),
-        createdAt: new Date().toISOString(),
-      });
-    });
+        const uploaded = await uploadStoreMedia({
+          data: {
+            fileName: file.name,
+            fileType: file.type || "application/octet-stream",
+            base64Data,
+            bucket: "identity-vault",
+          },
+        });
 
-    const updated = [...newItems, ...cardAttachments];
+        let linkedDocId: string | undefined;
+        if (lead.customer_id) {
+          try {
+            const docRecord = await createCustomerDocument({
+              data: {
+                customerId: lead.customer_id,
+                leadId: lead.id,
+                docType: "other",
+                title: file.name,
+                fileUrl: uploaded.url,
+                storageBucket: "identity-vault",
+                storagePath: uploaded.path,
+              },
+            });
+            linkedDocId = docRecord?.id;
+          } catch {
+            // Segue preservando anexo no card mesmo se falha secundária em customer_documents
+          }
+        }
+
+        const sizeStr = file.size > 1024 * 1024
+          ? `${(file.size / (1024 * 1024)).toFixed(1)} MB`
+          : `${Math.max(1, Math.round(file.size / 1024))} KB`;
+
+        uploadedItems.push({
+          id: linkedDocId || `att-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+          document_id: linkedDocId,
+          name: file.name,
+          size: sizeStr,
+          type: file.type,
+          url: uploaded.url,
+          storage_bucket: "identity-vault",
+          storage_path: uploaded.path,
+          createdAt: new Date().toISOString(),
+        });
+      } catch (err: any) {
+        toast.error(err?.message || `Erro ao enviar "${file.name}".`);
+      }
+    }
+
+    e.target.value = "";
+    if (uploadedItems.length === 0) return;
+
+    const previousAttachments = cardAttachments;
+    const updated = [...uploadedItems, ...cardAttachments];
     setCardAttachments(updated);
-    toast.success(`${newItems.length} arquivo(s) adicionado(s) ao card!`);
 
     const mergedCustomFields = {
       ...(lead.custom_fields || {}),
       checklist_groups: checklistGroups,
       comments: internalComments,
+      attachments: updated,
     };
-    onSaveLead({
-      ...lead,
-      attachments: updated,
-      custom_fields: mergedCustomFields,
-    });
-  };
-
-  const handleDeleteAttachment = (attId: string) => {
-    const updated = cardAttachments.filter((a: any) => a.id !== attId);
-    setCardAttachments(updated);
-    toast.success("Arquivo removido do card.");
-    onSaveLead({
-      ...lead,
-      attachments: updated,
-    });
-  };
-
-  const handleToggleChecklistItem = async (groupId: string, itemId: string) => {
-    setChecklistGroups((prev) =>
-      prev.map((g) => {
-        if (g.id !== groupId) return g;
-        return {
-          ...g,
-          items: g.items.map((it) => (it.id === itemId ? { ...it, done: !it.done } : it)),
-        };
-      })
-    );
-    if (groupId === "default-checklist" && onToggleChecklist) {
-      void onToggleChecklist(itemId);
+    try {
+      await onSaveLead({
+        attachments: updated,
+        custom_fields: mergedCustomFields,
+      });
+      toast.success(`${uploadedItems.length} arquivo(s) enviado(s) e salvo(s) no card!`);
+    } catch (err: any) {
+      setCardAttachments(previousAttachments);
+      toast.error(err?.message || "Falha ao vincular anexo ao card no banco de dados.");
     }
   };
 
-  const handleAddChecklistItem = (groupId: string) => {
+  const handleDeleteAttachment = async (attId: string) => {
+    const previousAttachments = cardAttachments;
+    const updated = cardAttachments.filter((a: any) => a.id !== attId);
+    setCardAttachments(updated);
+    try {
+      await onSaveLead({
+        attachments: updated,
+        custom_fields: {
+          ...(lead.custom_fields || {}),
+          checklist_groups: checklistGroups,
+          comments: internalComments,
+          attachments: updated,
+        },
+      });
+      toast.success("Arquivo removido do card.");
+    } catch (err: any) {
+      setCardAttachments(previousAttachments);
+      toast.error(err?.message || "Erro ao remover arquivo do card.");
+    }
+  };
+
+  const persistChecklistGroups = async (nextGroups: DynamicChecklistGroup[], previousGroups: DynamicChecklistGroup[], successMsg?: string) => {
+    setChecklistGroups(nextGroups);
+    try {
+      await onSaveLead({
+        checklist: nextGroups[0]?.items || [],
+        custom_fields: {
+          ...(lead.custom_fields || {}),
+          checklist_groups: nextGroups,
+        },
+      });
+      if (successMsg) toast.success(successMsg);
+    } catch (err: any) {
+      setChecklistGroups(previousGroups);
+      toast.error(err?.message || "Não foi possível salvar alteração do checklist.");
+    }
+  };
+
+  const handleToggleChecklistItem = async (groupId: string, itemId: string) => {
+    const prevGroups = checklistGroups;
+    const nextGroups = checklistGroups.map((g) => {
+      if (g.id !== groupId) return g;
+      return {
+        ...g,
+        items: g.items.map((it) => (it.id === itemId ? { ...it, done: !it.done } : it)),
+      };
+    });
+    if (groupId === "default-checklist" && onToggleChecklist) {
+      setChecklistGroups(nextGroups);
+      try {
+        await onToggleChecklist(itemId);
+        await onSaveLead({
+          checklist: nextGroups[0]?.items || [],
+          custom_fields: {
+            ...(lead.custom_fields || {}),
+            checklist_groups: nextGroups,
+          },
+        });
+      } catch (err: any) {
+        setChecklistGroups(prevGroups);
+        toast.error(err?.message || "Erro ao atualizar item do checklist.");
+      }
+      return;
+    }
+    await persistChecklistGroups(nextGroups, prevGroups);
+  };
+
+  const handleAddChecklistItem = async (groupId: string) => {
     const text = newItemTexts[groupId]?.trim();
     if (!text) return;
     const newItem: DynamicChecklistItem = {
@@ -1485,63 +2787,45 @@ export function TourismPipeCardDossier({
       text,
       done: false,
     };
-    setChecklistGroups((prev) =>
-      prev.map((g) => (g.id === groupId ? { ...g, items: [...g.items, newItem] } : g))
+    const prevGroups = checklistGroups;
+    const nextGroups = checklistGroups.map((g) =>
+      g.id === groupId ? { ...g, items: [...g.items, newItem] } : g,
     );
     setNewItemTexts((prev) => ({ ...prev, [groupId]: "" }));
+    await persistChecklistGroups(nextGroups, prevGroups);
   };
 
-  const handleDeleteChecklistItem = (groupId: string, itemId: string) => {
-    setChecklistGroups((prev) =>
-      prev.map((g) => (g.id === groupId ? { ...g, items: g.items.filter((it) => it.id !== itemId) } : g))
+  const handleDeleteChecklistItem = async (groupId: string, itemId: string) => {
+    const prevGroups = checklistGroups;
+    const nextGroups = checklistGroups.map((g) =>
+      g.id === groupId ? { ...g, items: g.items.filter((it) => it.id !== itemId) } : g,
     );
+    await persistChecklistGroups(nextGroups, prevGroups);
   };
 
-  const handleCreateChecklistGroup = () => {
+  const handleCreateChecklistGroup = async () => {
     if (!newChecklistTitle.trim()) return;
     const newGroup: DynamicChecklistGroup = {
       id: `group-${Date.now()}`,
       title: newChecklistTitle.trim(),
       items: [],
     };
-    setChecklistGroups((prev) => [...prev, newGroup]);
+    const prevGroups = checklistGroups;
+    const nextGroups = [...checklistGroups, newGroup];
     setNewChecklistTitle("");
     setIsCreatingChecklist(false);
-    toast.success("Novo checklist adicionado ao card!");
+    await persistChecklistGroups(nextGroups, prevGroups, "Novo checklist salvo no card!");
   };
 
-  const handleDeleteChecklistGroup = (groupId: string) => {
-    setChecklistGroups((prev) => prev.filter((g) => g.id !== groupId));
+  const handleDeleteChecklistGroup = async (groupId: string) => {
+    const prevGroups = checklistGroups;
+    const nextGroups = checklistGroups.filter((g) => g.id !== groupId);
+    await persistChecklistGroups(nextGroups, prevGroups, "Checklist removido do card.");
   };
 
-  // Generate AI Presentation
+  // Open Unified Studio in Presentation 16:9 Context
   const handleGeneratePresentation = () => {
-    const input: PreBoardingTripInput = {
-      presentationType: "commercial_quote",
-      agencyName: "Excelência Tour",
-      agencyEmergencyPhone: "5549999171623",
-      tripTitle: formData.destination || "Roteiro Exclusivo",
-      conceptSubtitle: `Viagem sob medida para ${formData.name || "Cliente"}`,
-      travelerProfileType: formData.pax_children > 0 ? "familia_criancas" : "casal",
-      passengersNames: [formData.name || "Passageiro Principal"],
-      adultsCount: formData.pax_adults || 2,
-      childrenCount: formData.pax_children || 0,
-      startDate: formData.travel_start || "A definir",
-      endDate: formData.travel_end || "A definir",
-      originCity: "São Paulo / Guarulhos",
-      destinations: [formData.destination || "Destino dos Sonhos"],
-      countries: ["Brasil"],
-      flights: [],
-      hotels: [],
-      hasReceptiveTransfer: false,
-      commercialPriceTotalCents: formData.estimated_value_cents || 0,
-      commercialPaymentConditions: "Condições sob consulta e parcelamento facilitado",
-    };
-
-    const pres = generateDynamicTravelPresentation(input);
-    setGeneratedPresentation(pres);
-    setActiveSlideIndex(0);
-    setPresentationModalOpen(true);
+    openUnifiedDocumentStudio("presentation_deck", "apresentacao_comercial_169");
   };
 
   // Schedule Meeting
@@ -1571,19 +2855,6 @@ export function TourismPipeCardDossier({
     }
   };
 
-  // Add Comment
-  const handleAddComment = () => {
-    if (!newComment.trim()) return;
-    const commentItem = {
-      id: `comm-${Date.now()}`,
-      author: "Consultor Comercial",
-      text: newComment.trim(),
-      date: new Date().toLocaleString("pt-BR"),
-    };
-    setInternalComments((prev) => [commentItem, ...prev]);
-    setNewComment("");
-  };
-
   const handleSendFormWhatsApp = () => {
     if (!cleanPhone) {
       toast.error("O lead não possui telefone cadastrado.");
@@ -1604,62 +2875,95 @@ export function TourismPipeCardDossier({
   };
 
   return (
-    <div className="flex flex-col h-full bg-background overflow-hidden text-foreground">
+    <div className="dossier-container flex flex-col h-full bg-background overflow-hidden text-foreground">
       {/* ── HEADER SOBERANO DO CARD (PIPEFY STYLE) ── */}
-      <SheetHeader className="px-6 py-4 pr-20 sm:pr-24 border-b border-border/50 shrink-0 space-y-3 bg-background">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <SheetHeader className="px-4 sm:px-6 py-3 pr-14 sm:pr-16 border-b border-border/50 shrink-0 space-y-2 bg-background">
+        <div className="dossier-header-row">
           {/* Identificação Principal & Título Editável */}
-          <div className="flex items-center gap-4 min-w-0">
-            <div className="size-11 rounded-xl bg-muted border border-border/60 flex items-center justify-center shrink-0 font-bold text-foreground text-sm uppercase select-none">
-              {(formData.name || "LE").slice(0, 2)}
-            </div>
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setIsQuickProfileOpen(true)}
+              className="relative size-11 min-h-11 min-w-11 rounded-xl bg-muted border border-border flex items-center justify-center shrink-0 overflow-hidden font-semibold text-foreground text-xs uppercase select-none hover:ring-2 hover:ring-primary/50 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
+              title={crmCustomer ? "Perfil do Cliente (Clique para editar/foto)" : "Editar Perfil do Cliente"}
+            >
+              {crmCustomer?.avatar_url ? (
+                <img
+                  src={crmCustomer.avatar_url}
+                  alt={formData.name || "Cliente"}
+                  className="size-full object-cover"
+                  onError={(e) => {
+                    (e.currentTarget as HTMLElement).style.display = "none";
+                  }}
+                />
+              ) : (
+                <span>{(formData.name || "LE").slice(0, 2)}</span>
+              )}
+            </button>
             <div className="min-w-0 space-y-1">
-              <SheetTitle className="text-base sm:text-lg font-bold tracking-tight text-foreground truncate">
+              <SheetTitle className="text-base font-semibold tracking-tight text-foreground line-clamp-1 text-anti-truncate">
                 {formData.name || "Oportunidade Comercial"}
               </SheetTitle>
               <div className="flex items-center gap-2 text-xs text-muted-foreground flex-wrap">
-                <span className="font-medium">Fase:</span>
-                <Select
-                  value={formData.status}
-                  onValueChange={(val) => {
-                    setFormData((prev) => ({ ...prev, status: val }));
-                    onMoveStage(lead.id, val);
-                  }}
-                >
-                  <SelectTrigger className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 border border-border/60 bg-muted/30 hover:bg-muted/50 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {stages.map((st) => (
-                      <SelectItem key={st.id} value={st.id}>
-                        <div className="flex items-center gap-2">
-                          <span className={cn("size-2 rounded-full shrink-0", st.dotColor)} />
-                          <span>{st.title}</span>
-                        </div>
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <div className="inline-flex items-center gap-1">
+                  <span className="text-2xs font-medium text-muted-foreground">Fase:</span>
+                  <Select
+                    value={formData.status}
+                    onValueChange={(val) => {
+                      setFormData((prev) => ({ ...prev, status: val }));
+                      onMoveStage(lead.id, val);
+                    }}
+                  >
+                    <SelectTrigger className="w-auto max-w-full min-h-11 sm:min-h-8 sm:h-8 px-3 rounded-lg text-xs font-medium gap-1 border border-border/60 bg-muted/30 hover:bg-muted/50 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {stages.map((st) => (
+                        <SelectItem key={st.id} value={st.id}>
+                          <div className="flex items-center gap-2">
+                            <span className={cn("size-2 rounded-full shrink-0", st.dotColor)} />
+                            <span>{st.title}</span>
+                          </div>
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
 
-                <span className="font-medium ml-2 text-2xs text-muted-foreground">Serviço:</span>
-                <Select
-                  value={serviceTemplate}
-                  onValueChange={(val: ServiceTemplateType) => {
-                    setServiceTemplate(val);
-                    toast.success(`Template do Card: ${SERVICE_TEMPLATE_LABELS[val]?.label}`);
-                  }}
-                >
-                  <SelectTrigger className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 border border-border/60 bg-muted/30 hover:bg-muted/50 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {(Object.keys(SERVICE_TEMPLATE_LABELS) as ServiceTemplateType[]).map((st) => (
-                      <SelectItem key={st} value={st}>
-                        <span>{SERVICE_TEMPLATE_LABELS[st].label}</span>
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <div className="inline-flex items-center gap-1">
+                  <span className="text-2xs font-medium text-muted-foreground">Serviço:</span>
+                  <Select
+                    value={serviceTemplate}
+                    onValueChange={async (val: ServiceTemplateType) => {
+                      const prevVal = serviceTemplate;
+                      setServiceTemplate(val);
+                      try {
+                        await onSaveLead({
+                          ...formData,
+                          custom_fields: {
+                            ...(lead.custom_fields || {}),
+                            service_template: val,
+                          },
+                        });
+                        toast.success(`Serviço atualizado: ${SERVICE_TEMPLATE_LABELS[val]?.label}`);
+                      } catch {
+                        setServiceTemplate(prevVal);
+                        toast.error("Não foi possível salvar o tipo de serviço.");
+                      }
+                    }}
+                  >
+                    <SelectTrigger className="w-auto max-w-full min-h-11 sm:min-h-8 sm:h-8 px-3 rounded-lg text-xs font-medium gap-1 border border-border/60 bg-muted/30 hover:bg-muted/50 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(Object.keys(SERVICE_TEMPLATE_LABELS) as ServiceTemplateType[]).map((st) => (
+                        <SelectItem key={st} value={st}>
+                          <span>{SERVICE_TEMPLATE_LABELS[st].label}</span>
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
 
                 {formData.travel_start && (
                   <span className="inline-flex items-center gap-1 font-mono text-2xs">
@@ -1671,38 +2975,67 @@ export function TourismPipeCardDossier({
             </div>
           </div>
 
-          {/* Cluster de Ações Primárias */}
-          <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap shrink-0">
+          {/* Cluster de Ações Primárias (Wrap limpo sem colisão em telas comprimidas) */}
+          <div className="flex items-center gap-2 flex-wrap min-w-0">
             {/* WhatsApp Dropdown */}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
                   type="button"
                   variant="outline"
-                  disabled={!cleanPhone}
-                  className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 border-border/60 hover:bg-muted cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                  disabled={!cleanPhone && !onOpenInternalWhatsAppChat}
+                  className="min-h-11 sm:min-h-8 sm:h-8 px-3 rounded-lg text-xs font-medium gap-1 border-border/60 hover:bg-muted cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <MessageSquare className="size-3.5 text-emerald-600" />
                   <span>WhatsApp</span>
                   <ChevronDown className="size-3 text-muted-foreground" />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-56 text-xs">
-                <DropdownMenuItem
-                  onClick={() => window.open(whatsappUrl, "_blank")}
-                  className="cursor-pointer gap-2"
-                >
-                  <MessageSquare className="size-4 text-emerald-600" />
-                  <span>Abrir no WhatsApp</span>
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  onClick={handleSendFormWhatsApp}
-                  className="cursor-pointer gap-2"
-                >
-                  <Share2 className="size-4 text-primary" />
-                  <span>Enviar Ficha por WA</span>
-                </DropdownMenuItem>
+              <DropdownMenuContent align="end" className="w-64 text-xs">
+                {onOpenInternalWhatsAppChat && (
+                  <DropdownMenuItem
+                    disabled={!storeWhatsAppStatus?.isConnected}
+                    onClick={() => {
+                      if (!storeWhatsAppStatus?.isConnected) {
+                        toast.error(
+                          storeWhatsAppStatus?.reason ||
+                            "WhatsApp não está conectado nesta empresa. Conecte em Atendimento > Canais WhatsApp.",
+                        );
+                        return;
+                      }
+                      void onOpenInternalWhatsAppChat(lead.id);
+                    }}
+                    className="cursor-pointer gap-2 font-semibold text-primary"
+                  >
+                    <MessageSquare className="size-4 text-primary shrink-0" />
+                    <span>
+                      {storeWhatsAppStatus?.isConnected
+                        ? "Atender no Chat Waesy (Ao Vivo)"
+                        : storeWhatsAppStatus?.isModuleEnabled === false
+                          ? "Chat Waesy (Módulo inativo)"
+                          : "Chat Waesy (WhatsApp desconectado)"}
+                    </span>
+                  </DropdownMenuItem>
+                )}
+                {cleanPhone && (
+                  <>
+                    <DropdownMenuItem
+                      onClick={() => window.open(whatsappUrl, "_blank")}
+                      className="cursor-pointer gap-2"
+                    >
+                      <MessageSquare className="size-4 text-primary shrink-0" />
+                      <span>Abrir no WhatsApp Web (Manual)</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      onClick={handleSendFormWhatsApp}
+                      className="cursor-pointer gap-2"
+                    >
+                      <Share2 className="size-4 text-primary shrink-0" />
+                      <span>Enviar Ficha por WA Web</span>
+                    </DropdownMenuItem>
+                  </>
+                )}
                 <DropdownMenuItem
                   onClick={handleCopyFormLink}
                   className="cursor-pointer gap-2"
@@ -1713,48 +3046,80 @@ export function TourismPipeCardDossier({
               </DropdownMenuContent>
             </DropdownMenu>
 
-            {/* Converter em Cliente */}
+            {/* Converter em Cliente / Perfil do Cliente */}
+            {isLinkedToCustomer ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIsQuickProfileOpen(true)}
+                className="min-h-11 sm:min-h-8 sm:h-8 px-3 rounded-lg text-xs font-semibold gap-2 border-primary/40 bg-primary/5 text-primary hover:bg-primary/10 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
+                title="Ver e Editar Perfil Rápido do Cliente"
+              >
+                <UserCheck className="size-3.5 text-primary" />
+                <span>Perfil do Cliente</span>
+                <Badge variant="secondary" className="px-2 py-0 text-3xs font-mono bg-primary/20 text-primary">
+                  Vinculado
+                </Badge>
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isPromoting}
+                onClick={handlePromoteLead}
+                className="min-h-11 sm:min-h-8 sm:h-8 px-3 rounded-lg text-xs font-medium gap-1 border-border/60 hover:bg-muted cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                title="Promover a Cliente da Carteira"
+              >
+                <UserCheck className="size-3.5 text-primary" />
+                <span>{isPromoting ? "Convertendo..." : "Converter em Cliente"}</span>
+              </Button>
+            )}
+
+            {/* CTA OCR de Cotações & Orçamentos */}
             <Button
               type="button"
               variant="outline"
-              onClick={() => onPromoteToCustomer(lead.id)}
-              className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 border-border/60 hover:bg-muted cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
-              title="Promover a Cliente 360°"
+              onClick={() => setIsQuoteOcrModalOpen(true)}
+              className="min-h-11 sm:min-h-8 sm:h-8 px-3 rounded-lg text-xs font-semibold gap-2 border-primary/30 text-primary hover:bg-primary/10 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+              title="Importar Cotação ou Orçamento da Operadora via OCR (PDF ou Imagem)"
             >
-              <UserCheck className="size-3.5 text-primary" />
-              <span>Converter em Cliente</span>
+              <FileSearch className="size-3.5" />
+              <span>Importar Documento</span>
             </Button>
+
+            {onIgnoreLead && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={async () => {
+                  await onIgnoreLead(lead.id, "ignored");
+                  onClose();
+                }}
+                className="min-h-11 sm:min-h-8 sm:h-8 px-3 rounded-lg text-xs font-medium gap-1 border-border/60 text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                title="Ocultar contato do funil comercial sem afetar o WhatsApp"
+              >
+                <EyeOff className="size-4" />
+                <span>Ignorar no Funil</span>
+              </Button>
+            )}
 
             {/* CTA Primário Soberano: Nova Cotação */}
             <Button
               type="button"
               onClick={() => {
                 onClose();
-                onGenerateProposal({
-                  id: lead.id,
-                  fullName: formData.name,
-                  phone: formData.phone,
-                  email: formData.email,
-                  destination: formData.destination,
-                  estimated_value_cents: formData.estimated_value_cents,
-                  passenger_count: (formData.pax_adults || 2) + (formData.pax_children || 0),
-                  departureDate: formData.travel_start,
-                  returnDate: formData.travel_end,
-                  adultsCount: formData.pax_adults || 2,
-                  childrenCount: formData.pax_children || 0,
-                  notes: formData.notes || "",
-                });
+                onGenerateProposal(buildProposalLeadPayload());
               }}
-              className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold gap-2 bg-primary text-primary-foreground shadow-xs cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+              className="min-h-11 sm:min-h-8 sm:h-8 px-3 rounded-lg text-xs font-semibold gap-1 bg-primary text-primary-foreground shadow-xs cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <Plus className="size-4" />
+              <Plus className="size-3.5" />
               <span>Nova Cotação</span>
             </Button>
           </div>
         </div>
 
         {/* ── BARRA DE FERRAMENTAS RÁPIDAS (PIPEFY PILLS STYLE) ── */}
-        <div className="flex items-center gap-2 overflow-x-auto scroll-area-carousel no-scrollbar pt-2 border-t border-border/40">
+        <div className="flex items-center gap-2 overflow-x-auto scroll-area-carousel no-scrollbar pt-2 pr-8 border-t border-border/40">
           {[
             { id: "form", label: "Geral", icon: FileText },
             {
@@ -1767,20 +3132,53 @@ export function TourismPipeCardDossier({
               label: `Anexos (${Array.isArray(cardAttachments) ? cardAttachments.length : 0})`,
               icon: Paperclip,
             },
-            { id: "travelers", label: `Acompanhantes (${travelerDossiers.length})`, icon: Users },
+            {
+              id: "inspiration",
+              label: `Inspirações (${inspirationPhotos.length})`,
+              icon: Eye,
+            },
+            {
+              id: "travelers",
+              label:
+                unifiedNiche === "real_estate"
+                  ? `Cônjuge & Dependentes (${travelerDossiers.length})`
+                  : unifiedNiche === "automotive"
+                  ? `Condutores (${travelerDossiers.length})`
+                  : unifiedNiche === "events"
+                  ? `Padrinhos & Família (${travelerDossiers.length})`
+                  : ["beauty_salon", "healthcare", "dental", "aesthetics_clinic"].includes(unifiedNiche)
+                  ? `Acompanhantes / Resp. (${travelerDossiers.length})`
+                  : `Acompanhantes (${travelerDossiers.length})`,
+              icon: Users,
+            },
             { id: "opportunities", label: `Oportunidades (${(infotravelOpp ? 1 : 0) + similarProposals.length + infotravelCaptures.length + radarMatches.length})`, icon: Zap },
             { id: "proposals", label: `Cotações (${effectiveProposals.length})`, icon: CreditCard },
-            { id: "contracts", label: `Contratos (${customer360Data?.contracts?.length || 0})`, icon: FileSignature },
+            { id: "contracts", label: `Contratos (${allContracts.length})`, icon: FileSignature },
             { id: "payment", label: "Pagamento", icon: DollarSign },
-            { id: "anamnese", label: "Anamnese", icon: HeartPulse },
+            {
+              id: "anamnese",
+              label:
+                unifiedNiche === "real_estate"
+                  ? "Briefing de Compra"
+                  : unifiedNiche === "automotive"
+                  ? "Check-in & Vistoria"
+                  : unifiedNiche === "events"
+                  ? "Briefing de Cerimonial"
+                  : ["beauty_salon", "healthcare", "dental", "aesthetics_clinic"].includes(unifiedNiche)
+                  ? "Ficha de Anamnese"
+                  : ["services", "law_firm", "accounting"].includes(unifiedNiche)
+                  ? "Briefing de Escopo"
+                  : "Anamnese & Perfil",
+              icon: HeartPulse,
+            },
             {
               id: "customer360",
-              label: customer360Data?.customer ? "Ficha do Cliente (Ativo)" : "Ficha do Cliente",
+              label: customer360Data?.customer ? "Perfil do Cliente (Ativo)" : "Info. do Cliente",
               icon: UserCheck,
             },
             { id: "lgpd", label: `Termos & LGPD (${consentRecords.length})`, icon: ShieldCheck },
             { id: "meeting", label: "Agenda & Reunião", icon: Calendar },
-            { id: "presentation", label: "Apresentação IA", icon: Sparkles },
+            { id: "presentation", label: "Apresentação Comercial", icon: FileText },
             { id: "comments", label: `Histórico (${internalComments.length})`, icon: Clock },
             { id: "all", label: "Ver Todos", icon: BookOpen },
           ].map((item) => {
@@ -1790,21 +3188,25 @@ export function TourismPipeCardDossier({
               <button
                 key={item.id}
                 type="button"
-                onClick={() => {
-                  setActiveSection(item.id);
+                onClick={(e) => {
+                  e.currentTarget.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
                   if (item.id === "presentation") {
                     handleGeneratePresentation();
+                    return;
+                  }
+                  setActiveSection(item.id);
+                  if (item.id === "all") {
+                    mainColRef.current?.scrollTo({ top: 0, behavior: "smooth" });
                   } else {
-                    const el = document.getElementById(`section-${item.id}`);
-                    if (el) {
-                      el.scrollIntoView({ behavior: "smooth", block: "start" });
-                    }
+                    mainColRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+                    formCol1Ref.current?.scrollTo({ top: 0, behavior: "smooth" });
+                    formCol2Ref.current?.scrollTo({ top: 0, behavior: "smooth" });
                   }
                 }}
                 className={cn(
-                  "h-11 min-h-11 px-3 rounded-lg text-xs font-medium flex items-center gap-2 shrink-0 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-primary",
+                  "min-h-11 sm:min-h-8 sm:h-8 px-3 rounded-lg text-xs font-medium flex items-center gap-1 shrink-0 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-primary",
                   isActive
-                    ? "bg-muted text-foreground font-bold"
+                    ? "bg-muted text-foreground font-semibold"
                     : "text-muted-foreground hover:text-foreground hover:bg-muted/40"
                 )}
               >
@@ -1816,14 +3218,25 @@ export function TourismPipeCardDossier({
         </div>
       </SheetHeader>
 
-      {/* ── WORKSPACE CONTÍNUO EM 2 COLUNAS (PIPEFY LIVE CANVAS) ── */}
-      <div className="flex-1 min-h-0 overflow-y-auto p-6 bg-background [scrollbar-width:thin]">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* ══════════ COLUNA ESQUERDA (DADOS DO CARD & FLUXO - 65%) ══════════ */}
-          <div className="lg:col-span-8 space-y-6">
+      {/* ── WORKSPACE COM CONTAINER QUERIES (ANTI-COMPRESSÃO / ZERO DL-32) ── */}
+      <div className="dossier-workspace-scroll p-4 sm:p-6 bg-background scrollbar-waesy">
+        <div className="dossier-outer-grid">
+          {/* ══════════ COLUNA PRINCIPAL (DADOS DO CARD & FLUXO) ══════════ */}
+          <div
+            ref={mainColRef}
+            data-mode={activeSection === "form" ? "form" : "scroll"}
+            className={cn(
+              "dossier-main-pane overscroll-contain scrollbar-waesy",
+              activeSection === "form"
+                ? "flex flex-col"
+                : "space-y-6 pb-16"
+            )}
+          >
             {/* ALERTA INTELIGENTE DE INATIVIDADE (STALENESS QUIZ) */}
-            {diffDays >= 3 && lead?.status !== "won" && lead?.status !== "lost" && (
-              <div className="p-4 rounded-xl border border-warning/40 bg-warning/10 space-y-3">
+            {diffDays >= 3 &&
+              !["won", "lost", "converted", "archived"].includes(String(lead?.status || "").toLowerCase()) &&
+              (!lead?.staleness_status || lead.staleness_status === "active") && (
+              <div className="p-4 rounded-xl border border-warning/40 bg-warning/10 space-y-3 shrink-0 mb-4">
                 <div className="flex items-center gap-2 text-warning font-bold text-xs">
                   <AlertCircle className="size-4 shrink-0" />
                   <span>Oportunidade sem interação há {diffDays} dias! O que aconteceu?</span>
@@ -1843,17 +3256,35 @@ export function TourismPipeCardDossier({
                       type="button"
                       variant="outline"
                       size="sm"
-                      onClick={() => {
-                        const newComment = {
-                          id: `comment-${Date.now()}`,
-                          author: "Consultor de Atendimento",
-                          text: `[Parecer de Inatividade - ${diffDays}d]: ${opt.reason}`,
-                          date: new Date().toISOString(),
-                        };
-                        setInternalComments((prev) => [newComment, ...prev]);
-                        toast.success(`Parecer registrado: ${opt.label}`);
+                      onClick={async () => {
+                        try {
+                          await updateLeadStaleness({
+                            data: {
+                              leadId: lead.id,
+                              stalenessStatus: opt.v as
+                                | "disappeared"
+                                | "gave_up"
+                                | "no_credit"
+                                | "postponed",
+                              reasonLabel: opt.label,
+                            },
+                          });
+                          queryClient.invalidateQueries({
+                            queryKey: ["lead-activities", lead.id],
+                          });
+                          queryClient.invalidateQueries({
+                            queryKey: ["crm-leads"],
+                          });
+                          toast.success(`Parecer registrado: ${opt.label}`);
+                        } catch (err: unknown) {
+                          toast.error(
+                            err instanceof Error
+                              ? err.message
+                              : "Falha ao registrar parecer de inatividade."
+                          );
+                        }
                       }}
-                      className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold border-warning/40 hover:bg-warning/20 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                      className="min-h-11 sm:min-h-8 sm:h-8 px-3 rounded-lg text-xs font-medium border-warning/40 hover:bg-warning/20 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       {opt.label}
                     </Button>
@@ -1864,72 +3295,229 @@ export function TourismPipeCardDossier({
 
             {/* 1. FORMULÁRIO INICIAL (START FORM) */}
             {(activeSection === "all" || activeSection === "form") && (
-              <div id="section-form" className="space-y-6">
-                <div className="flex items-center justify-between pb-2 border-b border-border/40">
-                  <div className="flex items-center gap-2">
-                    <FileText className="size-4 text-primary" />
+              <div
+                id="section-form"
+                className={cn(
+                  "min-w-0",
+                  activeSection === "form"
+                    ? "flex-1 min-h-0 flex flex-col"
+                    : "space-y-6"
+                )}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border/40 shrink-0 mb-3">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <FileText className="size-4 text-primary shrink-0" />
                     <h3 className="font-bold text-xs uppercase tracking-wide text-foreground">
                       Dados Gerais da Viagem
                     </h3>
                   </div>
-                  <span className="text-2xs text-muted-foreground font-mono">
+                  <span className="text-xs text-muted-foreground font-mono shrink-0">
                     Sincronizado com CRM
                   </span>
                 </div>
 
-                {/* Grid 2-Colunas: VIAGEM & DESTINO + ACESSIBILIDADE & SAÚDE */}
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                {/* BANNER RÁPIDO: IMPORTAR COTAÇÃO POR OCR */}
+                <div className="flex flex-wrap sm:flex-nowrap items-center justify-between p-3 rounded-xl border border-primary/25 bg-primary/5 gap-3 shrink-0 mb-4">
+                  <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
+                    <div className="p-2 rounded-lg bg-primary/10 text-primary shrink-0">
+                      <FileCheck2 className="size-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-foreground leading-snug">
+                        Tem um orçamento em PDF ou print da operadora?
+                      </p>
+                      <p className="text-2xs text-muted-foreground leading-snug line-clamp-2">
+                        O OCR inteligente extrai destino, datas, voos, hotéis, passageiros e valores e preenche este card automaticamente.
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                    type="button"
+                    onClick={() => setIsQuoteOcrModalOpen(true)}
+                    className="min-h-11 sm:min-h-8 sm:h-8 px-3 text-xs font-semibold shrink-0 bg-primary text-primary-foreground rounded-lg cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Upload className="size-3.5 mr-2" />
+                    <span>Escanear OCR</span>
+                  </Button>
+                </div>
+
+                {/* Grid 1->2 colunas orientado por @container (só divide com >= 860px livres) */}
+                <div
+                  data-mode={activeSection === "form" ? "form" : "all"}
+                  className="dossier-form-columns scrollbar-waesy"
+                >
                   {/* Coluna 1: Viagem & Destino */}
-                  <div className="space-y-4 p-5 rounded-xl border border-border/40 bg-muted/10">
+                  <div
+                    ref={formCol1Ref}
+                    data-mode={activeSection === "form" ? "form" : "all"}
+                    className="dossier-form-col overscroll-contain scrollbar-waesy space-y-4"
+                  >
                     <h4 className="font-bold text-xs uppercase tracking-wide text-foreground flex items-center gap-2">
                       <MapPin className="size-4 text-primary" />
                       <span>Viagem & Interesse</span>
                     </h4>
 
-                    <div className="space-y-3">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div className="space-y-1">
-                          <Label className="text-2xs text-muted-foreground font-semibold">Nome Completo</Label>
+                    <div className="space-y-4">
+                      <div className="flex flex-col gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={
+                            isAutoFillingLead ||
+                            storeWhatsAppStatus?.isModuleEnabled === false ||
+                            storeWhatsAppStatus?.isConnected === false
+                          }
+                          onClick={async () => {
+                            if (!lead?.id) return;
+                            if (storeWhatsAppStatus?.isModuleEnabled === false) {
+                              toast.error(
+                                storeWhatsAppStatus.reason ||
+                                  "O módulo Atendimento & WhatsApp não está ativo nesta empresa.",
+                              );
+                              return;
+                            }
+                            if (storeWhatsAppStatus?.isConnected === false) {
+                              toast.error(
+                                storeWhatsAppStatus.reason ||
+                                  "WhatsApp não está conectado nesta empresa. Conecte em Atendimento > Canais WhatsApp.",
+                              );
+                              return;
+                            }
+                            setIsAutoFillingLead(true);
+                            try {
+                              const res = await autoFillLeadDossierFromChatAi({
+                                data: {
+                                  leadId: lead.id,
+                                  apply: false,
+                                },
+                              });
+                              const p = res?.preview;
+                              if (!p || !Array.isArray(p.extractedFieldKeys) || p.extractedFieldKeys.length === 0) {
+                                toast.info(
+                                  "Nenhum campo estruturado novo foi encontrado no histórico do WhatsApp deste lead.",
+                                );
+                                return;
+                              }
+                              if (p.destination) {
+                                setDestinationTags(normalizeDestinationTagList(undefined, p.destination));
+                              }
+                              if (p.travelStart || p.travelEnd) {
+                                setPeriodSpec(
+                                  normalizePeriodSpec({
+                                    startDate: p.travelStart || formData.travel_start || undefined,
+                                    endDate: p.travelEnd || formData.travel_end || undefined,
+                                  }),
+                                );
+                              }
+                              setFormData((prev) => ({
+                                ...prev,
+                                name: p.fullName || prev.name,
+                                phone: p.phone || prev.phone,
+                                email: p.email || prev.email,
+                                destination: p.destination || prev.destination,
+                                travel_start: p.travelStart || prev.travel_start,
+                                travel_end: p.travelEnd || prev.travel_end,
+                                pax_adults: p.paxAdults || prev.pax_adults,
+                                pax_children: typeof p.paxChildren === "number" ? p.paxChildren : prev.pax_children,
+                                estimated_value_cents: p.estimatedValueCents || prev.estimated_value_cents,
+                                notes:
+                                  p.notesSummary && !String(prev.notes || "").includes(p.notesSummary.slice(0, 40))
+                                    ? (prev.notes ? `${prev.notes}\n${p.notesSummary}` : p.notesSummary)
+                                    : prev.notes,
+                              }));
+                              if (p.source === "llm") {
+                                toast.success(
+                                  p.hadAudioOrMedia
+                                    ? `Ficha preenchida via IA com ${p.messagesAnalyzed} mensagem(ns) e mídias transcritas do WhatsApp. Revise e salve.`
+                                    : `Ficha preenchida via IA com ${p.messagesAnalyzed} mensagem(ns) do WhatsApp. Revise e salve.`,
+                                );
+                              } else {
+                                toast.warning(
+                                  p.aiError
+                                    ? `IA indisponível (${p.aiError}); ${p.extractedFieldKeys.length} campo(s) extraído(s) por leitura determinística de ${p.messagesAnalyzed} mensagem(ns). Revise e salve.`
+                                    : `${p.extractedFieldKeys.length} campo(s) extraído(s) por leitura determinística de ${p.messagesAnalyzed} mensagem(ns). Revise e salve.`,
+                                );
+                              }
+                            } catch (err: any) {
+                              toast.error(err?.message || "Não foi possível ler o histórico do WhatsApp.");
+                            } finally {
+                              setIsAutoFillingLead(false);
+                            }
+                          }}
+                          className="h-auto min-h-11 py-2 px-3 w-full justify-center gap-2 text-xs font-semibold whitespace-normal text-center leading-snug border-primary/30 text-primary hover:bg-primary/5 cursor-pointer disabled:cursor-not-allowed focus-visible:ring-2 focus-visible:ring-primary"
+                        >
+                          <Zap className="size-4 shrink-0" />
+                          <span>
+                            {isAutoFillingLead
+                              ? "Lendo histórico real do WhatsApp..."
+                              : storeWhatsAppStatus?.isModuleEnabled === false
+                                ? "Auto-preencher do WhatsApp (Módulo inativo)"
+                                : storeWhatsAppStatus?.isConnected === false
+                                  ? "Auto-preencher do WhatsApp (Conecte o WhatsApp)"
+                                  : "Auto-preencher Ficha do WhatsApp com IA"}
+                          </span>
+                        </Button>
+                        {storeWhatsAppStatus && !storeWhatsAppStatus.isConnected && (
+                          <p className="text-2xs text-muted-foreground leading-snug">
+                            {storeWhatsAppStatus.reason ||
+                              "Conecte um canal WhatsApp ativo em Atendimento > Canais WhatsApp para habilitar a extração automática."}
+                          </p>
+                        )}
+                      </div>
+
+                      <TravelIntentAiImporter
+                        mode="lead_intent"
+                        onApply={(parsed) => {
+                          if (parsed.destinations.length > 0) {
+                            setDestinationTags(parsed.destinations);
+                          }
+                          if (parsed.period.mode !== "unspecified") {
+                            setPeriodSpec(parsed.period);
+                          }
+                          if (parsed.rooms.length > 0) {
+                            setRoomOccupancies(parsed.rooms);
+                          }
+                          setRawIntentMarkdown(parsed.rawMarkdownPreserved);
+                          setFormData((prev) => ({
+                            ...prev,
+                            name: parsed.contact.fullName || prev.name,
+                            phone: parsed.contact.whatsapp || prev.phone,
+                            email: parsed.contact.email || prev.email,
+                            destination:
+                              parsed.destinations.length > 0
+                                ? parsed.destinations.map((d) => d.label).join(", ")
+                                : prev.destination,
+                            interest_period:
+                              sanitizeConcisePeriodLabel(parsed.period.displayLabel) || prev.interest_period,
+                            travel_start: parsed.period.startDate || prev.travel_start,
+                            travel_end: parsed.period.endDate || prev.travel_end,
+                            pax_adults: parsed.adultsCount,
+                            pax_children: parsed.childrenAges.length,
+                            pax_infants: parsed.childrenAges.filter((a) => a <= 1).length,
+                            pax_ages: parsed.childrenAges,
+                            estimated_value_cents: parsed.budget.maxTotalBudgetCents || prev.estimated_value_cents,
+                          }));
+                          toast.success("Campos estruturados preenchidos a partir do texto!");
+                        }}
+                      />
+
+                      <HiddenRawIntentDisclosure rawText={rawIntentMarkdown} />
+
+                      <div className="dossier-field-pair">
+                        <div className="space-y-1 min-w-0">
+                          <Label htmlFor={`${dossierFieldId}-full-name`} className="text-xs text-muted-foreground font-semibold">Nome Completo</Label>
                           <Input
+                            id={`${dossierFieldId}-full-name`}
                             value={formData.name}
                             onChange={(e) => setFormData((prev) => ({ ...prev, name: e.target.value }))}
                             placeholder="Nome do cliente..."
-                            className="h-10 text-xs rounded-lg"
+                            className="h-11 min-h-11 w-full text-base sm:text-xs rounded-lg"
                           />
                         </div>
-                        <div className="space-y-1">
-                          <Label className="text-2xs text-muted-foreground font-semibold">Destino Principal</Label>
+                        <div className="space-y-1 min-w-0">
+                          <Label htmlFor={`${dossierFieldId}-budget`} className="text-xs text-muted-foreground font-semibold">Orçamento Estimado (R$)</Label>
                           <Input
-                            value={formData.destination}
-                            onChange={(e) => setFormData((prev) => ({ ...prev, destination: e.target.value }))}
-                            placeholder="Ex: Orlando, Maceió, Paris"
-                            className="h-10 text-xs rounded-lg"
-                          />
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div className="space-y-1">
-                          <Label className="text-2xs text-muted-foreground font-semibold">Tipo de Interesse</Label>
-                          <Select
-                            value={formData.interest_type}
-                            onValueChange={(val) => setFormData((prev) => ({ ...prev, interest_type: val }))}
-                          >
-                            <SelectTrigger className="h-10 text-xs rounded-lg">
-                              <SelectValue placeholder="Tipo de interesse..." />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {INTEREST_TYPES.map((t) => (
-                                <SelectItem key={t.value} value={t.value}>
-                                  {t.label}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                        <div className="space-y-1">
-                          <Label className="text-2xs text-muted-foreground font-semibold">Orçamento Estimado (R$)</Label>
-                          <Input
+                            id={`${dossierFieldId}-budget`}
                             type="number"
                             value={formData.estimated_value_cents ? formData.estimated_value_cents / 100 : ""}
                             onChange={(e) =>
@@ -1939,99 +3527,103 @@ export function TourismPipeCardDossier({
                               }))
                             }
                             placeholder="R$ 0,00"
-                            className="h-10 text-xs rounded-lg font-mono"
+                            className="h-11 min-h-11 w-full text-base sm:text-xs rounded-lg font-mono"
                           />
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-3">
-                        <div className="space-y-1">
-                          <Label className="text-2xs text-muted-foreground font-semibold">Data Prevista Ida</Label>
-                          <Input
-                            type="date"
-                            value={formData.travel_start}
-                            onChange={(e) => setFormData((prev) => ({ ...prev, travel_start: e.target.value }))}
-                            className="h-10 text-xs rounded-lg font-mono"
-                          />
-                        </div>
-                        <div className="space-y-1">
-                          <Label className="text-2xs text-muted-foreground font-semibold">Data Prevista Volta</Label>
-                          <Input
-                            type="date"
-                            value={formData.travel_end}
-                            onChange={(e) => setFormData((prev) => ({ ...prev, travel_end: e.target.value }))}
-                            className="h-10 text-xs rounded-lg font-mono"
-                          />
-                        </div>
-                      </div>
+                      <DestinationTagsPicker
+                        value={destinationTags}
+                        legacyText={formData.destination}
+                        label={nicheTerminology.contextFieldLabel || "Destinos de interesse"}
+                        placeholder={nicheTerminology.contextPlaceholder || "Buscar cidade, destino turístico ou IATA (ex: Maceió, POA, Cancún)..."}
+                        onChange={(tags) => {
+                          setDestinationTags(tags);
+                          setFormData((prev) => ({
+                            ...prev,
+                            destination: tags.map((t) => t.label).join(", "),
+                          }));
+                        }}
+                      />
 
-                      {/* Composição de Passageiros: Adultos, Crianças, Bebês */}
                       <div className="space-y-1">
-                        <Label className="text-2xs text-muted-foreground font-semibold">Composição de Passageiros</Label>
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                          <div>
-                            <span className="text-2xs text-muted-foreground block text-center">Adultos</span>
-                            <Input
-                              type="number"
-                              min={1}
-                              value={formData.pax_adults}
-                              onChange={(e) => setFormData((prev) => ({ ...prev, pax_adults: Number(e.target.value) || 1 }))}
-                              className="h-9 text-xs rounded-lg font-mono text-center"
-                            />
-                          </div>
-                          <div>
-                            <span className="text-2xs text-muted-foreground block text-center">Crianças</span>
-                            <Input
-                              type="number"
-                              min={0}
-                              value={formData.pax_children}
-                              onChange={(e) => setFormData((prev) => ({ ...prev, pax_children: Number(e.target.value) || 0 }))}
-                              className="h-9 text-xs rounded-lg font-mono text-center"
-                            />
-                          </div>
-                          <div>
-                            <span className="text-2xs text-muted-foreground block text-center">Bebês</span>
-                            <Input
-                              type="number"
-                              min={0}
-                              value={formData.pax_infants}
-                              onChange={(e) => setFormData((prev) => ({ ...prev, pax_infants: Number(e.target.value) || 0 }))}
-                              className="h-9 text-xs rounded-lg font-mono text-center"
-                            />
-                          </div>
-                        </div>
+                        <Label htmlFor={`${dossierFieldId}-interest-type`} className="text-xs text-muted-foreground font-semibold">
+                          {nicheTerminology.interestFieldLabel || "Tipo de Interesse"}
+                        </Label>
+                        <Select
+                          value={formData.interest_type}
+                          onValueChange={(val) => setFormData((prev) => ({ ...prev, interest_type: val }))}
+                        >
+                          <SelectTrigger id={`${dossierFieldId}-interest-type`} className="h-11 min-h-11 text-base sm:text-xs rounded-lg">
+                            <SelectValue placeholder="Tipo de interesse..." />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {INTEREST_TYPES.map((t) => (
+                              <SelectItem key={t.value} value={t.value}>
+                                {t.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
                       </div>
 
-                      {/* Canal de Origem & Detalhe */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div className="space-y-1">
-                          <Label className="text-2xs text-muted-foreground font-semibold">Canal / Origem</Label>
-                          <Select
-                            value={formData.source || "balcao"}
-                            onValueChange={(val) => setFormData((prev) => ({ ...prev, source: val as any }))}
-                          >
-                            <SelectTrigger className="h-10 text-xs rounded-lg">
-                              <SelectValue placeholder="Canal..." />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {LEAD_SOURCES.map((s) => (
-                                <SelectItem key={s.value} value={s.value}>
-                                  {s.label}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                        <div className="space-y-1">
-                          <Label className="text-2xs text-muted-foreground font-semibold">Detalhe do Canal</Label>
-                          <Input
-                            value={formData.lead_source_detail}
-                            onChange={(e) => setFormData((prev) => ({ ...prev, lead_source_detail: e.target.value }))}
-                            placeholder="Ex: Orgânico, Instagram"
-                            className="h-10 text-xs rounded-lg"
-                          />
-                        </div>
-                      </div>
+                      <TravelPeriodTagsPicker
+                        value={periodSpec}
+                        onChange={(nextPeriod) => {
+                          setPeriodSpec(nextPeriod);
+                          setFormData((prev) => ({
+                            ...prev,
+                            travel_start: nextPeriod.startDate || "",
+                            travel_end: nextPeriod.endDate || "",
+                            interest_period: nextPeriod.displayLabel || "",
+                          }));
+                        }}
+                      />
+
+                      {(unifiedNiche === "tourism" || roomOccupancies.some((r) => r.childrenCount > 0 || r.adultsCount > 1)) && (
+                        <RoomOccupancyBuilder
+                          value={roomOccupancies}
+                          onChange={(nextRooms) => {
+                            setRoomOccupancies(nextRooms);
+                            const nextAdults = nextRooms.reduce((sum, r) => sum + (r.adultsCount || 1), 0);
+                            const nextAges = nextRooms.flatMap((r) => r.childrenAges || []);
+                            setFormData((prev) => ({
+                              ...prev,
+                              pax_adults: nextAdults,
+                              pax_children: nextAges.length,
+                              pax_infants: nextAges.filter((a) => a <= 1).length,
+                              pax_ages: nextAges,
+                            }));
+                          }}
+                        />
+                      )}
+
+                      {unifiedNiche === "tourism" && (
+                        <TravelPetsEditor value={pets} onChange={setPets} />
+                      )}
+
+                      {/* Alerta de Taxas Regulatórias & Requisitos de Destino (Turismo) */}
+                      {unifiedNiche === "tourism" && (
+                        <DestinationRegulatoryAlertWidget
+                          destination={formData.destination || destinationTags}
+                          paxCount={
+                            (roomOccupancies.reduce((sum, r) => sum + (r.adultsCount || 1), 0) || formData.pax_adults || 1) +
+                            (formData.pax_children || 0)
+                          }
+                          stayDays={
+                            formData.travel_start && formData.travel_end
+                              ? Math.max(1, Math.round((new Date(formData.travel_end).getTime() - new Date(formData.travel_start).getTime()) / (1000 * 60 * 60 * 24)))
+                              : 7
+                          }
+                          onIncludeFeesInProposal={(estimatedCents) => {
+                            setFormData((prev) => ({
+                              ...prev,
+                              estimated_value_cents: (prev.estimated_value_cents || 0) + estimatedCents,
+                            }));
+                            toast.success("Taxas estimadas adicionadas ao orçamento da viagem!");
+                          }}
+                        />
+                      )}
 
                       {/* Anotações da Abordagem */}
                       <div className="space-y-1">
@@ -2044,12 +3636,248 @@ export function TourismPipeCardDossier({
                           className="text-xs rounded-lg"
                         />
                       </div>
+
+                      {/* Botão de Salvar Alterações na Coluna 1 */}
+                      <div className="flex justify-end pt-2">
+                        <Button
+                          type="button"
+                          disabled={isSaving}
+                          onClick={handleSaveForm}
+                          className="h-11 min-h-11 px-6 text-xs font-bold rounded-lg bg-primary text-primary-foreground cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          {isSaving ? "Salvando..." : "Salvar Dados da Viagem"}
+                        </Button>
+                      </div>
                     </div>
                   </div>
 
-                  {/* Coluna 2: Acessibilidade & Saúde Especial */}
-                  <div className="space-y-4 p-5 rounded-xl border border-border/40 bg-muted/10 flex flex-col justify-between">
+                  {/* Coluna 2: Atendimento, Procedência & Saúde Especial */}
+                  <div
+                    ref={formCol2Ref}
+                    data-mode={activeSection === "form" ? "form" : "all"}
+                    className="dossier-form-col overscroll-contain scrollbar-waesy"
+                  >
+                    <div className="dossier-card-container space-y-5 p-4 sm:p-5 rounded-xl border border-border/40 bg-card/60 flex flex-col">
                     <div className="space-y-4">
+                      <h4 className="font-bold text-xs uppercase tracking-wide text-foreground flex items-center gap-2">
+                        <Radio className="size-4 text-primary shrink-0" />
+                        <span>Atendimento & Procedência</span>
+                      </h4>
+
+                      {/* Canal de Origem & Detalhe */}
+                      <div className="dossier-field-pair">
+                        <div className="space-y-1 min-w-0">
+                          <Label htmlFor={`${dossierFieldId}-source`} className="text-xs text-muted-foreground font-semibold">Canal / Origem</Label>
+                          <Select
+                            value={formData.source || "balcao"}
+                            onValueChange={(val) => setFormData((prev) => ({ ...prev, source: val as any }))}
+                          >
+                            <SelectTrigger id={`${dossierFieldId}-source`} className="h-11 min-h-11 w-full text-base sm:text-xs rounded-lg">
+                              <SelectValue placeholder="Canal..." />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {LEAD_SOURCES.map((s) => (
+                                <SelectItem key={s.value} value={s.value}>
+                                  {s.label}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div className="space-y-1 min-w-0">
+                          <Label htmlFor={`${dossierFieldId}-source-detail`} className="text-xs text-muted-foreground font-semibold">Detalhe do Canal</Label>
+                          <Input
+                            id={`${dossierFieldId}-source-detail`}
+                            value={formData.lead_source_detail}
+                            onChange={(e) => setFormData((prev) => ({ ...prev, lead_source_detail: e.target.value }))}
+                            placeholder="Ex: Orgânico, Instagram"
+                            className="h-11 min-h-11 w-full text-base sm:text-xs rounded-lg"
+                          />
+                        </div>
+                      </div>
+
+                      {(() => {
+                        const cf = (lead?.custom_fields || {}) as Record<string, any>;
+                        const attrObj = (cf.attribution && typeof cf.attribution === "object" ? cf.attribution : {}) as Record<string, any>;
+                        const campaignName =
+                          attrObj.campaign_name ||
+                          attrObj.campaign ||
+                          attrObj.utm_campaign ||
+                          cf.campaign_name ||
+                          cf.utm_campaign ||
+                          cf.campaign ||
+                          null;
+                        const adsetName = attrObj.adset_name || cf.adset_name || null;
+                        const adName = attrObj.ad_name || cf.ad_name || null;
+                        const adId = attrObj.ad_id || cf.ad_id || null;
+                        const touchpoints = Array.isArray(cf.touchpoints) ? cf.touchpoints : [];
+                        const customEvents = Array.isArray(cf.custom_events) ? cf.custom_events : [];
+                        const interests = Array.isArray(cf.interests) ? cf.interests : [];
+                        const formAnswers = (Array.isArray(cf.form_answers) ? cf.form_answers : []).map(
+                          (ans: any, idx: number) => ({
+                            key: `ans-${idx}`,
+                            label: ans?.question || ans?.label || `Pergunta ${idx + 1}`,
+                            value: Array.isArray(ans?.values)
+                              ? ans.values.join(", ")
+                              : String(ans?.value ?? ""),
+                          })
+                        );
+
+                        const dossierJourney = computeCustomerTouchpointJourney(
+                          touchpoints,
+                          attrObj
+                        );
+
+                        return (
+                          <div className="space-y-2">
+                            <div className="p-3 rounded-lg border border-border/40 bg-muted/20 space-y-2">
+                              <span className="text-3xs uppercase tracking-wider font-semibold text-primary block">
+                                Atribuição de Anúncio e Pixel
+                              </span>
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs">
+                                {(attrObj.utm_source || cf.utm_source || attrObj.platform || cf.platform) && (
+                                  <span>
+                                    Fonte:{" "}
+                                    <strong className="text-foreground">
+                                      {attrObj.utm_source || cf.utm_source || attrObj.platform || cf.platform}
+                                    </strong>
+                                  </span>
+                                )}
+                                {campaignName && (
+                                  <span>
+                                    Campanha: <strong className="text-foreground">{campaignName}</strong>
+                                  </span>
+                                )}
+                                {adsetName && (
+                                  <span>
+                                    Conjunto: <strong className="text-foreground">{adsetName}</strong>
+                                  </span>
+                                )}
+                                {adName && (
+                                  <span>
+                                    Anúncio: <strong className="text-foreground">{adName}</strong>
+                                  </span>
+                                )}
+                                {adId && (
+                                  <span className="font-mono text-muted-foreground">
+                                    ID #{adId}
+                                  </span>
+                                )}
+                                {(attrObj.lead_code || cf.lead_code) && (
+                                  <span className="font-mono">
+                                    Ref: <strong className="text-foreground">#{attrObj.lead_code || cf.lead_code}</strong>
+                                  </span>
+                                )}
+                                {(attrObj.ctwa_clid || cf.ctwa_clid) && <span className="font-mono text-emerald-600">CTWA</span>}
+                                {(attrObj.fbclid || attrObj.fbc || attrObj.fbp || cf.fbclid || cf.fbc || cf.fbp) && (
+                                  <span className="font-mono text-primary">Meta Pixel</span>
+                                )}
+                                {(attrObj.gclid || cf.gclid) && <span className="font-mono text-sky-600">Google Ads</span>}
+                              </div>
+                              {dossierJourney.totalTouchpointsCount > 0 && (
+                                <div className="pt-2 border-t border-border/40 space-y-1">
+                                  <div className="flex flex-wrap items-center gap-2 text-2xs">
+                                    <span className="px-2 py-1 rounded bg-primary/10 text-primary font-semibold">
+                                      {dossierJourney.totalClicksCount} {dossierJourney.totalClicksCount === 1 ? "toque" : "toques"}
+                                    </span>
+                                    {dossierJourney.uniqueCampaignsCount > 0 && (
+                                      <span className="px-2 py-1 rounded bg-muted text-foreground font-medium">
+                                        {dossierJourney.uniqueCampaignsCount} {dossierJourney.uniqueCampaignsCount === 1 ? "campanha" : "campanhas"}
+                                      </span>
+                                    )}
+                                    {dossierJourney.uniqueAdsCount > 0 && (
+                                      <span className="px-2 py-1 rounded bg-muted text-foreground font-medium">
+                                        {dossierJourney.uniqueAdsCount} {dossierJourney.uniqueAdsCount === 1 ? "anúncio" : "anúncios"}
+                                      </span>
+                                    )}
+                                  </div>
+                                  {dossierJourney.totalTouchpointsCount > 1 && dossierJourney.firstTouch && dossierJourney.lastTouch && (
+                                    <div className="text-2xs text-muted-foreground space-y-1">
+                                      <p>
+                                        <strong className="text-foreground">1º Toque:</strong>{" "}
+                                        {dossierJourney.firstTouch.campaignName || dossierJourney.firstTouch.adName || dossierJourney.firstTouch.channel}
+                                      </p>
+                                      <p>
+                                        <strong className="text-foreground">Último Toque:</strong>{" "}
+                                        {dossierJourney.lastTouch.campaignName || dossierJourney.lastTouch.adName || dossierJourney.lastTouch.channel}
+                                      </p>
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+
+                            {interests.length > 0 && (
+                              <div className="p-3 rounded-lg border border-border/40 bg-muted/10 space-y-2">
+                                <span className="text-3xs uppercase tracking-wider font-semibold text-muted-foreground block">
+                                  Interesses & Anúncios Vinculados ({interests.length})
+                                </span>
+                                <div className="flex flex-wrap gap-2">
+                                  {interests.map((it: any, idx: number) => (
+                                    <Badge key={idx} variant="secondary" className="text-2xs font-medium max-w-full">
+                                      <span className="truncate">
+                                        {it?.listing_title || it?.source_detail || (it?.ad_id ? `Anúncio #${it.ad_id}` : "Interesse")}
+                                      </span>
+                                    </Badge>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+
+                            {formAnswers.length > 0 && (
+                              <div className="space-y-2">
+                                <span className="font-semibold text-2xs uppercase tracking-wider text-muted-foreground block">
+                                  Respostas Estruturadas do Formulário
+                                </span>
+                                <dl className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                  {formAnswers.map((row) => (
+                                    <div key={row.key} className="bg-background/60 rounded-lg px-3 py-2">
+                                      <dt className="text-2xs text-muted-foreground font-medium">{row.label}</dt>
+                                      <dd className="text-xs font-medium text-foreground break-words">{row.value}</dd>
+                                    </div>
+                                  ))}
+                                </dl>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
+
+                      {/* Tags Avançadas & Etiquetas do Atendimento */}
+                      <div className="p-4 rounded-xl border border-border/80 bg-card space-y-3">
+                        <AdvancedLeadTagsPicker
+                          tags={formData.tags}
+                          onChange={(nextTags) => setFormData((prev) => ({ ...prev, tags: nextTags }))}
+                        />
+                      </div>
+
+                      {/* Lembretes, Alarmes & Vencimentos de Follow-up */}
+                      <div className="p-4 rounded-xl border border-border/80 bg-card space-y-3">
+                        <LeadRemindersManager
+                          reminders={reminders}
+                          onChange={(nextReminders, nextFollowUp) => {
+                            const prevReminders = reminders;
+                            const prevFollowUp = followUpAt;
+                            setReminders(nextReminders);
+                            setFollowUpAt(nextFollowUp || null);
+                            void onSaveLead({
+                              follow_up_at: nextFollowUp || null,
+                              custom_fields: {
+                                ...(lead.custom_fields || {}),
+                                reminders: nextReminders,
+                                next_followup_at: nextFollowUp || null,
+                              },
+                            }).catch((err: any) => {
+                              setReminders(prevReminders);
+                              setFollowUpAt(prevFollowUp);
+                              toast.error(err?.message || "Falha ao salvar lembrete no banco de dados.");
+                            });
+                          }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="pt-3 border-t border-border/40 space-y-4">
                       <h4 className="font-bold text-xs uppercase tracking-wide text-foreground flex items-center gap-2">
                         <ShieldCheck className="size-4 text-primary" />
                         <span>Acessibilidade & Saúde</span>
@@ -2119,20 +3947,50 @@ export function TourismPipeCardDossier({
                         />
                       </div>
                     </div>
+
+                    {/* Botão de Salvar Alterações na Coluna 2 */}
+                    <div className="flex justify-end pt-4 border-t border-border/40">
+                      <Button
+                        type="button"
+                        disabled={isSaving}
+                        onClick={handleSaveForm}
+                        className="h-11 min-h-11 px-6 text-xs font-bold rounded-lg bg-primary text-primary-foreground cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        {isSaving ? "Salvando..." : "Salvar Dados da Viagem"}
+                      </Button>
+                    </div>
                   </div>
                 </div>
+              </div>
 
-                {/* Botão de Salvar Alterações */}
-                <div className="flex justify-end pt-2">
-                  <Button
-                    type="button"
-                    disabled={isSaving}
-                    onClick={handleSaveForm}
-                    className="h-11 min-h-11 px-6 text-xs font-bold rounded-lg bg-primary text-primary-foreground cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    {isSaving ? "Salvando..." : "Salvar Dados da Viagem"}
-                  </Button>
-                </div>
+                {/* Botão de Salvar Alterações para exibição no modo 'all' */}
+                {activeSection === "all" && (
+                  <div className="flex justify-end pt-2">
+                    <Button
+                      type="button"
+                      disabled={isSaving}
+                      onClick={handleSaveForm}
+                      className="h-11 min-h-11 px-6 text-xs font-bold rounded-lg bg-primary text-primary-foreground cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      {isSaving ? "Salvando..." : "Salvar Dados da Viagem"}
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* 1.1 PASTAS DE INSPIRAÇÃO & MOODBOARD VISUAL MULTI-NICHO */}
+            {(activeSection === "all" || activeSection === "inspiration") && (
+              <div id="section-inspiration" className="space-y-4 p-5 rounded-xl border border-border/40 bg-card/60">
+                <LeadInspirationMoodboard
+                  niche={unifiedNiche}
+                  photos={inspirationPhotos}
+                  folders={inspirationFolders}
+                  leadPhone={lead.phone}
+                  leadName={lead.full_name}
+                  companyName={companyName}
+                  onSavePhotos={handleSaveInspirationPhotos}
+                />
               </div>
             )}
 
@@ -2144,11 +4002,27 @@ export function TourismPipeCardDossier({
                     <div className="flex items-center gap-2">
                       <Users className="size-4 text-primary" />
                       <h3 className="font-bold text-xs uppercase tracking-wide text-foreground">
-                        Pastas de Viajantes & Acompanhantes ({travelerDossiers.length})
+                        {unifiedNiche === "real_estate"
+                          ? `Cônjuge & Dependentes (${travelerDossiers.length})`
+                          : unifiedNiche === "automotive"
+                          ? `Condutores Autorizados (${travelerDossiers.length})`
+                          : unifiedNiche === "events"
+                          ? `Padrinhos & Família (${travelerDossiers.length})`
+                          : ["beauty_salon", "healthcare", "dental", "aesthetics_clinic"].includes(unifiedNiche)
+                          ? `Acompanhantes / Responsáveis (${travelerDossiers.length})`
+                          : `Pastas de Viajantes & Acompanhantes (${travelerDossiers.length})`}
                       </h3>
                     </div>
                     <p className="text-2xs text-muted-foreground">
-                      Documentação de embarque, conferência de passaportes, vínculos consulares DS-160 e promoção a cliente.
+                      {unifiedNiche === "real_estate"
+                        ? "Documentação de co-proprietários, cônjuge para escritura e qualificação civil."
+                        : unifiedNiche === "automotive"
+                        ? "Registro de CNH, condutores adicionais para seguro e vistoria."
+                        : unifiedNiche === "events"
+                        ? "Lista de padrinhos, homenageados e cerimonial."
+                        : ["beauty_salon", "healthcare", "dental", "aesthetics_clinic"].includes(unifiedNiche)
+                        ? "Contatos de emergência, acompanhantes ou responsáveis legais do paciente."
+                        : "Documentação de embarque, conferência de passaportes, vínculos consulares DS-160 e promoção a cliente."}
                     </p>
                   </div>
                   <Button
@@ -2215,7 +4089,7 @@ export function TourismPipeCardDossier({
                           {isTitular ? "Titular" : `Pax ${idx + 1}`}: {t.full_name ? t.full_name.split(" ")[0] : "Sem nome"}
                         </span>
                         {t.customer_linked && (
-                          <span className="size-2 rounded-full bg-emerald-400" title="Vinculado ao Cliente 360°" />
+                          <span className="size-2 rounded-full bg-emerald-400" title="Vinculado ao Cadastro de Clientes" />
                         )}
                       </button>
                     );
@@ -2253,11 +4127,11 @@ export function TourismPipeCardDossier({
                             type="button"
                             variant="outline"
                             onClick={() => handlePromoteTravelerToCustomerClick(activeTraveler.id)}
-                            className="h-11 min-h-11 px-3 text-xs font-semibold gap-2 border-border/60 hover:bg-muted cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                            className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg px-3 text-xs font-semibold gap-2 border-border/60 hover:bg-muted cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
                             title="Transformar este passageiro em um cliente cadastrado no CRM"
                           >
                             <UserPlus className="size-3.5 text-primary" />
-                            <span>Promover a Cliente 360°</span>
+                            <span>Promover a Cliente</span>
                           </Button>
                         )}
 
@@ -2315,8 +4189,14 @@ export function TourismPipeCardDossier({
                         <div className="space-y-1">
                           <Label className="text-2xs text-muted-foreground font-semibold">CPF / Documento</Label>
                           <Input
-                            value={activeTraveler.cpf || ""}
-                            onChange={(e) => updateActiveTraveler((prev) => ({ ...prev, cpf: e.target.value }))}
+                            value={activeTraveler.document_cpf || activeTraveler.cpf || ""}
+                            onChange={(e) =>
+                              updateActiveTraveler((prev) => ({
+                                ...prev,
+                                cpf: e.target.value,
+                                document_cpf: e.target.value,
+                              }))
+                            }
                             placeholder="000.000.000-00"
                             className="h-10 text-xs rounded-lg font-mono"
                           />
@@ -2324,8 +4204,14 @@ export function TourismPipeCardDossier({
                         <div className="space-y-1">
                           <Label className="text-2xs text-muted-foreground font-semibold">RG / Órgão Emissor</Label>
                           <Input
-                            value={activeTraveler.rg || ""}
-                            onChange={(e) => updateActiveTraveler((prev) => ({ ...prev, rg: e.target.value }))}
+                            value={activeTraveler.document_rg || activeTraveler.rg || ""}
+                            onChange={(e) =>
+                              updateActiveTraveler((prev) => ({
+                                ...prev,
+                                rg: e.target.value,
+                                document_rg: e.target.value,
+                              }))
+                            }
                             placeholder="Ex: 12.345.678-9 SSP/SP"
                             className="h-10 text-xs rounded-lg"
                           />
@@ -2399,17 +4285,20 @@ export function TourismPipeCardDossier({
                               className="h-11 min-h-11 text-xs font-bold gap-2 border-primary/40 text-primary hover:bg-primary/10 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
                             >
                               <ScanLine className="size-4" />
-                              <span>Escanear Linhas MRZ (OCR)</span>
+                              <span>Decodificar Linhas MRZ (Passaporte)</span>
                             </Button>
                           </div>
                         </div>
 
-                        {/* Alerta de Validade < 6 Meses */}
+                        {/* Alerta de Validade < 6 Meses (comparação civil date-only sem shift UTC) */}
                         {(() => {
                           if (!activeTraveler.passport_expiry_date) return null;
-                          const depDate = formData.travel_start ? new Date(formData.travel_start) : new Date();
-                          const expDate = new Date(activeTraveler.passport_expiry_date);
-                          const diffMonths = (expDate.getTime() - depDate.getTime()) / (1000 * 60 * 60 * 24 * 30);
+                          const expParts = parseDateOnlyParts(activeTraveler.passport_expiry_date);
+                          const depParts = parseDateOnlyParts(formData.travel_start || new Date());
+                          if (!expParts || !depParts) return null;
+                          const expMidday = Date.UTC(expParts.year, expParts.month - 1, expParts.day, 15, 0, 0);
+                          const depMidday = Date.UTC(depParts.year, depParts.month - 1, depParts.day, 15, 0, 0);
+                          const diffMonths = (expMidday - depMidday) / (1000 * 60 * 60 * 24 * 30);
                           if (diffMonths < 6) {
                             return (
                               <div className="p-3 rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-600 flex items-center gap-2 text-xs font-semibold">
@@ -2456,16 +4345,20 @@ export function TourismPipeCardDossier({
                           </div>
                         </div>
 
-                        {/* Vínculos DS-160 */}
+                        {/* Vínculos DS-160 (somente se análise real existir — sem score 70/100 sintético) */}
                         <div className="p-4 rounded-lg border border-border/40 bg-muted/20 space-y-2">
                           <div className="flex items-center justify-between">
                             <span className="font-bold text-xs text-foreground">Índice de Vínculos Econômicos / Consular</span>
                             <span className="text-xs font-mono font-bold text-primary">
-                              {activeTraveler.ds160_ties_analysis?.tiesScore || 70}/100 pts
+                              {typeof activeTraveler.ds160_ties_analysis?.tiesScore === "number"
+                                ? `${activeTraveler.ds160_ties_analysis.tiesScore}/100 pts`
+                                : "Não avaliado"}
                             </span>
                           </div>
                           <p className="text-2xs text-muted-foreground">
-                            {activeTraveler.ds160_ties_analysis?.recommendations?.join("; ") || "Vínculos econômicos e profissionais consolidados."}
+                            {activeTraveler.ds160_ties_analysis?.recommendations?.length
+                              ? activeTraveler.ds160_ties_analysis.recommendations.join("; ")
+                              : "Nenhuma auditoria consular DS-160 registrada para este passageiro."}
                           </p>
                         </div>
                       </div>
@@ -2474,20 +4367,42 @@ export function TourismPipeCardDossier({
                     {/* Sub-aba 4: Vacinas & Saúde */}
                     {activeTravelerTab === "vaccines" && (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-                        <label className="flex items-center gap-2 p-3 rounded-lg border border-border/40 bg-muted/20 cursor-pointer">
+                        <label className="flex items-center gap-2 p-3 rounded-lg border border-border/40 bg-muted/20 cursor-pointer min-h-11">
                           <input
                             type="checkbox"
-                            checked={Boolean(activeTraveler.yellow_fever_vaccine_verified)}
-                            onChange={(e) => updateActiveTraveler((prev) => ({ ...prev, yellow_fever_vaccine_verified: e.target.checked }))}
+                            checked={Boolean(
+                              activeTraveler.vaccines?.yellow_fever_civp ?? activeTraveler.yellow_fever_vaccine_verified,
+                            )}
+                            onChange={(e) =>
+                              updateActiveTraveler((prev) => ({
+                                ...prev,
+                                yellow_fever_vaccine_verified: e.target.checked,
+                                vaccines: {
+                                  ...(prev.vaccines || { yellow_fever_civp: false, covid_doses_count: 0 }),
+                                  yellow_fever_civp: e.target.checked,
+                                },
+                              }))
+                            }
                             className="size-4 rounded accent-primary cursor-pointer"
                           />
                           <span className="text-xs font-medium text-foreground">Certificado Internacional de Vacinação (Febre Amarela - CIVP)</span>
                         </label>
-                        <label className="flex items-center gap-2 p-3 rounded-lg border border-border/40 bg-muted/20 cursor-pointer">
+                        <label className="flex items-center gap-2 p-3 rounded-lg border border-border/40 bg-muted/20 cursor-pointer min-h-11">
                           <input
                             type="checkbox"
-                            checked={Boolean(activeTraveler.covid_vaccine_verified)}
-                            onChange={(e) => updateActiveTraveler((prev) => ({ ...prev, covid_vaccine_verified: e.target.checked }))}
+                            checked={Boolean(
+                              activeTraveler.covid_vaccine_verified ?? (activeTraveler.vaccines?.covid_doses_count || 0) > 0,
+                            )}
+                            onChange={(e) =>
+                              updateActiveTraveler((prev) => ({
+                                ...prev,
+                                covid_vaccine_verified: e.target.checked,
+                                vaccines: {
+                                  ...(prev.vaccines || { yellow_fever_civp: false, covid_doses_count: 0 }),
+                                  covid_doses_count: e.target.checked ? Math.max(1, prev.vaccines?.covid_doses_count || 1) : 0,
+                                },
+                              }))
+                            }
                             className="size-4 rounded accent-primary cursor-pointer"
                           />
                           <span className="text-xs font-medium text-foreground">Esquema Vacinal Atualizado (Covid-19)</span>
@@ -2513,7 +4428,7 @@ export function TourismPipeCardDossier({
 
             {/* 3. RADAR DE OPORTUNIDADES & TARIFAS INFOTRAVEL */}
             {(activeSection === "all" || activeSection === "opportunities") && (
-              <div id="section-opportunities" className="p-5 rounded-xl border border-border/60 bg-card space-y-4">
+              <section id="section-opportunities" className="space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-2 border-b border-border/40 gap-3">
                   <div className="flex items-center gap-2">
                     <TrendingUp className="size-4 text-primary" />
@@ -2521,15 +4436,37 @@ export function TourismPipeCardDossier({
                       <h4 className="font-bold text-xs uppercase tracking-wide text-foreground">
                         Radar de Oportunidades & Tarifas
                       </h4>
-                      <p className="text-2xs text-muted-foreground">
+                      <p className="text-xs text-muted-foreground">
                         Histórico de cotações e tarifas para {formData.destination || "este destino"}
                       </p>
                     </div>
                   </div>
-                  <Badge variant="outline" className="text-2xs font-mono border-primary/30 text-primary bg-primary/10 self-start sm:self-auto">
+                  <Badge variant="outline" className="text-xs font-mono border-primary/30 text-primary bg-primary/10 self-start sm:self-auto">
                     {similarProposals.length + infotravelCaptures.length + radarMatches.length + (infotravelOpp ? 1 : 0)} oportunidade(s) mapeada(s)
                   </Badge>
                 </div>
+
+                {customer360Data?.historicalBenchmark && (
+                  <div className="p-3 rounded-lg bg-muted/40 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="space-y-1 min-w-0">
+                      <span className="font-semibold text-foreground block">
+                        Termômetro Histórico do Destino
+                      </span>
+                      <span className="text-muted-foreground block">
+                        {customer360Data.historicalBenchmark.verdictLabelPt}
+                      </span>
+                    </div>
+                    <Badge
+                      variant={customer360Data.historicalBenchmark.verdict === "great_deal" ? "success" : "secondary"}
+                      className="text-xs shrink-0"
+                    >
+                      {customer360Data.historicalBenchmark.sampleCount >= 2 &&
+                      customer360Data.historicalBenchmark.historicalSavingsPct != null
+                        ? `${customer360Data.historicalBenchmark.historicalSavingsPct > 0 ? "-" : "+"}${Math.abs(Math.round(customer360Data.historicalBenchmark.historicalSavingsPct))}% histórico`
+                        : `${customer360Data.historicalBenchmark.sampleCount} amostras`}
+                    </Badge>
+                  </div>
+                )}
 
                 {infotravelOpp && (
                   <div className="p-4 rounded-xl border border-primary/30 bg-primary/5 space-y-3">
@@ -2542,7 +4479,7 @@ export function TourismPipeCardDossier({
                       </strong>
                     </div>
                     {infotravelOpp.whatsapp_pitch_draft && (
-                      <p className="text-2xs text-muted-foreground italic">"{infotravelOpp.whatsapp_pitch_draft}"</p>
+                      <p className="text-xs text-muted-foreground italic">"{infotravelOpp.whatsapp_pitch_draft}"</p>
                     )}
                   </div>
                 )}
@@ -2550,28 +4487,28 @@ export function TourismPipeCardDossier({
                 {/* Capturas em Tempo Real (InfoTravel / Operadoras) */}
                 {infotravelCaptures.length > 0 && (
                   <div className="space-y-2">
-                    <span className="text-2xs font-bold uppercase tracking-wider text-muted-foreground block">
+                    <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground block">
                       Capturas de Tarifas em Operadoras (InfoTravel)
                     </span>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       {infotravelCaptures.map((cap: any) => (
                         <div
                           key={`cap-${cap.id}`}
-                          className="p-3 rounded-lg border border-primary/30 bg-primary/5 flex flex-col justify-between gap-3 text-xs"
+                          className="p-3 rounded-lg border border-border bg-card flex flex-col justify-between gap-3 text-xs"
                         >
                           <div className="space-y-1">
                             <div className="flex items-center justify-between gap-2">
-                              <span className="font-bold text-foreground truncate">
+                              <span className="font-bold text-foreground line-clamp-2 text-anti-truncate">
                                 {cap.hotel_name || cap.destination || "Tarifa Operadora"}
                               </span>
-                              <Badge variant="outline" className="text-2xs uppercase">
+                              <Badge variant="outline" className="text-xs uppercase shrink-0">
                                 {cap.source_provider || "InfoTravel"}
                               </Badge>
                             </div>
-                            <p className="text-2xs text-muted-foreground">
+                            <p className="text-xs text-muted-foreground">
                               {cap.destination} {cap.checkin_date ? `· ${cap.checkin_date}` : ""}
                             </p>
-                            <div className="flex items-center gap-2 text-2xs font-mono text-muted-foreground pt-1">
+                            <div className="flex items-center gap-2 text-xs font-mono text-muted-foreground pt-1">
                               <span>Tarifa Capturada:</span>
                               <strong className="text-primary font-mono">{formatMoney(cap.total_amount_cents || 0)}</strong>
                             </div>
@@ -2581,21 +4518,21 @@ export function TourismPipeCardDossier({
                             variant="outline"
                             onClick={() => {
                               onClose();
-                              onGenerateProposal({
-                                id: lead.id,
-                                fullName: formData.name,
-                                destination: cap.destination || formData.destination,
-                                estimated_value_cents: cap.total_amount_cents || formData.estimated_value_cents,
-                                passenger_count: (cap.adults_count || formData.pax_adults || 2) + (cap.children_count || formData.pax_children || 0),
-                                departureDate: cap.checkin_date || formData.travel_start,
-                                returnDate: cap.checkout_date || formData.travel_end,
-                                notes: `Tarifa capturada via ${cap.source_provider || "InfoTravel"} (${cap.hotel_name || cap.destination})`,
-                              });
+                              onGenerateProposal(
+                                buildProposalLeadPayload({
+                                  destination: cap.destination || formData.destination,
+                                  estimated_value_cents: cap.total_amount_cents || formData.estimated_value_cents,
+                                  passenger_count: (cap.adults_count || formData.pax_adults || 2) + (cap.children_count || formData.pax_children || 0),
+                                  departureDate: cap.checkin_date || formData.travel_start,
+                                  returnDate: cap.checkout_date || formData.travel_end,
+                                  notes: `Tarifa capturada via ${cap.source_provider || "InfoTravel"} (${cap.hotel_name || cap.destination})`,
+                                }),
+                              );
                             }}
-                            className="h-11 min-h-11 text-xs font-semibold gap-2 border-border/60 hover:bg-muted cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                            className="h-11 min-h-11 text-xs font-semibold gap-2 border-border hover:bg-muted cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             <Zap className="size-3.5 text-primary" />
-                            <span>Converter Captura em Proposta</span>
+                            <span>Converter em Proposta</span>
                           </Button>
                         </div>
                       ))}
@@ -2606,24 +4543,24 @@ export function TourismPipeCardDossier({
                 {/* Radar de Oportunidades & Promoções da Agência */}
                 {radarMatches.length > 0 && (
                   <div className="space-y-2">
-                    <span className="text-2xs font-bold uppercase tracking-wider text-muted-foreground block">
+                    <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground block">
                       Radar de Tarifas & Bloqueios da Agência
                     </span>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       {radarMatches.map((opp: any) => (
                         <div
                           key={`opp-${opp.id}`}
-                          className="p-3 rounded-lg border border-border/60 bg-muted/20 flex flex-col justify-between gap-3 text-xs"
+                          className="p-3 rounded-lg border border-border bg-muted flex flex-col justify-between gap-3 text-xs"
                         >
                           <div className="space-y-1">
-                            <span className="font-bold text-foreground truncate block">
+                            <span className="font-bold text-foreground line-clamp-2 text-anti-truncate block">
                               {opp.title || opp.destination || "Oportunidade do Radar"}
                             </span>
-                            <div className="flex items-center gap-2 text-2xs font-mono text-muted-foreground pt-1">
+                            <div className="flex items-center gap-2 text-xs font-mono text-muted-foreground pt-1">
                               <span>Tarifa Radar:</span>
-                              <strong className="text-emerald-600 font-mono">{formatMoney(opp.price_cents || 0)}</strong>
+                              <strong className="text-success font-mono">{formatMoney(opp.price_cents || 0)}</strong>
                               {opp.discount_pct ? (
-                                <Badge variant="secondary" className="text-2xs">-{opp.discount_pct}%</Badge>
+                                <Badge variant="secondary" className="text-xs">-{opp.discount_pct}%</Badge>
                               ) : null}
                             </div>
                           </div>
@@ -2632,20 +4569,20 @@ export function TourismPipeCardDossier({
                             variant="outline"
                             onClick={() => {
                               onClose();
-                              onGenerateProposal({
-                                id: lead.id,
-                                fullName: formData.name,
-                                destination: opp.destination || formData.destination,
-                                estimated_value_cents: opp.price_cents || formData.estimated_value_cents,
-                                departureDate: opp.departure_date || formData.travel_start,
-                                returnDate: opp.return_date || formData.travel_end,
-                                notes: `Oportunidade do Radar aplicada: ${opp.title || opp.destination}`,
-                              });
+                              onGenerateProposal(
+                                buildProposalLeadPayload({
+                                  destination: opp.destination || formData.destination,
+                                  estimated_value_cents: opp.price_cents || formData.estimated_value_cents,
+                                  departureDate: opp.departure_date || formData.travel_start,
+                                  returnDate: opp.return_date || formData.travel_end,
+                                  notes: `Oportunidade do Radar aplicada: ${opp.title || opp.destination}`,
+                                }),
+                              );
                             }}
-                            className="h-11 min-h-11 text-xs font-semibold gap-2 border-border/60 hover:bg-muted cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                            className="h-11 min-h-11 text-xs font-semibold gap-2 border-border hover:bg-muted cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
                           >
-                            <Sparkles className="size-3.5 text-primary" />
-                            <span>Ofertar Pacote do Radar</span>
+                            <Plane className="size-3.5 text-primary" />
+                            <span>Ofertar Pacote</span>
                           </Button>
                         </div>
                       ))}
@@ -2656,30 +4593,60 @@ export function TourismPipeCardDossier({
                 {/* Pacotes e Propostas Enviadas para Outros Clientes */}
                 {similarProposals.length > 0 ? (
                   <div className="space-y-2">
-                    <span className="text-2xs font-bold uppercase tracking-wider text-muted-foreground block">
+                    <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground block">
                       Pacotes e Cotações Enviados para Outros Clientes
                     </span>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       {similarProposals.map((prop: any) => {
-                        const totalCents = prop.pricing?.total_price_cents || prop.pricing?.total_cents || 0;
+                        const totalCents = prop.effective_total_cents || prop.pricing?.total_price_cents || prop.pricing?.total_cents || 0;
                         return (
                           <div
                             key={`sim-${prop.id}`}
-                            className="p-3 rounded-lg border border-border/50 bg-muted/20 flex flex-col justify-between gap-3 text-xs"
+                            className="p-3 rounded-lg border border-border bg-muted/30 flex flex-col justify-between gap-3 text-xs"
                           >
-                            <div className="space-y-1">
-                              <span className="font-bold text-foreground truncate block">
-                                {prop.title || prop.destination_city || "Pacote Turístico"}
-                              </span>
+                            <div className="space-y-2">
+                              <div className="flex items-start justify-between gap-2">
+                                <span className="font-bold text-foreground line-clamp-2">
+                                  {prop.title || prop.destination_city || "Pacote Turístico"}
+                                </span>
+                                {prop.match_score ? (
+                                  <Badge variant="success" className="text-xs shrink-0 tabular-nums">
+                                    {Math.round(Number(prop.match_score))}%
+                                  </Badge>
+                                ) : null}
+                              </div>
                               {prop.client_name && (
-                                <span className="text-2xs text-muted-foreground block truncate">
-                                  Ref. Cliente: {prop.client_name} · Destino: {prop.destination_city || "Geral"}
+                                <span className="text-xs text-muted-foreground block">
+                                  Ref.: {prop.client_name} · {prop.destination_city || "Destino"}
                                 </span>
                               )}
-                              <div className="flex items-center gap-2 text-2xs font-mono text-muted-foreground pt-1">
-                                <span>Total Cotado:</span>
+                              <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-muted-foreground pt-1">
+                                <span>{prop.requires_child_requote ? "Simulado c/ crianças:" : "Total Cotado:"}</span>
                                 <strong className="text-foreground font-mono">{formatMoney(totalCents)}</strong>
+                                {prop.requires_child_requote && (
+                                  <Badge variant="warning" className="text-xs">Simulação CHD</Badge>
+                                )}
+                                {prop.historical_savings_pct != null && Number(prop.historical_savings_pct) >= 8 && (
+                                  <Badge variant="success" className="text-xs">
+                                    -{Math.round(Number(prop.historical_savings_pct))}% vs histórico
+                                  </Badge>
+                                )}
+                                {prop.already_proposed_recently && (
+                                  <Badge variant="outline" className="text-xs text-warning-strong border-warning/40">
+                                    Proposta recente
+                                  </Badge>
+                                )}
                               </div>
+                              {Array.isArray(prop.match_reasons) && prop.match_reasons.length > 0 && (
+                                <div className="text-xs text-muted-foreground line-clamp-2">
+                                  {prop.match_reasons.slice(0, 2).join(" · ")}
+                                </div>
+                              )}
+                              {Array.isArray(prop.warnings) && prop.warnings.length > 0 && (
+                                <div className="text-2xs text-warning-strong">
+                                  {prop.warnings[0]}
+                                </div>
+                              )}
                             </div>
 
                             <Button
@@ -2687,19 +4654,18 @@ export function TourismPipeCardDossier({
                               variant="outline"
                               onClick={() => {
                                 onClose();
-                                onGenerateProposal({
-                                  id: lead.id,
-                                  fullName: formData.name,
-                                  destination: prop.destination_city || formData.destination,
-                                  estimated_value_cents: totalCents || formData.estimated_value_cents,
-                                  passenger_count: (formData.pax_adults || 2) + (formData.pax_children || 0),
-                                  notes: `Estrutura importada da cotação de referência (${prop.title || prop.destination_city})`,
-                                });
+                                onGenerateProposal(
+                                  buildProposalLeadPayload({
+                                    destination: prop.destination_city || formData.destination,
+                                    estimated_value_cents: totalCents || formData.estimated_value_cents,
+                                    notes: `Estrutura importada da cotação de referência (${prop.title || prop.destination_city})`,
+                                  }),
+                                );
                               }}
                               className="h-11 min-h-11 text-xs font-semibold gap-2 border-border/60 hover:bg-muted cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
                             >
-                              <Sparkles className="size-3.5 text-primary" />
-                              <span>Aproveitar Estrutura em Nova Proposta</span>
+                              <FileText className="size-3.5 text-primary" />
+                              <span>Usar como Base</span>
                             </Button>
                           </div>
                         );
@@ -2707,11 +4673,11 @@ export function TourismPipeCardDossier({
                     </div>
                   </div>
                 ) : infotravelCaptures.length === 0 && radarMatches.length === 0 && !infotravelOpp ? (
-                  <p className="text-2xs text-muted-foreground py-2 text-center">
+                  <p className="text-xs text-muted-foreground py-2 text-center">
                     Nenhuma cotação de referência ou captura do InfoTravel encontrada para este destino.
                   </p>
                 ) : null}
-              </div>
+              </section>
             )}
 
             {/* 4. COTAÇÕES & PROPOSTAS COMERCIAIS */}
@@ -2724,76 +4690,174 @@ export function TourismPipeCardDossier({
                       Cotações & Propostas ({effectiveProposals.length})
                     </h3>
                   </div>
-                  <Button
-                    type="button"
-                    onClick={() => {
-                      onClose();
-                      onGenerateProposal({
-                        id: lead.id,
-                        fullName: formData.name,
-                        phone: formData.phone,
-                        email: formData.email,
-                        destination: formData.destination,
-                        estimated_value_cents: formData.estimated_value_cents,
-                        passenger_count: (formData.pax_adults || 2) + (formData.pax_children || 0),
-                        departureDate: formData.travel_start,
-                        returnDate: formData.travel_end,
-                        adultsCount: formData.pax_adults || 2,
-                        childrenCount: formData.pax_children || 0,
-                        notes: formData.notes || "",
-                      });
-                    }}
-                    className="h-11 min-h-11 px-4 text-xs font-bold gap-2 bg-primary text-primary-foreground rounded-lg cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <Plus className="size-4" />
-                    <span>Nova Cotação</span>
-                  </Button>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setIsQuoteOcrModalOpen(true)}
+                      className="h-11 min-h-11 px-3 text-xs font-semibold gap-2 border-primary/30 text-primary hover:bg-primary/5 rounded-lg cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <Upload className="size-3.5" />
+                      <span>Importar Cotação (OCR)</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onGenerateProposal(buildProposalLeadPayload());
+                      }}
+                      className="h-11 min-h-11 px-4 text-xs font-bold gap-2 bg-primary text-primary-foreground rounded-lg cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <Plus className="size-4" />
+                      <span>Nova Cotação</span>
+                    </Button>
+                  </div>
                 </div>
+
+                <DestinationRegulatoryAlertWidget
+                  destination={formData.destination || destinationTags}
+                  paxCount={(formData.pax_adults || 2) + (formData.pax_children || 0)}
+                  stayDays={
+                    formData.travel_start && formData.travel_end
+                      ? Math.max(1, Math.round((new Date(formData.travel_end).getTime() - new Date(formData.travel_start).getTime()) / (1000 * 60 * 60 * 24)))
+                      : 7
+                  }
+                  onIncludeFeesInProposal={(estimatedCents) => {
+                    setFormData((prev) => ({
+                      ...prev,
+                      estimated_value_cents: (prev.estimated_value_cents || 0) + estimatedCents,
+                    }));
+                    toast.success("Taxas estimadas adicionadas ao orçamento da viagem!");
+                  }}
+                />
 
                 {effectiveProposals.length > 0 ? (
                   <div className="space-y-3">
-                    {effectiveProposals.map((prop: any) => (
-                      <div
-                        key={prop.id}
-                        className="p-4 rounded-xl border border-border/60 bg-card space-y-2 text-xs"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <div>
-                            <span className="font-bold text-foreground text-sm block">
-                              {prop.title || prop.destination_city || "Proposta de Viagem"}
-                            </span>
-                            <span className="text-2xs text-muted-foreground font-mono">
-                              {formatMoney(prop.pricing?.total_price_cents || prop.pricing?.total_cents || prop.total_value_cents || 0)} · {prop.status || "Ativa"}
-                            </span>
-                          </div>
-                          {prop.public_token && (
-                            <div className="flex items-center gap-2">
-                              <a
-                                href={`/p/${prop.public_token}`}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold border border-border/60 hover:bg-muted text-foreground flex items-center gap-2 no-underline cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
-                              >
-                                <ExternalLink className="size-3 text-primary" />
-                                <span>Ver</span>
-                              </a>
+                    {effectiveProposals.map((prop: any) => {
+                      const statusLabel =
+                        prop.status === "approved"
+                          ? "Aprovada"
+                          : prop.status === "sent"
+                            ? "Publicada"
+                            : prop.status === "expired"
+                              ? "Arquivada"
+                              : "Rascunho";
+                      const totalCents =
+                        prop.pricing?.total_price_cents ||
+                        prop.pricing?.total_cents ||
+                        prop.total_value_cents ||
+                        0;
+                      const isBusy = busyProposalId === prop.id;
+
+                      return (
+                        <div
+                          key={prop.id}
+                          className="p-4 rounded-xl border border-border bg-card space-y-3 text-xs"
+                        >
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div className="min-w-0 space-y-1">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="font-bold text-foreground text-sm truncate">
+                                  {prop.title || prop.destination_city || "Proposta de Viagem"}
+                                </span>
+                                <Badge variant={prop.status === "sent" || prop.status === "approved" ? "secondary" : "outline"} className="text-3xs font-semibold">
+                                  {statusLabel}
+                                </Badge>
+                              </div>
+                              <span className="text-2xs text-muted-foreground font-mono block">
+                                {formatMoney(totalCents)}
+                                {prop.destination_city ? ` · ${prop.destination_city}` : ""}
+                              </span>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2 shrink-0">
+                              {prop.public_token && (
+                                <>
+                                  <a
+                                    href={`/proposta/${prop.public_token}`}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold border border-border hover:bg-muted text-foreground inline-flex items-center gap-2 no-underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                  >
+                                    <ExternalLink className="size-3.5 text-primary" />
+                                    <span>Ver Web</span>
+                                  </a>
+
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    disabled={isBusy}
+                                    onClick={() => handleCopyProposalLink(prop)}
+                                    title={prop.status === "draft" ? "Publicar e copiar link para o cliente" : "Copiar link da proposta"}
+                                    className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold border-border hover:bg-muted cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                                  >
+                                    <Copy className="size-3.5 mr-2" />
+                                    <span>{prop.status === "draft" ? "Publicar e Copiar" : "Copiar"}</span>
+                                  </Button>
+                                </>
+                              )}
+
                               <Button
+                                asChild
                                 type="button"
                                 variant="outline"
-                                onClick={() => {
-                                  const url = `${window.location.origin}/p/${prop.public_token}`;
-                                  navigator.clipboard.writeText(url);
-                                  toast.success("Link da proposta copiado!");
-                                }}
-                                className="h-11 min-h-11 px-3 rounded-lg text-xs border-border/60 hover:bg-muted cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                                className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold border-border hover:bg-muted cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
                               >
-                                <Copy className="size-3.5" />
+                                <Link
+                                  to="/workspace/turismo/propostas/$id"
+                                  params={{ id: prop.id }}
+                                  onClick={onClose}
+                                >
+                                  <Edit3 className="size-3.5 mr-2" />
+                                  <span>Studio</span>
+                                </Link>
                               </Button>
+
+                              <CrudActionsMenu
+                                entityName="Proposta"
+                                editUrl={`/workspace/turismo/propostas/${prop.id}`}
+                                viewUrl={prop.public_token ? `/proposta/${prop.public_token}` : undefined}
+                                viewLabel="Abrir Página Web"
+                                onDuplicate={() => handleDuplicateProposal(prop)}
+                                onToggleStatus={
+                                  prop.status === "draft" || prop.status === "expired"
+                                    ? () => handlePublishProposal(prop.id)
+                                    : prop.status === "sent"
+                                      ? () => handleArchiveProposal(prop.id)
+                                      : undefined
+                                }
+                                statusLabel={
+                                  prop.status === "draft"
+                                    ? "Publicar para Cliente"
+                                    : prop.status === "expired"
+                                      ? "Reativar Proposta"
+                                      : prop.status === "sent"
+                                        ? "Arquivar Proposta"
+                                        : undefined
+                                }
+                                onDelete={async () => {
+                                  await handleDeleteProposal(prop.id);
+                                }}
+                                deleteConfirmTitle={`Excluir proposta "${prop.title || "Proposta"}"?`}
+                                deleteConfirmDescription="Esta ação removerá permanentemente a proposta e sua cotação vinculada."
+                                customActions={
+                                  prop.status === "approved"
+                                    ? [
+                                        {
+                                          id: "convert-proposal-trip",
+                                          label: "Gerar Viagem Operacional",
+                                          icon: Plane,
+                                          onClick: () => handleConvertDossierProposalToTrip(prop.id),
+                                        },
+                                      ]
+                                    : []
+                                }
+                              />
                             </div>
-                          )}
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 ) : (
                   <p className="text-2xs text-center text-muted-foreground py-4">
@@ -2806,20 +4870,199 @@ export function TourismPipeCardDossier({
             {/* 5. CONTRATOS DIGITAIS & MINUTAS */}
             {(activeSection === "all" || activeSection === "contracts") && (
               <div id="section-contracts" className="space-y-6">
-                <div className="flex items-center justify-between pb-2 border-b border-border/40">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border/40">
                   <div className="flex items-center gap-2">
                     <FileSignature className="size-4 text-primary" />
                     <h3 className="font-bold text-xs uppercase tracking-wide text-foreground">
                       Contratos Digitais & Minutas
                     </h3>
+                    <Badge variant="secondary" className="text-2xs font-mono font-bold">
+                      {allContracts.length}
+                    </Badge>
                   </div>
-                  <span className="text-2xs text-muted-foreground font-mono">
-                    Tokenizado com Validação Forense
-                  </span>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={isRefreshingContracts}
+                      onClick={handleRefreshContracts}
+                      className="h-11 min-h-11 px-3 text-xs font-semibold gap-2 border-border/60 hover:bg-muted cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                      title="Sincronizar status dos contratos em tempo real"
+                    >
+                      <RefreshCw className={cn("size-3.5", isRefreshingContracts && "animate-spin")} />
+                      <span>Atualizar</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={handleOpenVaultLinker}
+                      className="h-11 min-h-11 px-3 text-xs font-semibold gap-2 border-border/60 hover:bg-muted cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                      title="Vincular contrato pré-existente do cofre da agência"
+                    >
+                      <Link2 className="size-3.5 text-primary" />
+                      <span>Vincular do Cofre</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        window.open(`/workspace/contratos/novo?leadId=${lead.id}`, "_blank");
+                      }}
+                      className="h-11 min-h-11 px-3 text-xs font-semibold gap-2 border-border/60 hover:bg-muted cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                      title="Criar minuta livre no Editor Visual A4"
+                    >
+                      <ExternalLink className="size-3.5 text-muted-foreground" />
+                      <span>Editor A4</span>
+                    </Button>
+                  </div>
                 </div>
 
+                {/* Banner de Auto-Preenchimento a partir de Proposta Aceita */}
+                {acceptedProposal && (
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl border border-primary/30 bg-primary/5">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <FileCheck2 className="size-4 text-primary" />
+                        <span className="text-xs font-bold text-foreground">
+                          Proposta Aceita Detectada
+                        </span>
+                        <Badge variant="outline" className="text-2xs bg-background text-primary font-semibold border-primary/40">
+                          {acceptedProposal.title || "Proposta Aprovada"}
+                        </Badge>
+                      </div>
+                      <p className="text-2xs text-muted-foreground">
+                        Sincronize automaticamente os serviços contratados, valores econômicos e condições de parcelamento desta proposta.
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      onClick={() => handleApplyProposalToContract(acceptedProposal)}
+                      className="h-11 min-h-11 px-4 text-xs font-bold bg-primary text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring cursor-pointer shrink-0 gap-2"
+                    >
+                      <FileCheck2 className="size-3.5" />
+                      <span>Preencher com Proposta</span>
+                    </Button>
+                  </div>
+                )}
+
+                {/* Presets Rápidos de Modelos de Contrato */}
+                <div className="space-y-2">
+                  <span className="text-2xs font-semibold text-muted-foreground uppercase tracking-wide block">
+                    Modelos Rápidos de Contrato
+                  </span>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {(
+                      unifiedNiche === "real_estate"
+                        ? [
+                            { key: "imovel_compra_venda", label: "Compra e Venda de Imóvel" },
+                            { key: "imovel_locacao", label: "Locação Residencial" },
+                            { key: "imovel_intermediacao", label: "Intermediação Imobiliária" },
+                          ]
+                        : unifiedNiche === "automotive"
+                        ? [
+                            { key: "veiculo_compra_venda", label: "Compra e Venda de Veículo" },
+                            { key: "veiculo_garantia", label: "Ordem de Serviço & Garantia" },
+                          ]
+                        : unifiedNiche === "events"
+                        ? [
+                            { key: "eventos_buffet", label: "Buffet & Espaço para Eventos" },
+                            { key: "eventos_cerimonial", label: "Cerimonial & Produção" },
+                          ]
+                        : ["beauty_salon", "healthcare", "dental", "aesthetics_clinic"].includes(unifiedNiche)
+                        ? [
+                            { key: "saude_consentimento", label: "Termo de Consentimento Clínico" },
+                            { key: "saude_plano", label: "Plano de Tratamento" },
+                          ]
+                        : ["services", "law_firm", "accounting"].includes(unifiedNiche)
+                        ? [
+                            { key: "b2b_servicos", label: "Prestação de Serviços B2B" },
+                            { key: "servicos_geral", label: "Serviços / Consultoria" },
+                          ]
+                        : [
+                            { key: "turismo_completo", label: "Pacote Turístico Completo" },
+                            { key: "aereo_hospedagem", label: "Aéreo + Hospedagem" },
+                            { key: "corporativo_b2b", label: "Corporativo B2B" },
+                            { key: "servicos_geral", label: "Serviços / Consultoria" },
+                          ]
+                    ).map((preset) => (
+                      <button
+                        key={preset.key}
+                        type="button"
+                        onClick={() => handleApplyContractTemplatePreset(preset.key)}
+                        className={cn(
+                          "h-11 min-h-11 px-3 text-xs font-semibold rounded-lg border transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-ring",
+                          contractTemplatePreset === preset.key
+                            ? "bg-primary/10 border-primary text-primary"
+                            : "bg-card border-border/70 text-foreground hover:bg-muted"
+                        )}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Pré-preenchimento Inteligente a partir de Propostas */}
+                {effectiveProposals.length > 0 && (
+                  <div className="p-4 rounded-xl border border-primary/25 bg-primary/5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <FileText className="size-4 text-primary shrink-0" />
+                        <span className="text-2xs font-bold uppercase tracking-wider text-foreground">
+                          {effectiveProposals.length === 1
+                            ? "Proposta Disponível para Vincular ao Contrato"
+                            : `${effectiveProposals.length} Propostas Disponíveis para Vincular`}
+                        </span>
+                      </div>
+                      <Badge variant="outline" className="text-3xs font-mono font-bold">
+                        1 Clique
+                      </Badge>
+                    </div>
+                    <p className="text-2xs text-muted-foreground leading-relaxed">
+                      Selecione uma proposta para preencher automaticamente título, destino, valor total contratado e condições de pagamento:
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      {effectiveProposals.map((prop: any) => {
+                        const price =
+                          prop.pricing?.total_price_cents ||
+                          prop.pricing?.total_cents ||
+                          prop.total_value_cents ||
+                          0;
+                        const isPropAccepted =
+                          prop.status === "approved" ||
+                          prop.status === "accepted" ||
+                          prop.acceptance_status === "accepted";
+                        return (
+                          <Button
+                            key={prop.id}
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleApplyProposalToContract(prop)}
+                            className={cn(
+                              "h-11 min-h-11 px-3 text-xs font-bold gap-2 rounded-lg cursor-pointer focus-visible:ring-2 focus-visible:ring-ring",
+                              isPropAccepted
+                                ? "border-emerald-500/50 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20"
+                                : "border-primary/40 bg-background hover:bg-primary/10 text-primary"
+                            )}
+                          >
+                            <FileCheck2 className="size-3.5 shrink-0" />
+                            <span>
+                              {prop.title || prop.destination_city || "Proposta"} ({formatMoney(price)})
+                              {isPropAccepted ? " [ACEITA]" : ""}
+                            </span>
+                          </Button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 {/* Formulário de Emissão de Novo Contrato */}
-                <div className="p-5 rounded-xl border border-border/40 bg-muted/10 space-y-4">
+                <div className="p-5 rounded-xl border border-border/60 bg-muted/10 space-y-4">
                   <h4 className="font-bold text-xs uppercase tracking-wide text-foreground">
                     Emitir Novo Contrato Digital
                   </h4>
@@ -2831,7 +5074,7 @@ export function TourismPipeCardDossier({
                         value={contractFormTitle}
                         onChange={(e) => setContractFormTitle(e.target.value)}
                         placeholder="Ex: Contrato de Prestação de Serviços Turísticos..."
-                        className="h-10 text-xs rounded-lg"
+                        className="h-11 text-xs rounded-lg"
                       />
                     </div>
 
@@ -2842,7 +5085,7 @@ export function TourismPipeCardDossier({
                         value={contractFormSummary}
                         onChange={(e) => setContractFormSummary(e.target.value)}
                         placeholder="Intermediação de bilhetes aéreos, reserva de hotel..."
-                        className="text-xs rounded-lg"
+                        className="text-xs rounded-lg min-h-11"
                       />
                     </div>
 
@@ -2854,7 +5097,7 @@ export function TourismPipeCardDossier({
                           value={contractFormTotalCents ? contractFormTotalCents / 100 : ""}
                           onChange={(e) => setContractFormTotalCents(Math.round(Number(e.target.value || 0) * 100))}
                           placeholder="R$ 0,00"
-                          className="h-10 text-xs rounded-lg font-mono"
+                          className="h-11 text-xs rounded-lg font-mono"
                         />
                       </div>
                       <div className="space-y-1">
@@ -2863,48 +5106,127 @@ export function TourismPipeCardDossier({
                           value={contractFormPaymentConditions}
                           onChange={(e) => setContractFormPaymentConditions(e.target.value)}
                           placeholder="Ex: Entrada 20% PIX + 10x no cartão"
-                          className="h-10 text-xs rounded-lg"
+                          className="h-11 text-xs rounded-lg"
                         />
                       </div>
                     </div>
 
-                    <Button
-                      type="button"
-                      disabled={isIssuingContract}
-                      onClick={handleIssueContractClick}
-                      className="w-full h-11 min-h-11 text-xs font-bold bg-primary text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring cursor-pointer rounded-lg"
-                    >
-                      {isIssuingContract ? "Gerando Minuta..." : "Gerar e Emitir Contrato Digital"}
-                    </Button>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                      <Button
+                        type="button"
+                        disabled={isIssuingContract}
+                        onClick={() => handleIssueContractClick(false)}
+                        className="h-11 min-h-11 px-3 text-xs font-bold bg-primary text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring cursor-pointer rounded-lg gap-2"
+                      >
+                        <CheckCircle2 className="size-4 shrink-0" />
+                        <span>{isIssuingContract ? "Emitindo..." : "Gerar e Emitir Contrato"}</span>
+                      </Button>
+                      <Button
+                        type="button"
+                        disabled={isIssuingContract}
+                        variant="outline"
+                        onClick={() => handleIssueContractClick(true)}
+                        className="h-11 min-h-11 px-3 text-xs font-bold border-border/80 hover:bg-muted text-foreground focus-visible:ring-2 focus-visible:ring-ring cursor-pointer rounded-lg gap-2"
+                        title="Gera a minuta com os dados do atendimento e abre imediatamente no Editor Visual A4 de Contratos"
+                      >
+                        <FileText className="size-4 text-primary shrink-0" />
+                        <span>Gerar & Abrir no Editor A4</span>
+                      </Button>
+                    </div>
                   </div>
                 </div>
 
-                {/* Lista de Contratos Emitidos */}
-                {customer360Data?.contracts && customer360Data.contracts.length > 0 ? (
-                  <div className="space-y-3">
+                {/* Lista de Contratos Emitidos (Tier DocuSign / ClickSign) */}
+                {allContracts.length > 0 ? (
+                  <div className="space-y-4">
                     <span className="font-bold text-xs uppercase tracking-wide text-foreground block">
-                      Contratos Emitidos ({customer360Data.contracts.length})
+                      Contratos Vinculados & Emitidos ({allContracts.length})
                     </span>
-                    {customer360Data.contracts.map((c: any) => {
+
+                    {allContracts.map((c: any) => {
                       const isSigned = c.status === "signed" || Boolean(c.signed_at);
-                      const isViewed = isSigned || c.status === "viewed";
-                      const isOpened = isViewed || c.status === "opened" || c.status === "sent";
+                      const isViewed = isSigned || c.status === "viewed" || Boolean(c.viewed_at);
+                      const isDispatched = isViewed || c.status === "sent" || c.status === "signing" || Boolean(c.signing_token);
+                      const isDraft = c.status === "draft";
+                      const isCancelled = c.status === "cancelled";
                       const publicToken = c.public_token || c.id;
+                      const signingToken = c.signing_token || c.envelopes?.[0]?.signing_token || publicToken;
+                      const verificationCode = c.verification_code || `CTR-${(c.id || "").slice(0, 8).toUpperCase()}`;
+                      const envelopesList = Array.isArray(c.envelopes) && c.envelopes.length > 0
+                        ? c.envelopes
+                        : [
+                            {
+                              id: `env-${c.id}`,
+                              signer_name: formData.name || lead.full_name || "Contratante Titular",
+                              signer_role: "client",
+                              signer_phone: formData.phone || lead.phone,
+                              signer_email: formData.email || lead.email,
+                              status: isSigned ? "signed" : isViewed ? "viewed" : "pending",
+                              signing_token: signingToken,
+                            },
+                          ];
+
+                      // Cálculo da etapa DocuSign (1 a 5)
+                      const currentStep = isSigned ? 5 : isViewed ? 4 : isDispatched ? 3 : isDraft ? 1 : 2;
 
                       return (
                         <div
                           key={c.id}
-                          className="p-4 rounded-xl border border-border/60 bg-card space-y-3 text-xs"
+                          className="p-5 rounded-2xl border border-border/60 bg-card space-y-4 text-xs"
                         >
-                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                            <div>
-                              <span className="font-bold text-foreground text-sm block">
-                                {c.contract_title || c.title || "Contrato Digital de Viagem"}
-                              </span>
-                              <span className="text-2xs text-muted-foreground font-mono">
-                                {formatMoney(c.total_value_cents || c.total_amount_cents || 0)} · {isSigned ? "Assinado Digitalmente" : c.status}
-                              </span>
+                          {/* Header do Contrato */}
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border/40">
+                            <div className="space-y-1">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="font-bold text-foreground text-sm">
+                                  {c.contract_title || c.title || "Contrato Digital de Viagem"}
+                                </span>
+                                <Badge
+                                  variant="outline"
+                                  className={cn(
+                                    "text-2xs font-bold uppercase tracking-wider",
+                                    isSigned
+                                      ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/30"
+                                      : isCancelled
+                                      ? "bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-500/30"
+                                      : isViewed
+                                      ? "bg-purple-500/10 text-purple-700 dark:text-purple-400 border-purple-500/30"
+                                      : "bg-blue-500/10 text-blue-700 dark:text-blue-400 border-blue-500/30"
+                                  )}
+                                >
+                                  {isSigned
+                                    ? "Assinado & Selado"
+                                    : isCancelled
+                                    ? "Cancelado"
+                                    : isViewed
+                                    ? "Visualizado"
+                                    : isDispatched
+                                    ? "Em Coleta"
+                                    : "Minuta Rascunho"}
+                                </Badge>
+                                <span className="text-2xs text-muted-foreground font-mono bg-muted/40 px-2 py-1 rounded">
+                                  {verificationCode}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-3 text-2xs text-muted-foreground font-mono flex-wrap">
+                                <span className="font-bold text-foreground">
+                                  {formatMoney(c.total_value_cents || c.total_amount_cents || 0)}
+                                </span>
+                                <span>·</span>
+                                <span>Criado em: {new Date(c.created_at || Date.now()).toLocaleDateString("pt-BR")}</span>
+                                {c.signed_at && (
+                                  <>
+                                    <span>·</span>
+                                    <span className="text-emerald-600 font-semibold flex items-center gap-1">
+                                      <ShieldCheck className="size-3" />
+                                      Selado: {new Date(c.signed_at).toLocaleString("pt-BR")}
+                                    </span>
+                                  </>
+                                )}
+                              </div>
                             </div>
+
+                            {/* Ações Rápidas de Topo */}
                             <div className="flex items-center gap-2 flex-wrap">
                               <Button
                                 type="button"
@@ -2913,10 +5235,10 @@ export function TourismPipeCardDossier({
                                   window.open(`/workspace/contratos/${c.id}/editor`, "_blank");
                                 }}
                                 className="h-11 min-h-11 px-3 text-xs font-semibold gap-2 border-border/60 hover:bg-muted cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
-                                title="Abrir no Editor Visual de Contratos e Assinaturas"
+                                title="Abrir no Editor Visual A4 de Contratos"
                               >
                                 <FileText className="size-3.5 text-primary" />
-                                <span>Editor</span>
+                                <span>Editor A4</span>
                               </Button>
                               <Button
                                 type="button"
@@ -2925,16 +5247,17 @@ export function TourismPipeCardDossier({
                                   window.open(`/contrato/${publicToken}`, "_blank");
                                 }}
                                 className="h-11 min-h-11 px-3 text-xs font-semibold gap-2 border-border/60 hover:bg-muted cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
-                                title="Visualizar Minuta Pública"
+                                title="Visualizar Minuta Pública em tela cheia"
                               >
                                 <Eye className="size-3.5 text-muted-foreground" />
-                                <span>Ver Minuta</span>
+                                <span>Minuta</span>
                               </Button>
                               <Button
                                 type="button"
                                 variant="outline"
-                                onClick={() => handleSendContractWhatsApp(publicToken, c.contract_title || "Contrato")}
+                                onClick={() => handleSendContractWhatsApp(signingToken, c.contract_title || c.title || "Contrato")}
                                 className="h-11 min-h-11 px-3 text-xs font-semibold gap-2 border-border/60 hover:bg-muted cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                                title="Enviar link de assinatura via WhatsApp"
                               >
                                 <MessageSquare className="size-3.5 text-emerald-600" />
                                 <span>WhatsApp</span>
@@ -2942,8 +5265,9 @@ export function TourismPipeCardDossier({
                               <Button
                                 type="button"
                                 variant="outline"
-                                onClick={() => handleCopyContractLink(publicToken)}
+                                onClick={() => handleCopyContractLink(signingToken)}
                                 className="h-11 min-h-11 px-3 text-xs font-semibold gap-2 border-border/60 hover:bg-muted cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                                title="Copiar link seguro de assinatura"
                               >
                                 <Copy className="size-3.5" />
                                 <span>Copiar Link</span>
@@ -2951,30 +5275,234 @@ export function TourismPipeCardDossier({
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-2 text-2xs text-muted-foreground pt-1 border-t border-border/30">
-                            <span className="font-semibold text-foreground">
-                              {isSigned ? "Assinado" : isViewed ? "Visualizado" : isOpened ? "Aberto" : "Enviado"}
+                          {/* Stepper Visual DocuSign (5 Etapas Canônicas) */}
+                          <div className="p-4 rounded-xl border border-border/40 bg-muted/10 space-y-3">
+                            <div className="flex items-center justify-between text-2xs font-semibold text-muted-foreground">
+                              <span className="uppercase tracking-wider">Trilha Probatória de Assinatura</span>
+                              <span className="font-mono">Etapa {currentStep} de 5</span>
+                            </div>
+                            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-center text-2xs">
+                              {[
+                                { step: 1, label: "Minuta Gerada" },
+                                { step: 2, label: "Disparado" },
+                                { step: 3, label: "Visualizado" },
+                                { step: 4, label: "Validação KYC" },
+                                { step: 5, label: "Selado SHA-256" },
+                              ].map((st) => {
+                                const isDone = currentStep >= st.step;
+                                const isCurrent = currentStep === st.step;
+                                return (
+                                  <div key={st.step} className="space-y-1 flex flex-col items-center">
+                                    <div
+                                      className={cn(
+                                        "size-7 rounded-full flex items-center justify-center font-bold text-2xs transition-colors",
+                                        isDone
+                                          ? "bg-emerald-600 text-primary-foreground"
+                                          : isCurrent
+                                          ? "bg-primary text-primary-foreground animate-pulse motion-reduce:animate-none"
+                                          : "bg-muted text-muted-foreground border border-border"
+                                      )}
+                                    >
+                                      {isDone ? <Check className="size-3.5 stroke-2" /> : st.step}
+                                    </div>
+                                    <span
+                                      className={cn(
+                                        "font-medium leading-tight truncate w-full",
+                                        isDone ? "text-foreground font-semibold" : "text-muted-foreground"
+                                      )}
+                                    >
+                                      {st.label}
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          {/* Lista de Envelopes & Signatários */}
+                          <div className="space-y-2">
+                            <span className="text-2xs font-bold uppercase tracking-wider text-muted-foreground block">
+                              Signatários & Envelopes ({envelopesList.length})
                             </span>
-                            <span>·</span>
-                            <span>Etapa {isSigned ? 5 : isViewed ? 4 : isOpened ? 3 : 2} de 5</span>
-                            {c.signed_at && (
-                              <>
-                                <span>·</span>
-                                <span>{new Date(c.signed_at).toLocaleString("pt-BR")}</span>
-                              </>
-                            )}
+                            <div className="space-y-2">
+                              {envelopesList.map((env: any, idx: number) => {
+                                const envSigned = env.status === "signed" || Boolean(env.signed_at);
+                                const envViewed = envSigned || env.status === "viewed" || Boolean(env.viewed_at);
+                                const envToken = env.signing_token || signingToken;
+
+                                return (
+                                  <div
+                                    key={env.id || idx}
+                                    className="p-3 rounded-lg border border-border/40 bg-card/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                                  >
+                                    <div className="space-y-1">
+                                      <div className="flex items-center gap-2">
+                                        <span className="font-bold text-foreground">
+                                          {env.signer_name || "Signatário"}
+                                        </span>
+                                        <Badge variant="outline" className="text-2xs font-normal">
+                                          {env.signer_role === "client"
+                                            ? "Contratante / Titular"
+                                            : env.signer_role === "agency"
+                                            ? "Contratada / Agência"
+                                            : env.signer_role === "witness"
+                                            ? "Testemunha"
+                                            : "Signatário"}
+                                        </Badge>
+                                        <Badge
+                                          variant="secondary"
+                                          className={cn(
+                                            "text-2xs font-semibold",
+                                            envSigned
+                                              ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+                                              : envViewed
+                                              ? "bg-purple-500/10 text-purple-700 dark:text-purple-400"
+                                              : "bg-muted text-muted-foreground"
+                                          )}
+                                        >
+                                          {envSigned ? "Assinado" : envViewed ? "Visualizado" : "Pendente"}
+                                        </Badge>
+                                      </div>
+                                      <div className="text-2xs text-muted-foreground flex items-center gap-2">
+                                        {env.signer_phone && <span>Tel: {env.signer_phone}</span>}
+                                        {env.signer_email && <span>· {env.signer_email}</span>}
+                                      </div>
+                                    </div>
+
+                                    <div className="flex items-center gap-2 shrink-0">
+                                      <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() =>
+                                          handleSendSignerWhatsApp(
+                                            envToken,
+                                            c.contract_title || c.title || "Contrato",
+                                            env.signer_name,
+                                            env.signer_phone
+                                          )
+                                        }
+                                        className="h-11 min-h-11 px-3 text-2xs font-semibold gap-2 border-border/60 hover:bg-muted cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                                        title="Enviar link individual deste signatário via WhatsApp"
+                                      >
+                                        <MessageSquare className="size-3 text-emerald-600" />
+                                        <span>WhatsApp Individual</span>
+                                      </Button>
+                                      <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() => handleCopyContractLink(envToken)}
+                                        className="h-11 min-h-11 px-3 text-2xs font-semibold gap-2 border-border/60 hover:bg-muted cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                                        title="Copiar link individual deste envelope"
+                                      >
+                                        <Copy className="size-3" />
+                                        <span>Copiar</span>
+                                      </Button>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
                           </div>
                         </div>
                       );
                     })}
                   </div>
                 ) : (
-                  <p className="text-2xs text-center text-muted-foreground py-2">
-                    Nenhum contrato emitido para este atendimento ainda.
-                  </p>
+                  <div className="p-8 rounded-xl border border-dashed border-border/80 text-center space-y-2 bg-muted/5">
+                    <FileSignature className="size-8 text-muted-foreground/50 mx-auto" />
+                    <p className="text-xs font-semibold text-foreground">
+                      Nenhum contrato emitido ou vinculado a este atendimento ainda.
+                    </p>
+                    <p className="text-2xs text-muted-foreground max-w-sm mx-auto">
+                      Gere um novo contrato preenchendo o formulário acima, utilize a proposta aceita ou vincule uma minuta existente do cofre da empresa.
+                    </p>
+                  </div>
                 )}
               </div>
             )}
+
+            {/* Modal de Vinculação de Contratos Pré-existentes do Cofre */}
+            <Dialog open={isLinkingContractModalOpen} onOpenChange={setIsLinkingContractModalOpen}>
+              <DialogContent className="max-w-xl max-h-128 flex flex-col p-6 overflow-hidden">
+                <DialogHeader>
+                  <DialogTitle className="text-sm font-bold flex items-center gap-2">
+                    <Link2 className="size-4 text-primary" />
+                    <span>Vincular Contrato Existente do Cofre</span>
+                  </DialogTitle>
+                  <DialogDescription className="text-xs text-muted-foreground">
+                    Selecione um contrato registrado na empresa para associá-lo a este lead e unificar o histórico de assinaturas.
+                  </DialogDescription>
+                </DialogHeader>
+
+                <div className="flex-1 overflow-y-auto space-y-3 py-3 pr-1">
+                  {isFetchingLinkableContracts ? (
+                    <div className="space-y-3">
+                      <Skeleton className="h-16 w-full rounded-xl" />
+                      <Skeleton className="h-16 w-full rounded-xl" />
+                      <Skeleton className="h-16 w-full rounded-xl" />
+                    </div>
+                  ) : linkableContracts.length === 0 ? (
+                    <p className="text-xs text-center text-muted-foreground py-8">
+                      Nenhum outro contrato disponível no cofre para vinculação.
+                    </p>
+                  ) : (
+                    linkableContracts.map((lc: any) => {
+                      const isSelected = selectedContractToLink === lc.id;
+                      return (
+                        <button
+                          key={lc.id}
+                          type="button"
+                          onClick={() => setSelectedContractToLink(lc.id)}
+                          className={cn(
+                            "w-full text-left p-3 rounded-xl border transition-colors cursor-pointer space-y-1 focus-visible:ring-2 focus-visible:ring-ring",
+                            isSelected
+                              ? "bg-primary/10 border-primary ring-1 ring-primary"
+                              : "bg-card border-border/70 hover:bg-muted/40"
+                          )}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-xs text-foreground truncate">
+                              {lc.title || "Contrato da Agência"}
+                            </span>
+                            <Badge variant="outline" className="text-2xs uppercase font-mono">
+                              {lc.status || "draft"}
+                            </Badge>
+                          </div>
+                          <div className="flex items-center justify-between text-2xs text-muted-foreground">
+                            <span>Valor: {formatMoney(lc.total_value_cents ?? lc.total_amount_cents ?? 0)}</span>
+                            <span>Criado: {new Date(lc.created_at || Date.now()).toLocaleDateString("pt-BR")}</span>
+                          </div>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+
+                <DialogFooter className="pt-3 border-t border-border/40 gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setIsLinkingContractModalOpen(false);
+                      setSelectedContractToLink(null);
+                    }}
+                    className="h-11 min-h-11 px-4 text-xs font-semibold focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                  >
+                    Cancelar
+                  </Button>
+                  <Button
+                    type="button"
+                    disabled={!selectedContractToLink || isLinkingContract}
+                    onClick={handleConfirmLinkContract}
+                    className="h-11 min-h-11 px-4 text-xs font-bold bg-primary text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                  >
+                    {isLinkingContract ? "Vinculando..." : "Vincular a este Atendimento"}
+                  </Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
 
             {/* 6. PLANEJAMENTO DE PAGAMENTO & DECOMPOSIÇÃO TARIFÁRIA */}
             {(activeSection === "all" || activeSection === "payment") && (
@@ -2991,84 +5519,335 @@ export function TourismPipeCardDossier({
                   </span>
                 </div>
 
-                <div className="p-5 rounded-xl border border-border/40 bg-muted/10 space-y-4">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                    <div className="space-y-1">
-                      <Label className="text-2xs text-muted-foreground font-semibold">Aéreo / Passagens (R$)</Label>
-                      <Input
-                        type="number"
-                        value={paymentPlan.flight_cents ? paymentPlan.flight_cents / 100 : ""}
-                        onChange={(e) =>
-                          setPaymentPlan((prev) => ({
-                            ...prev,
-                            flight_cents: Math.round(Number(e.target.value || 0) * 100),
-                          }))
-                        }
-                        placeholder="R$ 0,00"
-                        className="h-10 text-xs rounded-lg font-mono"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <Label className="text-2xs text-muted-foreground font-semibold">Hotelaria / Resort (R$)</Label>
-                      <Input
-                        type="number"
-                        value={paymentPlan.hotel_cents ? paymentPlan.hotel_cents / 100 : ""}
-                        onChange={(e) =>
-                          setPaymentPlan((prev) => ({
-                            ...prev,
-                            hotel_cents: Math.round(Number(e.target.value || 0) * 100),
-                          }))
-                        }
-                        placeholder="R$ 0,00"
-                        className="h-10 text-xs rounded-lg font-mono"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <Label className="text-2xs text-muted-foreground font-semibold">Seguro Viagem & Assistência (R$)</Label>
-                      <Input
-                        type="number"
-                        value={paymentPlan.insurance_cents ? paymentPlan.insurance_cents / 100 : ""}
-                        onChange={(e) =>
-                          setPaymentPlan((prev) => ({
-                            ...prev,
-                            insurance_cents: Math.round(Number(e.target.value || 0) * 100),
-                          }))
-                        }
-                        placeholder="R$ 0,00"
-                        className="h-10 text-xs rounded-lg font-mono"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <Label className="text-2xs text-muted-foreground font-semibold">Taxas de Embarque (R$)</Label>
-                      <Input
-                        type="number"
-                        value={paymentPlan.boarding_tax_cents ? paymentPlan.boarding_tax_cents / 100 : ""}
-                        onChange={(e) =>
-                          setPaymentPlan((prev) => ({
-                            ...prev,
-                            boarding_tax_cents: Math.round(Number(e.target.value || 0) * 100),
-                          }))
-                        }
-                        placeholder="R$ 0,00"
-                        className="h-10 text-xs rounded-lg font-mono"
-                      />
-                    </div>
-                    <div className="space-y-1 sm:col-span-2">
-                      <Label className="text-2xs text-muted-foreground font-semibold">Comissão / Markup da Agência (R$)</Label>
-                      <Input
-                        type="number"
-                        value={paymentPlan.commission_cents ? paymentPlan.commission_cents / 100 : ""}
-                        onChange={(e) =>
-                          setPaymentPlan((prev) => ({
-                            ...prev,
-                            commission_cents: Math.round(Number(e.target.value || 0) * 100),
-                          }))
-                        }
-                        placeholder="R$ 0,00"
-                        className="h-10 text-xs rounded-lg font-mono"
-                      />
-                    </div>
+                {/* Seletor de Modo de Nicho (Turismo vs Comercial/B2B) */}
+                <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl border border-border/60 bg-muted/20">
+                  <div className="space-y-1">
+                    <span className="text-xs font-semibold text-foreground flex items-center gap-2">
+                      <Briefcase className="size-3.5 text-primary" />
+                      <span>Modelo de Decomposição Financeira</span>
+                    </span>
+                    <p className="text-2xs text-muted-foreground">
+                      Adapta os campos tarifários e opções de faturamento conforme o nicho do atendimento.
+                    </p>
                   </div>
+                  <div className="flex items-center gap-2 p-1 bg-background rounded-lg border border-border/80">
+                    <button
+                      type="button"
+                      onClick={() => setPaymentPlanNiche("turismo")}
+                      className={cn(
+                        "h-11 min-h-11 px-3 rounded-md text-xs font-semibold transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-primary",
+                        paymentPlanNiche === "turismo"
+                          ? "bg-primary text-primary-foreground font-bold shadow-2xs"
+                          : "text-muted-foreground hover:text-foreground hover:bg-muted/40"
+                      )}
+                    >
+                      Turismo & Viagens
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPaymentPlanNiche("comercial")}
+                      className={cn(
+                        "h-11 min-h-11 px-3 rounded-md text-xs font-semibold transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-primary",
+                        paymentPlanNiche === "comercial"
+                          ? "bg-primary text-primary-foreground font-bold shadow-2xs"
+                          : "text-muted-foreground hover:text-foreground hover:bg-muted/40"
+                      )}
+                    >
+                      Serviços & B2B
+                    </button>
+                  </div>
+                </div>
+
+                {/* Card de Vínculo de Proposta / Orçamento */}
+                <div className="p-4 rounded-xl border border-border bg-card space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-border/40">
+                    <div className="flex items-center gap-2">
+                      <FileCheck2 className="size-4 text-primary" />
+                      <span className="text-xs font-bold text-foreground">
+                        Proposta / Orçamento Vinculado
+                      </span>
+                    </div>
+                    {acceptedProposal ? (
+                      <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 gap-2 text-3xs font-bold">
+                        <CheckCircle2 className="size-3" />
+                        Proposta Aprovada pelo Cliente
+                      </Badge>
+                    ) : linkedProposal ? (
+                      <Badge variant="outline" className="text-3xs font-semibold">
+                        {linkedProposal.status === "approved" || linkedProposal.status === "accepted"
+                          ? "Aprovada"
+                          : linkedProposal.status === "sent"
+                            ? "Publicada"
+                            : "Rascunho"}
+                      </Badge>
+                    ) : (
+                      <Badge variant="outline" className="text-3xs text-muted-foreground">
+                        Plano Avulso Manual
+                      </Badge>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <Label className="text-2xs text-muted-foreground font-semibold">
+                        Selecionar Proposta do Atendimento
+                      </Label>
+                      <Select
+                        value={paymentPlan.linked_proposal_id || "none"}
+                        onValueChange={(val) => {
+                          if (val === "none") {
+                            setPaymentPlan((prev) => ({
+                              ...prev,
+                              linked_proposal_id: null,
+                              linked_option_id: null,
+                              is_synced: false,
+                            }));
+                          } else {
+                            const found = effectiveProposals.find((p: any) => p.id === val);
+                            if (found) {
+                              applyProposalToPaymentPlan(found);
+                            }
+                          }
+                        }}
+                      >
+                        <SelectTrigger className="h-11 min-h-11 text-xs rounded-lg">
+                          <SelectValue placeholder="Selecione uma proposta..." />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="none">
+                            Nenhuma proposta (Plano Avulso Manual)
+                          </SelectItem>
+                          {effectiveProposals.map((p: any) => {
+                            const pTotal =
+                              p.pricing?.total_price_cents ||
+                              p.pricing?.total_cents ||
+                              p.total_value_cents ||
+                              0;
+                            const isAcc =
+                              p.status === "approved" ||
+                              p.status === "accepted" ||
+                              p.acceptance_status === "accepted";
+                            return (
+                              <SelectItem key={p.id} value={p.id}>
+                                {isAcc ? "[Aprovada] " : ""}
+                                {p.title || p.destination_city || "Proposta"} — {formatMoney(pTotal)}
+                              </SelectItem>
+                            );
+                          })}
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    {linkedProposal && Array.isArray(linkedProposal.options) && linkedProposal.options.length > 1 && (
+                      <div className="space-y-1">
+                        <Label className="text-2xs text-muted-foreground font-semibold">
+                          Opção Escolhida / Aprovada
+                        </Label>
+                        <Select
+                          value={paymentPlan.linked_option_id || linkedProposal.options[0]?.id}
+                          onValueChange={(optId) => {
+                            applyProposalToPaymentPlan(linkedProposal, optId);
+                          }}
+                        >
+                          <SelectTrigger className="h-11 min-h-11 text-xs rounded-lg">
+                            <SelectValue placeholder="Selecione a opção..." />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {linkedProposal.options.map((opt: any) => (
+                              <SelectItem key={opt.id} value={opt.id}>
+                                {opt.id === linkedProposal.accepted_option_id ? "[Aceita] " : ""}
+                                {opt.name || "Opção"} — {formatMoney(opt.pricing?.total_price_cents || 0)}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    )}
+                  </div>
+
+                  {linkedProposal && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/40">
+                      <div className="flex items-center gap-2 text-2xs text-muted-foreground font-mono">
+                        <FileCheck2 className="size-3.5 text-primary" />
+                        <span>
+                          Proposta vinculada: <strong className="text-foreground">{linkedProposal.title || "Proposta"}</strong>
+                          {" · "}
+                          Valor: <strong className="text-foreground">{formatMoney(linkedProposal.pricing?.total_price_cents || linkedProposal.total_value_cents || 0)}</strong>
+                        </span>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => applyProposalToPaymentPlan(linkedProposal, paymentPlan.linked_option_id || undefined)}
+                        className="h-11 min-h-11 px-3 text-xs font-semibold gap-2 border-primary/30 text-primary hover:bg-primary/5 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
+                      >
+                        <RefreshCw className="size-3.5" />
+                        <span>Sincronizar Dados da Proposta</span>
+                      </Button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Decomposição Tarifária Adaptada ao Nicho */}
+                <div className="p-5 rounded-xl border border-border/40 bg-muted/10 space-y-4">
+                  {paymentPlanNiche === "turismo" ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                      <div className="space-y-1">
+                        <Label className="text-2xs text-muted-foreground font-semibold">Aéreo / Passagens (R$)</Label>
+                        <Input
+                          type="number"
+                          value={paymentPlan.flight_cents ? paymentPlan.flight_cents / 100 : ""}
+                          onChange={(e) =>
+                            setPaymentPlan((prev) => ({
+                              ...prev,
+                              flight_cents: Math.round(Number(e.target.value || 0) * 100),
+                            }))
+                          }
+                          placeholder="R$ 0,00"
+                          className="h-11 min-h-11 text-xs rounded-lg font-mono"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label className="text-2xs text-muted-foreground font-semibold">Hotelaria / Resort (R$)</Label>
+                        <Input
+                          type="number"
+                          value={paymentPlan.hotel_cents ? paymentPlan.hotel_cents / 100 : ""}
+                          onChange={(e) =>
+                            setPaymentPlan((prev) => ({
+                              ...prev,
+                              hotel_cents: Math.round(Number(e.target.value || 0) * 100),
+                            }))
+                          }
+                          placeholder="R$ 0,00"
+                          className="h-11 min-h-11 text-xs rounded-lg font-mono"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label className="text-2xs text-muted-foreground font-semibold">Seguro Viagem & Assistência (R$)</Label>
+                        <Input
+                          type="number"
+                          value={paymentPlan.insurance_cents ? paymentPlan.insurance_cents / 100 : ""}
+                          onChange={(e) =>
+                            setPaymentPlan((prev) => ({
+                              ...prev,
+                              insurance_cents: Math.round(Number(e.target.value || 0) * 100),
+                            }))
+                          }
+                          placeholder="R$ 0,00"
+                          className="h-11 min-h-11 text-xs rounded-lg font-mono"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label className="text-2xs text-muted-foreground font-semibold">Taxas de Embarque & Portuárias (R$)</Label>
+                        <Input
+                          type="number"
+                          value={paymentPlan.boarding_tax_cents ? paymentPlan.boarding_tax_cents / 100 : ""}
+                          onChange={(e) =>
+                            setPaymentPlan((prev) => ({
+                              ...prev,
+                              boarding_tax_cents: Math.round(Number(e.target.value || 0) * 100),
+                            }))
+                          }
+                          placeholder="R$ 0,00"
+                          className="h-11 min-h-11 text-xs rounded-lg font-mono"
+                        />
+                      </div>
+                      <div className="space-y-1 sm:col-span-2">
+                        <Label className="text-2xs text-muted-foreground font-semibold">Comissão / Markup da Agência (R$)</Label>
+                        <Input
+                          type="number"
+                          value={paymentPlan.commission_cents ? paymentPlan.commission_cents / 100 : ""}
+                          onChange={(e) =>
+                            setPaymentPlan((prev) => ({
+                              ...prev,
+                              commission_cents: Math.round(Number(e.target.value || 0) * 100),
+                            }))
+                          }
+                          placeholder="R$ 0,00"
+                          className="h-11 min-h-11 text-xs rounded-lg font-mono"
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                      <div className="space-y-1">
+                        <Label className="text-2xs text-muted-foreground font-semibold">Serviços / Mão de Obra / Honorários (R$)</Label>
+                        <Input
+                          type="number"
+                          value={paymentPlan.services_cents ? paymentPlan.services_cents / 100 : ""}
+                          onChange={(e) =>
+                            setPaymentPlan((prev) => ({
+                              ...prev,
+                              services_cents: Math.round(Number(e.target.value || 0) * 100),
+                            }))
+                          }
+                          placeholder="R$ 0,00"
+                          className="h-11 min-h-11 text-xs rounded-lg font-mono"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label className="text-2xs text-muted-foreground font-semibold">Produtos / Peças / Materiais (R$)</Label>
+                        <Input
+                          type="number"
+                          value={paymentPlan.products_cents ? paymentPlan.products_cents / 100 : ""}
+                          onChange={(e) =>
+                            setPaymentPlan((prev) => ({
+                              ...prev,
+                              products_cents: Math.round(Number(e.target.value || 0) * 100),
+                            }))
+                          }
+                          placeholder="R$ 0,00"
+                          className="h-11 min-h-11 text-xs rounded-lg font-mono"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label className="text-2xs text-muted-foreground font-semibold">Taxas / Impostos / Despesas (R$)</Label>
+                        <Input
+                          type="number"
+                          value={paymentPlan.taxes_cents ? paymentPlan.taxes_cents / 100 : ""}
+                          onChange={(e) =>
+                            setPaymentPlan((prev) => ({
+                              ...prev,
+                              taxes_cents: Math.round(Number(e.target.value || 0) * 100),
+                            }))
+                          }
+                          placeholder="R$ 0,00"
+                          className="h-11 min-h-11 text-xs rounded-lg font-mono"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label className="text-2xs text-muted-foreground font-semibold">Desconto Comercial (R$)</Label>
+                        <Input
+                          type="number"
+                          value={paymentPlan.discount_cents ? paymentPlan.discount_cents / 100 : ""}
+                          onChange={(e) =>
+                            setPaymentPlan((prev) => ({
+                              ...prev,
+                              discount_cents: Math.round(Number(e.target.value || 0) * 100),
+                            }))
+                          }
+                          placeholder="R$ 0,00"
+                          className="h-11 min-h-11 text-xs rounded-lg font-mono"
+                        />
+                      </div>
+                      <div className="space-y-1 sm:col-span-2">
+                        <Label className="text-2xs text-muted-foreground font-semibold">Margem / Markup Comercial (R$)</Label>
+                        <Input
+                          type="number"
+                          value={paymentPlan.margin_cents ? paymentPlan.margin_cents / 100 : ""}
+                          onChange={(e) =>
+                            setPaymentPlan((prev) => ({
+                              ...prev,
+                              margin_cents: Math.round(Number(e.target.value || 0) * 100),
+                            }))
+                          }
+                          placeholder="R$ 0,00"
+                          className="h-11 min-h-11 text-xs rounded-lg font-mono"
+                        />
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Modalidade de Pagamento Planejada */}
@@ -3076,12 +5855,21 @@ export function TourismPipeCardDossier({
                   <span className="font-bold text-xs uppercase tracking-wide text-foreground block">
                     Modalidade de Pagamento Planejada
                   </span>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    {[
-                      { id: "pix_cash", label: "PIX à Vista (com desconto)" },
-                      { id: "credit_card", label: "Cartão em até 10x" },
-                      { id: "operator_boleto", label: "Boleto Faturado Operadora" },
-                    ].map((m) => {
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2">
+                    {(paymentPlanNiche === "turismo"
+                      ? [
+                          { id: "pix_cash", label: "PIX à Vista (com desconto)" },
+                          { id: "credit_card", label: `Cartão de Crédito (${paymentPlan.installments_count || 10}x)` },
+                          { id: "operator_boleto", label: `Boleto Operadora (${paymentPlan.installments_count || 10}x)` },
+                          { id: "split_deposit", label: `Entrada + Saldo (${paymentPlan.installments_count || 10}x)` },
+                        ]
+                      : [
+                          { id: "pix_cash", label: "PIX à Vista" },
+                          { id: "credit_card", label: `Cartão até ${paymentPlan.installments_count || 12}x` },
+                          { id: "bank_slip", label: `Boleto PJ (${paymentPlan.installments_count || 1}x)` },
+                          { id: "entry_plus_installments", label: `Sinal + Saldo (${paymentPlan.installments_count || 2}x)` },
+                        ]
+                    ).map((m) => {
                       const active = paymentPlan.method === m.id;
                       return (
                         <button
@@ -3091,7 +5879,7 @@ export function TourismPipeCardDossier({
                           className={cn(
                             "h-11 min-h-11 px-3 rounded-lg border text-xs font-semibold transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-primary",
                             active
-                              ? "border-primary bg-primary text-primary-foreground font-bold"
+                              ? "border-primary bg-primary text-primary-foreground font-bold shadow-2xs"
                               : "border-border/60 bg-card text-foreground hover:bg-muted/40"
                           )}
                         >
@@ -3101,26 +5889,208 @@ export function TourismPipeCardDossier({
                     })}
                   </div>
 
+                  {/* Configuração Dinâmica de Parcelamento (1x até 36x sem salto de números) */}
+                  {paymentPlan.method !== "pix_cash" && (() => {
+                    const planTotal = computedTariffTotalCents > 0 ? computedTariffTotalCents : (formData.estimated_value_cents || 0);
+                    const isSplit = paymentPlan.method === "split_deposit" || paymentPlan.method === "entry_plus_installments";
+                    const planDownPayment = isSplit ? (paymentPlan.down_payment_cents || 0) : 0;
+                    const planBalance = Math.max(0, planTotal - planDownPayment);
+                    const safeCount = Math.max(1, paymentPlan.installments_count || 1);
+                    const simulatedMonthlyCents = Math.round(planBalance / safeCount);
+
+                    const handleSyncConditionsText = () => {
+                      let text = "";
+                      if (isSplit) {
+                        text = `Entrada de ${formatMoney(planDownPayment)} + ${safeCount}x de ${formatMoney(simulatedMonthlyCents)}`;
+                      } else if (paymentPlan.method === "operator_boleto" || paymentPlan.method === "bank_slip") {
+                        text = `Até ${safeCount}x de ${formatMoney(simulatedMonthlyCents)} no boleto faturado`;
+                      } else {
+                        text = `Até ${safeCount}x de ${formatMoney(simulatedMonthlyCents)} sem juros no cartão de crédito`;
+                      }
+                      setPaymentPlan((prev) => ({ ...prev, notes: text }));
+                      setContractFormPaymentConditions(text);
+                      toast.success("Condições sincronizadas na descrição e no contrato!");
+                    };
+
+                    return (
+                      <div className="p-4 rounded-xl border border-border/60 bg-muted/20 space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border/40">
+                          <span className="text-xs font-bold text-foreground flex items-center gap-2">
+                            <CreditCard className="size-3.5 text-primary" />
+                            <span>Configuração de Parcelas (1x a 36x Livre)</span>
+                          </span>
+                          <span className="text-xs font-mono font-bold text-primary">
+                            {safeCount}x de {formatMoney(simulatedMonthlyCents)}
+                          </span>
+                        </div>
+
+                        {/* Presets Rápidos de Campanhas Canônicas */}
+                        <div className="space-y-2">
+                          <Label className="text-2xs text-muted-foreground font-semibold">
+                            Campanhas Frequentes de Parcelamento
+                          </Label>
+                          <div className="flex flex-wrap gap-2">
+                            {[1, 6, 10, 12, 16, 18, 24, 36].map((cnt) => {
+                              const isCur = paymentPlan.installments_count === cnt;
+                              return (
+                                <button
+                                  key={cnt}
+                                  type="button"
+                                  onClick={() =>
+                                    setPaymentPlan((prev) => ({ ...prev, installments_count: cnt }))
+                                  }
+                                  className={cn(
+                                    "h-11 min-h-11 px-3 rounded-lg border text-xs font-bold font-mono transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-primary",
+                                    isCur
+                                      ? "border-primary bg-primary text-primary-foreground"
+                                      : "border-border/70 bg-card text-muted-foreground hover:bg-muted"
+                                  )}
+                                >
+                                  {cnt}x
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {/* Seletor Contínuo Completo 1 a 36 e Entrada */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                          <div className="space-y-1">
+                            <Label className="text-2xs text-muted-foreground font-semibold">
+                              Qtd. de Parcelas (1 a 36)
+                            </Label>
+                            <Select
+                              value={String(paymentPlan.installments_count || 10)}
+                              onValueChange={(val) =>
+                                setPaymentPlan((prev) => ({
+                                  ...prev,
+                                  installments_count: clampInstallments(val, 10),
+                                }))
+                              }
+                            >
+                              <SelectTrigger className="h-11 min-h-11 text-xs rounded-lg font-mono">
+                                <SelectValue placeholder="Selecione as parcelas..." />
+                              </SelectTrigger>
+                              <SelectContent className="max-h-60">
+                                {Array.from({ length: MAX_SUPPORTED_INSTALLMENTS }, (_, i) => i + 1).map((n) => (
+                                  <SelectItem key={n} value={String(n)}>
+                                    {n}x {n === 1 ? "(À vista)" : "parcelado"}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+
+                          <div className="space-y-1">
+                            <Label className="text-2xs text-muted-foreground font-semibold">
+                              Editar Qtd. Livremente
+                            </Label>
+                            <Input
+                              type="number"
+                              min={1}
+                              max={MAX_SUPPORTED_INSTALLMENTS}
+                              value={paymentPlan.installments_count || ""}
+                              onChange={(e) =>
+                                setPaymentPlan((prev) => ({
+                                  ...prev,
+                                  installments_count: clampInstallments(e.target.value, 1),
+                                }))
+                              }
+                              placeholder="1 a 36"
+                              className="h-11 min-h-11 text-xs rounded-lg font-mono"
+                            />
+                          </div>
+
+                          {isSplit && (
+                            <div className="space-y-1">
+                              <Label className="text-2xs text-muted-foreground font-semibold">
+                                Entrada / Sinal (R$)
+                              </Label>
+                              <Input
+                                type="number"
+                                value={paymentPlan.down_payment_cents ? paymentPlan.down_payment_cents / 100 : ""}
+                                onChange={(e) =>
+                                  setPaymentPlan((prev) => ({
+                                    ...prev,
+                                    down_payment_cents: Math.round(Number(e.target.value || 0) * 100),
+                                  }))
+                                }
+                                placeholder="R$ 0,00"
+                                className="h-11 min-h-11 text-xs rounded-lg font-mono"
+                              />
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Card Resumo do Desdobramento Financeiro */}
+                        <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-lg bg-card border border-border/50 text-xs">
+                          <div className="flex flex-wrap gap-4 text-2xs text-muted-foreground">
+                            <span>
+                              Total: <strong className="text-foreground font-mono">{formatMoney(planTotal)}</strong>
+                            </span>
+                            {isSplit && (
+                              <span>
+                                Entrada: <strong className="text-foreground font-mono">{formatMoney(planDownPayment)}</strong>
+                              </span>
+                            )}
+                            <span>
+                              Saldo Parcelado: <strong className="text-foreground font-mono">{formatMoney(planBalance)}</strong>
+                            </span>
+                            <span>
+                              Valor Parcela: <strong className="text-primary font-mono">{safeCount}x de {formatMoney(simulatedMonthlyCents)}</strong>
+                            </span>
+                          </div>
+
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={handleSyncConditionsText}
+                            className="h-11 min-h-11 px-3 text-2xs font-semibold gap-2 cursor-pointer border-border/70 hover:bg-muted focus-visible:ring-2 focus-visible:ring-primary"
+                          >
+                            <RefreshCw className="size-3 text-primary" />
+                            <span>Atualizar Descrição das Condições</span>
+                          </Button>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
                   <div className="space-y-1">
                     <Label className="text-2xs text-muted-foreground font-semibold">Condições do Plano Financeiro</Label>
                     <Input
                       value={paymentPlan.notes}
                       onChange={(e) => setPaymentPlan((prev) => ({ ...prev, notes: e.target.value }))}
-                      placeholder="Ex: 20% de entrada via PIX + 10x sem juros no cartão..."
-                      className="h-10 text-xs rounded-lg"
+                      placeholder={
+                        paymentPlanNiche === "turismo"
+                          ? "Ex: 20% de entrada via PIX + 16x sem juros no cartão..."
+                          : "Ex: 50% de sinal na aprovação + 50% na entrega técnica..."
+                      }
+                      className="h-11 min-h-11 text-xs rounded-lg"
                     />
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={handleCopyPaymentLink}
-                      className="h-11 min-h-11 px-4 text-xs font-semibold gap-2 cursor-pointer border-border/60 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <Copy className="size-3.5" />
-                      <span>Copiar Link de Cobrança</span>
-                    </Button>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={handleCopyPaymentLink}
+                        className="h-11 min-h-11 px-4 text-xs font-semibold gap-2 cursor-pointer border-border/60 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <Copy className="size-3.5" />
+                        <span>Copiar Link de Cobrança</span>
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => openUnifiedDocumentStudio("contract_legal")}
+                        className="h-11 min-h-11 px-4 text-xs font-semibold gap-2 cursor-pointer border-primary/30 text-primary hover:bg-primary/5 focus-visible:ring-2 focus-visible:ring-primary"
+                      >
+                        <FileSignature className="size-3.5" />
+                        <span>Emitir Contrato Oficial</span>
+                      </Button>
+                    </div>
 
                     <Button
                       type="button"
@@ -3137,7 +6107,7 @@ export function TourismPipeCardDossier({
 
             {/* 7. ANAMNESE & PERFIL DE VIAGEM */}
             {(activeSection === "all" || activeSection === "anamnese") && (
-              <div id="section-anamnese" className="space-y-6">
+              <div id="section-anamnese" className="space-y-4">
                 <div className="flex items-center justify-between pb-2 border-b border-border/40">
                   <div className="flex items-center gap-2">
                     <HeartPulse className="size-4 text-primary" />
@@ -3146,152 +6116,110 @@ export function TourismPipeCardDossier({
                     </h3>
                   </div>
                   <span className="text-2xs text-muted-foreground font-mono">
-                    Perfil Comportamental
+                    Perfil Comportamental & Clínico
                   </span>
                 </div>
 
-                <div className="space-y-3 p-5 rounded-xl border border-border/40 bg-muted/10">
-                  <span className="text-xs font-bold uppercase tracking-wide text-foreground block">Estilo de Viagem</span>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    {["Econômica", "Conforto", "Premium / Luxo"].map((style) => {
-                      const isSelected = (formData.notes || "").includes(style);
-                      return (
-                        <button
-                          type="button"
-                          key={style}
-                          onClick={() => {
-                            const updated = `${formData.notes || ""}\nEstilo: ${style}`.trim();
-                            setFormData((prev) => ({ ...prev, notes: updated }));
-                            toast.success(`Estilo selecionado: ${style}`);
-                          }}
-                          className={cn(
-                            "h-11 min-h-11 p-2 rounded-lg border text-center text-xs font-medium cursor-pointer transition-colors focus-visible:ring-2 focus-visible:ring-primary",
-                            isSelected
-                              ? "border-primary bg-primary/10 text-primary font-bold"
-                              : "border-border/60 bg-card text-foreground hover:bg-muted/40"
-                          )}
-                        >
-                          {style}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
+                <AnamneseDocEditor
+                  initialData={anamneseData}
+                  history={anamneseHistory}
+                  clientName={formData.name || lead.full_name || "Passageiro"}
+                  destination={formData.destination || lead.destination || "Destino a definir"}
+                  onSave={async (nextData, newVersionTitle) => {
+                    setAnamneseData(nextData);
+                    let nextHistory = anamneseHistory;
+                    if (newVersionTitle) {
+                      const newRecord: AnamneseVersionRecord = {
+                        id: `ver-${Date.now()}`,
+                        versionTitle: newVersionTitle,
+                        savedAt: new Date().toISOString(),
+                        authorName: tenantIdentity.companyName || "Consultor",
+                        data: nextData,
+                      };
+                      nextHistory = [newRecord, ...anamneseHistory];
+                      setAnamneseHistory(nextHistory);
+                    }
 
-                <div className="space-y-3 p-5 rounded-xl border border-border/40 bg-muted/10">
-                  <span className="text-xs font-bold uppercase tracking-wide text-foreground block">Preferência de Hospedagem</span>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    {["Hotel Central", "Resort All-Inclusive", "Pousada Boutique"].map((h) => {
-                      const isSelected = (formData.notes || "").includes(h);
-                      return (
-                        <button
-                          type="button"
-                          key={h}
-                          onClick={() => {
-                            const updated = `${formData.notes || ""}\nHospedagem: ${h}`.trim();
-                            setFormData((prev) => ({ ...prev, notes: updated }));
-                            toast.success(`Hospedagem selecionada: ${h}`);
-                          }}
-                          className={cn(
-                            "h-11 min-h-11 p-2 rounded-lg border text-center text-xs font-medium cursor-pointer transition-colors focus-visible:ring-2 focus-visible:ring-primary",
-                            isSelected
-                              ? "border-primary bg-primary/10 text-primary font-bold"
-                              : "border-border/60 bg-card text-foreground hover:bg-muted/40"
-                          )}
-                        >
-                          {h}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="space-y-3 p-5 rounded-xl border border-border/40 bg-muted/10">
-                  <span className="text-xs font-bold uppercase tracking-wide text-foreground block">Preferência de Voo & Bagagem</span>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    {["Assento Janela", "Assento Corredor", "Bagagem Despachada (23kg)"].map((p) => {
-                      const isSelected = (formData.notes || "").includes(p);
-                      return (
-                        <button
-                          type="button"
-                          key={p}
-                          onClick={() => {
-                            const updated = `${formData.notes || ""}\nPreferencia: ${p}`.trim();
-                            setFormData((prev) => ({ ...prev, notes: updated }));
-                            toast.success(`Preferência selecionada: ${p}`);
-                          }}
-                          className={cn(
-                            "h-11 min-h-11 p-2 rounded-lg border text-center text-xs font-medium cursor-pointer transition-colors focus-visible:ring-2 focus-visible:ring-primary",
-                            isSelected
-                              ? "border-primary bg-primary/10 text-primary font-bold"
-                              : "border-border/60 bg-card text-foreground hover:bg-muted/40"
-                          )}
-                        >
-                          {p}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="flex justify-end pt-2">
-                  <Button
-                    type="button"
-                    disabled={isSaving}
-                    onClick={handleSaveForm}
-                    className="h-11 min-h-11 px-5 text-xs font-bold rounded-lg bg-primary text-primary-foreground cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    {isSaving ? "Salvando..." : "Salvar Anamnese"}
-                  </Button>
-                </div>
+                    await onSaveLead({
+                      ...formData,
+                      notes: nextData.consultantNotes || formData.notes,
+                      custom_fields: {
+                        ...(lead.custom_fields || {}),
+                        tags: formData.tags,
+                        reminders,
+                        next_followup_at: followUpAt,
+                        anamnese_data: nextData,
+                        anamnese_history: nextHistory,
+                      },
+                    });
+                  }}
+                />
               </div>
             )}
 
-            {/* 8. DOSSIÊ CLIENTE 360° */}
+            {/* 8. PERFIL DO CLIENTE */}
             {(activeSection === "all" || activeSection === "customer360") && (
               <div id="section-customer360" className="space-y-6">
                 <div className="flex items-center justify-between pb-2 border-b border-border/40">
                   <div className="flex items-center gap-2">
                     <UserCheck className="size-4 text-primary" />
                     <h3 className="font-bold text-xs uppercase tracking-wide text-foreground">
-                      Cliente da Carteira 360°
+                      Perfil do Cliente
                     </h3>
                   </div>
-                  <Badge variant="outline" className="text-2xs font-mono">
-                    {customer360Data?.customer ? "Cliente Ativo" : "Não Promovido"}
-                  </Badge>
+                  <div className="flex items-center gap-2">
+                    {crmCustomer && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setIsQuickProfileOpen(true)}
+                        className="h-11 sm:min-h-8 sm:h-8 px-3 text-xs font-semibold gap-2 border-primary/30 text-primary hover:bg-primary/10 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
+                      >
+                        <UserCheck className="size-3.5" />
+                        <span>Edição Rápida & Foto</span>
+                      </Button>
+                    )}
+                    <Badge variant="outline" className="text-2xs font-mono">
+                      {crmCustomer ? "Cliente Ativo" : "Não Promovido"}
+                    </Badge>
+                  </div>
                 </div>
 
                 {customer360Data?.customer ? (
                   <div className="space-y-5">
-                    <div className="p-5 rounded-xl border border-border/40 bg-muted/10 space-y-3">
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-foreground text-sm">
-                          {customer360Data.customer.full_name || customer360Data.customer.name || formData.name}
-                        </span>
-                        <Badge variant="outline" className="font-mono text-xs">
-                          Score: {customer360Data.customer.score || 100} pts
-                        </Badge>
-                      </div>
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-2xs text-muted-foreground">
-                        <div>CPF: <strong className="text-foreground font-mono">{customer360Data.customer.document || "Não informado"}</strong></div>
-                        <div>Cidade: <strong className="text-foreground">{customer360Data.customer.city || "Não informada"}</strong></div>
-                        <div>Viagens: <strong className="text-foreground font-mono">{customer360Data.trips?.length || 0}</strong></div>
-                        <div>Contratos: <strong className="text-foreground font-mono">{customer360Data.contracts?.length || 0}</strong></div>
-                        <div>Atendimentos: <strong className="text-foreground font-mono">{(customer360Data.otherLeads?.length || 0) + 1}</strong></div>
-                        <div>Chamados SOS: <strong className="text-foreground font-mono">{customer360Data.incidents?.length || 0}</strong></div>
-                      </div>
-                    </div>
-
-                    {/* Dossiê Imprimível */}
-                    <Customer360PrintableDossier
+                    <Customer360EditableCard
                       customer={{
                         id: customer360Data.customer.id,
-                        fullName: customer360Data.customer.full_name || customer360Data.customer.name || "Cliente",
+                        fullName: customer360Data.customer.full_name || customer360Data.customer.name || formData.name,
                         taxId: customer360Data.customer.document || null,
-                        email: customer360Data.customer.email || null,
+                        email: sanitizeCustomerEmail(customer360Data.customer.email),
                         phone: customer360Data.customer.phone || null,
                         city: customer360Data.customer.city || null,
+                        state: customer360Data.customer.state || null,
+                        birthDate: customer360Data.customer.birth_date || null,
+                        notes: customer360Data.customer.notes || null,
+                        score: typeof customer360Data.customer.score === "number" ? customer360Data.customer.score : undefined,
+                      }}
+                      destination={formData.destination}
+                      travelDate={formData.travel_start}
+                      travelers={travelerDossiers}
+                      onSaveCustomer={async (updated) => {
+                        await updateCustomer({
+                          data: {
+                            id: customer360Data.customer.id,
+                            fullName: updated.fullName,
+                            document: updated.taxId,
+                            email: updated.email,
+                            phone: updated.phone,
+                            city: updated.city,
+                            state: updated.state,
+                            birthDate: updated.birthDate,
+                            notes: updated.notes,
+                          },
+                        });
+                        queryClient.invalidateQueries({ queryKey: ["crm-leads"] });
+                        queryClient.invalidateQueries({ queryKey: ["customer-360", lead.id] });
                       }}
                     />
                   </div>
@@ -3306,11 +6234,12 @@ export function TourismPipeCardDossier({
                     </div>
                     <Button
                       type="button"
-                      onClick={() => onPromoteToCustomer(lead.id)}
+                      disabled={isPromoting}
+                      onClick={handlePromoteLead}
                       className="h-11 min-h-11 px-5 text-xs font-bold gap-2 bg-primary text-primary-foreground rounded-lg cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <UserPlus className="size-4" />
-                      <span>Promover Titular a Cliente da Carteira 360°</span>
+                      <span>{isPromoting ? "Promovendo..." : "Promover Titular a Cliente da Carteira 360°"}</span>
                     </Button>
                   </div>
                 )}
@@ -3380,7 +6309,7 @@ export function TourismPipeCardDossier({
                       Selecione um modelo padronizado configurado para vincular e coletar aceite com telemetria militar.
                     </p>
                   </div>
-                  <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap shrink-0">
+                  <div className="flex items-center gap-2 flex-wrap min-w-0">
                     <Select value={selectedTemplateToBind} onValueChange={setSelectedTemplateToBind}>
                       <SelectTrigger className="h-11 min-h-11 w-full sm:w-64 text-xs rounded-lg border border-border/60 bg-background focus-visible:ring-2 focus-visible:ring-ring">
                         <SelectValue placeholder="Selecione um template..." />
@@ -3427,22 +6356,22 @@ export function TourismPipeCardDossier({
                     return (
                       <div
                         key={pKey}
-                        className="p-4 rounded-xl border border-border/50 bg-muted/20 space-y-3 text-xs"
+                        className="p-4 rounded-xl border border-border bg-muted space-y-3 text-xs"
                       >
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-border/40">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-border">
                           <div className="space-y-1 min-w-0">
                             <div className="flex items-center gap-2 flex-wrap">
-                              <span className="font-bold text-foreground text-sm truncate">
+                              <span className="font-bold text-foreground text-sm line-clamp-2 text-anti-truncate">
                                 {canonical.title}
                               </span>
                               <Badge
                                 variant="outline"
                                 className={
                                   isAccepted
-                                    ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-bold border-emerald-500/30 text-3xs gap-1"
+                                    ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 font-bold border-emerald-300 dark:border-emerald-800 text-3xs gap-1"
                                     : isRevoked
-                                    ? "bg-destructive/10 text-destructive border-destructive/20 text-3xs"
-                                    : "bg-warning/10 text-warning border-warning/30 text-3xs"
+                                    ? "bg-destructive text-destructive-foreground border-destructive text-3xs"
+                                    : "bg-muted text-warning-strong border-border text-3xs"
                                 }
                               >
                                 {isAccepted ? (
@@ -3495,7 +6424,8 @@ export function TourismPipeCardDossier({
                                   type="button"
                                   variant="outline"
                                   onClick={() => {
-                                    if (!cleanPhone) {
+                                    const waPhone = formatWhatsAppWaMePhone(cleanPhone);
+                                    if (!waPhone) {
                                       toast.error("Lead sem telefone cadastrado.");
                                       return;
                                     }
@@ -3503,7 +6433,7 @@ export function TourismPipeCardDossier({
                                     const msg = encodeURIComponent(
                                       `Olá, ${formData.name.split(" ")[0]}! Por favor, assine o termo obrigatório (${canonical.title}) pelo link seguro: ${singleUrl}`
                                     );
-                                    window.open(`https://wa.me/55${cleanPhone}?text=${msg}`, "_blank");
+                                    window.open(`https://wa.me/${waPhone}?text=${msg}`, "_blank");
                                   }}
                                   className="h-11 min-h-11 px-3 text-xs font-semibold gap-2 border-border/60 hover:bg-muted cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
                                   title="Enviar este termo específico no WhatsApp"
@@ -3895,18 +6825,19 @@ export function TourismPipeCardDossier({
                       type="button"
                       variant="outline"
                       size="sm"
-                      onClick={() => setIsPdfModalOpen(true)}
+                      onClick={() => openUnifiedDocumentStudio("dossier_form_doc", "anamnese_embarque")}
                       className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 border-border/60 hover:bg-muted cursor-pointer"
                     >
                       <Plus className="size-3.5" />
-                      <span>Criar Documento A4</span>
+                      <span>Criar no Studio</span>
                     </Button>
                   </div>
                 </div>
 
-                <div
+                <button
+                  type="button"
                   onClick={() => document.getElementById("card-pipefy-file-upload")?.click()}
-                  className="border border-dashed border-border/60 rounded-xl p-6 text-center space-y-2 bg-card hover:bg-muted/20 transition-colors cursor-pointer"
+                  className="w-full min-h-11 border border-dashed border-border/60 rounded-xl p-6 text-center space-y-2 bg-card hover:bg-muted/20 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <Upload className="size-6 text-muted-foreground mx-auto" />
                   <p className="text-xs font-medium text-foreground">
@@ -3915,7 +6846,7 @@ export function TourismPipeCardDossier({
                   <p className="text-2xs text-muted-foreground">
                     Suporta PDFs de passagens, contratos, vouchers, reservas de hotéis e imagens
                   </p>
-                </div>
+                </button>
 
                 {Array.isArray(cardAttachments) && cardAttachments.length > 0 ? (
                   <div className="space-y-2">
@@ -3935,25 +6866,67 @@ export function TourismPipeCardDossier({
                               type="button"
                               variant="outline"
                               size="sm"
-                              onClick={() => {
-                                setViewingDocument(att);
-                                setIsViewingDocEditing(false);
-                              }}
+                              onClick={() =>
+                                openUnifiedDocumentStudio(
+                                  att.archetype || "dossier_form_doc",
+                                  att.templateKey,
+                                  att,
+                                )
+                              }
                               className="h-11 min-h-11 px-3 text-xs font-semibold gap-2 border-border/60 hover:bg-muted cursor-pointer"
                             >
                               <Eye className="size-3.5 text-primary" />
-                              <span>Abrir Editor A4</span>
+                              <span>Abrir no Studio</span>
                             </Button>
                           ) : att.url ? (
-                            <a
-                              href={att.url}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="h-11 min-h-11 px-3 text-xs text-primary hover:underline font-semibold flex items-center gap-1"
-                            >
-                              <span>Abrir</span>
-                              <ExternalLink className="size-3" />
-                            </a>
+                            <div className="flex items-center gap-2">
+                              <a
+                                href={att.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="h-11 min-h-11 px-3 text-xs text-primary hover:underline font-semibold flex items-center gap-1"
+                              >
+                                <span>Abrir</span>
+                                <ExternalLink className="size-3" />
+                              </a>
+                              {(att.type?.includes("pdf") || att.name?.toLowerCase().endsWith(".pdf") || att.type?.includes("image")) && (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={async () => {
+                                    setQuoteOcrFileName(att.name);
+                                    setQuoteOcrFileMime(att.type || "application/pdf");
+                                    setQuoteOcrBase64("");
+                                    setIsQuoteOcrModalOpen(true);
+                                    if (att.url) {
+                                      try {
+                                        const resp = await fetch(att.url);
+                                        if (!resp.ok) throw new Error("Não foi possível baixar o anexo para OCR.");
+                                        const blob = await resp.blob();
+                                        const b64 = await new Promise<string>((resolve, reject) => {
+                                          const reader = new FileReader();
+                                          reader.onload = () => {
+                                            const raw = String(reader.result || "");
+                                            resolve(raw.includes(",") ? raw.split(",")[1] || "" : raw);
+                                          };
+                                          reader.onerror = () => reject(new Error("Falha ao ler anexo para OCR."));
+                                          reader.readAsDataURL(blob);
+                                        });
+                                        setQuoteOcrBase64(b64);
+                                      } catch (err: any) {
+                                        toast.error(err?.message || "Selecione o arquivo manualmente para executar o OCR.");
+                                      }
+                                    }
+                                  }}
+                                  className="h-11 min-h-11 px-3 text-xs font-semibold gap-2 border-primary/30 text-primary hover:bg-primary/5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                  title="Extrair dados desta cotação com OCR para preencher o card"
+                                >
+                                  <ScanLine className="size-4" />
+                                  <span>Escanear OCR</span>
+                                </Button>
+                              )}
+                            </div>
                           ) : null}
                           <Button
                             type="button"
@@ -3992,53 +6965,27 @@ export function TourismPipeCardDossier({
                   </span>
                 </div>
 
-                <div className="space-y-2">
-                  <Textarea
-                    rows={2}
-                    value={newComment}
-                    onChange={(e) => setNewComment(e.target.value)}
-                    placeholder="Escreva uma observação interna ou registro de contato com o passageiro..."
-                    className="text-xs rounded-lg"
-                  />
-                  <div className="flex justify-end">
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={handleAddComment}
-                      disabled={!newComment.trim()}
-                      className="h-11 min-h-11 px-4 text-xs font-bold bg-primary text-primary-foreground rounded-lg cursor-pointer"
-                    >
-                      <Send className="size-3 mr-2" />
-                      <span>Registrar Nota</span>
-                    </Button>
-                  </div>
-                </div>
+                <LeadActivityTimeline
+                  leadId={lead.id}
+                  legacyComments={internalComments}
+                  onActivityChanged={() =>
+                    queryClient.invalidateQueries({ queryKey: ["crm-leads"] })
+                  }
+                />
 
-                <div className="space-y-3 pt-2">
-                  {internalComments.map((comm) => (
-                    <div
-                      key={comm.id}
-                      className="p-4 rounded-lg border border-border/50 bg-card space-y-1 text-xs"
-                    >
-                      <div className="flex items-center justify-between text-2xs text-muted-foreground">
-                        <span className="font-bold text-foreground">{comm.author}</span>
-                        <span className="font-mono">{comm.date}</span>
-                      </div>
-                      <p className="text-muted-foreground leading-relaxed whitespace-pre-line">{comm.text}</p>
-                    </div>
-                  ))}
-
-                  <div className="p-3 rounded-lg border border-border/40 bg-muted/30 flex items-center justify-between text-2xs text-muted-foreground font-mono">
-                    <span>Card criado no funil</span>
-                    <span>{lead.created_at ? new Date(lead.created_at).toLocaleDateString("pt-BR") : "Recentemente"}</span>
-                  </div>
+                <div className="p-3 rounded-lg border border-border/40 bg-muted/30 flex items-center justify-between text-2xs text-muted-foreground font-mono">
+                  <span>Card criado no funil</span>
+                  <span>{lead.created_at ? new Date(lead.created_at).toLocaleDateString("pt-BR") : "Recentemente"}</span>
                 </div>
               </div>
             )}
           </div>
 
-          {/* ══════════ COLUNA DIREITA (GOVERNANÇA DE FASE & SIDECAR - 35%) ══════════ */}
-          <div className="lg:col-span-4 space-y-5">
+          {/* ══════════ COLUNA DIREITA (GOVERNANÇA DE FASE & SIDECAR) ══════════ */}
+          <div
+            ref={sidecarColRef}
+            className="dossier-sidecar-pane overscroll-contain scrollbar-waesy space-y-5 pb-16"
+          >
             {/* GOVERNANÇA DA FASE ATUAL */}
             <div className="p-4 rounded-xl border border-border/60 bg-card space-y-3">
               <span className="text-2xs font-bold uppercase tracking-wide text-muted-foreground block">
@@ -4054,7 +7001,37 @@ export function TourismPipeCardDossier({
                 <Label className="text-2xs font-semibold text-muted-foreground">Responsável da Etapa</Label>
                 <Select
                   value={formData.assigned_to || "none"}
-                  onValueChange={(val) => setFormData((prev) => ({ ...prev, assigned_to: val === "none" ? "" : val }))}
+                  onValueChange={async (val) => {
+                    const prevOwner = formData.assigned_to;
+                    const nextOwner = val === "none" ? "" : val;
+                    setFormData((prev) => ({ ...prev, assigned_to: nextOwner }));
+                    try {
+                      const res = await transferLead({
+                        data: {
+                          leadId: lead.id,
+                          newOwnerId: val === "none" ? null : val,
+                        },
+                      });
+                      if (!res.unchanged) {
+                        queryClient.invalidateQueries({
+                          queryKey: ["lead-activities", lead.id],
+                        });
+                        queryClient.invalidateQueries({
+                          queryKey: ["crm-leads"],
+                        });
+                        toast.success(
+                          `Responsável alterado para ${res.toName || "Sem responsável"}`
+                        );
+                      }
+                    } catch (err: unknown) {
+                      setFormData((prev) => ({ ...prev, assigned_to: prevOwner }));
+                      toast.error(
+                        err instanceof Error
+                          ? err.message
+                          : "Falha ao transferir responsável."
+                      );
+                    }
+                  }}
                 >
                   <SelectTrigger className="h-10 text-xs rounded-lg">
                     <SelectValue placeholder="Selecione consultor..." />
@@ -4074,10 +7051,15 @@ export function TourismPipeCardDossier({
               {nextStage && (
                 <Button
                   type="button"
-                  onClick={() => {
+                  onClick={async () => {
+                    const prevStatus = formData.status;
                     setFormData((prev) => ({ ...prev, status: nextStage.id }));
-                    onMoveStage(lead.id, nextStage.id);
-                    toast.success(`Card avançado para ${nextStage.title}!`);
+                    try {
+                      await onMoveStage(lead.id, nextStage.id);
+                    } catch (err: any) {
+                      setFormData((prev) => ({ ...prev, status: prevStatus }));
+                      toast.error(err?.message || "Erro ao avançar fase do card.");
+                    }
                   }}
                   className="w-full h-11 min-h-11 rounded-lg text-xs font-bold gap-2 bg-primary text-primary-foreground shadow-xs cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
                 >
@@ -4093,65 +7075,142 @@ export function TourismPipeCardDossier({
                 Contato & Atendimento
               </span>
               <div className="space-y-2 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Telefone:</span>
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-foreground">{formData.phone || "Não informado"}</span>
+                <div className="flex items-center justify-between gap-2 min-w-0">
+                  <span className="text-muted-foreground shrink-0">Telefone:</span>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="font-mono text-foreground truncate">{formData.phone || "Não informado"}</span>
                     {cleanPhone && (
                       <button
                         type="button"
                         onClick={() => window.open(whatsappUrl, "_blank")}
-                        className="text-emerald-600 hover:text-emerald-700 p-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 rounded"
-                        title="Abrir no WhatsApp"
+                        className="text-primary hover:bg-muted size-11 min-h-11 min-w-11 inline-flex items-center justify-center shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg"
+                        title="Abrir no WhatsApp Web (Manual)"
                       >
-                        <MessageSquare className="size-3.5" />
+                        <MessageSquare className="size-4" />
                       </button>
                     )}
                   </div>
                 </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">E-mail:</span>
-                  <span className="text-foreground truncate max-w-44">{formData.email || "Não informado"}</span>
+                <div className="flex items-center justify-between gap-2 min-w-0">
+                  <span className="text-muted-foreground shrink-0">E-mail:</span>
+                  <span className="text-foreground truncate min-w-0 text-right">{formData.email || "Não informado"}</span>
                 </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Canal de Origem:</span>
-                  <Badge variant="outline" className="text-3xs uppercase font-mono">
+                <div className="flex items-center justify-between gap-2 min-w-0">
+                  <span className="text-muted-foreground shrink-0">Canal de Origem:</span>
+                  <Badge variant="outline" className="text-3xs uppercase font-mono shrink-0">
                     {formData.source || "balcao"}
                   </Badge>
                 </div>
               </div>
             </div>
 
+            <CustomerEmailHistoryPanel
+              storeId={storeId}
+              customerId={lead.id}
+              customerEmail={formData.email || lead.email || null}
+              pnrLocator={lead.custom_fields?.pnr_locator || null}
+            />
+
             {/* RESUMO DA VIAGEM */}
             <div className="p-4 rounded-xl border border-border/60 bg-card space-y-3">
-              <span className="font-bold text-xs uppercase tracking-wide text-foreground block pb-1 border-b border-border/40">
-                Resumo da Viagem
-              </span>
+              <div className="flex items-center justify-between gap-2 pb-1 border-b border-border/40">
+                <span className="font-bold text-xs uppercase tracking-wide text-foreground">
+                  Resumo da Viagem
+                </span>
+                {(roomOccupancies.reduce((s, r) => s + (r.adultsCount || 1) + (r.childrenAges?.length || 0), 0) >= 10 ||
+                  Boolean(lead.custom_fields?.is_group_excursion)) && (
+                  <Badge variant="secondary" className="text-3xs font-semibold">
+                    Grupo / Excursão
+                  </Badge>
+                )}
+              </div>
               <div className="space-y-2 text-xs">
-                <div className="flex items-center justify-between">
+                {lead.custom_fields?.origin_city && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground">Origem:</span>
+                    <span className="text-foreground font-medium text-right truncate">
+                      {String(lead.custom_fields.origin_city)}
+                    </span>
+                  </div>
+                )}
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-muted-foreground">Destino:</span>
-                  <strong className="text-foreground">{formData.destination || "A definir"}</strong>
+                  <strong className="text-foreground text-right truncate">{formData.destination || "A definir"}</strong>
                 </div>
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-muted-foreground">Orçamento Estimado:</span>
                   <strong className="text-foreground font-mono">{formatMoney(formData.estimated_value_cents || 0)}</strong>
                 </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Passageiros:</span>
-                  <span className="text-foreground font-mono">
-                    {formData.pax_adults} Adulto(s)
-                    {formData.pax_children > 0 ? `, ${formData.pax_children} Criança(s)` : ""}
-                    {formData.pax_infants > 0 ? `, ${formData.pax_infants} Bebê(s)` : ""}
-                  </span>
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground">Quartos e Hóspedes:</span>
+                    <span className="text-foreground font-mono text-right">
+                      {roomOccupancies.length} {roomOccupancies.length === 1 ? "qto" : "qtos"} · {formData.pax_adults} adt
+                      {formData.pax_children > 0 ? ` · ${formData.pax_children} cri` : ""}
+                    </span>
+                  </div>
+                  {roomOccupancies.length > 0 && (
+                    <div className="space-y-1 pt-1">
+                      {roomOccupancies.map((rm, idx) => (
+                        <p key={idx} className="text-2xs text-muted-foreground font-mono">
+                          {rm.roomLabel || `Quarto ${idx + 1}`}: {rm.adultsCount} adt
+                          {rm.childrenAges && rm.childrenAges.length > 0
+                            ? ` · ${rm.childrenAges.length} cri (${rm.childrenAges.join(", ")}a)`
+                            : ""}
+                        </p>
+                      ))}
+                    </div>
+                  )}
                 </div>
+                {lead.custom_fields?.meal_plan && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground">Regime:</span>
+                    <span className="text-foreground font-medium">{String(lead.custom_fields.meal_plan)}</span>
+                  </div>
+                )}
+                {lead.custom_fields?.trip_reason && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground">Motivo:</span>
+                    <span className="text-foreground font-medium">{String(lead.custom_fields.trip_reason)}</span>
+                  </div>
+                )}
                 {formData.travel_start && (
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="text-muted-foreground">Período:</span>
                     <span className="text-foreground font-mono text-2xs">
                       {formData.travel_start} até {formData.travel_end || "A definir"}
                     </span>
                   </div>
                 )}
+                {(() => {
+                  const sc = (lead.sondagem_checklist || lead.custom_fields?.sondagem_checklist) as Record<string, any> | undefined;
+                  if (!sc || typeof sc !== "object") return null;
+                  const pillars = [
+                    { label: "Aonde", done: Boolean(sc.aonde?.completed ?? sc.ambiente?.completed ?? sc.ambiente === true) },
+                    { label: "Agenda", done: Boolean(sc.agenda?.completed ?? sc.prazo?.completed ?? sc.prazo === true) },
+                    { label: "Composição", done: Boolean(sc.acompanhantes?.completed ?? sc.composicao?.completed ?? sc.composicao === true) },
+                    { label: "Orçamento", done: Boolean(sc.alvo?.completed ?? sc.orcamento?.completed ?? sc.orcamento === true) },
+                  ];
+                  if (!pillars.some((p) => p.done)) return null;
+                  return (
+                    <div className="pt-2 border-t border-border/40 space-y-1">
+                      <span className="text-2xs font-semibold text-muted-foreground block">
+                        Sondagem 4 As
+                      </span>
+                      <div className="flex flex-wrap gap-1">
+                        {pillars.map((p) => (
+                          <Badge
+                            key={p.label}
+                            variant={p.done ? "secondary" : "outline"}
+                            className="text-3xs font-medium"
+                          >
+                            {p.label}: {p.done ? "OK" : "Pendente"}
+                          </Badge>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             </div>
 
@@ -4162,23 +7221,54 @@ export function TourismPipeCardDossier({
                   Carteira de Clientes
                 </span>
                 <Badge variant="outline" className="text-3xs font-mono border-border/60">
-                  {customer360Data?.customer ? "Vinculado" : "Pendente"}
+                  {crmCustomer ? "Vinculado" : "Pendente"}
                 </Badge>
               </div>
-              {customer360Data?.customer ? (
-                <div className="space-y-2 text-2xs text-muted-foreground">
-                  <div className="flex justify-between">
-                    <span>Documento:</span>
-                    <strong className="text-foreground font-mono">{customer360Data.customer.document || "CPF não informado"}</strong>
+              {crmCustomer ? (
+                <div className="space-y-3 text-2xs text-muted-foreground">
+                  <div className="flex items-center gap-3">
+                    <div className="size-10 rounded-xl bg-muted border border-border flex items-center justify-center shrink-0 overflow-hidden font-bold text-xs text-foreground">
+                      {crmCustomer.avatar_url ? (
+                        <img
+                          src={crmCustomer.avatar_url}
+                          alt={crmCustomer.full_name || formData.name}
+                          className="size-full object-cover"
+                        />
+                      ) : (
+                        (formData.name || "CL").slice(0, 2).toUpperCase()
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="font-bold text-xs text-foreground truncate">
+                        {crmCustomer.full_name || crmCustomer.name || formData.name}
+                      </p>
+                      <p className="text-3xs font-mono text-muted-foreground truncate">
+                        {crmCustomer.document || "CPF não informado"}
+                      </p>
+                    </div>
                   </div>
-                  <div className="flex justify-between">
-                    <span>Score de Crédito:</span>
-                    <strong className="text-foreground font-mono">{customer360Data.customer.score || 100} pts</strong>
+                  <div className="space-y-2 pt-1 border-t border-border/30">
+                    <div className="flex justify-between">
+                      <span>Score de Crédito:</span>
+                      <strong className="text-foreground font-mono">
+                        {typeof crmCustomer.score === "number" ? `${crmCustomer.score} pts` : "Não avaliado"}
+                      </strong>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Viagens Concluídas:</span>
+                      <strong className="text-foreground font-mono">{customer360Data?.trips?.length || 0}</strong>
+                    </div>
                   </div>
-                  <div className="flex justify-between">
-                    <span>Viagens Concluídas:</span>
-                    <strong className="text-foreground font-mono">{customer360Data.trips?.length || 0}</strong>
-                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setIsQuickProfileOpen(true)}
+                    className="w-full min-h-11 sm:min-h-8 sm:h-8 px-3 text-xs font-semibold rounded-lg border-border/60 hover:bg-muted cursor-pointer gap-2"
+                  >
+                    <UserCheck className="size-3.5 text-primary" />
+                    <span>Editar Perfil do Cliente</span>
+                  </Button>
                 </div>
               ) : (
                 <div className="text-center py-2 space-y-2">
@@ -4187,10 +7277,11 @@ export function TourismPipeCardDossier({
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => onPromoteToCustomer(lead.id)}
+                    disabled={isPromoting}
+                    onClick={handlePromoteLead}
                     className="h-11 min-h-11 px-3 text-xs font-semibold rounded-lg border-border/60 hover:bg-muted cursor-pointer"
                   >
-                    Promover a Cliente
+                    {isPromoting ? "Promovendo..." : "Promover a Cliente"}
                   </Button>
                 </div>
               )}
@@ -4210,7 +7301,7 @@ export function TourismPipeCardDossier({
                   {checklistGroups.reduce((acc, g) => acc + g.items.length, 0)}
                 </span>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Button
                   type="button"
                   variant="outline"
@@ -4219,372 +7310,148 @@ export function TourismPipeCardDossier({
                     setActiveSection("checklists");
                     setIsCreatingChecklist(true);
                   }}
-                  className="flex-1 h-11 min-h-11 rounded-lg text-xs font-semibold gap-2 border-border/60 hover:bg-muted cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                  className="flex-1 min-w-32 h-11 min-h-11 rounded-lg text-xs font-semibold gap-2 border-border/60 hover:bg-muted cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <Plus className="size-3.5" />
-                  <span>Novo Checklist</span>
+                  <Plus className="size-3.5 shrink-0" />
+                  <span className="truncate">Novo Checklist</span>
                 </Button>
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
                   onClick={() => setActiveSection("attachments")}
-                  className="flex-1 h-11 min-h-11 rounded-lg text-xs font-semibold gap-2 border-border/60 hover:bg-muted cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                  className="flex-1 min-w-32 h-11 min-h-11 rounded-lg text-xs font-semibold gap-2 border-border/60 hover:bg-muted cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <Paperclip className="size-3.5" />
-                  <span>Anexar Arquivo</span>
+                  <Paperclip className="size-3.5 shrink-0" />
+                  <span className="truncate">Anexar Arquivo</span>
                 </Button>
               </div>
             </div>
 
-            {/* APRESENTAÇÃO COMERCIAL IA (SLIDE 16:9) */}
+            {/* APRESENTAÇÃO COMERCIAL & STUDIO DE SLIDES 16:9 */}
             <div className="p-4 rounded-xl border border-border/60 bg-card space-y-3">
-              <div className="flex items-center gap-2 pb-1 border-b border-border/40">
-                <Sparkles className="size-4 text-primary" />
-                <h4 className="font-bold text-xs uppercase tracking-wide text-foreground">
-                  Apresentação Comercial IA
-                </h4>
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-border/40">
+                <div className="flex items-center gap-2 min-w-0">
+                  <FileText className="size-4 text-primary shrink-0" />
+                  <h4 className="font-bold text-xs uppercase tracking-wide text-foreground">
+                    Studio de Apresentações & Lâminas
+                  </h4>
+                </div>
+                <Badge variant="outline" className="text-2xs shrink-0">
+                  Brand Kit + PDF
+                </Badge>
               </div>
               <p className="text-2xs text-muted-foreground leading-relaxed">
-                Transforma as informações deste lead em uma apresentação visual executiva (clima, câmbio, atrações, visto e valores) para encantar o cliente.
+                Escolha o template visual (Deck 16:9, Luxury Dark, Bento Grid ou Pré-Embarque), aplique a logo e cores da empresa, edite cada slide e baixe em PDF.
               </p>
+              <div className="dossier-sidecar-btn-grid">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() =>
+                    openUnifiedDocumentStudio("presentation_deck", "apresentacao_comercial_169")
+                  }
+                  className="h-11 min-h-11 text-2xs font-bold px-3 justify-start gap-2 cursor-pointer"
+                >
+                  <FileText className="size-3.5 text-primary shrink-0" />
+                  <span className="truncate">Deck Executivo 16:9</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() =>
+                    openUnifiedDocumentStudio("presentation_deck", "apresentacao_bento_169")
+                  }
+                  className="h-11 min-h-11 text-2xs font-bold px-3 justify-start gap-2 cursor-pointer"
+                >
+                  <FileText className="size-3.5 text-primary shrink-0" />
+                  <span className="truncate">Lâmina Bento Grid</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() =>
+                    openUnifiedDocumentStudio("presentation_deck", "apresentacao_luxo_dark_169")
+                  }
+                  className="h-11 min-h-11 text-2xs font-bold px-3 justify-start gap-2 cursor-pointer"
+                >
+                  <FileText className="size-3.5 text-primary shrink-0" />
+                  <span className="truncate">Deck Luxury Dark</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() =>
+                    openUnifiedDocumentStudio("presentation_deck", "guia_pre_embarque_169")
+                  }
+                  className="h-11 min-h-11 text-2xs font-bold px-3 justify-start gap-2 cursor-pointer"
+                >
+                  <FileText className="size-3.5 text-primary shrink-0" />
+                  <span className="truncate">Guia Pré-Embarque</span>
+                </Button>
+              </div>
               <Button
                 type="button"
                 onClick={handleGeneratePresentation}
-                className="w-full h-11 min-h-11 text-xs font-bold rounded-lg border border-border/60 hover:bg-muted text-foreground cursor-pointer flex items-center justify-center gap-2"
-                variant="outline"
+                className="w-full h-11 min-h-11 text-xs font-bold rounded-lg cursor-pointer flex items-center justify-center gap-2"
+                variant="default"
               >
-                <Sparkles className="size-3.5 text-primary" />
-                <span>Visualizar Apresentação IA</span>
+                <FileText className="size-3.5" />
+                <span>Abrir Builder de Apresentação & PDF</span>
               </Button>
             </div>
 
-            {/* GERADOR DE DOCUMENTOS A4 TIMBRADOS */}
+            {/* STUDIO DE DOCUMENTOS, PROPOSTAS, CONTRATOS & VOUCHERS */}
             <div className="p-4 rounded-xl border border-border/60 bg-card space-y-3">
               <div className="flex items-center gap-2 pb-1 border-b border-border/40">
                 <FileCode className="size-4 text-primary" />
                 <h4 className="font-bold text-xs uppercase tracking-wide text-foreground">
-                  Documentos & Modelos A4
+                  Studio Unificado de Documentos
                 </h4>
               </div>
               <p className="text-2xs text-muted-foreground leading-relaxed">
-                Gere propostas timbradas, fichas médicas de embarque, minutas contratuais e vouchers oficiais com preenchimento dinâmico.
+                Abra o editor visual em tempo real com campos avançados, painel CMS e exportação em PDF, Word, HTML, PNG e Markdown.
               </p>
+              {isLoadingStoreSettings && !agency ? (
+                <Skeleton className="h-5 w-40 rounded-md" />
+              ) : (
+                <p className="text-xs font-medium text-muted-foreground">
+                  Emissor ativo: {tenantIdentity.companyName}
+                </p>
+              )}
               <Button
                 type="button"
-                onClick={() => setIsPdfModalOpen(true)}
+                onClick={() => openUnifiedDocumentStudio("dossier_form_doc", "anamnese_embarque")}
                 className="w-full h-11 min-h-11 text-xs font-bold rounded-lg border border-border/60 hover:bg-muted text-foreground cursor-pointer flex items-center justify-center gap-2"
                 variant="outline"
               >
-                <FileText className="size-3.5 text-primary" />
-                <span>Gerar Documento / Modelo A4</span>
+                <FileText className="size-4 text-primary" />
+                <span>Abrir Editor & Studio Visual</span>
               </Button>
+              <div className="dossier-sidecar-btn-grid">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => openUnifiedDocumentStudio("proposal_quote", "proposta_editorial_agency")}
+                  className="h-11 min-h-11 text-xs font-semibold border border-border/50"
+                >
+                  Proposta A4
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() =>
+                    openUnifiedDocumentStudio("contract_legal", "contract_intermediacao_turistica_completa")
+                  }
+                  className="h-11 min-h-11 text-xs font-semibold border border-border/50"
+                >
+                  Contrato
+                </Button>
+              </div>
             </div>
           </div>
         </div>
       </div>
-
-      {/* ── DIALOG 1: VISUALIZADOR & EDITOR A4 TIMBRADO (ESTILO WORD) ── */}
-      {viewingDocument && (
-        <Dialog open={Boolean(viewingDocument)} onOpenChange={() => setViewingDocument(null)}>
-          <DialogContent className="max-w-4xl max-h-screen overflow-y-auto p-6 bg-background border-border/60">
-            <DialogHeader className="pb-3 border-b border-border/40">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="space-y-1">
-                  <DialogTitle className="text-base font-bold text-foreground">
-                    {viewingDocument.docTitle || viewingDocument.name}
-                  </DialogTitle>
-                  <DialogDescription className="text-2xs text-muted-foreground">
-                    Visualizador e Editor Timbrado A4 com preenchimento em tempo real
-                  </DialogDescription>
-                </div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setIsViewingDocEditing((prev) => !prev)}
-                    className="h-11 min-h-11 px-3 text-xs font-semibold gap-2 border-border/60 hover:bg-muted cursor-pointer"
-                  >
-                    <Edit3 className="size-3.5" />
-                    <span>{isViewingDocEditing ? "Modo Visualização" : "Editar In-line"}</span>
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => window.print()}
-                    className="h-11 min-h-11 px-3 text-xs font-semibold gap-2 border-border/60 hover:bg-muted cursor-pointer"
-                  >
-                    <Printer className="size-3.5" />
-                    <span>Imprimir</span>
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      if (!cleanPhone) {
-                        toast.error("Lead sem telefone cadastrado.");
-                        return;
-                      }
-                      const msg = encodeURIComponent(
-                        `Olá, ${formData.name.split(" ")[0]}! Segue a minuta/documento da sua viagem (${viewingDocument.name}):\n\n${viewingDocument.docTitle || ""}\nDestino: ${formData.destination || ""}\nValor: ${formatMoney(formData.estimated_value_cents || 0)}`
-                      );
-                      window.open(`https://wa.me/55${cleanPhone}?text=${msg}`, "_blank");
-                    }}
-                    className="h-11 min-h-11 px-3 text-xs font-semibold gap-2 border-border/60 hover:bg-muted cursor-pointer"
-                  >
-                    <Send className="size-3.5 text-emerald-600" />
-                    <span>WhatsApp</span>
-                  </Button>
-                </div>
-              </div>
-            </DialogHeader>
-
-            {/* Folha A4 Timbrada */}
-            <div className="my-4 max-w-3xl min-h-96 bg-card border border-border/60 rounded-xl p-8 sm:p-12 mx-auto space-y-6 text-foreground">
-              {/* Cabeçalho Timbrado da Agência */}
-              <div className="flex items-center justify-between border-b-2 border-primary/20 pb-4">
-                <div>
-                  <h2 className="text-lg font-bold tracking-tight text-foreground uppercase">
-                    Waesy Travel Suite
-                  </h2>
-                  <p className="text-2xs text-muted-foreground">
-                    Operações Turísticas, Cotações & Gestão de Passageiros
-                  </p>
-                </div>
-                <div className="text-right text-2xs text-muted-foreground font-mono">
-                  <span>Data: {new Date().toLocaleDateString("pt-BR")}</span>
-                  <span className="block">Dossiê: {lead.id.slice(0, 8)}</span>
-                </div>
-              </div>
-
-              {/* Título e Subtítulo */}
-              <div className="space-y-1">
-                {isViewingDocEditing ? (
-                  <Input
-                    value={viewingDocument.docTitle || ""}
-                    onChange={(e) =>
-                      setViewingDocument((prev: any) => ({ ...prev, docTitle: e.target.value }))
-                    }
-                    className="text-base font-bold h-10"
-                    placeholder="Título do documento..."
-                  />
-                ) : (
-                  <h3 className="text-base font-bold text-foreground">
-                    {viewingDocument.docTitle || viewingDocument.name}
-                  </h3>
-                )}
-                {isViewingDocEditing ? (
-                  <Input
-                    value={viewingDocument.docSubtitle || ""}
-                    onChange={(e) =>
-                      setViewingDocument((prev: any) => ({ ...prev, docSubtitle: e.target.value }))
-                    }
-                    className="text-xs text-muted-foreground h-9"
-                    placeholder="Subtítulo ou resumo..."
-                  />
-                ) : (
-                  viewingDocument.docSubtitle && (
-                    <p className="text-xs text-muted-foreground">{viewingDocument.docSubtitle}</p>
-                  )
-                )}
-              </div>
-
-              {/* Tabela de Dados da Viagem */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-4 rounded-lg bg-muted/20 border border-border/40 text-xs font-mono">
-                <div>
-                  <span className="text-3xs text-muted-foreground uppercase block">Passageiro Titular</span>
-                  <strong className="text-foreground">{formData.name || "Cliente"}</strong>
-                </div>
-                <div>
-                  <span className="text-3xs text-muted-foreground uppercase block">Destino</span>
-                  <strong className="text-foreground">{formData.destination || "A definir"}</strong>
-                </div>
-                <div>
-                  <span className="text-3xs text-muted-foreground uppercase block">Datas</span>
-                  <strong className="text-foreground">{formData.travel_start || "Ida"} - {formData.travel_end || "Volta"}</strong>
-                </div>
-                <div>
-                  <span className="text-3xs text-muted-foreground uppercase block">Valor Total</span>
-                  <strong className="text-foreground">{formatMoney(formData.estimated_value_cents || 0)}</strong>
-                </div>
-              </div>
-
-              {/* Corpo de Texto / Cláusulas / Anamnese */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground block">
-                    Termos & Discriminação de Serviços
-                  </span>
-                  {viewingDocument.templateKey === "contrato_turismo" && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      onClick={() => window.open("/workspace/contratos/novo", "_blank")}
-                      className="h-11 min-h-11 px-3 text-xs text-primary font-bold gap-2 hover:bg-muted/40 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
-                      title="Abrir no criador avançado de contratos"
-                    >
-                      <ExternalLink className="size-4" />
-                      <span>Editor Avançado</span>
-                    </Button>
-                  )}
-                </div>
-
-                {isViewingDocEditing && (
-                  <div className="space-y-2 p-3 rounded-lg border border-border/40 bg-muted/20">
-                    <span className="text-3xs uppercase font-bold text-muted-foreground block">
-                      Inserir Marcadores Dinâmicos (Merge Tags)
-                    </span>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      {[
-                        { tag: formData.name || "Nome do Cliente", label: "+ Nome" },
-                        { tag: formData.destination || "Destino", label: "+ Destino" },
-                        { tag: `${formData.travel_start || "Ida"} a ${formData.travel_end || "Volta"}`, label: "+ Período" },
-                        { tag: formatMoney(formData.estimated_value_cents || 0), label: "+ Valor" },
-                        { tag: formData.phone || "Telefone", label: "+ Telefone" },
-                        { tag: formData.health_notes || "Observações de Saúde", label: "+ Saúde/PCD" },
-                      ].map((mt) => (
-                        <button
-                          key={mt.label}
-                          type="button"
-                          onClick={() => {
-                            setViewingDocument((prev: any) => ({
-                              ...prev,
-                              customContent: `${prev.customContent || ""}\n${mt.tag}`.trim(),
-                            }));
-                            toast.success(`Marcador inserido!`);
-                          }}
-                          className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold border border-border/60 bg-background hover:bg-muted cursor-pointer transition-colors focus-visible:ring-2 focus-visible:ring-ring"
-                        >
-                          {mt.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {isViewingDocEditing ? (
-                  <Textarea
-                    rows={12}
-                    value={viewingDocument.customContent || viewingDocument.notesContent || ""}
-                    onChange={(e) =>
-                      setViewingDocument((prev: any) => ({
-                        ...prev,
-                        customContent: e.target.value,
-                        notesContent: e.target.value,
-                      }))
-                    }
-                    className="text-xs font-mono leading-relaxed min-h-72 p-3 rounded-lg border border-border/60 bg-background focus-visible:ring-2 focus-visible:ring-ring"
-                    placeholder="Conteúdo do documento em formato texto/markdown..."
-                  />
-                ) : (
-                  <div className="p-4 rounded-lg bg-muted/10 border border-border/30 text-xs text-foreground leading-relaxed whitespace-pre-line font-sans">
-                    {viewingDocument.customContent ||
-                      viewingDocument.notesContent ||
-                      "Serviços turísticos discriminados e confirmados perante as operadoras e prestadores envolvidos. Este documento comprova as condições contratuais acordadas com a agência."}
-                  </div>
-                )}
-              </div>
-
-              {/* Linhas de Assinatura */}
-              <div className="pt-8 border-t border-border/40 grid grid-cols-1 sm:grid-cols-2 gap-8 text-center text-xs text-muted-foreground">
-                <div className="space-y-1">
-                  <div className="border-b border-border/60 pb-1 mx-8" />
-                  <strong className="text-foreground block">{formData.name || "Contratante"}</strong>
-                  <span className="text-2xs">Passageiro Titular</span>
-                </div>
-                <div className="space-y-1">
-                  <div className="border-b border-border/60 pb-1 mx-8" />
-                  <strong className="text-foreground block">Waesy Agência de Viagens</strong>
-                  <span className="text-2xs">Agência Contratada</span>
-                </div>
-              </div>
-            </div>
-
-            <DialogFooter className="flex justify-between sm:justify-between items-center pt-3 border-t border-border/40">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setViewingDocument(null)}
-                className="h-11 min-h-11 px-4 text-xs font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                Fechar
-              </Button>
-              <Button
-                type="button"
-                disabled={isSavingDocChanges}
-                onClick={handleSaveViewingDocument}
-                className="h-11 min-h-11 px-5 text-xs font-bold bg-primary text-primary-foreground cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                {isSavingDocChanges ? "Salvando..." : "Salvar Alterações"}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      )}
-
-      {/* ── DIALOG 2: SELETOR DE MODELOS DE DOCUMENTOS A4 ── */}
-      {isPdfModalOpen && (
-        <Dialog open={isPdfModalOpen} onOpenChange={setIsPdfModalOpen}>
-          <DialogContent className="max-w-2xl p-6 bg-background border-border/60">
-            <DialogHeader className="pb-3 border-b border-border/40">
-              <DialogTitle className="text-base font-bold text-foreground">
-                Gerador de Documentos e Modelos A4
-              </DialogTitle>
-              <DialogDescription className="text-2xs text-muted-foreground">
-                Selecione o modelo desejado para compor o documento oficial com os dados deste atendimento:
-              </DialogDescription>
-            </DialogHeader>
-
-            <div className="grid grid-cols-1 gap-3 my-4">
-              {PDF_TEMPLATES.map((tmpl) => {
-                const isSelected = selectedPdfTemplateKey === tmpl.key;
-                return (
-                  <div
-                    key={tmpl.key}
-                    onClick={() => setSelectedPdfTemplateKey(tmpl.key)}
-                    className={cn(
-                      "p-4 rounded-xl border text-xs cursor-pointer transition-colors space-y-2",
-                      isSelected
-                        ? "border-primary bg-primary/5 text-foreground ring-2 ring-primary"
-                        : "border-border/60 bg-card hover:bg-muted/30"
-                    )}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-foreground text-sm">{tmpl.title}</span>
-                      <Badge variant="outline" className="text-3xs font-mono">
-                        {tmpl.estimatedPages}
-                      </Badge>
-                    </div>
-                    <p className="text-2xs text-muted-foreground">{tmpl.description}</p>
-                  </div>
-                );
-              })}
-            </div>
-
-            <DialogFooter className="flex justify-between sm:justify-between items-center pt-3 border-t border-border/40">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setIsPdfModalOpen(false)}
-                className="h-11 min-h-11 px-4 text-xs font-semibold cursor-pointer"
-              >
-                Cancelar
-              </Button>
-              <Button
-                type="button"
-                disabled={isGeneratingPdf}
-                onClick={() => handleGenerateAndAttachPdf(selectedPdfTemplateKey)}
-                className="h-11 min-h-11 px-5 text-xs font-bold bg-primary text-primary-foreground cursor-pointer"
-              >
-                {isGeneratingPdf ? "Gerando..." : "Gerar Documento"}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      )}
 
       {/* ── DIALOG 3: CERTIDÃO FORENSE DE ASSINATURA & TELEMETRIA MILITAR LGPD ── */}
       {isCertModalOpen && selectedCertificate && (
@@ -4841,115 +7708,400 @@ export function TourismPipeCardDossier({
         </Dialog>
       )}
 
-      {/* ── MODAL DE VISUALIZAÇÃO DE APRESENTAÇÃO IA (SLIDES 16:9) ── */}
-      {presentationModalOpen && generatedPresentation && (
-        <div className="fixed inset-0 z-50 bg-foreground/80 flex items-center justify-center p-4">
-          <div className="w-full max-w-4xl bg-card rounded-2xl border border-border/60 shadow-overlay overflow-hidden flex flex-col max-h-screen">
-            {/* Header da Apresentação */}
-            <div className="p-4 border-b border-border/50 flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-2">
-                <Sparkles className="size-4 text-primary" />
-                <span className="font-bold text-sm text-foreground">
-                  Apresentação Comercial IA · Slide {activeSlideIndex + 1} de {generatedPresentation.pages.length}
-                </span>
+      {/* ── STUDIO UNIFICADO DE DOCUMENTOS, PROPOSTAS, CONTRATOS, VOUCHERS & SLIDES 16:9 ── */}
+      {docStudioOpen && (
+        <UniversalDocumentStudio
+          open={docStudioOpen}
+          onClose={() => {
+            setDocStudioOpen(false);
+            setDocStudioEditingAttachment(null);
+          }}
+          initialArchetype={docStudioArchetype}
+          initialTemplateId={docStudioTemplateId}
+          initialDocumentTitle={docStudioEditingAttachment?.docTitle}
+          initialMarkdownBody={
+            docStudioEditingAttachment?.customContent ||
+            docStudioEditingAttachment?.notesContent
+          }
+          editingAttachmentId={docStudioEditingAttachment?.id || null}
+          tenant={tenantIdentity}
+          initialFormState={{
+            title: docStudioEditingAttachment?.docTitle || undefined,
+            subtitle: docStudioEditingAttachment?.docSubtitle || undefined,
+            protocolCode: lead.id.slice(0, 8).toUpperCase(),
+            clientName: formData.name || "",
+            clientDocument:
+              (formData as any).document ||
+              lead.document ||
+              lead.cpf ||
+              travelerDossiers[0]?.document_cpf ||
+              "",
+            clientPhone: formData.phone || "",
+            clientEmail: formData.email || "",
+            destination: formData.destination || "",
+            startDate: formData.travel_start || "",
+            endDate: formData.travel_end || "",
+            adultsCount:
+              roomOccupancies.reduce((sum, r) => sum + (r.adultsCount || 1), 0) ||
+              Number(formData.pax_adults) ||
+              1,
+            childrenCount: Number(formData.pax_children) || 0,
+            totalCents: Number(formData.estimated_value_cents) || computedTariffTotalCents || 0,
+            paymentMethod: paymentPlan.method || "credit_card",
+            paymentConditions: paymentPlan.notes || contractFormPaymentConditions || "",
+            healthAllergies: "",
+            healthMedications: "",
+            accessibilityNeeds: [
+              formData.pcd ? "PCD" : "",
+              formData.reduced_mobility ? "Mobilidade reduzida" : "",
+              formData.autism_spectrum ? "Espectro autista" : "",
+              formData.health_notes || "",
+            ]
+              .filter(Boolean)
+              .join(" · "),
+            emergencyContactPhone: formData.phone || "",
+            passengers: travelerDossiers.map((t) => ({
+              name: t.full_name || "",
+              document: t.document_cpf || t.passport_number || "",
+              birthDate: t.birth_date || "",
+              role: t.relationship || "Passageiro",
+            })),
+            checklists: checklistGroups.map((grp) => ({
+              title: grp.title,
+              completedCount: grp.items.filter((it) => it.done).length,
+              totalCount: grp.items.length,
+            })),
+            financialRows:
+              computedTariffTotalCents > 0
+                ? [
+                    paymentPlan.flight_cents > 0
+                      ? { label: "Malha Aérea / Transporte", amountCents: paymentPlan.flight_cents }
+                      : null,
+                    paymentPlan.hotel_cents > 0
+                      ? { label: "Hospedagem / Serviços Terrestres", amountCents: paymentPlan.hotel_cents }
+                      : null,
+                    paymentPlan.insurance_cents > 0
+                      ? { label: "Seguro Viagem", amountCents: paymentPlan.insurance_cents }
+                      : null,
+                    paymentPlan.boarding_tax_cents > 0
+                      ? { label: "Taxas de Embarque", amountCents: paymentPlan.boarding_tax_cents }
+                      : null,
+                  ].filter((row): row is { label: string; amountCents: number } => Boolean(row))
+                : [],
+          }}
+          onSaveDocument={handleSaveDocumentFromStudio}
+          onPromoteToProposalStudio={handlePromoteStudioToProposal}
+          onIssueOfficialContract={handleIssueStudioContract}
+          onIssueOfficialVoucher={handleIssueStudioVoucher}
+          onSendWhatsapp={handleSendStudioWhatsapp}
+        />
+      )}
+
+      {/* ── MODAL DE EDIÇÃO RÁPIDA DE PERFIL DO CLIENTE & UPLOAD DE FOTO ── */}
+      <QuickCustomerProfileModal
+        open={isQuickProfileOpen}
+        onOpenChange={setIsQuickProfileOpen}
+        customer={
+          crmCustomer
+            ? {
+                id: crmCustomer.id,
+                fullName: crmCustomer.full_name || crmCustomer.name || formData.name,
+                document: crmCustomer.document || lead.document || null,
+                phone: crmCustomer.phone || formData.phone || lead.phone || null,
+                email: sanitizeCustomerEmail(crmCustomer.email) || sanitizeCustomerEmail(formData.email) || sanitizeCustomerEmail(lead.email) || null,
+                avatarUrl: crmCustomer.avatar_url || null,
+                city: crmCustomer.city || null,
+                state: crmCustomer.state || null,
+                birthDate: crmCustomer.birth_date || null,
+                rg: crmCustomer.rg || null,
+                notes: crmCustomer.notes || null,
+                tags: crmCustomer.tags || [],
+                score: crmCustomer.score || 100,
+              }
+            : {
+                id: lead.customer_id || "",
+                fullName: formData.name || lead.title || "Cliente",
+                document: lead.document || null,
+                phone: formData.phone || lead.phone || null,
+                email: sanitizeCustomerEmail(formData.email) || sanitizeCustomerEmail(lead.email) || null,
+                avatarUrl: null,
+                city: null,
+                state: null,
+                birthDate: null,
+                rg: null,
+                notes: formData.notes || null,
+                tags: formData.tags || [],
+                score: 100,
+              }
+        }
+        leadId={lead.id}
+        onSaved={async (savedCust?: any) => {
+          if (savedCust) {
+            setLocalCustomer({
+              id: savedCust.id,
+              full_name: savedCust.fullName,
+              name: savedCust.fullName,
+              document: savedCust.document,
+              phone: savedCust.phone,
+              email: savedCust.email,
+              avatar_url: savedCust.avatarUrl,
+              city: savedCust.city,
+              state: savedCust.state,
+              birth_date: savedCust.birthDate,
+              rg: savedCust.rg,
+              notes: savedCust.notes,
+              tags: savedCust.tags,
+              score: savedCust.score,
+            });
+          }
+          await queryClient.invalidateQueries({ queryKey: ["crm-leads"] });
+          await queryClient.invalidateQueries({ queryKey: ["customer-360", lead.id] });
+          await queryClient.invalidateQueries({ queryKey: ["crm-customers-list"] });
+          await queryClient.invalidateQueries({ queryKey: ["tourism-cockpit-leads"] });
+        }}
+        onViewFullDossier={() => {
+          setActiveSection("customer360");
+        }}
+      />
+
+      {/* ── DIALOG 6: IMPORTADOR & SCANNER OCR DE COTAÇÕES DE OPERADORAS B2B ── */}
+      {isQuoteOcrModalOpen && (
+        <Dialog open={isQuoteOcrModalOpen} onOpenChange={setIsQuoteOcrModalOpen}>
+          <DialogContent className="max-w-2xl max-h-overlay-max overflow-y-auto p-6 bg-background border-border/60 text-xs">
+            <DialogHeader className="pb-3 border-b border-border/40">
+              <DialogTitle className="text-base font-bold text-foreground flex items-center gap-2">
+                <FileSearch className="size-5 text-primary" />
+                <span>Importar Cotação / Orçamento da Operadora (OCR)</span>
+              </DialogTitle>
+              <DialogDescription className="text-2xs text-muted-foreground">
+                Envie o arquivo PDF ou print de cotação de operadoras (CVC, Orinter, FRT, Azul Viagens, Trend, Incomum, etc.) ou cole o texto para preencher os dados do lead no CRM.
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="space-y-4 my-3">
+              {/* Seletor de Arquivo ou Texto */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="p-4 rounded-xl border border-dashed border-border/70 bg-muted/10 space-y-2 text-center">
+                  <Upload className="size-6 text-primary mx-auto" />
+                  <p className="text-xs font-semibold text-foreground">Arquivo da Cotação</p>
+                  <p className="text-3xs text-muted-foreground">Suporta PDFs e imagens (PNG, JPEG)</p>
+                  <input
+                    type="file"
+                    id="quote-ocr-file-input"
+                    accept="application/pdf,image/*"
+                    onChange={handleQuoteOcrFileChange}
+                    className="hidden"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => document.getElementById("quote-ocr-file-input")?.click()}
+                    className="h-11 min-h-11 px-3 text-xs w-full font-semibold cursor-pointer"
+                  >
+                    {quoteOcrFileName ? "Trocar Arquivo" : "Selecionar Arquivo"}
+                  </Button>
+                  {quoteOcrFileName && (
+                    <p className="text-3xs text-success font-medium truncate flex items-center justify-center gap-1">
+                      <Check className="size-3 shrink-0" />
+                      <span>{quoteOcrFileName}</span>
+                    </p>
+                  )}
+                </div>
+
+                <div className="p-4 rounded-xl border border-border/60 bg-muted/10 space-y-2">
+                  <Label className="text-xs font-semibold text-foreground flex items-center gap-2">
+                    <FileText className="size-3.5 text-primary" />
+                    <span>Ou Cole o Texto do Orçamento</span>
+                  </Label>
+                  <Textarea
+                    rows={4}
+                    value={quoteOcrRawText}
+                    onChange={(e) => setQuoteOcrRawText(e.target.value)}
+                    placeholder="Cole aqui o texto copiado da operadora, GDS ou WhatsApp..."
+                    className="text-2xs resize-none"
+                  />
+                </div>
               </div>
-              <button
+
+              {/* Botão de Executar Escaneamento */}
+              <Button
                 type="button"
-                onClick={() => setPresentationModalOpen(false)}
-                className="size-11 min-h-11 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                disabled={isScanningQuoteOcr || (!quoteOcrBase64 && !quoteOcrRawText.trim())}
+                onClick={handleRunQuoteOcr}
+                className="w-full h-11 min-h-11 text-xs font-bold gap-2 bg-primary text-primary-foreground cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <X className="size-4" />
-              </button>
-            </div>
+                {isScanningQuoteOcr ? (
+                  <>
+                    <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
+                    <span>Extraindo Dados da Cotação via OCR...</span>
+                  </>
+                ) : (
+                  <>
+                    <ScanLine className="size-4" />
+                    <span>Escanear Documento com OCR</span>
+                  </>
+                )}
+              </Button>
 
-            {/* Slide Viewer (16:9 Aspect Ratio) */}
-            <div className="flex-1 p-6 overflow-y-auto flex items-center justify-center bg-muted/10">
-              {(() => {
-                const page = generatedPresentation.pages[activeSlideIndex];
-                if (!page) return null;
-                return (
-                  <div className="w-full max-w-3xl aspect-video rounded-2xl border border-border/60 bg-card p-8 flex flex-col justify-between shadow-2xs">
-                    <div className="space-y-2">
-                      <span className="text-xs uppercase font-bold tracking-wider text-primary font-mono block">
-                        {page.eyebrow}
+              {/* Prévia dos Dados Estruturados Extraídos */}
+              {extractedOcrQuote && (
+                <div className="space-y-4 pt-2 border-t border-border/40">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <CheckCircle2 className="size-4 text-success" />
+                      <span className="font-bold text-xs text-foreground">
+                        Dados Extraídos com Sucesso
                       </span>
-                      <h2 className="text-xl sm:text-2xl font-bold text-foreground tracking-tight">
-                        {page.title}
-                      </h2>
-                      {page.subtitle && (
-                        <p className="text-xs sm:text-sm text-muted-foreground">{page.subtitle}</p>
-                      )}
                     </div>
+                    {extractedOcrQuote.operator_name && (
+                      <Badge variant="secondary" className="text-2xs font-bold">
+                        Operadora: {extractedOcrQuote.operator_name}
+                      </Badge>
+                    )}
+                  </div>
 
-                    <div className="my-auto py-4">
-                      <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed whitespace-pre-line">
-                        {page.humanNarrative}
-                      </p>
+                  {/* Resumo em Grid de Metadados */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3 rounded-xl border border-border/60 bg-muted/20 text-2xs">
+                    <div>
+                      <span className="text-muted-foreground block text-3xs uppercase">Destino</span>
+                      <strong className="text-foreground truncate block font-medium">
+                        {extractedOcrQuote.destination || "A definir"}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="text-muted-foreground block text-3xs uppercase">Origem</span>
+                      <strong className="text-foreground truncate block font-medium">
+                        {extractedOcrQuote.origin || "Não informada"}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="text-muted-foreground block text-3xs uppercase">Período</span>
+                      <strong className="text-foreground truncate block font-medium">
+                        {extractedOcrQuote.travel_start ? `${extractedOcrQuote.travel_start} até ${extractedOcrQuote.travel_end || ""}` : "Flexível"}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="text-muted-foreground block text-3xs uppercase">Total Geral</span>
+                      <strong className="text-success font-mono font-bold block">
+                        {extractedOcrQuote.gross_price_cents ? formatMoney(extractedOcrQuote.gross_price_cents) : "R$ 0,00"}
+                      </strong>
+                    </div>
+                  </div>
 
-                      {page.cards && page.cards.length > 0 && (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4">
-                          {page.cards.map((c, i) => (
-                            <div key={i} className="p-3 rounded-lg border border-border/50 bg-muted/20 text-xs">
-                              <span className="font-bold text-foreground block">{c.label}</span>
-                              <span className="text-2xs text-muted-foreground">{c.practicalExplanation}</span>
-                            </div>
-                          ))}
+                  {/* Detalhes de Hotéis e Voos */}
+                  {(Boolean(extractedOcrQuote.hotels?.length) || Boolean(extractedOcrQuote.flights?.length)) && (
+                    <div className="space-y-2 p-3 rounded-xl border border-border/60 bg-background text-2xs">
+                      {extractedOcrQuote.hotels?.[0] && (
+                        <div className="flex items-center justify-between">
+                          <span className="text-muted-foreground">Hotel:</span>
+                          <strong className="text-foreground">{extractedOcrQuote.hotels[0].hotel_name} ({extractedOcrQuote.hotels[0].meal_plan || "Regime padrão"})</strong>
+                        </div>
+                      )}
+                      {extractedOcrQuote.flights?.[0] && (
+                        <div className="flex items-center justify-between">
+                          <span className="text-muted-foreground">Voo:</span>
+                          <strong className="text-foreground">{extractedOcrQuote.flights[0].airline || ""} {extractedOcrQuote.flights[0].flight_number || ""} ({extractedOcrQuote.flights[0].origin_iata || ""} &gt; {extractedOcrQuote.flights[0].destination_iata || ""})</strong>
+                        </div>
+                      )}
+                      {extractedOcrQuote.max_installments && (
+                        <div className="flex items-center justify-between">
+                          <span className="text-muted-foreground">Condições:</span>
+                          <strong className="text-foreground">Até {extractedOcrQuote.max_installments}x sem juros</strong>
                         </div>
                       )}
                     </div>
+                  )}
 
-                    <div className="pt-4 border-t border-border/30 flex items-center justify-between text-2xs text-muted-foreground">
-                      <span>Curadoria de Viagem</span>
-                      <span className="font-mono">Página {page.pageNumber}</span>
+                  {/* Opções de Aplicação no Card */}
+                  <div className="space-y-2 p-3 rounded-xl border border-border/50 bg-muted/10">
+                    <p className="font-semibold text-2xs text-foreground mb-2">
+                      Selecione o que deseja preencher no Card:
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-2xs">
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <Checkbox
+                          checked={ocrApplyOptions.applyDestinationAndDates}
+                          onCheckedChange={(c) => setOcrApplyOptions((prev) => ({ ...prev, applyDestinationAndDates: Boolean(c) }))}
+                        />
+                        <span>Atualizar Destino e Datas da Viagem</span>
+                      </label>
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <Checkbox
+                          checked={ocrApplyOptions.applyBudget}
+                          onCheckedChange={(c) => setOcrApplyOptions((prev) => ({ ...prev, applyBudget: Boolean(c) }))}
+                        />
+                        <span>Atualizar Valor Estimado da Oportunidade</span>
+                      </label>
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <Checkbox
+                          checked={ocrApplyOptions.applyPax}
+                          onCheckedChange={(c) => setOcrApplyOptions((prev) => ({ ...prev, applyPax: Boolean(c) }))}
+                        />
+                        <span>Atualizar Composição de Passageiros</span>
+                      </label>
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <Checkbox
+                          checked={ocrApplyOptions.applyPaymentBreakdown}
+                          onCheckedChange={(c) => setOcrApplyOptions((prev) => ({ ...prev, applyPaymentBreakdown: Boolean(c) }))}
+                        />
+                        <span>Atualizar Decomposição Tarifária (Aba Pagamento)</span>
+                      </label>
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <Checkbox
+                          checked={ocrApplyOptions.applyTraveler}
+                          onCheckedChange={(c) => setOcrApplyOptions((prev) => ({ ...prev, applyTraveler: Boolean(c) }))}
+                        />
+                        <span>Preencher Passageiro Titular em Acompanhantes</span>
+                      </label>
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <Checkbox
+                          checked={ocrApplyOptions.attachFileToCard}
+                          onCheckedChange={(c) => setOcrApplyOptions((prev) => ({ ...prev, attachFileToCard: Boolean(c) }))}
+                        />
+                        <span>Anexar Arquivo Original ao Card</span>
+                      </label>
                     </div>
                   </div>
-                );
-              })()}
+
+                  {/* Ações de Preenchimento do Card & Criação Direta de Proposta */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                    <Button
+                      type="button"
+                      onClick={() => handleApplyQuoteOcrToDossier(false)}
+                      className="h-11 min-h-11 px-3 text-xs font-bold gap-2 bg-success text-success-foreground hover:bg-success/90 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring rounded-lg"
+                    >
+                      <CheckCircle2 className="size-4 shrink-0" />
+                      <span>Preencher Card do CRM</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      onClick={() => handleApplyQuoteOcrToDossier(true)}
+                      className="h-11 min-h-11 px-3 text-xs font-bold gap-2 bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring rounded-lg"
+                      title="Salva os dados no card e abre imediatamente o Construtor de Propostas com hotéis, voos e operadora preenchidos"
+                    >
+                      <FileCheck2 className="size-4 shrink-0" />
+                      <span>Preencher & Abrir Proposta</span>
+                    </Button>
+                  </div>
+                </div>
+              )}
             </div>
 
-            {/* Navegador de Slides */}
-            <div className="p-4 border-t border-border/50 flex items-center justify-between shrink-0">
+            <DialogFooter className="pt-2 border-t border-border/40">
               <Button
                 type="button"
                 variant="outline"
-                size="sm"
-                disabled={activeSlideIndex === 0}
-                onClick={() => setActiveSlideIndex((prev) => Math.max(0, prev - 1))}
-                className="h-11 min-h-11 px-4 text-xs font-semibold gap-2"
+                onClick={() => {
+                  setIsQuoteOcrModalOpen(false);
+                  setExtractedOcrQuote(null);
+                }}
+                className="h-11 min-h-11 text-xs cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <ChevronLeft className="size-4" />
-                <span>Anterior</span>
+                Fechar
               </Button>
-
-              <div className="flex items-center gap-2">
-                {generatedPresentation.pages.map((_, i) => (
-                  <button
-                    key={i}
-                    type="button"
-                    onClick={() => setActiveSlideIndex(i)}
-                    className={cn(
-                      "h-11 min-h-11 px-2 flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      "size-2.5 rounded-full transition-colors",
-                      i === activeSlideIndex ? "bg-primary w-6" : "bg-muted-foreground/30 hover:bg-muted-foreground/60"
-                    )}
-                  />
-                ))}
-              </div>
-
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={activeSlideIndex === generatedPresentation.pages.length - 1}
-                onClick={() => setActiveSlideIndex((prev) => Math.min(generatedPresentation.pages.length - 1, prev + 1))}
-                className="h-11 min-h-11 px-4 text-xs font-semibold gap-2"
-              >
-                <span>Próximo</span>
-                <ChevronRight className="size-4" />
-              </Button>
-            </div>
-          </div>
-        </div>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       )}
     </div>
   );

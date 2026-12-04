@@ -138,33 +138,34 @@ function rowToContractDTO(contract: any, version: any, storeRow?: any): TravelCo
    is_mandatory: cl.is_mandatory ?? true,
  }));
 
- return {
+  const vars = (version?.variables as Record<string, any>) || {};
+  return {
  id: contract.id,
- store_id: meta.store_id || null,
- agency_name: storeRow?.name || meta.agency_name || "",
- agency_cnpj: storeRow?.cnpj || meta.agency_cnpj || null,
+ store_id: contract.store_id || meta.store_id || null,
+ agency_name: storeRow?.name || meta.agency_name || vars.empresa_nome || "",
+ agency_cnpj: storeRow?.cnpj || meta.agency_cnpj || vars.empresa_cnpj || null,
  agency_address: storeRow?.address || meta.agency_address || null,
  agency_whatsapp: storeSettings.whatsapp_phone || storeSettings.phone || meta.agency_whatsapp || null,
  public_token: contract.verification_code || contract.id,
- proposal_id: meta.proposal_id || null,
+ proposal_id: meta.proposal_id || (contract.entity_type === "travel_proposal" ? contract.entity_id : null) || null,
  contract_title: version?.title || contract.title || "Contrato de Viagem",
- client_name: meta.client_name || "",
- client_document: meta.client_document || "",
- client_email: meta.client_email || null,
- client_phone: meta.client_phone || "",
- client_address: meta.client_address || null,
+ client_name: meta.client_name || vars.cliente_nome || vars.contratante_nome || "",
+ client_document: meta.client_document || vars.cpf || vars.cliente_documento || "",
+ client_email: meta.client_email || vars.email || null,
+ client_phone: meta.client_phone || vars.telefone || "",
+ client_address: meta.client_address || vars.endereco || null,
  passengers: meta.passengers || [],
- destination: meta.destination || "",
+ destination: meta.destination || vars.destino_hotel || vars.destino || "",
  travel_start_date: meta.travel_start_date || null,
  travel_end_date: meta.travel_end_date || null,
  package_summary: meta.package_summary || "",
- total_value_cents: meta.total_value_cents || 0,
+ total_value_cents: Number(meta.total_value_cents || 0),
  payment_conditions: meta.payment_conditions || "",
  clauses,
  signatures: meta.signatures || [],
  status: toContractStatus(contract.status),
  signed_at: meta.signed_at || null,
- content_hash: meta.content_hash || null,
+ content_hash: meta.content_hash || version?.hash_sha256 || null,
  certificate_serial: meta.certificate_serial || null,
  pdf_url: meta.pdf_url || null,
  created_at: contract.created_at,
@@ -212,15 +213,16 @@ export const saveAgencyTourismClauses = createServerFn({ method: "POST" })
  )
  .handler(async ({ data }): Promise<{ success: boolean }> => {
  const supabase = getServerClient();
- const identity = await getServerIdentity();
+ const identity = await requireStaff();
 
  if (!identity?.store_id) throw new Error("Loja não encontrada na sessão.");
 
- const { data: store } = await supabase
+ const { data: store, error: fetchStoreErr } = await supabase
  .from("stores")
  .select("settings")
  .eq("id", identity.store_id)
  .maybeSingle();
+ if (fetchStoreErr) throw new Error("Erro ao carregar configurações da agência: " + fetchStoreErr.message);
 
  const currentSettings = (store?.settings as Record<string, any>) || {};
  const { error } = await supabase
@@ -235,15 +237,16 @@ export const saveAgencyTourismClauses = createServerFn({ method: "POST" })
 export const resetAgencyTourismClauses = createServerFn({ method: "POST" }).handler(
  async (): Promise<{ success: boolean }> => {
  const supabase = getServerClient();
- const identity = await getServerIdentity();
+ const identity = await requireStaff();
 
  if (!identity?.store_id) throw new Error("Loja não encontrada na sessão.");
 
- const { data: store } = await supabase
+ const { data: store, error: fetchStoreErr } = await supabase
  .from("stores")
  .select("settings")
  .eq("id", identity.store_id)
  .maybeSingle();
+ if (fetchStoreErr) throw new Error("Erro ao carregar configurações da agência: " + fetchStoreErr.message);
 
  const currentSettings = (store?.settings as Record<string, any>) || {};
  delete currentSettings.tourism_contract_clauses;
@@ -274,18 +277,26 @@ export const updateContractClauses = createServerFn({ method: "POST" })
  )
  .handler(async ({ data: { contractId, clauses } }): Promise<{ success: boolean }> => {
  const supabase = getServerClient();
- const identity = await getServerIdentity();
- if (!identity?.id) throw new Error("Não autorizado.");
+ const identity = await requireStaff();
+ if (!identity?.id || !identity.store_id) throw new Error("Sessão staff sem loja ativa.");
 
- // Verifica status no contrato canônico
+ // Verifica status e posse de tenant no contrato canônico
  const { data: contract, error: findErr } = await supabase
  .from("contracts")
- .select("status, current_version")
+ .select("id, store_id, metadata, status, current_version")
  .eq("id", contractId)
- .single();
+ .maybeSingle();
 
  if (findErr || !contract) throw new Error("Contrato não encontrado.");
- if (contract.status === "signed") {
+ const meta = (contract.metadata as Record<string, any>) || {};
+ const contractStoreId = contract.store_id || meta.store_id || null;
+ if (
+ contractStoreId !== identity.store_id &&
+ identity.role !== "platform_admin"
+ ) {
+ throw new Error("Acesso não autorizado para alterar cláusulas deste contrato.");
+ }
+ if (contract.status === "signed" || contract.status === "completed") {
  throw new Error("Contrato já assinado digitalmente não pode ter suas cláusulas alteradas.");
  }
 
@@ -306,6 +317,11 @@ export const createTravelContract = createServerFn({ method: "POST" })
 	.validator(
 	 z.object({
 	 proposalId: z.string().uuid().optional(),
+	 leadId: z.string().uuid().optional(),
+	 templateId: z.string().optional(),
+	 compiledMarkdown: z.string().optional(),
+	 customFields: z.record(z.unknown()).optional(),
+	 itinerary: z.array(z.any()).optional(),
 	 contractTitle: z.string().min(3, "Título obrigatório"),
 	 clientName: z.string().min(2, "Nome do cliente obrigatório"),
 	 clientDocument: z.string().min(11).max(32),
@@ -343,12 +359,36 @@ export const createContractFromProposal = createServerFn({ method: "POST" })
 	 z.object({
 	 proposalId: z.string().uuid(),
 	 clientDocument: z.string().max(32).optional(),
+	 allowAdminOverride: z.boolean().optional(),
 	})
 	)
 	.handler(async ({ data: input }): Promise<{ success: boolean; id: string; publicToken: string }> => {
 	 const supabase = getServerClient();
 	 const identity = await requireStaff();
 	 if (!identity.id || !identity.store_id) throw new Error("Sessão staff sem loja ativa.");
+
+	 if (input.allowAdminOverride) {
+	   const { data: propRow } = await supabase
+	     .from("travel_proposals")
+	     .select("*")
+	     .eq("id", input.proposalId)
+	     .eq("store_id", identity.store_id)
+	     .maybeSingle();
+	   if (propRow) {
+	     const { ensureStaffProposalAcceptanceForAction } = await import(
+	       "./travel-proposal-staff-acceptance.server"
+	     );
+	     await ensureStaffProposalAcceptanceForAction({
+	       supabase,
+	       storeId: identity.store_id,
+	       proposalId: input.proposalId,
+	       actorProfileId: identity.id,
+	       proposalRow: propRow as Record<string, any>,
+	       clientDocument: input.clientDocument ?? null,
+	       reason: "staff_direct_contract_emission",
+	     });
+	   }
+	 }
 
 	 const { data: result, error } = await supabase.rpc("create_staff_travel_contract_from_proposal", {
 	 p_proposal_id: input.proposalId,
@@ -370,9 +410,9 @@ export const getTravelContractById = createServerFn({ method: "GET" })
  .validator(z.object({ id: z.string().min(1) }))
  .handler(async ({ data }): Promise<TravelContractDTO | null> => {
  const supabase = getServerClient();
- const identity = await getServerIdentity();
+ const identity = await requireStaff();
 
- if (!identity?.id) throw new Error("Não autorizado.");
+ if (!identity?.id || !identity.store_id) throw new Error("Não autorizado.");
 
  const { data: contract, error: cErr } = await supabase
  .from("contracts")
@@ -382,6 +422,16 @@ export const getTravelContractById = createServerFn({ method: "GET" })
 
  if (cErr || !contract) return null;
 
+ const meta = (contract.metadata as Record<string, any>) || {};
+ const contractStoreId = contract.store_id || meta.store_id || null;
+ if (
+ contractStoreId !== identity.store_id &&
+ contract.creator_id !== identity.id &&
+ identity.role !== "platform_admin"
+ ) {
+ throw new Error("Acesso não autorizado a contrato de outra loja.");
+ }
+
  // Busca a versão atual
  const { data: version } = await supabase
  .from("contract_versions")
@@ -390,7 +440,6 @@ export const getTravelContractById = createServerFn({ method: "GET" })
  .eq("version_number", contract.current_version)
  .maybeSingle();
 
- const meta = contract.metadata as Record<string, any> || {};
  let storeRow: any = null;
  if (meta.store_id) {
  const { data: s } = await supabase
@@ -424,118 +473,7 @@ export const getPublicTravelContractByToken = createServerFn({ method: "GET" })
 	     })),
 	   };
 	 }
-	 const { data: canonicalContract } = await supabase.from("contracts").select("*").eq("verification_code", data.token).maybeSingle();
-	 if (canonicalContract) {
-	   const { data: version } = await supabase.from("contract_versions").select("*").eq("contract_id", canonicalContract.id).order("version_number", { ascending: false }).limit(1).maybeSingle();
-	   const meta = (canonicalContract.metadata as Record<string, any>) || {};
-	   const storeId = canonicalContract.store_id || meta.store_id;
-	   let storeRow: any = null;
-	   if (storeId) {
-	     const { data: s } = await supabase.from("stores").select("name, cnpj, address, settings").eq("id", storeId).maybeSingle();
-	     storeRow = s;
-	   }
-	   return rowToContractDTO(canonicalContract, version, storeRow);
-	 }
-	 const { data: legacyRow } = await supabase.from("travel_contracts").select("*").eq("public_token", data.token).maybeSingle();
-	 if (legacyRow) {
-	   let storeRow: any = null;
-	   if (legacyRow.store_id) {
-	     const { data: s } = await supabase.from("stores").select("name, cnpj, address, settings").eq("id", legacyRow.store_id).maybeSingle();
-	     storeRow = s;
-	   }
-	   const normalizedClauses: ContractClauseDTO[] =
-	     Array.isArray(legacyRow.clauses) && legacyRow.clauses.length > 0
-	       ? legacyRow.clauses.map((cl: any, idx: number) => ({
-	           number: Number(cl.number || idx + 1),
-	           section: String(cl.section || cl.title || `DISPOSIÇÃO ${idx + 1}`).replace(/^CLÁUSULA\s+\d+[ªº]?\s*[-—]\s*/i, ""),
-	           clause_text: String(cl.clause_text || cl.content || ""),
-	           is_mandatory: cl.is_mandatory ?? true,
-	         }))
-	       : CANONICAL_TOURISM_CLAUSES;
-	   const contentMarkdown = normalizedClauses
-	     .map((c) => `### CLÁUSULA ${c.number}ª - ${c.section}\n\n${c.clause_text}`)
-	     .join("\n\n");
-	   const hashBuffer = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(contentMarkdown));
-	   const versionHashHex = Array.from(new Uint8Array(hashBuffer))
-	     .map((b) => b.toString(16).padStart(2, "0"))
-	     .join("");
-
-	   // Auto-reconcilia em public.contracts + public.contract_versions para assinatura criptográfica
-	   await supabase.from("contracts").upsert({
-	     id: legacyRow.id,
-	     creator_id: legacyRow.created_by_profile_id || null,
-	     store_id: legacyRow.store_id || null,
-	     lead_id: legacyRow.lead_id || null,
-	     customer_id: legacyRow.customer_id || null,
-	     title: legacyRow.contract_title || "Contrato de Prestação de Serviços de Turismo",
-	     category: "tourism",
-	     status: legacyRow.status === "signed" ? "completed" : "signing",
-	     current_version: 1,
-	     verification_code: legacyRow.public_token,
-	     metadata: {
-	       store_id: legacyRow.store_id,
-	       lead_id: legacyRow.lead_id,
-	       customer_id: legacyRow.customer_id,
-	       client_name: legacyRow.client_name || "Cliente",
-	       client_document: legacyRow.client_document || "",
-	       client_email: legacyRow.client_email || null,
-	       client_phone: legacyRow.client_phone || "",
-	       destination: legacyRow.destination || "Não informado",
-	       travel_start_date: legacyRow.travel_start_date || null,
-	       travel_end_date: legacyRow.travel_end_date || null,
-	       package_summary: legacyRow.package_summary || "",
-	       total_value_cents: Number(legacyRow.total_value_cents || 0),
-	       payment_conditions: legacyRow.payment_conditions || "À vista",
-	       passengers: Array.isArray(legacyRow.passengers) ? legacyRow.passengers : [],
-	     },
-	   }).then(() => null, () => null);
-
-	   await supabase.from("contract_versions").insert({
-	     contract_id: legacyRow.id,
-	     version_number: 1,
-	     title: legacyRow.contract_title || "Contrato de Prestação de Serviços de Turismo",
-	     content_markdown: contentMarkdown,
-	     clauses: normalizedClauses,
-	     variables: {},
-	     hash_sha256: versionHashHex,
-	     is_sealed: legacyRow.status === "signed",
-	   }).then(() => null, () => null);
-
-	   return {
-	     id: legacyRow.id,
-	     store_id: legacyRow.store_id,
-	     agency_name: storeRow?.name || "Agência de Turismo",
-	     agency_cnpj: storeRow?.cnpj || null,
-	     agency_address: storeRow?.address || null,
-	     agency_whatsapp: (storeRow?.settings as any)?.whatsapp_phone || null,
-	     proposal_id: legacyRow.proposal_id || null,
-	     lead_id: legacyRow.lead_id || null,
-	     public_token: legacyRow.public_token,
-	     contract_title: legacyRow.contract_title || "Contrato de Prestação de Serviços de Turismo",
-	     client_name: legacyRow.client_name || "Cliente",
-	     client_document: legacyRow.client_document || "Não informado",
-	     client_email: legacyRow.client_email || null,
-	     client_phone: legacyRow.client_phone || "",
-	     client_address: legacyRow.client_address || null,
-	     destination: legacyRow.destination || "Não informado",
-	     travel_start_date: legacyRow.travel_start_date || null,
-	     travel_end_date: legacyRow.travel_end_date || null,
-	     package_summary: legacyRow.package_summary || "",
-	     total_value_cents: Number(legacyRow.total_value_cents || 0),
-	     payment_conditions: legacyRow.payment_conditions || "À vista",
-	     clauses: normalizedClauses,
-	     passengers: Array.isArray(legacyRow.passengers) ? legacyRow.passengers : [],
-	     signatures: [],
-	     status: toContractStatus(legacyRow.status || "sent"),
-	     signed_at: legacyRow.signed_at || null,
-	     content_hash: legacyRow.content_hash || null,
-	     certificate_serial: legacyRow.certificate_serial || null,
-	     created_at: legacyRow.created_at,
-	     updated_at: legacyRow.updated_at || legacyRow.created_at,
-	   };
-	 }
 	 return null;
-	 return contract as TravelContractDTO;
 	 });
 
 // ─── Assinar Contrato Eletronicamente (SHA-256 + Certificado Digital) ──────
@@ -589,22 +527,17 @@ export const listAgencyTravelContracts = createServerFn({ method: "GET" })
  )
  .handler(async ({ data }): Promise<TravelContractDTO[]> => {
  const supabase = getServerClient();
- const identity = await getServerIdentity();
+ const identity = await requireStaff();
 
- if (!identity?.id) return [];
+ if (!identity?.id || !identity.store_id) return [];
 
  let query = supabase
  .from("contracts")
  .select("*")
- .eq("category", "tourism")
+ .in("category", ["tourism", "tourism_package"])
  .order("created_at", { ascending: false });
 
- if (identity.store_id) {
- // Filtra por store_id dentro do metadata JSONB
- query = query.filter("metadata->>store_id", "eq", identity.store_id);
- } else {
- query = query.eq("creator_id", identity.id);
- }
+ query = query.or(`store_id.eq.${identity.store_id},metadata->>store_id.eq.${identity.store_id}`);
 
  if (data?.status && data.status !== "all") {
  query = query.eq("status", data.status);
@@ -612,7 +545,7 @@ export const listAgencyTravelContracts = createServerFn({ method: "GET" })
 
  const { data: rows, error } = await query;
 
- if (error) throw new Error(`[travel-contract:listContracts] Falha ao consultar travel_contracts: ${error?.message}`);
+ if (error) throw new Error(`[travel-contract:listContracts] Falha ao consultar contratos: ${error?.message}`);
 
  // Busca versões em lote
  const contractIds = rows.map((r: any) => r.id);
@@ -651,14 +584,36 @@ export const deleteTravelContract = createServerFn({ method: "POST" })
  .validator(z.object({ id: z.string().uuid() }))
  .handler(async ({ data }): Promise<{ success: boolean }> => {
  const supabase = getServerClient();
- const identity = await getServerIdentity();
+ const identity = await requireStaff();
 
- if (!identity?.id) throw new Error("Não autorizado.");
+ if (!identity?.id || !identity.store_id) throw new Error("Sessão staff sem loja ativa.");
+
+ const { data: existingContract, error: lookupErr } = await supabase
+ .from("contracts")
+ .select("id, store_id, metadata, status")
+ .eq("id", data.id)
+ .maybeSingle();
+
+ if (lookupErr || !existingContract) {
+ throw new Error("Contrato não encontrado.");
+ }
+ const meta = (existingContract.metadata as Record<string, any>) || {};
+ const contractStoreId = existingContract.store_id || meta.store_id || null;
+ if (
+ contractStoreId !== identity.store_id &&
+ identity.role !== "platform_admin"
+ ) {
+ throw new Error("Acesso negado: contrato pertence a outra loja.");
+ }
+ if (existingContract.status === "signed" || existingContract.status === "completed") {
+ throw new Error("Contratos já assinados possuem fé pública e não podem ser excluídos.");
+ }
 
  // Remove versões associadas primeiro
- await supabase.from("contract_versions").delete().eq("contract_id", data.id);
+ const { error: verErr } = await supabase.from("contract_versions").delete().eq("contract_id", data.id);
+ if (verErr) throw new Error(`Erro ao remover versões do contrato: ${verErr.message}`);
 
- // Remove o contrato
+ // Remove o contrato com trava de tenant
  const { error } = await supabase
  .from("contracts")
  .delete()
@@ -671,6 +626,140 @@ export const deleteTravelContract = createServerFn({ method: "POST" })
   return { success: true };
 });
 
+export const duplicateTravelContract = createServerFn({ method: "POST" })
+  .validator(z.object({ id: z.string().uuid() }))
+  .handler(async ({ data }): Promise<{ success: boolean; id: string; publicToken: string }> => {
+    const supabase = getServerClient();
+    const identity = await requireStaff();
+    if (!identity.id || !identity.store_id) throw new Error("Sessão staff sem loja ativa.");
+
+    const { data: contract, error: findErr } = await supabase
+      .from("contracts")
+      .select("*")
+      .eq("id", data.id)
+      .single();
+
+    if (findErr || !contract) throw new Error("Contrato original não encontrado.");
+    const meta = (contract.metadata as Record<string, any>) || {};
+    if (
+      (contract.store_id || meta.store_id) &&
+      (contract.store_id || meta.store_id) !== identity.store_id &&
+      identity.role !== "platform_admin"
+    ) {
+      throw new Error("Acesso não autorizado a este contrato.");
+    }
+
+    const { data: version } = await supabase
+      .from("contract_versions")
+      .select("*")
+      .eq("contract_id", data.id)
+      .eq("version_number", contract.current_version)
+      .maybeSingle();
+
+    const clonedTitle = `${version?.title || contract.title || "Contrato de Viagem"} (Cópia)`;
+    const { data: result, error: rpcErr } = await supabase.rpc("create_staff_travel_contract", {
+      p_contract_data: {
+        proposalId: meta.proposal_id || undefined,
+        leadId: meta.lead_id || undefined,
+        contractTitle: clonedTitle,
+        clientName: meta.client_name || "Cliente a definir",
+        clientDocument: meta.client_document || "00000000000",
+        clientEmail: meta.client_email || undefined,
+        clientPhone: meta.client_phone || "0000000000",
+        clientAddress: meta.client_address || undefined,
+        destination: meta.destination || "Destino a definir",
+        travelStartDate: meta.travel_start_date || undefined,
+        travelEndDate: meta.travel_end_date || undefined,
+        packageSummary: meta.package_summary || clonedTitle,
+        totalValueCents: Number(meta.total_value_cents) || 0,
+        paymentConditions: meta.payment_conditions || "A combinar com a agência",
+        passengers: Array.isArray(meta.passengers) ? meta.passengers : [],
+        customClauses: Array.isArray(version?.clauses) ? version.clauses : undefined,
+      },
+      p_store_id: identity.store_id,
+      p_actor_profile_id: identity.id,
+    });
+
+    if (rpcErr) throw new Error("Falha ao duplicar contrato: " + rpcErr.message);
+    if (!result?.success || !result.contract_id || !result.public_token) {
+      throw new Error("A duplicação do contrato não foi confirmada pelo servidor.");
+    }
+    return { success: true, id: result.contract_id, publicToken: result.public_token };
+  });
+
+export const updateTravelContractDraft = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      id: z.string().uuid(),
+      contractTitle: z.string().min(3).max(200).optional(),
+      clientName: z.string().min(2).max(160).optional(),
+      destination: z.string().min(2).max(160).optional(),
+      packageSummary: z.string().min(3).max(2000).optional(),
+      totalValueCents: z.number().int().min(0).optional(),
+      paymentConditions: z.string().min(3).max(1000).optional(),
+      travelStartDate: z.string().nullable().optional(),
+      travelEndDate: z.string().nullable().optional(),
+    })
+  )
+  .handler(async ({ data }): Promise<{ success: boolean }> => {
+    const supabase = getServerClient();
+    const identity = await requireStaff();
+    if (!identity.id || !identity.store_id) throw new Error("Sessão staff sem loja ativa.");
+
+    const { data: contract, error: findErr } = await supabase
+      .from("contracts")
+      .select("id, status, title, metadata, current_version, store_id")
+      .eq("id", data.id)
+      .single();
+
+    if (findErr || !contract) throw new Error("Contrato não encontrado.");
+    if (contract.status === "signed") {
+      throw new Error("Contratos já assinados digitalmente não podem ter termos modificados.");
+    }
+
+    const meta = (contract.metadata as Record<string, any>) || {};
+    if (
+      (contract.store_id || meta.store_id) &&
+      (contract.store_id || meta.store_id) !== identity.store_id &&
+      identity.role !== "platform_admin"
+    ) {
+      throw new Error("Acesso não autorizado a este contrato.");
+    }
+
+    const nextMeta = {
+      ...meta,
+      ...(data.clientName !== undefined ? { client_name: data.clientName.trim() } : {}),
+      ...(data.destination !== undefined ? { destination: data.destination.trim() } : {}),
+      ...(data.packageSummary !== undefined ? { package_summary: data.packageSummary.trim() } : {}),
+      ...(data.totalValueCents !== undefined ? { total_value_cents: data.totalValueCents } : {}),
+      ...(data.paymentConditions !== undefined ? { payment_conditions: data.paymentConditions.trim() } : {}),
+      ...(data.travelStartDate !== undefined ? { travel_start_date: data.travelStartDate } : {}),
+      ...(data.travelEndDate !== undefined ? { travel_end_date: data.travelEndDate } : {}),
+    };
+
+    const nextTitle = data.contractTitle !== undefined ? data.contractTitle.trim() : contract.title;
+    const { error: updErr } = await supabase
+      .from("contracts")
+      .update({
+        title: nextTitle,
+        metadata: nextMeta,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", data.id);
+
+    if (updErr) throw new Error("Erro ao atualizar minuta do contrato: " + updErr.message);
+
+    if (data.contractTitle !== undefined) {
+      await supabase
+        .from("contract_versions")
+        .update({ title: nextTitle })
+        .eq("contract_id", data.id)
+        .eq("version_number", contract.current_version);
+    }
+
+    return { success: true };
+  });
+
 export const createContractAddendum = createServerFn({ method: "POST" })
   .validator(
     z.object({
@@ -681,7 +770,22 @@ export const createContractAddendum = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const supabase = getServerClient();
-    const identity = await getServerIdentity();
+    const identity = await requireStaff();
+
+    const { data: contractRow, error: contractErr } = await supabase
+      .from("contracts")
+      .select("id, store_id, metadata")
+      .eq("id", data.contractId)
+      .maybeSingle();
+
+    if (contractErr || !contractRow) {
+      throw new Error("Contrato não encontrado.");
+    }
+    const meta = (contractRow.metadata as Record<string, any>) || {};
+    const contractStoreId = contractRow.store_id || meta.store_id || null;
+    if (contractStoreId !== identity.store_id && identity.role !== "platform_admin") {
+      throw new Error("Acesso não autorizado para adicionar aditivo neste contrato.");
+    }
 
     const { data: addendum, error } = await supabase
       .from("contract_addendums")
@@ -696,18 +800,61 @@ export const createContractAddendum = createServerFn({ method: "POST" })
 
     if (error) throw new Error("Erro ao criar aditivo: " + error.message);
 
-    await supabase.from("contract_audit_chain").insert({
+    const { error: auditErr } = await supabase.from("contract_audit_chain").insert({
       contract_id: data.contractId,
       action: "ADDENDUM_CREATED",
-      metadata: { addendum_id: addendum.id, title: data.title, user_id: identity?.id },
+      metadata: { addendum_id: addendum.id, title: data.title, user_id: identity.id },
     });
+    if (auditErr) {
+      throw new Error("Aditivo criado, mas falha ao registrar trilha de auditoria: " + auditErr.message);
+    }
 
     return addendum;
+  });
+
+export const listContractAddendums = createServerFn({ method: "GET" })
+  .validator(
+    z.object({
+      contractId: z.string().uuid(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const { contractId } = data;
+    const supabase = getServerClient();
+    const identity = await requireStaff();
+
+    const { data: contractRow, error: contractErr } = await supabase
+      .from("contracts")
+      .select("id, store_id, metadata")
+      .eq("id", contractId)
+      .maybeSingle();
+
+    if (contractErr || !contractRow) {
+      throw new Error("Contrato não encontrado.");
+    }
+    const meta = (contractRow.metadata as Record<string, any>) || {};
+    const contractStoreId = contractRow.store_id || meta.store_id || null;
+    if (contractStoreId !== identity.store_id && identity.role !== "platform_admin") {
+      throw new Error("Acesso não autorizado aos aditivos deste contrato.");
+    }
+
+    const { data: rows, error } = await supabase
+      .from("contract_addendums")
+      .select("*")
+      .eq("contract_id", contractId)
+      .order("created_at", { ascending: false });
+
+    if (error) {
+      throw new Error(`Erro ao carregar aditivos do contrato: ${error.message}`);
+    }
+
+    return rows || [];
   });
 
 export const GenerateTravelReservationCheckoutSchema = z.object({
   classifiedId: z.string().uuid().optional().nullable(),
   proposalId: z.string().uuid().optional().nullable(),
+  leadId: z.string().uuid().optional().nullable(),
   storeId: z.string().uuid().optional().nullable(),
   clientName: z.string().min(2, "Nome do cliente obrigatório"),
   clientPhone: z.string().min(8, "Telefone obrigatório"),
@@ -719,6 +866,8 @@ export const GenerateTravelReservationCheckoutSchema = z.object({
   travelStartDate: z.string().optional().nullable(),
   travelEndDate: z.string().optional().nullable(),
   passengers: z.array(z.object({ name: z.string(), document: z.string().optional() })).default([]),
+  customFields: z.record(z.unknown()).optional(),
+  itinerary: z.array(z.any()).optional(),
   generatePix: z.boolean().default(true),
 });
 
@@ -770,57 +919,50 @@ export const generateTravelReservationCheckout = createServerFn({ method: "POST"
       });
     }
 
-    let actorProfileId = identity?.id;
-    if (!actorProfileId && storeId) {
-      const { data: member } = await supabase
-        .from("workspace_members")
-        .select("profile_id")
-        .eq("store_id", storeId)
-        .limit(1)
-        .maybeSingle();
-      actorProfileId = member?.profile_id;
-    }
-
+    let actorProfileId: string | null = identity?.id || null;
     let contractId: string | null = null;
     let publicToken: string | null = null;
 
     if (storeId && actorProfileId) {
-      try {
-        const { data: contractResult, error: contractErr } = await supabase.rpc(
-          "create_staff_travel_contract",
-          {
-            p_contract_data: {
-              contractTitle: `Contrato de Viagem - ${input.destination}`,
-              clientName: input.clientName,
-              clientPhone: input.clientPhone,
-              clientEmail: input.clientEmail || undefined,
-              clientDocument: input.clientDocument || "00000000000",
-              destination: input.destination,
-              packageSummary: input.packageSummary,
-              totalValueCents: input.totalValueCents,
-              paymentConditions: input.generatePix && input.totalValueCents > 0
-                ? `À vista via Pix no valor de ${formatMoney(input.totalValueCents)}`
-                : "A combinar com a agência",
-              travelStartDate: input.travelStartDate || undefined,
-              travelEndDate: input.travelEndDate || undefined,
-              passengers: input.passengers,
-            },
-            p_store_id: storeId,
-            p_actor_profile_id: actorProfileId,
+      const { data: contractResult, error: contractErr } = await supabase.rpc(
+        "create_staff_travel_contract",
+        {
+          p_contract_data: {
+            contractTitle: `Contrato de Viagem - ${input.destination}`,
+            proposalId: input.proposalId || undefined,
+            leadId: input.leadId || undefined,
+            clientName: input.clientName,
+            clientPhone: input.clientPhone,
+            clientEmail: input.clientEmail || undefined,
+            clientDocument: input.clientDocument || "00000000000",
+            destination: input.destination,
+            packageSummary: input.packageSummary,
+            totalValueCents: input.totalValueCents,
+            paymentConditions: input.generatePix && input.totalValueCents > 0
+              ? `À vista via Pix no valor de ${formatMoney(input.totalValueCents)}`
+              : "A combinar com a agência",
+            travelStartDate: input.travelStartDate || undefined,
+            travelEndDate: input.travelEndDate || undefined,
+            passengers: input.passengers,
+            ...(input.customFields ? { customFields: input.customFields } : {}),
+            ...(input.itinerary ? { itinerary: input.itinerary } : {}),
           },
-        );
+          p_store_id: storeId,
+          p_actor_profile_id: actorProfileId,
+        },
+      );
 
-        if (!contractErr && contractResult?.success) {
-          contractId = contractResult.contract_id;
-          publicToken = contractResult.public_token;
-        }
-      } catch (err: any) {
-        console.warn("[generateTravelReservationCheckout] Contrato automático:", err?.message);
+      if (contractErr || !contractResult?.success) {
+        throw new Error(
+          `Erro ao gerar contrato de reserva: ${contractErr?.message || contractResult?.error || "falha no RPC"}`,
+        );
       }
+      contractId = contractResult.contract_id;
+      publicToken = contractResult.public_token;
     }
 
     const appOrigin = process.env.VITE_APP_URL || "https://waesy.com";
-    const contractUrl = publicToken ? `${appOrigin}/assinar/${publicToken}` : null;
+    const contractUrl = publicToken ? `${appOrigin}/contrato/${publicToken}` : null;
 
     let whatsappMessage = `*Reserva de Viagem - ${input.destination}*\n` +
       `*Pacote:* ${input.packageSummary}\n` +
@@ -920,12 +1062,28 @@ export const saveAgencyContractTemplate = createServerFn({ method: "POST" })
     const identity = await requireStaff();
     const supabase = getServerClient();
 
+    if (data.id) {
+      const { data: existingTpl, error: lookupErr } = await supabase
+        .from("travel_contract_templates")
+        .select("id, store_id")
+        .eq("id", data.id)
+        .maybeSingle();
+      if (lookupErr) {
+        throw new Error("Erro ao validar template existente: " + lookupErr.message);
+      }
+      if (existingTpl && existingTpl.store_id !== identity.store_id && identity.role !== "platform_admin") {
+        throw new Error("Acesso negado: template pertence a outra agência.");
+      }
+    }
+
     if (data.isDefault) {
-      // Desmarca outros defaults da agência
-      await supabase
+      const { error: resetErr } = await supabase
         .from("travel_contract_templates")
         .update({ is_default: false })
         .eq("store_id", identity.store_id);
+      if (resetErr) {
+        throw new Error("Erro ao atualizar template padrão anterior: " + resetErr.message);
+      }
     }
 
     const { data: row, error } = await supabase

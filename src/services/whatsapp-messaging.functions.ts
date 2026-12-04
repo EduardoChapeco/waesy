@@ -6,9 +6,14 @@ import { formatMoney } from "@/lib/money";
 
 export interface StoreWhatsAppStatusDTO {
   isConfigured: boolean;
+  isConnected: boolean;
+  isModuleEnabled: boolean;
+  status?: string | null;
   provider?: string;
   displayName?: string;
+  phoneNumber?: string | null;
   instanceId?: string;
+  reason?: string | null;
 }
 
 export const checkStoreWhatsAppStatus = createServerFn({ method: "GET" }).handler(
@@ -17,31 +22,54 @@ export const checkStoreWhatsAppStatus = createServerFn({ method: "GET" }).handle
     assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support"]);
 
     const db = getServerClient();
-    const { data: instance, error } = await db
-      .from("whatsapp_channel_instances")
-      .select("id, display_name, provider, is_active, status")
-      .eq("store_id", identity.store_id)
-      .eq("is_active", true)
-      .order("is_default", { ascending: false })
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
+    const { requireStoreModuleAccess } = await import("@/lib/auth-guards.server");
+    const { getStoreConnectedWhatsAppInstance } = await import(
+      "@/lib/whatsapp/whatsapp-connection-ssot.server"
+    );
 
-    if (error) {
-      console.warn("[whatsapp-messaging] Erro ao consultar canais WhatsApp:", error.message);
+    let isModuleEnabled = true;
+    let moduleBlockReason: string | null = null;
+    try {
+      await requireStoreModuleAccess("module_omnichannel_whatsapp", identity.store_id, {
+        db,
+        identity,
+      });
+    } catch (modErr: any) {
+      isModuleEnabled = false;
+      moduleBlockReason = modErr?.message || "Módulo Atendimento & WhatsApp não está ativo nesta empresa.";
     }
 
-    if (instance?.id) {
+    if (!isModuleEnabled) {
+      return {
+        isConfigured: false,
+        isConnected: false,
+        isModuleEnabled: false,
+        status: "module_disabled",
+        reason: moduleBlockReason,
+      };
+    }
+
+    const resolution = await getStoreConnectedWhatsAppInstance(db, identity.store_id);
+    if (resolution.connected && resolution.instance?.id) {
       return {
         isConfigured: true,
-        provider: instance.provider,
-        displayName: instance.display_name,
-        instanceId: instance.id,
+        isConnected: true,
+        isModuleEnabled: true,
+        status: resolution.status || "connected",
+        provider: resolution.instance.provider || undefined,
+        displayName: resolution.instance.display_name || undefined,
+        phoneNumber: resolution.instance.display_phone_number || null,
+        instanceId: resolution.instance.id,
+        reason: null,
       };
     }
 
     return {
       isConfigured: false,
+      isConnected: false,
+      isModuleEnabled: true,
+      status: resolution.status || "disconnected",
+      reason: resolution.reason,
     };
   }
 );
@@ -103,21 +131,33 @@ export const dispatchDocumentViaStoreWhatsApp = createServerFn({ method: "POST" 
 
     const db = getServerClient();
 
-    // 1. Verifica instância ativa da loja
-    const { data: instance } = await db
-      .from("whatsapp_channel_instances")
-      .select("id, display_name, provider, is_active")
-      .eq("store_id", identity.store_id)
-      .eq("is_active", true)
-      .order("is_default", { ascending: false })
-      .limit(1)
-      .maybeSingle();
+    // 0. Valida módulo Atendimento & WhatsApp ativo na empresa
+    const { requireStoreModuleAccess } = await import("@/lib/auth-guards.server");
+    const { getStoreConnectedWhatsAppInstance } = await import(
+      "@/lib/whatsapp/whatsapp-connection-ssot.server"
+    );
+    try {
+      await requireStoreModuleAccess("module_omnichannel_whatsapp", identity.store_id, {
+        db,
+        identity,
+      });
+    } catch (modErr: any) {
+      return {
+        dispatched: false,
+        reason: modErr?.message || "Módulo Atendimento & WhatsApp não está ativo nesta empresa.",
+      };
+    }
 
-    if (!instance?.id) {
+    // 1. Verifica instância REALMENTE conectada (is_active = true && status = 'connected')
+    const waResolution = await getStoreConnectedWhatsAppInstance(db, identity.store_id);
+    const instance = waResolution.instance;
+
+    if (!waResolution.connected || !instance?.id) {
       return {
         dispatched: false,
         reason:
-          "Nenhuma instância de WhatsApp oficial conectada para este estabelecimento. Utilize o disparo via WhatsApp Web manual.",
+          waResolution.reason ||
+          "Nenhuma instância de WhatsApp conectada para este estabelecimento. Conecte em Atendimento > Canais WhatsApp.",
       };
     }
 
@@ -135,14 +175,45 @@ export const dispatchDocumentViaStoreWhatsApp = createServerFn({ method: "POST" 
 
     const messageText = `Olá ${recipientName}! Segue o link seguro para visualizar o seu ${label} ${documentCode}${valueStr}:\n\n${documentUrl}\n\nQualquer dúvida, estamos à total disposição!`;
 
-    // 3. Enfileira na fila de outbox oficial (whatsapp_outbox)
-    const idempotencyKey = `doc-dispatch:${documentType}:${documentId}:${Date.now()}`;
+    // 3. Resolve conversa existente (se houver) e enfileira de forma idempotente (janela de 2 min contra duplo clique)
+    const { buildCanonicalPhoneVariants, canonicalizeWhatsAppPhoneE164 } = await import(
+      "@/lib/whatsapp-canonical-phone"
+    );
+    const canonicalRecipient = canonicalizeWhatsAppPhoneE164(normalizedPhone) || normalizedPhone;
+    const phoneVariants = buildCanonicalPhoneVariants(canonicalRecipient);
+    let resolvedThreadId: string | null = null;
+    if (phoneVariants.length > 0) {
+      const { isThreadMergedDuplicate, pickCanonicalKeeperThread } = await import(
+        "@/lib/whatsapp-thread-dedupe"
+      );
+      const { data: candidateThreads } = await db
+        .from("chat_threads")
+        .select("id, status, metadata, created_at, last_message_at, updated_at, customer_id, lead_id")
+        .eq("store_id", identity.store_id)
+        .eq("context_type", "whatsapp")
+        .neq("status", "archived")
+        .in("primary_phone_e164", phoneVariants)
+        .order("updated_at", { ascending: false })
+        .limit(10);
+      const activeThreads = (candidateThreads || []).filter(
+        (candidate: any) => !isThreadMergedDuplicate(candidate),
+      );
+      const keeper =
+        activeThreads.length >= 2
+          ? pickCanonicalKeeperThread(activeThreads)
+          : activeThreads[0] || null;
+      resolvedThreadId = keeper?.id || null;
+    }
+
+    const dedupBucket = Math.floor(Date.now() / 120_000);
+    const idempotencyKey = `doc-dispatch:${documentType}:${documentId}:${canonicalRecipient}:${dedupBucket}`;
 
     const { data: outboxRow, error: outboxErr } = await db
       .from("whatsapp_outbox")
       .upsert(
         {
           store_id: identity.store_id,
+          thread_id: resolvedThreadId,
           channel_instance_id: instance.id,
           provider: instance.provider,
           idempotency_key: idempotencyKey,
@@ -173,21 +244,45 @@ export const dispatchDocumentViaStoreWhatsApp = createServerFn({ method: "POST" 
       };
     }
 
-    // Disparo imediato do worker para despacho sem delay
+    // Disparo imediato do worker com verificação honesta do resultado
+    let workerErrorMsg: string | null = null;
     try {
       const { runWhatsAppOutboxWorker } = await import("./whatsapp-outbox.worker");
-      runWhatsAppOutboxWorker({ batchSize: 5 }).catch((wErr) => {
-        console.warn("[whatsapp-messaging] Disparo imediato do outbox falhou:", wErr);
-      });
-    } catch {
-      // Processamento ocorrera no ciclo seguinte
+      await runWhatsAppOutboxWorker({ batchSize: 5 });
+    } catch (wErr: any) {
+      workerErrorMsg = wErr?.message || "Falha ao executar fila de envio WhatsApp.";
+      console.warn("[whatsapp-messaging] Disparo imediato do outbox falhou:", wErr);
+    }
+
+    const { data: outboxAfter } = await db
+      .from("whatsapp_outbox")
+      .select("status, last_error_message")
+      .eq("id", outboxRow.id)
+      .maybeSingle();
+
+    const finalStatus = String(outboxAfter?.status || outboxRow.status || "pending").toLowerCase();
+    if (finalStatus === "failed" || finalStatus === "dead_letter") {
+      return {
+        dispatched: false,
+        queued: false,
+        outboxId: outboxRow.id,
+        provider: outboxRow.provider,
+        reason:
+          outboxAfter?.last_error_message ||
+          workerErrorMsg ||
+          "O provedor WhatsApp rejeitou o envio do documento.",
+      };
     }
 
     return {
-      dispatched: true,
-      queued: true,
+      dispatched: finalStatus === "accepted" || finalStatus === "sent",
+      queued: finalStatus === "pending" || finalStatus === "processing",
       outboxId: outboxRow.id,
       provider: outboxRow.provider,
       messageText,
+      reason:
+        finalStatus === "pending" && workerErrorMsg
+          ? `Documento enfileirado para nova tentativa: ${workerErrorMsg}`
+          : undefined,
     };
   });

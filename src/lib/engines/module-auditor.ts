@@ -49,7 +49,7 @@ export class ModuleAuditor {
  // 1. Auditoria da Loja Base
  const { data: store, error: storeError } = await client
  .from('stores')
- .select('id, name, slug, phone, document, settings, is_active')
+ .select('id, name, slug, phone, cnpj, settings, is_active')
  .eq('id', storeId)
  .maybeSingle();
 
@@ -80,14 +80,14 @@ export class ModuleAuditor {
  };
  }
 
- if (!store.document) {
+ if (!store.cnpj) {
  score -= 15;
  issues.push({
  code: 'MISSING_DOCUMENT',
  category: 'compliance',
  severity: 'warning',
  message: 'CPF ou CNPJ da empresa não cadastrado.',
- remediationPath: '/workspace/configuracoes',
+ remediationPath: '/workspace/configuracoes?tab=contato',
  actionLabel: 'Completar Cadastro',
  });
  }
@@ -99,7 +99,7 @@ export class ModuleAuditor {
  category: 'config',
  severity: 'warning',
  message: 'Telefone de contato comercial não configurado.',
- remediationPath: '/workspace/configuracoes',
+ remediationPath: '/workspace/configuracoes?tab=contato',
  actionLabel: 'Adicionar Telefone',
  });
  }
@@ -128,7 +128,7 @@ export class ModuleAuditor {
  category: 'fulfillment',
  severity: 'warning',
  message: 'Nenhuma mesa de salão cadastrada para o restaurante.',
- remediationPath: '/workspace/pdv/mesas',
+ remediationPath: '/workspace/pdv/comandas',
  actionLabel: 'Cadastrar Mesas',
  });
  } else {
@@ -183,7 +183,7 @@ export class ModuleAuditor {
  category: 'payment',
  severity: 'blocker',
  message: 'Nenhum meio de pagamento ativo (PIX, Cartão ou Dinheiro).',
- remediationPath: '/workspace/configuracoes/pagamentos',
+ remediationPath: '/workspace/configuracoes?tab=checkout',
  actionLabel: 'Ativar Pagamentos',
  });
  } else {

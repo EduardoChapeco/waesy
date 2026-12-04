@@ -7,8 +7,14 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient, getAnonServerClient } from "@/lib/supabase";
 import { getCurrentIdentity } from "@/services/cart-helpers";
-import { getServerIdentity } from "@/lib/server-access";
+import { getServerIdentity, requireStaff, assertStoreAccess, STAFF_ROLES } from "@/lib/server-access";
 import { createCanonicalQuoteSession } from "@/services/travel-quote-session.service";
+import {
+  parseExperienceMetaDescription,
+  sanitizePublicBusSeats,
+  type SanitizedPublicSeat,
+} from "@/lib/tourism/travel-blueprint";
+import type { ProposalMediaItem, ProposalWebPageDTO } from "@/lib/tourism/proposal-normalization";
 
 // ─── Interfaces & Tipagens ───────────────────────────────────────────────────
 
@@ -29,6 +35,21 @@ export interface TourismItemDTO {
 	cover_image_url?: string | null;
 	total_seats?: number | null;
 	available_seats?: number | null;
+	seats?: SanitizedPublicSeat[] | null;
+	bus_company_name?: string | null;
+	departure_time?: string | null;
+	return_time?: string | null;
+	boarding_points?: Array<{ city?: string; time?: string; location?: string }> | null;
+	pricing_tiers?: any[] | null;
+	extra_options?: any[] | null;
+	excluded_items?: string[] | null;
+	hotels?: any[] | null;
+	transfers?: any[] | null;
+	tours?: any[] | null;
+	media?: ProposalMediaItem[] | null;
+	web_page_config?: ProposalWebPageDTO | null;
+	payment_conditions?: string | null;
+	vehicle_layout_name?: string | null;
 	notes?: string | null;
  location: string;
  location_name?: string;
@@ -86,6 +107,7 @@ export const listPublicTourism = createServerFn({ method: "GET" })
  .validator(
  z
  .object({
+ storeId: z.string().uuid().optional(),
  category: z.string().optional(),
  search: z.string().optional(),
  limit: z.number().int().min(1).max(100).optional(),
@@ -103,6 +125,10 @@ export const listPublicTourism = createServerFn({ method: "GET" })
  .order("is_featured", { ascending: false })
  .order("created_at", { ascending: false })
  .limit(limit);
+
+ if (data?.storeId) {
+  query = query.eq("store_id", data.storeId);
+ }
 
  if (data?.category && data.category !== "todos") {
 		if (data.category === "pacotes") {
@@ -126,31 +152,35 @@ export const listPublicTourism = createServerFn({ method: "GET" })
  return [];
  }
 
- return rows.map((row: any) => ({
+ return rows.map((row: any) => {
+  const { meta, humanText } = parseExperienceMetaDescription(row.description);
+  return {
  id: row.id,
  store_id: row.store_id,
  author_profile_id: row.author_profile_id,
  title: row.title,
  subtitle: row.subtitle,
- description: row.description,
- summary: row.subtitle || row.description?.slice(0, 120),
+ description: humanText || row.notes || meta.notes || "",
+ summary: row.subtitle || humanText?.slice(0, 140) || row.notes?.slice(0, 140) || "",
  category: row.category,
  location: row.location,
  location_name: row.location?.split(",")?.[0] || row.location,
 		destination: row.destination || row.destination_city || row.location,
 		destination_city: row.destination_city || row.destination || row.location,
-		departure_city: row.departure_city || null,
+		departure_city: row.departure_city || meta.departure_city || null,
 		departure_date: row.departure_date || null,
+		departure_time: row.departure_time || meta.departure_time || null,
 		return_date: row.return_date || null,
-		cover_image_url: row.cover_image_url || row.image_url,
+		return_time: row.return_time || meta.return_time || null,
+		cover_image_url: row.cover_image_url || meta.cover_image_url || row.image_url,
 		total_seats: row.total_seats || null,
 		available_seats: row.available_seats || null,
-		notes: row.notes || null,
+		notes: row.notes || humanText || null,
  duration: row.duration,
  price_display: row.price_display,
  price_cents: row.price_cents ? Number(row.price_cents) : null,
- image_url: row.image_url,
- cover_image: row.image_url,
+ image_url: row.image_url || row.cover_image_url || meta.cover_image_url || "",
+ cover_image: row.cover_image_url || meta.cover_image_url || row.image_url,
  gallery_urls: row.gallery_urls || [],
  provider_name: row.provider_name,
  provider_logo_url: row.provider_logo_url,
@@ -158,11 +188,13 @@ export const listPublicTourism = createServerFn({ method: "GET" })
  rating: row.rating ? Number(row.rating) : 0,
  badge_label: row.badge_label || "Experiência",
  included_items: row.included_items || [],
+ excluded_items: row.excluded_items || [],
  what_to_bring: row.what_to_bring || [],
  is_featured: row.is_featured ?? false,
  status: row.status,
  created_at: row.created_at,
- })) as TourismItemDTO[];
+  };
+ }) as TourismItemDTO[];
  });
 
 // ─── 2. Detalhes de uma Experiência Turística ────────────────────────────────
@@ -183,22 +215,24 @@ export const getPublicTourismById = createServerFn({ method: "GET" })
  return null;
  }
 
+ const { meta, humanText } = parseExperienceMetaDescription(row.description);
+
  return {
  id: row.id,
  store_id: row.store_id,
  author_profile_id: row.author_profile_id,
  title: row.title,
  subtitle: row.subtitle,
- description: row.description,
- summary: row.subtitle || row.description?.slice(0, 120),
+ description: humanText || row.notes || meta.notes || "",
+ summary: row.subtitle || humanText?.slice(0, 140) || "",
  category: row.category,
  location: row.location,
  location_name: row.location?.split(",")?.[0] || row.location,
  duration: row.duration,
  price_display: row.price_display,
  price_cents: row.price_cents ? Number(row.price_cents) : null,
- image_url: row.image_url,
- cover_image: row.image_url,
+ image_url: row.image_url || row.cover_image_url || meta.cover_image_url || "",
+ cover_image: row.cover_image_url || meta.cover_image_url || row.image_url,
  gallery_urls: row.gallery_urls || [],
  provider_name: row.provider_name,
  provider_logo_url: row.provider_logo_url,
@@ -206,17 +240,32 @@ export const getPublicTourismById = createServerFn({ method: "GET" })
  rating: row.rating ? Number(row.rating) : 0,
  badge_label: row.badge_label || "Experiência",
  included_items: row.included_items || [],
+ excluded_items: row.excluded_items || [],
  what_to_bring: row.what_to_bring || [],
  		destination: row.destination || row.destination_city || row.location,
 		destination_city: row.destination_city || row.destination || row.location,
-		departure_city: row.departure_city || null,
+		departure_city: row.departure_city || meta.departure_city || null,
 		departure_date: row.departure_date || null,
+		departure_time: row.departure_time || meta.departure_time || null,
 		return_date: row.return_date || null,
-		cover_image_url: row.cover_image_url || row.image_url,
+		return_time: row.return_time || meta.return_time || null,
+		cover_image_url: row.cover_image_url || meta.cover_image_url || row.image_url,
 		total_seats: row.total_seats || null,
 		available_seats: row.available_seats || null,
-		notes: row.notes || null,
-itinerary: row.itinerary || row.attributes?.itinerary || row.attributes?.itinerary_days || null,
+		seats: sanitizePublicBusSeats(row.seats),
+		bus_company_name: row.bus_company_name || meta.bus_company_name || null,
+		boarding_points: Array.isArray(row.boarding_points) && row.boarding_points.length > 0 ? row.boarding_points : (meta.boarding_points || []),
+		pricing_tiers: Array.isArray(row.pricing_tiers) && row.pricing_tiers.length > 0 ? row.pricing_tiers : (meta.pricing_tiers || []),
+		extra_options: Array.isArray(row.extra_options) && row.extra_options.length > 0 ? row.extra_options : (meta.extra_options || []),
+		hotels: Array.isArray(row.hotels) && row.hotels.length > 0 ? row.hotels : (meta.hotel_details?.name ? [meta.hotel_details] : []),
+		transfers: Array.isArray(row.transfers) && row.transfers.length > 0 ? row.transfers : (meta.transfers || []),
+		tours: Array.isArray(row.tours) && row.tours.length > 0 ? row.tours : (meta.tours || []),
+		media: Array.isArray(row.media) && row.media.length > 0 ? row.media : (meta.media || []),
+		web_page_config: row.web_page_config || meta.web_page_config || null,
+		payment_conditions: row.payment_conditions || meta.payment_conditions || null,
+		vehicle_layout_name: row.vehicle_layout_name || meta.vehicle_layout_name || null,
+		notes: row.notes || humanText || null,
+itinerary: (Array.isArray(row.itinerary) && row.itinerary.length > 0 ? row.itinerary : null) || meta.itinerary || row.attributes?.itinerary || row.attributes?.itinerary_days || null,
  is_featured: row.is_featured ?? false,
  status: row.status,
  created_at: row.created_at,
@@ -257,7 +306,7 @@ export const bookTourismExperience = createServerFn({ method: "POST" })
     // 1. Obter detalhes da experiência e o mapa de assentos atual
     const { data: experience, error: expError } = await supabase
       .from("tourism_experiences")
-      .select("id, title, location, price_cents, provider_name, contact_whatsapp, seats, total_seats, available_seats, category")
+      .select("id, store_id, title, location, destination, departure_date, return_date, price_cents, provider_name, contact_whatsapp, seats, total_seats, available_seats, category")
       .eq("id", data.experienceId)
       .single();
 
@@ -378,6 +427,49 @@ export const bookTourismExperience = createServerFn({ method: "POST" })
     if (bookError) {
       console.error("[tourism.functions] Erro ao gravar reserva de turismo:", bookError);
       throw new Error("Não foi possível confirmar a sua reserva no momento. Tente novamente.");
+    }
+
+    // 6. Espelhar reserva de experiencia no Kanban CRM + Cadastro Unico de Cliente
+    if ((experience as any).store_id) {
+      try {
+        const { ingestOmnichannelLead } = await import("./omnichannel-lead-ingestion");
+        await ingestOmnichannelLead(supabase, {
+          storeId: (experience as any).store_id,
+          source: "tourism_experience_booking",
+          sourceDetail: experience.title,
+          fullName: data.customerName.trim(),
+          phone: data.customerPhone.trim(),
+          email: data.customerEmail.trim().toLowerCase(),
+          destination: (experience as any).destination || experience.location || experience.title,
+          travelStart: data.desiredDate || (experience as any).departure_date || null,
+          travelEnd: (experience as any).return_date || null,
+          paxCount: data.guestsCount,
+          paxAdults: data.guestsCount,
+          paxList: Array.isArray(data.passengers)
+            ? data.passengers.map((p) => ({
+                full_name: p.name,
+                document: p.document || null,
+                phone: p.phone || null,
+                seat_number: p.seatNumber || null,
+                notes: p.notes || null,
+              }))
+            : null,
+          estimatedValueCents: totalPriceCents,
+          message: data.message?.trim() || null,
+          status: "negotiation",
+          sourceListingId: experience.id,
+          sourceListingOrigin: "experience",
+          sourceListingTitle: experience.title,
+          customFields: {
+            voucher_code: booking.voucher_code,
+            payment_method: data.paymentMethod,
+            selected_seats: seatsToBook,
+            meeting_point: experience.location || null,
+          },
+        });
+      } catch (syncErr) {
+        console.warn("[tourism.functions] Aviso ao sincronizar reserva com Kanban:", syncErr);
+      }
     }
 
     return {
@@ -628,6 +720,7 @@ export type TravelTripType = "air_package" | "hotel_only" | "cruise" | "bus" | "
 export interface TravelQuoteRequestDTO {
  id: string;
  store_id?: string | null;
+ protocol_number?: string | null;
  quote_session_id?: string | null;
  lead_id?: string | null;
  room_occupancies?: Array<{ adults: number; childrenAges: number[] }>;
@@ -652,8 +745,28 @@ export interface TravelQuoteRequestDTO {
  status: "new" | "analyzing" | "quoted" | "won" | "lost";
  agency_notes?: string | null;
  quote_amount_cents?: number | null;
+ linked_proposals_count?: number;
+ linked_proposals?: Array<{
+   id: string;
+   title: string;
+   status: string;
+   public_token: string;
+   total_price_cents: number;
+   visibility_mode?: string;
+ }>;
  created_at: string;
 }
+
+const TRAVEL_QUOTE_TRIP_TYPES = [
+  "air_package",
+  "air_only",
+  "hotel_only",
+  "car_rental",
+  "corporate_b2b",
+  "cruise",
+  "bus",
+  "visa_assistance",
+] as const;
 
 export const requestTravelQuote = createServerFn({ method: "POST" })
   .validator(
@@ -669,82 +782,215 @@ export const requestTravelQuote = createServerFn({ method: "POST" })
       adults_count: z.number().default(2),
       children_count: z.number().default(0),
       children_ages: z.array(z.number()).default([]),
-      trip_type: z.enum(["air_package", "hotel_only", "cruise", "bus", "visa_assistance"]).default("air_package"),
+      room_occupancies: z
+        .array(
+          z.object({
+            adults: z.number().int().min(1).max(10),
+            childrenAges: z.array(z.number().int().min(0).max(17)).max(8),
+          })
+        )
+        .max(8)
+        .optional(),
+      trip_type: z.enum(TRAVEL_QUOTE_TRIP_TYPES).default("air_package"),
       flexible_dates: z.boolean().default(false),
+      flexible_duration: z.string().optional(),
+      meal_plan: z.string().optional(),
+      trip_reason: z.string().optional(),
+      estimated_budget_cents: z.number().int().nonnegative().optional(),
+      origin_channel: z.string().optional(),
       contact_name: z.string().min(1, "Nome obrigatório"),
       contact_whatsapp: z.string().min(8, "WhatsApp obrigatório"),
       contact_email: z.string().optional(),
       budget_tier: z.enum(["economy", "standard", "premium", "luxury"]).default("standard"),
       special_notes: z.string().optional(),
+      pets: z.array(z.any()).max(10).optional(),
+      attribution: z.record(z.any()).optional(),
     })
   )
   .handler(async ({ data }): Promise<{ success: boolean; id: string; protocol: string }> => {
     const supabase = getServerClient();
     const protocol = `COT-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
+    const normalizedRooms =
+      Array.isArray(data.room_occupancies) && data.room_occupancies.length > 0
+        ? data.room_occupancies
+        : [{ adults: data.adults_count, childrenAges: data.children_ages || [] }];
+    const normalizedAges = normalizedRooms.flatMap((r) => r.childrenAges || []);
+    const effectiveAdults =
+      normalizedRooms.reduce((sum, r) => sum + (r.adults || 1), 0) || data.adults_count;
+    const effectiveChildren = normalizedAges.length || data.children_count;
 
-    const { data: inserted, error } = await supabase
+    const quoteInsertPayload: Record<string, any> = {
+      store_id: data.store_id || null,
+      protocol_number: protocol,
+      origin_city: data.origin_city,
+      origin_iata: data.origin_iata || null,
+      destination_city: data.destination_city,
+      destination_iata: data.destination_iata || null,
+      departure_date: data.departure_date || null,
+      return_date: data.return_date || null,
+      rooms_count: Math.max(data.rooms_count || 1, normalizedRooms.length),
+      adults_count: effectiveAdults,
+      children_count: effectiveChildren,
+      children_ages: normalizedAges.length > 0 ? normalizedAges : data.children_ages,
+      room_occupancies: normalizedRooms,
+      trip_type: data.trip_type,
+      flexible_dates: data.flexible_dates,
+      contact_name: data.contact_name,
+      contact_whatsapp: data.contact_whatsapp,
+      contact_email: data.contact_email || null,
+      budget_tier: data.budget_tier,
+      special_notes: data.special_notes || null,
+      status: "new",
+    };
+
+    let { data: inserted, error } = await supabase
       .from("travel_quotes")
-      .insert({
-        store_id: data.store_id || null,
-        protocol_number: protocol,
-        origin_city: data.origin_city,
-        origin_iata: data.origin_iata || null,
-        destination_city: data.destination_city,
-        destination_iata: data.destination_iata || null,
-        departure_date: data.departure_date || null,
-        return_date: data.return_date || null,
-        rooms_count: data.rooms_count,
-        adults_count: data.adults_count,
-        children_count: data.children_count,
-        children_ages: data.children_ages,
-        trip_type: data.trip_type,
-        flexible_dates: data.flexible_dates,
-        contact_name: data.contact_name,
-        contact_whatsapp: data.contact_whatsapp,
-        contact_email: data.contact_email || null,
-        budget_tier: data.budget_tier,
-        special_notes: data.special_notes || null,
-        status: "new",
-      })
+      .insert(quoteInsertPayload)
       .select("id")
       .single();
 
-    if (error) {
+    if (error && /room_occupancies|42703|PGRST204/i.test(`${error.code || ""} ${error.message || ""}`)) {
+      delete quoteInsertPayload.room_occupancies;
+      ({ data: inserted, error } = await supabase
+        .from("travel_quotes")
+        .insert(quoteInsertPayload)
+        .select("id")
+        .single());
+    }
+
+    if (error || !inserted?.id) {
       console.error("[tourism.functions] Erro ao gravar cotação na tabela travel_quotes:", error);
       return { success: false, id: "", protocol: "" };
     }
 
-    // Gravação defensiva também em travel_quote_requests para sincronia total
+    // Sincronização bilateral com Kanban (leads_crm + customers_crm) + rooms_distribution + sondagem_checklist
+    let leadId: string | null = null;
     if (data.store_id) {
       try {
-      await supabase.from("travel_quote_requests").insert({
-        id: inserted.id,
-        store_id: data.store_id,
-        client_name: data.contact_name,
-        client_phone: data.contact_whatsapp,
-        client_email: data.contact_email || null,
-        destination: data.destination_city,
-        departure_date: data.departure_date || null,
-        return_date: data.return_date || null,
-        passengers_count: data.adults_count + data.children_count,
-        status: "new",
-        source: "showcase_wizard",
-        notes: data.special_notes || null,
-        metadata: {
+        const { captureAppTravelQuoteToCrm } = await import("./travel-quote-capture.functions");
+        const captured = await captureAppTravelQuoteToCrm(supabase, {
+          storeId: data.store_id,
           protocol,
-          origin_city: data.origin_city,
-          rooms_count: data.rooms_count,
-          adults_count: data.adults_count,
-          children_count: data.children_count,
-          children_ages: data.children_ages,
-          trip_type: data.trip_type,
-          flexible_dates: data.flexible_dates,
-          budget_tier: data.budget_tier,
-        },
-      });
-    } catch (syncErr: any) {
-      console.warn("[tourism.functions] Aviso ao espelhar em travel_quote_requests:", syncErr);
-    }
+          sourceQuoteId: inserted.id,
+          originCity: data.origin_city,
+          originIata: data.origin_iata || null,
+          destinationCity: data.destination_city,
+          destinationIata: data.destination_iata || null,
+          departureDate: data.departure_date || null,
+          returnDate: data.return_date || null,
+          flexibleDates: data.flexible_dates,
+          flexibleDuration: data.flexible_duration || null,
+          roomsCount: Math.max(data.rooms_count || 1, normalizedRooms.length),
+          adultsCount: effectiveAdults,
+          childrenCount: effectiveChildren,
+          childrenAges: normalizedAges.length > 0 ? normalizedAges : data.children_ages,
+          roomOccupancies: normalizedRooms,
+          roomsDistribution: normalizedRooms,
+          pets: Array.isArray(data.pets) ? data.pets : undefined,
+          tripType: data.trip_type,
+          mealPlan: data.meal_plan || null,
+          tripReason: data.trip_reason || null,
+          budgetTier: data.budget_tier,
+          estimatedBudgetCents: data.estimated_budget_cents || null,
+          contactName: data.contact_name,
+          contactWhatsapp: data.contact_whatsapp,
+          contactEmail: data.contact_email || null,
+          specialNotes: data.special_notes || null,
+          originChannel: data.origin_channel || "App Oficial",
+          attribution: data.attribution || null,
+        });
+        leadId = captured.leadId;
+        if (leadId) {
+          await supabase
+            .from("travel_quotes")
+            .update({ lead_id: leadId })
+            .eq("id", inserted.id);
+        }
+
+        if (data.attribution && typeof data.attribution === "object") {
+          const attr = data.attribution as Record<string, any>;
+          const { recordAttributionTouchpoint, dispatchServerSidePixelConversion } = await import(
+            "@/services/omnichannel-attribution.server"
+          );
+          await recordAttributionTouchpoint(supabase, {
+            storeId: data.store_id,
+            leadId,
+            deviceId: attr.device_id || null,
+            phone: data.contact_whatsapp,
+            email: data.contact_email || null,
+            fbclid: attr.fbclid || null,
+            fbp: attr.fbp || null,
+            fbc: attr.fbc || null,
+            gclid: attr.gclid || null,
+            ttclid: attr.ttclid || null,
+            ctwaClid: attr.ctwa_clid || null,
+            utmSource: attr.utm_source || null,
+            utmMedium: attr.utm_medium || null,
+            utmCampaign: attr.utm_campaign || null,
+            utmContent: attr.utm_content || null,
+            utmTerm: attr.utm_term || null,
+            adId: attr.meta_ad_id || null,
+            adsetId: attr.meta_adset_id || null,
+            campaignId: attr.campaign_id || null,
+            landingUrl: attr.landing_url || null,
+            entityType: "tourism_quote",
+            entityId: inserted.id,
+            entityTitle: `Cotação ${data.destination_city}`,
+            capturedVia: "travel_quote_wizard",
+          }).catch(() => null);
+
+          await dispatchServerSidePixelConversion(supabase, {
+            storeId: data.store_id,
+            eventName: "Lead",
+            eventId: `quote-wizard-${leadId || Date.now()}`,
+            leadId: leadId || undefined,
+            phone: data.contact_whatsapp,
+            email: data.contact_email || undefined,
+            fullName: data.contact_name,
+            fbp: attr.fbp || undefined,
+            fbc: attr.fbc || undefined,
+            sourceUrl: attr.landing_url || undefined,
+            customData: {
+              content_name: `Cotação ${data.destination_city}`,
+              content_category: data.trip_type,
+            },
+          }).catch(() => null);
+        }
+      } catch (syncLeadErr) {
+        console.warn("[tourism.functions] Aviso ao sincronizar wizard com leads_crm:", syncLeadErr);
+      }
+
+      try {
+        await supabase.from("travel_quote_requests").insert({
+          id: inserted.id,
+          store_id: data.store_id,
+          ...(leadId ? { lead_id: leadId } : {}),
+          client_name: data.contact_name,
+          client_phone: data.contact_whatsapp,
+          client_email: data.contact_email || null,
+          destination: data.destination_city,
+          departure_date: data.departure_date || null,
+          return_date: data.return_date || null,
+          passengers_count: data.adults_count + data.children_count,
+          status: "new",
+          source: "showcase_wizard",
+          notes: data.special_notes || null,
+          metadata: {
+            protocol,
+            lead_id: leadId,
+            origin_city: data.origin_city,
+            rooms_count: data.rooms_count,
+            adults_count: data.adults_count,
+            children_count: data.children_count,
+            children_ages: data.children_ages,
+            trip_type: data.trip_type,
+            flexible_dates: data.flexible_dates,
+            budget_tier: data.budget_tier,
+          },
+        });
+      } catch (syncErr: any) {
+        console.warn("[tourism.functions] Aviso ao espelhar em travel_quote_requests:", syncErr);
+      }
     }
 
     return { success: true, id: inserted.id, protocol };
@@ -760,11 +1006,30 @@ export const listAgencyTravelQuotes = createServerFn({ method: "GET" })
   )
   .handler(async ({ data }): Promise<TravelQuoteRequestDTO[]> => {
     const supabase = getServerClient();
-    
+    const identity = await getServerIdentity().catch(() => null);
+    const agencyRoles = ["owner", "admin", "manager", "master", "platform_admin", "superadmin"];
+    const isPlatformMaster = Boolean(
+      identity &&
+        (["platform_admin", "master", "superadmin"].includes(identity.role) ||
+          Boolean((identity as any).isPlatformAdmin))
+    );
+    if (!identity?.store_id && (!identity || !agencyRoles.includes(identity.role))) {
+      throw new Error("Autenticação de agência obrigatória para listar cotações.");
+    }
+    if (
+      data.storeId &&
+      identity &&
+      data.storeId !== identity.store_id &&
+      !isPlatformMaster
+    ) {
+      throw new Error("Acesso negado às cotações de outra agência.");
+    }
+    const effectiveStoreId = data.storeId || identity?.store_id || null;
+
     let query = supabase.from("travel_quotes").select("*").order("created_at", { ascending: false }).limit(data.limit);
-    
-    if (data.storeId) {
-      query = query.or(`store_id.eq.${data.storeId},store_id.is.null`);
+
+    if (effectiveStoreId) {
+      query = query.eq("store_id", effectiveStoreId);
     }
 
     if (data.status !== "all") {
@@ -778,6 +1043,7 @@ export const listAgencyTravelQuotes = createServerFn({ method: "GET" })
       quotesMap.set(r.id, {
         id: r.id,
         store_id: r.store_id,
+        protocol_number: r.protocol_number || null,
         quote_session_id: r.quote_session_id,
         lead_id: r.lead_id,
         room_occupancies: r.room_occupancies || [],
@@ -807,11 +1073,11 @@ export const listAgencyTravelQuotes = createServerFn({ method: "GET" })
     });
 
     // Também sincroniza registros vindos de travel_quote_requests
-    if (data.storeId) {
+    if (effectiveStoreId) {
       let tqQuery = supabase
         .from("travel_quote_requests")
         .select("*")
-        .eq("store_id", data.storeId)
+        .eq("store_id", effectiveStoreId)
         .order("created_at", { ascending: false })
         .limit(data.limit);
 
@@ -833,6 +1099,8 @@ export const listAgencyTravelQuotes = createServerFn({ method: "GET" })
           const meta = r.metadata || {};
           quotesMap.set(r.id, {
             id: r.id,
+            store_id: r.store_id,
+            lead_id: r.lead_id || meta.lead_id || null,
             origin_city: meta.origin_city || "A definir",
             origin_iata: meta.origin_iata || null,
             destination_city: r.destination || "Destino a cotar",
@@ -857,6 +1125,32 @@ export const listAgencyTravelQuotes = createServerFn({ method: "GET" })
           });
         }
       });
+
+      const quoteIds = Array.from(quotesMap.keys());
+      if (quoteIds.length > 0) {
+        const { data: linkedProps } = await supabase
+          .from("travel_proposals")
+          .select("id, quote_id, title, status, public_token, pricing, visibility_mode")
+          .eq("store_id", effectiveStoreId)
+          .in("quote_id", quoteIds)
+          .order("updated_at", { ascending: false });
+
+        (linkedProps || []).forEach((p: any) => {
+          const targetQuote = p.quote_id ? quotesMap.get(p.quote_id) : undefined;
+          if (!targetQuote) return;
+          const totalCents = Number(p.pricing?.total_price_cents ?? p.pricing?.total_cents ?? 0) || 0;
+          const summary = {
+            id: p.id,
+            title: p.title || "Proposta de Viagem",
+            status: p.status || "draft",
+            public_token: p.public_token || p.id,
+            total_price_cents: totalCents,
+            visibility_mode: p.visibility_mode || "public",
+          };
+          targetQuote.linked_proposals = [...(targetQuote.linked_proposals || []), summary];
+          targetQuote.linked_proposals_count = (targetQuote.linked_proposals_count || 0) + 1;
+        });
+      }
     }
 
     return Array.from(quotesMap.values());
@@ -884,7 +1178,7 @@ export const createAgencyTravelQuoteSchema = z.object({
  })).max(8).optional().default([]),
  flexible_dates: z.boolean().optional().default(false),
  rooms_count: z.number().int().min(1).default(1),
- trip_type: z.enum(["air_package", "hotel_only", "cruise", "bus", "visa_assistance"]).default("air_package"),
+ trip_type: z.enum(TRAVEL_QUOTE_TRIP_TYPES).default("air_package"),
  budget_tier: z.enum(["economy", "standard", "premium", "luxury"]).default("standard"),
  special_notes: z.string().optional().nullable(),
  agency_notes: z.string().optional().nullable(),
@@ -899,8 +1193,12 @@ export const createAgencyTravelQuote = createServerFn({ method: "POST" })
  .handler(async ({ data }) => {
  const supabase = getServerClient();
  const identity = await getServerIdentity().catch(() => null);
- const elevatedRoles = ["owner", "admin", "manager", "master", "platform_admin", "superadmin"];
- if (data.store_id && (!identity || (data.store_id !== identity.store_id && !elevatedRoles.includes(identity.role)))) {
+ const isPlatformMaster = Boolean(
+   identity &&
+     (["platform_admin", "master", "superadmin"].includes(identity.role) ||
+       Boolean((identity as any).isPlatformAdmin))
+ );
+ if (data.store_id && (!identity || (data.store_id !== identity.store_id && !isPlatformMaster))) {
    throw new Error("A loja informada não pertence ao contexto autenticado.");
  }
  const storeId = data.store_id || identity?.store_id || null;
@@ -989,42 +1287,91 @@ export const createAgencyTravelQuote = createServerFn({ method: "POST" })
  if (storeId && !leadId) {
    const phone = data.contact_whatsapp.replace(/\D/g, "");
    const email = data.contact_email?.trim().toLowerCase() || null;
-   const existingByPhone = phone
-     ? await supabase.from("leads_crm").select("id").eq("store_id", storeId).eq("phone", phone).maybeSingle()
-     : { data: null };
-   const existingByEmail = !existingByPhone.data && email
-     ? await supabase.from("leads_crm").select("id").eq("store_id", storeId).eq("email", email).maybeSingle()
-     : { data: null };
-   leadId = existingByPhone.data?.id || existingByEmail.data?.id || null;
-   if (!leadId) {
-     const { data: lead, error: leadError } = await supabase.from("leads_crm").insert({
-       store_id: storeId,
-       full_name: data.contact_name,
-       email,
-       phone: phone || null,
-       title: `Cotação de viagem para ${data.destination_city}`,
-       destination: data.destination_city,
-       travel_start: data.departure_date || null,
-       travel_end: data.return_date || null,
-       estimated_value_cents: data.quote_amount_cents || null,
-       source: data.source,
-       message: data.special_notes || data.agency_notes || null,
-       custom_fields: {
-         room_occupancies: roomOccupancies,
-         quote_id: inserted.id,
-         quote_session_id: quoteSessionId,
-       },
-       status: "new",
-     }).select("id").single();
-     if (leadError || !lead?.id) {
-       throw new Error(`Cotação salva, mas o lead CRM não foi vinculado: ${leadError?.message || "ID ausente"}`);
-     }
-     leadId = lead.id;
+   const { ingestOmnichannelLead } = await import("./omnichannel-lead-ingestion");
+   const ingested = await ingestOmnichannelLead(supabase, {
+     storeId,
+     source: data.source || "manual",
+     sourceDetail: `Cotação ${data.destination_city}`,
+     fullName: data.contact_name,
+     email,
+     phone: phone || null,
+     title: `Cotação de viagem para ${data.destination_city}`,
+     destination: data.destination_city,
+     travelStart: data.departure_date || null,
+     travelEnd: data.return_date || null,
+     estimatedValueCents: data.quote_amount_cents || null,
+     message: data.special_notes || data.agency_notes || null,
+     sourceQuoteId: inserted.id,
+     customFields: {
+       room_occupancies: roomOccupancies,
+       quote_id: inserted.id,
+       quote_session_id: quoteSessionId,
+     },
+   });
+   if (!ingested.success || !ingested.leadId) {
+     throw new Error(`Cotação salva, mas o lead CRM não foi vinculado: ${ingested.reason || "ID ausente"}`);
    }
+   leadId = ingested.leadId;
    await supabase.from("travel_quotes").update({ lead_id: leadId }).eq("id", inserted.id);
  }
 
- return { id: inserted.id, leadId, quoteSessionId, protocol: protocolNumber };
+  if (storeId) {
+    try {
+      const { notifyStoreStaff } = await import("@/lib/notifications/store-staff-notify");
+      await notifyStoreStaff({
+        db: supabase,
+        storeId,
+        type: "new_lead",
+        title: "Nova Cotação / Reserva Recebida",
+        message: `${data.contact_name} solicitou "${data.destination_city}" (${data.adults_count} adulto(s)${data.children_count > 0 ? ` + ${data.children_count} criança(s)` : ""}) — ${protocolNumber}.`,
+        linkUrl: "/workspace/turismo",
+        authorName: data.contact_name,
+      });
+    } catch {
+      // Silencioso
+    }
+  }
+
+  let matchedLeadsCount = 0;
+  if (storeId && data.destination_city && Number(data.quote_amount_cents || 0) > 0) {
+    try {
+      const { internalEvaluateSupplyAgainstAllLeads } = await import("./opportunity-radar.functions");
+      const { normalizeRoomsFromLeadOrLegacy } = await import("@/lib/travel/opportunity-matching-engine");
+      const normRooms = normalizeRoomsFromLeadOrLegacy({
+        rooms: roomOccupancies,
+        adultsCount: data.adults_count,
+        childrenCount: data.children_count,
+        childrenAges: data.children_ages || [],
+      });
+      const radarRes = await internalEvaluateSupplyAgainstAllLeads({
+        storeId,
+        sourceQuoteId: inserted.id,
+        offer: {
+          id: inserted.id,
+          sourceType: "agency_quote",
+          title: `Cotação ${data.destination_city}`,
+          originCity: data.origin_city,
+          originIata: data.origin_iata || null,
+          destinationCity: data.destination_city,
+          destinationIata: data.destination_iata || null,
+          departureDate: data.departure_date || null,
+          returnDate: data.return_date || null,
+          quotedAdultsCount: normRooms.adultsCount,
+          quotedChildrenCount: normRooms.childrenCount,
+          quotedChildrenAges: normRooms.childrenAges,
+          rooms: normRooms.rooms,
+          totalPriceCents: Number(data.quote_amount_cents || 0),
+          productType: data.trip_type || "package",
+          targetLeadId: leadId,
+        },
+      });
+      matchedLeadsCount = radarRes.matchedCount;
+    } catch {
+      // Silencioso
+    }
+  }
+
+  return { id: inserted.id, leadId, quoteSessionId, protocol: protocolNumber, matchedLeadsCount };
  });
 
 export const updateAgencyTravelQuoteSchema = z.object({
@@ -1042,33 +1389,132 @@ export const updateAgencyTravelQuote = createServerFn({ method: "POST" })
  .validator(updateAgencyTravelQuoteSchema)
  .handler(async ({ data }) => {
  const supabase = getServerClient();
+ const identity = await getServerIdentity().catch(() => null);
+ if (!identity?.store_id) {
+   throw new Error("Acesso negado ao contexto da agência.");
+ }
  const { id, ...patch } = data;
 
- const { error } = await supabase
+ const { data: updatedRows, error } = await supabase
  .from("travel_quotes")
  .update({
  ...patch,
+ store_id: identity.store_id,
  updated_at: new Date().toISOString(),
  })
- .eq("id", id);
+ .eq("id", id)
+ .eq("store_id", identity.store_id)
+ .select("id");
 
  if (error) {
  console.error("[tourism.functions] Erro ao atualizar cotação:", error);
  throw new Error(error.message || "Erro ao atualizar cotação.");
  }
 
- return { success: true };
+ if (!updatedRows || updatedRows.length === 0) {
+   const statusMap: Record<string, string> = {
+     new: "new",
+     analyzing: "quoting",
+     quoted: "proposal_sent",
+     won: "converted",
+     lost: "lost",
+   };
+   const tqPatch: Record<string, any> = { updated_at: new Date().toISOString() };
+   if (patch.status) tqPatch.status = statusMap[patch.status] || patch.status;
+   if (patch.quote_amount_cents !== undefined) tqPatch.budget_cents = patch.quote_amount_cents;
+   if (patch.departure_date !== undefined) tqPatch.departure_date = patch.departure_date;
+   if (patch.return_date !== undefined) tqPatch.return_date = patch.return_date;
+   const { error: tqErr } = await supabase
+     .from("travel_quote_requests")
+     .update(tqPatch)
+     .eq("id", id)
+     .eq("store_id", identity.store_id);
+   if (tqErr) throw new Error(tqErr.message || "Erro ao atualizar solicitação de cotação.");
+ }
+
+ let matchedLeadsCount = 0;
+ if (
+   updatedRows &&
+   updatedRows.length > 0 &&
+   (patch.quote_amount_cents !== undefined || patch.departure_date !== undefined || patch.status === "quoted")
+ ) {
+   try {
+     const { data: qRow } = await supabase
+       .from("travel_quotes")
+       .select("id, protocol_number, origin_city, origin_iata, destination_city, destination_iata, departure_date, return_date, adults_count, children_count, children_ages, room_occupancies, quote_amount_cents, trip_type, lead_id")
+       .eq("id", id)
+       .eq("store_id", identity.store_id)
+       .maybeSingle();
+     if (qRow?.destination_city && Number(qRow.quote_amount_cents || 0) > 0) {
+       const { internalEvaluateSupplyAgainstAllLeads } = await import("./opportunity-radar.functions");
+       const { normalizeRoomsFromLeadOrLegacy } = await import("@/lib/travel/opportunity-matching-engine");
+       const normRooms = normalizeRoomsFromLeadOrLegacy({
+         rooms: qRow.room_occupancies,
+         adultsCount: qRow.adults_count || 2,
+         childrenCount: qRow.children_count || 0,
+         childrenAges: qRow.children_ages || [],
+       });
+       const radarRes = await internalEvaluateSupplyAgainstAllLeads({
+         storeId: identity.store_id,
+         sourceQuoteId: qRow.id,
+         offer: {
+           id: qRow.id,
+           sourceType: "agency_quote",
+           title: qRow.protocol_number
+             ? `Cotação ${qRow.protocol_number} — ${qRow.destination_city}`
+             : `Cotação ${qRow.destination_city}`,
+           originCity: qRow.origin_city || null,
+           originIata: qRow.origin_iata || null,
+           destinationCity: qRow.destination_city,
+           destinationIata: qRow.destination_iata || null,
+           departureDate: qRow.departure_date || null,
+           returnDate: qRow.return_date || null,
+           quotedAdultsCount: normRooms.adultsCount,
+           quotedChildrenCount: normRooms.childrenCount,
+           quotedChildrenAges: normRooms.childrenAges,
+           rooms: normRooms.rooms,
+           totalPriceCents: Number(qRow.quote_amount_cents || 0),
+           productType: qRow.trip_type || "package",
+           targetLeadId: qRow.lead_id || null,
+         },
+       });
+       matchedLeadsCount = radarRes.matchedCount;
+     }
+   } catch {
+     // Não interrompe salvamento da cotação
+   }
+ }
+
+ return { success: true, matchedLeadsCount };
  });
 
 export const deleteAgencyTravelQuote = createServerFn({ method: "POST" })
  .validator(z.object({ id: z.string().uuid() }))
  .handler(async ({ data }) => {
  const supabase = getServerClient();
- const { error } = await supabase.from("travel_quotes").delete().eq("id", data.id);
+ const identity = await getServerIdentity().catch(() => null);
+ if (!identity?.store_id) {
+   throw new Error("Acesso negado ao contexto da agência.");
+ }
+ const { data: deletedRows, error } = await supabase
+   .from("travel_quotes")
+   .delete()
+   .eq("id", data.id)
+   .eq("store_id", identity.store_id)
+   .select("id");
 
  if (error) {
  console.error("[tourism.functions] Erro ao deletar cotação:", error);
  throw new Error(error.message || "Erro ao deletar cotação.");
+ }
+
+ if (!deletedRows || deletedRows.length === 0) {
+   const { error: tqErr } = await supabase
+     .from("travel_quote_requests")
+     .delete()
+     .eq("id", data.id)
+     .eq("store_id", identity.store_id);
+   if (tqErr) throw new Error(tqErr.message || "Erro ao remover cotação.");
  }
 
  return { success: true };
@@ -1114,6 +1560,8 @@ export const saveTourRoomingAllocation = createServerFn({ method: "POST" })
     })
   )
   .handler(async ({ data }) => {
+    const identity = await requireStaff();
+    assertStoreAccess(identity, STAFF_ROLES, data.store_id);
     const supabase = getServerClient();
     const { data: inserted, error } = await supabase
       .from("travel_rooming_allocations")
@@ -1152,6 +1600,8 @@ export const listOperatorCommissions = createServerFn({ method: "GET" })
     })
   )
   .handler(async ({ data }) => {
+    const identity = await requireStaff();
+    assertStoreAccess(identity, STAFF_ROLES, data.storeId);
     const supabase = getServerClient();
     let query = supabase
       .from("travel_operator_commissions")
@@ -1188,6 +1638,8 @@ export const createOperatorCommission = createServerFn({ method: "POST" })
     })
   )
   .handler(async ({ data }) => {
+    const identity = await requireStaff();
+    assertStoreAccess(identity, STAFF_ROLES, data.store_id);
     const supabase = getServerClient();
     const commissionAmountCents = Math.round((data.gross_amount_cents * data.commission_rate_percent) / 100);
 
@@ -1234,14 +1686,23 @@ export const updateOperatorCommissionStatus = createServerFn({ method: "POST" })
     })
   )
   .handler(async ({ data }) => {
+    const identity = await requireStaff();
     const supabase = getServerClient();
     const patch: Record<string, any> = { status: data.status, updated_at: new Date().toISOString() };
     if (data.notes !== undefined) patch.notes = data.notes;
 
-    const { error } = await supabase
+    let updateQuery = supabase
       .from("travel_operator_commissions")
       .update(patch)
       .eq("id", data.id);
+    if (!identity.isPlatformAdmin) {
+      if (!identity.store_id) {
+        throw new Error("Acesso negado: loja não identificada.");
+      }
+      updateQuery = updateQuery.eq("store_id", identity.store_id);
+    }
+
+    const { error } = await updateQuery;
 
     if (error) {
       throw new Error(`Erro ao atualizar status da comissão: ${error.message}`);
@@ -1256,6 +1717,8 @@ export const updateOperatorCommissionStatus = createServerFn({ method: "POST" })
 export const listFlightReaccommodations = createServerFn({ method: "GET" })
   .validator(z.object({ storeId: z.string().uuid() }))
   .handler(async ({ data: { storeId } }) => {
+    const identity = await requireStaff();
+    assertStoreAccess(identity, STAFF_ROLES, storeId);
     const supabase = getServerClient();
     const { data, error } = await supabase
       .from("travel_flight_reaccommodations")
@@ -1286,6 +1749,8 @@ export const createFlightReaccommodation = createServerFn({ method: "POST" })
     })
   )
   .handler(async ({ data }) => {
+    const identity = await requireStaff();
+    assertStoreAccess(identity, STAFF_ROLES, data.store_id);
     const supabase = getServerClient();
     const { data: inserted, error } = await supabase
       .from("travel_flight_reaccommodations")
@@ -1314,14 +1779,22 @@ export const createFlightReaccommodation = createServerFn({ method: "POST" })
 export const markFlightReaccommodationNotified = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.string().uuid() }))
   .handler(async ({ data: { id } }) => {
+    const identity = await requireStaff();
     const supabase = getServerClient();
-    const { error } = await supabase
+    let updateQuery = supabase
       .from("travel_flight_reaccommodations")
       .update({
         passenger_notified: true,
         notification_timestamp: new Date().toISOString(),
       })
       .eq("id", id);
+    if (!identity.isPlatformAdmin) {
+      if (!identity.store_id) {
+        throw new Error("Acesso negado: loja não identificada.");
+      }
+      updateQuery = updateQuery.eq("store_id", identity.store_id);
+    }
+    const { error } = await updateQuery;
 
     if (error) {
       throw new Error(`Erro ao registrar notificação: ${error.message}`);
@@ -1379,4 +1852,111 @@ export const createCarRentalBooking = createServerFn({ method: "POST" })
       message: `Reserva do veículo ${input.carTitle} confirmada com sucesso! Voucher: ${voucherCode}`,
     };
   });
+
+// ==============================================================================
+// 13. CAPTURA DE INTERESSE / RESERVA DIRETA EM PRODUTO/PACOTE DE VITRINE
+// ==============================================================================
+
+export const registerStorefrontProductInterest = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      productId: z.string().uuid(),
+      storeId: z.string().uuid().optional(),
+      contactName: z.string().min(2).optional(),
+      contactPhone: z.string().optional(),
+      contactEmail: z.string().optional(),
+      guestsCount: z.number().int().min(1).max(100).optional().default(1),
+      selectedDeparture: z.record(z.any()).optional(),
+      notes: z.string().max(1500).optional(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const supabase = getServerClient();
+    const identity = await getCurrentIdentity().catch(() => null);
+
+    const { data: product, error: prodErr } = await supabase
+      .from("products")
+      .select("id, store_id, title, price_cents, attributes")
+      .eq("id", data.productId)
+      .maybeSingle();
+
+    if (prodErr || !product) {
+      throw new Error("Produto ou pacote nao encontrado.");
+    }
+
+    const resolvedStoreId = product.store_id || data.storeId;
+    if (!resolvedStoreId) {
+      return { success: false, leadId: null, customerId: null };
+    }
+
+    let fullName = data.contactName?.trim() || "";
+    let phone = data.contactPhone?.trim() || "";
+    let email = data.contactEmail?.trim() || "";
+    let document: string | null = null;
+
+    if (identity?.customer_id || (identity as any)?.id) {
+      const profileId = (identity as any).id || identity?.customer_id;
+      const { data: prof } = await supabase
+        .from("profiles")
+        .select("full_name, phone, cpf")
+        .eq("id", profileId)
+        .maybeSingle();
+      if (prof) {
+        if (!fullName) fullName = prof.full_name || "";
+        if (!phone) phone = prof.phone || "";
+        if (!email) email = (identity as any)?.email || "";
+        document = prof.cpf || null;
+      }
+    }
+
+    if (!fullName && !phone && !email) {
+      return { success: false, leadId: null, customerId: null, requiresContact: true };
+    }
+
+    const travelPkg =
+      (product.attributes as any)?.travel_package ||
+      (product.attributes as any)?.travel ||
+      {};
+    const dep = (data.selectedDeparture || {}) as Record<string, any>;
+    const depUnitCents = Number(dep.price_cents || product.price_cents || 0);
+    const totalEstimateCents = depUnitCents * (data.guestsCount || 1);
+
+    const { ingestOmnichannelLead } = await import("./omnichannel-lead-ingestion");
+    const ingested = await ingestOmnichannelLead(supabase, {
+      storeId: resolvedStoreId,
+      source: "storefront_product_interest",
+      sourceDetail: product.title,
+      fullName: fullName || "Cliente da Vitrine",
+      phone: phone || null,
+      email: email || null,
+      document,
+      destination:
+        (travelPkg as any)?.destination?.name ||
+        (travelPkg as any)?.destination ||
+        product.title,
+      travelStart: dep.departure_date || null,
+      travelEnd: dep.return_date || null,
+      paxCount: data.guestsCount || 1,
+      paxAdults: data.guestsCount || 1,
+      estimatedValueCents: totalEstimateCents,
+      message: data.notes || `Interesse registrado no pacote/item "${product.title}"`,
+      status: "new",
+      sourceListingId: product.id,
+      sourceListingOrigin: "product",
+      sourceListingTitle: product.title,
+      departureOption: dep && Object.keys(dep).length > 0 ? dep : null,
+      customFields: {
+        product_id: product.id,
+        selected_departure: dep,
+        guests_count: data.guestsCount || 1,
+      },
+    });
+
+    return {
+      success: ingested.success,
+      leadId: ingested.leadId,
+      customerId: ingested.customerId,
+    };
+  });
+
 

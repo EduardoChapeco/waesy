@@ -162,7 +162,8 @@ function CourierDriverHubPage() {
     queryKey: ["available-mobility-demands"],
     queryFn: () => listAvailableMobilityDemands(),
     initialData: initialDemands,
-    refetchInterval: 8000,
+    refetchInterval: 15000,
+    refetchOnWindowFocus: true,
   });
 
   const { data: invoice, refetch: refetchInvoice } = useQuery({
@@ -794,7 +795,7 @@ function CourierDriverHubPage() {
 
       {/* ── 4. AS 5 ABAS OPERACIONAIS CANÔNICAS (WAESY GO — Invariante B.39) ── */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
-        <TabsList className="flex flex-nowrap overflow-x-auto no-scrollbar w-full justify-start h-auto min-h-11 bg-muted/60 p-1 rounded-lg gap-1">
+        <TabsList className="waesy-tab-strip items-center justify-start w-full min-h-11 h-auto bg-muted/60 p-1 rounded-lg gap-1 max-w-full min-w-0">
           <TabsTrigger value="radar" className="shrink-0 px-4 text-xs font-semibold rounded-md h-11 min-h-11">
             Radar Chamados
           </TabsTrigger>
@@ -1082,9 +1083,9 @@ function CourierDriverHubPage() {
 
         {/* ── ABA 3: MINHAS TARIFAS E PREFERÊNCIAS AUTÔNOMAS ── */}
         <TabsContent value="tarifas" className="space-y-4">
-          <form onSubmit={handleSavePreferences} className="bg-card rounded-lg border border-border/70 p-5 space-y-5 shadow-2xs">
+          <form onSubmit={handleSavePreferences} className="bg-card rounded-lg border border-border p-5 space-y-5">
             <div className="space-y-1">
-              <h2 className="text-sm font-bold text-foreground">Definição Autônoma de Tarifas & Regras</h2>
+              <h2 className="text-sm font-bold text-foreground">Tarifas e Regras</h2>
               <p className="text-xs text-muted-foreground">
                 Você decide quanto cobrar por quilômetro, adicionais de condomínio, escada, equipe de ajudantes e filtro de piso mínimo.
               </p>
@@ -1545,9 +1546,9 @@ function CourierDriverHubPage() {
       <Dialog open={ratingModalOpen} onOpenChange={setRatingModalOpen}>
         <DialogContent className="sm:max-w-md rounded-lg">
           <DialogHeader>
-            <DialogTitle className="text-base font-bold">Avaliar Passageiro / Cliente</DialogTitle>
+            <DialogTitle className="text-base font-bold">Avaliar Passageiro</DialogTitle>
             <DialogDescription className="text-xs">
-              Sua avaliação ajuda a manter a comunidade Waesy Go segura e respeitosa para todos os condutores.
+              Avalie sua experiência nesta corrida.
             </DialogDescription>
           </DialogHeader>
 

@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-04T21:18:26.903Z",
+  "project": "usewaesy",
+  "siteUrl": "https://waesy.com.br",
+  "pagesUrl": "https://usewaesy.pages.dev",
+  "topology": {
+    "mode": "auto",
+    "routeMining": "0",
+    "archiveEnabled": "0",
+    "totalLocalMigrations": 703
+  },
+  "supabaseNodes": {
+    "PRIMARY": {
+      "ref": "wlxapubsesiwtxzbuygt",
+      "url": "https://wlxapubsesiwtxzbuygt.supabase.co",
+      "role": "Auth, Multi-Tenant Core, CRM, Turismo, Catálogo, Atendimento/WhatsApp, Contratos, Financeiro, Storage",
+      "anonKeyPublic": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndseGFwdWJzZXNpd3R4emJ1eWd0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTUxMzE3NTIsImV4cCI6MjExMDcwNzc1Mn0.AUR8POSFFWuc7NCv_g7JX9nOMBWb8qBAqxTIXSi8VSI",
+      "requiredSecretKeys": [
+        "SUPABASE_PRIMARY_SERVICE_ROLE_KEY",
+        "SUPABASE_PRIMARY_ACCESS_TOKEN",
+        "SUPABASE_PRIMARY_DB_PASSWORD"
+      ]
+    },
+    "OFFLOAD": {
+      "ref": "vnmqummmgvgyazglnoav",
+      "url": "https://vnmqummmgvgyazglnoav.supabase.co",
+      "role": "Append-only Offload (24 tabelas de logs, telemetria, auditoria e filas auxiliares; 0 joins cross-node)",
+      "anonKeyPublic": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZubXF1bW1tZ3ZneWF6Z2xub2F2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTUxMzU5NjcsImV4cCI6MjExMDcxMTk2N30.gEEfKgvzgNAFyrDlqDOfJbtNsf12PwJM7J2exj0SUT8",
+      "requiredSecretKeys": [
+        "SUPABASE_OFFLOAD_SERVICE_ROLE_KEY",
+        "SUPABASE_OFFLOAD_ACCESS_TOKEN",
+        "SUPABASE_OFFLOAD_DB_PASSWORD"
+      ]
+    },
+    "ARCHIVE": {
+      "ref": "jfuebqmltksyznovhlwa",
+      "url": "https://jfuebqmltksyznovhlwa.supabase.co",
+      "role": "Apoio/Arquivo histórico opcional (fora do caminho crítico quando SUPABASE_ARCHIVE_ENABLED=0)",
+      "anonKeyPublic": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpmdWVicW1sdGtzeXpub3ZobHdhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODYzOTQxOTcsImV4cCI6MjEwMTk3MDE5N30.14RG8TsXNmyauTp1L-VA2UJNC6jrU9tYj8Vk4RXH0Hc",
+      "requiredSecretKeys": [
+        "SUPABASE_ARCHIVE_SERVICE_ROLE_KEY",
+        "SUPABASE_ARCHIVE_ACCESS_TOKEN",
+        "SUPABASE_ARCHIVE_DB_PASSWORD"
+      ]
+    }
+  },
+  "cloudflarePagesSecretsInventory": [
+    "DATABASE_URL",
+    "DB_PASSWORD",
+    "EVOLUTION_API_KEY",
+    "EVOLUTION_API_URL",
+    "JWT_SECRET",
+    "PROJECT_REF",
+    "SUPABASE_ACCESS_TOKEN",
+    "SUPABASE_ANON_KEY",
+    "SUPABASE_DB_PASSWORD",
+    "SUPABASE_DB_URL",
+    "SUPABASE_OFFLOAD_SERVICE_ROLE_KEY",
+    "SUPABASE_OFFLOAD_URL",
+    "SUPABASE_PROJECT_REF",
+    "SUPABASE_ROUTE_MINING",
+    "SUPABASE_SERVICE_ROLE_KEY",
+    "SUPABASE_TOPOLOGY_MODE",
+    "SUPABASE_URL",
+    "VAULT_MASTER_KEY",
+    "VITE_SITE_URL",
+    "VITE_SUPABASE_ANON_KEY",
+    "VITE_SUPABASE_PUBLISHABLE_KEY",
+    "VITE_SUPABASE_URL"
+  ],
+  "recoveryCommands": {
+    "fromSupabasePats": "node scripts/ops/sync-topology-secrets.mjs --set-primary-runtime",
+    "fromEncryptedLocalVault": "node scripts/ops/env-vault.mjs unseal --in=.env.vault.enc",
+    "pushCloudflareSecrets": "node scripts/ops/push-cloudflare-secrets.mjs --project=usewaesy",
+    "deployAllSupabases": "node scripts/ops/deploy-all-supabases.mjs"
+  }
+}

@@ -7,8 +7,13 @@
   console.log('[Waesy Sync] Content script ativo na página da operadora.');
 
   let isSyncRunning = false;
-  let pacingMinSeconds = 2;
-  let pacingMaxSeconds = 5;
+  let pacingMinSeconds = 3;
+  let pacingMaxSeconds = 8;
+
+  function isAuthOrLoginPage() {
+    const pathname = (window.location.pathname || '').toLowerCase();
+    return /\/(login|auth|redirectlogin|esqueceu|recuperar)(\.xhtml)?$/.test(pathname);
+  }
 
   function detectOperatorSlug() {
     const host = (window.location.hostname || '').toLowerCase();
@@ -54,8 +59,10 @@
   }
 
   function getRandomHumanDelay(minSec, maxSec) {
-    const min = (minSec || 2) * 1000;
-    const max = (maxSec || 5) * 1000;
+    const safeMin = Math.max(3, Number(minSec) || 3);
+    const safeMax = Math.max(safeMin + 2, Number(maxSec) || 8);
+    const min = safeMin * 1000;
+    const max = safeMax * 1000;
     return Math.floor(Math.random() * (max - min + 1)) + min;
   }
 
@@ -101,15 +108,19 @@
     }
 
     if (message.action === 'START_SYNC') {
+      if (isAuthOrLoginPage()) {
+        sendResponse({ status: 'Faça login no portal antes de iniciar a sincronização.' });
+        return true;
+      }
       if (isSyncRunning) {
         sendResponse({ status: 'Sincronização já está em andamento.' });
         return true;
       }
       setSyncState(true);
-      pacingMinSeconds = message.pacingMin || 2;
-      pacingMaxSeconds = message.pacingMax || 5;
+      pacingMinSeconds = Math.max(3, Number(message.pacingMin) || 3);
+      pacingMaxSeconds = Math.max(pacingMinSeconds + 2, Number(message.pacingMax) || 8);
       notifyLog(
-        `Iniciando varredura (${detectOperatorSlug().toUpperCase()}) com jitter de ${pacingMinSeconds}s a ${pacingMaxSeconds}s...`,
+        `Iniciando varredura (${detectOperatorSlug().toUpperCase()}) com jitter conservador de ${pacingMinSeconds}s a ${pacingMaxSeconds}s...`,
         'info',
       );
       startExtractionLoop();
@@ -232,7 +243,7 @@
         const loadDelay = getRandomHumanDelay(pacingMinSeconds, pacingMaxSeconds);
         await waitDelay(loadDelay);
 
-        const reservationData = extractReservationDetails(item.id, rootEl);
+        const reservationData = await extractReservationDetailsComplete(item.id, rootEl);
 
         chrome.runtime.sendMessage({
           type: 'NEW_RESERVATION_DATA',
@@ -242,7 +253,7 @@
         processedSet.add(item.id);
 
         notifyLog(
-          `✓ Reserva ${item.id} gravada (+${reservationData.passageiros?.length || 1} pax) | R$ ${reservationData.valorTotal || '0,00'}`,
+          `✓ Reserva ${item.id} gravada (+${reservationData.passageiros?.length || 1} pax, ${reservationData.boletos?.length || 0} boletos, ${reservationData.documentos?.length || 0} docs) | R$ ${reservationData.valorTotal || '0,00'}`,
           'success',
         );
 
@@ -260,7 +271,7 @@
         if (nextPaginatorBtn && isElementVisible(nextPaginatorBtn)) {
           notifyLog('Avançando para a próxima página de resultados...', 'info');
           nextPaginatorBtn.click();
-          await waitDelay(3500);
+          await waitDelay(getRandomHumanDelay(pacingMinSeconds, pacingMaxSeconds));
         } else {
           notifyLog('Todas as páginas disponíveis foram varridas e concluídas!', 'success');
           setSyncState(false);
@@ -270,9 +281,526 @@
     }
   }
 
-  function extractReservationDetails(resId, rootEl) {
+  function computeAgeFromBrDate(brDate) {
+    if (!brDate) return '';
+    const m = String(brDate).match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+    if (!m) return '';
+    const birth = new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
+    if (Number.isNaN(birth.getTime())) return '';
+    const today = new Date();
+    let age = today.getFullYear() - birth.getFullYear();
+    const md = today.getMonth() - birth.getMonth();
+    if (md < 0 || (md === 0 && today.getDate() < birth.getDate())) age--;
+    return age >= 0 && age <= 125 ? String(age) : '';
+  }
+
+  function normalizeTextKey(str) {
+    return String(str || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .toUpperCase();
+  }
+
+  function toAbsoluteUrl(rawHref) {
+    if (!rawHref) return '';
+    const trimmed = String(rawHref).trim();
+    if (!trimmed || /^javascript:/i.test(trimmed) || trimmed === '#') return '';
+    try {
+      return new URL(trimmed, window.location.href).href;
+    } catch {
+      return '';
+    }
+  }
+
+  function classifyOfficialDocCategory(label, url) {
+    const combined = `${label || ''} ${url || ''}`.toLowerCase();
+    if (/contrat|termo|ades[aã]o/.test(combined)) return 'signed_contract';
+    if (/voucher.*hotel|hospedag|hotel.*voucher/.test(combined)) return 'hotel_voucher';
+    if (/e-?ticket|bilhete|a[eé]reo|passagem|voo|localizador/.test(combined)) return 'flight_eticket';
+    if (/transfer|traslado/.test(combined)) return 'transfer_voucher';
+    if (/seguro|ap[oó]lice|assist[eê]ncia/.test(combined)) return 'insurance_policy';
+    if (/recibo|comprovante|nota\s*fiscal|nfse|pagamento/.test(combined)) return 'payment_receipt';
+    return 'operator_confirmation';
+  }
+
+  function extractPassengersFromScope(scopeEl, bodyText, contato) {
+    const byKey = new Map();
+
+    const upsertPassenger = (raw) => {
+      const nome = String(raw.nome || '').replace(/\s+/g, ' ').trim();
+      if (!nome || nome.length < 3) return;
+      if (/^(ADT|CHD|INF|ADULTO|CRIAN|BEB|TOTAL|VALOR|STATUS|RESERVA|PAGAMENTO|BOLETO|HOTEL|QUARTO)/i.test(nome)) {
+        return;
+      }
+      const cleanCpf = String(raw.cpf || '').replace(/\D/g, '');
+      const validCpf = cleanCpf.length === 11 ? cleanCpf : '';
+      const key = validCpf || normalizeTextKey(nome);
+      const nasc = String(raw.nasc || raw.birthDate || '').trim();
+      const idade = String(raw.idade || '').trim() || computeAgeFromBrDate(nasc);
+
+      const existing = byKey.get(key);
+      if (existing) {
+        if (!existing.cpf && validCpf) existing.cpf = validCpf;
+        if (!existing.rg && raw.rg) existing.rg = String(raw.rg).trim();
+        if (!existing.passaporte && raw.passaporte) existing.passaporte = String(raw.passaporte).trim();
+        if (!existing.validadeDocumento && raw.validadeDocumento) {
+          existing.validadeDocumento = String(raw.validadeDocumento).trim();
+        }
+        if (!existing.nasc && nasc) {
+          existing.nasc = nasc;
+          existing.birthDate = nasc;
+        }
+        if (!existing.idade && idade) existing.idade = idade;
+        if (!existing.email && raw.email) existing.email = String(raw.email).trim();
+        if (!existing.telefone && raw.telefone) existing.telefone = String(raw.telefone).trim();
+        if (!existing.quarto && raw.quarto) existing.quarto = String(raw.quarto).trim();
+        if (!existing.assento && raw.assento) existing.assento = String(raw.assento).trim();
+        if (raw.titular) existing.titular = true;
+        return;
+      }
+
+      byKey.set(key, {
+        nome,
+        tipo: raw.tipo || 'ADT',
+        nasc,
+        birthDate: nasc,
+        idade,
+        cpf: validCpf,
+        rg: String(raw.rg || '').trim(),
+        passaporte: String(raw.passaporte || '').trim(),
+        validadeDocumento: String(raw.validadeDocumento || '').trim(),
+        email: String(raw.email || '').trim(),
+        telefone: String(raw.telefone || '').trim(),
+        nacionalidade: String(raw.nacionalidade || '').trim(),
+        quarto: String(raw.quarto || '').trim(),
+        assento: String(raw.assento || '').trim(),
+        titular: Boolean(raw.titular || byKey.size === 0),
+      });
+    };
+
+    // 1. Leitura estruturada de tabelas DOM (cada <tr> isolado evita vazamento de CPF entre passageiros)
+    if (scopeEl) {
+      const tables = Array.from(scopeEl.querySelectorAll('table'));
+      for (const table of tables) {
+        const headerCells = Array.from(table.querySelectorAll('thead th, tr:first-child th')).map((th) =>
+          normalizeTextKey(th.innerText || ''),
+        );
+        const tableText = table.innerText || '';
+        const looksLikePaxTable =
+          headerCells.some((h) => /PASSAGEIR|HOSPED|VIAJANT|NOME|PAX/.test(h)) ||
+          /\b(ADT|CHD|INF)\b/i.test(tableText);
+        if (!looksLikePaxTable) continue;
+
+        const findCol = (rx) => headerCells.findIndex((h) => rx.test(h));
+        const cNome = findCol(/NOME|PASSAGEIR|HOSPED|VIAJANT/);
+        const cTipo = findCol(/TIPO|FAIXA|CAT/);
+        const cNasc = findCol(/NASC|BIRTH|DATA\s*DE\s*NASC/);
+        const cCpf = findCol(/CPF/);
+        const cDoc = findCol(/DOC|RG|PASSAPORT/);
+        const cVal = findCol(/VALID|EXPIR/);
+        const cEmail = findCol(/MAIL/);
+        const cTel = findCol(/TEL|CEL|FONE|WHATS/);
+        const cQuarto = findCol(/QUART|APART|ACOMOD|ROOM/);
+        const cAssento = findCol(/ASSENT|POLTRON|SEAT/);
+
+        const rows = Array.from(table.querySelectorAll('tbody tr'));
+        for (const row of rows) {
+          const rowTxt = (row.innerText || '').trim();
+          if (!rowTxt) continue;
+          const cells = Array.from(row.querySelectorAll('td')).map((td) => (td.innerText || '').trim());
+          if (cells.length === 0) continue;
+
+          const nomeFromCol = cNome >= 0 ? cells[cNome] : '';
+          const fallbackName = cells.find(
+            (c) =>
+              /^[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ\s'.-]{3,70}$/.test(c) &&
+              !/^(ADT|CHD|INF|Adulto|Crian|Beb|Confirmad|Cancelad|Pendente|Pago|Sim|N[aã]o)$/i.test(c),
+          );
+          const nome = (nomeFromCol || fallbackName || '').replace(/\s+(ADT|CHD|INF)\b.*$/i, '').trim();
+          if (!nome) continue;
+
+          const cpfRaw =
+            (cCpf >= 0 ? cells[cCpf] : '') ||
+            (rowTxt.match(/CPF[:\s]*(\d{3}\.?\d{3}\.?\d{3}-?\d{2})/i)?.[1] ||
+              rowTxt.match(/\b(\d{3}\.\d{3}\.\d{3}-\d{2})\b/)?.[1] ||
+              '');
+          const docRaw = cDoc >= 0 ? cells[cDoc] : '';
+          const rgMatch =
+            rowTxt.match(/RG[:\s]*([A-Z0-9.-]{5,18})/i)?.[1] ||
+            (/^\d{5,10}[-.]?[A-Z0-9]?$/i.test(docRaw) && docRaw.replace(/\D/g, '').length !== 11 ? docRaw : '');
+          const passaporteMatch =
+            rowTxt.match(/Passaporte[:\s]*([A-Z]{1,3}\d{5,9})/i)?.[1] ||
+            (/^[A-Z]{2}\d{6}$/i.test(docRaw) ? docRaw : '');
+          const nascRaw =
+            (cNasc >= 0 ? cells[cNasc] : '') || (rowTxt.match(/(\d{2}\/\d{2}\/\d{4})/)?.[1] || '');
+          const validadeRaw = cVal >= 0 ? cells[cVal] : '';
+          const emailRaw =
+            (cEmail >= 0 ? cells[cEmail] : '') ||
+            (rowTxt.match(/([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/)?.[1] || '');
+          const telRaw =
+            (cTel >= 0 ? cells[cTel] : '') ||
+            (rowTxt.match(/(?:\+?55\s*)?\(?\d{2}\)?\s*9?\d{4}-?\d{4}/)?.[0] || '');
+          const tipoSrc = (cTipo >= 0 ? cells[cTipo] : '') || rowTxt;
+          const tipo = /\bCHD\b|Crian[çc]a/i.test(tipoSrc)
+            ? 'CHD'
+            : /\bINF\b|Beb[êe]|Colo/i.test(tipoSrc)
+              ? 'INF'
+              : 'ADT';
+
+          upsertPassenger({
+            nome,
+            tipo,
+            nasc: nascRaw,
+            cpf: cpfRaw,
+            rg: rgMatch,
+            passaporte: passaporteMatch,
+            validadeDocumento: validadeRaw,
+            email: emailRaw,
+            telefone: telRaw,
+            quarto: cQuarto >= 0 ? cells[cQuarto] : '',
+            assento: cAssento >= 0 ? cells[cAssento] : '',
+            titular: /titular|pagador|principal|respons[áa]vel/i.test(rowTxt),
+          });
+        }
+      }
+    }
+
+    // 2. Fallback textual segmentado por passageiro (sem cruzar fronteira entre passageiros!)
+    const paxRegex = /([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ\s'.-]{3,55})\s+(ADT|CHD|INF|Adulto|Crian[çc]a|Beb[êe])\s+(\d{2}\/\d{2}\/\d{4})/gi;
+    const matches = [];
+    let m;
+    while ((m = paxRegex.exec(bodyText)) !== null) {
+      matches.push({ index: m.index, raw: m });
+    }
+    for (let i = 0; i < matches.length; i++) {
+      const cur = matches[i];
+      const nextIdx = i + 1 < matches.length ? matches[i + 1].index : cur.index + 240;
+      const slice = bodyText.substring(cur.index, Math.min(nextIdx, cur.index + 240));
+      const cpfMatch = slice.match(/CPF[:\s]*(\d{3}\.?\d{3}\.?\d{3}-?\d{2}|\d{11})/i);
+      const rgMatch = slice.match(/RG[:\s]*([A-Z0-9.-]{5,18})/i);
+      const passMatch = slice.match(/Passaporte[:\s]*([A-Z]{1,3}\d{5,9})/i);
+      const emailMatch = slice.match(/([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/);
+      const telMatch = slice.match(/(?:\+?55\s*)?\(?\d{2}\)?\s*9?\d{4}-?\d{4}/);
+      const rawTipo = cur.raw[2].toUpperCase();
+      const tipo = rawTipo.startsWith('CH') || rawTipo.startsWith('CR')
+        ? 'CHD'
+        : rawTipo.startsWith('IN') || rawTipo.startsWith('BE')
+          ? 'INF'
+          : 'ADT';
+
+      upsertPassenger({
+        nome: cur.raw[1].trim(),
+        tipo,
+        nasc: cur.raw[3],
+        cpf: cpfMatch ? cpfMatch[1] : '',
+        rg: rgMatch ? rgMatch[1] : '',
+        passaporte: passMatch ? passMatch[1] : '',
+        email: emailMatch ? emailMatch[1] : '',
+        telefone: telMatch ? telMatch[0] : '',
+        titular: i === 0,
+      });
+    }
+
+    const list = Array.from(byKey.values());
+    if (list.length === 0 && contato) {
+      list.push({
+        nome: contato,
+        tipo: 'ADT',
+        nasc: '',
+        birthDate: '',
+        idade: '',
+        cpf: '',
+        rg: '',
+        passaporte: '',
+        validadeDocumento: '',
+        email: '',
+        telefone: '',
+        nacionalidade: '',
+        quarto: '',
+        assento: '',
+        titular: true,
+      });
+    }
+    if (list.length > 0 && !list.some((p) => p.titular)) {
+      list[0].titular = true;
+    }
+    return list;
+  }
+
+  function extractServicesFromScope(bodyText, hotel, destino, checkIn, checkOut, acomodacao, regimeAlimentar, localizador) {
+    const voos = [];
+    const hoteis = [];
+    const transfers = [];
+    const passeios = [];
+    const seguros = [];
+
+    const flightRx = /\b([A-Z]{2}\s?\d{3,4}|LATAM|GOL|AZUL|COPA|AMERICAN|IBERIA|TAP|AIR\s+FRANCE)\b[^\n\r]{0,90}\b([A-Z]{3})\s*(?:[-–>\/]|para)\s*([A-Z]{3})\b[^\n\r]{0,80}/gi;
+    const seenFlights = new Set();
+    let fm;
+    while ((fm = flightRx.exec(bodyText)) !== null) {
+      const line = fm[0].trim();
+      const key = `${fm[1].replace(/\s+/g, '')}:${fm[2]}:${fm[3]}`;
+      if (seenFlights.has(key)) continue;
+      seenFlights.add(key);
+      const dates = line.match(/\d{2}\/\d{2}\/\d{4}/g) || [];
+      const times = line.match(/\b\d{2}:\d{2}\b/g) || [];
+      voos.push({
+        companhia: fm[1].trim(),
+        origem: fm[2],
+        destino: fm[3],
+        data: dates[0] || checkIn || '',
+        horarioSaida: times[0] || '',
+        horarioChegada: times[1] || '',
+        localizador: localizador || '',
+        resumo: line.slice(0, 180),
+      });
+    }
+
+    if (hotel) {
+      hoteis.push({
+        nome: hotel,
+        destino: destino || hotel,
+        checkIn: checkIn || '',
+        checkOut: checkOut || '',
+        acomodacao: acomodacao || 'Standard',
+        regime: regimeAlimentar || '',
+        confirmacao: localizador || '',
+      });
+    }
+
+    const lines = bodyText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    for (const line of lines) {
+      if (/^(?:transfer|traslado)\b/i.test(line) && transfers.length < 10) {
+        transfers.push({ titulo: line.slice(0, 180) });
+      } else if (/^(?:passeio|ingresso|tour|excurs[aã]o|city\s*tour)\b/i.test(line) && passeios.length < 15) {
+        passeios.push({ titulo: line.slice(0, 180) });
+      } else if (/^(?:seguro\s+viagem|assist[eê]ncia\s+viagem|ap[oó]lice)\b/i.test(line) && seguros.length < 5) {
+        seguros.push({ titulo: line.slice(0, 180) });
+      }
+    }
+
+    return { voos, hoteis, transfers, passeios, seguros };
+  }
+
+  function extractBoletosFromScope(scopeEl, bodyText, operatorSlug, bancoEmissor, formaPagto) {
+    const boletos = [];
+    const seen = new Set();
+
+    const pushBoleto = (b) => {
+      const key = `${b.numeroParcela || 0}|${b.vencimento || ''}|${b.valor || ''}|${b.linhaDigitavel || ''}|${b.pdfUrl || ''}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      boletos.push(b);
+    };
+
+    if (scopeEl) {
+      const rows = Array.from(scopeEl.querySelectorAll('table tbody tr'));
+      for (const row of rows) {
+        const txt = (row.innerText || '').trim();
+        if (!txt) continue;
+        const looksLikeInstallment =
+          /boleto|parcela|vencimento|fatura|duplicata|\d+\s*\/\s*\d+/i.test(txt) &&
+          /(?:R\$\s*[0-9.,]+|\d{2}\/\d{2}\/\d{4})/.test(txt);
+        if (!looksLikeInstallment) continue;
+
+        const parcMatch = txt.match(/(?:parcela\s*)?(\d{1,2})\s*(?:\/|de)\s*(\d{1,2})/i);
+        const dateMatch = txt.match(/(\d{2}\/\d{2}\/\d{4})/);
+        const valMatch = txt.match(/R\$\s*([0-9.,]+)/i);
+        const lineMatch = txt.match(/(\d{5}\.?\d{5}\s+\d{5}\.?\d{6}\s+\d{5}\.?\d{6}\s+\d\s+\d{14}|\b\d{47,48}\b)/);
+        const pixMatch = txt.match(/(000201[0-9A-Za-z._\-+@:/=* ]{30,})/);
+        const linkEl = row.querySelector('a[href*="boleto"], a[href*=".pdf"], a[title*="Boleto"], a[title*="Imprimir"], a[href*="pag"]');
+        const pdfUrl = linkEl ? toAbsoluteUrl(linkEl.getAttribute('href')) : '';
+
+        let status = 'pending';
+        if (/pago|liquidado|quitado|baixado/i.test(txt)) status = 'reconciled';
+        else if (/vencid|atrasad/i.test(txt)) status = 'overdue';
+        else if (/cancelad|estornad|isent/i.test(txt)) status = 'waived';
+
+        pushBoleto({
+          numeroParcela: parcMatch ? Number(parcMatch[1]) : boletos.length + 1,
+          totalParcelas: parcMatch ? Number(parcMatch[2]) : 0,
+          vencimento: dateMatch ? dateMatch[1] : '',
+          valor: valMatch ? valMatch[1] : '0,00',
+          linhaDigitavel: lineMatch ? lineMatch[1].replace(/\s+/g, ' ').trim() : '',
+          pixCopiaECola: pixMatch ? pixMatch[1].trim() : '',
+          pdfUrl,
+          linkPagamento: pdfUrl,
+          status,
+          bancoEmissor: bancoEmissor || '',
+          canalPagamento: /pix/i.test(txt)
+            ? 'agency_pix'
+            : /cart[aã]o/i.test(txt || formaPagto)
+              ? 'credit_card'
+              : operatorSlug === 'orinter'
+                ? 'orinter_portal'
+                : operatorSlug === 'frt'
+                  ? 'frt_funpay'
+                  : 'boleto_bancario',
+        });
+      }
+    }
+
+    // Fallback: linhas digitáveis ou links de boleto soltos na página
+    const freeLines = bodyText.match(/\d{5}\.?\d{5}\s+\d{5}\.?\d{6}\s+\d{5}\.?\d{6}\s+\d\s+\d{14}/g) || [];
+    for (const fl of freeLines) {
+      if (!boletos.some((b) => b.linhaDigitavel === fl.replace(/\s+/g, ' ').trim())) {
+        pushBoleto({
+          numeroParcela: boletos.length + 1,
+          totalParcelas: freeLines.length,
+          vencimento: '',
+          valor: '0,00',
+          linhaDigitavel: fl.replace(/\s+/g, ' ').trim(),
+          pixCopiaECola: '',
+          pdfUrl: '',
+          linkPagamento: '',
+          status: 'pending',
+          bancoEmissor: bancoEmissor || '',
+          canalPagamento: 'boleto_bancario',
+        });
+      }
+    }
+
+    if (boletos.length > 0) {
+      const total = Math.max(boletos.length, ...boletos.map((b) => b.totalParcelas || 0));
+      boletos.forEach((b, idx) => {
+        if (!b.numeroParcela) b.numeroParcela = idx + 1;
+        b.totalParcelas = total;
+      });
+    }
+
+    return boletos;
+  }
+
+  function extractDocumentsFromScope(scopeEl, localizador) {
+    if (!scopeEl) return [];
+    const docs = [];
+    const seenUrls = new Set();
+
+    const anchors = Array.from(scopeEl.querySelectorAll('a[href], [data-pdf-url], [data-download-url]'));
+    for (const el of anchors) {
+      const rawHref = el.getAttribute('href') || el.getAttribute('data-pdf-url') || el.getAttribute('data-download-url') || '';
+      const url = toAbsoluteUrl(rawHref);
+      if (!url || seenUrls.has(url)) continue;
+
+      const label = (el.innerText || el.getAttribute('title') || el.getAttribute('aria-label') || '').trim();
+      const combined = `${label} ${url}`.toLowerCase();
+      const isDocumentLink =
+        /\.pdf(\?|$)/i.test(url) ||
+        /voucher|contrat|recibo|comprovante|bilhete|e-?ticket|confirma[çc][aã]o|ap[oó]lice|itiner[áa]rio|boleto|fatura|impress[aã]o|download|documento/i.test(combined);
+      if (!isDocumentLink) continue;
+
+      seenUrls.add(url);
+      docs.push({
+        categoria: classifyOfficialDocCategory(label, url),
+        titulo: (label || 'Documento da Reserva').slice(0, 180),
+        url,
+        codigoConfirmacao: localizador || '',
+      });
+    }
+
+    return docs;
+  }
+
+  async function extractReservationDetailsComplete(resId, rootEl) {
     const scopeEl = rootEl || getActiveReservationRoot(resId);
-    const bodyText = scopeEl?.innerText || document.body.innerText || '';
+    const mergedTexts = [];
+    const mergedPassengers = new Map();
+    const mergedBoletos = [];
+    const mergedDocs = [];
+    const seenDocUrls = new Set();
+    const seenBoletoKeys = new Set();
+
+    const collectSnapshot = (el) => {
+      if (!el) return;
+      const txt = el.innerText || '';
+      if (txt) mergedTexts.push(txt);
+
+      const snapPax = extractPassengersFromScope(el, txt, '');
+      for (const p of snapPax) {
+        const key = (p.cpf && p.cpf.length === 11 ? p.cpf : '') || normalizeTextKey(p.nome);
+        const cur = mergedPassengers.get(key);
+        if (!cur) {
+          mergedPassengers.set(key, p);
+        } else {
+          Object.keys(p).forEach((k) => {
+            if (!cur[k] && p[k]) cur[k] = p[k];
+          });
+          if (p.titular) cur.titular = true;
+        }
+      }
+
+      const snapDocs = extractDocumentsFromScope(el, '');
+      for (const d of snapDocs) {
+        if (!seenDocUrls.has(d.url)) {
+          seenDocUrls.add(d.url);
+          mergedDocs.push(d);
+        }
+      }
+
+      const snapBoletos = extractBoletosFromScope(el, txt, detectOperatorSlug(), '', '');
+      for (const b of snapBoletos) {
+        const key = `${b.numeroParcela}|${b.vencimento}|${b.valor}|${b.linhaDigitavel}|${b.pdfUrl}`;
+        if (!seenBoletoKeys.has(key)) {
+          seenBoletoKeys.add(key);
+          mergedBoletos.push(b);
+        }
+      }
+    };
+
+    collectSnapshot(scopeEl);
+
+    // Percorre sub-abas internas do detalhe da reserva (Passageiros, Serviços, Pagamentos/Boletos, Documentos/Contratos)
+    if (scopeEl && scopeEl !== document.body) {
+      const subTabs = Array.from(scopeEl.querySelectorAll('.ui-tabs-nav li a, .nav-tabs a, [role="tab"]')).filter((tab) => {
+        const label = (tab.innerText || '').trim();
+        return /passageir|h[oó]sped|servi[çc]|voo|a[eé]reo|hotel|financeir|pagament|boleto|fatura|document|contrat|voucher|anexo|recibo/i.test(
+          label,
+        );
+      });
+
+      for (const tab of subTabs) {
+        if (!isSyncRunning) break;
+        try {
+          tab.click();
+          await waitDelay(900 + Math.floor(Math.random() * 600));
+          const busy = document.querySelector('.ui-blockui:not([style*="display: none"]), .ajax-loading:not([style*="display: none"])');
+          if (busy) await waitDelay(700);
+          collectSnapshot(scopeEl);
+        } catch {
+          // Segue para próxima aba
+        }
+      }
+    }
+
+    const base = extractReservationDetails(resId, scopeEl, mergedTexts.join('\n'));
+    if (mergedPassengers.size > 0) {
+      base.passageiros = Array.from(mergedPassengers.values());
+      if (!base.passageiros.some((p) => p.titular)) {
+        base.passageiros[0].titular = true;
+      }
+    }
+    if (mergedBoletos.length > 0) {
+      base.boletos = mergedBoletos.map((b, idx) => ({
+        ...b,
+        numeroParcela: b.numeroParcela || idx + 1,
+        totalParcelas: Math.max(mergedBoletos.length, b.totalParcelas || 0),
+        bancoEmissor: b.bancoEmissor || base.bancoEmissor,
+      }));
+    }
+    if (mergedDocs.length > 0) {
+      base.documentos = mergedDocs.map((d) => ({
+        ...d,
+        codigoConfirmacao: d.codigoConfirmacao || base.localizador,
+      }));
+    }
+    return base;
+  }
+
+  function extractReservationDetails(resId, rootEl, extraMergedText = '') {
+    const scopeEl = rootEl || getActiveReservationRoot(resId);
+    const bodyText = [scopeEl?.innerText || document.body.innerText || '', extraMergedText].filter(Boolean).join('\n');
     const operatorSlug = detectOperatorSlug();
 
     const getMatch = (regex) => {
@@ -313,14 +841,28 @@
     const telefone = getMatch(/(?:Telefone|Celular|WhatsApp|Fone)[:\s]+([0-9()+\s-]{8,22})/i);
     const hotel =
       getMatch(/Hotel[:\s]+([^\n\r]+)/i) ||
-      getMatch(/Destino[:\s]+([^\n\r]+)/i) ||
-      getMatch(/Servi[çc]o[:\s]+([^\n\r]+)/i);
+      getMatch(/Servi[çc]o[:\s]+([^\n\r]+)/i) ||
+      getMatch(/Destino[:\s]+([^\n\r]+)/i);
     const destino = getMatch(/Destino[:\s]+([^\n\r]+)/i) || hotel;
     const acomodacao =
       getMatch(/Acomoda[çc][ãa]o[:\s]+([^\n\r]+)/i) ||
       getMatch(/Apartamento[:\s]+([^\n\r]+)/i) ||
       getMatch(/Quarto[:\s]+([^\n\r]+)/i) ||
       'Standard';
+    const regimeAlimentar =
+      getMatch(/Regime(?:\s+Alimentar)?[:\s]+([^\n\r]+)/i) ||
+      getMatch(/Pens[aã]o[:\s]+([^\n\r]+)/i) ||
+      '';
+    const vendedor =
+      getMatch(/(?:Atendente|Vendedor|Consultor|Emissor)[:\s]+([^\n\r]+)/i) || '';
+    const unidade =
+      getMatch(/(?:Unidade|Filial|Ag[êe]ncia)[:\s]+([^\n\r]+)/i) || '';
+    const observacoes =
+      getMatch(/Observa[çc][õo]es?[:\s]+([^\n\r]{3,300})/i) || '';
+    const emergencia24h =
+      getMatch(/(?:Emerg[êe]ncia|Plant[aã]o\s*24h)[:\s]+([0-9()+\s-]{8,25})/i) || '';
+    const regrasCancelamento =
+      getMatch(/(?:Pol[íi]tica\s+de\s+Cancelamento|Cancelamento|Multa)[:\s]+([^\n\r]{5,350})/i) || '';
     const formaPagto =
       getMatch(/Forma de Pagamento[:\s]+([^\n\r]+)/i) ||
       getMatch(/Pagamento[:\s]+([^\n\r]+)/i) ||
@@ -353,66 +895,19 @@
       scoreConfianca = 80;
     }
 
-    const passageiros = [];
-    const seenPaxNames = new Set();
-    const paxRegex = /([A-ZÀ-Ú][A-ZÀ-Ú\s]{3,45})\s+(ADT|CHD|INF)\s+(\d{2}\/\d{2}\/\d{4})/g;
-    let match;
-
-    while ((match = paxRegex.exec(bodyText)) !== null) {
-      const nome = match[1].trim();
-      const tipo = match[2];
-      const nasc = match[3];
-      const substring = bodyText.substring(match.index, match.index + 240);
-      const cpfMatch = substring.match(/CPF[:\s]*(\d{3}\.?\d{3}\.?\d{3}-?\d{2}|\d{11})/i);
-      const cpf = cpfMatch ? cpfMatch[1].replace(/[^\d]/g, '') : '';
-
-      seenPaxNames.add(nome.toUpperCase());
-      passageiros.push({
-        nome,
-        tipo,
-        nasc,
-        idade: '',
-        cpf,
-        titular: passageiros.length === 0,
-      });
-    }
-
-    if (passageiros.length === 0 && scopeEl) {
-      const paxRows = Array.from(scopeEl.querySelectorAll('table tbody tr'));
-      for (const row of paxRows) {
-        const rowTxt = (row.innerText || '').trim();
-        if (!rowTxt || !/(ADT|CHD|INF|Adulto|Crian[çc]a|Beb[êe]|\d{3}\.?\d{3}\.?\d{3}-?\d{2})/i.test(rowTxt)) {
-          continue;
-        }
-        const cells = Array.from(row.querySelectorAll('td')).map((c) => (c.innerText || '').trim());
-        const nameCell = cells.find((c) => /^[A-Za-zÀ-ú\s]{4,50}$/.test(c) && !/^(ADT|CHD|INF|Adulto|Crian)/i.test(c));
-        if (nameCell && !seenPaxNames.has(nameCell.toUpperCase())) {
-          seenPaxNames.add(nameCell.toUpperCase());
-          const cpfCell = rowTxt.match(/(\d{3}\.?\d{3}\.?\d{3}-?\d{2})/);
-          const nascCell = rowTxt.match(/(\d{2}\/\d{2}\/\d{4})/);
-          const tipo = /\bCHD\b|Crian/i.test(rowTxt) ? 'CHD' : /\bINF\b|Beb[êe]/i.test(rowTxt) ? 'INF' : 'ADT';
-          passageiros.push({
-            nome: nameCell,
-            tipo,
-            nasc: nascCell ? nascCell[1] : '',
-            idade: '',
-            cpf: cpfCell ? cpfCell[1].replace(/[^\d]/g, '') : '',
-            titular: passageiros.length === 0,
-          });
-        }
-      }
-    }
-
-    if (passageiros.length === 0 && contato) {
-      passageiros.push({
-        nome: contato,
-        tipo: 'ADT',
-        nasc: '',
-        idade: '',
-        cpf: '',
-        titular: true,
-      });
-    }
+    const passageiros = extractPassengersFromScope(scopeEl, bodyText, contato);
+    const { voos, hoteis, transfers, passeios, seguros } = extractServicesFromScope(
+      bodyText,
+      hotel,
+      destino,
+      checkIn,
+      checkOut,
+      acomodacao,
+      regimeAlimentar,
+      localizador,
+    );
+    const boletos = extractBoletosFromScope(scopeEl, bodyText, operatorSlug, bancoEmissor, formaPagto);
+    const documentos = extractDocumentsFromScope(scopeEl, localizador);
 
     return {
       id: resId,
@@ -432,12 +927,25 @@
       hotel,
       destino,
       acomodacao,
+      regimeAlimentar,
+      vendedor,
+      unidade,
+      observacoes,
+      emergencia24h,
+      regrasCancelamento,
       formaPagto,
       statusPagto,
       scoreConfianca,
       bancoEmissor,
       parcelamento,
       passageiros,
+      voos,
+      hoteis,
+      transfers,
+      passeios,
+      seguros,
+      boletos,
+      documentos,
     };
   }
 
@@ -684,12 +1192,11 @@ const domObserver = new MutationObserver(() => {
   scheduleQuoteInspection();
 });
 
-if (document.body) {
+if (document.body && !isAuthOrLoginPage()) {
   domObserver.observe(document.body, {
     childList: true,
     subtree: true
   });
+  scheduleQuoteInspection();
 }
-
-scheduleQuoteInspection();
 })();

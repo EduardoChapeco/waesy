@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { signTicketPayload, verifyTicketPayload } from "@/lib/ticket-crypto";
 import { generateQrCodeDataUri } from "@/lib/qr-code";
+import { buildEmvPixCopyPaste } from "@/lib/pix-payload";
 
 export interface CustomerEventTicketDTO {
   id: string;
@@ -35,63 +36,6 @@ export interface CustomerEventTicketDTO {
   isComplimentary?: boolean;
 }
 
-function buildEmvPixCopyPaste(params: {
-  pixKey: string;
-  merchantName: string;
-  merchantCity: string;
-  amountCents: number;
-  txid: string;
-}): string {
-  const formatField = (id: string, value: string) =>
-    `${id}${String(value.length).padStart(2, "0")}${value}`;
-
-  const cleanName = params.merchantName
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-zA-Z0-9 ]/g, "")
-    .slice(0, 25)
-    .toUpperCase() || "WAESY EVENTOS";
-  const cleanCity = params.merchantCity
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-zA-Z0-9 ]/g, "")
-    .slice(0, 15)
-    .toUpperCase() || "CHAPECO";
-  const cleanTxid = params.txid.replace(/[^a-zA-Z0-9]/g, "").slice(0, 25) || "WAESYTKT";
-  const amountStr = (Math.max(0, params.amountCents) / 100).toFixed(2);
-
-  const gui = formatField("00", "br.gov.bcb.pix");
-  const key = formatField("01", params.pixKey.trim());
-  const merchantAccount = formatField("26", `${gui}${key}`);
-
-  const payloadWithoutCrc = [
-    formatField("00", "01"),
-    merchantAccount,
-    formatField("52", "0000"),
-    formatField("53", "986"),
-    ...(params.amountCents > 0 ? [formatField("54", amountStr)] : []),
-    formatField("58", "BR"),
-    formatField("59", cleanName),
-    formatField("60", cleanCity),
-    formatField("62", formatField("05", cleanTxid)),
-    "6304",
-  ].join("");
-
-  let crc = 0xffff;
-  for (let i = 0; i < payloadWithoutCrc.length; i++) {
-    crc ^= payloadWithoutCrc.charCodeAt(i) << 8;
-    for (let j = 0; j < 8; j++) {
-      if ((crc & 0x8000) !== 0) {
-        crc = ((crc << 1) ^ 0x1021) & 0xffff;
-      } else {
-        crc = (crc << 1) & 0xffff;
-      }
-    }
-  }
-  const crcHex = crc.toString(16).toUpperCase().padStart(4, "0");
-  return `${payloadWithoutCrc}${crcHex}`;
-}
-
 /**
  * 1. LISTAGEM UNIFICADA DE INGRESSOS DO CLIENTE
  * Consulta primeiramente a tabela canônica `public.tickets`, complementada com
@@ -109,11 +53,11 @@ export const listCustomerEventTickets = createServerFn({ method: "GET" }).handle
 
     const { data: userProfile } = await ssrClient
       .from("profiles")
-      .select("id, full_name, phone, email, tax_id")
+      .select("id, full_name, phone, tax_id")
       .eq("id", user.id)
       .maybeSingle();
 
-    const userEmail = userProfile?.email || user.email || "";
+    const userEmail = user.email || "";
     const userTaxId = userProfile?.tax_id || "";
     const userPhone = userProfile?.phone || (user as any).phone || "";
 
@@ -128,7 +72,7 @@ export const listCustomerEventTickets = createServerFn({ method: "GET" }).handle
           recipient_name, recipient_email, recipient_tax_id, checkin_at, created_at,
           cancellation_reason, cancelled_at, transferred_at,
           event:events!tickets_event_id_fkey(
-            id, title, event_date, end_date, location, cover_image, banner_image_url,
+            id, title, event_date, end_date, location, cover_image, banner_url,
             store:stores!events_store_id_fkey(id, name, phone, slug)
           ),
           lot:ticket_lots!tickets_lot_id_fkey(
@@ -172,7 +116,7 @@ export const listCustomerEventTickets = createServerFn({ method: "GET" }).handle
             status: isUsed ? "used" : isCancelled ? "cancelled" : t.status === "valid" ? "completed" : t.status,
             qrHash: t.qr_hash || t.human_code || `W-${t.id.slice(0, 8).toUpperCase()}`,
             humanCode: t.human_code || `W-TKT-${t.id.slice(0, 8).toUpperCase()}`,
-            coverUrl: event.cover_image || event.banner_image_url || null,
+            coverUrl: event.cover_image || event.banner_url || null,
             isUsed,
             accessCode: t.human_code || t.id.slice(0, 8).toUpperCase(),
             createdAt: t.created_at,
@@ -199,14 +143,14 @@ export const listCustomerEventTickets = createServerFn({ method: "GET" }).handle
       let appQuery = ssrClient
         .from("classified_applications")
         .select(`
-          id, classified_id, name, phone, email, candidate_role, cover_letter, status, created_at,
+          id, classified_id, name, phone, email, feedback_notes, cover_letter, status, applied_at,
           classified:classifieds (
             id, title, category, location_name, images, attributes,
             profiles(full_name, phone)
           )
         `)
-        .not("candidate_role", "like", "survey_vote:%")
-        .order("created_at", { ascending: false });
+        .neq("status", "vote_cast")
+        .order("applied_at", { ascending: false });
 
       if (user.id) {
         appQuery = appQuery.or(
@@ -218,6 +162,12 @@ export const listCustomerEventTickets = createServerFn({ method: "GET" }).handle
 
       if (!appErr && applications) {
         for (const app of applications as any[]) {
+          if (
+            String(app.feedback_notes || "").startsWith("survey_vote:") ||
+            String(app.feedback_notes || "").startsWith("testimonial:")
+          ) {
+            continue;
+          }
           const classified = app.classified;
           const cat = classified?.category;
           const attrs = classified?.attributes || {};
@@ -226,9 +176,9 @@ export const listCustomerEventTickets = createServerFn({ method: "GET" }).handle
 
           if (ticketsMap.has(app.id)) continue;
 
-          const lotLabel = app.candidate_role?.startsWith("Ingresso: ")
-            ? app.candidate_role.replace("Ingresso: ", "")
-            : app.candidate_role || "Inscrição Confirmada";
+          const lotLabel = app.feedback_notes?.startsWith("Ingresso: ")
+            ? app.feedback_notes.replace("Ingresso: ", "")
+            : app.feedback_notes || "Inscrição Confirmada";
 
           // Extrai código humano do cover_letter se existir
           let humanCode = `WAESY-${app.id.slice(0, 8).toUpperCase()}`;
@@ -237,7 +187,7 @@ export const listCustomerEventTickets = createServerFn({ method: "GET" }).handle
             humanCode = matchCode[1];
           }
 
-          const isUsed = app.status === "used";
+          const isUsed = app.status === "used" || app.status === "checked_in";
           const isCancelled = app.status === "cancelled" || app.status === "rejected";
 
           const dto: CustomerEventTicketDTO = {
@@ -258,7 +208,7 @@ export const listCustomerEventTickets = createServerFn({ method: "GET" }).handle
             coverUrl: classified?.images?.[0] || null,
             isUsed,
             accessCode: humanCode,
-            createdAt: app.created_at,
+            createdAt: app.applied_at,
             gatesOpenTime: attrs.gates_open_time || null,
             recipientName: app.name || null,
             recipientEmail: app.email || null,
@@ -280,9 +230,9 @@ export const listCustomerEventTickets = createServerFn({ method: "GET" }).handle
         .from("orders")
         .select(`
           id, status, created_at, total_cents,
-          order_items(id, item_type, product_title, quantity, unit_price_cents, metadata)
+          order_items(id, item_type, product_title, qty, unit_price_cents, selected_options, variant_attributes, notes)
         `)
-        .eq("user_id", user.id)
+        .eq("customer_id", user.id)
         .order("created_at", { ascending: false });
 
       if (orders) {
@@ -298,7 +248,7 @@ export const listCustomerEventTickets = createServerFn({ method: "GET" }).handle
             const ticketId = item.id || order.id;
             if (ticketsMap.has(ticketId)) continue;
 
-            const meta = item.metadata || {};
+            const meta = (item.selected_options || item.variant_attributes || {}) as Record<string, any>;
             const isCancelled = order.status === "cancelled" || order.status === "returned";
             const isUsed = meta.is_used === true || order.status === "delivered";
 
@@ -309,7 +259,7 @@ export const listCustomerEventTickets = createServerFn({ method: "GET" }).handle
               eventDate: meta.event_date || null,
               eventLocation: meta.event_location || meta.venue || null,
               lotName: meta.lot_name || meta.batch || "Ingresso Comprado",
-              quantity: item.quantity || 1,
+              quantity: item.qty || 1,
               priceCents: order.total_cents,
               status: isUsed ? "used" : isCancelled ? "cancelled" : order.status === "paid" ? "completed" : order.status,
               qrHash: meta.qr_hash || meta.qr_code || `W${order.id.slice(0, 8).toUpperCase()}`,
@@ -363,7 +313,7 @@ export const getEventTicketDetails = createServerFn({ method: "GET" })
         recipient_name, recipient_email, recipient_tax_id, checkin_at, created_at,
         cancellation_reason, cancelled_at, transferred_at,
         event:events!tickets_event_id_fkey(
-          id, title, description, event_date, end_date, location, cover_image, banner_image_url,
+          id, title, description, event_date, end_date, location, cover_image, banner_url,
           store:stores!events_store_id_fkey(id, name, phone, slug, logo_url)
         ),
         lot:ticket_lots!tickets_lot_id_fkey(
@@ -401,7 +351,7 @@ export const getEventTicketDetails = createServerFn({ method: "GET" })
           eventEndDate: event.end_date || null,
           eventLocation: event.location || null,
           eventAddress: event.location || null,
-          coverUrl: event.cover_image || event.banner_image_url || null,
+          coverUrl: event.cover_image || event.banner_url || null,
           lotName: lot.name || "Lote Geral",
           priceCents: lot.price_cents || 0,
           status: ticket.status,
@@ -431,7 +381,7 @@ export const getEventTicketDetails = createServerFn({ method: "GET" })
     const { data: app } = await ssrClient
       .from("classified_applications")
       .select(`
-        id, classified_id, name, phone, email, candidate_role, cover_letter, status, created_at,
+        id, classified_id, name, phone, email, feedback_notes, cover_letter, status, applied_at,
         classified:classifieds (
           id, title, content, location_name, images, attributes,
           profiles(full_name, phone, avatar_url)
@@ -446,6 +396,7 @@ export const getEventTicketDetails = createServerFn({ method: "GET" })
       const matchCode = app.cover_letter?.match(/Código WCTS-1:\s*([A-Z0-9-]+)/i);
       const humanCode = matchCode?.[1] || `WAESY-${app.id.slice(0, 8).toUpperCase()}`;
       const qrDataUri = generateQrCodeDataUri(humanCode);
+      const isUsed = app.status === "used" || app.status === "checked_in";
 
       return {
         ticket: {
@@ -459,16 +410,16 @@ export const getEventTicketDetails = createServerFn({ method: "GET" })
           eventLocation: attrs.venue_name || classified.location_name || null,
           eventAddress: attrs.venue_address || null,
           coverUrl: classified.images?.[0] || null,
-          lotName: app.candidate_role || "Inscrição Confirmada",
+          lotName: String(app.feedback_notes || "Inscrição Confirmada").replace(/^Ingresso:\s*/i, ""),
           priceCents: attrs.ticket_price_cents || 0,
-          status: app.status === "used" ? "used" : app.status === "cancelled" ? "revoked" : "valid",
-          isUsed: app.status === "used",
+          status: isUsed ? "used" : app.status === "cancelled" ? "revoked" : "valid",
+          isUsed,
           qrHash: humanCode,
           humanCode,
           qrDataUri,
           recipientName: app.name,
           recipientEmail: app.email,
-          createdAt: app.created_at,
+          createdAt: app.applied_at,
           organizer: {
             name: attrs.host_name || classified.profiles?.full_name || "Organizador",
             phone: attrs.host_phone || classified.profiles?.phone || null,
@@ -720,14 +671,18 @@ export const transferEventTicket = createServerFn({ method: "POST" })
       throw new Error(`Ingresso em status '${ticket.status}' não pode ser transferido.`);
     }
 
-    // 2. Busca se o destinatário já possui perfil no Waesy
-    const { data: targetProfile } = await supabase
-      .from("profiles")
-      .select("id, full_name, email")
-      .eq("email", input.newRecipientEmail.trim())
-      .maybeSingle();
-
-    const newOwnerId = targetProfile?.id || ticket.owner_profile_id;
+    // 2. Busca se o destinatário já possui perfil no Waesy via Auth Admin (profiles não possui coluna email)
+    let newOwnerId = ticket.owner_profile_id;
+    try {
+      const targetEmail = input.newRecipientEmail.trim().toLowerCase();
+      const { data: usersPage } = await supabase.auth.admin.listUsers({ perPage: 200 });
+      const matchedUser = (usersPage?.users || []).find((u: any) => String(u.email || "").toLowerCase() === targetEmail);
+      if (matchedUser?.id) {
+        newOwnerId = matchedUser.id;
+      }
+    } catch {
+      // fallback seguro mantém owner atual se lookup admin indisponível
+    }
 
     // 3. Gera nova assinatura criptográfica WCTS-1 e novo Human Code
     const signed = signTicketPayload({

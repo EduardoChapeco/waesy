@@ -14,7 +14,6 @@ import {
   EyeOff,
   Video,
   Image as ImageIcon,
-  Sparkles,
   MapPin,
   Clock,
   Search,
@@ -328,7 +327,7 @@ function CivilianEventsPage() {
             <Button
               onClick={openEditorForNew}
               size="sm"
-              className="h-11 min-h-11 px-3 rounded-xl font-bold bg-primary text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-11 min-h-11 px-3 rounded-lg font-bold bg-primary text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Plus className="size-4 mr-1" />
               Novo
@@ -337,18 +336,18 @@ function CivilianEventsPage() {
         />
       </div>
 
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+      <div className="max-w-6xl mx-auto px-0 sm:px-6 py-6 sm:py-8 space-y-6">
         {/* ── Desktop Header ── */}
         <div className="hidden md:flex items-center justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-foreground">Meus Eventos & Produções</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-foreground">Meus Eventos</h1>
             <p className="text-sm text-muted-foreground mt-1">
-              Crie, gerencie bilheterias, stories e listas de presença para seus eventos.
+              Bilheterias, stories e listas de presença.
             </p>
           </div>
           <Button
             onClick={openEditorForNew}
-            className="h-11 min-h-11 px-5 rounded-xl font-bold bg-primary text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-11 min-h-11 px-5 rounded-lg font-bold bg-primary text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Plus className="size-4 mr-2" />
             Criar Novo Evento
@@ -357,7 +356,7 @@ function CivilianEventsPage() {
 
         {/* ── Metrics Summary Bar ── */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
-          <div className="bg-card border border-border/60 rounded-2xl p-4 flex flex-col justify-center">
+          <div className="bg-card border border-border rounded-2xl p-4 flex flex-col justify-center">
             <span className="text-xs text-muted-foreground font-medium">Eventos Cadastrados</span>
             <span className="text-xl sm:text-2xl font-bold text-foreground mt-1">{totalEvents}</span>
           </div>
@@ -447,7 +446,7 @@ function CivilianEventsPage() {
             {!searchQuery && (
               <Button
                 onClick={openEditorForNew}
-                className="h-11 min-h-11 px-6 rounded-xl font-bold bg-primary text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="h-11 min-h-11 px-6 rounded-lg font-bold bg-primary text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <Plus className="size-4 mr-2" />
                 Criar Meu Primeiro Evento
@@ -498,7 +497,7 @@ function CivilianEventsPage() {
 
                         {hasStory && (
                           <Badge variant="outline" className="text-xs text-purple-600 border-purple-500/30 flex items-center gap-1">
-                            <Sparkles className="size-3" />
+                            <Video className="size-3" />
                             Story 9:16
                           </Badge>
                         )}
@@ -545,7 +544,7 @@ function CivilianEventsPage() {
                         variant="ghost"
                         size="sm"
                         onClick={() => openEditorForEdit(ev)}
-                        className="h-11 min-h-11 px-3 rounded-xl text-xs font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="h-11 min-h-11 px-3 rounded-lg text-xs font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         <Edit className="size-3.5 mr-2" />
                         Editar
@@ -554,7 +553,7 @@ function CivilianEventsPage() {
                         variant="ghost"
                         size="sm"
                         onClick={() => handleCopyPublicLink(ev.id, isLinkOnly)}
-                        className="h-11 min-h-11 px-3 rounded-xl text-xs font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="h-11 min-h-11 px-3 rounded-lg text-xs font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         <Copy className="size-3.5 mr-2" />
                         Copiar Link
@@ -566,7 +565,7 @@ function CivilianEventsPage() {
                         asChild
                         variant="ghost"
                         size="sm"
-                        className="h-11 min-h-11 px-3 rounded-xl text-xs font-medium text-primary hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="h-11 min-h-11 px-3 rounded-lg text-xs font-medium text-primary hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         <Link to="/evento/$id" params={{ id: ev.id }}>
                           <ExternalLink className="size-3.5 mr-2" />
@@ -577,7 +576,7 @@ function CivilianEventsPage() {
                         variant="ghost"
                         size="sm"
                         onClick={() => handleDuplicate(ev.id)}
-                        className="h-11 min-h-11 size-11 p-0 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="h-11 min-h-11 size-11 p-0 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         title="Duplicar evento"
                       >
                         <RotateCcw className="size-3.5" />
@@ -586,7 +585,7 @@ function CivilianEventsPage() {
                         variant="ghost"
                         size="sm"
                         onClick={() => handleArchive(ev.id, isArchived)}
-                        className="h-11 min-h-11 size-11 p-0 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="h-11 min-h-11 size-11 p-0 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         title={isArchived ? "Desarquivar" : "Arquivar"}
                       >
                         <Archive className="size-3.5" />
@@ -595,7 +594,7 @@ function CivilianEventsPage() {
                         variant="ghost"
                         size="sm"
                         onClick={() => handleDelete(ev.id)}
-                        className="h-11 min-h-11 size-11 p-0 rounded-xl text-destructive hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="h-11 min-h-11 size-11 p-0 rounded-lg text-destructive hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         title="Excluir evento"
                       >
                         <Trash2 className="size-3.5" />
@@ -809,7 +808,7 @@ function CivilianEventsPage() {
             {/* Story 9:16 (GAP-04) */}
             <div className="space-y-2 p-3 bg-muted/40 rounded-2xl">
               <Label className="text-xs font-semibold text-foreground flex items-center gap-2">
-                <Sparkles className="size-3.5 text-purple-600" />
+                <Video className="size-3.5 text-purple-600" />
                 Story Imersivo 9:16 (Auto-Abertura)
               </Label>
               <MediaUploader
@@ -863,14 +862,14 @@ function CivilianEventsPage() {
                 type="button"
                 variant="outline"
                 onClick={() => setIsEditorOpen(false)}
-                className="h-11 min-h-11 px-4 rounded-xl font-semibold border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="h-11 min-h-11 px-4 rounded-lg font-semibold border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 Cancelar
               </Button>
               <Button
                 type="submit"
                 disabled={isSubmitting}
-                className="h-11 min-h-11 px-5 rounded-xl font-bold bg-primary text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="h-11 min-h-11 px-5 rounded-lg font-bold bg-primary text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {isSubmitting ? "Salvando..." : editingEvent ? "Salvar Alterações" : "Publicar Evento"}
               </Button>

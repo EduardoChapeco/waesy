@@ -80,6 +80,67 @@ export const DEFAULT_PUBLIC_API_GOVERNANCE: PublicApiGovernanceDTO = {
 
 const NOMINATIM_USER_AGENT = "WaesyPlatform/1.0 (contato@usewaesy.com)";
 
+const BR_STATE_TO_UF: Record<string, string> = {
+  ACRE: "AC",
+  ALAGOAS: "AL",
+  AMAPA: "AP",
+  AMAZONAS: "AM",
+  BAHIA: "BA",
+  CEARA: "CE",
+  "DISTRITO FEDERAL": "DF",
+  "ESPIRITO SANTO": "ES",
+  GOIAS: "GO",
+  MARANHAO: "MA",
+  "MATO GROSSO": "MT",
+  "MATO GROSSO DO SUL": "MS",
+  "MINAS GERAIS": "MG",
+  PARA: "PA",
+  PARAIBA: "PB",
+  PARANA: "PR",
+  PERNAMBUCO: "PE",
+  PIAUI: "PI",
+  "RIO DE JANEIRO": "RJ",
+  "RIO GRANDE DO NORTE": "RN",
+  "RIO GRANDE DO SUL": "RS",
+  RONDONIA: "RO",
+  RORAIMA: "RR",
+  "SANTA CATARINA": "SC",
+  "SAO PAULO": "SP",
+  SERGIPE: "SE",
+  TOCANTINS: "TO",
+};
+
+export function normalizeBrazilianStateUf(raw?: string | null): string {
+  const clean = String(raw || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toUpperCase();
+  if (!clean) return "";
+  if (clean.length === 2) return clean;
+  return BR_STATE_TO_UF[clean] || clean.slice(0, 2);
+}
+
+function normalizeGeoCompare(raw?: string | null): string {
+  return String(raw || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export type GeocodePrecision = "rooftop" | "street" | "neighborhood" | "city";
+
+export interface PrecisionGeocodeResult {
+  lat: number;
+  lng: number;
+  precision: GeocodePrecision;
+  matchedAddress?: string;
+  provider: "arcgis" | "nominatim" | "photon";
+}
+
 /**
  * Consulta de CEP de alta precisão cirúrgica via BrasilAPI v2 (com coordenadas geográficas)
  * e fallback resiliente automático para o ViaCEP.
@@ -113,26 +174,23 @@ export const lookupCep = createServerFn({ method: "POST" })
         const street = data.street || "";
         const neighborhood = data.neighborhood || "";
         const city = data.city || "";
-        const state = (data.state || "").toUpperCase();
+        const state = normalizeBrazilianStateUf(data.state);
 
         let lat: number | null = null;
         let lng: number | null = null;
+        const isGenericCityCep = cleanCep.endsWith("000") || !street;
 
-        if (data.location?.coordinates) {
+        // Prioriza geocodificação urbana de alta precisão (evita centroide rural da BrasilAPI em CEPs gerais como 89900-000)
+        const geo = await forwardGeocodeInternal(street, neighborhood, city, state, undefined, cleanCep);
+        if (geo) {
+          lat = geo.lat;
+          lng = geo.lng;
+        } else if (!isGenericCityCep && data.location?.coordinates) {
           const rawLat = parseFloat(data.location.coordinates.latitude);
           const rawLng = parseFloat(data.location.coordinates.longitude);
           if (!isNaN(rawLat) && !isNaN(rawLng)) {
             lat = Number(rawLat.toFixed(6));
             lng = Number(rawLng.toFixed(6));
-          }
-        }
-
-        // Se a BrasilAPI não retornou coordenadas para o CEP, buscar via Nominatim
-        if (!lat || !lng) {
-          const geo = await forwardGeocodeInternal(street, neighborhood, city, state);
-          if (geo) {
-            lat = geo.lat;
-            lng = geo.lng;
           }
         }
 
@@ -200,45 +258,236 @@ export const lookupCep = createServerFn({ method: "POST" })
   });
 
 /**
- * Helper interno para Geocodificação OpenStreetMap Nominatim
+ * Motor Multi-Provedor de Geocodificação de Alta Precisão (Brasil)
+ * Tier 1: ArcGIS World Geocoder (precisão PointAddress / número predial exato + resiliente em Cloudflare Workers)
+ * Tier 2: OpenStreetMap Nominatim (query país BR)
+ * Tier 3: Photon Komoot (OSM fallback)
  */
-async function forwardGeocodeInternal(
+export async function forwardGeocodeInternal(
   street: string,
   neighborhood: string,
   city: string,
-  state: string
-): Promise<{ lat: number; lng: number } | null> {
+  state: string,
+  number?: string,
+  cep?: string,
+): Promise<PrecisionGeocodeResult | null> {
+  const cleanStreet = String(street || "").trim();
+  const cleanNumber = String(number || "")
+    .replace(/^(s\/n|sn|sem numero|sem número)$/i, "")
+    .trim();
+  const cleanNeighborhood = String(neighborhood || "").trim();
+  const cleanCity = String(city || "").trim();
+  const cleanState = normalizeBrazilianStateUf(state);
+  const cleanCep = String(cep || "").replace(/\D/g, "");
+  const normalizedTargetCity = normalizeGeoCompare(cleanCity);
+
+  if (!cleanStreet && !cleanCity) return null;
+
+  const streetWithNumber = [cleanStreet, cleanNumber].filter(Boolean).join(" ").trim();
+
+  // Tier 1: ArcGIS World Geocoder (precisão de número predial no Brasil)
   try {
-    const queryParts = [street, neighborhood, city, state, "Brasil"].filter(Boolean);
-    if (queryParts.length < 2) return null;
+    const singleLineParts = [
+      streetWithNumber,
+      cleanNeighborhood,
+      cleanCity,
+      cleanState,
+      cleanCep.length === 8 && !cleanCep.endsWith("000") ? cleanCep : "",
+      "Brasil",
+    ].filter(Boolean);
 
-    const query = queryParts.join(", ");
-    const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(
-      query
-    )}&limit=1`;
-
-    const res = await fetch(url, {
-      headers: {
-        "User-Agent": NOMINATIM_USER_AGENT,
-        Accept: "application/json",
-      },
+    const arcgisParams = new URLSearchParams({
+      f: "json",
+      singleLine: singleLineParts.join(", "),
+      countryCode: "BRA",
+      outFields: "Match_addr,Addr_type,StName,AddNum,City,Region,Postal",
+      maxLocations: "5",
     });
 
+    const res = await fetch(
+      `https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates?${arcgisParams.toString()}`,
+      {
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(4500),
+      },
+    );
+
     if (res.ok) {
+      const json = (await res.json()) as { candidates?: Array<any> };
+      const candidates = Array.isArray(json?.candidates) ? json.candidates : [];
+
+      const filtered = candidates.filter((c) => {
+        if (!c?.location || typeof c.location.y !== "number" || typeof c.location.x !== "number") return false;
+        if (Number(c.score || 0) < 70) return false;
+        if (normalizedTargetCity) {
+          const candCity = normalizeGeoCompare(c.attributes?.City || c.address || "");
+          if (candCity && !candCity.includes(normalizedTargetCity) && !normalizedTargetCity.includes(candCity)) {
+            return false;
+          }
+        }
+        return true;
+      });
+
+      const best = filtered[0];
+      if (best) {
+        const addrType = String(best.attributes?.Addr_type || "");
+        const precision: GeocodePrecision =
+          addrType === "PointAddress" || addrType === "Subaddress" || addrType === "StreetAddress"
+            ? "rooftop"
+            : addrType === "StreetName" || addrType === "StreetInt"
+              ? "street"
+              : addrType === "Locality" || addrType === "Neighborhood"
+                ? "neighborhood"
+                : "city";
+
+        return {
+          lat: Number(best.location.y.toFixed(6)),
+          lng: Number(best.location.x.toFixed(6)),
+          precision,
+          matchedAddress: best.attributes?.Match_addr || best.address || undefined,
+          provider: "arcgis",
+        };
+      }
+    }
+  } catch {
+    // Fallback para Tier 2 (Nominatim)
+  }
+
+  // Tier 2: OpenStreetMap Nominatim
+  try {
+    const queryAttempts: string[] = [];
+    if (streetWithNumber && cleanCity) {
+      queryAttempts.push(
+        `https://nominatim.openstreetmap.org/search?format=json&countrycodes=br&limit=3&q=${encodeURIComponent(
+          [streetWithNumber, cleanNeighborhood, cleanCity, cleanState, "Brasil"].filter(Boolean).join(", "),
+        )}`,
+      );
+    }
+    if (cleanStreet && cleanCity && cleanStreet !== streetWithNumber) {
+      queryAttempts.push(
+        `https://nominatim.openstreetmap.org/search?format=json&countrycodes=br&limit=3&q=${encodeURIComponent(
+          [cleanStreet, cleanNeighborhood, cleanCity, cleanState, "Brasil"].filter(Boolean).join(", "),
+        )}`,
+      );
+    }
+    if (!cleanStreet && cleanCity) {
+      queryAttempts.push(
+        `https://nominatim.openstreetmap.org/search?format=json&countrycodes=br&limit=3&q=${encodeURIComponent(
+          [cleanNeighborhood, cleanCity, cleanState, "Brasil"].filter(Boolean).join(", "),
+        )}`,
+      );
+    }
+
+    for (const url of queryAttempts) {
+      const res = await fetch(url, {
+        headers: { "User-Agent": NOMINATIM_USER_AGENT, Accept: "application/json" },
+        signal: AbortSignal.timeout(4000),
+      });
+      if (!res.ok) continue;
       const data = await res.json();
       if (Array.isArray(data) && data.length > 0) {
-        const lat = parseFloat(data[0].lat);
-        const lng = parseFloat(data[0].lon);
+        const best = data[0];
+        const lat = parseFloat(best.lat);
+        const lng = parseFloat(best.lon);
         if (!isNaN(lat) && !isNaN(lng)) {
-          return { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) };
+          const precision: GeocodePrecision =
+            best.class === "building" || best.type === "house"
+              ? "rooftop"
+              : cleanStreet && (best.class === "highway" || best.type === "residential" || best.type === "road")
+                ? "street"
+                : cleanNeighborhood
+                  ? "neighborhood"
+                  : "city";
+          return {
+            lat: Number(lat.toFixed(6)),
+            lng: Number(lng.toFixed(6)),
+            precision,
+            matchedAddress: best.display_name || undefined,
+            provider: "nominatim",
+          };
         }
       }
     }
   } catch {
-    // Silencioso
+    // Fallback para Tier 3 (Photon)
   }
+
+  // Tier 3: Photon Komoot (OSM fallback)
+  try {
+    const q = [streetWithNumber || cleanStreet, cleanNeighborhood, cleanCity, cleanState, "Brasil"]
+      .filter(Boolean)
+      .join(" ");
+    const res = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=5`, {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(4000),
+    });
+    if (res.ok) {
+      const json = (await res.json()) as { features?: Array<any> };
+      const features = (json?.features || []).filter((f) => {
+        const props = f?.properties || {};
+        if (props.countrycode && String(props.countrycode).toUpperCase() !== "BR") return false;
+        if (normalizedTargetCity) {
+          const candCity = normalizeGeoCompare(props.city || props.county || props.name || "");
+          if (candCity && !candCity.includes(normalizedTargetCity) && !normalizedTargetCity.includes(candCity)) {
+            return false;
+          }
+        }
+        return Array.isArray(f?.geometry?.coordinates) && f.geometry.coordinates.length >= 2;
+      });
+
+      const best = features[0];
+      if (best) {
+        const [lng, lat] = best.geometry.coordinates;
+        if (typeof lat === "number" && typeof lng === "number") {
+          const precision: GeocodePrecision =
+            best.properties?.housenumber
+              ? "rooftop"
+              : best.properties?.type === "street" || best.properties?.street
+                ? "street"
+                : "city";
+          return {
+            lat: Number(lat.toFixed(6)),
+            lng: Number(lng.toFixed(6)),
+            precision,
+            matchedAddress: [best.properties?.street || best.properties?.name, best.properties?.city]
+              .filter(Boolean)
+              .join(", "),
+            provider: "photon",
+          };
+        }
+      }
+    }
+  } catch {
+    // Sem geocoder disponível
+  }
+
   return null;
 }
+
+/**
+ * Geocodificação estruturada de endereço completo para sincronizar pino no mapa em tempo real
+ */
+export const geocodeStructuredAddress = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      street: z.string().optional().default(""),
+      number: z.string().optional().default(""),
+      neighborhood: z.string().optional().default(""),
+      city: z.string().min(2),
+      state: z.string().optional().default(""),
+      cep: z.string().optional().default(""),
+    }),
+  )
+  .handler(async ({ data }): Promise<PrecisionGeocodeResult | null> => {
+    return forwardGeocodeInternal(
+      data.street || "",
+      data.neighborhood || "",
+      data.city,
+      data.state || "",
+      data.number || "",
+      data.cep || "",
+    );
+  });
 
 /**
  * Consulta de dados cadastrais oficiais de empresas (CNPJ) via BrasilAPI Receita Federal
@@ -266,30 +515,34 @@ export async function internalLookupCnpj(cnpj: string): Promise<CnpjCompanyDTO> 
   const zipCode = (enriched.endereco?.cep || "").replace(/\D/g, "");
 
   let geo: { lat: number; lng: number } | null = null;
-  if (street && city) {
+  if (street || city) {
     try {
       geo = await forwardGeocodeInternal(
-        `${street} ${number}`,
+        street,
         neighborhood,
         city,
-        state
+        state,
+        number,
+        zipCode,
       );
     } catch {
       // Degradação graciosa em caso de indisponibilidade de geocodificação
     }
-    if (!geo && street) {
-      geo = await forwardGeocodeInternal(street, neighborhood, city, state).catch(() => null);
+    if (!geo && street && city) {
+      geo = await forwardGeocodeInternal(street, "", city, state).catch(() => null);
     }
-    if (!geo && zipCode.length === 8) {
+    if (!geo && zipCode.length === 8 && !zipCode.endsWith("000")) {
       const cepRes = await fetch(`https://brasilapi.com.br/api/cep/v2/${zipCode}`, {
         headers: { Accept: "application/json" },
       }).catch(() => null);
       if (cepRes?.ok) {
         const cepData = await cepRes.json().catch(() => null);
-        const rawLat = parseFloat(cepData?.location?.coordinates?.latitude);
-        const rawLng = parseFloat(cepData?.location?.coordinates?.longitude);
-        if (!isNaN(rawLat) && !isNaN(rawLng)) {
-          geo = { lat: Number(rawLat.toFixed(6)), lng: Number(rawLng.toFixed(6)) };
+        if (cepData?.street) {
+          const rawLat = parseFloat(cepData?.location?.coordinates?.latitude);
+          const rawLng = parseFloat(cepData?.location?.coordinates?.longitude);
+          if (!isNaN(rawLat) && !isNaN(rawLng)) {
+            geo = { lat: Number(rawLat.toFixed(6)), lng: Number(rawLng.toFixed(6)) };
+          }
         }
       }
     }
@@ -348,6 +601,42 @@ export const reverseGeocode = createServerFn({ method: "POST" })
     })
   )
   .handler(async ({ data: { lat, lng } }) => {
+    // 1. ArcGIS Reverse Geocode (precisão alta e sem bloqueio de IP em Cloudflare Workers)
+    try {
+      const arcUrl = `https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/reverseGeocode?f=json&location=${lng},${lat}&langCode=pt`;
+      const arcRes = await fetch(arcUrl, {
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(4500),
+      });
+      if (arcRes.ok) {
+        const arcData = (await arcRes.json()) as { address?: Record<string, any> };
+        const a = arcData?.address;
+        if (a && (a.Address || a.City)) {
+          const streetMatch = String(a.Address || "").match(/^(.+?)(?:,\s*|\s+)(\d+[A-Za-z]?)$/);
+          const street = streetMatch ? streetMatch[1].trim() : String(a.Address || "");
+          const number = String(a.AddNum || (streetMatch ? streetMatch[2] : "") || "");
+          const neighborhood = String(a.Neighborhood || a.District || "");
+          const city = String(a.City || a.Subregion || "");
+          const state = normalizeBrazilianStateUf(a.RegionAbbr || a.Region);
+          const zipCode = String(a.Postal || "").replace(/\D/g, "");
+          return {
+            street,
+            number,
+            neighborhood,
+            city,
+            state,
+            zipCode,
+            fullAddress: String(a.LongLabel || a.Match_addr || `${street}, ${number} - ${city}`),
+            latitude: lat,
+            longitude: lng,
+          };
+        }
+      }
+    } catch {
+      // Fallback para OpenStreetMap Nominatim
+    }
+
+    // 2. Fallback OpenStreetMap Nominatim
     try {
       const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1`;
       const res = await fetch(url, {
@@ -355,6 +644,7 @@ export const reverseGeocode = createServerFn({ method: "POST" })
           "User-Agent": NOMINATIM_USER_AGENT,
           Accept: "application/json",
         },
+        signal: AbortSignal.timeout(4500),
       });
 
       if (!res.ok) {
@@ -368,8 +658,8 @@ export const reverseGeocode = createServerFn({ method: "POST" })
       const number = addr.house_number || "";
       const neighborhood = addr.suburb || addr.neighbourhood || addr.city_district || "";
       const city = addr.city || addr.town || addr.municipality || addr.village || "";
-      const state = (addr.state || "").toUpperCase();
-      const zipCode = addr.postcode || "";
+      const state = normalizeBrazilianStateUf(addr.state);
+      const zipCode = String(addr.postcode || "").replace(/\D/g, "");
 
       return {
         street,

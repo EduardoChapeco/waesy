@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { ProductCard } from "@/components/commerce/product-card";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 import type { ProductCardDTO } from "@/types/catalog";
 
 export function ProductRail({
@@ -32,6 +33,7 @@ export function ProductRail({
   block_type?: string;
   isEditing?: boolean;
 }) {
+  const brandScope = useBrandedAppScope();
   const safeContent = (content || {}) as Record<string, any>;
   const title = String(topTitle || safeContent.title || "Destaques");
   const slug = safeContent.collection_slug ? String(safeContent.collection_slug) : null;
@@ -107,14 +109,28 @@ export function ProductRail({
           <div>
             <h2 className="font-semibold mt-1 text-2xl text-foreground @sm:text-3xl">{title}</h2>
           </div>
-          {slug && (
-            <Button variant="ghost" size="sm" className="h-11 min-h-11" asChild>
-              <Link to="/colecao/$slug" params={{ slug }}>
-                Ver tudo
-                <ChevronRight className="size-4" aria-hidden />
-              </Link>
-            </Button>
-          )}
+          {slug &&
+            (brandScope.isBrandedApp ? (
+              brandScope.onOpenCatalog ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => brandScope.onOpenCatalog?.()}
+                  className="h-11 min-h-11 cursor-pointer"
+                >
+                  Ver tudo
+                  <ChevronRight className="size-4" aria-hidden />
+                </Button>
+              ) : null
+            ) : (
+              <Button variant="ghost" size="sm" className="h-11 min-h-11" asChild>
+                <Link to="/colecao/$slug" params={{ slug }}>
+                  Ver tudo
+                  <ChevronRight className="size-4" aria-hidden />
+                </Link>
+              </Button>
+            ))}
         </div>
         <div className="grid grid-cols-2 gap-4 @sm:grid-cols-3 @lg:grid-cols-4">
           {productsToDisplay.slice(0, 8).map((product) => (
@@ -132,13 +148,26 @@ export function ProductRail({
           <h2 className="font-semibold mt-1 text-2xl text-foreground @sm:text-3xl">{title}</h2>
         </div>
         <div className="flex items-center gap-2">
-          {slug && (
-            <Button variant="link" size="sm" asChild className="hidden @sm:inline-flex h-11 min-h-11">
-              <Link to="/colecao/$slug" params={{ slug }}>
-                Ver coleção completa
-              </Link>
-            </Button>
-          )}
+          {slug &&
+            (brandScope.isBrandedApp ? (
+              brandScope.onOpenCatalog ? (
+                <Button
+                  type="button"
+                  variant="link"
+                  size="sm"
+                  onClick={() => brandScope.onOpenCatalog?.()}
+                  className="hidden @sm:inline-flex h-11 min-h-11 cursor-pointer"
+                >
+                  Ver coleção completa
+                </Button>
+              ) : null
+            ) : (
+              <Button variant="link" size="sm" asChild className="hidden @sm:inline-flex h-11 min-h-11">
+                <Link to="/colecao/$slug" params={{ slug }}>
+                  Ver coleção completa
+                </Link>
+              </Button>
+            ))}
           <div className="hidden @sm:flex items-center gap-1">
             <Button
               variant="outline"

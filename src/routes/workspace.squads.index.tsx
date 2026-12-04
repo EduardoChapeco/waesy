@@ -1,8 +1,13 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { Users, Bot, Briefcase, Play, CheckCircle2, Clock, ShieldCheck, ChevronRight, GraduationCap, Award, BookOpen, FileCheck, RefreshCw, Sliders, ExternalLink, X, AlertCircle } from "lucide-react";
 import { listStoreSquadsFn, triggerSquadRunFn, approveSquadRunFn, SquadWithDetails } from "@/services/squads-runtime.functions";
 import { getStoreSettings } from "@/services/store.functions";
+import { getUserSession } from "@/services/auth.functions";
+import {
+  checkSessionVerticalAccess,
+  type VerticalAccessCheckResult,
+} from "@/lib/architecture/vertical-entitlement";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { SquadArchitectSheet } from "@/components/squads/squad-architect-sheet";
 import { Plus } from "lucide-react";
@@ -14,27 +19,74 @@ export const Route = createFileRoute("/workspace/squads/")({
   head: () => ({ meta: [{ title: "Squads Agênticos Especializados | Waesy" }] }),
   loader: async () => {
     try {
-    const store = await getStoreSettings().catch(() => null);
-    const storeId = store?.id || "";
-    let initialSquads: SquadWithDetails[] = [];
-    if (storeId) {
-      try {
-        initialSquads = await listStoreSquadsFn({ data: { storeId } });
-      } catch (e) {
-        console.error("Erro ao carregar squads no SSR loader:", e);
+      const session = await getUserSession().catch(() => null);
+      const effectiveUserId = session?.id || session?.user?.id || null;
+      const activeStoreId = session?.store_id || session?.memberships?.[0]?.store_id || null;
+      const verticalAccess = checkSessionVerticalAccess(session, {
+        pathname: "/workspace/squads",
+      });
+      if (effectiveUserId && activeStoreId && !verticalAccess.allowed) {
+        return { store: null, initialSquads: [], verticalAccessDenied: verticalAccess };
       }
-    }
-    return { store, initialSquads };
+      const store = await getStoreSettings().catch(() => null);
+      const storeId = store?.id || "";
+      let initialSquads: SquadWithDetails[] = [];
+      if (storeId) {
+        try {
+          initialSquads = await listStoreSquadsFn({ data: { storeId } });
+        } catch (e) {
+          console.error("Erro ao carregar squads no SSR loader:", e);
+        }
+      }
+      return { store, initialSquads, verticalAccessDenied: null };
     } catch (err) {
       console.error("[loader:workspace.squads.index] Unhandled loader error:", err);
-      return { store: null, initialSquads: null };
+      return { store: null, initialSquads: null, verticalAccessDenied: null };
     }
   },
   component: SquadsWorkspacePage,
 });
 
 export function SquadsWorkspacePage() {
-  const { store, initialSquads } = (Route.useLoaderData() as any) || {};
+  const { store, initialSquads, verticalAccessDenied } = (Route.useLoaderData() as {
+    store?: any;
+    initialSquads?: SquadWithDetails[] | null;
+    verticalAccessDenied?: VerticalAccessCheckResult | null;
+  }) || {};
+
+  if (verticalAccessDenied) {
+    return (
+      <div className="min-h-96 flex items-center justify-center p-6">
+        <div className="max-w-md w-full rounded-2xl border border-border bg-card p-6 sm:p-8 text-center space-y-4">
+          <h2 className="text-lg font-bold text-foreground">
+            Plano não ativo em {verticalAccessDenied.targetLabel}
+          </h2>
+          <p className="text-xs text-muted-foreground leading-relaxed">
+            {verticalAccessDenied.reason}
+          </p>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-2 pt-2">
+            <Button asChild className="w-full sm:w-auto h-11 min-h-11 px-5 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <Link to="/workspace/configuracoes/planos">Ativar Waesy Pro</Link>
+            </Button>
+            <Button asChild variant="outline" className="w-full sm:w-auto h-11 min-h-11 px-4 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <Link to="/workspace">Ir para meu Painel</Link>
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return <SquadsWorkspaceAuthorizedView store={store} initialSquads={initialSquads} />;
+}
+
+function SquadsWorkspaceAuthorizedView({
+  store,
+  initialSquads,
+}: {
+  store?: any;
+  initialSquads?: SquadWithDetails[] | null;
+}) {
   const storeId = store?.id || "";
 
   const [loading, setLoading] = useState(false);
@@ -189,7 +241,6 @@ export function SquadsWorkspacePage() {
         onSearchChange={setSearchQuery}
         searchPlaceholder="Buscar por squad, especialidade ou nome do agente..."
         onMetricsClick={() => setIsMetricsOpen(true)}
-        metricsBadge={totalAgents > 0 ? `${totalAgents} Especialistas` : undefined}
         primaryAction={{
           label: "Atualizar Squads",
           icon: RefreshCw,

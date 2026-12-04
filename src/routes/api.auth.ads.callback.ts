@@ -1,12 +1,22 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { getServerClient } from "@/lib/supabase";
-import { encryptSecret, decryptSecret } from "@/lib/crypto-vault.server";
+import { encryptSecret, decryptSecret, verifyOAuthState } from "@/lib/crypto-vault.server";
 
 import type {} from "@tanstack/react-start";
+
+function sanitizeReturnToPath(raw: unknown): string {
+  if (typeof raw !== "string") return "/workspace/marketing/anuncios";
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.includes("\\") || trimmed.includes("://")) {
+    return "/workspace/marketing/anuncios";
+  }
+  return trimmed;
+}
 
 /**
  * Rota Oficial de Callback OAuth 2.0 One-Click para Meta Ads (Facebook/Instagram) e Google Ads
  * - Suporta troca automática por Long-Lived Token (Meta 60 dias) e Offline Refresh Token (Google Ads).
+ * - Valida state assinado via HMAC-SHA256 (anti-CSRF / anti-account-takeover) e sanitiza redirecionamento.
  * - Executa descoberta imediata de Contas de Anúncio (`me/adaccounts` e `customers:listAccessibleCustomers`)
  *   e Pixels (`adspixels`), persistindo os tokens criptografados com AES-256-GCM em `store_ad_accounts`.
  */
@@ -23,28 +33,25 @@ export const Route = createFileRoute("/api/auth/ads/callback")({
         let storeId: string | null = null;
         let platform: "meta_ads" | "google_ads" = "meta_ads";
         let returnTo = "/workspace/marketing/anuncios";
+        let stateVerified = false;
 
         if (stateRaw) {
-          try {
-            const decoded = JSON.parse(Buffer.from(stateRaw, "base64url").toString("utf8"));
-            if (decoded.storeId) storeId = String(decoded.storeId);
+          const decoded = verifyOAuthState<{ storeId?: string; userId?: string; platform?: string; returnTo?: string }>(stateRaw);
+          if (decoded?.storeId) {
+            storeId = String(decoded.storeId);
             if (decoded.platform === "google_ads" || decoded.platform === "meta_ads") {
               platform = decoded.platform;
             }
-            if (typeof decoded.returnTo === "string" && decoded.returnTo.startsWith("/")) {
-              returnTo = decoded.returnTo;
-            }
-          } catch {
-            if (stateRaw.includes(":")) {
-              const [sId, plat] = stateRaw.split(":");
-              storeId = sId || null;
-              if (plat === "google_ads" || plat === "meta_ads") platform = plat;
-            }
+            returnTo = sanitizeReturnToPath(decoded.returnTo);
+            stateVerified = true;
           }
         }
 
         const buildRedirect = (params: Record<string, string>) => {
-          const target = new URL(returnTo, url.origin);
+          const target = new URL(sanitizeReturnToPath(returnTo), url.origin);
+          if (target.origin !== url.origin) {
+            return Response.redirect(new URL("/workspace/marketing/anuncios", url.origin).toString(), 302);
+          }
           for (const [k, v] of Object.entries(params)) {
             target.searchParams.set(k, v);
           }
@@ -58,9 +65,9 @@ export const Route = createFileRoute("/api/auth/ads/callback")({
           });
         }
 
-        if (!code || !storeId) {
+        if (!stateVerified || !code || !storeId) {
           return buildRedirect({
-            ads_oauth_error: "Código de autorização OAuth ou identificação da loja ausente.",
+            ads_oauth_error: "Estado OAuth inválido, expirado ou código de autorização ausente.",
             platform,
           });
         }
@@ -68,29 +75,18 @@ export const Route = createFileRoute("/api/auth/ads/callback")({
         try {
           const supabase = getServerClient();
           const redirectUri = new URL("/api/auth/ads/callback", url.origin).toString();
-
-          // Carrega configurações globais da plataforma caso não estejam nas variáveis de ambiente
-          const { data: masterStore } = await supabase
-            .from("stores")
-            .select("settings")
-            .limit(1)
-            .maybeSingle();
-
-          const globalAdNet = ((masterStore?.settings as any)?.global_ad_network as Record<string, any>) || {};
+          const {
+            buildGoogleAdsHeaders,
+            GOOGLE_ADS_API_VERSION,
+            META_GRAPH_API_VERSION,
+            resolveMarketingCredentials,
+            subscribeMetaPageLeadgenWebhook,
+          } = await import("@/services/marketing-credentials.server");
+          const resolvedCreds = await resolveMarketingCredentials(supabase, storeId);
 
           if (platform === "meta_ads") {
-            const metaClientId =
-              process.env.META_APP_ID ||
-              process.env.VITE_META_APP_ID ||
-              globalAdNet.meta_app_id ||
-              "";
-            const metaClientSecret =
-              process.env.META_APP_SECRET ||
-              globalAdNet.meta_app_secret
-                ? (globalAdNet.meta_app_secret?.includes(":")
-                    ? decryptSecret(globalAdNet.meta_app_secret)
-                    : globalAdNet.meta_app_secret || process.env.META_APP_SECRET || "")
-                : "";
+            const metaClientId = resolvedCreds.meta.appId;
+            const metaClientSecret = resolvedCreds.meta.appSecret;
 
             if (!metaClientId || !metaClientSecret) {
               return buildRedirect({
@@ -100,7 +96,7 @@ export const Route = createFileRoute("/api/auth/ads/callback")({
             }
 
             // 1. Troca code por short-lived access_token
-            const tokenUrl = new URL("https://graph.facebook.com/v20.0/oauth/access_token");
+            const tokenUrl = new URL(`https://graph.facebook.com/${META_GRAPH_API_VERSION}/oauth/access_token`);
             tokenUrl.searchParams.set("client_id", metaClientId);
             tokenUrl.searchParams.set("redirect_uri", redirectUri);
             tokenUrl.searchParams.set("client_secret", metaClientSecret);
@@ -120,7 +116,7 @@ export const Route = createFileRoute("/api/auth/ads/callback")({
 
             // 2. Troca por Long-Lived Token (60 dias)
             try {
-              const longUrl = new URL("https://graph.facebook.com/v20.0/oauth/access_token");
+              const longUrl = new URL(`https://graph.facebook.com/${META_GRAPH_API_VERSION}/oauth/access_token`);
               longUrl.searchParams.set("grant_type", "fb_exchange_token");
               longUrl.searchParams.set("client_id", metaClientId);
               longUrl.searchParams.set("client_secret", metaClientSecret);
@@ -135,17 +131,21 @@ export const Route = createFileRoute("/api/auth/ads/callback")({
               // Mantém token inicial se exchange falhar
             }
 
-            // 3. Descoberta automática de Contas de Anúncio (me/adaccounts), Pixels e Contas Instagram
+            // 3. Descoberta automática de Contas de Anúncio (me/adaccounts), Pixels, Páginas e Webhook Lead Ads
             const discoveredAccounts: Array<{ id: string; accountId: string; name: string; currency: string; status: number }> = [];
             let primaryAccountId = "";
             let primaryAccountName = "Meta Business Ads";
             let primaryPixelId: string | null = null;
+            let primaryPageId: string | null = null;
+            let primaryPageAccessToken = "";
+            let webhookSubscribedAt: string | null = null;
             const discoveredPixels: Array<{ id: string; name: string }> = [];
+            const discoveredPages: Array<{ id: string; name: string }> = [];
             const discoveredInstagramAccounts: Array<{ pageId: string; pageName: string; igId: string; igUsername?: string }> = [];
 
             try {
               const adAccRes = await fetch(
-                `https://graph.facebook.com/v20.0/me/adaccounts?fields=id,account_id,name,currency,account_status&limit=25&access_token=${encodeURIComponent(accessToken)}`
+                `https://graph.facebook.com/${META_GRAPH_API_VERSION}/me/adaccounts?fields=id,account_id,name,currency,account_status&limit=25&access_token=${encodeURIComponent(accessToken)}`
               );
               const adAccJson = await adAccRes.json().catch(() => ({}));
               const list = Array.isArray(adAccJson?.data) ? adAccJson.data : [];
@@ -168,7 +168,7 @@ export const Route = createFileRoute("/api/auth/ads/callback")({
 
                 // Busca Pixels da conta principal
                 const pixRes = await fetch(
-                  `https://graph.facebook.com/v20.0/act_${activeAcc.accountId}/adspixels?fields=id,name&limit=10&access_token=${encodeURIComponent(accessToken)}`
+                  `https://graph.facebook.com/${META_GRAPH_API_VERSION}/act_${activeAcc.accountId}/adspixels?fields=id,name&limit=10&access_token=${encodeURIComponent(accessToken)}`
                 );
                 const pixJson = await pixRes.json().catch(() => ({}));
                 if (Array.isArray(pixJson?.data)) {
@@ -183,13 +183,20 @@ export const Route = createFileRoute("/api/auth/ads/callback")({
                 }
               }
 
-              // Busca Páginas e Contas do Instagram Business vinculadas
+              // Busca Páginas (com Page Access Token para Lead Ads) e Contas do Instagram Business vinculadas
               const pagesRes = await fetch(
-                `https://graph.facebook.com/v20.0/me/accounts?fields=id,name,instagram_business_account{id,username}&limit=25&access_token=${encodeURIComponent(accessToken)}`
+                `https://graph.facebook.com/${META_GRAPH_API_VERSION}/me/accounts?fields=id,name,access_token,instagram_business_account{id,username}&limit=25&access_token=${encodeURIComponent(accessToken)}`
               );
               const pagesJson = await pagesRes.json().catch(() => ({}));
               if (Array.isArray(pagesJson?.data)) {
                 for (const pg of pagesJson.data) {
+                  if (pg?.id) {
+                    discoveredPages.push({ id: String(pg.id), name: String(pg.name || "Página") });
+                    if (!primaryPageId) {
+                      primaryPageId = String(pg.id);
+                      primaryPageAccessToken = typeof pg.access_token === "string" ? pg.access_token.trim() : "";
+                    }
+                  }
                   if (pg?.instagram_business_account?.id) {
                     discoveredInstagramAccounts.push({
                       pageId: String(pg.id),
@@ -198,6 +205,17 @@ export const Route = createFileRoute("/api/auth/ads/callback")({
                       igUsername: pg.instagram_business_account.username,
                     });
                   }
+                }
+              }
+
+              // Inscreve automaticamente a Página principal no webhook `leadgen` (Meta Lead Ads)
+              if (primaryPageId && (primaryPageAccessToken || accessToken)) {
+                const subRes = await subscribeMetaPageLeadgenWebhook({
+                  pageId: primaryPageId,
+                  pageAccessToken: primaryPageAccessToken || accessToken,
+                });
+                if (subRes.subscribed) {
+                  webhookSubscribedAt = new Date().toISOString();
                 }
               }
             } catch (discErr) {
@@ -211,6 +229,7 @@ export const Route = createFileRoute("/api/auth/ads/callback")({
             const nowIso = new Date().toISOString();
             const expiresAtIso = new Date(Date.now() + expiresInSec * 1000).toISOString();
             const encryptedToken = encryptSecret(accessToken);
+            const encryptedPageToken = primaryPageAccessToken ? encryptSecret(primaryPageAccessToken) : null;
 
             const { data: existing } = await supabase
               .from("store_ad_accounts")
@@ -223,46 +242,90 @@ export const Route = createFileRoute("/api/auth/ads/callback")({
               oauth_connected_via: "one_click_oauth",
               discovered_accounts: discoveredAccounts,
               discovered_pixels: discoveredPixels,
+              discovered_pages: discoveredPages,
               discovered_instagram_accounts: discoveredInstagramAccounts,
+              primary_page_id: primaryPageId,
+              ...(encryptedPageToken ? { page_access_token_encrypted: encryptedPageToken } : {}),
+              ...(webhookSubscribedAt ? { webhook_subscribed_at: webhookSubscribedAt } : {}),
               scopes_granted: [
                 "ads_management",
                 "ads_read",
                 "business_management",
+                "pages_show_list",
                 "pages_read_engagement",
+                "pages_manage_ads",
+                "pages_manage_metadata",
+                "leads_retrieval",
                 "instagram_basic",
                 "instagram_content_publish",
               ],
               connected_at: nowIso,
             };
 
+            const metaSaveRow: Record<string, any> = {
+              account_id: primaryAccountId,
+              account_name: primaryAccountName,
+              oauth_access_token: encryptedToken,
+              token_expires_at: expiresAtIso,
+              pixel_id: primaryPixelId,
+              status: "connected",
+              last_api_sync_at: nowIso,
+              metadata: metadataPayload,
+              updated_at: nowIso,
+              ...(primaryPageId ? { page_id: primaryPageId } : {}),
+              ...(encryptedPageToken ? { page_access_token_encrypted: encryptedPageToken } : {}),
+              ...(webhookSubscribedAt ? { webhook_subscribed_at: webhookSubscribedAt } : {}),
+            };
+
             if (existing?.id) {
-              await supabase
-                .from("store_ad_accounts")
-                .update({
-                  account_id: primaryAccountId,
-                  account_name: primaryAccountName,
-                  oauth_access_token: encryptedToken,
-                  token_expires_at: expiresAtIso,
-                  pixel_id: primaryPixelId,
-                  status: "connected",
-                  last_api_sync_at: nowIso,
-                  metadata: metadataPayload,
-                  updated_at: nowIso,
-                })
-                .eq("id", existing.id);
+              const upd = await (supabase.from("store_ad_accounts") as any).update(metaSaveRow).eq("id", existing.id);
+              if (upd?.error && /column|schema/i.test(upd.error.message || "")) {
+                delete metaSaveRow.page_id;
+                delete metaSaveRow.page_access_token_encrypted;
+                delete metaSaveRow.webhook_subscribed_at;
+                await supabase.from("store_ad_accounts").update(metaSaveRow).eq("id", existing.id);
+              }
             } else {
-              await supabase.from("store_ad_accounts").insert({
-                store_id: storeId,
-                platform: "meta_ads",
-                account_id: primaryAccountId,
-                account_name: primaryAccountName,
-                oauth_access_token: encryptedToken,
-                token_expires_at: expiresAtIso,
-                pixel_id: primaryPixelId,
-                status: "connected",
-                last_api_sync_at: nowIso,
-                metadata: metadataPayload,
-              });
+              const insPayload = { store_id: storeId, platform: "meta_ads", ...metaSaveRow };
+              const ins = await (supabase.from("store_ad_accounts") as any).insert(insPayload);
+              if (ins?.error && /column|schema/i.test(ins.error.message || "")) {
+                delete (insPayload as any).page_id;
+                delete (insPayload as any).page_access_token_encrypted;
+                delete (insPayload as any).webhook_subscribed_at;
+                await supabase.from("store_ad_accounts").insert(insPayload);
+              }
+            }
+
+            // Sincroniza page_id e page_access_token em integration_credentials (meta_ads) para roteamento do webhook Lead Ads
+            if (primaryPageId) {
+              await supabase
+                .from("integration_credentials")
+                .upsert(
+                  {
+                    store_id: storeId,
+                    provider: "meta_ads",
+                    token_payload: {
+                      account_id: primaryAccountId,
+                      page_id: primaryPageId,
+                      ...(primaryPixelId ? { pixel_id: primaryPixelId } : {}),
+                    },
+                    public_metadata: {
+                      account_id: primaryAccountId,
+                      page_id: primaryPageId,
+                      ...(primaryPixelId ? { pixel_id: primaryPixelId } : {}),
+                    },
+                    secret_payload_encrypted: encryptSecret(
+                      JSON.stringify({
+                        access_token: accessToken,
+                        ...(primaryPageAccessToken ? { page_access_token: primaryPageAccessToken } : {}),
+                      }),
+                    ),
+                    is_active: true,
+                    updated_at: nowIso,
+                  },
+                  { onConflict: "store_id, provider" },
+                )
+                .then(() => null, () => null);
             }
 
             return buildRedirect({
@@ -272,18 +335,9 @@ export const Route = createFileRoute("/api/auth/ads/callback")({
             });
           }
 
-          // ── FLUXO GOOGLE ADS OAUTH 2.0 + MCP listAccessibleCustomers ──
-          const googleClientId =
-            process.env.GOOGLE_ADS_CLIENT_ID ||
-            process.env.GOOGLE_CLIENT_ID ||
-            globalAdNet.google_client_id ||
-            "";
-          const googleClientSecret =
-            process.env.GOOGLE_ADS_CLIENT_SECRET ||
-            process.env.GOOGLE_CLIENT_SECRET ||
-            (globalAdNet.google_client_secret?.includes(":")
-              ? decryptSecret(globalAdNet.google_client_secret)
-              : globalAdNet.google_client_secret || "");
+          // ── FLUXO GOOGLE ADS OAUTH 2.0 + MCP listAccessibleCustomers (v19 + MCC) ──
+          const googleClientId = resolvedCreds.google.clientId;
+          const googleClientSecret = resolvedCreds.google.clientSecret;
 
           if (!googleClientId || !googleClientSecret) {
             return buildRedirect({
@@ -316,23 +370,21 @@ export const Route = createFileRoute("/api/auth/ads/callback")({
           const refreshToken = tokenJson.refresh_token ? String(tokenJson.refresh_token) : null;
           const expiresInSec = Number(tokenJson.expires_in) || 3600;
 
-          // Descoberta oficial Google Ads MCP: customers:listAccessibleCustomers
-          const devToken =
-            process.env.GOOGLE_ADS_DEVELOPER_TOKEN ||
-            globalAdNet.google_developer_token ||
-            "";
+          // Descoberta oficial Google Ads API v19: customers:listAccessibleCustomers
+          const devToken = resolvedCreds.google.developerToken;
           const discoveredCustomers: Array<{ customerId: string; resourceName: string; descriptiveName: string }> = [];
 
           if (devToken) {
             try {
               const listRes = await fetch(
-                "https://googleads.googleapis.com/v17/customers:listAccessibleCustomers",
+                `https://googleads.googleapis.com/${GOOGLE_ADS_API_VERSION}/customers:listAccessibleCustomers`,
                 {
                   method: "GET",
-                  headers: {
-                    Authorization: `Bearer ${accessToken}`,
-                    "developer-token": devToken,
-                  },
+                  headers: buildGoogleAdsHeaders({
+                    accessToken,
+                    developerToken: devToken,
+                    loginCustomerId: resolvedCreds.google.loginCustomerId,
+                  }),
                 }
               );
               const listJson = await listRes.json().catch(() => ({}));

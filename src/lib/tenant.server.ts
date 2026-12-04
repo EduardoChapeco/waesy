@@ -2,6 +2,51 @@ import { getRequestHeader, getCookie } from "@tanstack/start-server-core";
 import { getAnonServerClient } from "@/lib/supabase";
 
 /**
+ * Resolve o store_id exclusivamente pelo subdomínio do host HTTP (nunca por cookie de sessão).
+ * Uso obrigatório em rotas/loaders PLATFORM_GLOBAL para impedir vazamento de branding de tenant.
+ */
+export async function resolveTenantHostStoreId(capturedContext?: {
+  host?: string;
+}): Promise<string | null> {
+  let host = capturedContext?.host ?? "";
+  if (!host) {
+    try {
+      host = getRequestHeader("host") || "";
+    } catch {
+      host = "";
+    }
+  }
+  if (!host) return null;
+
+  const cleanHost = host.split(":")[0].trim().toLowerCase();
+  const isPreviewOrLocalHost =
+    cleanHost === "localhost" ||
+    cleanHost.endsWith(".localhost") ||
+    cleanHost.endsWith(".pages.dev") ||
+    cleanHost.endsWith(".workers.dev") ||
+    /^\d{1,3}(\.\d{1,3}){3}$/.test(cleanHost);
+  const parts = cleanHost.split(".");
+  const reservedSubdomains = new Set(["www", "waesy", "usewaesy", "api", "app", "admin"]);
+
+  if (!isPreviewOrLocalHost && parts.length > 2 && !reservedSubdomains.has(parts[0])) {
+    const slugToMatch = parts[0];
+    const db = getAnonServerClient();
+    const { data: matchedStore } = await db
+      .from("stores")
+      .select("id")
+      .eq("slug", slugToMatch)
+      .limit(1)
+      .maybeSingle();
+
+    if (matchedStore) {
+      return matchedStore.id as string;
+    }
+  }
+
+  return null;
+}
+
+/**
  * Resolve o store_id do contexto ativo a partir do cookie de sessão ou subdomínio.
  *
  * SEGURANÇA: Esta função NÃO faz fallback para a primeira store disponível.
@@ -41,34 +86,5 @@ export async function resolveTenantStoreId(capturedContext?: {
  }
 
  // 2. Subdomínio (ex: "minha-loja.usewaesy.com" → slug = "minha-loja")
- let host = capturedContext?.host ?? "";
- if (!host) {
-   try {
-     host = getRequestHeader("host") || "";
-   } catch {
-     host = "";
-   }
- }
- if (host) {
- const parts = host.split(".");
- if (parts.length > 1 && parts[0] !== "www" && parts[0] !== "waesy" && parts[0] !== "usewaesy") {
- const slugToMatch = parts[0];
- const db = getAnonServerClient();
- const { data: matchedStore } = await db
- .from("stores")
- .select("id")
- .eq("slug", slugToMatch)
- .limit(1)
- .maybeSingle();
-
- if (matchedStore) {
- return matchedStore.id as string;
- }
- }
- }
-
- // 3. Sem cookie e sem subdomínio reconhecido → sem contexto organizacional.
- // O usuário está operando no escopo pessoal.
- // NÃO fazer fallback para a primeira store — isso criaria contexto silencioso.
- return null;
+ return resolveTenantHostStoreId({ host: capturedContext?.host });
 }

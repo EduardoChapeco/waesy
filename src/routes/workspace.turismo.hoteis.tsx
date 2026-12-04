@@ -17,11 +17,11 @@ import { WorkspaceDashboardSheet, type MetricCardItem } from "@/components/works
 import { ImageUpload } from "@/components/ui/image-upload";
 import { MediaUploader } from "@/components/ui/media-uploader";
 import { toast } from "sonner";
-import { listHotelsBank, createHotel, updateHotel, deleteHotel, duplicateHotel, listDestinations, checkHotelPreflightMatch, type HotelBankDTO, type DestinationDTO, type HotelRoomCategory, type HotelPolicies, type HotelStructure, type HotelRestaurant, type HotelPreflightMatchDTO } from "@/services/travel-catalog.functions";
-import { getStoreSettings } from "@/services/store.functions";
+import { listHotelsBank, createHotel, updateHotel, deleteHotel, duplicateHotel, listDestinations, checkHotelPreflightMatch, lookupHotelCnpjOfficial, type HotelBankDTO, type DestinationDTO, type DestinationSection, type HotelRoomCategory, type HotelPolicies, type HotelStructure, type HotelRestaurant, type HotelPreflightMatchDTO } from "@/services/travel-catalog.functions";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
-import { CANONICAL_DESTINATIONS, type CanonicalDestination } from "@/lib/destinations-catalog";
-import { FAMOUS_HOTEL_PRESETS, RESORT_AMENITY_OPTIONS, type HotelPreset } from "@/lib/hotel-presets";
+import { CANONICAL_DESTINATIONS, type CanonicalDestination } from "@/lib/tourism/destinations-catalog";
+import { FAMOUS_HOTEL_PRESETS, RESORT_AMENITY_OPTIONS, type HotelPreset } from "@/lib/tourism/hotel-presets";
 import { cn } from "@/lib/utils";
 import { HotelAutocompleteInput } from "@/components/tourism/hotels/hotel-autocomplete-input";
 import type { GlobalHotelDTO } from "@/services/travel-catalog.functions";
@@ -29,12 +29,12 @@ import { HotelDeadlinesSentinelCard } from "@/components/turismo/hotel-deadlines
 
 export const Route = createFileRoute("/workspace/turismo/hoteis")({
   head: () => ({ meta: [{ title: "Hotéis | Workspace Waesy" }] }),
- loader: async () => {
+ loader: async ({ context }) => {
    try {
  const [hotels, destinations, store] = await Promise.all([
  listHotelsBank().catch(() => []),
  listDestinations().catch(() => []),
- getStoreSettings().catch(() => null),
+ ensureWorkspaceStoreSettings((context as any)?.queryClient),
  ]);
  return { hotels: hotels || [], destinations: destinations || [], store };
    } catch (err) {
@@ -91,6 +91,10 @@ function WorkspaceHotelsPage() {
  max_installments: number;
  badges: string[];
  bio_bullets: string[];
+ cnpj: string;
+ instagram_handle: string;
+ is_locked_by_editor: boolean;
+ custom_sections: DestinationSection[];
  room_categories: HotelRoomCategory[];
  policies: HotelPolicies;
  structure: HotelStructure;
@@ -120,6 +124,10 @@ function WorkspaceHotelsPage() {
  "All Inclusive: todas as refeições, snacks e bebidas inclusas",
  "Acomodação Deluxe Casal",
  ],
+ cnpj: "",
+ instagram_handle: "",
+ is_locked_by_editor: false,
+ custom_sections: [],
  room_categories: [],
  policies: {
  check_in_time: "15:00",
@@ -264,6 +272,10 @@ function WorkspaceHotelsPage() {
  "All Inclusive: todas as refeições, snacks e bebidas inclusas",
  "Acomodação Deluxe Casal",
  ],
+ cnpj: "",
+ instagram_handle: "",
+ is_locked_by_editor: false,
+ custom_sections: [],
  room_categories: [],
  policies: {
  check_in_time: "15:00",
@@ -332,6 +344,10 @@ function WorkspaceHotelsPage() {
  max_installments: hotel.max_installments ?? 1,
  badges: hotel.badges || [],
  bio_bullets: hotel.bio_bullets || [],
+ cnpj: hotel.cnpj || "",
+ instagram_handle: hotel.instagram_handle || "",
+ is_locked_by_editor: Boolean(hotel.is_locked_by_editor),
+ custom_sections: Array.isArray(hotel.custom_sections) ? hotel.custom_sections : [],
  room_categories: hotel.room_categories || [],
  policies: {
  check_in_time: hotel.policies?.check_in_time || "15:00",
@@ -389,6 +405,10 @@ function WorkspaceHotelsPage() {
  max_installments: 12,
  badges: preset.badges,
  bio_bullets: preset.bio_bullets,
+ cnpj: "",
+ instagram_handle: "",
+ is_locked_by_editor: false,
+ custom_sections: [],
  room_categories: preset.room_categories || [],
  policies: preset.policies || {
  check_in_time: "15:00",
@@ -802,7 +822,6 @@ function WorkspaceHotelsPage() {
             },
           ]}
           onMetricsClick={() => setIsMetricsOpen(true)}
-          metricsBadge={totalHotels > 0 ? `${totalHotels} Hotéis` : undefined}
           secondaryAction={{
             label: "Exportar Quartos (CSV)",
             icon: FileSpreadsheet,
@@ -1390,35 +1409,35 @@ function WorkspaceHotelsPage() {
 
  <Tabs value={sheetTab} onValueChange={setSheetTab} className="flex-1 flex flex-col">
  {/* design-lint-ignore DL-30 reason:"Trilho horizontal de abas do sheet de configuracao de hotel" expiry:"2027-12-31" */}
- <div className="px-5 pt-3 border-b border-border/60 bg-muted/10 shrink-0 overflow-x-auto scroll-area-carousel no-scrollbar">
- <TabsList className="bg-transparent border-b-0 h-9 p-0 gap-4">
+ <div className="px-4 sm:px-5 pt-3 border-b border-border/60 bg-muted/10 shrink-0 min-w-0">
+ <TabsList className="waesy-tab-strip items-center justify-start bg-transparent border-b-0 h-11 min-h-11 sm:h-10 p-0 gap-4 max-w-full">
  <TabsTrigger
  value="dados"
- className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent px-1 pb-2 text-xs font-bold"
+ className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent px-1 pb-2 text-xs font-bold shrink-0 whitespace-nowrap"
  >
  1. Dados e Localização
  </TabsTrigger>
  <TabsTrigger
  value="galeria"
- className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent px-1 pb-2 text-xs font-bold"
+ className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent px-1 pb-2 text-xs font-bold shrink-0 whitespace-nowrap"
  >
  2. Galeria & Capa ({formData.photos.length})
  </TabsTrigger>
  <TabsTrigger
  value="quartos"
- className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent px-1 pb-2 text-xs font-bold"
+ className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent px-1 pb-2 text-xs font-bold shrink-0 whitespace-nowrap"
  >
  3. Acomodações ({formData.room_categories.length})
  </TabsTrigger>
  <TabsTrigger
  value="estrutura"
- className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent px-1 pb-2 text-xs font-bold"
+ className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent px-1 pb-2 text-xs font-bold shrink-0 whitespace-nowrap"
  >
  4. Lazer e Gastronomia
  </TabsTrigger>
  <TabsTrigger
  value="politicas"
- className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent px-1 pb-2 text-xs font-bold"
+ className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent px-1 pb-2 text-xs font-bold shrink-0 whitespace-nowrap"
  >
  5. Políticas e Regras
  </TabsTrigger>
@@ -1628,6 +1647,145 @@ function WorkspaceHotelsPage() {
  />
  </div>
  </div>
+
+ <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+   <div className="space-y-2">
+     <Label className="font-semibold text-foreground">CNPJ Oficial (Receita Federal)</Label>
+     <div className="flex gap-2">
+       <Input
+         value={formData.cnpj}
+         onChange={(e) => setFormData({ ...formData, cnpj: e.target.value })}
+         placeholder="00.000.000/0001-00"
+         className="h-11 rounded-lg bg-background font-mono text-xs"
+       />
+       <Button
+         type="button"
+         variant="outline"
+         className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold shrink-0 cursor-pointer"
+         onClick={async () => {
+           const digits = formData.cnpj.replace(/\D/g, "");
+           if (digits.length !== 14) {
+             toast.error("Informe um CNPJ válido com 14 dígitos.");
+             return;
+           }
+           try {
+             const info = await lookupHotelCnpjOfficial({ data: { cnpj: digits } });
+             setFormData((prev) => ({
+               ...prev,
+               cnpj: info.cnpj,
+               address: prev.address || info.address || "",
+               city: prev.city || info.city || "",
+               state: prev.state || info.state || "",
+               phone: prev.phone || info.phone || "",
+             }));
+             toast.success(`CNPJ validado: ${info.razao_social || info.cnpj}`);
+           } catch (err: any) {
+             toast.error(err?.message || "Falha ao consultar CNPJ.");
+           }
+         }}
+       >
+         Validar CNPJ
+       </Button>
+     </div>
+   </div>
+
+   <div className="space-y-2">
+     <Label className="font-semibold text-foreground">Instagram (@perfil)</Label>
+     <Input
+       value={formData.instagram_handle}
+       onChange={(e) => setFormData({ ...formData, instagram_handle: e.target.value })}
+       placeholder="@oceaniresort"
+       className="h-11 rounded-lg bg-background"
+     />
+   </div>
+ </div>
+
+ <div className="flex items-center justify-between gap-3 rounded-lg border border-border/70 bg-muted/30 p-3">
+   <div className="space-y-1">
+     <Label className="text-xs font-bold text-foreground">Travar edições manuais</Label>
+     <p className="text-xs text-muted-foreground">
+       Impede que novas minerações automáticas sobrescrevam os textos deste hotel.
+     </p>
+   </div>
+   <input
+     type="checkbox"
+     checked={formData.is_locked_by_editor}
+     onChange={(e) => setFormData({ ...formData, is_locked_by_editor: e.target.checked })}
+     aria-label="Travar edições manuais"
+     className="size-5 rounded border-border accent-primary cursor-pointer"
+   />
+ </div>
+
+ <div className="space-y-3 rounded-lg border border-border/70 bg-muted/20 p-3">
+   <div className="flex items-center justify-between gap-2">
+     <Label className="text-xs font-bold text-foreground">Seções Customizáveis da Página</Label>
+     <Button
+       type="button"
+       variant="outline"
+       size="sm"
+       className="h-11 min-h-11 px-3 text-xs font-semibold cursor-pointer"
+       onClick={() =>
+         setFormData((prev) => ({
+           ...prev,
+           custom_sections: [
+             ...prev.custom_sections,
+             {
+               id: `sec_${Date.now()}`,
+               type: "photo_text",
+               title: "Nova Seção",
+               content_text: "",
+             },
+           ],
+         }))
+       }
+     >
+       <Plus className="size-3.5 mr-1" />
+       Adicionar Seção
+     </Button>
+   </div>
+   {formData.custom_sections.map((sec, idx) => (
+     <div key={sec.id || idx} className="space-y-2 rounded-lg border border-border bg-background p-3">
+       <div className="flex items-center gap-2">
+         <Input
+           value={sec.title}
+           onChange={(e) => {
+             const next = [...formData.custom_sections];
+             next[idx] = { ...sec, title: e.target.value };
+             setFormData({ ...formData, custom_sections: next });
+           }}
+           placeholder="Título da seção (ex: Funcionamento do Parque)"
+           className="h-10 rounded-lg text-xs font-semibold"
+         />
+         <Button
+           type="button"
+           variant="ghost"
+           size="sm"
+           className="h-11 min-h-11 w-11 p-0 text-destructive cursor-pointer"
+           aria-label="Remover seção"
+           onClick={() =>
+             setFormData({
+               ...formData,
+               custom_sections: formData.custom_sections.filter((_, i) => i !== idx),
+             })
+           }
+         >
+           <Trash2 className="size-4" />
+         </Button>
+       </div>
+       <Textarea
+         value={sec.content_text || ""}
+         onChange={(e) => {
+           const next = [...formData.custom_sections];
+           next[idx] = { ...sec, content_text: e.target.value };
+           setFormData({ ...formData, custom_sections: next });
+         }}
+         placeholder="Conteúdo detalhado da seção..."
+         rows={2}
+         className="text-xs rounded-lg"
+       />
+     </div>
+   ))}
+ </div>
  
             {/* Coordenadas GPS (wttr.in e Mapas Reais) */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
@@ -1727,7 +1885,7 @@ function WorkspaceHotelsPage() {
  <button
  type="button"
  onClick={() => handleRemovePhoto(idx)}
- className="absolute top-1.5 right-1.5 size-11 min-h-11 rounded-full bg-foreground/70 text-foreground flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity hover:bg-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+ className="absolute top-1 right-1 size-11 min-h-11 sm:size-7 sm:min-h-7 rounded-lg bg-foreground/75 text-background flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity hover:bg-destructive hover:text-destructive-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
  >
  <X className="size-3.5" />
  </button>

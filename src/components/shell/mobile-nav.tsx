@@ -22,7 +22,7 @@ import {
   Users,
   ShoppingBag,
   User,
-  Sparkles,
+  Star,
   Store,
   Tag,
   Newspaper,
@@ -58,8 +58,8 @@ const ICON_LOOKUP: Record<string, React.ComponentType<{ className?: string; stro
   bag: ShoppingBag,
   user: User,
   perfil: User,
-  sparkles: Sparkles,
-  destaque: Sparkles,
+  sparkles: Star,
+  destaque: Star,
   store: Store,
   loja: Store,
   tag: Tag,
@@ -165,7 +165,7 @@ export function MobileNav({ session, userRole }: MobileNavProps) {
   const isFeedActive =
     pathname.startsWith("/feed") || pathname.startsWith("/mural");
   const isExploreActive =
-    pathname.startsWith("/explorar");
+    pathname.startsWith("/explorer") || pathname.startsWith("/explorar");
   const isCommunitiesActive =
     pathname.startsWith("/comunidades") || pathname.startsWith("/c/");
   const isPurchasesActive =
@@ -314,7 +314,7 @@ export function MobileNav({ session, userRole }: MobileNavProps) {
           onPointerCancel={clearLongPressTimer}
           onContextMenu={handleContextMenu}
           className={cn(
-            "md:hidden fixed bottom-0 inset-x-0 z-30 pb-safe select-none mobile-nav-hide-on-keyboard bg-background border-t border-border/80 transition-transform duration-300",
+            "waesy-compact-block fixed bottom-0 inset-x-0 z-30 pb-safe select-none mobile-nav-hide-on-keyboard bg-background border-t border-border transition-transform duration-300",
             isNavHiddenByScroll
               ? "translate-y-full opacity-0 pointer-events-none"
               : "translate-y-0 opacity-100 pointer-events-auto",
@@ -323,9 +323,9 @@ export function MobileNav({ session, userRole }: MobileNavProps) {
           <div className="max-w-lg mx-auto">
             {/* ── 1. BARRA FLUTUANTE DE SACOLA (Acima das 5 Tabs quando há itens) ── */}
             {hasCartItems && (
-              <div className="px-4 py-2 border-b border-border/60 bg-card flex items-center justify-between gap-3">
+              <div className="px-4 py-2 border-b border-border bg-card flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0 flex-1">
-                  <div className="size-10 rounded-full overflow-hidden border border-border/80 bg-muted flex items-center justify-center shrink-0">
+                  <div className="size-10 rounded-full overflow-hidden border border-border bg-muted flex items-center justify-center shrink-0">
                     {activeCartStoreLogo ? (
                       <img src={activeCartStoreLogo} alt="" className="size-full object-cover" />
                     ) : (
@@ -389,7 +389,7 @@ export function MobileNav({ session, userRole }: MobileNavProps) {
                         onClick={toggleAccountSwitcher}
                         aria-label={item.label || "Perfil"}
                         className={cn(
-                          "h-12 min-h-11 rounded-lg flex flex-col items-center justify-center gap-1 transition-colors active:scale-95 cursor-pointer touch-manipulation relative focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                          "flex-1 min-w-11 h-12 min-h-11 rounded-lg flex flex-col items-center justify-center gap-1 transition-colors active:scale-95 cursor-pointer touch-manipulation relative focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
                           isProfileActive || isItemActive
                             ? "text-foreground font-bold"
                             : "text-muted-foreground hover:text-foreground"
@@ -464,7 +464,7 @@ export function MobileNav({ session, userRole }: MobileNavProps) {
                         ...(item.text_color ? { color: item.text_color } : {}),
                       }}
                       className={cn(
-                        "h-12 min-h-11 px-2 rounded-lg flex flex-col items-center justify-center gap-1 transition-colors active:scale-95 cursor-pointer touch-manipulation relative focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                        "flex-1 min-w-11 h-12 min-h-11 px-1 rounded-lg flex flex-col items-center justify-center gap-1 transition-colors active:scale-95 cursor-pointer touch-manipulation relative focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
                         isItemActive
                           ? "text-foreground font-bold"
                           : "text-muted-foreground hover:text-foreground"
@@ -482,7 +482,7 @@ export function MobileNav({ session, userRole }: MobileNavProps) {
                           <ResolvedIcon className="size-5" strokeWidth={isItemActive ? 2.5 : 1.75} />
                         )}
                         {Boolean(badgeVal && String(badgeVal) !== "0") && (
-                          <span className="absolute -top-1 -right-2 min-w-4 h-4 px-1 rounded-full bg-primary text-primary-foreground text-3xs font-black flex items-center justify-center">
+                          <span className="absolute -top-1 -right-2 min-w-4 h-4 px-1 rounded-full bg-primary text-primary-foreground text-3xs font-semibold flex items-center justify-center">
                             {badgeVal}
                           </span>
                         )}
@@ -501,9 +501,9 @@ export function MobileNav({ session, userRole }: MobileNavProps) {
                     to="/conta/conversas"
                     aria-label="Chat"
                     className={cn(
-                      "h-12 min-h-11 rounded-lg flex flex-col items-center justify-center gap-1 transition-colors active:scale-95 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                      "flex-1 min-w-11 h-12 min-h-11 rounded-lg flex flex-col items-center justify-center gap-1 transition-colors active:scale-95 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
                       isChatActive
-                        ? "text-foreground font-bold"
+                        ? "text-foreground font-semibold"
                         : "text-muted-foreground hover:text-foreground"
                     )}
                   >
@@ -516,9 +516,9 @@ export function MobileNav({ session, userRole }: MobileNavProps) {
                     to="/feed"
                     aria-label="Feed"
                     className={cn(
-                      "h-12 min-h-11 rounded-lg flex flex-col items-center justify-center gap-1 transition-colors active:scale-95 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                      "flex-1 min-w-11 h-12 min-h-11 rounded-lg flex flex-col items-center justify-center gap-1 transition-colors active:scale-95 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
                       isFeedActive
-                        ? "text-foreground font-bold"
+                        ? "text-foreground font-semibold"
                         : "text-muted-foreground hover:text-foreground"
                     )}
                   >
@@ -528,12 +528,12 @@ export function MobileNav({ session, userRole }: MobileNavProps) {
 
                   {/* TAB 3: EXPLORAR */}
                   <Link
-                    to="/explorar"
+                    to="/explorer"
                     aria-label="Explorar"
                     className={cn(
-                      "h-12 min-h-11 rounded-lg flex flex-col items-center justify-center gap-1 transition-colors active:scale-95 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                      "flex-1 min-w-11 h-12 min-h-11 rounded-lg flex flex-col items-center justify-center gap-1 transition-colors active:scale-95 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
                       isExploreActive
-                        ? "text-foreground font-bold"
+                        ? "text-foreground font-semibold"
                         : "text-muted-foreground hover:text-foreground"
                     )}
                   >
@@ -546,16 +546,16 @@ export function MobileNav({ session, userRole }: MobileNavProps) {
                     to={isAuthenticated ? "/conta/pedidos" : "/entrar"}
                     aria-label="Compras"
                     className={cn(
-                      "h-12 min-h-11 rounded-lg flex flex-col items-center justify-center gap-1 transition-colors active:scale-95 cursor-pointer touch-manipulation relative focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                      "flex-1 min-w-11 h-12 min-h-11 rounded-lg flex flex-col items-center justify-center gap-1 transition-colors active:scale-95 cursor-pointer touch-manipulation relative focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
                       isPurchasesActive
-                        ? "text-foreground font-bold"
+                        ? "text-foreground font-semibold"
                         : "text-muted-foreground hover:text-foreground"
                     )}
                   >
                     <div className="relative">
                       <ShoppingBag className="size-5" strokeWidth={isPurchasesActive ? 2.5 : 1.75} />
                       {purchasesBadgeCount > 0 && (
-                        <span className="absolute -top-1 -right-2 min-w-4 h-4 px-1 rounded-full bg-primary text-primary-foreground text-3xs font-black flex items-center justify-center">
+                        <span className="absolute -top-1 -right-2 min-w-4 h-4 px-1 rounded-full bg-primary text-primary-foreground text-3xs font-semibold flex items-center justify-center">
                           {purchasesBadgeCount}
                         </span>
                       )}
@@ -569,9 +569,9 @@ export function MobileNav({ session, userRole }: MobileNavProps) {
                     onClick={toggleAccountSwitcher}
                     aria-label="Perfil"
                     className={cn(
-                      "h-12 min-h-11 rounded-lg flex flex-col items-center justify-center gap-1 transition-colors active:scale-95 cursor-pointer touch-manipulation relative focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                      "flex-1 min-w-11 h-12 min-h-11 rounded-lg flex flex-col items-center justify-center gap-1 transition-colors active:scale-95 cursor-pointer touch-manipulation relative focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
                       isProfileActive
-                        ? "text-foreground font-bold"
+                        ? "text-foreground font-semibold"
                         : "text-muted-foreground hover:text-foreground"
                     )}
                   >

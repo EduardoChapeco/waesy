@@ -3,6 +3,8 @@ import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Star, ArrowRight } from "lucide-react";
+import { sanitizeBrandedAppHref } from "@/lib/branded-app-links";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 
 interface SplitBannerProps {
   node_id?: string;
@@ -32,6 +34,7 @@ interface SplitBannerProps {
 }
 
 export function SplitBanner({ content, design_tokens }: SplitBannerProps) {
+  const brandScope = useBrandedAppScope();
   const mediaUrl =
     content?.media_url ||
     content?.image_url ||
@@ -215,31 +218,91 @@ export function SplitBanner({ content, design_tokens }: SplitBannerProps) {
 
             {(primaryBtnText || secondaryBtnText) && (
               <div className="flex flex-wrap items-center gap-3 pt-2">
-                {primaryBtnText && (
-                  <Button
-                    asChild
-                    size="lg"
-                    className="h-11 sm:h-12 px-6 rounded-lg font-bold text-xs sm:text-sm bg-foreground text-background hover:bg-foreground/90 gap-2 shadow-xs cursor-pointer"
-                  >
-                    <Link to={primaryBtnLink || "/explorar"}>
-                      <span>{primaryBtnText}</span>
-                      <ArrowRight className="size-4" />
-                    </Link>
-                  </Button>
-                )}
+                {primaryBtnText &&
+                  (() => {
+                    const safePrimary = brandScope.isBrandedApp
+                      ? sanitizeBrandedAppHref(primaryBtnLink, { storeSlug: brandScope.storeSlug })
+                      : primaryBtnLink || "/explorar";
+                    if (brandScope.isBrandedApp) {
+                      return safePrimary ? (
+                        <Button
+                          asChild
+                          size="lg"
+                          className="h-11 sm:h-12 px-6 rounded-lg font-bold text-xs sm:text-sm bg-foreground text-background hover:bg-foreground/90 gap-2 shadow-xs cursor-pointer"
+                        >
+                          <a href={safePrimary}>
+                            <span>{primaryBtnText}</span>
+                            <ArrowRight className="size-4" />
+                          </a>
+                        </Button>
+                      ) : (
+                        <Button
+                          type="button"
+                          size="lg"
+                          onClick={() => brandScope.onOpenCatalog?.()}
+                          className="h-11 sm:h-12 px-6 rounded-lg font-bold text-xs sm:text-sm bg-foreground text-background hover:bg-foreground/90 gap-2 shadow-xs cursor-pointer"
+                        >
+                          <span>{primaryBtnText}</span>
+                          <ArrowRight className="size-4" />
+                        </Button>
+                      );
+                    }
+                    return (
+                      <Button
+                        asChild
+                        size="lg"
+                        className="h-11 sm:h-12 px-6 rounded-lg font-bold text-xs sm:text-sm bg-foreground text-background hover:bg-foreground/90 gap-2 shadow-xs cursor-pointer"
+                      >
+                        <Link to={primaryBtnLink || "/explorar"}>
+                          <span>{primaryBtnText}</span>
+                          <ArrowRight className="size-4" />
+                        </Link>
+                      </Button>
+                    );
+                  })()}
 
-                {secondaryBtnText && (
-                  <Button
-                    asChild
-                    variant="outline"
-                    size="lg"
-                    className="h-11 sm:h-12 px-6 rounded-lg font-semibold text-xs sm:text-sm border-border/80 hover:bg-muted text-foreground cursor-pointer"
-                  >
-                    <Link to={secondaryBtnLink || "/produtos"}>
-                      <span>{secondaryBtnText}</span>
-                    </Link>
-                  </Button>
-                )}
+                {secondaryBtnText &&
+                  (() => {
+                    const safeSecondary = brandScope.isBrandedApp
+                      ? sanitizeBrandedAppHref(secondaryBtnLink, { storeSlug: brandScope.storeSlug })
+                      : secondaryBtnLink || "/produtos";
+                    if (brandScope.isBrandedApp) {
+                      return safeSecondary ? (
+                        <Button
+                          asChild
+                          variant="outline"
+                          size="lg"
+                          className="h-11 sm:h-12 px-6 rounded-lg font-semibold text-xs sm:text-sm border-border/80 hover:bg-muted text-foreground cursor-pointer"
+                        >
+                          <a href={safeSecondary}>
+                            <span>{secondaryBtnText}</span>
+                          </a>
+                        </Button>
+                      ) : (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="lg"
+                          onClick={() => brandScope.onOpenCatalog?.()}
+                          className="h-11 sm:h-12 px-6 rounded-lg font-semibold text-xs sm:text-sm border-border/80 hover:bg-muted text-foreground cursor-pointer"
+                        >
+                          <span>{secondaryBtnText}</span>
+                        </Button>
+                      );
+                    }
+                    return (
+                      <Button
+                        asChild
+                        variant="outline"
+                        size="lg"
+                        className="h-11 sm:h-12 px-6 rounded-lg font-semibold text-xs sm:text-sm border-border/80 hover:bg-muted text-foreground cursor-pointer"
+                      >
+                        <Link to={secondaryBtnLink || "/produtos"}>
+                          <span>{secondaryBtnText}</span>
+                        </Link>
+                      </Button>
+                    );
+                  })()}
               </div>
             )}
           </div>

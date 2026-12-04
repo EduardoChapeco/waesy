@@ -1,7 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Scissors, Clock, CalendarDots, CheckCircle, CircleNotch, Star, ShieldCheck, Phone, User, CaretRight, Ticket, Heartbeat, PawPrint, Barbell, Storefront, WarningCircle } from "@phosphor-icons/react";
+import { Scissors, Clock, CalendarDots, CheckCircle, CircleNotch, Star, ShieldCheck, Phone, User, CaretRight, Ticket, Heartbeat, PawPrint, Barbell, Storefront } from "@phosphor-icons/react";
+import { RouteErrorFallback } from "@/components/state/route-error-fallback";
 import { Tag } from "lucide-react";
 import { listBookingServices, createAppointment, listMyPassesForService, getAvailableSlots } from "@/services/booking.functions";
 import { listActiveBanners } from "@/services/banner.functions";
@@ -44,26 +45,16 @@ export const Route = createFileRoute("/_store/agendar/")({
       return { banners: [], hotpages: [] };
     }
   },
-  errorComponent: BookingIndexErrorComponent,
+  errorComponent: ({ error, reset }) => (
+    <RouteErrorFallback
+      error={error}
+      reset={reset}
+      title="Instabilidade ao carregar agendamentos"
+      description="Não foi possível carregar os serviços e agendamentos no momento."
+    />
+  ),
   component: BookingIndexPage,
 });
-
-function BookingIndexErrorComponent({ error, reset }: { error: any; reset: () => void }) {
-  return (
-    <div className="mx-auto max-w-2xl px-4 py-20 text-center space-y-4">
-      <div className="inline-flex size-16 items-center justify-center rounded-lg bg-destructive/10 text-destructive mb-2">
-        <WarningCircle size={32} />
-      </div>
-      <h2 className="text-2xl font-bold text-foreground">Instabilidade ao carregar agendamentos</h2>
-      <p className="text-sm text-muted-foreground max-w-md mx-auto">
-        {error?.message || "Não foi possível carregar os serviços e agendamentos no momento."}
-      </p>
-      <Button onClick={reset} className="rounded-lg font-bold">
-        Tentar Novamente
-      </Button>
-    </div>
-  );
-}
 
 const BOOKING_CATEGORIES: FilterChipOption[] = [
   { id: "todos", label: "Tudo", icon: Tag },
@@ -233,11 +224,11 @@ function BookingIndexPage() {
         />
       </div>
       {/* ── Cabeçalho Inpage Desktop (Apple HIG) ── */}
-      <div className="hidden md:flex items-center justify-between pt-2 pb-4 border-b border-border/40">
+      <div className="hidden md:flex items-center justify-between pt-2 pb-4 border-b border-border">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-foreground">Serviços & Agendamentos</h1>
+          <h1 className="text-xl font-bold tracking-tight text-foreground">Agendamentos</h1>
           <p className="text-xs text-muted-foreground mt-1">
-            Reserve horários em barbearias, salões, clínicas, estética e bem-estar na sua cidade
+            Horários em barbearias, salões, clínicas e bem-estar
           </p>
         </div>
       </div>
@@ -315,11 +306,11 @@ function BookingIndexPage() {
                             </div>
                           )}
                           <div className="absolute top-2.5 left-2.5 flex items-center gap-2">
-                            <span className="bg-background/90 backdrop-blur-md text-foreground text-xs font-mono font-bold px-2 py-1 rounded-lg border border-border/40">
+                            <span className="bg-card text-foreground text-xs font-mono font-bold px-2 py-1 rounded-lg border border-border">
                               {service.category || "Geral"}
                             </span>
                             {service.duration_minutes && (
-                              <span className="bg-background/90 backdrop-blur-md text-foreground text-xs font-mono font-bold px-2 py-1 rounded-lg border border-border/40 flex items-center gap-1">
+                              <span className="bg-card text-foreground text-xs font-mono font-bold px-2 py-1 rounded-lg border border-border flex items-center gap-1">
                                 <Clock size={11} />
                                 <span>{service.duration_minutes}m</span>
                               </span>
@@ -332,7 +323,7 @@ function BookingIndexPage() {
                           {service.stores?.name && (
                             <div className="flex items-center gap-1 text-xs text-muted-foreground">
                               <Storefront size={13} className="text-primary" />
-                              <span className="font-semibold truncate">{service.stores.name}</span>
+                              <span className="font-semibold line-clamp-1">{service.stores.name}</span>
                             </div>
                           )}
                           <h3 className="font-bold text-sm text-foreground leading-snug line-clamp-2 group-hover:text-primary transition-colors">
@@ -347,7 +338,7 @@ function BookingIndexPage() {
                       </Link>
 
                       {/* Preço e Botão */}
-                      <div className="p-4 pt-2 border-t border-border/40 flex items-center justify-between">
+                      <div className="p-4 pt-2 border-t border-border flex items-center justify-between">
                         <span className="font-mono font-black text-base text-foreground">
                           {formatMoney(service.price_cents)}
                         </span>
@@ -365,14 +356,14 @@ function BookingIndexPage() {
               ))}
 
               {/* Gôndola Geral de Agendamentos */}
-              <div className="space-y-4 pt-4 border-t border-border/40">
+              <div className="space-y-4 pt-4 border-t border-border">
                 
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
                   {services.map((service: any) => (
                     <div
                       key={service.id}
-                      className="rounded-lg bg-card border border-border/60 overflow-hidden hover:border-foreground/30 transition-colors duration-200 flex flex-col justify-between group"
+                      className="rounded-lg bg-card border border-border overflow-hidden hover:border-foreground transition-colors duration-200 flex flex-col justify-between group"
                     >
                       <Link
                         to="/agendar/$id"
@@ -393,11 +384,11 @@ function BookingIndexPage() {
                             </div>
                           )}
                           <div className="absolute top-2.5 left-2.5 flex items-center gap-2">
-                            <span className="bg-background/90 backdrop-blur-md text-foreground text-xs font-mono font-bold px-2 py-1 rounded-lg border border-border/40">
+                            <span className="bg-card text-foreground text-xs font-mono font-bold px-2 py-1 rounded-lg border border-border">
                               {service.category || "Geral"}
                             </span>
                             {service.duration_minutes && (
-                              <span className="bg-background/90 backdrop-blur-md text-foreground text-xs font-mono font-bold px-2 py-1 rounded-lg border border-border/40 flex items-center gap-1">
+                              <span className="bg-card text-foreground text-xs font-mono font-bold px-2 py-1 rounded-lg border border-border flex items-center gap-1">
                                 <Clock size={11} />
                                 <span>{service.duration_minutes}m</span>
                               </span>
@@ -409,7 +400,7 @@ function BookingIndexPage() {
                           {service.stores?.name && (
                             <div className="flex items-center gap-1 text-xs text-muted-foreground">
                               <Storefront size={13} className="text-primary" />
-                              <span className="font-semibold truncate">{service.stores.name}</span>
+                              <span className="font-semibold line-clamp-1">{service.stores.name}</span>
                             </div>
                           )}
                           <h3 className="font-bold text-sm text-foreground leading-snug line-clamp-2 group-hover:text-primary transition-colors">
@@ -423,7 +414,7 @@ function BookingIndexPage() {
                         </div>
                       </Link>
 
-                      <div className="p-4 pt-2 border-t border-border/40 flex items-center justify-between">
+                      <div className="p-4 pt-2 border-t border-border flex items-center justify-between">
                         <span className="font-mono font-black text-base text-foreground">
                           {formatMoney(service.price_cents)}
                         </span>
@@ -448,7 +439,7 @@ function BookingIndexPage() {
               {services.map((service: any) => (
                 <div
                   key={service.id}
-                  className="rounded-lg bg-card border border-border/60 overflow-hidden hover:border-foreground/30 transition-colors duration-200 flex flex-col justify-between group shadow-xs"
+                  className="rounded-lg bg-card border border-border overflow-hidden hover:border-foreground transition-colors duration-200 flex flex-col justify-between group"
                 >
                   <Link
                     to="/agendar/$id"
@@ -470,11 +461,11 @@ function BookingIndexPage() {
                         </div>
                       )}
                       <div className="absolute top-2.5 left-2.5 flex items-center gap-2">
-                        <span className="bg-background/90 backdrop-blur-md text-foreground text-xs font-mono font-bold px-2 py-1 rounded-lg border border-border/40">
+                        <span className="bg-card text-foreground text-xs font-mono font-bold px-2 py-1 rounded-lg border border-border">
                           {service.category || "Geral"}
                         </span>
                         {service.duration_minutes && (
-                          <span className="bg-background/90 backdrop-blur-md text-foreground text-xs font-mono font-bold px-2 py-1 rounded-lg border border-border/40 flex items-center gap-1">
+                          <span className="bg-card text-foreground text-xs font-mono font-bold px-2 py-1 rounded-lg border border-border flex items-center gap-1">
                             <Clock size={11} />
                             <span>{service.duration_minutes}m</span>
                           </span>
@@ -645,8 +636,8 @@ function BookingIndexPage() {
                 <form id="quick-booking-form" onSubmit={handleSubmitBooking} className="space-y-5">
                   {/* 1. Escolha do Dia */}
                   <div className="space-y-2">
-                    <Label className="text-xs font-bold text-foreground">1. Escolha a Data</Label>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 sm:grid-cols-7 gap-2">
+                    <Label className="text-xs font-semibold text-foreground">1. Escolha a Data</Label>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
                       {nextDays.map((day) => {
                         const isSelected = selectedDate === day.iso;
                         return (
@@ -658,14 +649,14 @@ function BookingIndexPage() {
                               setSelectedSlot(null);
                             }}
                             className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
-                              "p-2 rounded-lg text-center border transition-colors duration-200 cursor-pointer flex flex-col items-center justify-center",
+                              "min-h-11 p-2 rounded-lg text-center border transition-colors duration-200 cursor-pointer flex flex-col items-center justify-center",
                               isSelected
-                                ? "bg-foreground text-background border-foreground font-bold "
+                                ? "bg-foreground text-background border-foreground font-semibold"
                                 : "bg-muted/30 border-border/50 text-muted-foreground hover:bg-muted"
                             )}
                           >
                             <span className="text-xs font-mono tracking-wider">{day.weekday}</span>
-                            <span className="text-sm font-bold mt-1">{day.dayNum}</span>
+                            <span className="text-sm font-semibold mt-1">{day.dayNum}</span>
                           </button>
                         );
                       })}
@@ -675,7 +666,7 @@ function BookingIndexPage() {
                   {/* 2. Horários Disponíveis */}
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
-                      <Label className="text-xs font-bold text-foreground">2. Horário Disponível</Label>
+                      <Label className="text-xs font-semibold text-foreground">2. Horário Disponível</Label>
                       <span className="text-xs text-muted-foreground font-mono">
                         {slots.length} horários
                       </span>
@@ -690,7 +681,7 @@ function BookingIndexPage() {
                         Nenhum horário disponível para esta data. Selecione outro dia.
                       </div>
                     ) : (
-                      <div className="grid grid-cols-1 sm:grid-cols-3 sm:grid-cols-4 gap-2 max-h-48 overflow-y-auto pr-1">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 max-h-48 overflow-y-auto pr-1">
                         {slots.map((slotIso: string) => {
                           const timeStr = new Date(slotIso).toLocaleTimeString("pt-BR", {
                             hour: "2-digit",

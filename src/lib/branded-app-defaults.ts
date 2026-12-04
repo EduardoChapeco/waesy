@@ -1,0 +1,630 @@
+import type {
+  AppNavTabConfig,
+  BrandedAppNicheFeatures,
+  BrandedAppSectionDTO,
+  BrandedAppTemplateId,
+} from "@/types/branded-app";
+
+export function buildDefaultTabsForTemplate(
+  templateId: BrandedAppTemplateId,
+  nicheFeatures: BrandedAppNicheFeatures = {},
+): AppNavTabConfig[] {
+  const catalogLabel =
+    templateId === "tourism_cvc"
+      ? "Pacotes"
+      : templateId === "delivery_ifood"
+        ? "Cardápio"
+        : templateId === "events_sympla"
+          ? "Eventos"
+          : templateId === "services_agenda"
+            ? "Serviços"
+            : "Catálogo";
+
+  const tabs: AppNavTabConfig[] = [
+    {
+      id: "home",
+      label: "Início",
+      icon: "Home",
+      kind: "home",
+      enabled: true,
+      order: 0,
+      show_in_bottom_nav: true,
+    },
+    {
+      id: "catalogo",
+      label: catalogLabel,
+      icon: "LayoutGrid",
+      kind: "catalog",
+      enabled: true,
+      order: 1,
+      show_in_bottom_nav: true,
+    },
+  ];
+
+  if (templateId === "tourism_cvc") {
+    const otaEnabled =
+      nicheFeatures.enableOtaSearch !== false && nicheFeatures.enableApiQuoter !== false;
+    tabs.push({
+      id: "cotar",
+      label: "Cotar OTA",
+      icon: "Search",
+      kind: "quoter",
+      enabled: otaEnabled,
+      order: 2,
+      show_in_bottom_nav: true,
+    });
+    if (nicheFeatures.enableCorporateTravel !== false) {
+      tabs.push({
+        id: "corporativo",
+        label: nicheFeatures.corporateAppLabel || "Corporativo",
+        icon: "Briefcase",
+        kind: "corporate",
+        enabled: true,
+        order: 3,
+        show_in_bottom_nav: false,
+      });
+    }
+  }
+
+  if (nicheFeatures.enableClientPortal !== false) {
+    tabs.push({
+      id: "conta",
+      label: "Minha Conta",
+      icon: "User",
+      kind: "client_portal",
+      enabled: true,
+      order: 4,
+      show_in_bottom_nav: true,
+    });
+  }
+
+  tabs.push({
+    id: "empresa",
+    label: "Empresa",
+    icon: "Building2",
+    kind: "about",
+    enabled: true,
+    order: 5,
+    show_in_bottom_nav: true,
+  });
+
+  return tabs;
+}
+
+export function buildDefaultSectionsForTemplate(
+  storeId: string,
+  templateId: BrandedAppTemplateId,
+  nicheFeatures: BrandedAppNicheFeatures = {},
+): BrandedAppSectionDTO[] {
+  const prefix = storeId.slice(0, 8);
+  const baseSections: BrandedAppSectionDTO[] = [
+    {
+      id: `default-banners-${prefix}`,
+      store_id: storeId,
+      section_type: "banner_carousel",
+      section_order: 0,
+      title: "Destaques",
+      is_active: true,
+      layout_mode: "carousel",
+      source_type: "all",
+      source_id: null,
+      tab_id: "home",
+      city_filter: null,
+      items_limit: 8,
+      config: {},
+    },
+  ];
+
+  if (templateId === "tourism_cvc") {
+    const otaEnabled =
+      nicheFeatures.enableOtaSearch !== false && nicheFeatures.enableApiQuoter !== false;
+    baseSections.push(
+      {
+        id: `default-tourism-dock-${prefix}`,
+        store_id: storeId,
+        section_type: "tourism_cvc_dock",
+        section_order: 1,
+        title: "Canais de Viagem",
+        is_active: true,
+        layout_mode: "carousel",
+        source_type: "tourism",
+        source_id: null,
+        tab_id: "home",
+        city_filter: null,
+        items_limit: 10,
+        config: {},
+      },
+      {
+        id: `default-tourism-quoter-${prefix}`,
+        store_id: storeId,
+        section_type: "travel_api_quoter",
+        section_order: 2,
+        title: "Buscador de Viagens OTA",
+        is_active: otaEnabled,
+        layout_mode: "list",
+        source_type: "api_quoter",
+        source_id: null,
+        tab_id: "home",
+        city_filter: null,
+        items_limit: 12,
+        config: {},
+      },
+      {
+        id: `default-tourism-offers-${prefix}`,
+        store_id: storeId,
+        section_type: "product_rail",
+        section_order: 3,
+        title: "Ofertas e Excursões",
+        is_active: true,
+        layout_mode: "carousel",
+        source_type: "tourism",
+        source_id: null,
+        tab_id: "home",
+        city_filter: null,
+        items_limit: 10,
+        config: {},
+      },
+      {
+        id: `default-tourism-corp-${prefix}`,
+        store_id: storeId,
+        section_type: "corporate_travel_cta",
+        section_order: 4,
+        title: nicheFeatures.corporateAppLabel || "Viagens Corporativas",
+        is_active: nicheFeatures.enableCorporateTravel !== false,
+        layout_mode: "list",
+        source_type: "corporate_cta",
+        source_id: null,
+        tab_id: "home",
+        city_filter: null,
+        items_limit: 1,
+        config: {
+          ctaLabel: nicheFeatures.corporateAppLabel || "Acessar Viagens Corporativas",
+          ctaUrl: nicheFeatures.corporateAppUrl || null,
+        },
+      },
+    );
+  } else if (templateId === "delivery_ifood") {
+    baseSections.push(
+      {
+        id: `default-delivery-flyers-${prefix}`,
+        store_id: storeId,
+        section_type: "promotional_flyers",
+        section_order: 1,
+        title: "Ofertas & Encartes",
+        is_active: true,
+        layout_mode: "carousel",
+        source_type: "offers",
+        source_id: null,
+        tab_id: "home",
+        city_filter: null,
+        items_limit: 8,
+        config: {},
+      },
+      {
+        id: `default-delivery-menu-${prefix}`,
+        store_id: storeId,
+        section_type: "delivery_menu",
+        section_order: 2,
+        title: "Mais Pedidos",
+        is_active: true,
+        layout_mode: "grid",
+        source_type: "all",
+        source_id: null,
+        tab_id: "home",
+        city_filter: null,
+        items_limit: 12,
+        config: {},
+      },
+    );
+  } else if (templateId === "events_sympla") {
+    baseSections.push({
+      id: `default-events-rail-${prefix}`,
+      store_id: storeId,
+      section_type: "events_rail",
+      section_order: 1,
+      title: "Próximos Eventos",
+      is_active: true,
+      layout_mode: "grid",
+      source_type: "events",
+      source_id: null,
+      tab_id: "home",
+      city_filter: null,
+      items_limit: 12,
+      config: {},
+    });
+  } else if (templateId === "services_agenda") {
+    baseSections.push({
+      id: `default-services-agenda-${prefix}`,
+      store_id: storeId,
+      section_type: "featured_services",
+      section_order: 1,
+      title: "Serviços & Horários",
+      is_active: true,
+      layout_mode: "grid",
+      source_type: "services",
+      source_id: null,
+      tab_id: "home",
+      city_filter: null,
+      items_limit: 12,
+      config: {},
+    });
+  } else {
+    baseSections.push({
+      id: `default-product-rail-${prefix}`,
+      store_id: storeId,
+      section_type: "product_rail",
+      section_order: 1,
+      title: "Destaques do Catálogo",
+      is_active: true,
+      layout_mode: "carousel",
+      source_type: "featured",
+      source_id: null,
+      tab_id: "home",
+      city_filter: null,
+      items_limit: 10,
+      config: {},
+    });
+  }
+
+  baseSections.push({
+    id: `default-infinite-${prefix}`,
+    store_id: storeId,
+    section_type: "infinite_feed",
+    section_order: baseSections.length,
+    title:
+      templateId === "tourism_cvc"
+        ? "Todos os Roteiros & Ofertas"
+        : templateId === "services_agenda"
+          ? "Explorar Serviços & Produtos"
+          : "Explorar Tudo",
+    is_active: true,
+    layout_mode: "infinite",
+    source_type:
+      templateId === "tourism_cvc"
+        ? "tourism"
+        : templateId === "events_sympla"
+          ? "events"
+          : templateId === "services_agenda"
+            ? "services"
+            : "all",
+    source_id: null,
+    tab_id: "home",
+    city_filter: null,
+    items_limit: 12,
+    config: {},
+  });
+
+  return baseSections;
+}
+
+export type BrandedAppPresetKey =
+  | BrandedAppTemplateId
+  | "wowbook_salons"
+  | "auto_workshop"
+  | "real_estate";
+
+export function mapVerticalPresetToBaseTemplate(
+  presetId: BrandedAppPresetKey,
+): BrandedAppTemplateId {
+  if (presetId === "wowbook_salons" || presetId === "auto_workshop") {
+    return "services_agenda";
+  }
+  if (presetId === "real_estate") {
+    return "standard_catalog";
+  }
+  return presetId;
+}
+
+export function buildDefaultTabsForVerticalPreset(
+  presetId: BrandedAppPresetKey,
+  nicheFeatures: BrandedAppNicheFeatures = {},
+): AppNavTabConfig[] {
+  const baseTemplateId = mapVerticalPresetToBaseTemplate(presetId);
+  const tabs = buildDefaultTabsForTemplate(baseTemplateId, nicheFeatures);
+
+  if (presetId === "wowbook_salons") {
+    return tabs.map((t) =>
+      t.id === "catalogo"
+        ? { ...t, label: "Agendar" }
+        : t.id === "empresa"
+          ? { ...t, label: "Salão" }
+          : t,
+    );
+  }
+  if (presetId === "auto_workshop") {
+    return tabs.map((t) =>
+      t.id === "catalogo"
+        ? { ...t, label: "Serviços" }
+        : t.id === "empresa"
+          ? { ...t, label: "Oficina" }
+          : t,
+    );
+  }
+  if (presetId === "real_estate") {
+    return tabs.map((t) =>
+      t.id === "catalogo"
+        ? { ...t, label: "Imóveis" }
+        : t.id === "empresa"
+          ? { ...t, label: "Imobiliária" }
+          : t,
+    );
+  }
+  return tabs;
+}
+
+export function buildDefaultSectionsForVerticalPreset(
+  storeId: string,
+  presetId: BrandedAppPresetKey,
+  nicheFeatures: BrandedAppNicheFeatures = {},
+): BrandedAppSectionDTO[] {
+  const prefix = storeId.slice(0, 8);
+
+  if (presetId === "wowbook_salons") {
+    return [
+      {
+        id: `preset-wowbook-banners-${prefix}`,
+        store_id: storeId,
+        section_type: "banner_carousel",
+        section_order: 0,
+        title: "Destaques do Salão",
+        is_active: true,
+        layout_mode: "carousel",
+        source_type: "all",
+        source_id: null,
+        tab_id: "home",
+        city_filter: null,
+        items_limit: 6,
+        config: {},
+      },
+      {
+        id: `preset-wowbook-services-${prefix}`,
+        store_id: storeId,
+        section_type: "featured_services",
+        section_order: 1,
+        title: "Serviços & Horários",
+        is_active: true,
+        layout_mode: "grid",
+        source_type: "services",
+        source_id: null,
+        tab_id: "home",
+        city_filter: null,
+        items_limit: 12,
+        config: {},
+      },
+      {
+        id: `preset-wowbook-team-${prefix}`,
+        store_id: storeId,
+        section_type: "omni_block",
+        section_order: 2,
+        title: "Nossos Especialistas",
+        is_active: true,
+        layout_mode: "grid",
+        source_type: "omni",
+        source_id: "specialist_team_grid",
+        tab_id: "home",
+        city_filter: null,
+        items_limit: 8,
+        config: {
+          omni_block_id: "specialist_team_grid",
+          omni_props: {
+            title: "Equipe de Especialistas",
+            subtitle: "Profissionais prontos para atender no horário reservado.",
+          },
+          omni_styling: { paddingY: "md" },
+        },
+      },
+      {
+        id: `preset-wowbook-reviews-${prefix}`,
+        store_id: storeId,
+        section_type: "reviews_showcase",
+        section_order: 3,
+        title: "Avaliações Verificadas",
+        is_active: true,
+        layout_mode: "carousel",
+        source_type: "reviews",
+        source_id: null,
+        tab_id: "home",
+        city_filter: null,
+        items_limit: 8,
+        config: {},
+      },
+      {
+        id: `preset-wowbook-infinite-${prefix}`,
+        store_id: storeId,
+        section_type: "infinite_feed",
+        section_order: 4,
+        title: "Todos os Procedimentos",
+        is_active: true,
+        layout_mode: "infinite",
+        source_type: "services",
+        source_id: null,
+        tab_id: "home",
+        city_filter: null,
+        items_limit: 12,
+        config: {},
+      },
+    ];
+  }
+
+  if (presetId === "auto_workshop") {
+    return [
+      {
+        id: `preset-auto-banners-${prefix}`,
+        store_id: storeId,
+        section_type: "banner_carousel",
+        section_order: 0,
+        title: "Revisão & Campanhas",
+        is_active: true,
+        layout_mode: "carousel",
+        source_type: "all",
+        source_id: null,
+        tab_id: "home",
+        city_filter: null,
+        items_limit: 6,
+        config: {},
+      },
+      {
+        id: `preset-auto-services-${prefix}`,
+        store_id: storeId,
+        section_type: "featured_services",
+        section_order: 1,
+        title: "Serviços Automotivos",
+        is_active: true,
+        layout_mode: "grid",
+        source_type: "services",
+        source_id: null,
+        tab_id: "home",
+        city_filter: null,
+        items_limit: 12,
+        config: {},
+      },
+      {
+        id: `preset-auto-calc-${prefix}`,
+        store_id: storeId,
+        section_type: "omni_block",
+        section_order: 2,
+        title: "Simulador de Orçamento",
+        is_active: true,
+        layout_mode: "list",
+        source_type: "omni",
+        source_id: "interactive_quote_calculator",
+        tab_id: "home",
+        city_filter: null,
+        items_limit: 6,
+        config: {
+          omni_block_id: "interactive_quote_calculator",
+          omni_props: {
+            title: "Estime sua Revisão",
+            subtitle: "Selecione os itens desejados e solicite orçamento direto.",
+            basePriceCents: 0,
+            unitPriceCents: 0,
+            minUnits: 1,
+            maxUnits: 10,
+            defaultUnits: 1,
+            unitLabel: "Veículo",
+            unitPluralLabel: "Veículos",
+            options: [],
+            whatsappNumber: "",
+            submitButtonText: "Solicitar Orçamento",
+            successMessage: "Solicitação registrada!",
+            disclaimer: "Valores finais confirmados após inspeção técnica na oficina.",
+          },
+          omni_styling: { paddingY: "md" },
+        },
+      },
+      {
+        id: `preset-auto-contact-${prefix}`,
+        store_id: storeId,
+        section_type: "contact_hours",
+        section_order: 3,
+        title: "Oficina & Horários",
+        is_active: true,
+        layout_mode: "list",
+        source_type: "custom",
+        source_id: null,
+        tab_id: "home",
+        city_filter: null,
+        items_limit: 1,
+        config: {},
+      },
+      {
+        id: `preset-auto-infinite-${prefix}`,
+        store_id: storeId,
+        section_type: "infinite_feed",
+        section_order: 4,
+        title: "Explorar Serviços & Peças",
+        is_active: true,
+        layout_mode: "infinite",
+        source_type: "services",
+        source_id: null,
+        tab_id: "home",
+        city_filter: null,
+        items_limit: 12,
+        config: {},
+      },
+    ];
+  }
+
+  if (presetId === "real_estate") {
+    return [
+      {
+        id: `preset-re-banners-${prefix}`,
+        store_id: storeId,
+        section_type: "banner_carousel",
+        section_order: 0,
+        title: "Lançamentos & Destaques",
+        is_active: true,
+        layout_mode: "carousel",
+        source_type: "all",
+        source_id: null,
+        tab_id: "home",
+        city_filter: null,
+        items_limit: 6,
+        config: {},
+      },
+      {
+        id: `preset-re-classifieds-${prefix}`,
+        store_id: storeId,
+        section_type: "product_rail",
+        section_order: 1,
+        title: "Imóveis Selecionados",
+        is_active: true,
+        layout_mode: "grid",
+        source_type: "classifieds",
+        source_id: null,
+        tab_id: "home",
+        city_filter: null,
+        items_limit: 12,
+        config: {},
+      },
+      {
+        id: `preset-re-features-${prefix}`,
+        store_id: storeId,
+        section_type: "omni_block",
+        section_order: 2,
+        title: "Atendimento Consultivo",
+        is_active: true,
+        layout_mode: "list",
+        source_type: "omni",
+        source_id: "contact_form_direct",
+        tab_id: "home",
+        city_filter: null,
+        items_limit: 1,
+        config: {
+          omni_block_id: "contact_form_direct",
+          omni_props: {
+            title: "Agende sua Visita",
+            subtitle: "Informe o perfil de imóvel desejado para falar com um corretor.",
+            submitButtonText: "Solicitar Visita",
+            whatsappNumber: "",
+            showPhoneField: true,
+            showMessageField: true,
+            successMessage: "Solicitação recebida!",
+          },
+          omni_styling: { paddingY: "md" },
+        },
+      },
+      {
+        id: `preset-re-infinite-${prefix}`,
+        store_id: storeId,
+        section_type: "infinite_feed",
+        section_order: 3,
+        title: "Todos os Imóveis",
+        is_active: true,
+        layout_mode: "infinite",
+        source_type: "classifieds",
+        source_id: null,
+        tab_id: "home",
+        city_filter: null,
+        items_limit: 12,
+        config: {},
+      },
+    ];
+  }
+
+  return buildDefaultSectionsForTemplate(
+    storeId,
+    mapVerticalPresetToBaseTemplate(presetId),
+    nicheFeatures,
+  );
+}

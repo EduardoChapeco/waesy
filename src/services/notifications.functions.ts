@@ -1,4 +1,4 @@
-import { getNicheTranslation } from "@/lib/niche-dictionary";
+import { getNicheTranslation } from "@/lib/niches/niche-dictionary";
 /**
  * notifications.functions.ts — BFF Server Functions para o Sistema Central de Notificações
  */
@@ -256,9 +256,9 @@ export function formatNicheNotification(
       message: `Olá ${name}, seu acesso a ${item} foi liberado com sucesso. Bons estudos!`,
       emailSubject: `Seu acesso a ${item} está disponível!`,
       emailPreheader: `Comece a assistir às aulas agora mesmo.`,
-      whatsappMessage: `Boas-vindas ${name}! Seu acesso a ${item} está pronto. Aproveite o conteúdo!`,
+      whatsappMessage: `${name}, seu acesso a ${item} está liberado.`,
       actionLabel: "Acessar Área de Membros",
-      actionUrl: "/conta/cursos",
+      actionUrl: "/conta/criadores",
     };
   }
 
@@ -307,6 +307,16 @@ export const sendNicheContextualNotification = createServerFn({ method: "POST" }
   .handler(async ({ data }) => {
     const supabase = getServerClient();
     const identity = await getServerIdentity().catch(() => null);
+    if (!identity) {
+      throw new Error("Autenticação obrigatória para enviar notificação.");
+    }
+    const actorId = identity.id || identity.customer_id;
+    const isSelf = Boolean(actorId && actorId === data.userId);
+    const isStaff = Boolean(identity.store_id && (!data.storeId || identity.store_id === data.storeId));
+    const isAdmin = Boolean((identity as any).isPlatformAdmin || ["platform_admin", "master", "superadmin"].includes(identity.role));
+    if (!isSelf && !isStaff && !isAdmin) {
+      throw new Error("Permissão negada para notificar este destinatário.");
+    }
 
     const template = formatNicheNotification(data.nicheId || "retail", data.eventType, data.meta);
 

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { getNicheTranslation } from "@/lib/niche-dictionary";
+import { getNicheTranslation } from "@/lib/niches/niche-dictionary";
 import { getSidebarConfig, getMasterSidebarPillars } from "@/lib/workspace-navigation";
 import {
   linkProductRecipeSchema,
@@ -185,9 +185,9 @@ describe("Omni-Niche Semantic Isolation & Dynamic Sidebar Engine (V136)", () => 
       expect(tourismPaths).not.toContain("/workspace/pedidos/entregadores");
       expect(tourismPaths).toContain("/workspace/turismo/vouchers");
       expect(tourismPaths).toContain("/workspace/turismo/embarques");
-      expect(tourismPillars.find((p) => p.id === "comercial")?.label).toBe("Comercial & Cotação");
-      expect(tourismPillars.find((p) => p.id === "catalogo")?.label).toBe("Catálogo & Tarifários");
-      expect(tourismPillars.find((p) => p.id === "logistica")?.label).toBe("Operações & Embarques");
+      expect(tourismPillars.find((p) => p.id === "comercial")?.label).toBe("Comercial");
+      expect(tourismPillars.find((p) => p.id === "operacao")?.label).toBe("Viagens & Embarques");
+      expect(tourismPillars.find((p) => p.id === "vitrine")?.label).toBe("Vitrine & Marca");
 
       const gastroPillars = getMasterSidebarPillars(getSidebarConfig("gastronomy"), "gastronomy");
       const gastroPaths = gastroPillars.flatMap((p) => p.items.map((i) => i.path));

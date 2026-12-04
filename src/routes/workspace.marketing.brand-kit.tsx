@@ -468,8 +468,8 @@ export function BrandKitPage() {
       <style>{previewCSS}</style>
 
       {/* ── HEADER EXECUTIVO ── */}
-      <div className="border-b border-border/40 bg-card sticky top-0 z-20">
-        <div className="w-full px-0 sm:px-0 py-4">
+      <div className="border-b border-border/40 bg-card sticky top-0 z-20 rounded-xl">
+        <div className="w-full px-4 sm:px-6 py-4">
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
             <div>
               <div className="flex items-center gap-2">
@@ -1094,7 +1094,7 @@ export function BrandKitPage() {
                     ].map((color, i) => (
                       <div
                         key={i}
-                        className="w-8 h-8 rounded-full border-2 border-white/20"
+                        className="w-8 h-8 rounded-full border-2 border-border"
                         // design-lint-ignore DL-05 reason:"Preview dinâmico de amostras de cores do Brand Kit" expiry:"2027-12-31"
                         style={{ backgroundColor: color }}
                         title={color}

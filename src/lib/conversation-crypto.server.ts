@@ -16,12 +16,17 @@ const ALGORITHM = "aes-256-gcm";
 
 type ConversationKeyRow = { id: string; wrapped_key: string; key_version: number };
 
-async function getConversationKey(storeId: string, threadId: string, requestedVersion?: number): Promise<{ id: string; key: Buffer; version: number }> {
+async function getOrCreateConversationKeyForEncrypt(storeId: string, threadId: string): Promise<{ id: string; key: Buffer; version: number }> {
   const db = getServerClient();
-  let keyQuery = db.from("chat_conversation_keys").select("id, wrapped_key, key_version").eq("store_id", storeId).eq("thread_id", threadId);
-  if (requestedVersion) keyQuery = keyQuery.eq("key_version", requestedVersion);
-  else keyQuery = keyQuery.is("retired_at", null).order("key_version", { ascending: false }).limit(1);
-  const existing = await keyQuery.maybeSingle();
+  const existing = await db
+    .from("chat_conversation_keys")
+    .select("id, wrapped_key, key_version")
+    .eq("store_id", storeId)
+    .eq("thread_id", threadId)
+    .is("retired_at", null)
+    .order("key_version", { ascending: false })
+    .limit(1)
+    .maybeSingle();
   let row = existing.data as ConversationKeyRow | null;
   if (!row) {
     const dek = randomBytes(32);
@@ -33,6 +38,19 @@ async function getConversationKey(storeId: string, threadId: string, requestedVe
   const decoded = Buffer.from(decryptSecret(row.wrapped_key), "base64");
   if (decoded.length !== 32) throw new Error("conversation_key_invalid_length");
   await db.from("chat_threads").update({ conversation_key_id: row.id }).eq("id", threadId).eq("store_id", storeId).is("conversation_key_id", null);
+  return { id: row.id, key: decoded, version: row.key_version || 1 };
+}
+
+export async function findConversationKeyForDecrypt(storeId: string, aadThreadId: string, requestedVersion?: number): Promise<{ id: string; key: Buffer; version: number }> {
+  const db = getServerClient();
+  let keyQuery = db.from("chat_conversation_keys").select("id, wrapped_key, key_version").eq("store_id", storeId).eq("thread_id", aadThreadId);
+  if (requestedVersion) keyQuery = keyQuery.eq("key_version", requestedVersion);
+  else keyQuery = keyQuery.is("retired_at", null).order("key_version", { ascending: false }).limit(1);
+  const existing = await keyQuery.maybeSingle();
+  const row = existing.data as ConversationKeyRow | null;
+  if (!row) throw new Error("conversation_key_not_found");
+  const decoded = Buffer.from(decryptSecret(row.wrapped_key), "base64");
+  if (decoded.length !== 32) throw new Error("conversation_key_invalid_length");
   return { id: row.id, key: decoded, version: row.key_version || 1 };
 }
 
@@ -48,7 +66,7 @@ export async function rotateConversationKey(storeId: string, threadId: string): 
 }
 
 export async function encryptConversationMessageForThread(storeId: string, threadId: string, plaintext: string): Promise<string> {
-  const { key, version } = await getConversationKey(storeId, threadId);
+  const { key, version } = await getOrCreateConversationKeyForEncrypt(storeId, threadId);
   const iv = randomBytes(12);
   const cipher = createCipheriv(ALGORITHM, key, iv);
   cipher.setAAD(Buffer.from(threadId, "utf8"));
@@ -57,14 +75,20 @@ export async function encryptConversationMessageForThread(storeId: string, threa
   return `${PREFIX_V2}${version}:${iv.toString("base64url")}:${tag.toString("base64url")}:${ciphertext.toString("base64url")}`;
 }
 
-export async function decryptConversationMessageForThread(storeId: string, threadId: string, value: string): Promise<string> {
+export async function decryptConversationMessageForThread(
+  storeId: string,
+  threadId: string,
+  value: string,
+  aadThreadId?: string | null,
+): Promise<string> {
   if (!value.startsWith(PREFIX_V2)) return decryptConversationMessage(value);
   const [versionText, ivText, tagText, ciphertextText] = value.slice(PREFIX_V2.length).split(":");
   if (!versionText || !ivText || !tagText || !ciphertextText) throw new Error("conversation_ciphertext_malformed");
-  const { key, version } = await getConversationKey(storeId, threadId, Number(versionText));
+  const effectiveAadThreadId = typeof aadThreadId === "string" && aadThreadId.trim() ? aadThreadId.trim() : threadId;
+  const { key, version } = await findConversationKeyForDecrypt(storeId, effectiveAadThreadId, Number(versionText));
   if (Number(versionText) !== version) throw new Error("conversation_key_version_mismatch");
   const decipher = createDecipheriv(ALGORITHM, key, Buffer.from(ivText, "base64url"));
-  decipher.setAAD(Buffer.from(threadId, "utf8"));
+  decipher.setAAD(Buffer.from(effectiveAadThreadId, "utf8"));
   decipher.setAuthTag(Buffer.from(tagText, "base64url"));
   return Buffer.concat([decipher.update(Buffer.from(ciphertextText, "base64url")), decipher.final()]).toString("utf8");
 }

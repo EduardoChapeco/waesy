@@ -13,6 +13,9 @@ import {
   ShoppingCart,
   ChevronRight,
   Flame,
+  Bell,
+  Share2,
+  EyeOff,
 } from "lucide-react";
 import { type KanbanCardVariant } from "@/services/kanban-config.functions";
 import { Badge } from "@/components/ui/badge";
@@ -35,9 +38,12 @@ export interface UniversalKanbanCardProps {
   checklistTotal?: number;
   checklistDone?: number;
   tags?: string[];
+  followUpAt?: string | null;
+  source?: string | null;
   metadata?: Record<string, any>;
   onSelect?: () => void;
   onAdvance?: () => void;
+  onIgnore?: () => void;
   advanceLabel?: string;
   className?: string;
 }
@@ -55,15 +61,39 @@ export function UniversalKanbanCard({
   checklistTotal,
   checklistDone,
   tags = [],
+  followUpAt,
+  source,
   metadata = {},
   onSelect,
   onAdvance,
+  onIgnore,
   advanceLabel,
   className,
 }: UniversalKanbanCardProps) {
   const isOverdue = slaMinutes && elapsedMinutes && elapsedMinutes > slaMinutes;
   const isWarningSla =
     slaMinutes && elapsedMinutes && elapsedMinutes > slaMinutes * 0.75 && !isOverdue;
+
+  const reminderMeta = React.useMemo(() => {
+    const raw = followUpAt || metadata.follow_up_at;
+    if (!raw) return null;
+    const due = new Date(raw);
+    const now = new Date();
+    const isPastDue = due < now;
+    const isToday =
+      due.getFullYear() === now.getFullYear() &&
+      due.getMonth() === now.getMonth() &&
+      due.getDate() === now.getDate();
+    return {
+      isOverdue: isPastDue,
+      isToday,
+      label: isToday
+        ? due.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })
+        : due.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }),
+    };
+  }, [followUpAt, metadata.follow_up_at]);
+
+  const effectiveSource = source || metadata.source || metadata.channel;
 
   return (
     <div
@@ -85,7 +115,7 @@ export function UniversalKanbanCard({
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1 space-y-1">
           {subtitle && (
-            <span className="text-3xs uppercase font-mono font-bold tracking-wider text-muted-foreground block truncate">
+            <span className="text-3xs uppercase font-mono font-bold tracking-wider text-muted-foreground block line-clamp-2 text-anti-truncate">
               {subtitle}
             </span>
           )}
@@ -94,17 +124,34 @@ export function UniversalKanbanCard({
           </h4>
         </div>
 
+        <div className="flex items-center gap-1 shrink-0">
+          {onIgnore && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="iconSm"
+              title="Ignorar no Funil Comercial (Não é Lead)"
+              aria-label="Ignorar no Funil Comercial"
+              onClick={(e) => {
+                e.stopPropagation();
+                onIgnore();
+              }}
+              className="size-11 min-h-11 min-w-11 sm:size-8 sm:min-h-8 sm:min-w-8 rounded-lg text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <EyeOff className="size-4" />
+            </Button>
+          )}
         {/* Badges de Destaque conforme a Variante */}
         {variant === "kds" && elapsedMinutes !== undefined && (
           <Badge
             variant="secondary"
             className={cn(
-              "font-mono text-3xs font-bold shrink-0 gap-1 border-0",
+              "font-mono text-3xs font-bold shrink-0 gap-1 border",
               isOverdue
-                ? "bg-destructive/15 text-destructive"
+                ? "bg-red-100 text-red-900 border-red-200 dark:bg-red-950 dark:text-red-200 dark:border-red-800"
                 : isWarningSla
-                ? "bg-warning/15 text-warning"
-                : "bg-success/15 text-success"
+                ? "bg-muted text-warning-strong border-border"
+                : "bg-emerald-100 text-emerald-900 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-200 dark:border-emerald-800"
             )}
           >
             <Clock className="size-3" />
@@ -116,11 +163,11 @@ export function UniversalKanbanCard({
           <Badge
             variant="secondary"
             className={cn(
-              "text-3xs font-semibold shrink-0 uppercase tracking-wide border-0",
-              priority === "urgent" && "bg-destructive/15 text-destructive",
-              priority === "high" && "bg-warning/15 text-warning",
-              priority === "medium" && "bg-muted text-muted-foreground",
-              priority === "low" && "bg-muted text-muted-foreground"
+              "text-3xs font-semibold shrink-0 uppercase tracking-wide border",
+              priority === "urgent" && "bg-red-100 text-red-900 border-red-200 dark:bg-red-950 dark:text-red-200 dark:border-red-800",
+              priority === "high" && "bg-muted text-warning-strong border-border",
+              priority === "medium" && "bg-muted text-muted-foreground border-border",
+              priority === "low" && "bg-muted text-muted-foreground border-border"
             )}
           >
             {priority === "urgent"
@@ -132,6 +179,7 @@ export function UniversalKanbanCard({
               : "Baixa"}
           </Badge>
         )}
+        </div>
       </div>
 
       {/* ── 2. CONTEÚDO ESPECÍFICO POR VARIANTE ── */}
@@ -139,12 +187,12 @@ export function UniversalKanbanCard({
       {variant === "kds" && metadata.items && Array.isArray(metadata.items) && (
         <div className="rounded-xl bg-muted p-3 space-y-1 text-2xs font-mono">
           {metadata.items.map((item: any, idx: number) => (
-            <div key={idx} className="flex items-center justify-between text-foreground">
-              <span className="truncate">
+            <div key={idx} className="flex items-start justify-between gap-2 text-foreground">
+              <span className="line-clamp-2 text-anti-truncate">
                 <strong className="text-primary">{item.quantity || 1}x</strong> {item.name}
               </span>
               {item.notes && (
-                <span className="text-3xs text-muted-foreground truncate max-w-24">
+                <span className="text-3xs text-muted-foreground line-clamp-2 text-anti-truncate max-w-24">
                   {item.notes}
                 </span>
               )}
@@ -165,7 +213,7 @@ export function UniversalKanbanCard({
             )}
           </div>
           {metadata.diagnostic && (
-            <p className="text-muted-foreground text-3xs line-clamp-1">
+            <p className="text-muted-foreground text-3xs line-clamp-2 text-anti-truncate">
               {metadata.diagnostic}
             </p>
           )}
@@ -175,7 +223,7 @@ export function UniversalKanbanCard({
       {/* RH Recrutamento: Vaga e Pontuação de Match */}
       {variant === "hr_talent" && (
         <div className="flex items-center justify-between text-2xs">
-          <span className="text-muted-foreground truncate">{metadata.role || "Candidato"}</span>
+          <span className="text-muted-foreground line-clamp-2 text-anti-truncate">{metadata.role || "Candidato"}</span>
           {metadata.matchScore !== undefined && (
             <span className="font-mono font-bold text-primary text-3xs">
               {metadata.matchScore}% match
@@ -197,7 +245,7 @@ export function UniversalKanbanCard({
       {/* Compras: Fornecedor e Pedido */}
       {variant === "purchasing" && metadata.supplier && (
         <div className="flex items-center justify-between text-2xs text-muted-foreground">
-          <span className="truncate">Fornecedor: <strong className="text-foreground">{metadata.supplier}</strong></span>
+          <span className="line-clamp-2 text-anti-truncate">Fornecedor: <strong className="text-foreground">{metadata.supplier}</strong></span>
           {metadata.poNumber && <span className="font-mono text-3xs">OC #{metadata.poNumber}</span>}
         </div>
       )}
@@ -207,6 +255,55 @@ export function UniversalKanbanCard({
         <p className="text-2xs text-muted-foreground line-clamp-2 leading-relaxed">
           {description}
         </p>
+      )}
+
+      {/* Tags Avançadas do Card */}
+      {tags.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1 pt-1">
+          {tags.slice(0, 3).map((tag: string) => (
+            <span
+              key={tag}
+              className="text-3xs font-semibold px-2 py-1 rounded-md bg-muted/60 border border-border/70 text-muted-foreground truncate max-w-28"
+            >
+              {tag}
+            </span>
+          ))}
+          {tags.length > 3 && (
+            <span className="text-3xs font-bold px-2 py-1 rounded-md bg-muted text-muted-foreground">
+              +{tags.length - 3}
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Avisos de Lembrete / Alarme de Follow-up */}
+      {reminderMeta && (
+        <div
+          className={cn(
+            "text-3xs font-mono font-bold px-2 py-1 rounded-md inline-flex items-center gap-2",
+            reminderMeta.isOverdue
+              ? "bg-rose-500/10 text-rose-600 border border-rose-500/30"
+              : reminderMeta.isToday
+                ? "bg-warning/10 text-warning border border-warning/30"
+                : "bg-muted text-muted-foreground border border-border/60",
+          )}
+        >
+          <Bell className="size-3 shrink-0" />
+          <span className="truncate">
+            {reminderMeta.isOverdue ? "Atrasado: " : reminderMeta.isToday ? "Hoje: " : "Alarme: "}
+            {reminderMeta.label}
+          </span>
+        </div>
+      )}
+
+      {/* Canal de Origem do Lead */}
+      {effectiveSource && (
+        <div className="pt-1">
+          <span className="text-3xs font-mono font-semibold px-2 py-1 rounded-md bg-muted/50 border border-border/60 text-muted-foreground inline-flex items-center gap-1">
+            <Share2 className="size-3 shrink-0 text-primary" />
+            <span className="capitalize">{effectiveSource}</span>
+          </span>
+        </div>
       )}
 
       {/* ── 3. METADADOS INFERIORES: VALOR, CHECKLIST E RESPONSÁVEL ── */}

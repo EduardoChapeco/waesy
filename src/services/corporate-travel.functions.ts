@@ -7,7 +7,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
-import { getServerIdentity, requireStaff } from "@/lib/server-access";
+import { getServerIdentity, requireStaff, assertStoreAccess, requirePlatformAdmin } from "@/lib/server-access";
 import type {
   AgencyCorporateCapabilityDTO,
   CorporateTravelAccountDTO,
@@ -54,7 +54,15 @@ export const updateAgencyCorporateCapability = createServerFn({ method: "POST" }
     })
   )
   .handler(async ({ data }): Promise<{ success: boolean; capability: AgencyCorporateCapabilityDTO }> => {
-    const identity = await requireStaff();
+    const identity = data.status === "pending"
+      ? await getServerIdentity()
+      : await requirePlatformAdmin();
+    if (data.status === "pending") {
+      assertStoreAccess(identity);
+      if (identity.role !== "platform_admin" && identity.store_id !== data.storeId) {
+        throw new Error("Acesso negado: você só pode solicitar homologação para sua própria agência.");
+      }
+    }
     const supabase = getServerClient();
 
     const { data: upserted, error } = await supabase
@@ -152,7 +160,11 @@ export const listAgencyCorporateAccounts = createServerFn({ method: "GET" })
   .validator(z.object({ agencyId: z.string().uuid() }))
   .handler(async ({ data }): Promise<CorporateTravelAccountDTO[]> => {
     const supabase = getServerClient();
-    await requireStaff();
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity);
+    if (identity.role !== "platform_admin" && identity.store_id !== data.agencyId) {
+      throw new Error("Acesso negado às contas corporativas de outra agência.");
+    }
 
     const { data: rows, error } = await supabase
       .from("corporate_travel_accounts")
@@ -185,7 +197,25 @@ export const updateCorporateAccount = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }): Promise<{ success: boolean }> => {
     const supabase = getServerClient();
-    await requireStaff();
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity);
+
+    const { data: targetAccount } = await supabase
+      .from("corporate_travel_accounts")
+      .select("id, agency_id, company_id")
+      .eq("id", data.accountId)
+      .maybeSingle();
+
+    if (!targetAccount) {
+      throw new Error("Conta corporativa não encontrada.");
+    }
+    if (
+      identity.role !== "platform_admin" &&
+      identity.store_id !== targetAccount.agency_id &&
+      identity.store_id !== targetAccount.company_id
+    ) {
+      throw new Error("Acesso negado: conta corporativa pertence a outro tenant.");
+    }
 
     const payload: Record<string, any> = { updated_at: new Date().toISOString() };
     if (data.status) payload.status = data.status;
@@ -237,7 +267,7 @@ export const listCorporateMembers = createServerFn({ method: "GET" })
     const supabase = getServerClient();
     const { data: rows, error } = await supabase
       .from("corporate_travel_members")
-      .select("*, profiles(id, full_name, email, phone)")
+      .select("*, profiles(id, full_name, phone)")
       .eq("account_id", data.accountId)
       .order("created_at", { ascending: true });
 
@@ -271,7 +301,26 @@ export const saveCorporateMember = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }): Promise<{ success: boolean; id: string }> => {
     const supabase = getServerClient();
-    await requireStaff();
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity);
+
+    if (identity.role !== "platform_admin" && !identity.isPlatformAdmin) {
+      const { data: targetAccount } = await supabase
+        .from("corporate_travel_accounts")
+        .select("id, agency_id, company_id")
+        .eq("id", data.accountId)
+        .maybeSingle();
+
+      if (!targetAccount) {
+        throw new Error("Conta corporativa não encontrada.");
+      }
+      if (
+        identity.store_id !== targetAccount.agency_id &&
+        identity.store_id !== targetAccount.company_id
+      ) {
+        throw new Error("Acesso negado: membro corporativo pertence a outro tenant.");
+      }
+    }
 
     const { data: member, error } = await supabase
       .from("corporate_travel_members")
@@ -338,7 +387,24 @@ export const saveTravelerProfile = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }): Promise<{ success: boolean; id: string }> => {
     const supabase = getServerClient();
-    await requireStaff();
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity);
+
+    if (identity.role !== "platform_admin" && !identity.isPlatformAdmin && identity.store_id !== data.companyId) {
+      const { data: targetAccount } = await supabase
+        .from("corporate_travel_accounts")
+        .select("id, agency_id, company_id")
+        .or(`id.eq.${data.companyId},company_id.eq.${data.companyId}`)
+        .limit(1)
+        .maybeSingle();
+
+      if (
+        !targetAccount ||
+        (identity.store_id !== targetAccount.agency_id && identity.store_id !== targetAccount.company_id)
+      ) {
+        throw new Error("Acesso negado: membro corporativo pertence a outro tenant.");
+      }
+    }
 
     const payload = {
       company_id: data.companyId,
@@ -423,7 +489,37 @@ export const saveTravelerDocument = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }): Promise<{ success: boolean; id: string }> => {
     const supabase = getServerClient();
-    await requireStaff();
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity);
+
+    const { data: travelerRow } = await supabase
+      .from("traveler_profiles")
+      .select("id, company_id")
+      .eq("id", data.travelerId)
+      .maybeSingle();
+
+    if (!travelerRow) {
+      throw new Error("Viajante corporativo não encontrado.");
+    }
+    if (
+      identity.role !== "platform_admin" &&
+      !identity.isPlatformAdmin &&
+      identity.store_id !== travelerRow.company_id
+    ) {
+      const { data: targetAccount } = await supabase
+        .from("corporate_travel_accounts")
+        .select("id, agency_id, company_id")
+        .or(`id.eq.${travelerRow.company_id},company_id.eq.${travelerRow.company_id}`)
+        .limit(1)
+        .maybeSingle();
+
+      if (
+        !targetAccount ||
+        (identity.store_id !== targetAccount.agency_id && identity.store_id !== targetAccount.company_id)
+      ) {
+        throw new Error("Acesso negado: membro corporativo pertence a outro tenant.");
+      }
+    }
 
     const { data: doc, error } = await supabase
       .from("traveler_documents")
@@ -752,13 +848,13 @@ export const createApprovalRequest = createServerFn({ method: "POST" })
     } else if (data.tripId) {
       const { data: trip } = await supabase
         .from("travel_projects")
-        .select("estimated_budget_cents")
+        .select("budget_cents")
         .eq("id", data.tripId)
         .maybeSingle();
 
-      if (trip?.estimated_budget_cents && Number(trip.estimated_budget_cents) > 0) {
-        totalAmountCents = Number(trip.estimated_budget_cents);
-        selectedFareCents = Number(trip.estimated_budget_cents);
+      if (trip?.budget_cents && Number(trip.budget_cents) > 0) {
+        totalAmountCents = Number(trip.budget_cents);
+        selectedFareCents = Number(trip.budget_cents);
       } else if (data.totalAmountCents && data.totalAmountCents > 0) {
         totalAmountCents = data.totalAmountCents;
       }
@@ -884,14 +980,14 @@ export const recordAirTicketCredit = createServerFn({ method: "POST" })
     let verifiedOriginalAmount = data.originalAmountCents;
     const { data: existingTicket } = await supabase
       .from("travel_projects")
-      .select("id, estimated_budget_cents")
+      .select("id, budget_cents")
       .eq("agency_id", data.agencyId)
       .limit(1)
       .maybeSingle();
 
-    if (existingTicket?.estimated_budget_cents && Number(existingTicket.estimated_budget_cents) > 0) {
-      if (verifiedOriginalAmount > Number(existingTicket.estimated_budget_cents) * 2) {
-        verifiedOriginalAmount = Number(existingTicket.estimated_budget_cents);
+    if (existingTicket?.budget_cents && Number(existingTicket.budget_cents) > 0) {
+      if (verifiedOriginalAmount > Number(existingTicket.budget_cents) * 2) {
+        verifiedOriginalAmount = Number(existingTicket.budget_cents);
       }
     }
 
@@ -1056,10 +1152,16 @@ export const listCompanyAirCredits = createServerFn({ method: "GET" })
 export const listCorporateContracts = createServerFn({ method: "GET" })
   .validator(z.object({ companyId: z.string().uuid().optional(), agencyId: z.string().uuid().optional() }))
   .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity);
     const supabase = getServerClient();
     let q = supabase.from("corporate_contracts").select("*").order("created_at", { ascending: false });
     if (data.companyId) q = q.eq("company_id", data.companyId);
-    if (data.agencyId) q = q.eq("agency_id", data.agencyId);
+    if (data.agencyId) {
+      q = q.eq("agency_id", data.agencyId);
+    } else if (!identity.isPlatformAdmin && identity.store_id) {
+      q = q.or(`agency_id.eq.${identity.store_id},company_id.eq.${identity.store_id}`);
+    }
     const { data: rows, error } = await q.limit(50);
     if (error) {
       console.warn("[listCorporateContracts] Falha ao listar contratos:", error.message);
@@ -1086,6 +1188,8 @@ export const saveCorporateContract = createServerFn({ method: "POST" })
     })
   )
   .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, undefined, data.agencyId);
     const supabase = getServerClient();
     const payload = {
       company_id: data.companyId,
@@ -1107,6 +1211,7 @@ export const saveCorporateContract = createServerFn({ method: "POST" })
         .from("corporate_contracts")
         .update(payload)
         .eq("id", data.id)
+        .eq("agency_id", identity.store_id)
         .select()
         .single();
       if (error) throw new Error("Erro ao atualizar contrato: " + error.message);
@@ -1127,9 +1232,14 @@ export const saveCorporateContract = createServerFn({ method: "POST" })
 export const getCorporateCreditLine = createServerFn({ method: "GET" })
   .validator(z.object({ companyId: z.string().uuid(), agencyId: z.string().uuid().optional() }))
   .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity);
     const supabase = getServerClient();
     let q = supabase.from("corporate_credit_lines").select("*").eq("company_id", data.companyId);
     if (data.agencyId) q = q.eq("agency_id", data.agencyId);
+    else if (!identity.isPlatformAdmin && identity.store_id && identity.store_id !== data.companyId) {
+      q = q.eq("agency_id", identity.store_id);
+    }
     const { data: row, error } = await q.maybeSingle();
     if (error) {
       console.warn("[getCorporateCreditLine] Erro:", error.message);
@@ -1154,6 +1264,8 @@ export const saveCorporateCreditLine = createServerFn({ method: "POST" })
     })
   )
   .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, undefined, data.agencyId);
     const supabase = getServerClient();
     const payload = {
       company_id: data.companyId,
@@ -1173,6 +1285,7 @@ export const saveCorporateCreditLine = createServerFn({ method: "POST" })
         .from("corporate_credit_lines")
         .update(payload)
         .eq("id", data.id)
+        .eq("agency_id", identity.store_id)
         .select()
         .single();
       if (error) throw new Error("Erro ao atualizar linha de crédito: " + error.message);
@@ -1193,6 +1306,8 @@ export const saveCorporateCreditLine = createServerFn({ method: "POST" })
 export const listCorporateTravelBudgets = createServerFn({ method: "GET" })
   .validator(z.object({ companyId: z.string().uuid(), fiscalYear: z.number().int().optional() }))
   .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity);
     const supabase = getServerClient();
     let q = supabase.from("corporate_travel_budgets").select("*").eq("company_id", data.companyId);
     if (data.fiscalYear) q = q.eq("fiscal_year", data.fiscalYear);
@@ -1219,6 +1334,8 @@ export const saveCorporateTravelBudget = createServerFn({ method: "POST" })
     })
   )
   .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity);
     const supabase = getServerClient();
     const payload = {
       company_id: data.companyId,
@@ -1237,6 +1354,7 @@ export const saveCorporateTravelBudget = createServerFn({ method: "POST" })
         .from("corporate_travel_budgets")
         .update(payload)
         .eq("id", data.id)
+        .eq("company_id", data.companyId)
         .select()
         .single();
       if (error) throw new Error("Erro ao atualizar orçamento: " + error.message);
@@ -1257,6 +1375,8 @@ export const saveCorporateTravelBudget = createServerFn({ method: "POST" })
 export const listCorporateTravelAdvances = createServerFn({ method: "GET" })
   .validator(z.object({ companyId: z.string().uuid(), travelerId: z.string().uuid().optional() }))
   .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity);
     const supabase = getServerClient();
     let q = supabase.from("corporate_travel_advances").select("*").eq("company_id", data.companyId);
     if (data.travelerId) q = q.eq("traveler_id", data.travelerId);
@@ -1280,6 +1400,9 @@ export const requestCorporateTravelAdvance = createServerFn({ method: "POST" })
     })
   )
   .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    if (!identity.id) throw new Error("Não autenticado para solicitar adiantamento corporativo.");
+    assertStoreAccess(identity);
     const supabase = getServerClient();
     const { data: inserted, error } = await supabase
       .from("corporate_travel_advances")
@@ -1311,6 +1434,7 @@ export const updateCorporateTravelAdvanceStatus = createServerFn({ method: "POST
   .handler(async ({ data }) => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
+    assertStoreAccess(identity);
     const payload: any = {
       status: data.status,
       approved_by: identity.id,
@@ -1336,6 +1460,8 @@ export const updateCorporateTravelAdvanceStatus = createServerFn({ method: "POST
 export const listCorporateTravelExpenses = createServerFn({ method: "GET" })
   .validator(z.object({ companyId: z.string().uuid(), travelerId: z.string().uuid().optional() }))
   .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity);
     const supabase = getServerClient();
     let q = supabase.from("corporate_travel_expenses").select("*").eq("company_id", data.companyId);
     if (data.travelerId) q = q.eq("traveler_id", data.travelerId);
@@ -1364,6 +1490,9 @@ export const saveCorporateTravelExpense = createServerFn({ method: "POST" })
     })
   )
   .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    if (!identity.id) throw new Error("Não autenticado para salvar despesa corporativa.");
+    assertStoreAccess(identity);
     const supabase = getServerClient();
     const payload = {
       company_id: data.companyId,
@@ -1385,6 +1514,7 @@ export const saveCorporateTravelExpense = createServerFn({ method: "POST" })
         .from("corporate_travel_expenses")
         .update(payload)
         .eq("id", data.id)
+        .eq("company_id", data.companyId)
         .select()
         .single();
       if (error) throw new Error("Erro ao atualizar despesa: " + error.message);
@@ -1432,11 +1562,11 @@ export const generateCorporateTravelerMagicLink = createServerFn({ method: "POST
   .handler(async ({ data }) => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
-    if (!identity.id) throw new Error("Acesso não autorizado.");
+    assertStoreAccess(identity);
 
     const { data: traveler, error } = await supabase
       .from("traveler_profiles")
-      .select("id, corporate_account_id, full_name, email")
+      .select("id, company_id, full_name, email, loyalty_programs")
       .eq("id", data.travelerId)
       .eq("company_id", data.companyId)
       .maybeSingle();
@@ -1446,11 +1576,18 @@ export const generateCorporateTravelerMagicLink = createServerFn({ method: "POST
     const token = `corppax_${crypto.randomUUID().replace(/-/g, "")}`;
     const expiresAt = new Date(Date.now() + data.expiresInDays * 24 * 60 * 60 * 1000).toISOString();
 
+    const prevLoyalty =
+      (traveler as any).loyalty_programs && typeof (traveler as any).loyalty_programs === "object"
+        ? (traveler as any).loyalty_programs
+        : {};
     await supabase
       .from("traveler_profiles")
       .update({
-        magic_token: token,
-        magic_token_expires_at: expiresAt,
+        loyalty_programs: {
+          ...prevLoyalty,
+          magic_token: token,
+          magic_token_expires_at: expiresAt,
+        },
         updated_at: new Date().toISOString(),
       })
       .eq("id", traveler.id);
@@ -1462,4 +1599,158 @@ export const generateCorporateTravelerMagicLink = createServerFn({ method: "POST
       expiresAt,
       travelerName: traveler.full_name,
     };
+  });
+
+// ─── 18. Solicitações RFP Corporativas (Nativizado B2B) ────────────────────────
+
+async function resolveAgencyAndOrgForStore(
+  supabase: ReturnType<typeof getServerClient>,
+  storeId: string
+): Promise<{ agencyId: string | null; organizationId: string | null }> {
+  const { data: agencyRow } = await supabase
+    .from("agencies")
+    .select("id, organization_id")
+    .eq("store_id", storeId)
+    .maybeSingle();
+
+  if (agencyRow) {
+    return {
+      agencyId: agencyRow.id,
+      organizationId: agencyRow.organization_id || null,
+    };
+  }
+
+  const { data: storeRow } = await supabase
+    .from("stores")
+    .select("organization_id")
+    .eq("id", storeId)
+    .maybeSingle();
+
+  return {
+    agencyId: null,
+    organizationId: storeRow?.organization_id || null,
+  };
+}
+
+export const listCorporateRfps = createServerFn({ method: "GET" })
+  .validator(z.object({ storeId: z.string().uuid().optional() }).optional())
+  .handler(async ({ data }) => {
+    const supabase = getServerClient();
+    const identity = await getServerIdentity();
+    const targetStoreId = data?.storeId || identity.store_id;
+    assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support"], targetStoreId);
+
+    const scope = await resolveAgencyAndOrgForStore(supabase, targetStoreId!);
+    let query = supabase
+      .from("corporate_rfps")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(100);
+
+    if (scope.agencyId && scope.organizationId) {
+      query = query.or(
+        `agency_id.eq.${scope.agencyId},organization_id.eq.${scope.organizationId}`
+      );
+    } else if (scope.agencyId) {
+      query = query.eq("agency_id", scope.agencyId);
+    } else if (scope.organizationId) {
+      query = query.eq("organization_id", scope.organizationId);
+    } else {
+      return [];
+    }
+
+    const { data: rows, error } = await query;
+    if (error) {
+      throw new Error(`Erro ao carregar RFPs corporativas: ${error.message}`);
+    }
+    return rows || [];
+  });
+
+export const createCorporateRfp = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      storeId: z.string().uuid().optional(),
+      companyName: z.string().min(2),
+      destination: z.string().min(2),
+      passengerName: z.string().optional().nullable(),
+      travelDates: z.string().optional().nullable(),
+      budget: z.number().nonnegative().optional().nullable(),
+    })
+  )
+  .handler(async ({ data }) => {
+    const supabase = getServerClient();
+    const identity = await getServerIdentity();
+    const targetStoreId = data.storeId || identity.store_id;
+    assertStoreAccess(identity, ["owner", "admin", "manager", "seller"], targetStoreId);
+
+    const scope = await resolveAgencyAndOrgForStore(supabase, targetStoreId!);
+    if (!scope.agencyId && !scope.organizationId) {
+      throw new Error("Agência não vinculada a uma organização corporativa.");
+    }
+
+    const { data: created, error } = await supabase
+      .from("corporate_rfps")
+      .insert({
+        agency_id: scope.agencyId,
+        organization_id: scope.organizationId,
+        company_name: data.companyName.trim(),
+        destination: data.destination.trim(),
+        passenger_name: data.passengerName?.trim() || null,
+        travel_dates: data.travelDates?.trim() || null,
+        budget: data.budget ?? null,
+        status: "pending",
+      })
+      .select("*")
+      .single();
+
+    if (error || !created) {
+      throw new Error(`Erro ao registrar RFP corporativa: ${error?.message || ""}`);
+    }
+    return created;
+  });
+
+export const updateCorporateRfpStatus = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      storeId: z.string().uuid().optional(),
+      rfpId: z.string().uuid(),
+      status: z.enum(["pending", "quoted", "won", "cancelled"]),
+    })
+  )
+  .handler(async ({ data }) => {
+    const supabase = getServerClient();
+    const identity = await getServerIdentity();
+    const targetStoreId = data.storeId || identity.store_id;
+    assertStoreAccess(identity, ["owner", "admin", "manager", "seller"], targetStoreId);
+
+    const scope = await resolveAgencyAndOrgForStore(supabase, targetStoreId!);
+    const { data: existing, error: fetchErr } = await supabase
+      .from("corporate_rfps")
+      .select("id, agency_id, organization_id")
+      .eq("id", data.rfpId)
+      .maybeSingle();
+
+    if (fetchErr || !existing) {
+      throw new Error("RFP não encontrada.");
+    }
+    const ownsAgency = scope.agencyId && existing.agency_id === scope.agencyId;
+    const ownsOrg = scope.organizationId && existing.organization_id === scope.organizationId;
+    if (!ownsAgency && !ownsOrg && identity.role !== "platform_admin") {
+      throw new Error("Acesso não autorizado para alterar esta RFP.");
+    }
+
+    const { data: updated, error } = await supabase
+      .from("corporate_rfps")
+      .update({
+        status: data.status,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", data.rfpId)
+      .select("*")
+      .single();
+
+    if (error) {
+      throw new Error(`Erro ao atualizar status da RFP: ${error.message}`);
+    }
+    return updated;
   });

@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { ShoppingBag, Eye, X } from "lucide-react";
 import { ProductCard } from "@/components/commerce/product-card";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 
 interface Hotspot {
  id: string;
@@ -32,6 +33,7 @@ export function ImageHotspots({
  onHotspotClickInEditor,
  activeHotspotIdInEditor,
 }: ImageHotspotsProps) {
+ const brandScope = useBrandedAppScope();
  const [activeHotspot, setActiveHotspot] = useState<Hotspot | null>(null);
 
  const displayImage = mobile_image_url || image_url;
@@ -106,7 +108,7 @@ export function ImageHotspots({
 
  {/* Floating Mini-Card / Drawer for Active Hotspot */}
  {activeHotspot && !onHotspotClickInEditor && (
- <div className="absolute bottom-4 left-4 right-4 md:left-auto md:right-4 md:bottom-4 md:w-80 bg-background/95 backdrop-blur-md p-4 z-30 transition-colors duration-200 animate-in fade-in slide-in-">
+ <div className="absolute bottom-4 left-4 right-4 md:left-auto md:right-4 md:bottom-4 md:w-80 bg-card border border-border rounded-xl p-4 z-30 transition-colors duration-200 animate-in fade-in slide-in-">
  <div className="flex items-center justify-between mb-3 pb-2 ">
  <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
  Produto em Destaque
@@ -125,6 +127,16 @@ export function ImageHotspots({
  {activeHotspot.title || "Produto Selecionado"}
  </h4>
  {activeHotspot.product_slug ? (
+ brandScope.isBrandedApp ? (
+ <button
+ type="button"
+ onClick={() => brandScope.onInspectProduct?.(activeHotspot.product_id || activeHotspot.product_slug || activeHotspot)}
+ className="inline-flex items-center justify-center w-full h-11 min-h-11 gap-2 px-4 py-2 bg-primary text-primary-foreground font-medium text-sm hover:opacity-90 transition-opacity cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+ >
+ <Eye className="w-4 h-4" />
+ Ver Produto
+ </button>
+ ) : (
  <Link
  to="/produto/$slug"
  params={{ slug: activeHotspot.product_slug }}
@@ -133,6 +145,16 @@ export function ImageHotspots({
  <Eye className="w-4 h-4" />
  Ver Produto
  </Link>
+ )
+ ) : brandScope.isBrandedApp ? (
+ <button
+ type="button"
+ onClick={() => brandScope.onOpenCatalog?.()}
+ className="inline-flex items-center justify-center w-full h-11 min-h-11 gap-2 px-4 py-2 bg-primary text-primary-foreground font-medium text-sm hover:opacity-90 transition-opacity cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+ >
+ <ShoppingBag className="w-4 h-4" />
+ Ver Catálogo
+ </button>
  ) : (
  <Link
  to="/mercado"

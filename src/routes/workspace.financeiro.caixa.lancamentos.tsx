@@ -8,6 +8,7 @@ import { Link } from "@tanstack/react-router";
 import { PageHeader } from "@/components/commerce/page-header";
 import { NativeBackButton } from "@/components/ui/native-back-button";
 import { Button } from "@/components/ui/button";
+import { SegmentedControl } from "@/design-system/components";
 import { Input } from "@/components/ui/input";
 import { CurrencyField } from "@/components/ui/currency-field";
 import { Label } from "@/components/ui/label";
@@ -251,7 +252,7 @@ function CaixaLancamentosPage() {
               variant="outline"
               size="sm"
               onClick={handleExportCsv}
-              className="rounded-lg text-xs font-bold h-9 gap-2 cursor-pointer"
+              className="rounded-lg text-xs font-bold h-11 min-h-11 sm:h-9 gap-2 cursor-pointer"
             >
               <FileSpreadsheet className="size-3.5 text-emerald-600" />
               <span>Exportar CSV</span>
@@ -259,7 +260,7 @@ function CaixaLancamentosPage() {
 
             <Sheet open={open} onOpenChange={setOpen}>
               <SheetTrigger asChild>
-                <Button size="sm" className="rounded-lg text-xs font-bold h-9 gap-2 cursor-pointer bg-primary text-primary-foreground">
+                <Button size="sm" className="rounded-lg text-xs font-bold h-11 min-h-11 sm:h-9 gap-2 cursor-pointer bg-primary text-primary-foreground">
                   <Plus className="size-4" />
                   <span>Novo Lançamento</span>
                 </Button>
@@ -276,17 +277,19 @@ function CaixaLancamentosPage() {
                   </span>
                   <div className="grid grid-cols-2 gap-2">
                     {COMMON_PRESETS.map((p) => (
-                      <button
+                      <Button
                         key={p.label}
                         type="button"
+                        variant="outline"
+                        size="sm"
                         onClick={() => applyPreset(p)}
-                        className="text-left p-2 rounded-lg border border-border/60 bg-muted/30 hover:bg-muted/60 text-xs font-medium transition-colors cursor-pointer"
+                        className="justify-start text-left h-11 min-h-11 sm:h-9 px-3 rounded-lg bg-muted/30 hover:bg-muted/60 text-xs font-medium"
                       >
                         <span className={p.type === "in" ? "text-emerald-600 font-bold" : "text-rose-600 font-bold"}>
                           {p.type === "in" ? "(+) " : "(-) "}
                         </span>
                         {p.label}
-                      </button>
+                      </Button>
                     ))}
                   </div>
                 </div>
@@ -357,7 +360,7 @@ function CaixaLancamentosPage() {
                     <Button
                       type="submit"
                       disabled={isSaving}
-                      className={`w-full rounded-lg text-xs font-bold h-10 ${
+                      className={`w-full rounded-lg text-xs font-bold h-11 min-h-11 ${
                         form.type === "in" ? "bg-emerald-600 hover:bg-emerald-700" : "bg-rose-600 hover:bg-rose-700"
                       }`}
                     >
@@ -438,41 +441,17 @@ function CaixaLancamentosPage() {
           />
         </div>
 
-        <div className="flex items-center gap-1 bg-muted/60 p-1 rounded-lg border border-border/60 self-start sm:self-auto">
-          <button
-            type="button"
-            onClick={() => setTypeFilter("all")}
-            className={`px-3 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-              typeFilter === "all"
-                ? "bg-background text-foreground shadow-2xs"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            Todos ({register.recentEntries?.length || 0})
-          </button>
-          <button
-            type="button"
-            onClick={() => setTypeFilter("in")}
-            className={`px-3 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-              typeFilter === "in"
-                ? "bg-background text-foreground shadow-2xs"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            Entradas (+)
-          </button>
-          <button
-            type="button"
-            onClick={() => setTypeFilter("out")}
-            className={`px-3 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-              typeFilter === "out"
-                ? "bg-background text-foreground shadow-2xs"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            Saídas (-)
-          </button>
-        </div>
+        <SegmentedControl
+          size="sm"
+          value={typeFilter}
+          onChange={(val) => setTypeFilter(val as "all" | "in" | "out")}
+          className="self-start sm:self-auto"
+          options={[
+            { id: "all", label: `Todos (${register.recentEntries?.length || 0})` },
+            { id: "in", label: "Entradas (+)" },
+            { id: "out", label: "Saídas (-)" },
+          ]}
+        />
       </div>
 
       {/* ── LISTAGEM DE LANÇAMENTOS DO TURNO: DUAL-VIEW MOBILE / DESKTOP ── */}

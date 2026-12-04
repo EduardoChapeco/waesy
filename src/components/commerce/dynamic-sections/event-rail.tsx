@@ -6,8 +6,10 @@ import { Surface } from "@/components/ui/surface";
 import { Button } from "@/components/ui/button";
 import { Calendar, MapPin } from "lucide-react";
 import { formatDate } from "@/lib/datetime";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 
 export function EventRail({ content, resolvedEvents, isEditing }: any) {
+ const brandScope = useBrandedAppScope();
  const events = resolvedEvents || [];
 
  if (events.length === 0) {
@@ -73,7 +75,7 @@ export function EventRail({ content, resolvedEvents, isEditing }: any) {
  </div>
  )}
  {/* Date Badge overlay */}
- <div className="absolute top-4 left-4 bg-background/95 backdrop-blur-sm px-3 py-2 rounded-lg text-center leading-tight">
+ <div className="absolute top-4 left-4 bg-card border border-border px-3 py-2 rounded-lg text-center leading-tight">
  <span className="block text-xs font-bold text-muted-foreground uppercase">
  {formatDate(evt.event_date)}
  </span>
@@ -111,11 +113,22 @@ export function EventRail({ content, resolvedEvents, isEditing }: any) {
  : "Gratuito"}
  </p>
  </div>
+ {brandScope.isBrandedApp ? (
+ <Button
+ type="button"
+ onClick={() => brandScope.onInspectEvent?.(evt)}
+ size="sm"
+ className="font-bold h-11 min-h-11 px-4 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+ >
+ Ingressos
+ </Button>
+ ) : (
  <Button asChild variant="default" size="sm" className="font-bold h-11 min-h-11 px-4 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
  <Link to="/evento/$id" params={{ id: evt.id }}>
  Ingressos
  </Link>
  </Button>
+ )}
  </div>
  </div>
  </Surface>

@@ -8,52 +8,10 @@
 
 import { createServerFn } from "@tanstack/react-start";
 import { getServerClient } from "@/lib/supabase";
-import { getServerIdentity } from "@/lib/server-access";
+import { requirePlatformAdmin } from "@/lib/server-access";
 import { z } from "zod";
 import crypto from "node:crypto";
 import { encryptSecret, decryptSecret } from "@/lib/crypto-vault.server";
-
-// ─── Helpers de Segurança & Permissão ────────────────────────────────────────
-
-async function requirePlatformAdmin() {
-  const identity = await getServerIdentity();
-  if (!identity.id) {
-    throw new Error("Não autenticado. Por favor, faça login.");
-  }
-
-  if (identity.role === "platform_admin") {
-    return identity;
-  }
-
-  const db = getServerClient();
-  const { data: p } = await db
-    .from("profiles")
-    .select("role")
-    .eq("id", identity.id)
-    .maybeSingle();
-
-  if (p?.role === "platform_admin") {
-    return { ...identity, role: "platform_admin" };
-  }
-
-  const MASTER_EMAILS = [
-    "contato@usewaesy.com",
-    "admin@usewaesy.com",
-    "meuwaesy@gmail.com",
-    "meuwider@gmail.com",
-    "excelenciatour.smo@gmail.com",
-    "admin@jah.com",
-  ];
-
-  const { data: userData } = await db.auth.admin.getUserById(identity.id).catch(() => ({ data: { user: null } }));
-  const email = userData?.user?.email?.toLowerCase();
-
-  if (email && MASTER_EMAILS.includes(email)) {
-    return { ...identity, role: "platform_admin" };
-  }
-
-  throw new Error("Acesso negado. Apenas administradores globais master podem acessar o Waesy Cloud.");
-}
 
 // ─── Assinador JWT HS256 Canônico Supabase ───────────────────────────────────
 

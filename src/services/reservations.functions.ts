@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getServerClient } from "@/lib/supabase";
-import { getServerIdentity } from "@/lib/server-access";
+import { getServerIdentity, requireStaff, assertStoreAccess, STAFF_ROLES } from "@/lib/server-access";
 import { z } from "zod";
 
 export interface StoreTableReservation {
@@ -296,12 +296,13 @@ export const getStoreFloorPlan = createServerFn({ method: "GET" })
 export const saveStoreFloorPlan = createServerFn({ method: "POST" })
  .validator(saveStoreFloorPlanSchema)
  .handler(async ({ data: input }) => {
- const identity = await getServerIdentity();
+ const identity = await requireStaff();
  const targetStoreId = input.store_id || identity.store_id;
 
  if (!targetStoreId) {
  throw new Error("Nenhuma loja ativa selecionada.");
  }
+ assertStoreAccess(identity, STAFF_ROLES, targetStoreId);
 
  const db = getServerClient();
  const planName = input.name || "Salão Principal";

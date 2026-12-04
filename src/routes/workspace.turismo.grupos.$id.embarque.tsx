@@ -11,15 +11,17 @@ import { Badge } from "@/components/ui/badge";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 
-import { getStoreSettings } from "@/services/store.functions";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { getGroupTourById } from "@/services/group-tours.functions";
 import { getTourBoardingOverview, togglePassengerCheckin, createTourBoardingPoint, deleteTourBoardingPoint } from "@/services/group-tour-boarding.functions";
 
 export const Route = createFileRoute("/workspace/turismo/grupos/$id/embarque")({
+ staleTime: 60_000,
+ gcTime: 300_000,
  head: () => ({ meta: [{ title: "Embarque" }] }),
- loader: async ({ params }: { params: { id: string } }) => {
+ loader: async ({ params, context }: { params: { id: string }; context: any }) => {
    try {
- const store = await getStoreSettings().catch(() => null);
+ const store = await ensureWorkspaceStoreSettings(context?.queryClient);
  const storeId = store?.id || "";
  const [tour, overview] = await Promise.all([
  getGroupTourById({ data: { id: params.id } }).catch(() => null),
@@ -449,7 +451,7 @@ function GroupTourBoardingPage() {
  )
  }
  title={isNoShow ? "Cancelar ausência" : "Marcar como ausente"}
- className="size-11 min-h-11 min-w-11 rounded-xl cursor-pointer text-muted-foreground hover:text-rose-600 shrink-0"
+ className="size-11 min-h-11 min-w-11 rounded-lg cursor-pointer text-muted-foreground hover:text-rose-600 shrink-0"
  >
  <UserX className="size-4" />
  </Button>
@@ -474,12 +476,9 @@ function GroupTourBoardingPage() {
    >
      <div>
        <SheetHeader>
-         <SheetTitle className="text-base font-bold text-foreground">
-           Pontos de Embarque e Paradas
+         <SheetTitle className="text-base font-semibold text-foreground">
+           Pontos de Embarque
          </SheetTitle>
-         <SheetDescription className="text-xs text-muted-foreground">
-           Cadastre e gerencie os pontos de encontro e horários para o grupo.
-         </SheetDescription>
        </SheetHeader>
 
        {/* Lista de Pontos Atuais */}
@@ -505,7 +504,7 @@ function GroupTourBoardingPage() {
                    variant="ghost"
                    size="icon"
                    onClick={() => handleDeletePoint(p.id)}
-                   className="size-11 min-h-11 min-w-11 text-muted-foreground hover:text-rose-600 rounded-xl cursor-pointer"
+                   className="size-11 min-h-11 min-w-11 text-muted-foreground hover:text-rose-600 rounded-lg cursor-pointer"
                  >
                    <Trash2 className="size-3" />
                  </Button>

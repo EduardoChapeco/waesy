@@ -18,6 +18,9 @@ export interface ReputationComplaintItem {
 
 interface ReputationTimelineFeedProps {
   content?: {
+    title?: string;
+    subtitle?: string;
+    emptyMessage?: string;
     complaints?: ReputationComplaintItem[];
   };
   design_tokens?: any;
@@ -36,8 +39,8 @@ export function ReputationTimelineFeed({ content, design_tokens }: ReputationTim
     <div className={cn("w-full max-w-5xl mx-auto py-8 px-4", design_tokens?.className)}>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
         <div>
-          <h3 className="text-lg font-bold text-foreground">Manifestações públicas</h3>
-          <p className="text-xs text-muted-foreground">Registros conectados ao perfil; ausência de itens não significa ausência de manifestações.</p>
+          <h3 className="text-lg font-bold text-foreground">{content?.title || "Manifestações públicas"}</h3>
+          <p className="text-xs text-muted-foreground">{content?.subtitle || "Registros conectados ao perfil; ausência de itens não significa ausência de manifestações."}</p>
         </div>
         <div className="flex items-center gap-2 bg-muted/50 p-1 rounded-lg border border-border/50">
           <button onClick={() => setFilter("all")} className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", "px-3 py-2 rounded-lg text-xs font-medium transition-colors duration-200 min-h-9 min-h-11 sm:min-h-0", filter === "all" ? "bg-card text-foreground shadow-xs font-semibold" : "text-muted-foreground")}>

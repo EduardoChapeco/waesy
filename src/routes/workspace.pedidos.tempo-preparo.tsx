@@ -176,27 +176,11 @@ function KitchenPrepTimePage() {
       store={store}
     >
       <div className="flex flex-col min-h-screen bg-background text-foreground pb-24">
-        {/* ── Top Header Canônico ── */}
-        <header className="sticky top-0 z-20 border-b border-border/80 bg-background/95 backdrop-blur-md px-4 sm:px-6 py-4">
+        <header className="sticky top-0 z-20 border-b border-border bg-background px-4 sm:px-6 py-4">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 max-w-7xl mx-auto">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <div className="size-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                  <Clock className="size-5" />
-                </div>
-                <div>
-                  <h1 className="text-lg sm:text-xl font-bold tracking-tight text-foreground flex items-center gap-2">
-                    Tempo de Preparo & Praças
-                    <Badge variant="outline" className="text-2xs font-mono font-semibold">
-                      KDS & SLA
-                    </Badge>
-                  </h1>
-                  <p className="text-xs text-muted-foreground">
-                    Edição inline no cardápio e telemetria de gargalos de produção da cozinha.
-                  </p>
-                </div>
-              </div>
-            </div>
+            <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-foreground">
+              Tempo de Preparo
+            </h1>
 
             <div className="flex items-center gap-2">
               {pendingCount > 0 && (
@@ -228,14 +212,14 @@ function KitchenPrepTimePage() {
         {/* ── Abas Soberanas: Planilha vs Telemetria ── */}
         <div className="max-w-7xl mx-auto w-full px-4 sm:px-6 mt-4">
           <Tabs value={activeTab} onValueChange={(val: any) => setActiveTab(val)} className="w-full space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/70 pb-3">
-              <TabsList className="bg-muted/40 p-1 rounded-lg border border-border/70 h-11">
-                <TabsTrigger value="spreadsheet" className="gap-2 text-xs font-bold px-4 h-9">
-                  <SlidersHorizontal className="size-3.5" />
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/70 pb-3 min-w-0">
+              <TabsList className="waesy-tab-strip items-center justify-start gap-1 bg-muted/40 p-1 rounded-lg border border-border/70 h-11 min-h-11 w-full sm:w-auto max-w-full min-w-0">
+                <TabsTrigger value="spreadsheet" className="gap-2 text-xs font-bold px-4 h-9 shrink-0 whitespace-nowrap">
+                  <SlidersHorizontal className="size-3.5 shrink-0" />
                   <span>Planilha de Tempos (Inline)</span>
                 </TabsTrigger>
-                <TabsTrigger value="telemetry" className="gap-2 text-xs font-bold px-4 h-9">
-                  <TrendingUp className="size-3.5" />
+                <TabsTrigger value="telemetry" className="gap-2 text-xs font-bold px-4 h-9 shrink-0 whitespace-nowrap">
+                  <TrendingUp className="size-3.5 shrink-0" />
                   <span>Monitor de Gargalos & SLA</span>
                 </TabsTrigger>
               </TabsList>

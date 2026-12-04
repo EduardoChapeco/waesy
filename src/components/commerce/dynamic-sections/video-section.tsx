@@ -4,6 +4,8 @@ import { Play, Star, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { CanonicalVideoPlayer, type VideoTriggerMode } from "@/components/ui/canonical/canonical-video-player";
+import { sanitizeBrandedAppHref } from "@/lib/branded-app-links";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 
 interface VideoSectionProps {
   content?: {
@@ -57,6 +59,7 @@ export function VideoSection({
   button_link: topButtonLink,
   design_tokens,
 }: VideoSectionProps) {
+  const brandScope = useBrandedAppScope();
   const videoUrl =
     topVideoUrl ||
     topVideoUrlCamel ||
@@ -160,12 +163,36 @@ export function VideoSection({
 
         {buttonText && (
           <div className="pt-2">
-            <Button asChild size="lg" className="rounded-lg h-11 min-h-11 px-6 font-bold text-xs gap-2">
-              <Link to={buttonLink || "/explorar"}>
-                <span>{buttonText}</span>
-                <ArrowRight className="size-4" />
-              </Link>
-            </Button>
+            {brandScope.isBrandedApp ? (
+              (() => {
+                const safeBtn = sanitizeBrandedAppHref(buttonLink, { storeSlug: brandScope.storeSlug });
+                return safeBtn ? (
+                  <Button asChild size="lg" className="rounded-lg h-11 min-h-11 px-6 font-bold text-xs gap-2">
+                    <a href={safeBtn}>
+                      <span>{buttonText}</span>
+                      <ArrowRight className="size-4" />
+                    </a>
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    size="lg"
+                    onClick={() => brandScope.onOpenCatalog?.()}
+                    className="rounded-lg h-11 min-h-11 px-6 font-bold text-xs gap-2 cursor-pointer"
+                  >
+                    <span>{buttonText}</span>
+                    <ArrowRight className="size-4" />
+                  </Button>
+                );
+              })()
+            ) : (
+              <Button asChild size="lg" className="rounded-lg h-11 min-h-11 px-6 font-bold text-xs gap-2">
+                <Link to={buttonLink || "/explorar"}>
+                  <span>{buttonText}</span>
+                  <ArrowRight className="size-4" />
+                </Link>
+              </Button>
+            )}
           </div>
         )}
       </div>

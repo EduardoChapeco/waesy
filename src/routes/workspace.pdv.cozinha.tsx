@@ -13,8 +13,10 @@ import { cn } from "@/lib/utils";
 import { playNewOrderAlert } from "@/lib/audio-chimes";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { getStoreSettings } from "@/services/store.functions";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
+import { KdsStationsSheet } from "@/components/pos/kds-stations-sheet";
+import { KdsDedicatedQueueSheet } from "@/components/pos/pdv-settings-and-tables-sheet";
 
 // ─── Estações de Preparo ──────────────────────────────────────────
 type PrepStation = "all" | "chapa" | "forno" | "bebidas" | "sobremesas";
@@ -67,10 +69,12 @@ function playKitchenChime() {
 }
 
 export const Route = createFileRoute("/workspace/pdv/cozinha")({
+ staleTime: 60_000,
+ gcTime: 300_000,
  head: () => ({ meta: [{ title: "KDS Cozinha — Estação de Preparo | Waesy" }] }),
- loader: async () => {
+ loader: async ({ context }) => {
  try {
- const store = await getStoreSettings().catch(() => null);
+ const store = await ensureWorkspaceStoreSettings((context as any)?.queryClient);
  return { store };
  } catch {
  return { store: null };
@@ -96,12 +100,15 @@ function KDSDashboard() {
  const [stationFilter, setStationFilter] = useState<PrepStation>("all");
  const [itemsSummaryOpen, setItemsSummaryOpen] = useState(false);
  const [orderToPrint, setOrderToPrint] = useState<any | null>(null);
+ const [stationsSheetOpen, setStationsSheetOpen] = useState(false);
+ const [dedicatedQueueOpen, setDedicatedQueueOpen] = useState(false);
 
  // Polling a cada 3s para atualização em tempo real
  const { data: orders } = useQuery({
  queryKey: ["kds-orders"],
  queryFn: () => listOrders(),
- refetchInterval: 3000,
+ refetchInterval: 10000,
+ refetchOnWindowFocus: true,
  });
 
  const { mutate: changeStatus, isPending } = useMutation({
@@ -296,6 +303,26 @@ function KDSDashboard() {
 
  {/* Controles */}
  <div className="flex items-center gap-2">
+ <Button
+ variant="outline"
+ size="sm"
+ onClick={() => setDedicatedQueueOpen(true)}
+ className="gap-2 text-xs font-bold rounded-lg min-h-11 px-4"
+ >
+ <CheckSquare className="size-3.5 text-primary" />
+ <span>Fila KDS Itens</span>
+ </Button>
+
+ <Button
+ variant="outline"
+ size="sm"
+ onClick={() => setStationsSheetOpen(true)}
+ className="gap-2 text-xs font-bold rounded-lg min-h-11 px-4"
+ >
+ <ChefHat className="size-3.5 text-primary" />
+ <span>Praças KDS</span>
+ </Button>
+
  <Button
  variant="outline"
  size="sm"
@@ -596,6 +623,15 @@ function KDSDashboard() {
  </DialogFooter>
  </DialogContent>
  </Dialog>
+
+ <KdsStationsSheet
+   open={stationsSheetOpen}
+   onOpenChange={setStationsSheetOpen}
+ />
+ <KdsDedicatedQueueSheet
+   open={dedicatedQueueOpen}
+   onOpenChange={setDedicatedQueueOpen}
+ />
  </div>
  </NicheOperationalGuard>
  );

@@ -23,6 +23,8 @@ import { PrometheeNewsStudioModal } from "@/components/news/promethee-news-studi
 import { EditorialAdSlot } from "@/components/news/editorial-ad-slot";
 import { listArticleComments, submitArticleComment } from "@/services/news.functions";
 import { toast } from "sonner";
+import { isUuid } from "@/lib/utils";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 
 export interface PrometheeNewsArticleReaderBlockProps extends BaseSiteBlockProps {
   data: PrometheeNewsArticleReaderBlockData;
@@ -49,6 +51,7 @@ export function PrometheeNewsArticleReaderBlock({
   newsArticles = [],
   sponsors = [],
 }: PrometheeNewsArticleReaderBlockProps) {
+  const brandScope = useBrandedAppScope();
   const portal = usePrometheePortalController();
   const [showSummary, setShowSummary] = useState(false);
   const [comments, setComments] = useState<ReaderCommentItem[]>([]);
@@ -87,8 +90,7 @@ export function PrometheeNewsArticleReaderBlock({
 
   useEffect(() => {
     if (!article?.id) return;
-    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(article.id);
-    if (!isUuid) {
+    if (!isUuid(article.id)) {
       setComments([]);
       return;
     }
@@ -121,7 +123,13 @@ export function PrometheeNewsArticleReaderBlock({
   const isSaved = Boolean(portal.savedIds[article.id]);
 
   const handleBack = () => {
-    if (data?.backHref && !isEditing && typeof window !== "undefined" && !portal.activeArticle) {
+    if (
+      data?.backHref &&
+      !isEditing &&
+      !brandScope.isBrandedApp &&
+      typeof window !== "undefined" &&
+      !portal.activeArticle
+    ) {
       window.location.assign(data.backHref);
       return;
     }
@@ -149,8 +157,7 @@ export function PrometheeNewsArticleReaderBlock({
     const text = commentInput.trim();
     if (text.length < 3) return;
 
-    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(article.id);
-    if (!isUuid) {
+    if (!isUuid(article.id)) {
       toast.error("Comentários disponíveis apenas para artigos publicados.");
       return;
     }
@@ -376,7 +383,7 @@ export function PrometheeNewsArticleReaderBlock({
           isEditing ? "sticky bottom-4 mt-4" : "fixed bottom-4 inset-x-0"
         } z-30 flex justify-center px-4 pointer-events-none`}
       >
-        <div className="pointer-events-auto rounded-full border border-border bg-background/95 backdrop-blur-md px-3 py-1 flex items-center gap-2">
+        <div className="pointer-events-auto rounded-full border border-border bg-card px-3 py-1 flex items-center gap-2">
           <button
             type="button"
             onClick={() => portal.toggleLike(article.id)}

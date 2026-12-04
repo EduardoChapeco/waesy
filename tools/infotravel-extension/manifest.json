@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Waesy Sync • Extensão de Operadoras (Infotravel)",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "Sincronizador inteligente e bilateral de cotações, reservas, passageiros e comissões para qualquer portal Infotravel e ecossistema Waesy.",
   "icons": {
     "16": "icons/icon16.png",

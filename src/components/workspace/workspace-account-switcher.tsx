@@ -1,12 +1,11 @@
-import { useState, useMemo } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { Store, ChevronsUpDown, Search, Check, Plus, Settings, User, Building2, ExternalLink } from "lucide-react";
+import { Store, ChevronsUpDown, Check, Settings, ExternalLink, Plus } from "lucide-react";
+import { resolveSubsystemFromHost } from "@/lib/vertical-subsystems";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
-import { getNicheSemantics } from "@/lib/niche-semantics";
+import { getNicheSemantics } from "@/lib/niches/niche-semantics";
 
 interface WorkspaceAccountSwitcherProps {
   memberships: any[];
@@ -16,8 +15,7 @@ interface WorkspaceAccountSwitcherProps {
   userEmail?: string;
   userAvatarUrl?: string | null;
   isSwitching: boolean;
-  onSwitchStore: (storeId: string) => void;
-  onSwitchToPersonal?: () => void;
+  onSwitchStore?: (storeId: string) => void;
 }
 
 export function WorkspaceAccountSwitcher({
@@ -28,35 +26,24 @@ export function WorkspaceAccountSwitcher({
   userEmail,
   userAvatarUrl,
   isSwitching,
-  onSwitchStore,
-  onSwitchToPersonal,
 }: WorkspaceAccountSwitcherProps) {
   const [open, setOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
   const [avatarFailed, setAvatarFailed] = useState(false);
-
-  const filteredStores = useMemo(() => {
-    if (!searchQuery.trim()) return memberships;
-    const q = searchQuery.toLowerCase();
-    return memberships.filter(
-      (m) =>
-        m.name?.toLowerCase().includes(q) ||
-        (m.slug || m.store_slug)?.toLowerCase().includes(q) ||
-        m.city?.toLowerCase().includes(q) ||
-        m.segment?.toLowerCase().includes(q)
-    );
-  }, [memberships, searchQuery]);
+  const [storeLogoFailed, setStoreLogoFailed] = useState(false);
 
   const userInitial = (userDisplayName || "U").charAt(0).toUpperCase();
+  const activeMembership = memberships.find((m) => m.store_id === activeStoreId);
+  const storeLogoUrl =
+    activeStore?.logo_url ||
+    activeStore?.settings?.logoUrl ||
+    activeStore?.settings?.logo_url ||
+    activeStore?.store?.logo_url ||
+    activeStore?.store?.settings?.logoUrl ||
+    null;
 
-  const handlePersonalClick = () => {
-    setOpen(false);
-    if (onSwitchToPersonal) {
-      onSwitchToPersonal();
-    } else {
-      window.location.href = "/conta";
-    }
-  };
+  useEffect(() => {
+    setStoreLogoFailed(false);
+  }, [storeLogoUrl]);
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -64,14 +51,15 @@ export function WorkspaceAccountSwitcher({
         <button
           type="button"
           disabled={isSwitching}
-          className="flex w-full items-center justify-between h-11 min-h-11 px-3 rounded-xl bg-muted/50 hover:bg-muted transition-colors duration-200 text-left group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex w-full items-center justify-between h-11 min-h-11 px-2 rounded-xl bg-transparent hover:bg-rail-hover transition-colors text-left group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           title={`Espaço de Trabalho: ${activeStore?.name || "Meu Negócio"}`}
         >
-          <div className="flex items-center gap-3 min-w-0">
-            {activeStore?.logo_url ? (
+          <div className="flex flex-1 items-center gap-2 min-w-0">
+            {storeLogoUrl && !storeLogoFailed ? (
               <img
-                src={activeStore.logo_url}
-                alt={activeStore.name}
+                src={storeLogoUrl}
+                alt={activeStore?.name || "Logotipo da empresa"}
+                onError={() => setStoreLogoFailed(true)}
                 className="size-8 rounded-lg object-cover shrink-0 bg-muted"
               />
             ) : (
@@ -79,7 +67,7 @@ export function WorkspaceAccountSwitcher({
                 <Store className="size-4" />
               </div>
             )}
-            <div className="min-w-0">
+            <div className="flex-1 min-w-0">
               <h2 className="text-xs font-bold text-foreground truncate leading-tight">
                 {activeStore?.name || "Meu Negócio"}
               </h2>
@@ -89,22 +77,23 @@ export function WorkspaceAccountSwitcher({
               </p>
             </div>
           </div>
-          <ChevronsUpDown className="size-3.5 text-muted-foreground shrink-0 ml-2 group-hover:text-foreground transition-colors" />
+          <ChevronsUpDown className="size-3.5 text-muted-foreground shrink-0 ml-1 group-hover:text-foreground transition-colors" />
         </button>
       </PopoverTrigger>
 
       <PopoverContent
         align="start"
         sideOffset={6}
-        className="w-80 sm:w-88 p-2 rounded-2xl border border-border/60 bg-card overflow-hidden space-y-2"
+        className="w-80 sm:w-88 p-2 rounded-2xl border border-border bg-popover overflow-hidden space-y-2"
       >
         {/* ── 1. Topo: Empresa Ativa em Destaque ── */}
         <div className="p-3 rounded-xl bg-muted/50 flex items-center justify-between gap-2">
           <div className="flex items-center gap-3 min-w-0">
-            {activeStore?.logo_url ? (
+            {storeLogoUrl && !storeLogoFailed ? (
               <img
-                src={activeStore.logo_url}
+                src={storeLogoUrl}
                 alt=""
+                onError={() => setStoreLogoFailed(true)}
                 className="size-9 rounded-lg object-cover shrink-0 bg-muted"
               />
             ) : (
@@ -140,101 +129,28 @@ export function WorkspaceAccountSwitcher({
           </Link>
         </div>
 
-        {/* ── 2. Busca de Empresas (se houver mais de 2 negócios) ── */}
-        {memberships.length > 2 && (
-          <div className="relative px-1">
-            <Search className="size-3.5 absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Buscar empresa..."
-              className="h-9 pl-8 pr-3 text-xs rounded-lg bg-muted/40 border-border/50 focus-visible:ring-1 focus-visible:ring-ring"
-            />
-          </div>
-        )}
-
-        {/* ── 3. Lista de Negócios / Empresas do Usuário ── */}
-        <div className="space-y-1 max-h-56 overflow-y-auto no-scrollbar px-1">
+        {/* ── 2. Identidade Operacional do Tenant Isolado ── */}
+        <div className="space-y-2 px-1">
           <div className="flex items-center justify-between px-1 py-1">
             <span className="text-2xs font-mono font-bold uppercase tracking-wider text-muted-foreground">
-              Minhas Empresas ({memberships.length})
+              Empresa Conectada
             </span>
-            <Link
-              to="/workspace/lojas"
-              onClick={() => setOpen(false)}
-              className="text-2xs font-bold text-foreground hover:underline flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <span>Gerenciar</span>
-              <ExternalLink className="size-2.5" />
-            </Link>
+            {memberships.length > 1 && (
+              <Link
+                to="/auth/portal-selector"
+                onClick={() => setOpen(false)}
+                className="text-2xs font-bold text-foreground hover:underline flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <span>Trocar Empresa</span>
+                <ExternalLink className="size-2.5" />
+              </Link>
+            )}
           </div>
 
-          {filteredStores.length === 0 ? (
-            <div className="py-4 text-center text-xs text-muted-foreground">
-              Nenhuma empresa encontrada para &quot;{searchQuery}&quot;.
-            </div>
-          ) : (
-            filteredStores.map((m) => {
-              const isCurrent = m.store_id === activeStoreId;
-              return (
-                <button
-                  key={m.store_id}
-                  type="button"
-                  onClick={() => {
-                    if (!isCurrent) {
-                      onSwitchStore(m.store_id);
-                      setOpen(false);
-                    }
-                  }}
-                  className={cn(
-                    "w-full flex items-center justify-between p-2 rounded-xl transition-colors cursor-pointer text-left h-11 min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    isCurrent
-                      ? "bg-muted text-foreground"
-                      : "hover:bg-muted/50 text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    {m.logo_url ? (
-                      <img
-                        src={m.logo_url}
-                        alt=""
-                        className="size-7 rounded-lg object-cover shrink-0 bg-muted"
-                      />
-                    ) : (
-                      <div className="size-7 rounded-lg bg-muted text-muted-foreground flex items-center justify-center font-bold text-xs shrink-0">
-                        {m.name ? m.name.slice(0, 2).toUpperCase() : "LJ"}
-                      </div>
-                    )}
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold truncate text-foreground">
-                        {m.name || "Empresa"}
-                      </p>
-                      <p className="text-2xs text-muted-foreground truncate">
-                        {m.city ? `${m.city} • ` : ""}
-                        {m.segment || "Comércio"}
-                      </p>
-                    </div>
-                  </div>
-                  {isCurrent && (
-                    <div className="size-5 rounded-full bg-foreground text-background flex items-center justify-center shrink-0">
-                      <Check className="size-3" />
-                    </div>
-                  )}
-                </button>
-              );
-            })
-          )}
-        </div>
-
-        {/* ── 4. Alternância para Conta Pessoal Civil ── */}
-        <div className="pt-2 border-t border-border/40 px-1 space-y-1">
-          <span className="text-2xs font-mono font-bold uppercase tracking-wider text-muted-foreground px-1 block">
-            Conta Pessoal
-          </span>
-          <button
-            type="button"
-            onClick={handlePersonalClick}
-            className="w-full flex items-center justify-between p-2 rounded-xl hover:bg-muted/60 transition-colors cursor-pointer text-left h-11 min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group"
+          <div
+            className={cn(
+              "w-full flex items-center justify-between p-2 rounded-xl bg-muted text-foreground text-left min-h-11",
+            )}
           >
             <div className="flex items-center gap-3 min-w-0">
               {userAvatarUrl && !avatarFailed ? (
@@ -245,40 +161,41 @@ export function WorkspaceAccountSwitcher({
                   className="size-7 rounded-full object-cover shrink-0 bg-muted"
                 />
               ) : (
-                <div className="size-7 rounded-full bg-muted text-foreground flex items-center justify-center font-bold text-xs shrink-0">
-                  {userInitial || <User className="size-3.5" />}
+                <div className="size-7 rounded-full bg-foreground text-background flex items-center justify-center font-bold text-xs shrink-0">
+                  {userInitial}
                 </div>
               )}
               <div className="min-w-0">
-                <p className="text-xs font-bold text-foreground truncate">
+                <p className="text-xs font-bold truncate text-foreground">
                   {userDisplayName}
                 </p>
                 <p className="text-2xs text-muted-foreground truncate">
-                  {userEmail || "Acessar conta civil, pedidos e favoritos"}
+                  {activeMembership?.role || "Operador"}
+                  {userEmail ? ` • ${userEmail}` : ""}
                 </p>
               </div>
             </div>
-            <ExternalLink className="size-3 text-muted-foreground group-hover:text-foreground shrink-0" />
-          </button>
-        </div>
+            <div className="size-5 rounded-full bg-foreground text-background flex items-center justify-center shrink-0">
+              <Check className="size-3" />
+            </div>
+          </div>
 
-        {/* ── 5. Rodapé Operacional: Criar Novo Negócio ── */}
-        <div className="pt-2 border-t border-border/40 px-1">
-          <Button
-            asChild
-            variant="outline"
-            size="sm"
-            className="w-full text-xs font-bold rounded-lg h-11 min-h-11 gap-2 justify-center border-border/60 bg-card hover:bg-muted cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          <Link
+            to="/onboarding/empresa"
+            search={(() => {
+              if (typeof window === "undefined") return undefined;
+              const sub = resolveSubsystemFromHost(window.location.host);
+              if (sub && sub.id !== "waesy" && (sub.category === "vertical_workspace" || sub.category === "saas_brand")) {
+                return { vertical: sub.id } as any;
+              }
+              return undefined;
+            })()}
+            onClick={() => setOpen(false)}
+            className="w-full flex items-center justify-center gap-2 h-11 min-h-11 px-3 rounded-xl border border-dashed border-border hover:bg-muted text-xs font-semibold text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <Link
-              to="/criar-negocio"
-              onClick={() => setOpen(false)}
-              className="flex items-center justify-center gap-2 size-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <Plus className="size-3.5" />
-              <span>Cadastrar Novo Negócio</span>
-            </Link>
-          </Button>
+            <Plus className="size-4" />
+            <span>Criar Nova Empresa</span>
+          </Link>
         </div>
       </PopoverContent>
     </Popover>

@@ -10,9 +10,14 @@ import { z } from "zod";
 import crypto from "crypto";
 
 import { getServerClient } from "@/lib/supabase";
-import { getServerIdentity, assertStoreAccess, getSSRClient } from "@/lib/server-access";
+import {
+  getServerIdentity,
+  assertStoreAccess,
+  getSSRClient,
+  requireAdmin,
+  requireStoreManagerIdentity as getAdminIdentity,
+} from "@/lib/server-access";
 import { createGatewayPayment } from "./payment-gateway.server";
-import { requireAdmin } from "@/lib/server-access";
 import { withDataPayload } from "./cart-helpers";
 import { recordLedgerEntryCore } from "@/services/immutable-ledger.functions";
 import { enforceRateLimit } from "@/lib/rate-limiter";
@@ -26,6 +31,7 @@ const InitiatePaymentSchema = z.object({
  amountCents: z.number().int().positive(),
  publicToken: z.string().optional(),
  idempotencyKey: z.string().optional(),
+ channel: z.enum(["store", "branded_app"]).optional(),
 });
 
 /**
@@ -34,7 +40,7 @@ const InitiatePaymentSchema = z.object({
  */
 export const initiatePaymentTransaction = createServerFn({ method: "POST" })
  .validator(withDataPayload(InitiatePaymentSchema))
- .handler(async ({ data: { orderId, method, amountCents, publicToken, idempotencyKey } }) => {
+ .handler(async ({ data: { orderId, method, amountCents, publicToken, idempotencyKey, channel } }) => {
   // Rate limiting anti-flood de transações financeiras
   const callerId = publicToken || orderId;
   enforceRateLimit(callerId, method === "pix" ? "pix_generation" : "payment_mutation");
@@ -61,6 +67,11 @@ export const initiatePaymentTransaction = createServerFn({ method: "POST" })
   if (method !== "manual") {
    const isVerified = await assertUserKycVerified(user.id);
    if (!isVerified) {
+    if (channel === "branded_app") {
+     throw new Error(
+      "Pagamentos online exigem verificação de identidade (KYC). Escolha uma forma de pagamento manual/na entrega ou conclua sua verificação antes de pagar online.",
+     );
+    }
     throw new Error(
      "Transações financeiras na plataforma exigem verificação de identidade (KYC). Complete seu perfil em /conta/verificacao.",
     );
@@ -69,6 +80,8 @@ export const initiatePaymentTransaction = createServerFn({ method: "POST" })
   query = query.eq("customer_id", user.id);
  } else if (token) {
   query = query.eq("public_token", token);
+ } else {
+  throw new Error("Autenticação ou token público obrigatório para iniciar pagamento.");
  }
 
  const { data: order, error: orderError } = await query.single();
@@ -83,7 +96,7 @@ export const initiatePaymentTransaction = createServerFn({ method: "POST" })
  // Here, we just retrieve it to avoid generating duplicates.
  const { data: existingPayment, error: paymentError } = await supabase
  .from("payments")
- .select("id")
+ .select("id, provider_ref, status, gateway_payload")
  .eq("order_id", order.id)
  .eq("status", "pending")
  .order("created_at", { ascending: false })
@@ -92,6 +105,15 @@ export const initiatePaymentTransaction = createServerFn({ method: "POST" })
 
  if (paymentError || !existingPayment) {
  throw new Error("Não foi encontrada intenção de pagamento válida para este pedido.");
+ }
+
+ if (method !== "manual" && existingPayment.provider_ref) {
+  return {
+   status: existingPayment.status === "paid" ? "success" : "pending",
+   paymentId: existingPayment.id,
+   message: "Cobrança já gerada para este pedido (idempotência preservada).",
+   pix: (existingPayment.gateway_payload as any)?.pix,
+  };
  }
 
  // --- REAL GATEWAY INTEGRATION ---
@@ -122,8 +144,10 @@ export const initiatePaymentTransaction = createServerFn({ method: "POST" })
 
   const gateway = await createGatewayPayment({
    orderId: order.id,
+   storeId: order.store_id,
+   context: "marketplace",
    amountCents: order.total_cents,
-   method: method === "pix" ? "pix" : "credit_card",
+   method: method === "pix" ? "pix" : method === "boleto" ? "boleto" : "credit_card",
    idempotencyKey: idempotencyKey || `payment_${existingPayment.id}`,
    payer: { name: payerName, email: payerEmail },
   });
@@ -133,12 +157,21 @@ export const initiatePaymentTransaction = createServerFn({ method: "POST" })
    .update({
     provider_name: gateway.provider,
     provider_ref: gateway.providerRef,
+    idempotency_key: idempotencyKey || `payment_${existingPayment.id}`,
     gateway_payload: gateway.payload,
     status: gateway.status === "paid" ? "paid" : gateway.status,
     metadata: { internal_order_id: order.id },
    })
    .eq("id", existingPayment.id);
   if (gatewayUpdateError) throw new Error("Cobrança criada, mas não foi possível persistir sua referência.");
+
+  if (gateway.status === "paid") {
+   await supabase
+    .from("orders")
+    .update({ status: "processing", paid_at: new Date().toISOString() })
+    .eq("id", order.id)
+    .eq("status", "awaiting_payment");
+  }
 
   return {
    status: gateway.status === "paid" ? "success" : "pending",
@@ -232,16 +265,22 @@ export const confirmPayment = createServerFn({ method: "POST" })
   });
   }
 
- // 3. Mark order as paid/processing
- const { error: updateError } = await supabase
+ // 3. Mark order as paid/processing with optimistic status guard (prevents concurrent double-posting)
+ const { data: lockedOrder, error: updateError } = await supabase
  .from("orders")
  .update({
  status: "processing",
  paid_at: new Date().toISOString(),
  })
- .eq("id", orderId);
+ .eq("id", orderId)
+ .eq("store_id", identity.store_id)
+ .in("status", ["pending", "awaiting_payment", "awaiting_approval"])
+ .select("id")
+ .maybeSingle();
 
- if (updateError) throw new Error("Falha ao atualizar status do pedido");
+ if (updateError || !lockedOrder) {
+  throw new Error("Pedido já foi processado ou não está elegível para confirmação.");
+ }
 
  // 4. Update the active Cash Register (Caixa) Se foi pago em dinheiro
  if (actualMethod === "cash") {
@@ -561,17 +600,6 @@ export const uploadPaymentReceipt = createServerFn({ method: "POST" })
 // ---------------------------------------------------------------------------
 // Manual Payment Methods Configuration (Microfase 3E)
 // ---------------------------------------------------------------------------
-
-async function getAdminIdentity() {
- const { getServerIdentity } = await import("@/lib/server-access");
- const identity = await getServerIdentity();
-
- if (!identity.store_id || !["owner", "admin", "manager"].includes(identity.role)) {
- throw new Error("Acesso negado");
- }
-
- return identity;
-}
 
 const SaveManualPaymentMethodSchema = z.object({
  id: z.string().uuid().optional(),

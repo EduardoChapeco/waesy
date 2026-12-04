@@ -66,13 +66,22 @@ vi.mock("@/lib/supabase", () => ({
   }),
 }));
 
-vi.mock("@/lib/server-access", () => ({
-  getServerIdentity: async () => ({
+vi.mock("@/lib/server-access", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/server-access")>();
+  const mockIdentity = {
     id: "00000000-0000-0000-0000-000000000099",
+    email: "owner@waesy.com",
     store_id: "00000000-0000-0000-0000-000000000001",
-    role: "owner",
-  }),
-}));
+    role: "owner" as const,
+    memberships: [{ store_id: "00000000-0000-0000-0000-000000000001", role: "owner" }],
+    isPlatformAdmin: false,
+  };
+  return {
+    ...actual,
+    getServerIdentity: async () => mockIdentity,
+    requireStaff: async () => mockIdentity,
+  };
+});
 
 describe("PDV & Gastronomia — Planta do Salão 2D (store_floor_plans)", () => {
   beforeEach(() => {

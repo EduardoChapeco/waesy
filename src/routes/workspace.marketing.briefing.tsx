@@ -329,7 +329,11 @@ export function BrandBriefingPage() {
   // ── Score visual (transplantado do satélite) ─────────────────────────────
   const score = calculateCompleteness(form);
   const scoreColor =
-    score >= 80 ? "#10b981" : score >= 50 ? "#f59e0b" : "#ef4444";
+    score >= 80
+      ? "var(--color-emerald-500)"
+      : score >= 50
+      ? "var(--warning)"
+      : "var(--color-red-500)";
 
   // Dimensões do radar (transplantadas do satélite)
   const dimensions = [
@@ -344,8 +348,8 @@ export function BrandBriefingPage() {
   return (
     <div className="w-full min-h-full bg-background text-foreground pb-24">
       {/* ── HEADER EXECUTIVO ── */}
-      <div className="border-b border-border/40 bg-card sticky top-0 z-20">
-        <div className="w-full px-0 sm:px-0 py-4">
+      <div className="border-b border-border/40 bg-card sticky top-0 z-20 rounded-xl">
+        <div className="w-full px-4 sm:px-6 py-4">
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
             <div>
               <div className="flex items-center gap-2">
@@ -602,7 +606,10 @@ export function BrandBriefingPage() {
                 />
               </svg>
               <div className="absolute text-center">
-                <p className="text-3xl font-black" style={{ color: scoreColor }}>
+                <p
+                  className="text-3xl font-black waesy-dyn-fg"
+                  style={{ "--dyn-fg": scoreColor } as React.CSSProperties}
+                >
                   {score}
                 </p>
                 <p className="text-xs text-muted-foreground font-mono">/ 100</p>

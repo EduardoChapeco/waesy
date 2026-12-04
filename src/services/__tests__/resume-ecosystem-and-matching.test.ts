@@ -111,6 +111,7 @@ describe("Resume Ecosystem & Job Matching Suite", () => {
         if (table === "resumes") {
           return {
             insert: mockInsert,
+            upsert: mockInsert,
             update: vi.fn().mockReturnThis(),
           };
         }

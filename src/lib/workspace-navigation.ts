@@ -1,10 +1,13 @@
-import { Package, PackageCheck, Tags, Tag, Store, LayoutDashboard, Settings, Calendar, Users, ShoppingBag, Truck, Boxes, Banknote, FileText, LayoutTemplate, Link2, Image as ImageIcon, ClipboardList, ShieldAlert, Megaphone, Share2, Star, Bell, Flame, Kanban, Newspaper, Plus, Sliders, DollarSign, Ticket, ArrowRightLeft, Building2, ShieldCheck, UtensilsCrossed, ChefHat, Coins, Zap, MessageSquare, Scale, Wrench, MapPin, Palette, Target, LayoutGrid, Navigation, Briefcase, Plane, ShoppingCart, Eye, Receipt, AlertTriangle, RefreshCw, ArrowDownUp, Clock, Car, Smartphone, Layers, HeartPulse, GraduationCap, Dog, CarFront, PenTool, Layers2, FileSpreadsheet, Gift, Globe, Bus, Award, Bot, LifeBuoy, Compass, UserCheck, Lock, HandHeart, Database, Calculator, Wallet } from "lucide-react";
+import { Package, PackageCheck, Tags, Tag, Store, LayoutDashboard, Settings, Calendar, Users, ShoppingBag, Truck, Boxes, Banknote, FileText, FileSignature, LayoutTemplate, Link2, Image as ImageIcon, ClipboardList, ShieldAlert, Megaphone, Share2, Star, Bell, Flame, Kanban, Newspaper, Plus, Sliders, DollarSign, Ticket, ArrowRightLeft, Building2, ShieldCheck, UtensilsCrossed, ChefHat, Coins, Zap, MessageSquare, Scale, Wrench, MapPin, Palette, Target, LayoutGrid, Navigation, Briefcase, Plane, ShoppingCart, Eye, Receipt, AlertTriangle, RefreshCw, ArrowDownUp, Clock, Car, Smartphone, Layers, HeartPulse, GraduationCap, Dog, CarFront, PenTool, Layers2, FileSpreadsheet, Gift, Globe, Bus, Award, Bot, LifeBuoy, Compass, UserCheck, Lock, HandHeart, Database, Calculator, Wallet, BarChart3, TrendingUp, ListChecks, Mail } from "lucide-react";
+import { resolveUnifiedNicheId } from "./niches/niche-ssot";
+import { resolveStoreWorkspaceCapabilities } from "./architecture/module-plan-governance";
 
 export type NavItem = {
   path: string;
   label: string;
   icon?: any;
   badge?: string | number;
+  externalNewTab?: boolean;
 };
 
 export type NavSection = "master" | "niche" | "corporate";
@@ -18,20 +21,50 @@ export type NavGroup = {
   items: NavItem[];
 };
 
+/**
+ * Determina se o supermódulo temporário de Ativação deve ser ocultado da rail principal.
+ * Oculta automaticamente quando o onboarding atinge 100% ou foi concluído/arquivado pelo usuário.
+ */
+export function isStoreOnboardingHidden(storeDataOrNiche?: any): boolean {
+  if (!storeDataOrNiche || typeof storeDataOrNiche !== "object") return false;
+  return Boolean(
+    storeDataOrNiche.onboardingCompleted === true ||
+      storeDataOrNiche.onboarding_completed === true ||
+      storeDataOrNiche.onboardingDismissed === true ||
+      storeDataOrNiche.onboarding_dismissed === true ||
+      storeDataOrNiche.settings?.onboarding_completed === true ||
+      storeDataOrNiche.settings?.onboarding_dismissed === true ||
+      Number(
+        storeDataOrNiche.onboardingProgress ??
+          storeDataOrNiche.onboarding_progress ??
+          storeDataOrNiche.settings?.onboarding_progress ??
+          0,
+      ) >= 100,
+  );
+}
+
 // ── DEFINIÇÃO DOS GRUPOS BASE DO SISTEMA ─────────────────────────────────────
 
 // Módulos Mestres Universais (Linha Executiva Corporativa)
 const GROUP_OVERVIEW: NavGroup = {
   id: "overview",
-  label: "Painel",
+  label: "Início",
   icon: LayoutDashboard,
   section: "master",
   items: [
     { path: "/workspace", label: "Visão Geral", icon: LayoutDashboard },
-    { path: "/workspace/copilot", label: "Assessor IA", icon: Bot },
     { path: "/workspace/relatorios", label: "Relatórios", icon: FileSpreadsheet },
-    { path: "/workspace/onboarding", label: "Ativação", icon: Layers },
-    { path: "/workspace/onboarding/revisao", label: "Revisão de Ativação", icon: Layers },
+  ],
+};
+
+const GROUP_ACTIVATION: NavGroup = {
+  id: "activation",
+  label: "Ativação",
+  icon: ListChecks,
+  section: "master",
+  items: [
+    { path: "/workspace/onboarding", label: "Guia de Ativação", icon: ListChecks },
+    { path: "/workspace/onboarding/revisao", label: "Revisão de Ativação", icon: ClipboardList },
   ],
 };
 
@@ -41,29 +74,25 @@ const GROUP_MASTER_TASKS: NavGroup = {
   icon: ClipboardList,
   section: "master",
   items: [
-    { path: "/workspace/tarefas", label: "Tarefas", icon: ClipboardList },
+    { path: "/workspace/tarefas", label: "Tarefas (Pipe)", icon: ClipboardList },
   ],
 };
 
 const GROUP_AGENTIC_INTELLIGENCE: NavGroup = {
   id: "intelligence-squads",
   label: "Inteligência",
-  icon: Layers,
+  icon: Bot,
   section: "master",
   items: [
-    { path: "/workspace/copilot", label: "Assessor IA", icon: Bot },
+    { path: "/workspace/copilot", label: "Copilot", icon: Bot, externalNewTab: true },
     { path: "/workspace/squads", label: "Squads", icon: Bot },
     { path: "/workspace/skills", label: "Skills", icon: Zap },
-    { path: "/workspace/marketing/brand-kit", label: "Brand Kit", icon: Palette },
     { path: "/workspace/inteligencia/radar", label: "Radar", icon: Target },
-    { path: "/workspace/conteudo/receitas", label: "Receitas", icon: ChefHat },
+    { path: "/workspace/viabilidade", label: "Viabilidade", icon: Target },
+    { path: "/workspace/simlab/focus-group", label: "SimLab", icon: Users },
     { path: "/workspace/simulacao", label: "Simulações", icon: Sliders },
     { path: "/workspace/mining", label: "Mineração de Oportunidades", icon: Layers },
-    { path: "/workspace/simlab/focus-group", label: "Focus Group", icon: Users },
-    { path: "/workspace/viabilidade", label: "Estudo de Viabilidade", icon: Target },
-    { path: "/workspace/marketing/canvas-bmc", label: "Modelo BMC", icon: Layers },
-    { path: "/workspace/marketing/canvas-pecados", label: "Canvas Pecados", icon: Layers },
-    { path: "/workspace/marketing/swot", label: "Matriz SWOT", icon: Target },
+    { path: "/workspace/tokens", label: "Créditos IA", icon: Coins },
   ],
 };
 
@@ -73,20 +102,38 @@ const GROUP_MASTER_INBOX: NavGroup = {
   icon: MessageSquare,
   section: "master",
   items: [
-    { path: "/workspace/atendimento", label: "Conversas", icon: MessageSquare },
+    { path: "/workspace/atendimento", label: "Visão Geral", icon: BarChart3 },
+    { path: "/workspace/atendimento/chat", label: "Chat", icon: MessageSquare, externalNewTab: true },
+    { path: "/workspace/atendimento/email", label: "E-mail", icon: Mail },
+    { path: "/workspace/atendimento/whatsapp", label: "Canais", icon: Smartphone },
+    { path: "/workspace/atendimento/grupos", label: "Grupos", icon: Users },
+    { path: "/workspace/atendimento/filas", label: "Filas", icon: Layers },
+    { path: "/workspace/atendimento/atendentes", label: "Atendentes", icon: Users },
+    { path: "/workspace/atendimento/horarios", label: "Horários", icon: Clock },
     { path: "/workspace/notificacoes", label: "Notificações", icon: Bell },
-    { path: "/workspace/suporte", label: "Suporte", icon: LifeBuoy },
+  ],
+};
+
+const GROUP_TALK_CRM: NavGroup = {
+  id: "crm-clients",
+  label: "CRM & Contatos",
+  icon: Users,
+  section: "master",
+  items: [
+    { path: "/workspace/crm", label: "Funil & Negócios (CRM)", icon: Kanban },
+    { path: "/workspace/clientes", label: "Carteira de Contatos", icon: Users },
+    { path: "/workspace/avaliacoes", label: "Avaliações & NPS", icon: Star },
   ],
 };
 
 const GROUP_CRM_CLIENTS: NavGroup = {
   id: "crm-clients",
-  label: "Carteira & Relacionamento",
+  label: "Carteira de Clientes",
   icon: Users,
   section: "master",
   items: [
     { path: "/workspace/clientes", label: "Carteira de Clientes", icon: Users },
-    { path: "/workspace/avaliacoes", label: "Avaliações & NPS", icon: Star },
+    { path: "/workspace/avaliacoes", label: "Avaliações", icon: Star },
   ],
 };
 
@@ -96,9 +143,8 @@ const GROUP_TURISMO_CRM: NavGroup = {
   icon: Users,
   section: "niche",
   items: [
-    { path: "/workspace/clientes", label: "Viajantes & CRM", icon: Users },
-    { path: "/workspace/turismo/vistos", label: "Assessoria de Vistos", icon: Globe },
-    { path: "/workspace/turismo/documentos-ocr", label: "Documentos & OCR", icon: FileText },
+    { path: "/workspace/clientes", label: "Carteira de Viajantes", icon: Users },
+    { path: "/workspace/avaliacoes", label: "Avaliações", icon: Star },
   ],
 };
 
@@ -113,24 +159,23 @@ const GROUP_GASTRO_CATALOG: NavGroup = {
     { path: "/workspace/catalogo/categorias", label: "Categorias", icon: Tags },
     { path: "/workspace/catalogo/atributos", label: "Complementos", icon: Boxes },
     { path: "/workspace/estoque", label: "Insumos", icon: Boxes },
+    { path: "/workspace/conteudo/receitas", label: "Receitas", icon: ChefHat },
   ],
 };
 
 const GROUP_GASTRO_ORDERS: NavGroup = {
   id: "gastro-orders",
-  label: "Salão & Delivery",
+  label: "Pedidos",
   icon: ClipboardList,
   section: "niche",
   items: [
-    { path: "/workspace/pedidos/gestor", label: "Gestor de Pedidos", icon: ClipboardList },
-    { path: "/workspace/pedidos", label: "Histórico de Pedidos", icon: ShoppingBag },
-    { path: "/workspace/reservas", label: "Reservas", icon: Calendar },
-    { path: "/workspace/pdv/comandas", label: "Mesas & Reservas", icon: UtensilsCrossed },
-    { path: "/workspace/pdv/cozinha", label: "KDS da Cozinha", icon: ChefHat },
-    { path: "/workspace/pedidos/tempo-preparo", label: "Tempo de Preparo & SLA", icon: Clock },
-    { path: "/workspace/pedidos/frota", label: "Despacho & Motoboys", icon: Truck },
-    { path: "/workspace/pdv", label: "Frente de Caixa (PDV)", icon: Store },
-    { path: "/workspace/relatorios/gastronomia", label: "Relatórios de Vendas", icon: FileSpreadsheet },
+    { path: "/workspace/pedidos", label: "Gestor de Pedidos", icon: ClipboardList },
+    { path: "/workspace/pdv/comandas", label: "Mesas e Reservas", icon: UtensilsCrossed },
+    { path: "/workspace/pdv/cozinha", label: "Cozinha", icon: ChefHat },
+    { path: "/workspace/pedidos/tempo-preparo", label: "Preparo", icon: Clock },
+    { path: "/workspace/pedidos/frota", label: "Despacho", icon: Truck },
+    { path: "/workspace/pdv", label: "Caixa PDV", icon: Store },
+    { path: "/workspace/relatorios/gastronomia", label: "Relatórios", icon: FileSpreadsheet },
   ],
 };
 
@@ -159,12 +204,10 @@ const GROUP_RETAIL_SALES: NavGroup = {
   section: "niche",
   items: [
     { path: "/workspace/pedidos", label: "Lista de Vendas", icon: ShoppingBag },
-    { path: "/workspace/pedidos/expedicao", label: "Separação & WMS", icon: PackageCheck },
-
-    { path: "/workspace/pdv", label: "Frente de Caixa (PDV)", icon: Store },
+    { path: "/workspace/pedidos/expedicao", label: "Separação", icon: PackageCheck },
+    { path: "/workspace/pdv", label: "Caixa PDV", icon: Store },
     { path: "/workspace/pedidos/trocas", label: "Devoluções", icon: ArrowRightLeft },
-    { path: "/workspace/logistica/tabelas", label: "Fretes", icon: Truck },
-    { path: "/workspace/clientes", label: "Clientes", icon: Users },
+    { path: "/workspace/crm", label: "CRM", icon: Kanban },
     { path: "/workspace/comercial", label: "Funil", icon: Kanban },
     { path: "/workspace/orcamentos", label: "Orçamentos", icon: FileText },
   ],
@@ -191,7 +234,7 @@ const GROUP_SERVICES_CATALOG: NavGroup = {
   items: [
     { path: "/workspace/agenda/servicos", label: "Serviços", icon: Layers },
     { path: "/workspace/catalogo/produtos", label: "Produtos", icon: Package },
-    { path: "/workspace/pdv", label: "Frente de Caixa (PDV)", icon: Store },
+    { path: "/workspace/pdv", label: "Caixa PDV", icon: Store },
     { path: "/workspace/clientes", label: "Clientes", icon: Users },
   ],
 };
@@ -205,9 +248,9 @@ const GROUP_RENTAL_EVENTS: NavGroup = {
   items: [
     { path: "/workspace/catalogo/produtos", label: "Equipamentos", icon: Package },
     { path: "/workspace/agenda", label: "Disponibilidade", icon: Calendar },
-    { path: "/workspace/orcamentos", label: "Contratos", icon: FileText },
+    { path: "/workspace/orcamentos", label: "Orçamentos", icon: FileText },
     { path: "/workspace/imoveis/manutencoes", label: "Vistorias", icon: Wrench },
-    { path: "/workspace/pedidos/expedicao", label: "Retirada & Devolução", icon: PackageCheck },
+    { path: "/workspace/pedidos/expedicao", label: "Retiradas", icon: PackageCheck },
     { path: "/workspace/clientes", label: "Clientes", icon: Users },
   ],
 };
@@ -219,12 +262,43 @@ const GROUP_TECH_REPAIR: NavGroup = {
   icon: Wrench,
   section: "niche",
   items: [
-    { path: "/workspace/pedidos", label: "Ordens de Serviço", icon: ClipboardList },
+    { path: "/workspace/ordens-servico", label: "Ordens de Serviço", icon: ClipboardList },
     { path: "/workspace/agenda/servicos", label: "Mão de Obra", icon: Wrench },
     { path: "/workspace/catalogo/produtos", label: "Peças", icon: Package },
-    { path: "/workspace/pdv", label: "Frente de Caixa (PDV)", icon: Store },
+    { path: "/workspace/pdv", label: "Caixa PDV", icon: Store },
     { path: "/workspace/orcamentos", label: "Orçamentos", icon: FileText },
     { path: "/workspace/clientes", label: "Clientes", icon: Users },
+  ],
+};
+
+// 5b. Oficina Mecânica
+const GROUP_AUTOMOTIVE_WORKSHOP: NavGroup = {
+  id: "automotive-workshop",
+  label: "Oficina",
+  icon: Wrench,
+  section: "niche",
+  items: [
+    { path: "/workspace/ordens-servico", label: "Ordens de Serviço", icon: ClipboardList },
+    { path: "/workspace/agenda", label: "Revisões", icon: Calendar },
+    { path: "/workspace/catalogo/produtos", label: "Peças", icon: Package },
+    { path: "/workspace/orcamentos", label: "Orçamentos", icon: FileText },
+    { path: "/workspace/pdv", label: "Caixa PDV", icon: Store },
+    { path: "/workspace/clientes", label: "Proprietários", icon: Users },
+  ],
+};
+
+// 5c. Contabilidade & BPO Financeiro
+const GROUP_ACCOUNTING: NavGroup = {
+  id: "accounting",
+  label: "Contábil",
+  icon: Calculator,
+  section: "niche",
+  items: [
+    { path: "/workspace/contador", label: "Painel Contábil", icon: Calculator },
+    { path: "/workspace/ordens-servico", label: "Solicitações", icon: ClipboardList },
+    { path: "/workspace/fiscal/nfe", label: "Notas Fiscais", icon: Receipt },
+    { path: "/workspace/financeiro/faturas", label: "Honorários", icon: FileText },
+    { path: "/workspace/clientes", label: "Empresas Clientes", icon: Users },
   ],
 };
 
@@ -242,6 +316,54 @@ const GROUP_LEGAL: NavGroup = {
   ],
 };
 
+const GROUP_LEGAL_CATALOG: NavGroup = {
+  id: "legal-catalog",
+  label: "Acervo",
+  icon: FileText,
+  section: "niche",
+  items: [
+    { path: "/workspace/agenda/servicos", label: "Áreas de Atuação", icon: Layers },
+    { path: "/workspace/catalogo/produtos", label: "Serviços e Pacotes", icon: Package },
+    { path: "/workspace/pacotes", label: "Planos Consultivos", icon: Ticket },
+  ],
+};
+
+const GROUP_JOBS_CATALOG: NavGroup = {
+  id: "jobs-catalog",
+  label: "Carreiras",
+  icon: Globe,
+  section: "niche",
+  items: [
+    { path: "/workspace/catalogo/produtos", label: "Planos de Divulgação", icon: Package },
+    { path: "/workspace/pacotes", label: "Pacotes Empresariais", icon: Ticket },
+    { path: "/workspace/agenda/servicos", label: "Serviços de Seleção", icon: Layers },
+  ],
+};
+
+const GROUP_TECH_CATALOG: NavGroup = {
+  id: "tech-catalog",
+  label: "Peças",
+  icon: Boxes,
+  section: "niche",
+  items: [
+    { path: "/workspace/catalogo/produtos", label: "Peças e Acessórios", icon: Package },
+    { path: "/workspace/catalogo/categorias", label: "Categorias de Peças", icon: Tags },
+    { path: "/workspace/agenda/servicos", label: "Mão de Obra", icon: Wrench },
+  ],
+};
+
+const GROUP_EVENTS_CATALOG: NavGroup = {
+  id: "events-catalog",
+  label: "Atrações",
+  icon: Calendar,
+  section: "niche",
+  items: [
+    { path: "/workspace/agenda/servicos", label: "Programação", icon: Layers },
+    { path: "/workspace/catalogo/produtos", label: "Combos e Itens", icon: Package },
+    { path: "/workspace/pacotes", label: "Passaportes e Lotes", icon: Ticket },
+  ],
+};
+
 // 7. Imóveis
 const GROUP_REAL_ESTATE: NavGroup = {
   id: "real-estate",
@@ -256,86 +378,145 @@ const GROUP_REAL_ESTATE: NavGroup = {
   ],
 };
 
-// 8. Turismo Canônico (4 Pilares Operacionais sem Emojis)
+// 8. Turismo Canônico (Domínios Coesos sem Vazamento e sem Emojis)
 const GROUP_TURISMO_COMMERCIAL: NavGroup = {
   id: "tourism-commercial",
-  label: "Comercial & Vendas",
+  label: "Comercial",
   icon: Kanban,
   section: "niche",
   items: [
-    { path: "/workspace/turismo", label: "Funil de Vendas", icon: Kanban },
-    { path: "/workspace/turismo/oportunidades", label: "Oportunidades", icon: Target },
-    { path: "/workspace/turismo/propostas", label: "Propostas", icon: FileText },
+    { path: "/workspace/turismo", label: "Funil CRM", icon: Kanban },
     { path: "/workspace/turismo/cotacoes", label: "Cotações", icon: Plane },
-    { path: "/workspace/turismo/aereos", label: "Malha Aérea", icon: Plane },
-    { path: "/workspace/turismo/corporativo", label: "Empresas", icon: Building2 },
-    { path: "/workspace/empresa/viagens", label: "Viagens Corporativas", icon: Plane },
+    { path: "/workspace/turismo/propostas", label: "Propostas", icon: FileText },
+    { path: "/workspace/orcamentos", label: "Orçamentos", icon: FileText },
+    { path: "/workspace/turismo/oportunidades", label: "Oportunidades", icon: Target },
+    { path: "/workspace/turismo/minhas-vendas", label: "Vendas & Premiações", icon: DollarSign },
+    { path: "/workspace/relatorios/metas", label: "Metas & Projeção IA", icon: Target },
   ],
 };
 
 const GROUP_TURISMO_OPERATIONS: NavGroup = {
   id: "tourism-trips",
-  label: "Operações",
+  label: "Viagens & Embarques",
+  icon: Plane,
+  section: "niche",
+  items: [
+    { path: "/workspace/catalogo/produtos", label: "Pacotes & Roteiros", icon: Package },
+    { path: "/workspace/turismo/viagens", label: "Viagens & Reservas", icon: Compass },
+    { path: "/workspace/turismo/grupos", label: "Grupos & Excursões", icon: Bus },
+    { path: "/workspace/turismo/embarques", label: "Embarques", icon: Calendar },
+    { path: "/workspace/turismo/vouchers", label: "Vouchers", icon: Ticket },
+    { path: "/workspace/turismo/aereos", label: "Malha Aérea", icon: Plane },
+    { path: "/workspace/turismo/frota", label: "Frota", icon: Bus },
+    { path: "/workspace/turismo/reacomodacao", label: "Reacomodação", icon: RefreshCw },
+    { path: "/workspace/turismo/corporativo", label: "Viagens Corporativas", icon: Building2 },
+    { path: "/workspace/turismo/fornecedores", label: "Fornecedores", icon: Building2 },
+    { path: "/workspace/extensoes", label: "Extensões", icon: Layers },
+    { path: "/workspace/turismo/destinos", label: "Destinos", icon: MapPin },
+    { path: "/workspace/turismo/hoteis", label: "Hotéis", icon: Building2 },
+    { path: "/workspace/turismo/vistos", label: "Vistos", icon: Globe },
+    { path: "/workspace/turismo/documentos-ocr", label: "Documentos", icon: FileText },
+    { path: "/workspace/turismo/incidentes", label: "Incidentes", icon: AlertTriangle },
+  ],
+};
+
+const GROUP_TURISMO_INTELLIGENCE: NavGroup = {
+  id: "tourism-intelligence",
+  label: "Radar Turístico",
   icon: Compass,
   section: "niche",
   items: [
-    { path: "/workspace/turismo/viagens", label: "Viagens", icon: Compass },
-    { path: "/workspace/turismo/grupos", label: "Grupos", icon: Bus },
-    { path: "/workspace/turismo/frota", label: "Frota", icon: Bus },
-    { path: "/workspace/turismo/vouchers", label: "Vouchers", icon: Ticket },
-    { path: "/workspace/turismo/reacomodacao", label: "Reacomodação", icon: RefreshCw },
-    { path: "/workspace/turismo/incidentes", label: "Suporte", icon: AlertTriangle },
+    { path: "/workspace/turismo/radar", label: "Radar Turístico", icon: Compass },
   ],
 };
 
-const GROUP_TURISMO_BOARDING: NavGroup = {
-  id: "tourism-boarding",
-  label: "Embarque",
-  icon: UserCheck,
+const GROUP_TURISMO_CONTRACTS: NavGroup = {
+  id: "tourism-contracts",
+  label: "Contratos de Viagem",
+  icon: FileSignature,
   section: "niche",
   items: [
-    { path: "/workspace/turismo/embarques", label: "Embarques", icon: Calendar },
+    { path: "/workspace/turismo/contratos", label: "Contratos de Viagem", icon: FileSignature },
   ],
 };
 
-const GROUP_TURISMO_CATALOG: NavGroup = {
-  id: "tourism-catalog",
-  label: "Catálogo",
-  icon: Package,
+const GROUP_TURISMO_FINANCE: NavGroup = {
+  id: "tourism-finance",
+  label: "Comissões & Operadoras",
+  icon: DollarSign,
   section: "niche",
   items: [
-    { path: "/workspace/catalogo/produtos", label: "Pacotes", icon: Package },
-    { path: "/workspace/turismo/destinos", label: "Destinos", icon: MapPin },
-    { path: "/workspace/turismo/hoteis", label: "Hotéis", icon: Building2 },
-    { path: "/workspace/turismo/fornecedores", label: "Operadoras", icon: Building2 },
-    { path: "/workspace/turismo/radar", label: "Radar", icon: Compass },
-    { path: "/workspace/turismo/contratos", label: "Contratos", icon: FileText },
-    { path: "/workspace/turismo/comissoes", label: "Comissões", icon: DollarSign },
+    { path: "/workspace/turismo/comissoes", label: "Comissões & Operadoras", icon: DollarSign },
+    { path: "/workspace/turismo/minhas-vendas", label: "Vendas por Agente", icon: TrendingUp },
+    { path: "/workspace/relatorios/metas", label: "Metas & Projeção IA", icon: Target },
   ],
 };
 
 const GROUP_WHATSAPP_AUTOMATIONS: NavGroup = {
   id: "whatsapp-automations",
-  label: "WhatsApp",
-  icon: MessageSquare,
+  label: "Automações",
+  icon: Zap,
   section: "corporate",
-  items: [{ path: "/workspace/whatsapp/automacoes", label: "Automações", icon: Zap }],
+  items: [{ path: "/workspace/whatsapp/automacoes", label: "Automações & Campanhas", icon: Zap }],
+};
+
+const GROUP_TURISMO_STRATEGY: NavGroup = {
+  id: "tourism-strategy",
+  label: "Estratégia & Planejamento",
+  icon: Target,
+  section: "corporate",
+  items: [
+    { path: "/workspace/marketing/canvas-bmc", label: "Modelo BMC", icon: Layers },
+    { path: "/workspace/marketing/canvas-pecados", label: "Canvas Pecados", icon: Layers },
+    { path: "/workspace/marketing/swot", label: "Matriz SWOT", icon: Target },
+  ],
 };
 
 const GROUP_TURISMO_MARKETING: NavGroup = {
   id: "tourism-marketing",
-  label: "Vitrine",
-  icon: Megaphone,
+  label: "Vitrine & App",
+  icon: LayoutTemplate,
   section: "corporate",
   items: [
-    { path: "/workspace/marketing/vitrine", label: "Vitrine", icon: LayoutGrid },
+    { path: "/workspace/configuracoes/pwa", label: "App Oficial", icon: LayoutGrid },
+    { path: "/workspace/builder", label: "Páginas (OmniBuilder)", icon: LayoutTemplate },
+    { path: "/workspace/cms/bio", label: "Bio Link", icon: Link2 },
+    { path: "/workspace/marketing/brand-kit", label: "Brand Kit", icon: Palette },
+    { path: "/workspace/marketing/vitrine", label: "Páginas e Vitrines", icon: LayoutTemplate },
+    { path: "/workspace/marketing/hotpages", label: "Hotpages", icon: LayoutTemplate },
+    { path: "/workspace/cms/paginas", label: "Páginas CMS", icon: FileText },
+    { path: "/workspace/cms/navegacao", label: "Navegação", icon: Navigation },
+    { path: "/workspace/cms/calendario", label: "Calendário Editorial", icon: Calendar },
+    { path: "/workspace/cms/stories", label: "Stories", icon: Flame },
+    { path: "/workspace/marketing/publicacoes", label: "Publicações", icon: Newspaper },
+    { path: "/workspace/mural/novo", label: "Novo no Mural", icon: PenTool },
+    { path: "/workspace/cms/avaliacoes", label: "Avaliações", icon: Star },
+  ],
+};
+
+const GROUP_TURISMO_GROWTH: NavGroup = {
+  id: "tourism-growth",
+  label: "Marketing & Campanhas",
+  icon: TrendingUp,
+  section: "corporate",
+  items: [
+    { path: "/workspace/marketing/anuncios", label: "Marketing & Anúncios", icon: Megaphone },
     { path: "/workspace/estudio", label: "Estúdio Criativo", icon: Palette },
-    { path: "/workspace/cms/paginas", label: "Páginas", icon: FileText },
-    { path: "/workspace/cms/bio", label: "Link Bio", icon: Link2 },
+    { path: "/workspace/marketing/studio", label: "Studio de Artes", icon: Palette },
+    { path: "/workspace/marketing/stories", label: "Stories de Marketing", icon: Flame },
     { path: "/workspace/marketing/banners", label: "Banners", icon: ImageIcon },
+    { path: "/workspace/marketing/encartes", label: "Encartes", icon: Flame },
     { path: "/workspace/marketing/promocoes", label: "Ofertas", icon: Flame },
     { path: "/workspace/marketing/concursos", label: "Sorteios", icon: Ticket },
-    { path: "/workspace/marketing/anuncios", label: "Anúncios", icon: Megaphone },
+    { path: "/workspace/match-time", label: "MatchTime", icon: Flame },
+    { path: "/workspace/marketing/afiliados", label: "Afiliados", icon: Coins },
+    { path: "/workspace/marketing/patrocinadores", label: "Patrocinadores", icon: Megaphone },
+    { path: "/workspace/marketing/fidelidade", label: "Fidelidade", icon: Award },
+    { path: "/workspace/marketing/gift-cards", label: "Gift Cards", icon: Gift },
+    { path: "/workspace/marketing/pixels", label: "Pixels", icon: Target },
+    { path: "/workspace/marketing/telemetria", label: "Telemetria", icon: Target },
+    { path: "/workspace/marketing/formularios", label: "Formulários", icon: FileText },
+    { path: "/workspace/marketing/briefing", label: "Briefing IA", icon: Bot },
     { path: "/workspace/marketing/social", label: "Social", icon: Share2 },
   ],
 };
@@ -348,8 +529,8 @@ const GROUP_JOBS: NavGroup = {
   section: "niche",
   items: [
     { path: "/workspace/empregos", label: "Vagas", icon: Briefcase },
+    { path: "/workspace/empregos/novo", label: "Nova Vaga", icon: Plus },
     { path: "/workspace/empregos/candidatos", label: "Candidaturas", icon: Users },
-    { path: "/workspace/curriculo/editor", label: "Currículos", icon: FileText },
     { path: "/workspace/clientes", label: "Talentos", icon: Users },
     { path: "/workspace/marketing/vitrine", label: "Carreiras", icon: Eye },
   ],
@@ -391,7 +572,7 @@ const GROUP_PET: NavGroup = {
     { path: "/workspace/agenda", label: "Estética Pet", icon: Calendar },
     { path: "/workspace/agenda/servicos", label: "Vacinas", icon: HeartPulse },
     { path: "/workspace/catalogo/produtos", label: "Produtos Pet", icon: Package },
-    { path: "/workspace/pdv", label: "Frente de Caixa (PDV)", icon: Store },
+    { path: "/workspace/pdv", label: "Caixa PDV", icon: Store },
     { path: "/workspace/clientes", label: "Tutores", icon: Users },
   ],
 };
@@ -409,7 +590,7 @@ const GROUP_SUPERMARKET: NavGroup = {
     { path: "/workspace/estoque/alertas", label: "Validades", icon: AlertTriangle },
     { path: "/workspace/pedidos/expedicao", label: "Separação", icon: PackageCheck },
     { path: "/workspace/pedidos/frota", label: "Entregas", icon: Truck },
-    { path: "/workspace/pdv", label: "Frente de Caixa (PDV)", icon: Store },
+    { path: "/workspace/pdv", label: "Caixa PDV", icon: Store },
   ],
 };
 
@@ -423,7 +604,7 @@ const GROUP_PHARMACY: NavGroup = {
     { path: "/workspace/catalogo/produtos", label: "Medicamentos", icon: Package },
     { path: "/workspace/pedidos", label: "Receituários", icon: ClipboardList },
     { path: "/workspace/pedidos/frota", label: "Tele-Entrega", icon: Truck },
-    { path: "/workspace/pdv", label: "Frente de Caixa (PDV)", icon: Store },
+    { path: "/workspace/pdv", label: "Caixa PDV", icon: Store },
     { path: "/workspace/clientes", label: "Pacientes", icon: Users },
   ],
 };
@@ -465,7 +646,7 @@ const GROUP_WHOLESALE: NavGroup = {
   items: [
     { path: "/workspace/catalogo/produtos", label: "Atacado", icon: Package },
     { path: "/workspace/catalogo/tabelas", label: "Tabelas PJ", icon: FileSpreadsheet },
-    { path: "/workspace/b2b", label: "Central B2B (CNPJ)", icon: Building2 },
+    { path: "/workspace/b2b", label: "Empresas B2B", icon: Building2 },
     { path: "/workspace/orcamentos", label: "Cotações", icon: FileText },
     { path: "/workspace/pedidos", label: "Faturamento", icon: ShoppingBag },
     { path: "/workspace/clientes", label: "Distribuidores", icon: Users },
@@ -479,38 +660,52 @@ const GROUP_COMMERCIAL_SALES: NavGroup = {
   icon: Users,
   section: "corporate",
   items: [
-    { path: "/workspace/clientes", label: "Clientes", icon: Users },
     { path: "/workspace/crm", label: "CRM", icon: Kanban },
     { path: "/workspace/comercial", label: "Funil", icon: Kanban },
-    { path: "/workspace/atendimento", label: "Conversas", icon: MessageSquare },
     { path: "/workspace/orcamentos", label: "Orçamentos", icon: FileText },
-    { path: "/workspace/pdv", label: "Frente de Caixa (PDV)", icon: Store },
+    { path: "/workspace/pdv", label: "Caixa PDV", icon: Store },
     { path: "/workspace/pedidos", label: "Vendas", icon: ShoppingBag },
   ],
 };
 
 const GROUP_MARKETING_VITRINE: NavGroup = {
   id: "marketing",
-  label: "Marketing",
-  icon: Megaphone,
+  label: "Vitrine & App",
+  icon: LayoutTemplate,
   section: "corporate",
   items: [
-    { path: "/workspace/marketing/vitrine", label: "Vitrine", icon: LayoutGrid },
-    { path: "/workspace/estudio", label: "Estúdio Criativo", icon: Palette },
+    { path: "/workspace/configuracoes/pwa", label: "App Oficial & Catálogo", icon: LayoutGrid },
+    { path: "/workspace/marketing/vitrine", label: "Páginas & Vitrines", icon: LayoutTemplate },
+    { path: "/workspace/builder", label: "Construtor Avançado (Omni)", icon: LayoutTemplate },
     { path: "/workspace/marketing/brand-kit", label: "Brand Kit", icon: Palette },
     { path: "/workspace/cms/paginas", label: "Páginas", icon: FileText },
     { path: "/workspace/cms/stories", label: "Stories", icon: Flame },
-    { path: "/workspace/marketing/stories", label: "Stories de Marketing", icon: Flame },
     { path: "/workspace/cms/avaliacoes", label: "Avaliações", icon: Star },
     { path: "/workspace/cms/navegacao", label: "Navegação", icon: Navigation },
     { path: "/workspace/marketing/hotpages", label: "Hotpages", icon: LayoutTemplate },
-    { path: "/workspace/marketing/studio", label: "Studio", icon: Palette },
     { path: "/workspace/cms/bio", label: "Link Bio", icon: Link2 },
+    { path: "/workspace/marketing/publicacoes", label: "Publicações", icon: Newspaper },
+    { path: "/workspace/mural/novo", label: "Novo no Mural", icon: PenTool },
+  ],
+};
+
+const GROUP_MARKETING_GLOBAL: NavGroup = {
+  id: "marketing-growth",
+  label: "Marketing & Campanhas",
+  icon: TrendingUp,
+  section: "corporate",
+  items: [
+    { path: "/workspace/marketing/anuncios", label: "Anúncios", icon: Megaphone },
+    { path: "/workspace/estudio", label: "Estúdio Criativo", icon: Palette },
+    { path: "/workspace/marketing/studio", label: "Studio de Artes", icon: Palette },
+    { path: "/workspace/cms/calendario", label: "Calendário Editorial", icon: Calendar },
+    { path: "/workspace/marketing/stories", label: "Stories de Marketing", icon: Flame },
     { path: "/workspace/marketing/banners", label: "Banners", icon: ImageIcon },
     { path: "/workspace/marketing/encartes", label: "Encartes", icon: Flame },
     { path: "/workspace/marketing/carrinhos", label: "Abandonos", icon: ShoppingCart },
     { path: "/workspace/marketing/promocoes", label: "Promoções", icon: Flame },
     { path: "/workspace/marketing/concursos", label: "Sorteios", icon: Ticket },
+    { path: "/workspace/match-time", label: "MatchTime", icon: Flame },
     { path: "/workspace/marketing/afiliados", label: "Afiliados", icon: Coins },
     { path: "/workspace/marketing/patrocinadores", label: "Patrocinadores", icon: Megaphone },
     { path: "/workspace/marketing/fidelidade", label: "Fidelidade", icon: Award },
@@ -518,14 +713,9 @@ const GROUP_MARKETING_VITRINE: NavGroup = {
     { path: "/workspace/marketing/pixels", label: "Pixels", icon: Target },
     { path: "/workspace/marketing/telemetria", label: "Telemetria", icon: Target },
     { path: "/workspace/marketing/formularios", label: "Formulários", icon: FileText },
-    { path: "/workspace/marketing/publicacoes", label: "Publicações", icon: Newspaper },
-    { path: "/workspace/mural/novo", label: "Novo no Mural", icon: PenTool },
     { path: "/workspace/marketing/briefing", label: "Briefing IA", icon: Bot },
-    { path: "/workspace/marketing/anuncios", label: "Anúncios", icon: Megaphone },
-    { path: "/workspace/integracoes/marketplaces", label: "Marketplaces", icon: Globe },
+    { path: "/workspace/integracoes/marketplaces", label: "Canais de Venda Externos", icon: Globe },
     { path: "/workspace/marketing/social", label: "Social", icon: Share2 },
-    { path: "/workspace/cms/calendario", label: "Calendário", icon: Calendar },
-    { path: "/workspace/master/influencers", label: "Influenciadores", icon: Users },
   ],
 };
 
@@ -535,14 +725,115 @@ const GROUP_LOGISTICS_EXPEDITION: NavGroup = {
   icon: Truck,
   section: "corporate",
   items: [
-    { path: "/workspace/pedidos/expedicao", label: "Expedição", icon: Package },
-    { path: "/workspace/pedidos/frota", label: "Despacho & Motoboys", icon: Truck },
+    { path: "/workspace/pedidos/expedicao", label: "Separação e Envio", icon: Package },
+    { path: "/workspace/pedidos/frota", label: "Despacho Local", icon: Truck },
     { path: "/workspace/pedidos/entregadores", label: "Entregadores", icon: Users },
-    { path: "/workspace/pedidos/trocas", label: "Trocas", icon: ArrowRightLeft },
-    { path: "/workspace/logistica/pudo", label: "Pontos PUDO", icon: MapPin },
-    { path: "/workspace/logistica/tabelas", label: "Tabelas", icon: Navigation },
-    { path: "/workspace/logistica/faturas", label: "CT-e", icon: Receipt },
-    { path: "/workspace/configuracoes/fretes/cotacoes", label: "Cotações", icon: Calculator },
+    { path: "/workspace/pedidos/trocas", label: "Trocas e Devoluções", icon: ArrowRightLeft },
+    { path: "/workspace/logistica/pudo", label: "Pontos de Coleta", icon: MapPin },
+    { path: "/workspace/logistica/tabelas", label: "Tabelas de Frete", icon: Navigation },
+    { path: "/workspace/logistica/faturas", label: "Faturas de Frete", icon: Receipt },
+    { path: "/workspace/configuracoes/fretes/cotacoes", label: "Cotações de Frete", icon: Calculator },
+  ],
+};
+
+const GROUP_LOCAL_DELIVERY: NavGroup = {
+  id: "logistics-local-delivery",
+  label: "Entregas",
+  icon: Truck,
+  section: "corporate",
+  items: [
+    { path: "/workspace/pedidos/frota", label: "Despacho Local", icon: Truck },
+    { path: "/workspace/pedidos/entregadores", label: "Entregadores", icon: Users },
+    { path: "/workspace/pedidos/tempo-preparo", label: "Tempo de Preparo", icon: Clock },
+    { path: "/workspace/logistica/tabelas", label: "Taxas de Entrega", icon: MapPin },
+  ],
+};
+
+const GROUP_SUPERMARKET_DELIVERY: NavGroup = {
+  id: "logistics-supermarket",
+  label: "Entregas",
+  icon: Truck,
+  section: "corporate",
+  items: [
+    { path: "/workspace/pedidos/expedicao", label: "Separação de Pedidos", icon: Package },
+    { path: "/workspace/pedidos/frota", label: "Despacho Local", icon: Truck },
+    { path: "/workspace/pedidos/entregadores", label: "Entregadores", icon: Users },
+    { path: "/workspace/logistica/tabelas", label: "Taxas por Bairro", icon: Navigation },
+    { path: "/workspace/estoque/alertas", label: "Reposição de Gôndola", icon: AlertTriangle },
+  ],
+};
+
+const GROUP_SERVICES_SUPPLIES: NavGroup = {
+  id: "logistics-services",
+  label: "Insumos",
+  icon: Boxes,
+  section: "corporate",
+  items: [
+    { path: "/workspace/estoque", label: "Materiais e Insumos", icon: Boxes },
+    { path: "/workspace/estoque/alertas", label: "Reposição", icon: AlertTriangle },
+    { path: "/workspace/estoque/movimentos", label: "Movimentações", icon: ArrowDownUp },
+    { path: "/workspace/configuracoes/parceiros", label: "Fornecedores", icon: Building2 },
+  ],
+};
+
+const GROUP_PROPERTY_INSPECTIONS: NavGroup = {
+  id: "logistics-properties",
+  label: "Vistorias",
+  icon: Wrench,
+  section: "corporate",
+  items: [
+    { path: "/workspace/imoveis/manutencoes", label: "Vistorias e Reparos", icon: Wrench },
+    { path: "/workspace/ordens-servico", label: "Ordens de Serviço", icon: ClipboardList },
+    { path: "/workspace/agenda", label: "Agenda de Visitas", icon: Calendar },
+  ],
+};
+
+const GROUP_LEGAL_DEADLINES: NavGroup = {
+  id: "logistics-legal",
+  label: "Prazos",
+  icon: Calendar,
+  section: "corporate",
+  items: [
+    { path: "/workspace/agenda", label: "Audiências e Prazos", icon: Calendar },
+    { path: "/workspace/tarefas", label: "Diligências", icon: ClipboardList },
+    { path: "/workspace/notificacoes", label: "Intimações", icon: Bell },
+  ],
+};
+
+const GROUP_FLEET_OPERATIONS: NavGroup = {
+  id: "logistics-fleet",
+  label: "Operação de Pátio",
+  icon: Wrench,
+  section: "corporate",
+  items: [
+    { path: "/workspace/ordens-servico", label: "Ordens de Serviço", icon: Wrench },
+    { path: "/workspace/agenda", label: "Agendamentos", icon: Calendar },
+    { path: "/workspace/estoque", label: "Peças e Insumos", icon: Boxes },
+    { path: "/workspace/configuracoes/parceiros", label: "Fornecedores", icon: Building2 },
+  ],
+};
+
+const GROUP_EVENTS_OPERATIONS: NavGroup = {
+  id: "logistics-events",
+  label: "Portaria",
+  icon: UserCheck,
+  section: "corporate",
+  items: [
+    { path: "/workspace/eventos", label: "Portaria e Check-in", icon: Ticket },
+    { path: "/workspace/estoque", label: "Insumos de Bar", icon: Boxes },
+    { path: "/workspace/configuracoes/parceiros", label: "Fornecedores", icon: Building2 },
+  ],
+};
+
+const GROUP_OPERATIONS_SUPPORT: NavGroup = {
+  id: "logistics-operations",
+  label: "Operação",
+  icon: Calendar,
+  section: "corporate",
+  items: [
+    { path: "/workspace/agenda", label: "Cronograma e Agenda", icon: Calendar },
+    { path: "/workspace/tarefas", label: "Demandas", icon: ClipboardList },
+    { path: "/workspace/configuracoes/parceiros", label: "Parceiros", icon: Building2 },
   ],
 };
 
@@ -552,11 +843,9 @@ const GROUP_FINANCE_CLEAN: NavGroup = {
   icon: Banknote,
   section: "corporate",
   items: [
-    { path: "/workspace/financeiro", label: "Visão Financeira", icon: Banknote },
-    { path: "/workspace/financeiro/caixa", label: "Caixa", icon: Banknote },
+    { path: "/workspace/financeiro/caixa", label: "Caixa e Visão Financeira", icon: Banknote },
     { path: "/workspace/financeiro/caixa/lancamentos", label: "Lançamentos", icon: Receipt },
     { path: "/workspace/financeiro/caixa/turnos", label: "Turnos", icon: Clock },
-    { path: "/workspace/relatorios", label: "Relatórios", icon: FileSpreadsheet },
     { path: "/workspace/relatorios/metas", label: "Metas", icon: Target },
     { path: "/workspace/financeiro/pagamentos", label: "Repasses", icon: DollarSign },
     { path: "/workspace/financeiro/contas-pagar", label: "Contas a Pagar", icon: Receipt },
@@ -564,11 +853,8 @@ const GROUP_FINANCE_CLEAN: NavGroup = {
     { path: "/workspace/financeiro/faturas", label: "Faturas", icon: Receipt },
     { path: "/workspace/financeiro/comprovantes", label: "Comprovantes", icon: ShieldCheck },
     { path: "/workspace/financeiro/relatorios-canal", label: "DRE", icon: FileSpreadsheet },
-    { path: "/workspace/financeiro/afiliados", label: "Afiliados", icon: Coins },
-    { path: "/workspace/afiliados/conciliacao", label: "Conciliação Afiliados", icon: Receipt },
-    { path: "/workspace/financeiro/funcionarios", label: "Pagamentos de Funcionários", icon: Users },
-    { path: "/workspace/tokens", label: "Tokens", icon: Coins },
-    { path: "/workspace/rh/folha", label: "Folha de Pagamento (RH)", icon: Wallet },
+    { path: "/workspace/financeiro/afiliados", label: "Repasses de Afiliados", icon: Coins },
+    { path: "/workspace/afiliados/conciliacao", label: "Conciliação de Afiliados", icon: Receipt },
   ],
 };
 
@@ -581,23 +867,46 @@ const GROUP_FISCAL_ACCOUNTING: NavGroup = {
   items: [
     { path: "/workspace/fiscal/nfe", label: "Notas Fiscais", icon: Receipt },
     { path: "/workspace/contador", label: "Contabilidade", icon: FileSpreadsheet },
-    { path: "/workspace/contratos", label: "Contratos", icon: FileText },
-    { path: "/workspace/licitacoes", label: "Licitações B2G", icon: Scale },
+  ],
+};
+
+const GROUP_CONTRACTS_GLOBAL: NavGroup = {
+  id: "contracts-global",
+  label: "Contratos",
+  icon: FileSignature,
+  section: "corporate",
+  items: [
+    { path: "/workspace/contratos", label: "Contratos", icon: FileSignature },
+    { path: "/workspace/contratos/novo", label: "Novo Contrato", icon: Plus },
+    { path: "/workspace/captacao/ndas", label: "NDAs e Sigilo", icon: Lock },
+  ],
+};
+
+const GROUP_B2B_PROCUREMENT: NavGroup = {
+  id: "b2b-procurement",
+  label: "Licitações e B2B",
+  icon: Scale,
+  section: "corporate",
+  items: [
+    { path: "/workspace/b2b", label: "Compras B2B", icon: Briefcase },
+    { path: "/workspace/licitacoes", label: "Licitações", icon: Scale },
+    { path: "/workspace/empresa/viagens", label: "Viagens da Empresa", icon: Building2 },
   ],
 };
 
 const GROUP_TEAM_RH: NavGroup = {
   id: "team-rh",
-  label: "RH & DP",
+  label: "Gente & Gestão (RH/DP)",
   icon: Users,
   section: "corporate",
   items: [
-    { path: "/workspace/configuracoes/equipe", label: "Colaboradores & Dossiês", icon: Users },
+    { path: "/workspace/rh", label: "Painel & Colaboradores", icon: Users },
+    { path: "/workspace/rh/ponto", label: "Ponto Eletrônico", icon: Clock },
     { path: "/workspace/rh/folha", label: "Folha de Pagamento", icon: Wallet },
-    { path: "/workspace/rh/ponto", label: "Ponto & Banco de Horas", icon: Clock },
+    { path: "/workspace/rh/compliance", label: "Compliance & Documentos", icon: FileText },
+    { path: "/workspace/configuracoes/equipe", label: "Acessos & Permissões", icon: ShieldCheck },
+    { path: "/workspace/financeiro/funcionarios", label: "Salários & Pagamentos", icon: Users },
     { path: "/workspace/financeiro/comissoes", label: "Comissões", icon: Target },
-    { path: "/workspace/rh/compliance", label: "Compliance & Termos", icon: ShieldCheck },
-    { path: "/workspace/configuracoes/sessoes", label: "Sessões", icon: ShieldCheck },
   ],
 };
 
@@ -614,7 +923,7 @@ const GROUP_DONATIONS_CAPTACAO: NavGroup = {
   ],
 };
 
-import { getNicheSemantics } from "./niche-semantics";
+import { getNicheSemantics } from "./niches/niche-semantics";
 
 
 const GROUP_SUPPORT_DESK: NavGroup = {
@@ -623,11 +932,10 @@ const GROUP_SUPPORT_DESK: NavGroup = {
   icon: LifeBuoy,
   section: "corporate",
   items: [
-    { path: "/workspace/suporte", label: "Atendimento", icon: LifeBuoy },
-    { path: "/workspace/avaliacoes", label: "Avaliações & NPS", icon: Star },
-    { path: "/workspace/pedidos/trocas", label: "Trocas & Garantias", icon: ArrowRightLeft },
-    { path: "/workspace/qualidade", label: "Qualidade & SLA", icon: Award },
-    { path: "/workspace/notificacoes", label: "Alertas Operacionais", icon: Bell },
+    { path: "/workspace/suporte", label: "Suporte (Tickets)", icon: LifeBuoy },
+    { path: "/workspace/avaliacoes", label: "Avaliações", icon: Star },
+    { path: "/workspace/qualidade", label: "Qualidade", icon: Award },
+    { path: "/workspace/notificacoes", label: "Alertas", icon: Bell },
   ],
 };
 
@@ -637,34 +945,56 @@ const GROUP_GOVERNANCE_AUDIT: NavGroup = {
   icon: ShieldCheck,
   section: "corporate",
   items: [
-    { path: "/workspace/configuracoes/conformidade", label: "Marketplace Oficial", icon: ShieldCheck },
-    { path: "/workspace/moderacao", label: "Moderação", icon: ShieldAlert },
-    { path: "/workspace/moderacao/kyc", label: "Auditoria KYC", icon: ShieldCheck },
+    { path: "/workspace/configuracoes/conformidade", label: "Conformidade Fiscal", icon: ShieldCheck },
     { path: "/workspace/qualidade", label: "Qualidade", icon: Award },
   ],
 };
 
+/**
+ * Rotas isoladas exclusivamente para o Painel Admin Master (/admin-master/*).
+ * Jamais devem ser renderizadas na barra lateral operacional do lojista (/workspace/*).
+ */
+export const ADMIN_MASTER_ISOLATED_ROUTES = [
+  { path: "/workspace/design-system", redirectTo: "/admin-master/marca" },
+  { path: "/workspace/moderacao", redirectTo: "/admin-master/denuncias" },
+  { path: "/workspace/moderacao/kyc", redirectTo: "/admin-master/kyc" },
+  { path: "/workspace/master/influencers", redirectTo: "/admin-master/curadoria" },
+] as const;
+
+/**
+ * Rotas legadas de compatibilidade mantidas apenas para redirect de URLs antigas;
+ * menus e catálogos de ferramentas apontam diretamente para os destinos canônicos.
+ */
+export const WORKSPACE_REDIRECT_COMPAT_ROUTES = [
+  { path: "/workspace/catalogo", redirectTo: "/workspace/catalogo/produtos" },
+  { path: "/workspace/turismo/propostas/novo", redirectTo: "/workspace/turismo/propostas" },
+  { path: "/workspace/pedidos/gestor", redirectTo: "/workspace/pedidos" },
+  { path: "/workspace/reservas", redirectTo: "/workspace/pdv/comandas" },
+  { path: "/workspace/curriculo/editor", redirectTo: "/workspace/empregos" },
+  { path: "/workspace/financeiro", redirectTo: "/workspace/financeiro/caixa" },
+  { path: "/workspace/configuracoes/loja", redirectTo: "/workspace/configuracoes" },
+  { path: "/workspace/lojas", redirectTo: "/auth/portal-selector" },
+] as const;
+
 const GROUP_SETTINGS: NavGroup = {
   id: "settings",
-  label: "Ajustes",
+  label: "Configurações",
   icon: Settings,
   section: "corporate",
   items: [
-    { path: "/workspace/configuracoes", label: "Geral", icon: Settings },
-    { path: "/workspace/configuracoes/loja", label: "Perfil da Loja", icon: Store },
-    { path: "/workspace/configuracoes/planos", label: "Plano e Módulos", icon: Layers },
-    { path: "/workspace/design-system", label: "Design System", icon: Palette },
-    { path: "/workspace/lojas", label: "Minhas Lojas", icon: Building2 },
-    { path: "/workspace/configuracoes/conformidade", label: "Marketplace Oficial", icon: ShieldCheck },
-    { path: "/workspace/configuracoes/ai", label: "Chaves IA", icon: Zap },
-    { path: "/workspace/configuracoes/pwa", label: "Aplicativo PWA", icon: Smartphone },
-    { path: "/workspace/configuracoes/privacidade-loja", label: "Privacidade", icon: Lock },
-    { path: "/workspace/configuracoes/sessoes", label: "Auditoria", icon: ShieldCheck },
-    { path: "/workspace/integracoes/marketplaces", label: "Marketplaces", icon: Globe },
-    { path: "/workspace/configuracoes/inteligencia-artificial", label: "Automação", icon: Bot },
+    { path: "/workspace/configuracoes", label: "Dados da Empresa", icon: Settings },
+    { path: "/workspace/configuracoes/planos", label: "Planos & Módulos", icon: Layers },
     { path: "/workspace/configuracoes/integracoes", label: "Integrações", icon: Link2 },
+    { path: "/workspace/extensoes", label: "Extensões", icon: Layers },
+    { path: "/workspace/configuracoes/pwa", label: "Domínios & App", icon: Smartphone },
+    { path: "/workspace/configuracoes/privacidade-loja", label: "Privacidade", icon: Lock },
+    { path: "/workspace/configuracoes/conformidade", label: "Conformidade Fiscal", icon: ShieldCheck },
+    { path: "/workspace/configuracoes/ai", label: "Chaves IA (BYOK)", icon: Zap },
+    { path: "/workspace/configuracoes/inteligencia-artificial", label: "Governança de IA", icon: Bot },
+    { path: "/workspace/configuracoes/sessoes", label: "Sessões e Acessos", icon: ShieldCheck },
     { path: "/workspace/automacoes", label: "Automações", icon: Zap },
-    { path: "/workspace/configuracoes/parceiros", label: "Fornecedores", icon: Building2 },
+    { path: "/workspace/configuracoes/parceiros", label: "Parceiros", icon: Building2 },
+    { path: "/workspace/onboarding", label: "Ativação", icon: ListChecks },
   ],
 };
 
@@ -678,17 +1008,21 @@ export function resolveWorkspaceNavigation(
   if (options?.isMasterMode) {
     return [
       GROUP_OVERVIEW,
+      GROUP_ACTIVATION,
       GROUP_MASTER_TASKS,
       GROUP_CRM_CLIENTS,
       GROUP_TURISMO_CRM,
       GROUP_MASTER_INBOX,
       GROUP_WHATSAPP_AUTOMATIONS,
       GROUP_AGENTIC_INTELLIGENCE,
+      GROUP_TURISMO_INTELLIGENCE,
       GROUP_COMMERCIAL_SALES,
+      GROUP_B2B_PROCUREMENT,
+      GROUP_CONTRACTS_GLOBAL,
       GROUP_TURISMO_COMMERCIAL,
+      GROUP_TURISMO_CONTRACTS,
       GROUP_TURISMO_OPERATIONS,
-      GROUP_TURISMO_BOARDING,
-      GROUP_TURISMO_CATALOG,
+      GROUP_TURISMO_FINANCE,
       GROUP_GASTRO_CATALOG,
       GROUP_GASTRO_ORDERS,
       GROUP_RETAIL_CATALOG,
@@ -697,10 +1031,16 @@ export function resolveWorkspaceNavigation(
       GROUP_SERVICES_CATALOG,
       GROUP_RENTAL_EVENTS,
       GROUP_TECH_REPAIR,
+      GROUP_AUTOMOTIVE_WORKSHOP,
+      GROUP_ACCOUNTING,
       GROUP_LEGAL,
+      GROUP_LEGAL_CATALOG,
       GROUP_REAL_ESTATE,
       GROUP_JOBS,
+      GROUP_JOBS_CATALOG,
       GROUP_EVENTS_TICKETS,
+      GROUP_EVENTS_CATALOG,
+      GROUP_TECH_CATALOG,
       GROUP_VEHICLES,
       GROUP_PET,
       GROUP_SUPERMARKET,
@@ -709,7 +1049,17 @@ export function resolveWorkspaceNavigation(
       GROUP_EDUCATION,
       GROUP_WHOLESALE,
       GROUP_MARKETING_VITRINE,
+      GROUP_MARKETING_GLOBAL,
+      GROUP_TURISMO_STRATEGY,
       GROUP_LOGISTICS_EXPEDITION,
+      GROUP_LOCAL_DELIVERY,
+      GROUP_SUPERMARKET_DELIVERY,
+      GROUP_SERVICES_SUPPLIES,
+      GROUP_PROPERTY_INSPECTIONS,
+      GROUP_LEGAL_DEADLINES,
+      GROUP_FLEET_OPERATIONS,
+      GROUP_EVENTS_OPERATIONS,
+      GROUP_OPERATIONS_SUPPORT,
       GROUP_SUPPORT_DESK,
       GROUP_GOVERNANCE_AUDIT,
       GROUP_FINANCE_CLEAN,
@@ -720,27 +1070,169 @@ export function resolveWorkspaceNavigation(
     ];
   }
 
-  const semantics = getNicheSemantics(storeData);
+  const brandOrigin = String(
+    storeData?.brand_origin || storeData?.settings?.brand_origin || "",
+  )
+    .trim()
+    .toLowerCase();
+
+  const effectiveStoreForNiche =
+    brandOrigin &&
+    brandOrigin !== "waesy" &&
+    brandOrigin !== "waesy_studio" &&
+    !storeData?.primary_niche_id &&
+    !storeData?.segment
+      ? {
+          ...(storeData || {}),
+          segment:
+            brandOrigin === "turis"
+              ? "tourism"
+              : brandOrigin === "wider" || brandOrigin === "tableway"
+                ? "gastronomy"
+                : brandOrigin === "wowbook"
+                  ? "beauty_salon"
+                  : brandOrigin === "juris" || brandOrigin === "lexcloud"
+                    ? "law_firm"
+                    : brandOrigin === "eventio" || brandOrigin === "passhub"
+                      ? "events"
+                      : brandOrigin === "talentlink"
+                        ? "jobs"
+                        : brandOrigin === "waesy_news"
+                          ? "news"
+                          : brandOrigin === "autocenter"
+                            ? "automotive"
+                            : brandOrigin === "imobiliaria"
+                              ? "real_estate"
+                              : brandOrigin === "store" || brandOrigin === "varejo" || brandOrigin === "mercado"
+                                ? "retail"
+                                : "services",
+        }
+      : storeData;
+
+  const semantics = getNicheSemantics(effectiveStoreForNiche);
+  const unifiedNicheId = resolveUnifiedNicheId(effectiveStoreForNiche);
+  const storeCaps =
+    storeData &&
+    typeof storeData === "object" &&
+    (storeData.vertical_sku || storeData.subscription_status || storeData.quota_overrides)
+      ? resolveStoreWorkspaceCapabilities(storeData)
+      : null;
   let rawGroups: NavGroup[] = [];
 
-  switch (semantics.nicheId) {
+  if (brandOrigin === "signflow") {
+    rawGroups = [
+      GROUP_OVERVIEW,
+      GROUP_MASTER_TASKS,
+      GROUP_CRM_CLIENTS,
+      GROUP_CONTRACTS_GLOBAL,
+      GROUP_B2B_PROCUREMENT,
+      GROUP_MASTER_INBOX,
+      GROUP_FINANCE_CLEAN,
+      GROUP_TEAM_RH,
+      GROUP_AGENTIC_INTELLIGENCE,
+      GROUP_SETTINGS,
+    ];
+  } else if (brandOrigin === "omnipage") {
+    rawGroups = [
+      GROUP_OVERVIEW,
+      GROUP_MASTER_TASKS,
+      GROUP_CRM_CLIENTS,
+      GROUP_MARKETING_VITRINE,
+      GROUP_MARKETING_GLOBAL,
+      GROUP_TURISMO_STRATEGY,
+      GROUP_COMMERCIAL_SALES,
+      GROUP_MASTER_INBOX,
+      GROUP_FINANCE_CLEAN,
+      GROUP_AGENTIC_INTELLIGENCE,
+      GROUP_SETTINGS,
+    ];
+  } else if (brandOrigin === "talk") {
+    rawGroups = [
+      GROUP_OVERVIEW,
+      GROUP_MASTER_INBOX,
+      GROUP_TALK_CRM,
+      GROUP_WHATSAPP_AUTOMATIONS,
+      GROUP_COMMERCIAL_SALES,
+      GROUP_CONTRACTS_GLOBAL,
+      GROUP_MASTER_TASKS,
+      GROUP_SUPPORT_DESK,
+      GROUP_AGENTIC_INTELLIGENCE,
+      GROUP_SETTINGS,
+    ];
+  } else if (brandOrigin === "waesy_copilot" || brandOrigin === "copilot") {
+    rawGroups = [
+      GROUP_OVERVIEW,
+      GROUP_MASTER_TASKS,
+      GROUP_AGENTIC_INTELLIGENCE,
+      GROUP_CRM_CLIENTS,
+      GROUP_SETTINGS,
+    ];
+  } else if (unifiedNicheId === "automotive" || brandOrigin === "autocenter") {
+    rawGroups = [
+      GROUP_OVERVIEW,
+      GROUP_MASTER_TASKS,
+      GROUP_CRM_CLIENTS,
+      GROUP_MASTER_INBOX,
+      GROUP_WHATSAPP_AUTOMATIONS,
+      GROUP_AUTOMOTIVE_WORKSHOP,
+      GROUP_VEHICLES,
+      GROUP_COMMERCIAL_SALES,
+      GROUP_B2B_PROCUREMENT,
+      GROUP_CONTRACTS_GLOBAL,
+      GROUP_MARKETING_VITRINE,
+      GROUP_MARKETING_GLOBAL,
+      GROUP_TURISMO_STRATEGY,
+      GROUP_FLEET_OPERATIONS,
+      GROUP_SUPPORT_DESK,
+      GROUP_FINANCE_CLEAN,
+      GROUP_FISCAL_ACCOUNTING,
+      GROUP_TEAM_RH,
+      GROUP_AGENTIC_INTELLIGENCE,
+      GROUP_SETTINGS,
+    ];
+  } else if (unifiedNicheId === "accounting") {
+    rawGroups = [
+      GROUP_OVERVIEW,
+      GROUP_MASTER_TASKS,
+      GROUP_CRM_CLIENTS,
+      GROUP_MASTER_INBOX,
+      GROUP_WHATSAPP_AUTOMATIONS,
+      GROUP_ACCOUNTING,
+      GROUP_COMMERCIAL_SALES,
+      GROUP_B2B_PROCUREMENT,
+      GROUP_CONTRACTS_GLOBAL,
+      GROUP_MARKETING_VITRINE,
+      GROUP_MARKETING_GLOBAL,
+      GROUP_TURISMO_STRATEGY,
+      GROUP_SUPPORT_DESK,
+      GROUP_FINANCE_CLEAN,
+      GROUP_FISCAL_ACCOUNTING,
+      GROUP_TEAM_RH,
+      GROUP_AGENTIC_INTELLIGENCE,
+      GROUP_SETTINGS,
+    ];
+  } else switch (semantics.nicheId) {
     case "tourism":
       rawGroups = [
         GROUP_OVERVIEW,
         GROUP_MASTER_TASKS,
         GROUP_TURISMO_COMMERCIAL,
-        GROUP_TURISMO_CRM,
         GROUP_TURISMO_OPERATIONS,
-        GROUP_TURISMO_BOARDING,
-        GROUP_TURISMO_CATALOG,
-        GROUP_TURISMO_MARKETING,
+        GROUP_TURISMO_CRM,
         GROUP_MASTER_INBOX,
         GROUP_WHATSAPP_AUTOMATIONS,
-        GROUP_SUPPORT_DESK,
+        GROUP_TURISMO_FINANCE,
         GROUP_FINANCE_CLEAN,
+        GROUP_CONTRACTS_GLOBAL,
+        GROUP_TURISMO_CONTRACTS,
         GROUP_FISCAL_ACCOUNTING,
-        GROUP_TEAM_RH,
+        GROUP_TURISMO_STRATEGY,
+        GROUP_TURISMO_MARKETING,
+        GROUP_TURISMO_GROWTH,
+        GROUP_SUPPORT_DESK,
         GROUP_AGENTIC_INTELLIGENCE,
+        GROUP_TURISMO_INTELLIGENCE,
+        GROUP_TEAM_RH,
         GROUP_SETTINGS,
       ];
       break;
@@ -751,10 +1243,14 @@ export function resolveWorkspaceNavigation(
         GROUP_MASTER_TASKS,
         GROUP_CRM_CLIENTS,
         GROUP_MASTER_INBOX,
+        GROUP_WHATSAPP_AUTOMATIONS,
+        GROUP_CONTRACTS_GLOBAL,
         GROUP_GASTRO_CATALOG,
         GROUP_GASTRO_ORDERS,
         GROUP_MARKETING_VITRINE,
-        GROUP_LOGISTICS_EXPEDITION,
+      GROUP_MARKETING_GLOBAL,
+      GROUP_TURISMO_STRATEGY,
+        GROUP_LOCAL_DELIVERY,
         GROUP_SUPPORT_DESK,
         GROUP_FINANCE_CLEAN,
         GROUP_FISCAL_ACCOUNTING,
@@ -770,11 +1266,16 @@ export function resolveWorkspaceNavigation(
         GROUP_MASTER_TASKS,
         GROUP_CRM_CLIENTS,
         GROUP_MASTER_INBOX,
+        GROUP_WHATSAPP_AUTOMATIONS,
         GROUP_SERVICES_AGENDA,
         GROUP_SERVICES_CATALOG,
         GROUP_COMMERCIAL_SALES,
+        GROUP_B2B_PROCUREMENT,
+        GROUP_CONTRACTS_GLOBAL,
         GROUP_MARKETING_VITRINE,
-        GROUP_LOGISTICS_EXPEDITION,
+      GROUP_MARKETING_GLOBAL,
+      GROUP_TURISMO_STRATEGY,
+        GROUP_SERVICES_SUPPLIES,
         GROUP_SUPPORT_DESK,
         GROUP_FINANCE_CLEAN,
         GROUP_FISCAL_ACCOUNTING,
@@ -790,10 +1291,16 @@ export function resolveWorkspaceNavigation(
         GROUP_MASTER_TASKS,
         GROUP_CRM_CLIENTS,
         GROUP_MASTER_INBOX,
+        GROUP_WHATSAPP_AUTOMATIONS,
         GROUP_LEGAL,
+        GROUP_LEGAL_CATALOG,
         GROUP_COMMERCIAL_SALES,
+        GROUP_B2B_PROCUREMENT,
+        GROUP_CONTRACTS_GLOBAL,
         GROUP_MARKETING_VITRINE,
-        GROUP_LOGISTICS_EXPEDITION,
+      GROUP_MARKETING_GLOBAL,
+      GROUP_TURISMO_STRATEGY,
+        GROUP_LEGAL_DEADLINES,
         GROUP_SUPPORT_DESK,
         GROUP_FINANCE_CLEAN,
         GROUP_FISCAL_ACCOUNTING,
@@ -809,10 +1316,15 @@ export function resolveWorkspaceNavigation(
         GROUP_MASTER_TASKS,
         GROUP_CRM_CLIENTS,
         GROUP_MASTER_INBOX,
+        GROUP_WHATSAPP_AUTOMATIONS,
         GROUP_JOBS,
+        GROUP_JOBS_CATALOG,
         GROUP_COMMERCIAL_SALES,
+        GROUP_CONTRACTS_GLOBAL,
         GROUP_MARKETING_VITRINE,
-        GROUP_LOGISTICS_EXPEDITION,
+      GROUP_MARKETING_GLOBAL,
+      GROUP_TURISMO_STRATEGY,
+        GROUP_OPERATIONS_SUPPORT,
         GROUP_SUPPORT_DESK,
         GROUP_FINANCE_CLEAN,
         GROUP_FISCAL_ACCOUNTING,
@@ -828,10 +1340,14 @@ export function resolveWorkspaceNavigation(
         GROUP_MASTER_TASKS,
         GROUP_CRM_CLIENTS,
         GROUP_MASTER_INBOX,
+        GROUP_WHATSAPP_AUTOMATIONS,
         GROUP_PHARMACY,
         GROUP_COMMERCIAL_SALES,
+        GROUP_CONTRACTS_GLOBAL,
         GROUP_MARKETING_VITRINE,
-        GROUP_LOGISTICS_EXPEDITION,
+      GROUP_MARKETING_GLOBAL,
+      GROUP_TURISMO_STRATEGY,
+        GROUP_LOCAL_DELIVERY,
         GROUP_SUPPORT_DESK,
         GROUP_FINANCE_CLEAN,
         GROUP_FISCAL_ACCOUNTING,
@@ -847,9 +1363,14 @@ export function resolveWorkspaceNavigation(
         GROUP_MASTER_TASKS,
         GROUP_CRM_CLIENTS,
         GROUP_MASTER_INBOX,
+        GROUP_WHATSAPP_AUTOMATIONS,
         GROUP_WHOLESALE,
         GROUP_COMMERCIAL_SALES,
+        GROUP_B2B_PROCUREMENT,
+        GROUP_CONTRACTS_GLOBAL,
         GROUP_MARKETING_VITRINE,
+      GROUP_MARKETING_GLOBAL,
+      GROUP_TURISMO_STRATEGY,
         GROUP_LOGISTICS_EXPEDITION,
         GROUP_SUPPORT_DESK,
         GROUP_FINANCE_CLEAN,
@@ -866,10 +1387,14 @@ export function resolveWorkspaceNavigation(
         GROUP_MASTER_TASKS,
         GROUP_CRM_CLIENTS,
         GROUP_MASTER_INBOX,
+        GROUP_WHATSAPP_AUTOMATIONS,
         GROUP_RENTAL_EVENTS,
         GROUP_COMMERCIAL_SALES,
+        GROUP_CONTRACTS_GLOBAL,
         GROUP_MARKETING_VITRINE,
-        GROUP_LOGISTICS_EXPEDITION,
+      GROUP_MARKETING_GLOBAL,
+      GROUP_TURISMO_STRATEGY,
+        GROUP_PROPERTY_INSPECTIONS,
         GROUP_SUPPORT_DESK,
         GROUP_FINANCE_CLEAN,
         GROUP_FISCAL_ACCOUNTING,
@@ -885,10 +1410,15 @@ export function resolveWorkspaceNavigation(
         GROUP_MASTER_TASKS,
         GROUP_CRM_CLIENTS,
         GROUP_MASTER_INBOX,
+        GROUP_WHATSAPP_AUTOMATIONS,
         GROUP_TECH_REPAIR,
+        GROUP_TECH_CATALOG,
         GROUP_COMMERCIAL_SALES,
+        GROUP_CONTRACTS_GLOBAL,
         GROUP_MARKETING_VITRINE,
-        GROUP_LOGISTICS_EXPEDITION,
+      GROUP_MARKETING_GLOBAL,
+      GROUP_TURISMO_STRATEGY,
+        GROUP_SERVICES_SUPPLIES,
         GROUP_SUPPORT_DESK,
         GROUP_FINANCE_CLEAN,
         GROUP_FISCAL_ACCOUNTING,
@@ -904,10 +1434,14 @@ export function resolveWorkspaceNavigation(
         GROUP_MASTER_TASKS,
         GROUP_CRM_CLIENTS,
         GROUP_MASTER_INBOX,
+        GROUP_WHATSAPP_AUTOMATIONS,
         GROUP_PET,
         GROUP_COMMERCIAL_SALES,
+        GROUP_CONTRACTS_GLOBAL,
         GROUP_MARKETING_VITRINE,
-        GROUP_LOGISTICS_EXPEDITION,
+      GROUP_MARKETING_GLOBAL,
+      GROUP_TURISMO_STRATEGY,
+        GROUP_LOCAL_DELIVERY,
         GROUP_SUPPORT_DESK,
         GROUP_FINANCE_CLEAN,
         GROUP_FISCAL_ACCOUNTING,
@@ -923,10 +1457,14 @@ export function resolveWorkspaceNavigation(
         GROUP_MASTER_TASKS,
         GROUP_CRM_CLIENTS,
         GROUP_MASTER_INBOX,
+        GROUP_WHATSAPP_AUTOMATIONS,
         GROUP_SUPERMARKET,
         GROUP_COMMERCIAL_SALES,
+        GROUP_CONTRACTS_GLOBAL,
         GROUP_MARKETING_VITRINE,
-        GROUP_LOGISTICS_EXPEDITION,
+      GROUP_MARKETING_GLOBAL,
+      GROUP_TURISMO_STRATEGY,
+        GROUP_SUPERMARKET_DELIVERY,
         GROUP_SUPPORT_DESK,
         GROUP_FINANCE_CLEAN,
         GROUP_FISCAL_ACCOUNTING,
@@ -942,10 +1480,15 @@ export function resolveWorkspaceNavigation(
         GROUP_MASTER_TASKS,
         GROUP_CRM_CLIENTS,
         GROUP_MASTER_INBOX,
+        GROUP_WHATSAPP_AUTOMATIONS,
         GROUP_EVENTS_TICKETS,
+        GROUP_EVENTS_CATALOG,
         GROUP_COMMERCIAL_SALES,
+        GROUP_CONTRACTS_GLOBAL,
         GROUP_MARKETING_VITRINE,
-        GROUP_LOGISTICS_EXPEDITION,
+      GROUP_MARKETING_GLOBAL,
+      GROUP_TURISMO_STRATEGY,
+        GROUP_EVENTS_OPERATIONS,
         GROUP_SUPPORT_DESK,
         GROUP_FINANCE_CLEAN,
         GROUP_FISCAL_ACCOUNTING,
@@ -961,10 +1504,15 @@ export function resolveWorkspaceNavigation(
         GROUP_MASTER_TASKS,
         GROUP_CRM_CLIENTS,
         GROUP_MASTER_INBOX,
+        GROUP_WHATSAPP_AUTOMATIONS,
         GROUP_VEHICLES,
         GROUP_COMMERCIAL_SALES,
+        GROUP_B2B_PROCUREMENT,
+        GROUP_CONTRACTS_GLOBAL,
         GROUP_MARKETING_VITRINE,
-        GROUP_LOGISTICS_EXPEDITION,
+      GROUP_MARKETING_GLOBAL,
+      GROUP_TURISMO_STRATEGY,
+        GROUP_FLEET_OPERATIONS,
         GROUP_SUPPORT_DESK,
         GROUP_FINANCE_CLEAN,
         GROUP_FISCAL_ACCOUNTING,
@@ -980,10 +1528,15 @@ export function resolveWorkspaceNavigation(
         GROUP_MASTER_TASKS,
         GROUP_CRM_CLIENTS,
         GROUP_MASTER_INBOX,
+        GROUP_WHATSAPP_AUTOMATIONS,
         GROUP_REAL_ESTATE,
         GROUP_COMMERCIAL_SALES,
+        GROUP_B2B_PROCUREMENT,
+        GROUP_CONTRACTS_GLOBAL,
         GROUP_MARKETING_VITRINE,
-        GROUP_LOGISTICS_EXPEDITION,
+      GROUP_MARKETING_GLOBAL,
+      GROUP_TURISMO_STRATEGY,
+        GROUP_PROPERTY_INSPECTIONS,
         GROUP_SUPPORT_DESK,
         GROUP_FINANCE_CLEAN,
         GROUP_FISCAL_ACCOUNTING,
@@ -999,10 +1552,14 @@ export function resolveWorkspaceNavigation(
         GROUP_MASTER_TASKS,
         GROUP_CRM_CLIENTS,
         GROUP_MASTER_INBOX,
+        GROUP_WHATSAPP_AUTOMATIONS,
         GROUP_EDUCATION,
         GROUP_COMMERCIAL_SALES,
+        GROUP_CONTRACTS_GLOBAL,
         GROUP_MARKETING_VITRINE,
-        GROUP_LOGISTICS_EXPEDITION,
+      GROUP_MARKETING_GLOBAL,
+      GROUP_TURISMO_STRATEGY,
+        GROUP_OPERATIONS_SUPPORT,
         GROUP_SUPPORT_DESK,
         GROUP_FINANCE_CLEAN,
         GROUP_FISCAL_ACCOUNTING,
@@ -1018,10 +1575,14 @@ export function resolveWorkspaceNavigation(
         GROUP_MASTER_TASKS,
         GROUP_CRM_CLIENTS,
         GROUP_MASTER_INBOX,
+        GROUP_WHATSAPP_AUTOMATIONS,
         GROUP_NEWS,
         GROUP_COMMERCIAL_SALES,
+        GROUP_CONTRACTS_GLOBAL,
         GROUP_MARKETING_VITRINE,
-        GROUP_LOGISTICS_EXPEDITION,
+      GROUP_MARKETING_GLOBAL,
+      GROUP_TURISMO_STRATEGY,
+        GROUP_OPERATIONS_SUPPORT,
         GROUP_SUPPORT_DESK,
         GROUP_FINANCE_CLEAN,
         GROUP_FISCAL_ACCOUNTING,
@@ -1038,9 +1599,14 @@ export function resolveWorkspaceNavigation(
         GROUP_MASTER_TASKS,
         GROUP_CRM_CLIENTS,
         GROUP_MASTER_INBOX,
+        GROUP_WHATSAPP_AUTOMATIONS,
         GROUP_RETAIL_CATALOG,
         GROUP_RETAIL_SALES,
+        GROUP_B2B_PROCUREMENT,
+        GROUP_CONTRACTS_GLOBAL,
         GROUP_MARKETING_VITRINE,
+      GROUP_MARKETING_GLOBAL,
+      GROUP_TURISMO_STRATEGY,
         GROUP_LOGISTICS_EXPEDITION,
         GROUP_SUPPORT_DESK,
         GROUP_FINANCE_CLEAN,
@@ -1053,6 +1619,26 @@ export function resolveWorkspaceNavigation(
       break;
   }
 
+  // Injeta supermódulo temporário de Ativação (auto-ocultado em getMasterSidebarPillars ao concluir/dispensar)
+  if (!rawGroups.some((g) => g.id === "activation")) {
+    rawGroups = [
+      GROUP_OVERVIEW,
+      GROUP_ACTIVATION,
+      ...rawGroups.filter((g) => g.id !== "overview"),
+    ];
+  }
+
+  // Garante existência global dos setores Marketing & Campanhas e Estratégia (BMC/SWOT) em todos os nichos com Vitrine
+  if (rawGroups.some((g) => g.id === "marketing") && !rawGroups.some((g) => g.id === "marketing-growth")) {
+    rawGroups = [...rawGroups, GROUP_MARKETING_GLOBAL];
+  }
+  if (
+    (rawGroups.some((g) => g.id === "marketing") || rawGroups.some((g) => g.id === "tourism-marketing")) &&
+    !rawGroups.some((g) => g.id === "tourism-strategy")
+  ) {
+    rawGroups = [...rawGroups, GROUP_TURISMO_STRATEGY];
+  }
+
   // ── ENRIQUECIMENTO E FILTRAGEM MODULAR DINÂMICA ─────────────────────────────
   let resolvedGroups = rawGroups;
   const enabledModules: string[] | undefined =
@@ -1063,22 +1649,31 @@ export function resolveWorkspaceNavigation(
     const finalGroups: NavGroup[] = [];
 
     for (const group of rawGroups) {
-      // Sempre preserva Overview, Master Tasks/Inbox, Financeiro, Fiscal, Logística, Suporte, Configurações e Grupos Primários do Nicho Ativo
+      // Sempre preserva Overview, Ativação, Master Tasks/Inbox, Financeiro, Fiscal, Logística, Suporte, Configurações e Grupos Primários do Nicho Ativo
       if (
         group.id === "overview" ||
+        group.id === "activation" ||
         group.id === "master-tasks" ||
         group.id === "crm-clients" ||
         group.id === "tourism-crm" ||
+        group.id === "tourism-intelligence" ||
         group.id === "events-tickets" ||
         group.id === "master-inbox" ||
+        group.id === "whatsapp-automations" ||
         group.id === "intelligence-squads" ||
+        group.id === "contracts-global" ||
+        group.id === "tourism-contracts" ||
+        group.id === "tourism-finance" ||
         group.id === "support-desk" ||
         group.id === "governance-audit" ||
         group.id === "finance" ||
         group.id === "fiscal-accounting" ||
-        group.id === "logistics-expedition" ||
+        group.id.startsWith("logistics") ||
         group.id === "settings" ||
         group.id === "team-rh" ||
+        group.id === "tourism-strategy" ||
+        group.id === "tourism-growth" ||
+        group.id === "marketing-growth" ||
         group.id.startsWith(semantics.nicheId)
       ) {
         finalGroups.push(group);
@@ -1094,13 +1689,13 @@ export function resolveWorkspaceNavigation(
           return true;
         });
 
-        // Adiciona Classificados caso habilitado
+        // Adiciona Catálogo & Classificados caso habilitado
         if (enabledModules.includes("classifieds")) {
-          const hasClassifieds = filteredItems.some((i) => i.path.includes("classificados"));
-          if (!hasClassifieds) {
+          const hasCatalog = filteredItems.some((i) => i.path.includes("catalogo") || i.path.includes("anuncios"));
+          if (!hasCatalog) {
             filteredItems.push({
-              path: "/conta/classificados",
-              label: "Classificados Locais",
+              path: "/workspace/catalogo/produtos",
+              label: "Catálogo & Classificados",
               icon: Megaphone,
             });
           }
@@ -1146,8 +1741,7 @@ export function resolveWorkspaceNavigation(
         0,
         GROUP_TURISMO_COMMERCIAL,
         GROUP_TURISMO_OPERATIONS,
-        GROUP_TURISMO_BOARDING,
-        GROUP_TURISMO_CATALOG
+        GROUP_TURISMO_INTELLIGENCE
       );
     }
     if (enabledModules.includes("education") && !finalGroups.some((g) => g.id === "education")) {
@@ -1158,6 +1752,39 @@ export function resolveWorkspaceNavigation(
     }
 
     resolvedGroups = finalGroups;
+  }
+
+  if (storeCaps && !storeCaps.exempt) {
+    const capSet = new Set(storeCaps.capabilities);
+    const hasErpModule = storeCaps.activeModules.includes("module_financial_erp");
+    resolvedGroups = resolvedGroups
+      .map((group) => ({
+        ...group,
+        items: group.items.filter((item) => {
+          if (
+            !capSet.has("delivery_logistics") &&
+            (item.path.includes("/workspace/pedidos/frota") ||
+              item.path.includes("/workspace/pedidos/entregadores"))
+          ) {
+            return false;
+          }
+          if (
+            !hasErpModule &&
+            !capSet.has("financial_ledger") &&
+            item.path.startsWith("/workspace/fiscal/")
+          ) {
+            return false;
+          }
+          if (!capSet.has("service_orders") && item.path.startsWith("/workspace/ordens-servico")) {
+            return false;
+          }
+          if (!capSet.has("agenda_services") && item.path === "/workspace/agenda") {
+            return false;
+          }
+          return true;
+        }),
+      }))
+      .filter((group) => group.items.length > 0);
   }
 
   // ── GOVERNANÇA GRANULAR DE RBAC POR CARGO / FUNÇÃO ───────────────────────────
@@ -1189,6 +1816,7 @@ export function resolveWorkspaceNavigation(
       "/workspace/configuracoes/parceiros",
       "/workspace/configuracoes/tokens",
       "/workspace/faturamento/tokens",
+      "/workspace/tokens",
       "/workspace/financeiro/dre",
       "/workspace/financeiro/fechamento",
       "/workspace/configuracoes/fiscal",
@@ -1225,19 +1853,45 @@ export function resolveWorkspaceNavigation(
     ];
   }
 
-  // Vendedor(a) / Atendente / Seller: Catálogo, Pedidos, Orçamentos, PDV, Clientes
+  // Vendedor(a) / Atendente / Seller: Catálogo, Pedidos, Orçamentos, PDV, Clientes, Minhas Vendas e Metas pessoais
   if (userRole === "seller" || userRole === "vendedor" || userRole === "atendente") {
+    const blockedGroups = new Set([
+      "activation",
+      "settings",
+      "marketing",
+      "tourism-finance",
+      "tourism-marketing",
+      "fiscal-accounting",
+      "accounting",
+      "intelligence-squads",
+      "tourism-intelligence",
+      "hr",
+      "team-rh",
+      "team-admin",
+    ]);
     return resolvedGroups
-      .filter((g) => g.id !== "settings" && g.id !== "marketing")
+      .filter((g) => !blockedGroups.has(g.id))
       .map((g) => {
         if (g.id === "finance") {
           return {
             ...g,
-            items: g.items.filter((i) => i.path.includes("caixa") || i.path.includes("pagamentos")),
+            items: g.items.filter(
+              (i) =>
+                i.path.includes("caixa") ||
+                i.path.includes("pagamentos") ||
+                i.path.includes("/relatorios/metas"),
+            ),
+          };
+        }
+        if (g.id === "tourism-trips") {
+          return {
+            ...g,
+            items: g.items.filter((i) => !i.path.includes("/fornecedores")),
           };
         }
         return g;
-      });
+      })
+      .filter((g) => g.items.length > 0);
   }
 
   // Cozinha / Operador / Estoquista: KDS / Separação de Pedidos e Estoque
@@ -1249,7 +1903,7 @@ export function resolveWorkspaceNavigation(
         label: "Expedição",
         icon: Boxes,
         items: [
-          { path: "/workspace/pedidos/gestor", label: "Monitor KDS", icon: Clock },
+          { path: "/workspace/pdv/cozinha", label: "Monitor KDS", icon: Clock },
           { path: "/workspace/pedidos", label: "Separação", icon: Package },
           { path: "/workspace/estoque", label: "Estoque", icon: Boxes },
         ],
@@ -1281,27 +1935,26 @@ export function resolveWorkspaceNavigation(
         (g) =>
           g.id === "overview" ||
           g.id === "finance" ||
+          g.id === "fiscal-accounting" ||
           g.id === "billing" ||
+          g.id === "crm-clients" ||
+          g.id === "tourism-crm" ||
           g.id === "customers" ||
-          g.id === "tourism-catalog" ||
-          g.id === "tourism-operations"
+          g.id === "contracts-global" ||
+          g.id === "tourism-contracts" ||
+          g.id === "tourism-finance" ||
+          g.id === "tourism-trips"
       )
       .map((g) => {
-        if (g.id === "tourism-catalog") {
+        if (g.id === "tourism-trips") {
           return {
             ...g,
             items: g.items.filter(
               (i) =>
-                i.path.includes("comissoes") ||
-                i.path.includes("contratos") ||
+                i.path.includes("viagens") ||
+                i.path.includes("vouchers") ||
                 i.path.includes("fornecedores")
             ),
-          };
-        }
-        if (g.id === "tourism-operations") {
-          return {
-            ...g,
-            items: g.items.filter((i) => i.path.includes("viagens") || i.path.includes("vouchers")),
           };
         }
         return g;
@@ -1321,40 +1974,27 @@ export function resolveWorkspaceNavigation(
       .filter(
         (g) =>
           g.id === "overview" ||
-          g.id === "tourism-operations" ||
-          g.id === "tourism-boarding" ||
-          g.id === "tourism-catalog" ||
+          g.id === "tourism-trips" ||
+          g.id === "tourism-contracts" ||
+          g.id === "crm-clients" ||
+          g.id === "tourism-crm" ||
+          g.id === "support-desk" ||
           g.id === "customers" ||
           g.id === "orders"
       )
-      .map((g) => {
-        if (g.id === "tourism-catalog") {
-          return {
-            ...g,
-            items: g.items.filter(
-              (i) =>
-                i.path.includes("hoteis") ||
-                i.path.includes("fornecedores") ||
-                i.path.includes("contratos")
-            ),
-          };
-        }
-        return g;
-      })
       .filter((g) => g.items.length > 0);
   }
 
-  // RH / Recrutador: Colaboradores, Vagas e Candidatos
+  // RH / Recrutador: Gente & Gestão (RH/DP) completo + Recrutamento
   if (userRole === "rh" || userRole === "recruiter") {
     return [
       GROUP_OVERVIEW,
+      GROUP_TEAM_RH,
       {
         id: "rh-module",
         label: "Recrutamento",
         icon: Briefcase,
         items: [
-          { path: "/workspace/configuracoes/equipe", label: "Colaboradores & Dossiês", icon: Users },
-    { path: "/workspace/rh/folha", label: "Folha de Pagamento", icon: Wallet },
           { path: "/workspace/empregos/candidatos", label: "Candidaturas", icon: Briefcase },
           { path: "/workspace/clientes", label: "Banco de Talentos", icon: Users },
         ],
@@ -1366,8 +2006,8 @@ export function resolveWorkspaceNavigation(
 }
 
 
-import { getNicheTranslation } from "./niche-dictionary";
-import { getNicheManifest, type NicheModuleKey } from "./niche-manifest";
+import { getNicheTranslation } from "./niches/niche-dictionary";
+import { getNicheManifest, type NicheModuleKey } from "./niches/niche-manifest";
 
 const PATH_TO_NICHE_MODULE: Record<string, NicheModuleKey> = {
   "/workspace/pedidos/gestor": "kds",
@@ -1386,6 +2026,7 @@ const PATH_TO_NICHE_MODULE: Record<string, NicheModuleKey> = {
   "/workspace/turismo/embarques": "boarding",
   "/workspace/turismo/frota": "fleet",
   "/workspace/turismo/propostas": "proposals",
+  "/workspace/turismo/minhas-vendas": "proposals",
   "/workspace/turismo/cotacoes": "quotes",
   "/workspace/turismo/contratos": "contracts",
   "/workspace/turismo/aereos": "proposals",
@@ -1412,6 +2053,44 @@ export function getSidebarConfig(
   let storeContext = typeof nicheIdOrStoreData === "string"
     ? { segment: nicheIdOrStoreData, settings: { segment: nicheIdOrStoreData } }
     : nicheIdOrStoreData;
+
+  const explicitBrand = String(
+    storeContext?.brand_origin || storeContext?.settings?.brand_origin || "",
+  )
+    .trim()
+    .toLowerCase();
+  if (
+    explicitBrand &&
+    explicitBrand !== "waesy" &&
+    explicitBrand !== "waesy_studio" &&
+    !storeContext?.primary_niche_id &&
+    !storeContext?.segment &&
+    !storeContext?.settings?.segment
+  ) {
+    const inferredSegment =
+      explicitBrand === "turis"
+        ? "tourism"
+        : explicitBrand === "wider" || explicitBrand === "tableway"
+          ? "gastronomy"
+          : explicitBrand === "wowbook"
+            ? "beauty_salon"
+            : explicitBrand === "juris" || explicitBrand === "lexcloud"
+              ? "law_firm"
+              : explicitBrand === "eventio" || explicitBrand === "passhub"
+                ? "events"
+                : explicitBrand === "talentlink"
+                  ? "jobs"
+                  : explicitBrand === "waesy_news"
+                    ? "news"
+                    : explicitBrand === "autocenter"
+                      ? "automotive"
+                      : explicitBrand === "imobiliaria"
+                        ? "real_estate"
+                        : explicitBrand === "store" || explicitBrand === "varejo" || explicitBrand === "mercado"
+                          ? "retail"
+                          : "services";
+    storeContext = { ...(storeContext || {}), segment: inferredSegment };
+  }
 
   const semantics = getNicheSemantics(storeContext);
   const manifest = getNicheManifest(semantics.nicheId || storeContext?.segment || storeContext?.niche_id);
@@ -1470,6 +2149,7 @@ export interface MasterPillar {
   shortLabel: string;
   description: string;
   icon: any;
+  badge?: string | number;
   defaultPath: string;
   groups: NavGroup[];
   items: NavItem[];
@@ -1484,36 +2164,51 @@ interface MasterPillarDefinition {
   groupIds: string[];
 }
 
+export const CANONICAL_SUPERMODULE_IDS = [
+  "overview",
+  "tarefas",
+  "comercial",
+  "operacao",
+  "clientes",
+  "atendimento",
+  "financeiro",
+  "rh",
+  "vitrine",
+  "marketing",
+  "inteligencia",
+  "configuracoes",
+] as const;
+
 const MASTER_PILLAR_DEFINITIONS: MasterPillarDefinition[] = [
   {
     id: "overview",
-    label: "Painel & Rotina",
-    shortLabel: "Painel",
-    description: "Visão executiva, tarefas, agenda e indicadores",
+    label: "Início",
+    shortLabel: "Início",
+    description: "Visão Geral, Relatórios e Estratégia (BMC/SWOT)",
     icon: LayoutDashboard,
-    groupIds: ["overview", "master-tasks"],
+    groupIds: ["overview", "tourism-strategy"],
   },
   {
-    id: "atendimento",
-    label: "Atendimento & SAC",
-    shortLabel: "Atendimento",
-    description: "Conversas, WhatsApp e suporte",
-    icon: MessageSquare,
-    groupIds: ["master-inbox", "whatsapp-automations"],
+    id: "ativacao",
+    label: "Ativação",
+    shortLabel: "Ativação",
+    description: "Guia temporário de ativação inicial (oculta ao concluir)",
+    icon: ListChecks,
+    groupIds: ["activation"],
   },
   {
-    id: "crm",
-    label: "CRM & Clientes",
-    shortLabel: "Clientes",
-    description: "Carteira de clientes, histórico e relacionamento",
-    icon: Users,
-    groupIds: ["crm-clients", "tourism-crm"],
+    id: "tarefas",
+    label: "Tarefas",
+    shortLabel: "Tarefas",
+    description: "Pipe operacional, Meu Dia, checklists, prazos e produtividade",
+    icon: ClipboardList,
+    groupIds: ["master-tasks"],
   },
   {
     id: "comercial",
-    label: "Vendas & PDV",
-    shortLabel: "Vendas",
-    description: "Pipeline comercial, propostas, pedidos e frente de caixa",
+    label: "Comercial",
+    shortLabel: "Comercial",
+    description: "Funil CRM, cotações, propostas, orçamentos, vendas e metas",
     icon: Kanban,
     groupIds: [
       "tourism-commercial",
@@ -1521,99 +2216,141 @@ const MASTER_PILLAR_DEFINITIONS: MasterPillarDefinition[] = [
       "commercial-sales",
       "retail-sales",
       "gastro-orders",
-      "services-agenda",
-      "legal",
-      "real-estate",
-      "vehicles",
-      "wholesale",
+      "events-tickets",
+      "b2b-procurement",
       "donations-captacao",
     ],
   },
   {
-    id: "eventos",
-    label: "Eventos & Ingressos",
-    shortLabel: "Eventos",
-    description: "Gestão de eventos, ingressos e bilheteria",
-    icon: Ticket,
-    groupIds: ["events-tickets"],
-  },
-  {
-    id: "catalogo",
-    label: "Catálogo & Estoque",
-    shortLabel: "Catálogo",
-    description: "Produtos, pacotes, vitrine digital e campanhas",
-    icon: Package,
+    id: "operacao",
+    label: "Operação",
+    shortLabel: "Operação",
+    description: "Operação vertical do nicho, catálogo operacional e entregas",
+    icon: Layers,
     groupIds: [
-      "tourism-catalog",
+      "tourism-trips",
       "retail-catalog",
       "gastro-catalog",
+      "services-agenda",
       "services-catalog",
       "rental-events",
+      "tech-repair",
+      "tech-catalog",
+      "automotive-workshop",
+      "accounting",
+      "legal",
+      "legal-catalog",
+      "real-estate",
+      "jobs",
+      "jobs-catalog",
+      "events-catalog",
+      "vehicles",
       "pet",
       "supermarket",
       "pharmacy",
       "news",
       "education",
-      "tourism-marketing",
-      "marketing",
-    ],
-  },
-  {
-    id: "logistica",
-    label: "Logística & Expedição",
-    shortLabel: "Logística",
-    description: "Operações, viagens, embarques, frota e expedição",
-    icon: Truck,
-    groupIds: [
-      "tourism-trips",
-      "tourism-boarding",
+      "wholesale",
       "logistics-expedition",
-      "tech-repair",
+      "logistics-local-delivery",
+      "logistics-supermarket",
+      "logistics-services",
+      "logistics-properties",
+      "logistics-legal",
+      "logistics-fleet",
+      "logistics-events",
+      "logistics-operations",
     ],
   },
   {
-    id: "suporte",
-    label: "Suporte & Qualidade",
-    shortLabel: "Suporte",
-    description: "Central de suporte, pós-venda, trocas e conformidade",
-    icon: LifeBuoy,
-    groupIds: ["support-desk", "governance-audit"],
+    id: "clientes",
+    label: "Clientes & Suporte",
+    shortLabel: "Clientes",
+    description: "Carteira 360º, tickets de suporte, avaliações e qualidade",
+    icon: Users,
+    groupIds: ["crm-clients", "tourism-crm", "support-desk", "governance-audit"],
+  },
+  {
+    id: "atendimento",
+    label: "Atendimento",
+    shortLabel: "Chat",
+    description: "Chat isolado, WhatsApp, grupos, filas, atendentes e automações",
+    icon: MessageSquare,
+    groupIds: ["master-inbox", "whatsapp-automations"],
   },
   {
     id: "financeiro",
-    label: "Financeiro & Fiscal",
+    label: "Financeiro & Docs",
     shortLabel: "Financeiro",
-    description: "Fluxo de caixa, recebíveis, DRE e notas fiscais",
+    description: "Caixa, contratos (SignFlow), faturas, comissões e fiscal",
     icon: Banknote,
-    groupIds: ["finance", "fiscal-accounting"],
+    groupIds: [
+      "finance",
+      "tourism-finance",
+      "contracts-global",
+      "tourism-contracts",
+      "fiscal-accounting",
+    ],
   },
   {
     id: "rh",
-    label: "RH & Equipe",
-    shortLabel: "RH",
-    description: "Colaboradores, ponto, comissões e vagas",
-    icon: Users,
-    groupIds: ["team-rh", "jobs"],
+    label: "Gente & RH",
+    shortLabel: "RH/DP",
+    description: "Colaboradores, ponto eletrônico, folha, compliance, acessos e comissões",
+    icon: UserCheck,
+    groupIds: ["team-rh", "rh-module"],
+  },
+  {
+    id: "vitrine",
+    label: "Vitrine & Marca",
+    shortLabel: "Vitrine",
+    description: "App Oficial, OmniBuilder, Bio Link, Brand Kit e anúncios",
+    icon: LayoutTemplate,
+    groupIds: ["tourism-marketing", "marketing"],
+  },
+  {
+    id: "marketing",
+    label: "Marketing",
+    shortLabel: "Marketing",
+    description: "Campanhas, Estúdio, Banners, Ofertas, Fidelidade, Afiliados e Pixels",
+    icon: TrendingUp,
+    groupIds: ["tourism-growth", "marketing-growth"],
   },
   {
     id: "inteligencia",
-    label: "Inteligência",
-    shortLabel: "IA & Dados",
-    description: "Agentes autônomos, radar de mercado e simulações",
+    label: "IA & Copilot",
+    shortLabel: "Copilot",
+    description: "Copilot, Squads & Skills, Radar, Viabilidade, SimLab e Créditos",
     icon: Bot,
-    groupIds: ["intelligence-squads"],
+    groupIds: ["intelligence-squads", "tourism-intelligence"],
   },
   {
     id: "configuracoes",
     label: "Configurações",
     shortLabel: "Ajustes",
-    description: "Perfil da empresa, integrações, lojas e segurança",
+    description: "Empresa, Planos, Integrações, Domínios, Privacidade e Sessões",
     icon: Settings,
     groupIds: ["settings"],
   },
 ];
 
 type PillarOverride = Partial<Pick<MasterPillarDefinition, "label" | "shortLabel" | "description" | "icon">>;
+
+const DEFAULT_SUPERMODULE_ORDER = [
+  "overview",
+  "ativacao",
+  "tarefas",
+  "comercial",
+  "operacao",
+  "clientes",
+  "atendimento",
+  "financeiro",
+  "rh",
+  "vitrine",
+  "marketing",
+  "inteligencia",
+  "configuracoes",
+];
 
 const NICHE_MASTER_PILLAR_CONFIG: Record<
   string,
@@ -1622,258 +2359,246 @@ const NICHE_MASTER_PILLAR_CONFIG: Record<
     overrides: Record<string, PillarOverride>;
   }
 > = {
-  // Varejo, E-commerce, Supermercado, Farmácia & Atacado (Padrão Mercado Livre / Shopify / VTEX / Bling)
-  retail: {
-    order: ["overview", "comercial", "crm", "catalogo", "logistica", "atendimento", "suporte", "financeiro", "rh", "inteligencia", "configuracoes"],
-    overrides: {
-      overview: { label: "Painel & Rotina", shortLabel: "Painel", description: "Visão executiva, tarefas, agenda e indicadores" },
-      comercial: { label: "Vendas & PDV", shortLabel: "Vendas", description: "Pedidos, frente de caixa, orçamentos, funil B2B e trocas/devoluções", icon: ShoppingBag },
-      crm: { label: "Carteira de Clientes", shortLabel: "Clientes", description: "Base de clientes, histórico de compras, LTV e fidelidade", icon: Users },
-      catalogo: { label: "Catálogo & Estoque", shortLabel: "Catálogo", description: "Produtos, grades, lotes/validade, curva ABC, vitrine e campanhas", icon: Package },
-      logistica: { label: "Logística & Expedição", shortLabel: "Logística", description: "Separação, romaneio, fretes, pontos PUDO e frota", icon: Truck },
-      atendimento: { label: "Atendimento & SAC", shortLabel: "Atendimento", description: "Conversas, WhatsApp, clientes e relacionamento", icon: MessageSquare },
-      suporte: { label: "Qualidade & Pós-Venda", shortLabel: "Suporte", description: "Trocas, garantias, avaliações NPS e conformidade", icon: LifeBuoy },
-      financeiro: { label: "Financeiro & Fiscal", shortLabel: "Financeiro", description: "DRE, NF-e/NFC-e, fluxo de caixa e recebíveis", icon: Banknote },
-      rh: { label: "RH & Equipe", shortLabel: "RH", description: "Colaboradores, ponto, comissões e recrutamento", icon: Users },
-    },
-  },
-
-  // Gastronomia & Delivery (Padrão iFood Partner / 99Food / Toast)
-  gastronomy: {
-    order: ["overview", "comercial", "crm", "catalogo", "logistica", "atendimento", "suporte", "financeiro", "rh", "inteligencia", "configuracoes"],
-    overrides: {
-      overview: { label: "Painel & Turno", shortLabel: "Turno", description: "Visão do turno, metas do dia e rotina da operação" },
-      comercial: { label: "Pedidos & KDS", shortLabel: "Pedidos", description: "Gestor de pedidos, monitor KDS, mesas, comandas e PDV", icon: UtensilsCrossed },
-      crm: { label: "Clientes & Fidelidade", shortLabel: "Clientes", description: "Base de clientes, fidelidade, preferências e aniversários", icon: Users },
-      catalogo: { label: "Cardápio & Insumos", shortLabel: "Cardápio", description: "Produtos, complementos, ficha técnica, receitas e estoque", icon: ChefHat },
-      logistica: { label: "Despacho & Entregas", shortLabel: "Despacho", description: "Expedição, romaneio, frota e gestão de entregadores", icon: Truck },
-      atendimento: { label: "Atendimento & Avaliações", shortLabel: "Atendimento", description: "Chat com clientes, WhatsApp, CRM e avaliações", icon: MessageSquare },
-      suporte: { label: "Promoções & Qualidade", shortLabel: "Qualidade", description: "Ocorrências de pedidos, auditoria sanitária e suporte", icon: Award },
-      financeiro: { label: "Financeiro & Repasses", shortLabel: "Financeiro", description: "Caixa do turno, repasses, DRE e emissão fiscal NFC-e", icon: Banknote },
-      rh: { label: "Equipe & Motoboys", shortLabel: "Equipe", description: "Cozinha, garçons, entregadores, escalas e comissões", icon: Users },
-    },
-  },
-
-  // Beleza, Estética, Bem-Estar & Clínicas (Padrão Belasis / Avec / Trinks / Doctoralia)
-  services: {
-    order: ["overview", "comercial", "crm", "catalogo", "atendimento", "rh", "logistica", "financeiro", "suporte", "inteligencia", "configuracoes"],
-    overrides: {
-      overview: { label: "Painel & Recepção", shortLabel: "Painel", description: "Indicadores diários, ocupação da agenda e tarefas" },
-      comercial: { label: "Agenda & Recepção", shortLabel: "Agenda", description: "Mapa de horários, fila de espera, salas e comandas/PDV", icon: Calendar },
-      crm: { label: "Carteira de Clientes", shortLabel: "Clientes", description: "Histórico de procedimentos, prontuários e retornos", icon: Users },
-      catalogo: { label: "Pacotes & Serviços", shortLabel: "Serviços", description: "Procedimentos, pacotes de sessões, anamnese e vitrine", icon: HeartPulse },
-      atendimento: { label: "Clientes & Fidelidade", shortLabel: "Atendimento", description: "Lembretes de retorno, WhatsApp e avaliações", icon: MessageSquare },
-      rh: { label: "Profissionais & Comissões", shortLabel: "Equipe", description: "Especialistas, escalas de atendimento, rateio e RH", icon: Users },
-      logistica: { label: "Estoque & Insumos", shortLabel: "Insumos", description: "Consumo técnico por atendimento, revenda e compras", icon: Boxes },
-      financeiro: { label: "Financeiro & Fiscal", shortLabel: "Financeiro", description: "Caixa, repasse de comissões, recebíveis e NFS-e", icon: Banknote },
-      suporte: { label: "Pós-Venda & Termos", shortLabel: "Pós-Venda", description: "Satisfação, termos LGPD, contratos e suporte", icon: ShieldCheck },
-    },
-  },
-
-  // Turismo, Agências & Operadoras (Padrão Cadastur / Sabre / Schultz / Monde)
+  // Turismo, Agências e Operadoras
   tourism: {
-    order: ["overview", "comercial", "crm", "logistica", "catalogo", "atendimento", "suporte", "financeiro", "rh", "inteligencia", "configuracoes"],
+    order: DEFAULT_SUPERMODULE_ORDER,
     overrides: {
-      overview: { label: "Painel & Operação", shortLabel: "Painel", description: "Radar executivo, próximas saídas e tarefas da agência" },
-      comercial: { label: "Comercial & Cotação", shortLabel: "Cotações", description: "Funil CRM, oportunidades, propostas Studio, cotações e emissão de vouchers", icon: Compass },
-      crm: { label: "Carteira de Viajantes", shortLabel: "Viajantes", description: "Base de passageiros, titulares, histórico de viagens e preferências", icon: Users },
-      logistica: { label: "Operações & Embarques", shortLabel: "Embarques", description: "Viagens/saídas, rooming list, check-in QR, transfers e frota", icon: Bus },
-      catalogo: { label: "Catálogo & Tarifários", shortLabel: "Roteiros", description: "Roteiros, pacotes, hotéis, disponibilidade, tarifário e fornecedores", icon: Plane },
-      atendimento: { label: "Atendimento & SAC", shortLabel: "Atendimento", description: "Inbox viajantes, WhatsApp e suporte rápido", icon: MessageSquare },
-      suporte: { label: "SAC & Reacomodação", shortLabel: "SAC", description: "Incidentes em viagens, reacomodação, assessoria de vistos e LGPD", icon: LifeBuoy },
-      financeiro: { label: "Financeiro & Câmbio", shortLabel: "Financeiro", description: "Fluxo de caixa, comissões, bilhetagem, borderô e fiscal", icon: Banknote },
-      rh: { label: "Equipe & Guias", shortLabel: "Guias & RH", description: "Agentes de viagem, guias credenciados, motoristas e comissões", icon: Users },
-      inteligencia: { label: "Inteligência & Radar", shortLabel: "IA & Radar", description: "Radar turístico, OCR de passaportes e Squads IA", icon: Bot },
+      overview: { label: "Início", shortLabel: "Início", description: "Visão geral da agência, relatórios e tarefas" },
+      comercial: { label: "Comercial", shortLabel: "Comercial", description: "Funil CRM, cotações, propostas, orçamentos, metas e comissões", icon: Kanban },
+      operacao: { label: "Viagens & Embarques", shortLabel: "Viagens", description: "Viagens, grupos, embarques, vouchers, malha aérea, frota e operadoras", icon: Plane },
+      clientes: { label: "Viajantes & Suporte", shortLabel: "Viajantes", description: "Carteira de viajantes 360º, tickets, avaliações e qualidade", icon: Users },
+      atendimento: { label: "Atendimento", shortLabel: "Chat", description: "Chat, WhatsApp, grupos, filas, atendentes e automações", icon: MessageSquare },
+      financeiro: { label: "Financeiro & Docs", shortLabel: "Financeiro", description: "Caixa, contratos de viagem, comissões, faturas e fiscal", icon: DollarSign },
+      vitrine: { label: "Vitrine & Marca", shortLabel: "Vitrine", description: "App Oficial, OmniBuilder, Bio Link, Brand Kit, pacotes e anúncios", icon: LayoutTemplate },
+      inteligencia: { label: "IA & Copilot", shortLabel: "Copilot", description: "Copilot, Squads & Skills, Radar Turístico, SimLab e Créditos IA", icon: Bot },
+      configuracoes: { label: "Configurações", shortLabel: "Ajustes", description: "Dados da agência, planos, integrações, domínio e sessões", icon: Settings },
     },
   },
 
-  // Jurídico & Advocacia (Padrão Astrea / Jusbrasil / Projuris)
+  // Varejo e E-commerce
+  retail: {
+    order: DEFAULT_SUPERMODULE_ORDER,
+    overrides: {
+      comercial: { label: "Vendas", shortLabel: "Vendas", description: "Lista de vendas, PDV, funil CRM, orçamentos e devoluções", icon: ShoppingBag },
+      operacao: { label: "Catálogo & Logística", shortLabel: "Catálogo", description: "Produtos, grades, estoque, separação, despacho e fretes", icon: Package },
+    },
+  },
+
+  // Gastronomia e Delivery
+  gastronomy: {
+    order: DEFAULT_SUPERMODULE_ORDER,
+    overrides: {
+      overview: { label: "Turno", shortLabel: "Início", description: "Visão do turno, relatórios e tarefas da operação" },
+      comercial: { label: "Pedidos & PDV", shortLabel: "Pedidos", description: "Gestor de pedidos, mesas, cozinha, despacho e caixa PDV", icon: UtensilsCrossed },
+      operacao: { label: "Cardápio & Entregas", shortLabel: "Cardápio", description: "Cardápio, complementos, ficha técnica, receitas e entregadores", icon: ChefHat },
+    },
+  },
+
+  // Serviços, Beleza, Bem-Estar e Clínicas
+  services: {
+    order: DEFAULT_SUPERMODULE_ORDER,
+    overrides: {
+      overview: { label: "Recepção", shortLabel: "Início", description: "Indicadores diários, relatórios e tarefas" },
+      operacao: { label: "Agenda & Serviços", shortLabel: "Agenda", description: "Horários, profissionais, serviços, pacotes e insumos", icon: Calendar },
+    },
+  },
+  beauty_salon: {
+    order: DEFAULT_SUPERMODULE_ORDER,
+    overrides: {
+      overview: { label: "Recepção", shortLabel: "Início", description: "Ocupação dos profissionais, relatórios e tarefas" },
+      operacao: { label: "Agenda & Serviços", shortLabel: "Agenda", description: "Agendamentos, profissionais, procedimentos e insumos", icon: Calendar },
+    },
+  },
+  barbershop: {
+    order: DEFAULT_SUPERMODULE_ORDER,
+    overrides: {
+      overview: { label: "Cadeira", shortLabel: "Início", description: "Ocupação dos barbeiros, relatórios e tarefas" },
+      operacao: { label: "Agenda & Serviços", shortLabel: "Agenda", description: "Horários por barbeiro, combos, assinaturas e insumos", icon: Calendar },
+    },
+  },
+  aesthetics_clinic: {
+    order: DEFAULT_SUPERMODULE_ORDER,
+    overrides: {
+      operacao: { label: "Agenda & Protocolos", shortLabel: "Agenda", description: "Sessões, cabines, protocolos clínicos e insumos", icon: HeartPulse },
+      clientes: { label: "Pacientes & Suporte", shortLabel: "Pacientes", description: "Prontuários, tickets, avaliações e termos", icon: Users },
+    },
+  },
+  healthcare: {
+    order: DEFAULT_SUPERMODULE_ORDER,
+    overrides: {
+      operacao: { label: "Agenda & Procedimentos", shortLabel: "Agenda", description: "Consultas, especialistas, procedimentos e insumos", icon: HeartPulse },
+      clientes: { label: "Pacientes & Suporte", shortLabel: "Pacientes", description: "Prontuário clínico, atendimento e avaliações", icon: Users },
+    },
+  },
+  dental: {
+    order: DEFAULT_SUPERMODULE_ORDER,
+    overrides: {
+      operacao: { label: "Agenda & Tratamentos", shortLabel: "Agenda", description: "Cadeiras odontológicas, retornos, tratamentos e insumos", icon: HeartPulse },
+      clientes: { label: "Pacientes & Suporte", shortLabel: "Pacientes", description: "Histórico clínico, retornos e suporte", icon: Users },
+    },
+  },
+  psychology: {
+    order: DEFAULT_SUPERMODULE_ORDER,
+    overrides: {
+      operacao: { label: "Agenda & Terapias", shortLabel: "Agenda", description: "Sessões recorrentes, teleconsulta e terapias", icon: HeartPulse },
+      clientes: { label: "Pacientes & Suporte", shortLabel: "Pacientes", description: "Carteira de pacientes, frequência e suporte", icon: Users },
+    },
+  },
+
+  // Jurídico e Advocacia
   legal: {
-    order: ["overview", "comercial", "crm", "logistica", "atendimento", "catalogo", "financeiro", "rh", "suporte", "inteligencia", "configuracoes"],
+    order: DEFAULT_SUPERMODULE_ORDER,
     overrides: {
-      overview: { label: "Painel & Pauta", shortLabel: "Painel", description: "Visão da banca, prazos críticos e tarefas jurídicas" },
-      comercial: { label: "Processos & Casos", shortLabel: "Processos", description: "Processos JUS, casos consultivos, licitações e contratos", icon: Scale },
-      crm: { label: "Clientes & Partes", shortLabel: "Clientes", description: "Base de clientes, partes contrárias, advogados e contatos", icon: Users },
-      logistica: { label: "Agenda & Prazos", shortLabel: "Prazos", description: "Audiências, diligências, prazos processuais e intimações", icon: Calendar },
-      atendimento: { label: "Clientes & Assistidos", shortLabel: "Atendimento", description: "Atendimento jurídico, propostas de honorários, NDAs e LGPD", icon: MessageSquare },
-      catalogo: { label: "Acervo & Minutas", shortLabel: "Acervo", description: "Áreas de atuação, peças, pareceres e portal institucional", icon: FileText },
-      financeiro: { label: "Honorários & Financeiro", shortLabel: "Honorários", description: "Honorários contratuais/sucumbenciais, custas e fiscal", icon: Banknote },
-      rh: { label: "Equipe & Correspondentes", shortLabel: "Advogados", description: "Sócios, advogados associados, correspondentes e rateio", icon: Briefcase },
-      suporte: { label: "Compliance & Sigilo", shortLabel: "Compliance", description: "Governança, sigilo profissional, ética OAB e auditoria", icon: ShieldCheck },
-      inteligencia: { label: "Jurimetria & IA", shortLabel: "IA Jurídica", description: "Assessor jurídico IA, análise de peças e jurisprudência", icon: Bot },
+      overview: { label: "Pauta", shortLabel: "Início", description: "Visão da banca, prazos críticos e tarefas" },
+      operacao: { label: "Processos & Prazos", shortLabel: "Processos", description: "Processos, audiências, áreas de atuação e diligências", icon: Scale },
+      financeiro: { label: "Honorários & Contratos", shortLabel: "Honorários", description: "Honorários, minutas jurídicas, contratos e fiscal", icon: Banknote },
     },
   },
 
-  // Imobiliário (Padrão QuintoAndar / Kenlo / Loft)
+  // Imobiliário
   real_estate: {
-    order: ["overview", "catalogo", "comercial", "crm", "logistica", "atendimento", "financeiro", "rh", "suporte", "inteligencia", "configuracoes"],
+    order: DEFAULT_SUPERMODULE_ORDER,
     overrides: {
-      overview: { label: "Painel & Carteira", shortLabel: "Painel", description: "VGV, locações ativas, visitas do dia e tarefas" },
-      catalogo: { label: "Carteira de Imóveis", shortLabel: "Imóveis", description: "Imóveis para venda/locação, controle de chaves e vitrine", icon: Building2 },
-      comercial: { label: "Comercial & Propostas", shortLabel: "Comercial", description: "Funil de visitas, propostas, captação e contratos digitais", icon: Kanban },
-      crm: { label: "Carteira de Clientes", shortLabel: "Clientes", description: "Compradores, proprietários, locatários e fiadores", icon: Users },
-      logistica: { label: "Vistorias & Manutenções", shortLabel: "Vistorias", description: "Laudos de vistoria, reparos, ordens de serviço e agenda", icon: Wrench },
-      atendimento: { label: "Atendimento & Proprietários", shortLabel: "Atendimento", description: "Inquilinos, proprietários, interessados e WhatsApp", icon: MessageSquare },
-      financeiro: { label: "Financeiro & Repasses", shortLabel: "Repasses", description: "Aluguéis, repasses a proprietários, comissões e DIMOB", icon: Banknote },
-      rh: { label: "Corretores & Comissões", shortLabel: "Corretores", description: "Equipe de corretores, plantões, CRECI e rateio", icon: Users },
-      suporte: { label: "Garantias & Jurídico", shortLabel: "Garantias", description: "Análise de crédito, fiança, aditivos e conformidade", icon: ShieldCheck },
+      comercial: { label: "Propostas & Funil", shortLabel: "Comercial", description: "Funil de visitas, propostas e captação", icon: Kanban },
+      operacao: { label: "Imóveis & Vistorias", shortLabel: "Imóveis", description: "Carteira de imóveis, vistorias, reparos e agenda", icon: Building2 },
     },
   },
 
-  // Locação de Bens, Espaços & Temporada
+  // Locação de Bens, Espaços e Temporada
   rental: {
-    order: ["overview", "catalogo", "comercial", "crm", "logistica", "atendimento", "financeiro", "rh", "suporte", "inteligencia", "configuracoes"],
+    order: DEFAULT_SUPERMODULE_ORDER,
     overrides: {
-      overview: { label: "Painel & Ocupação", shortLabel: "Painel", description: "Taxa de ocupação, retiradas/devoluções de hoje e rotina" },
-      catalogo: { label: "Acervo & Disponibilidade", shortLabel: "Acervo", description: "Itens para locação, espaços, calendário e tabelas", icon: Building2 },
-      comercial: { label: "Reservas & Contratos", shortLabel: "Reservas", description: "Orçamentos, reservas, caução e contratos de locação", icon: Calendar },
-      crm: { label: "Carteira de Locatários", shortLabel: "Clientes", description: "Base de clientes, contratos e histórico de locações", icon: Users },
-      logistica: { label: "Check-in, Retirada & Vistoria", shortLabel: "Vistorias", description: "Entrega/devolução de equipamentos, laudos e manutenção", icon: Wrench },
-      atendimento: { label: "Locatários & Atendimento", shortLabel: "Atendimento", description: "Suporte ao locatário, WhatsApp e avaliações", icon: MessageSquare },
-      financeiro: { label: "Financeiro & Cauções", shortLabel: "Financeiro", description: "Faturamento de diárias, garantias, caixa e recibos", icon: Banknote },
+      operacao: { label: "Locação & Vistorias", shortLabel: "Locação", description: "Equipamentos, disponibilidade, retiradas e vistorias", icon: Boxes },
     },
   },
 
-  // Supermercado & Hortifruti
+  // Supermercado e Hortifruti
   supermarket: {
-    order: ["overview", "comercial", "crm", "catalogo", "logistica", "atendimento", "suporte", "financeiro", "rh", "inteligencia", "configuracoes"],
+    order: DEFAULT_SUPERMODULE_ORDER,
     overrides: {
-      comercial: { label: "Frente de Caixa & Pedidos", shortLabel: "PDV & Vendas", description: "Caixas rápidos, pedidos online, pesagem e separação", icon: ShoppingCart },
-      crm: { label: "Clube & Clientes", shortLabel: "Clientes", description: "Base de clientes do clube de descontos e fidelidade", icon: Users },
-      catalogo: { label: "Gôndolas, Lotes & Encartes", shortLabel: "Gôndolas", description: "Produtos, perecíveis, controle de validade e tabloides", icon: Package },
-      logistica: { label: "Expedição & Entregas", shortLabel: "Entregas", description: "Picking de supermercado, romaneio e entregadores", icon: Truck },
-      financeiro: { label: "Financeiro & Fiscal", shortLabel: "Financeiro", description: "Fechamento de caixas, NFC-e/NF-e, DRE e fornecedores", icon: Banknote },
+      operacao: { label: "Gôndolas & Entregas", shortLabel: "Mercado", description: "Encartes, gôndolas, validades, separação e entregas", icon: ShoppingCart },
     },
   },
 
-  // Farmácia & Drogaria
+  // Farmácia e Drogaria
   pharmacy: {
-    order: ["overview", "comercial", "crm", "catalogo", "logistica", "atendimento", "suporte", "financeiro", "rh", "inteligencia", "configuracoes"],
+    order: DEFAULT_SUPERMODULE_ORDER,
     overrides: {
-      comercial: { label: "Balcão, Receitas & PDV", shortLabel: "Balcão", description: "Frente de caixa farmacêutico, retenção de receitas e pedidos", icon: HeartPulse },
-      crm: { label: "Pacientes & Clientes", shortLabel: "Clientes", description: "Base de pacientes, fidelidade e receituários contínuos", icon: Users },
-      catalogo: { label: "Medicamentos & Lotes", shortLabel: "Farmácia", description: "Princípios ativos, psicotrópicos, lotes/validade e perfumaria", icon: Package },
-      logistica: { label: "Tele-Entrega & Estoque", shortLabel: "Entrega", description: "Despacho rápido de medicamentos, motoboys e reposição", icon: Truck },
-      suporte: { label: "Anvisa, SNGPC & Qualidade", shortLabel: "Conformidade", description: "Rastreabilidade sanitária, farmacovigilância e pós-venda", icon: ShieldCheck },
+      operacao: { label: "Farmácia & Entregas", shortLabel: "Farmácia", description: "Medicamentos, receituários e tele-entrega", icon: HeartPulse },
+      clientes: { label: "Pacientes & Suporte", shortLabel: "Pacientes", description: "Carteira de pacientes, suporte e qualidade", icon: Users },
     },
   },
 
-  // Atacado & Distribuidora B2B
+  // Atacado e Distribuidora
   wholesale: {
-    order: ["overview", "comercial", "crm", "catalogo", "logistica", "atendimento", "financeiro", "rh", "suporte", "inteligencia", "configuracoes"],
+    order: DEFAULT_SUPERMODULE_ORDER,
     overrides: {
-      comercial: { label: "Comercial B2B & Cotações", shortLabel: "Vendas B2B", description: "Pedidos em lote, carteira B2B, orçamentos e licitações", icon: Briefcase },
-      crm: { label: "Carteira B2B & Clientes", shortLabel: "Clientes B2B", description: "Compradores corporativos, limites de crédito e contatos", icon: Users },
-      catalogo: { label: "Tabelas, Grades & Atacado", shortLabel: "Atacado", description: "Tabelas escalonadas por volume, caixas master e estoque", icon: Boxes },
-      logistica: { label: "Romaneio, Cargas & Frota", shortLabel: "Cargas", description: "Separação WMS, cubagem, manifesto de carga e transportadoras", icon: Truck },
-      financeiro: { label: "Faturamento, Boletos & NF-e", shortLabel: "Faturamento", description: "Análise de crédito B2B, faturas, NF-e em lote e DRE", icon: Banknote },
-      rh: { label: "Representantes & Comissões", shortLabel: "RCA & Equipe", description: "Representantes comerciais, metas regionais e comissões", icon: Users },
+      operacao: { label: "Atacado & Cargas", shortLabel: "Atacado", description: "Tabelas PJ, empresas B2B, separação e fretes", icon: Layers2 },
     },
   },
 
-  // Automotivo, Veículos & Mobilidade
+  // Veículos e Concessionárias
   vehicles: {
-    order: ["overview", "comercial", "crm", "catalogo", "logistica", "atendimento", "financeiro", "rh", "suporte", "inteligencia", "configuracoes"],
+    order: DEFAULT_SUPERMODULE_ORDER,
     overrides: {
-      overview: { label: "Painel & Pátio", shortLabel: "Painel", description: "Giro de pátio, OS em andamento e indicadores" },
-      comercial: { label: "Vendas, Propostas & OS", shortLabel: "Comercial", description: "Negociações, avaliação de troca, financiamento e contratos", icon: Car },
-      crm: { label: "Carteira de Clientes", shortLabel: "Clientes", description: "Proprietários, compradores e interessados em veículos", icon: Users },
-      catalogo: { label: "Estoque de Veículos & Peças", shortLabel: "Pátio", description: "Veículos em estoque, autopeças, vistorias e classificados", icon: Package },
-      logistica: { label: "Frota, Despacho & Revisões", shortLabel: "Frota", description: "Movimentação de frota, condutores, preparação e entrega", icon: Truck },
-      financeiro: { label: "Financeiro & Repasses", shortLabel: "Financeiro", description: "Fluxo de caixa, consignados, repasses, NF-e e DRE", icon: Banknote },
-      rh: { label: "Consultores & Mecânicos", shortLabel: "Equipe", description: "Vendedores, técnicos, comissões e escala", icon: Users },
+      operacao: { label: "Veículos & Pátio", shortLabel: "Veículos", description: "Estoque de veículos, pátio, revisões e ordens de serviço", icon: CarFront },
     },
   },
 
-  // Assistência Técnica & Oficina
+  // Oficina Mecânica Especializada
+  automotive: {
+    order: DEFAULT_SUPERMODULE_ORDER,
+    overrides: {
+      operacao: { label: "Oficina & OS", shortLabel: "Oficina", description: "Ordens de serviço, revisões, peças e operação de pátio", icon: Wrench },
+    },
+  },
+
+  // Assistência Técnica
   tech_repair: {
-    order: ["overview", "logistica", "comercial", "crm", "catalogo", "atendimento", "financeiro", "rh", "suporte", "inteligencia", "configuracoes"],
+    order: DEFAULT_SUPERMODULE_ORDER,
     overrides: {
-      overview: { label: "Painel & Bancada", shortLabel: "Bancada", description: "Fila de bancada, SLA de reparos e metas técnicas" },
-      logistica: { label: "Ordens de Serviço & Bancada", shortLabel: "OS & Reparo", description: "Abertura de OS, checklists de entrada, laudos e status", icon: Wrench },
-      comercial: { label: "Orçamentos & Balcão PDV", shortLabel: "Orçamentos", description: "Aprovação de orçamentos, venda de acessórios e frente de caixa", icon: FileSpreadsheet },
-      crm: { label: "Carteira de Clientes", shortLabel: "Clientes", description: "Proprietários de aparelhos, empresas conveniadas e contatos", icon: Users },
-      catalogo: { label: "Peças, Componentes & Serviços", shortLabel: "Peças", description: "Tabela de mão de obra, estoque de peças e garantias", icon: Boxes },
-      atendimento: { label: "Clientes & Avisos WhatsApp", shortLabel: "Atendimento", description: "Avisos de aparelho pronto, atendimento e pós-reparo", icon: MessageSquare },
-      suporte: { label: "Garantias & RMA", shortLabel: "Garantias", description: "Retornos em garantia, controle de qualidade e termos", icon: ShieldCheck },
+      operacao: { label: "Bancada & OS", shortLabel: "Ordens", description: "Ordens de serviço, mão de obra, peças e insumos", icon: Wrench },
     },
   },
 
-  // Pet Shop & Clínica Veterinária
+  // Pet Shop e Clínica Veterinária
   pet: {
-    order: ["overview", "comercial", "crm", "catalogo", "atendimento", "rh", "logistica", "financeiro", "suporte", "inteligencia", "configuracoes"],
+    order: DEFAULT_SUPERMODULE_ORDER,
     overrides: {
-      comercial: { label: "Agenda Banho/Tosa & Clínica", shortLabel: "Agenda Pet", description: "Mapa de banho e tosa, consultas veterinárias e PDV", icon: Dog },
-      crm: { label: "Tutores & Famílias", shortLabel: "Tutores", description: "Base de tutores, múltiplos pets e preferências de cuidado", icon: Users },
-      catalogo: { label: "Pet Shop, Vacinas & Pacotes", shortLabel: "Pet Shop", description: "Rações, medicamentos, clubes de banho e prontuários", icon: Package },
-      atendimento: { label: "Tutores & Alertas de Vacina", shortLabel: "Atendimento", description: "Ficha dos pets, carteira de vacinação e WhatsApp", icon: MessageSquare },
-      rh: { label: "Veterinários & Groomers", shortLabel: "Equipe Pet", description: "Banhistas, tosadores, veterinários e comissões", icon: Users },
-      logistica: { label: "Táxi Dog & Estoque", shortLabel: "Táxi Dog", description: "Busca e entrega de pets, rotas e reposição de estoque", icon: Truck },
+      operacao: { label: "Clínica Pet & Entregas", shortLabel: "Pet", description: "Estética pet, vacinas, produtos pet e despacho", icon: Dog },
+      clientes: { label: "Tutores & Suporte", shortLabel: "Tutores", description: "Carteira de tutores, tickets e avaliações", icon: Users },
     },
   },
 
-  // Eventos, Ingressos & Produções
+  // Eventos, Ingressos e Produções
   events: {
-    order: ["overview", "eventos", "comercial", "crm", "catalogo", "logistica", "atendimento", "financeiro", "rh", "suporte", "inteligencia", "configuracoes"],
+    order: DEFAULT_SUPERMODULE_ORDER,
     overrides: {
-      eventos: { label: "Eventos & Ingressos", shortLabel: "Eventos", description: "Gestão de eventos, ingressos e bilheteria", icon: Ticket },
-      comercial: { label: "Bilheteria, Lotes & PDV", shortLabel: "Bilheteria", description: "Venda de ingressos, virada de lotes, listas VIP e mesas", icon: Ticket },
-      crm: { label: "Participantes & Clientes", shortLabel: "Clientes", description: "Base de compradores de ingressos e público VIP", icon: Users },
-      catalogo: { label: "Eventos, Atrações & Vitrine", shortLabel: "Atrações", description: "Programação, páginas de evento, patrocinadores e cupons", icon: Calendar },
-      logistica: { label: "Portaria, Check-in & Produção", shortLabel: "Portaria", description: "Validação de QR Code, credenciamento, fornecedores e staff", icon: UserCheck },
-      financeiro: { label: "Borderô & Financeiro", shortLabel: "Borderô", description: "Fechamento de borderô, repasses de bilheteria, bar e DRE", icon: Banknote },
-      rh: { label: "Promoters, Staff & Equipe", shortLabel: "Promoters", description: "Comissões de promoters/afiliados, produtores e escala", icon: Users },
+      comercial: { label: "Bilheteria & Vendas", shortLabel: "Bilheteria", description: "Ingressos, bilheteria, flyers e vendas", icon: Ticket },
+      operacao: { label: "Eventos & Portaria", shortLabel: "Eventos", description: "Programação, lotes, portaria, check-in e fornecedores", icon: Calendar },
     },
   },
 
-  // Educação, Cursos & Treinamentos
+  // Contabilidade
+  accounting: {
+    order: DEFAULT_SUPERMODULE_ORDER,
+    overrides: {
+      operacao: { label: "Contábil & OS", shortLabel: "Contábil", description: "Painel contábil, solicitações, notas fiscais e honorários", icon: Calculator },
+    },
+  },
+
+  // Educação, Cursos e Treinamentos
   education: {
-    order: ["overview", "catalogo", "comercial", "crm", "atendimento", "rh", "logistica", "financeiro", "suporte", "inteligencia", "configuracoes"],
+    order: DEFAULT_SUPERMODULE_ORDER,
     overrides: {
-      catalogo: { label: "Cursos, Turmas & Conteúdo", shortLabel: "Cursos", description: "Grade curricular, turmas, aulas, materiais e certificados", icon: GraduationCap },
-      comercial: { label: "Matrículas & Captação", shortLabel: "Matrículas", description: "Funil de matrículas, bolsas, propostas e contratos", icon: Kanban },
-      crm: { label: "Alunos & Responsáveis", shortLabel: "Alunos", description: "Base de alunos matriculados, responsáveis e histórico acadêmico", icon: Users },
-      atendimento: { label: "Secretaria & Alunos", shortLabel: "Atendimento", description: "Atendimento ao aluno, comunicados, WhatsApp e avaliações", icon: MessageSquare },
-      rh: { label: "Professores & Coordenação", shortLabel: "Docentes", description: "Corpo docente, hora-aula, ponto e repasses", icon: Users },
-      financeiro: { label: "Mensalidades & Financeiro", shortLabel: "Mensalidades", description: "Carnês, recorrência, inadimplência, caixa e NFS-e", icon: Banknote },
+      operacao: { label: "Cursos & Turmas", shortLabel: "Cursos", description: "Turmas, cursos, matrículas e cronograma", icon: GraduationCap },
+      clientes: { label: "Alunos & Suporte", shortLabel: "Alunos", description: "Carteira de alunos, secretaria e avaliações", icon: Users },
     },
   },
 
-  // Portal de Notícias, Mídia & Creators
+  // Portal de Notícias e Mídia
   news: {
-    order: ["overview", "catalogo", "comercial", "crm", "atendimento", "inteligencia", "financeiro", "rh", "logistica", "suporte", "configuracoes"],
+    order: DEFAULT_SUPERMODULE_ORDER,
     overrides: {
-      catalogo: { label: "Redação, Pautas & Portal", shortLabel: "Redação", description: "Matérias, editorias, colunistas, stories e capa do portal", icon: Newspaper },
-      comercial: { label: "Publicidade & Patrocínios", shortLabel: "Mídia Kit", description: "Venda de espaços publicitários, publiposts, propostas e contratos", icon: Megaphone },
-      crm: { label: "Assinantes & Clientes", shortLabel: "Assinantes", description: "Base de assinantes do portal, anunciantes e parceiros", icon: Users },
-      atendimento: { label: "Leitores & Comunidade", shortLabel: "Atendimento", description: "Comentários, denúncias, newsletters e WhatsApp", icon: MessageSquare },
-      rh: { label: "Jornalistas & Colunistas", shortLabel: "Redatores", description: "Equipe editorial, freelancers, pautas e pagamentos", icon: Users },
+      operacao: { label: "Redação & Pauta", shortLabel: "Redação", description: "Matérias, nova matéria, publicidade e agenda editorial", icon: Newspaper },
     },
   },
 
-  // Recrutamento, RH & Agências de Emprego
+  // Recrutamento e Empregos
   jobs: {
-    order: ["overview", "rh", "comercial", "crm", "atendimento", "catalogo", "financeiro", "logistica", "suporte", "inteligencia", "configuracoes"],
+    order: DEFAULT_SUPERMODULE_ORDER,
     overrides: {
-      rh: { label: "Vagas & Triagem ATS", shortLabel: "Vagas ATS", description: "Pipeline de candidatos, vagas abertas, currículo e entrevistas", icon: Briefcase },
-      comercial: { label: "Empresas Clientes & R&S", shortLabel: "Empresas", description: "Prospecção B2B, propostas de hunting e contratos de R&S", icon: Kanban },
-      crm: { label: "Empresas & Candidatos", shortLabel: "Contatos", description: "Empresas contratantes e banco de talentos cadastrados", icon: Users },
-      atendimento: { label: "Candidatos & Talentos", shortLabel: "Atendimento", description: "Comunicação com candidatos, banco de talentos e WhatsApp", icon: MessageSquare },
-      catalogo: { label: "Portal de Carreiras & Testes", shortLabel: "Portal", description: "Página de carreiras, pacotes de R&S e divulgação", icon: Globe },
-      financeiro: { label: "Honorários R&S & Financeiro", shortLabel: "Financeiro", description: "Faturamento de vagas fechadas, folha BPO e NFS-e", icon: Banknote },
+      operacao: { label: "Vagas & Carreiras", shortLabel: "Vagas", description: "Vagas, candidaturas, talentos e planos de divulgação", icon: Briefcase },
     },
   },
 };
 
 function inferNicheForPillars(groups: NavGroup[], storeDataOrNiche?: any): string {
+  const SPECIALIZED_PILLAR_KEYS = new Set([
+    "automotive",
+    "accounting",
+    "beauty_salon",
+    "barbershop",
+    "aesthetics_clinic",
+    "healthcare",
+    "dental",
+    "psychology",
+  ]);
   if (storeDataOrNiche) {
-    if (typeof storeDataOrNiche === "string") {
-      return getNicheSemantics({ niche: storeDataOrNiche, segment: storeDataOrNiche }).nicheId;
+    const rawObj =
+      typeof storeDataOrNiche === "string"
+        ? { niche: storeDataOrNiche, segment: storeDataOrNiche }
+        : storeDataOrNiche;
+    const unified = resolveUnifiedNicheId(rawObj);
+    if (SPECIALIZED_PILLAR_KEYS.has(unified) && NICHE_MASTER_PILLAR_CONFIG[unified]) {
+      return unified;
     }
-    return getNicheSemantics(storeDataOrNiche).nicheId;
+    return getNicheSemantics(rawObj).nicheId;
   }
 
   const groupIds = new Set(groups.map((g) => g.id));
+  if (groupIds.has("automotive-workshop")) return "automotive";
+  if (groupIds.has("accounting")) return "accounting";
   if (groupIds.has("gastro-orders") || groupIds.has("gastro-catalog")) return "gastronomy";
   if (groupIds.has("tourism-commercial") || groupIds.has("tourism-trips")) return "tourism";
   if (groupIds.has("services-agenda") || groupIds.has("services-catalog")) return "services";
@@ -1907,12 +2632,30 @@ export function getMasterSidebarPillars(
     (groups.some((g) => g.id.startsWith("tourism-")) &&
       groups.some((g) => g.id === "gastro-orders" || g.id === "gastro-catalog"));
 
+  const hideActivationPillar = isStoreOnboardingHidden(storeDataOrNiche);
+  const rawOnboardingProgress =
+    storeDataOrNiche && typeof storeDataOrNiche === "object"
+      ? (storeDataOrNiche.onboardingProgress ??
+        storeDataOrNiche.onboarding_progress ??
+        storeDataOrNiche.settings?.onboarding_progress)
+      : undefined;
+  const activationProgressBadge =
+    !hideActivationPillar &&
+    rawOnboardingProgress !== undefined &&
+    rawOnboardingProgress !== null &&
+    Number.isFinite(Number(rawOnboardingProgress))
+      ? `${Math.max(0, Math.min(99, Math.round(Number(rawOnboardingProgress))))}%`
+      : undefined;
+
   const filteredInputGroups = isMasterMode
     ? groups
+        .filter((g) => !(hideActivationPillar && g.id === "activation"))
+        .filter((g) => g.items.length > 0)
     : groups
         .filter((g) => {
+          if (hideActivationPillar && g.id === "activation") return false;
           if ((g.id === "gastro-orders" || g.id === "gastro-catalog") && nicheId !== "gastronomy") return false;
-          if (g.id.startsWith("tourism-") && nicheId !== "tourism") return false;
+          if (g.id.startsWith("tourism-") && g.id !== "tourism-strategy" && nicheId !== "tourism") return false;
           return true;
         })
         .map((g) => ({
@@ -1935,11 +2678,11 @@ export function getMasterSidebarPillars(
       return ov ? { ...def, ...ov } : def;
     });
 
-    if (!nicheConfig?.order || nicheConfig.order.length === 0) {
-      return baseWithOverrides;
-    }
+    const targetOrder = nicheConfig?.order && nicheConfig.order.length > 0
+      ? nicheConfig.order
+      : DEFAULT_SUPERMODULE_ORDER;
 
-    const orderMap = new Map(nicheConfig.order.map((id, idx) => [id, idx]));
+    const orderMap = new Map(targetOrder.map((id, idx) => [id, idx]));
     return [...baseWithOverrides].sort((a, b) => {
       const idxA = orderMap.get(a.id) ?? 999;
       const idxB = orderMap.get(b.id) ?? 999;
@@ -1968,23 +2711,45 @@ export function getMasterSidebarPillars(
     }
 
     if (dedupedItems.length > 0) {
+      const firstInternalItem = dedupedItems.find((i) => !i.externalNewTab);
+      const pillarBadge = def.id === "ativacao" ? activationProgressBadge : undefined;
+      const enrichedItems =
+        def.id === "ativacao" && pillarBadge
+          ? dedupedItems.map((i) =>
+              i.path === "/workspace/onboarding" ? { ...i, badge: pillarBadge } : i,
+            )
+          : dedupedItems;
+      const enrichedGroups =
+        def.id === "ativacao" && pillarBadge
+          ? matchedGroups.map((mg) => ({
+              ...mg,
+              badge: pillarBadge,
+              items: mg.items.map((i) =>
+                i.path === "/workspace/onboarding" ? { ...i, badge: pillarBadge } : i,
+              ),
+            }))
+          : matchedGroups;
       pillars.push({
         id: def.id,
         label: def.label,
         shortLabel: def.shortLabel,
         description: def.description,
         icon: def.icon,
-        defaultPath: dedupedItems[0].path,
-        groups: matchedGroups,
-        items: dedupedItems,
+        ...(pillarBadge ? { badge: pillarBadge } : {}),
+        defaultPath: firstInternalItem?.path || enrichedItems[0].path,
+        groups: enrichedGroups,
+        items: enrichedItems,
       });
     }
   }
 
-  // Caso algum grupo dinâmico não esteja mapeado, anexa no pilar Comercial/Operações para nunca ocultar submódulos
+  // Caso algum grupo dinâmico não esteja mapeado, anexa no pilar Operação/Comercial para nunca ocultar submódulos
   const leftoverGroups = filteredInputGroups.filter((g) => !assignedGroupIds.has(g.id) && g.items.length > 0);
   if (leftoverGroups.length > 0) {
-    const targetPillar = pillars.find((p) => p.id === "comercial") || pillars[0];
+    const targetPillar =
+      pillars.find((p) => p.id === "operacao") ||
+      pillars.find((p) => p.id === "comercial") ||
+      pillars[0];
     if (targetPillar) {
       targetPillar.groups.push(...leftoverGroups);
       const seenPaths = new Set(targetPillar.items.map((i) => i.path));

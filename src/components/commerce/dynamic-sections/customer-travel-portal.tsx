@@ -14,12 +14,13 @@ import {
   AlertCircle,
   QrCode,
   ArrowRight,
-  Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { sanitizeBrandedAppHref } from "@/lib/branded-app-links";
+import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 
 export interface TravelVoucherItem {
   id: string;
@@ -33,6 +34,7 @@ export interface TravelVoucherItem {
   status: "confirmed" | "pending" | "completed" | "cancelled";
   statusText: string;
   voucherPdfUrl?: string;
+  voucherToken?: string;
 }
 
 export interface CustomerTravelPortalProps {
@@ -52,6 +54,7 @@ export const CustomerTravelPortal: React.FC<CustomerTravelPortalProps> = ({
   whatsappPhone = "",
   onExploreMore,
 }) => {
+  const brandScope = useBrandedAppScope();
   const [activeFilter, setActiveFilter] = useState<"all" | "confirmed" | "completed">("all");
 
   const filteredVouchers = vouchers.filter((v) => {
@@ -60,14 +63,21 @@ export const CustomerTravelPortal: React.FC<CustomerTravelPortalProps> = ({
   });
 
   const handleDownload = (voucher: TravelVoucherItem) => {
-    toast.success(`Baixando voucher ${voucher.locatorCode}...`);
     if (voucher.voucherPdfUrl) {
-      window.open(voucher.voucherPdfUrl, "_blank");
-    } else {
-      setTimeout(() => {
-        toast.info("Voucher gerado com sucesso em formato digital.");
-      }, 800);
+      const safePdfUrl = brandScope.isBrandedApp
+        ? sanitizeBrandedAppHref(voucher.voucherPdfUrl, { storeSlug: brandScope.storeSlug })
+        : voucher.voucherPdfUrl;
+      if (safePdfUrl) {
+        window.open(safePdfUrl, "_blank", "noopener,noreferrer");
+        return;
+      }
     }
+    const token = (voucher.voucherToken || voucher.locatorCode || "").trim();
+    if (token && !brandScope.isBrandedApp) {
+      window.open(`/voucher/${encodeURIComponent(token)}`, "_blank", "noopener,noreferrer");
+      return;
+    }
+    toast.error("Este voucher ainda não possui arquivo ou localizador emitido para download.");
   };
 
   const handleSupport = (voucher: TravelVoucherItem) => {
@@ -76,9 +86,9 @@ export const CustomerTravelPortal: React.FC<CustomerTravelPortalProps> = ({
       const msg = encodeURIComponent(
         `Olá! Preciso de suporte com a minha viagem *${voucher.destination}* (Localizador: *${voucher.locatorCode}*).`
       );
-      window.open(`https://wa.me/${cleanPhone}?text=${msg}`, "_blank");
+      window.open(`https://wa.me/${cleanPhone}?text=${msg}`, "_blank", "noopener,noreferrer");
     } else {
-      toast.info("Conectando ao suporte da agência...");
+      toast.error("Telefone de WhatsApp da agência não configurado para suporte direto.");
     }
   };
 

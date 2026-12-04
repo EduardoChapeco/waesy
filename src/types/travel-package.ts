@@ -1,3 +1,5 @@
+import type { ProposalMediaItem, ProposalWebPageDTO } from "@/lib/tourism/proposal-normalization";
+
 export interface TravelHighlightCircle {
  id: string;
  label: string;
@@ -7,12 +9,26 @@ export interface TravelHighlightCircle {
 export interface TravelItineraryDay {
  id: string;
  day: number;
+ day_number?: number;
  date?: string;
  period?: string;
  title: string;
  description: string;
+ location?: string;
+ city?: string;
+ hotel_name?: string;
+ overnight_city?: string;
+ transport?: string;
+ transfers?: string[];
  imageUrl?: string;
+ images?: string[];
+ media?: ProposalMediaItem[];
+ videoUrl?: string;
+ video_url?: string;
+ included_meals?: string[];
+ meals_included?: Array<"breakfast" | "lunch" | "dinner">;
  highlights?: string[];
+ activities?: string[];
  morning?: string;
  afternoon?: string;
  night?: string;
@@ -29,11 +45,18 @@ export interface ItineraryDay {
   activities?: string[];
   imageLayout?: "grid" | "carousel" | "single" | string;
   meals_included?: Array<"breakfast" | "lunch" | "dinner">;
+  included_meals?: string[];
   transport?: string;
+  transfers?: string[];
   hotel_name?: string;
   city?: string;
+  location?: string;
+  overnight_city?: string;
   meals?: string[];
   overnight?: string;
+  morning?: string;
+  afternoon?: string;
+  night?: string;
 }
 
 export interface TravelNearbyRecommendation {
@@ -68,6 +91,10 @@ export interface PaymentConditions {
  accepts_credit_card?: boolean;
  accepts_bank_transfer?: boolean;
  accepts_financing?: boolean;
+ allow_online_gateway_payment?: boolean;
+ payment_gateway_url?: string;
+ use_store_deposit_rule?: boolean;
+ full_payment_before_departure?: boolean;
  deposit_percent?: number;
  deposit_deadline_days?: number;
  balance_deadline_days?: number;
@@ -174,14 +201,98 @@ export interface TravelRoomRates {
   extra_bed_cents?: number;
 }
 
+export interface TravelFlightLeg {
+  id?: string;
+  type?: "outbound" | "return" | "round_trip";
+  leg?: string;
+  airline?: string;
+  airline_name?: string;
+  airline_code?: string;
+  flight_number?: string;
+  origin?: string;
+  origin_iata?: string;
+  origin_city?: string;
+  destination?: string;
+  destination_iata?: string;
+  destination_city?: string;
+  departure_date?: string;
+  departure_time?: string;
+  arrival_time?: string;
+  cabin_class?: string;
+  baggage?: string;
+  baggage_included?: string | boolean;
+  stops?: number;
+  stops_count?: number;
+}
+
+export interface TravelHotelStay {
+  id?: string;
+  hotel_name?: string;
+  name?: string;
+  destination?: string;
+  check_in?: string;
+  check_out?: string;
+  checkin_date?: string;
+  checkout_date?: string;
+  nights_count?: number;
+  room_type?: string;
+  board_basis?: string;
+  stars?: number;
+  featured_image_url?: string;
+  image_url?: string;
+  images?: string[];
+  media?: ProposalMediaItem[];
+  video_url?: string;
+  address?: string;
+  badges?: string[];
+  amenities?: string[];
+}
+
 export interface TravelPackageData {
  destination: TravelDestinationDetails;
  resort: TravelResortDetails;
  inclusions: string[];
  exclusions?: string[];
  itinerary_days: TravelItineraryDay[];
+ itinerary?: TravelItineraryDay[];
  recommendations?: TravelNearbyRecommendation[];
  flight_details?: FlightDetails;
+ flights?: TravelFlightLeg[];
+ hotels?: TravelHotelStay[];
+ transfers?: Array<{
+   id?: string;
+   type?: string;
+   name?: string;
+   title?: string;
+   kind?: string;
+   vehicle?: string;
+   route?: string;
+   date?: string;
+   is_private?: boolean;
+   included?: boolean;
+   add_to_quote?: boolean;
+   price_cents?: number;
+   notes?: string;
+ }>;
+ cruises?: Array<Record<string, any>>;
+ tours?: Array<{
+   id?: string;
+   title: string;
+   description?: string;
+   duration?: string;
+   date?: string;
+   price_cents?: number;
+   included?: boolean;
+   add_to_quote?: boolean;
+   image_url?: string;
+   images?: string[];
+   media?: ProposalMediaItem[];
+   video_url?: string;
+ }>;
+ media?: ProposalMediaItem[];
+ web_page_config?: ProposalWebPageDTO | null;
+ origin_city?: string;
+ boarding_points?: Array<string | { city?: string; time?: string; location?: string }>;
  installments?: TravelPricingInstallments;
  payment_conditions?: PaymentConditions;
  story_highlights?: TravelHighlightCircle[];

@@ -33,14 +33,16 @@ export const Route = createFileRoute("/workspace/financeiro/contas-pagar")({
 });
 
 const CATEGORY_LABELS: Record<ObligationCategory, { label: string; icon: any; color: string }> = {
-  supplier: { label: "Fornecedor", icon: Briefcase, color: "text-blue-600 bg-blue-500/10 border-blue-500/20" },
-  rent: { label: "Aluguel e Imóvel", icon: Building2, color: "text-purple-600 bg-purple-500/10 border-purple-500/20" },
-  utilities: { label: "Água / Luz / Net", icon: Zap, color: "text-warning-strong bg-warning/10 border-warning/20" },
-  payroll: { label: "Folha / Equipe", icon: Layers, color: "text-emerald-600 bg-emerald-500/10 border-emerald-500/20" },
-  tax: { label: "Tributos e DAS", icon: Landmark, color: "text-rose-600 bg-rose-500/10 border-rose-500/20" },
-  marketing: { label: "Marketing / Ads", icon: Tag, color: "text-pink-600 bg-pink-500/10 border-pink-500/20" },
-  software: { label: "Software / SaaS", icon: Receipt, color: "text-cyan-600 bg-cyan-500/10 border-cyan-500/20" },
-  other: { label: "Outras Despesas", icon: DollarSign, color: "text-zinc-600 bg-zinc-500/10 border-zinc-500/20" },
+  supplier: { label: "Fornecedor", icon: Briefcase, color: "text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950 border-blue-200 dark:border-blue-800" },
+  rent: { label: "Aluguel e Imóvel", icon: Building2, color: "text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-950 border-purple-200 dark:border-purple-800" },
+  utilities: { label: "Água / Luz / Net", icon: Zap, color: "text-warning-strong bg-muted border-border" },
+  payroll: { label: "Folha / Equipe", icon: Layers, color: "text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950 border-emerald-200 dark:border-emerald-800" },
+  off_payroll_award: { label: "Premiação Por Fora", icon: Layers, color: "text-primary bg-primary/10 border-primary/25" },
+  operator_net_payable: { label: "Net a Operadora", icon: Briefcase, color: "text-warning-strong bg-warning/10 border-warning/30" },
+  tax: { label: "Tributos e DAS", icon: Landmark, color: "text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950 border-rose-200 dark:border-rose-800" },
+  marketing: { label: "Marketing / Ads", icon: Tag, color: "text-pink-700 dark:text-pink-300 bg-pink-50 dark:bg-pink-950 border-pink-200 dark:border-pink-800" },
+  software: { label: "Software / SaaS", icon: Receipt, color: "text-cyan-700 dark:text-cyan-300 bg-cyan-50 dark:bg-cyan-950 border-cyan-200 dark:border-cyan-800" },
+  other: { label: "Outras Despesas", icon: DollarSign, color: "text-muted-foreground bg-muted border-border" },
 };
 
 function ContasPagarPage() {
@@ -242,7 +244,7 @@ function ContasPagarPage() {
     if (!payModal.obligation) return;
     setIsPaying(true);
     try {
-      const updated = await markObligationAsPaid({
+      const res = await markObligationAsPaid({
         data: {
           obligationId: payModal.obligation.id,
           paymentMethod: payMethod,
@@ -250,6 +252,7 @@ function ContasPagarPage() {
           notes: payNotes || undefined,
         },
       });
+      const updated = "obligation" in res ? res.obligation : res;
 
       setObligations((prev) =>
         prev.map((item) => (item.id === updated.id ? updated : item)),
@@ -257,7 +260,11 @@ function ContasPagarPage() {
       setPayModal({ isOpen: false, obligation: null });
       setPayNotes("");
       playCashRegisterSound();
-      toast.success(`Conta "${updated.title}" liquidada com sucesso!`);
+      toast.success(
+        "alreadyPaid" in res && res.alreadyPaid
+          ? `Conta "${updated.title}" já estava liquidada.`
+          : `Conta "${updated.title}" liquidada com sucesso!`,
+      );
       router.invalidate();
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : "Erro ao liquidar conta.");
@@ -291,7 +298,7 @@ function ContasPagarPage() {
               onClick={handleExportCsv}
               variant="outline"
               size="sm"
-              className="rounded-lg text-xs font-bold h-9 gap-2 cursor-pointer"
+              className="rounded-lg text-xs font-bold h-11 min-h-11 sm:h-9 gap-2 cursor-pointer"
             >
               <FileSpreadsheet className="size-3.5 text-emerald-600" />
               <span>Exportar CSV</span>
@@ -299,7 +306,7 @@ function ContasPagarPage() {
             <Button
               onClick={() => setIsCreateOpen(true)}
               size="sm"
-              className="rounded-lg text-xs font-bold h-9 gap-2 bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer shadow-2xs"
+              className="rounded-lg text-xs font-bold h-11 min-h-11 sm:h-9 gap-2 bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer"
             >
               <Plus className="size-3.5" />
               <span>Nova Conta</span>
@@ -473,7 +480,7 @@ function ContasPagarPage() {
             <Button
               onClick={() => setIsCreateOpen(true)}
               size="sm"
-              className="rounded-lg text-xs font-bold h-9 bg-primary text-primary-foreground"
+              className="rounded-lg text-xs font-bold h-11 min-h-11 sm:h-9 bg-primary text-primary-foreground"
             >
               <Plus className="size-3.5 mr-1" />
               Cadastrar Primeira Conta
@@ -788,14 +795,14 @@ function ContasPagarPage() {
               variant="outline"
               onClick={() => setIsCreateOpen(false)}
               disabled={isSubmitting}
-              className="h-10 px-4 rounded-lg text-xs font-bold"
+              className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold"
             >
               Cancelar
             </Button>
             <Button
               onClick={handleCreateObligation}
               disabled={isSubmitting}
-              className="h-10 px-5 rounded-lg font-bold text-xs bg-primary text-primary-foreground gap-2"
+              className="h-11 min-h-11 px-5 rounded-lg font-bold text-xs bg-primary text-primary-foreground gap-2"
             >
               {isSubmitting ? "Salvando..." : "Salvar Obrigação"}
             </Button>
@@ -919,14 +926,14 @@ function ContasPagarPage() {
               variant="outline"
               onClick={() => setPayModal({ isOpen: false, obligation: null })}
               disabled={isPaying}
-              className="h-10 px-4 rounded-lg text-xs font-bold"
+              className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold"
             >
               Cancelar
             </Button>
             <Button
               onClick={handleConfirmPay}
               disabled={isPaying}
-              className="h-10 px-5 rounded-lg font-bold text-xs bg-primary hover:bg-primary/90 text-primary-foreground gap-2 cursor-pointer"
+              className="h-11 min-h-11 px-5 rounded-lg font-bold text-xs bg-primary hover:bg-primary/90 text-primary-foreground gap-2 cursor-pointer"
             >
               {isPaying ? "Liquidando..." : "Confirmar Pagamento"}
             </Button>

@@ -364,27 +364,34 @@ export const listHeroSquircleCards = createServerFn({ method: "GET" }).handler(
 );
 
 export const getHotpageBySlug = createServerFn({ method: "GET" })
-  .validator(z.object({ slug: z.string() }))
-  .handler(async ({ data: { slug } }): Promise<HotpageDTO | null> => {
+  .validator(z.object({ slug: z.string(), city: z.string().optional() }))
+  .handler(async ({ data: { slug, city } }): Promise<HotpageDTO | null> => {
     const supabase = getAnonServerClient();
     const { data, error } = await supabase
       .from("hotpages")
       .select("*")
       .eq("slug", slug)
       .eq("is_active", true)
-      .single();
+      .maybeSingle();
 
     if (error || !data) {
       return null;
     }
 
-    return {
-      ...data,
-      show_title: data.show_title !== false,
-      show_description: data.show_description !== false,
-      show_overlay: data.show_overlay !== false,
-      show_badge: data.show_badge !== false,
-    } as HotpageDTO;
+    if (!isCampaignActive(data)) {
+      return null;
+    }
+
+    const cleanCity =
+      city && city !== "Global" && city !== "all" && city !== "Todas" && city !== "Todas as Cidades"
+        ? city.trim().toLowerCase()
+        : null;
+    const rowCity = typeof (data as any).city_filter === "string" ? (data as any).city_filter.trim().toLowerCase() : "";
+    if (cleanCity && rowCity && rowCity !== "all" && rowCity !== "todas" && rowCity !== cleanCity) {
+      return null;
+    }
+
+    return mapHotpageDTO(data);
   });
 
 export const saveUserPreferences = createServerFn({ method: "POST" })
@@ -1060,7 +1067,7 @@ export const CANONICAL_DRAWER_MODULES = [
     target_route: "/beleza?tipo=salao",
     template_type: "drawer_module" as const,
     module: "beleza" as const,
-    icon_name: "Sparkles",
+    icon_name: "Star",
     bg_color: "#FDF2F8",
     text_color: "#BE185D",
     sort_order: 14,
@@ -1199,7 +1206,7 @@ export const CANONICAL_DRAWER_MODULES = [
     target_route: "/conta/creditos",
     template_type: "drawer_module" as const,
     module: "recompensas" as const,
-    icon_name: "Sparkles",
+    icon_name: "Award",
     bg_color: "#F3E8FF",
     text_color: "#7E22CE",
     sort_order: 13,
@@ -1297,33 +1304,34 @@ export const CANONICAL_DRAWER_MODULES = [
 export const listDrawerModules = createServerFn({ method: "GET" })
   .validator((d: { city?: string } = {}) => d)
   .handler(async ({ data }) => {
-    try {
-      const supabase = getAnonServerClient();
-      const { data: rows, error } = await supabase
-        .from("hotpages")
-        .select("*")
-        .eq("template_type", "drawer_module")
-        .eq("is_active", true)
-        .order("sort_order", { ascending: true });
+    const supabase = getAnonServerClient();
+    const { data: rows, error } = await supabase
+      .from("hotpages")
+      .select("*")
+      .eq("template_type", "drawer_module")
+      .eq("is_active", true)
+      .order("sort_order", { ascending: true });
 
-      if (error || !rows || rows.length === 0) {
-        return CANONICAL_DRAWER_MODULES.map(mapHotpageDTO);
-      }
+    if (error) {
+      console.error("[listDrawerModules] Erro ao consultar hotpages:", error);
+      throw new Error(error.message || "Falha ao carregar módulos de navegação.");
+    }
 
-      const filtered = rows.filter((r) => {
-        if (!isCampaignActive(r)) return false;
-        if (data?.city && r.city_filter && r.city_filter !== "all" && r.city_filter !== data.city) {
-          return false;
-        }
-        return true;
-      });
-
-      return filtered.length > 0
-        ? filtered.map(mapHotpageDTO)
-        : CANONICAL_DRAWER_MODULES.map(mapHotpageDTO);
-    } catch {
+    if (!rows || rows.length === 0) {
       return CANONICAL_DRAWER_MODULES.map(mapHotpageDTO);
     }
+
+    const filtered = rows.filter((r) => {
+      if (!isCampaignActive(r)) return false;
+      if (data?.city && r.city_filter && r.city_filter !== "all" && r.city_filter !== data.city) {
+        return false;
+      }
+      return true;
+    });
+
+    return filtered.length > 0
+      ? filtered.map(mapHotpageDTO)
+      : CANONICAL_DRAWER_MODULES.map(mapHotpageDTO);
   });
 
 export const syncDefaultHotpages = createServerFn({ method: "POST" }).handler(async () => {

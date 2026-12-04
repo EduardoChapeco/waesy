@@ -135,7 +135,7 @@ export function CrudActionsMenu({
           {/* 1. Ações Principais: Editar & Ver */}
           {editUrl ? (
             <DropdownMenuItem asChild className="rounded-lg cursor-pointer text-xs font-medium">
-              <Link to={editUrl as never}>
+              <Link to={editUrl as any}>
                 <Edit3 className="size-3.5 mr-2 text-primary" />
                 Editar {entityName}
               </Link>
@@ -149,7 +149,7 @@ export function CrudActionsMenu({
 
           {viewUrl ? (
             <DropdownMenuItem asChild className="rounded-lg cursor-pointer text-xs font-medium">
-              <Link to={viewUrl as never} target="_blank" rel="noopener noreferrer">
+              <Link to={viewUrl as any} target="_blank" rel="noopener noreferrer">
                 <Eye className="size-3.5 mr-2 text-muted-foreground" />
                 {viewLabel || "Ver Detalhes"}
               </Link>
@@ -186,7 +186,7 @@ export function CrudActionsMenu({
                       )}
                     >
                       <Link
-                        to={action.href as never}
+                        to={action.href as any}
                         target={action.isExternal ? "_blank" : undefined}
                       >
                         {IconComponent && <IconComponent className="size-3.5 mr-2" />}

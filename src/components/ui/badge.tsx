@@ -9,18 +9,18 @@ const badgeVariants = cva(
     variants: {
       variant: {
         default:
-          "bg-muted text-foreground hover:bg-muted/80",
+          "bg-muted text-foreground hover:bg-accent",
         secondary:
-          "bg-muted text-muted-foreground hover:bg-muted/80",
+          "bg-secondary text-secondary-foreground hover:bg-accent",
         destructive:
-          "bg-destructive/15 text-destructive hover:bg-destructive/20",
-        outline: "bg-muted/60 text-foreground hover:bg-muted",
+          "bg-destructive/10 text-destructive border border-destructive/20",
+        outline: "bg-card text-foreground border border-border hover:bg-muted",
         /** Informational status (e.g. "Approved", "Processing") */
-        info: "bg-info/15 text-info hover:bg-info/20",
+        info: "bg-info/10 text-info border border-info/20",
         /** Success status (e.g. "Refunded", "Delivered") */
-        success: "bg-success/15 text-success hover:bg-success/20",
+        success: "bg-success/10 text-success border border-success/20",
         /** Warning status (e.g. "Pending review") */
-        warning: "bg-warning/15 text-warning-strong hover:bg-warning/20",
+        warning: "bg-warning/15 text-warning-foreground border border-warning/30",
       },
     },
     defaultVariants: {

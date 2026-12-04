@@ -24,8 +24,8 @@ import { ServicePackagesRail } from "@/components/commerce/service-packages-rail
 import { listPublicStorePackages } from "@/services/service-packages.functions";
 import { listPublishedProducts } from "@/services/catalog.functions";
 import type { ProductCardDTO } from "@/types/catalog";
-import { resolveNicheDepartments } from "@/lib/niche-helpers";
-import { useWindowSizeClass } from "@/hooks/use-mobile";
+import { resolveNicheDepartments } from "@/lib/niches/niche-helpers";
+import { useEffectiveViewport } from "@/design-system/vitrine";
 import {
   CommercialShowcaseTemplate,
   mapSurfaceFeedToCommercialShowcase,
@@ -193,7 +193,7 @@ function BelezaVerticalPage() {
  });
  }, [marketplaceFeed]);
 
- const { isCompact } = useWindowSizeClass();
+ const { isCompact } = useEffectiveViewport();
  const [activeFilters, setActiveFilters] = useState<string[]>([]);
  const showcaseData = useMemo(
    () => mapSurfaceFeedToCommercialShowcase(marketplaceFeed, "beleza", "Perfumaria & Cosméticos"),

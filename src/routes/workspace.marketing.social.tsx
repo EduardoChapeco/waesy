@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { ImageUpload } from "@/components/ui/image-upload";
+import { ErrorState } from "@/components/state/states";
 import { getStoreSocialShareSettings, saveStoreSocialShareSettings, type StoreSocialShareSettingsDTO } from "@/services/marketing.functions";
 
 export const Route = createFileRoute("/workspace/marketing/social")({
@@ -17,10 +18,13 @@ export const Route = createFileRoute("/workspace/marketing/social")({
   loader: async () => {
     try {
       const settings = await getStoreSocialShareSettings();
-      return { settings };
+      return { settings, loadError: null as string | null };
     } catch (err: any) {
       console.error("[loader:workspace.marketing.social] error:", err);
-      return { settings: null };
+      return {
+        settings: null,
+        loadError: err?.message || "Não foi possível carregar as configurações de redes sociais.",
+      };
     }
   },
   component: WorkspaceMarketingSocialPage,
@@ -28,7 +32,7 @@ export const Route = createFileRoute("/workspace/marketing/social")({
 
 export default function WorkspaceMarketingSocialPage() {
   const router = useRouter();
-  const { settings } = Route.useLoaderData();
+  const { settings, loadError } = Route.useLoaderData() as any;
 
   // Formulário State
   const [ogTitleTemplate, setOgTitleTemplate] = useState<string>(
@@ -48,28 +52,34 @@ export default function WorkspaceMarketingSocialPage() {
   const [twitterCardType, setTwitterCardType] = useState<"summary_large_image" | "summary">(
     settings?.twitter_card_type || "summary_large_image"
   );
-  const [siteNameSuffix, setSiteNameSuffix] = useState(settings?.site_name_suffix || "Waesy");
+  const [siteNameSuffix, setSiteNameSuffix] = useState(
+    settings?.site_name_suffix || settings?.store_name || ""
+  );
 
-  // Estado de simulação visual
+  // Estado de prévia visual
   const [previewPlatform, setPreviewPlatform] = useState<"whatsapp" | "twitter" | "facebook">("whatsapp");
   const [previewScenario, setPreviewScenario] = useState<"product" | "store">("product");
   const [isSaving, setIsSaving] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
 
-  const storeName = settings?.store_name || "Nome não informado";
+  const storeName = settings?.store_name || "";
   const storeSlug = settings?.store_slug || "";
+  const originHost =
+    typeof window !== "undefined" && window.location?.origin
+      ? window.location.origin
+      : "";
   const previewProduct = {
-    title: "Item de demonstração",
-    price: "Preço de exemplo",
-    description: "Conteúdo ilustrativo para visualizar a prévia.",
+    title: storeName || "Título da publicação",
+    price: "",
+    description: "",
     url: storeSlug
-      ? `https://usewaesy.com/${storeSlug}/item-de-exemplo`
-      : "URL da loja não informada",
+      ? `${originHost}/${storeSlug}`
+      : "",
     image:
       defaultOgImageUrl ||
       settings?.store_banner_url ||
       settings?.store_logo_url ||
-      "/brand-logo.png",
+      "",
   };
 
   // Gerador dinâmico de texto formatado
@@ -125,14 +135,26 @@ export default function WorkspaceMarketingSocialPage() {
 
   const handleCopyTestLink = () => {
     if (!storeSlug) {
-      toast.error("O slug da loja não foi informado; não há um link real para copiar.");
+      toast.error("Slug da empresa não configurado.");
       return;
     }
     navigator.clipboard.writeText(previewProduct.url);
     setCopiedLink(true);
-    toast.success("Link de teste copiado!");
+    toast.success("Link copiado.");
     setTimeout(() => setCopiedLink(false), 2000);
   };
+
+  if (loadError) {
+    return (
+      <div className="p-6 max-w-4xl mx-auto">
+        <ErrorState
+          title="Erro ao carregar redes sociais"
+          description={loadError}
+          onRetry={() => router.invalidate()}
+        />
+      </div>
+    );
+  }
 
   const handleOpenWhatsAppTest = () => {
     const encoded = encodeURIComponent(computedWhatsappMessage);
@@ -181,10 +203,10 @@ export default function WorkspaceMarketingSocialPage() {
             size="sm"
             onClick={handleSave}
             disabled={isSaving}
-            className="rounded-lg h-11 min-h-11 sm:h-9 sm:min-h-9 px-5 gap-2 shadow-xs"
+            className="rounded-lg h-11 min-h-11 sm:h-9 sm:min-h-9 px-5 gap-2"
           >
             <Save className="w-4 h-4" />
-            <span>{isSaving ? "Salvando..." : "Salvar Configurações"}</span>
+            <span>{isSaving ? "Salvando..." : "Salvar"}</span>
           </Button>
         </div>
       </div>
@@ -194,7 +216,7 @@ export default function WorkspaceMarketingSocialPage() {
         {/* Left Column: Form Settings (7 cols) */}
         <div className="lg:col-span-7 space-y-6">
           {/* Card 1: Open Graph & SEO Tags */}
-          <div className="bg-card border border-border/60 rounded-lg p-6 space-y-5 shadow-xs">
+          <div className="bg-card border border-border/60 rounded-lg p-6 space-y-5">
             <div className="flex items-center justify-between border-b border-border/40 pb-3">
               <div className="flex items-center gap-2">
                 <Globe className="w-4 h-4 text-primary" />
@@ -279,7 +301,7 @@ export default function WorkspaceMarketingSocialPage() {
             {/* Imagem Padrão de Compartilhamento */}
             <div className="space-y-2 pt-2 border-t border-border/30">
               <Label className="text-xs font-medium text-foreground">
-                Imagem Padrão de Compartilhamento (Fallback 1200x630px)
+                Imagem Padrão de Compartilhamento (1200x630px)
               </Label>
               <div className="max-w-md">
                 <ImageUpload
@@ -437,30 +459,32 @@ export default function WorkspaceMarketingSocialPage() {
               </button>
             </div>
 
-            {/* SIMULADOR WHATSAPP */}
+            {/* PRÉVIA WHATSAPP */}
             {previewPlatform === "whatsapp" && (
-              <div className="bg-muted/40 rounded-lg p-4 border border-border/40 font-sans shadow-inner">
+              <div className="bg-muted/40 rounded-lg p-4 border border-border/40 font-sans">
                 <div className="max-w-xs ml-auto">
-                  <div className="bg-emerald-500/15 text-foreground rounded-lg rounded-tr-none p-3 shadow-xs space-y-2 text-xs border border-emerald-500/20">
-                    {/* Mensagem de texto antes do link */}
+                  <div className="bg-emerald-500/15 text-foreground rounded-lg rounded-tr-none p-3 space-y-2 text-xs border border-emerald-500/20">
                     <p className="text-xs leading-relaxed break-words whitespace-pre-wrap text-foreground">
                       {computedWhatsappMessage}
                     </p>
 
-                    {/* Card de Link Prévia do WhatsApp */}
                     <div className="bg-card rounded-lg overflow-hidden border border-border/40">
-                      <div className="aspect-video w-full bg-muted overflow-hidden relative">
-                        <img
-                          src={previewProduct.image}
-                          alt={computedTitle}
-                          className="w-full h-full object-cover"
-                        />
-                        <div className="absolute top-2 right-2">
-                          <Badge className="bg-foreground/70 text-background border-0 text-xs px-2 py-1">
-                            {storeName}
-                          </Badge>
+                      {previewProduct.image && (
+                        <div className="aspect-video w-full bg-muted overflow-hidden relative">
+                          <img
+                            src={previewProduct.image}
+                            alt={computedTitle}
+                            className="w-full h-full object-cover"
+                          />
+                          {storeName && (
+                            <div className="absolute top-2 right-2">
+                              <Badge className="bg-foreground/70 text-background border-0 text-xs px-2 py-1">
+                                {storeName}
+                              </Badge>
+                            </div>
+                          )}
                         </div>
-                      </div>
+                      )}
                       <div className="p-3 space-y-1">
                         <h4 className="font-semibold text-xs leading-snug line-clamp-2 text-foreground">
                           {computedTitle}
@@ -468,40 +492,36 @@ export default function WorkspaceMarketingSocialPage() {
                         <p className="text-xs line-clamp-2 text-muted-foreground">
                           {computedDescription}
                         </p>
-                        <p className="text-xs text-muted-foreground font-mono truncate pt-1">
-                          usewaesy.com
-                        </p>
+                        {previewProduct.url && (
+                          <p className="text-xs text-muted-foreground font-mono truncate pt-1">
+                            {previewProduct.url.replace(/^https?:\/\//, "")}
+                          </p>
+                        )}
                       </div>
-                    </div>
-
-                    {/* Timestamp do WhatsApp */}
-                    <div className="text-xs text-right text-muted-foreground pt-1">
-                      12:45
                     </div>
                   </div>
                 </div>
               </div>
             )}
 
-            {/* SIMULADOR TWITTER / X */}
+            {/* PRÉVIA TWITTER / X */}
             {previewPlatform === "twitter" && (
-              <div className="bg-background border border-border rounded-lg overflow-hidden shadow-xs">
-                <div className="aspect-video w-full bg-muted overflow-hidden relative">
-                  <img
-                    src={previewProduct.image}
-                    alt={computedTitle}
-                    className="w-full h-full object-cover"
-                  />
-                  <div className="absolute bottom-2 left-2">
-                    <Badge className="bg-foreground/80 text-background text-xs">
-                      usewaesy.com
-                    </Badge>
+              <div className="bg-background border border-border rounded-lg overflow-hidden">
+                {previewProduct.image && (
+                  <div className="aspect-video w-full bg-muted overflow-hidden relative">
+                    <img
+                      src={previewProduct.image}
+                      alt={computedTitle}
+                      className="w-full h-full object-cover"
+                    />
                   </div>
-                </div>
+                )}
                 <div className="p-4 space-y-2 border-t border-border/50">
-                  <p className="text-xs text-muted-foreground font-mono truncate">
-                    usewaesy.com
-                  </p>
+                  {previewProduct.url && (
+                    <p className="text-xs text-muted-foreground font-mono truncate">
+                      {previewProduct.url.replace(/^https?:\/\//, "")}
+                    </p>
+                  )}
                   <h4 className="font-semibold text-sm leading-snug text-foreground line-clamp-1">
                     {computedTitle}
                   </h4>
@@ -512,20 +532,24 @@ export default function WorkspaceMarketingSocialPage() {
               </div>
             )}
 
-            {/* SIMULADOR FACEBOOK */}
+            {/* PRÉVIA FACEBOOK */}
             {previewPlatform === "facebook" && (
-              <div className="bg-card border border-border rounded-lg overflow-hidden shadow-xs">
-                <div className="aspect-video w-full bg-muted overflow-hidden">
-                  <img
-                    src={previewProduct.image}
-                    alt={computedTitle}
-                    className="w-full h-full object-cover"
-                  />
-                </div>
+              <div className="bg-card border border-border rounded-lg overflow-hidden">
+                {previewProduct.image && (
+                  <div className="aspect-video w-full bg-muted overflow-hidden">
+                    <img
+                      src={previewProduct.image}
+                      alt={computedTitle}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                )}
                 <div className="p-3 bg-muted/30 border-t border-border/40 space-y-1">
-                  <p className="text-xs uppercase tracking-wider text-muted-foreground font-mono">
-                    USEWAESY.COM
-                  </p>
+                  {previewProduct.url && (
+                    <p className="text-xs uppercase tracking-wider text-muted-foreground font-mono truncate">
+                      {previewProduct.url.replace(/^https?:\/\//, "")}
+                    </p>
+                  )}
                   <h4 className="font-bold text-xs leading-snug text-foreground line-clamp-1">
                     {computedTitle}
                   </h4>
@@ -538,7 +562,7 @@ export default function WorkspaceMarketingSocialPage() {
 
             {/* Quick Actions */}
             <div className="pt-2 border-t border-border/40 flex items-center justify-between text-xs">
-              <span className="text-muted-foreground">Link de demonstração:</span>
+              <span className="text-muted-foreground">Link público:</span>
               <Button
                 variant="ghost"
                 size="sm"

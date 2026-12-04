@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Users, Star, Search, Download, Filter, CheckCircle2, Clock, Phone, Building2, Ticket, Save, Plus, Trash2, ExternalLink, MapPin, FileSpreadsheet } from "lucide-react";
 import { WhatsappLogo } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
+import { SegmentedControl } from "@/design-system/components";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
@@ -222,32 +223,25 @@ export default function AdminPreCadastroPage() {
       </div>
 
       {/* ── SELETOR DE ABAS PRINCIPAIS ── */}
-      <div className="flex items-center gap-2 border-b border-border/40 pb-2">
-        <button
-          type="button"
-          onClick={() => setActiveTab("leads")}
-          className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-            activeTab === "leads"
-              ? "bg-primary text-primary-foreground shadow-xs"
-              : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
-          }`}
-        >
-          <Users className="size-4" />
-          <span>Leads & Membros Fundadores ({leads.length})</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab("cms")}
-          className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-            activeTab === "cms"
-              ? "bg-primary text-primary-foreground shadow-xs"
-              : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
-          }`}
-        >
-          <Star className="size-4" />
-          <span>Editor da Landing Page (CMS)</span>
-        </button>
+      <div className="flex items-center border-b border-border/40 pb-3">
+        <SegmentedControl
+          size="sm"
+          value={activeTab}
+          onChange={(val) => setActiveTab(val as any)}
+          options={[
+            {
+              id: "leads",
+              label: "Leads & Membros Fundadores",
+              icon: <Users className="size-3.5" />,
+              badge: String(leads.length),
+            },
+            {
+              id: "cms",
+              label: "Editor da Landing Page (CMS)",
+              icon: <Star className="size-3.5" />,
+            },
+          ]}
+        />
       </div>
 
       {/* ── CONTEÚDO DA ABA 1: LEADS ── */}
@@ -266,28 +260,18 @@ export default function AdminPreCadastroPage() {
               />
             </div>
 
-            <div className="flex items-center gap-2 overflow-x-auto scroll-area-carousel pb-1">
-              {(
-                [
+            <div className="waesy-tab-strip flex items-center pb-1">
+              <SegmentedControl
+                size="sm"
+                value={statusFilter}
+                onChange={(val) => setStatusFilter(val as any)}
+                options={[
                   { id: "all", label: "Todos" },
                   { id: "pending", label: "Pendentes" },
                   { id: "contacted", label: "Contatados" },
                   { id: "converted", label: "Convertidos" },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setStatusFilter(tab.id)}
-                  className={`px-3 py-2 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
-                    statusFilter === tab.id
-                      ? "bg-card border border-border text-foreground font-bold shadow-2xs"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
+                ]}
+              />
             </div>
           </div>
 
@@ -378,7 +362,7 @@ export default function AdminPreCadastroPage() {
                             size="sm"
                             variant="outline"
                             onClick={() => handleOpenWhatsApp(lead)}
-                            className="h-8 rounded-lg text-2xs font-bold gap-2 text-emerald-600 border-emerald-500/30 hover:bg-emerald-500/10 cursor-pointer"
+                            className="h-11 min-h-11 sm:h-8 rounded-lg text-2xs font-bold gap-2 text-emerald-600 border-emerald-500/30 hover:bg-emerald-500/10 cursor-pointer"
                           >
                             <WhatsappLogo className="size-3.5" weight="fill" />
                             <span>WhatsApp</span>
@@ -477,14 +461,17 @@ export default function AdminPreCadastroPage() {
                     <span className="text-2xs font-bold text-muted-foreground font-mono">
                       Slide #{idx + 1}
                     </span>
-                    <button
+                    <Button
                       type="button"
+                      variant="ghost"
+                      size="iconSm"
+                      aria-label={`Excluir slide ${idx + 1}`}
                       onClick={() => handleRemoveSlide(idx)}
-                      className="text-destructive hover:bg-destructive/10 p-2 rounded-lg transition-colors cursor-pointer"
+                      className="text-destructive hover:bg-destructive/10"
                       title="Excluir slide"
                     >
                       <Trash2 className="size-3.5" />
-                    </button>
+                    </Button>
                   </div>
 
                   <div className="space-y-2">

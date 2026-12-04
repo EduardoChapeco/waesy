@@ -7,6 +7,8 @@ interface ProductEditorStickyBarProps {
   entityName: string;
   isSubmitting: boolean;
   onSave?: () => void;
+  onSaveDraft?: () => void;
+  primaryLabel?: string;
   formId?: string;
   status?: string;
   previewUrl?: string;
@@ -17,6 +19,8 @@ export function ProductEditorStickyBar({
   entityName,
   isSubmitting,
   onSave,
+  onSaveDraft,
+  primaryLabel,
   formId,
   status = "draft",
   previewUrl,
@@ -24,8 +28,8 @@ export function ProductEditorStickyBar({
   const isDraft = status === "draft";
 
   return (
-    <div className="fixed bottom-4 inset-x-0 z-40 flex justify-center px-4 pointer-events-none animate-in fade-in slide-in-from-bottom-3 duration-200">
-      <div className="pointer-events-auto w-full max-w-4xl bg-card/95 backdrop-blur-md border border-border/80  rounded-xl p-3 flex items-center justify-between gap-3">
+    <div className="sticky bottom-4 z-30 mt-6 flex justify-end pointer-events-none animate-in fade-in slide-in-from-bottom-3 duration-200">
+      <div className="pointer-events-auto w-full bg-card/95 backdrop-blur-sm border border-border rounded-xl p-3 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <Badge
             variant={isDraft ? "secondary" : "default"}
@@ -34,7 +38,7 @@ export function ProductEditorStickyBar({
             {isDraft ? "Rascunho" : "Publicado"}
           </Badge>
           <span className="text-xs text-muted-foreground truncate hidden sm:inline">
-            Modo de edição do {entityName.toLowerCase()}
+            Modo de edição de {entityName.toLowerCase()}
           </span>
         </div>
 
@@ -46,11 +50,23 @@ export function ProductEditorStickyBar({
               size="sm"
               className="h-11 px-3 text-xs font-semibold rounded-lg focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <Link to={previewUrl as never} target="_blank">
+              <Link to={previewUrl as any} target="_blank">
                 <Eye className="mr-2 size-4" />
                 <span className="hidden sm:inline">Ver na Vitrine</span>
                 <span className="sm:hidden">Vitrine</span>
               </Link>
+            </Button>
+          )}
+
+          {onSaveDraft && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onSaveDraft}
+              disabled={isSubmitting}
+              className="h-11 px-4 rounded-lg text-xs font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <span>Salvar Rascunho</span>
             </Button>
           )}
 
@@ -66,7 +82,7 @@ export function ProductEditorStickyBar({
             ) : (
               <CheckCircle2 className="size-4" />
             )}
-            <span>Salvar Alterações</span>
+            <span>{primaryLabel || "Salvar Alterações"}</span>
           </Button>
         </div>
       </div>

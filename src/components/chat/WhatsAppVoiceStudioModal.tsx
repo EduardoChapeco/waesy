@@ -17,7 +17,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Mic, Volume2, Loader2, Send } from "lucide-react";
+import { Mic, Volume2, Loader2, RefreshCw, Send } from "lucide-react";
 import { toast } from "sonner";
 import {
   generateAiVoiceAudio,
@@ -45,10 +45,11 @@ export function WhatsAppVoiceStudioModal({
   const [text, setText] = useState(initialText);
 
   useEffect(() => {
-    if (open && initialText) {
-      setText(initialText);
+    if (open) {
+      setText(initialText || "");
     }
-  }, [open, initialText]);
+  }, [open, initialText, threadId]);
+
   const [gender, setGender] = useState<"female" | "male">("female");
   const [age, setAge] = useState<"young" | "adult" | "senior">("adult");
   const [accent, setAccent] = useState<
@@ -59,6 +60,10 @@ export function WhatsAppVoiceStudioModal({
   const [isGenerating, setIsGenerating] = useState(false);
   const [isSending, setIsSending] = useState(false);
   const [generatedAudio, setGeneratedAudio] = useState<string | null>(null);
+
+  useEffect(() => {
+    setGeneratedAudio(null);
+  }, [open, threadId]);
 
   const handleGenerateAudio = async () => {
     if (!text.trim()) {
@@ -220,45 +225,47 @@ export function WhatsAppVoiceStudioModal({
           )}
         </div>
 
-        <DialogFooter className="flex flex-row justify-end gap-2 pt-2">
+        <DialogFooter className="flex flex-wrap flex-row justify-end gap-2 pt-2">
           <Button
             type="button"
             variant="outline"
             onClick={() => onOpenChange(false)}
-            className="h-11 min-h-11 px-4 text-xs font-semibold cursor-pointer"
+            className="h-11 min-h-11 px-4 text-xs font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
           >
             Cancelar
           </Button>
 
-          {!generatedAudio ? (
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={handleGenerateAudio}
-              disabled={isGenerating || !text.trim()}
-              className="h-11 min-h-11 px-4 text-xs font-bold gap-2 cursor-pointer"
-            >
-              {isGenerating ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : (
-                <Mic className="size-4" />
-              )}
-              Sintetizar Áudio
-            </Button>
-          ) : (
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={handleGenerateAudio}
+            disabled={isGenerating || isSending || !text.trim()}
+            className="h-11 min-h-11 px-4 text-xs font-bold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            {isGenerating ? (
+              <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
+            ) : generatedAudio ? (
+              <RefreshCw className="size-4" />
+            ) : (
+              <Mic className="size-4" />
+            )}
+            <span>{generatedAudio ? "Regerar Áudio" : "Sintetizar Áudio"}</span>
+          </Button>
+
+          {generatedAudio && (
             <Button
               type="button"
               variant="default"
               onClick={handleSendVoiceNote}
-              disabled={isSending}
-              className="h-11 min-h-11 px-4 text-xs font-bold gap-2 cursor-pointer"
+              disabled={isSending || isGenerating}
+              className="h-11 min-h-11 px-4 text-xs font-bold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
             >
               {isSending ? (
-                <Loader2 className="size-4 animate-spin" />
+                <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
               ) : (
                 <Send className="size-4" />
               )}
-              Enviar como Nota de Voz (WhatsApp)
+              <span>Enviar como Nota de Voz</span>
             </Button>
           )}
         </DialogFooter>

@@ -1014,14 +1014,24 @@ export const updateCartItemOptions = createServerFn({ method: "POST" })
   });
 
 export const applyCouponToCart = createServerFn({ method: "POST" })
-  .validator(withDataPayload(z.object({ code: z.string().toUpperCase() })))
- .handler(async ({ data: { code } }) => {
+  .validator(
+    withDataPayload(
+      z.object({
+        code: z.string().toUpperCase(),
+        cartId: z.string().uuid().optional(),
+        storeId: z.string().uuid().optional(),
+      }),
+    ),
+  )
+ .handler(async ({ data: { code, cartId, storeId } }) => {
  const supabase = getServerClient();
  const identity = await getCurrentIdentity();
 
- let cartQuery = supabase.from("carts").select("id").eq("status", "active");
+ let cartQuery = supabase.from("carts").select("id, store_id").eq("status", "active");
  if (identity.customer_id) cartQuery = cartQuery.eq("customer_id", identity.customer_id);
  else cartQuery = cartQuery.eq("session_token", identity.session_token);
+ if (cartId) cartQuery = cartQuery.eq("id", cartId);
+ else if (storeId) cartQuery = cartQuery.eq("store_id", storeId);
 
  const { data: cart } = await cartQuery
  .order("created_at", { ascending: false })
@@ -1029,16 +1039,18 @@ export const applyCouponToCart = createServerFn({ method: "POST" })
  .maybeSingle();
  if (!cart) return { status: "error" as const, message: "Carrinho não encontrado" };
 
- // Get current cart details to check subtotal
- const cartDetails = await getCart();
- if (!cartDetails) return { status: "error" as const, message: "Erro ao buscar detalhes do carrinho" };
-
  // Search for coupon
+ let resolvedStoreId = storeId || (cart as any).store_id || null;
+ if (!resolvedStoreId) {
  const { resolveTenantStoreId } = await import("@/lib/tenant.server");
- const storeId = await resolveTenantStoreId();
- if (!storeId) return { status: "error" as const, message: "Loja não configurada" };
- const store = { id: storeId };
- if (!store) return { status: "error" as const, message: "Loja não configurada" };
+ resolvedStoreId = await resolveTenantStoreId();
+ }
+ if (!resolvedStoreId) return { status: "error" as const, message: "Loja não configurada" };
+ const store = { id: resolvedStoreId };
+
+ // Get current cart details to check subtotal
+ const cartDetails = await fetchCartDTO(identity, resolvedStoreId);
+ if (!cartDetails) return { status: "error" as const, message: "Erro ao buscar detalhes do carrinho" };
 
  const { data: coupon } = await supabase
  .from("coupons")
@@ -1098,16 +1110,20 @@ export const updateCartShipping = createServerFn({ method: "POST" })
         method: z.string().min(2),
         cents: z.number().min(0).optional(),
         neighborhood: z.string().optional(),
+        cartId: z.string().uuid().optional(),
+        storeId: z.string().uuid().optional(),
       }),
     ),
   )
-  .handler(async ({ data: { zipcode, method, cents, neighborhood } }) => {
+  .handler(async ({ data: { zipcode, method, cents, neighborhood, cartId, storeId } }) => {
     const supabase = getServerClient();
     const identity = await getCurrentIdentity();
 
     let cartQuery = supabase.from("carts").select("id, store_id").eq("status", "active");
     if (identity.customer_id) cartQuery = cartQuery.eq("customer_id", identity.customer_id);
     else cartQuery = cartQuery.eq("session_token", identity.session_token);
+    if (cartId) cartQuery = cartQuery.eq("id", cartId);
+    else if (storeId) cartQuery = cartQuery.eq("store_id", storeId);
 
     const { data: cart } = await cartQuery
       .order("created_at", { ascending: false })
@@ -1169,26 +1185,38 @@ export const updateCartContact = createServerFn({ method: "POST" })
       z.object({
         guestEmail: z.string().email().optional(),
         guestPhone: z.string().optional(),
+        cartId: z.string().uuid().optional(),
+        storeId: z.string().uuid().optional(),
       }),
     ),
   )
- .handler(async ({ data: { guestEmail, guestPhone } }) => {
+ .handler(async ({ data: { guestEmail, guestPhone, cartId, storeId } }) => {
  try {
  const identity = await getCurrentIdentity();
- const cartId = await getOrCreateCartId(identity);
+ const db = getServerClient();
 
- if (!cartId) {
+ let targetCartId: string | null = null;
+ if (cartId) {
+ let ownedQuery = db.from("carts").select("id").eq("id", cartId).eq("status", "active");
+ if (identity.customer_id) ownedQuery = ownedQuery.eq("customer_id", identity.customer_id);
+ else ownedQuery = ownedQuery.eq("session_token", identity.session_token as string | undefined);
+ const { data: owned } = await ownedQuery.maybeSingle();
+ targetCartId = owned?.id || null;
+ } else {
+ targetCartId = await getOrCreateCartId(identity, storeId);
+ }
+
+ if (!targetCartId) {
  return { status: "error" as const, message: "Nenhum carrinho ativo encontrado" };
  }
 
- const db = getServerClient();
  const { error } = await db
  .from("carts")
  .update({
  guest_email: guestEmail,
  guest_phone: guestPhone,
  })
- .eq("id", cartId);
+ .eq("id", targetCartId);
 
  if (error) throw error;
  return { success: true };

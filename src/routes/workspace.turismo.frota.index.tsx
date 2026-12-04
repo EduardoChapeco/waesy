@@ -12,26 +12,27 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFo
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { EmptyState } from "@/components/state/states";
 
-import { getStoreSettings } from "@/services/store.functions";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 import { listVehicleLayouts, createVehicleLayout, duplicateVehicleLayout, deleteVehicleLayout } from "@/services/vehicle-layouts.functions";
 
 export const Route = createFileRoute("/workspace/turismo/frota/")({
  head: () => ({ meta: [{ title: "Frota | Workspace Waesy" }] }),
- loader: async () => {
+ loader: async ({ context }) => {
    try {
- const store = await getStoreSettings().catch(() => null);
- const storeId = store?.id || "";
- const layouts = storeId
- ? await listVehicleLayouts({ data: { store_id: storeId } }).catch(() => [])
- : [];
- return {
- store,
- initialLayouts: layouts || [],
- };
-   } catch (err) {
+     const store = await ensureWorkspaceStoreSettings((context as any)?.queryClient);
+     const storeId = store?.id || "";
+     const layouts = storeId
+       ? await listVehicleLayouts({ data: { store_id: storeId } })
+       : [];
+     return {
+       store,
+       initialLayouts: layouts || [],
+       loadError: null as string | null,
+     };
+   } catch (err: any) {
      console.error("[loader:workspace.turismo.frota.index] Unhandled loader error:", err);
-     return { store: null, initialLayouts: null };
+     return { store: null, initialLayouts: null, loadError: err?.message || "Erro ao carregar frota." };
    }
  },
  component: VehicleLayoutsListPage,
@@ -149,7 +150,9 @@ function VehicleLayoutsListPage() {
  });
 
  const totalSeatsInFleet = useMemo(() => {
- return layouts.reduce((acc, curr) => {
+ return layouts.reduce((acc, curr: any) => {
+ const fromCapacity = Number(curr.total_capacity || 0);
+ if (fromCapacity > 0) return acc + fromCapacity;
  const seats = Array.isArray(curr.seat_map)
  ? curr.seat_map.filter((c: any) => c.type === "seat").length
  : 0;
@@ -218,7 +221,6 @@ function VehicleLayoutsListPage() {
  onClick: () => setModalOpen(true),
  }}
  onMetricsClick={() => setIsMetricsOpen(true)}
- metricsBadge={`${layouts.length} frotas`}
  />
 
  {/* ── 2. Grid de Modelos ── */}
@@ -278,7 +280,7 @@ function VehicleLayoutsListPage() {
  onClick={() => handleDuplicate(layout)}
  title="Duplicar modelo"
  aria-label="Duplicar modelo"
- className="size-11 min-h-11 min-w-11 rounded-xl text-muted-foreground hover:text-foreground cursor-pointer"
+ className="size-11 min-h-11 min-w-11 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
  >
  <Copy className="size-4 sm:size-3.5" />
  </Button>
@@ -289,7 +291,7 @@ function VehicleLayoutsListPage() {
  onClick={() => handleDelete(layout)}
  title="Excluir modelo"
  aria-label="Excluir modelo"
- className="size-11 min-h-11 min-w-11 rounded-xl text-muted-foreground hover:text-rose-600 cursor-pointer"
+ className="size-11 min-h-11 min-w-11 rounded-lg text-muted-foreground hover:text-rose-600 cursor-pointer"
  >
  <Trash2 className="size-4 sm:size-3.5" />
  </Button>
@@ -325,12 +327,9 @@ function VehicleLayoutsListPage() {
        className="w-full sm:max-w-3xl md:max-w-4xl lg:max-w-5xl border-l border-border/70 bg-card p-6 space-y-4 overflow-y-auto"
      >
       <SheetHeader>
-        <SheetTitle className="text-base font-bold text-foreground">
+        <SheetTitle className="text-base font-semibold text-foreground">
           Novo Modelo de Veículo
         </SheetTitle>
-        <SheetDescription className="text-xs text-muted-foreground">
-          Configure a estrutura de assentos do veículo para compor o mapa 2D.
-        </SheetDescription>
       </SheetHeader>
 
       <form onSubmit={handleCreate} className="space-y-4">

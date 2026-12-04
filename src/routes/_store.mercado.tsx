@@ -13,7 +13,7 @@ import {
   BeerBottle,
 } from "@phosphor-icons/react";
 
-import { Button } from "@/components/ui/button";
+import { RouteErrorFallback } from "@/components/state/route-error-fallback";
 import { PageSkeleton } from "@/components/state/loading";
 import { getModularSurfaceFeed, resolveSurfacePageExperienceDocument } from "@/services/surface-cms.functions";
 import { OmniPageRenderer } from "@/components/builder/OmniPageRenderer";
@@ -119,27 +119,18 @@ export const Route = createFileRoute("/_store/mercado")({
       return { banners: null, hotpages: null, marketplaceFeed: null, catalogProducts: null };
     }
   },
-  errorComponent: MercadoErrorComponent,
+  errorComponent: ({ error, reset }) => (
+    <RouteErrorFallback
+      error={error}
+      reset={reset}
+      icon={Storefront}
+      title="Instabilidade ao carregar mercados"
+      description="Não foi possível carregar os supermercados e produtos no momento."
+    />
+  ),
   component: MercadoVerticalPage,
   pendingComponent: PageSkeleton,
 });
-
-function MercadoErrorComponent({ error, reset }: { error: any; reset: () => void }) {
-  return (
-    <div className="mx-auto max-w-2xl px-4 py-20 text-center space-y-4">
-      <div className="inline-flex size-16 items-center justify-center rounded-lg bg-destructive/10 text-destructive mb-2">
-        <Storefront size={32} />
-      </div>
-      <h2 className="text-2xl font-bold text-foreground">Instabilidade ao carregar mercados</h2>
-      <p className="text-sm text-muted-foreground max-w-md mx-auto">
-        {error?.message || "Não foi possível carregar os supermercados e produtos no momento."}
-      </p>
-      <Button onClick={reset} className="rounded-lg font-bold">
-        Tentar Novamente
-      </Button>
-    </div>
-  );
-}
 
 function MercadoVerticalPage() {
   const loaderData = (Route.useLoaderData?.() as any) || {};
@@ -467,10 +458,10 @@ function MercadoVerticalPage() {
       {cartItemCount > 0 ? (
         <aside
           aria-label="Resumo do Carrinho"
-          className="fixed bottom-16 sm:bottom-6 inset-x-4 max-w-md mx-auto z-30 flex items-center justify-between p-3 rounded-2xl bg-emerald-600 text-white shadow-overlay animate-in fade-in select-none"
+          className="fixed bottom-16 sm:bottom-6 inset-x-4 max-w-md mx-auto z-30 flex items-center justify-between p-3 rounded-2xl bg-emerald-700 text-neutral-50 shadow-overlay animate-in fade-in select-none"
         >
           <div className="flex items-center gap-3 min-w-0">
-            <div className="size-9 rounded-xl bg-white/20 flex items-center justify-center font-black text-xs shrink-0">
+            <div className="size-9 rounded-xl bg-neutral-50/20 flex items-center justify-center font-black text-xs shrink-0">
               {cartItemCount}
             </div>
             <div className="flex flex-col min-w-0 leading-tight">
@@ -482,7 +473,7 @@ function MercadoVerticalPage() {
           <button
             type="button"
             onClick={() => setIsSupermarketCartOpen(true)}
-            className="flex items-center gap-2 h-11 min-h-11 px-4 rounded-xl bg-white text-emerald-700 font-black text-xs hover:bg-emerald-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white shrink-0"
+            className="flex items-center gap-2 h-11 min-h-11 px-4 rounded-xl bg-neutral-50 text-emerald-800 font-black text-xs hover:bg-emerald-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-50 shrink-0"
           >
             <span>R$ {(cartSubtotalCents / 100).toFixed(2).replace(".", ",")}</span>
             <ArrowRight size={14} weight="bold" />

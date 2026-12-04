@@ -1,12 +1,13 @@
 import { CrudActionsMenu } from "@/components/ui/crud-actions-menu";
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useWindowSizeClass } from "@/hooks/use-mobile";
 import { useState, useMemo } from "react";
 import { toast } from "sonner";
-import { Plus, Search, MoreVertical, Copy, Eye, Edit3, Archive, CheckCircle2, FileText, Trash2, Download, Package, Filter, Layers, Palette, Globe, ArrowUpRight, List, LayoutGrid } from "lucide-react";
+import { Plus, Search, MoreVertical, Copy, Eye, Edit3, Archive, CheckCircle2, FileText, Trash2, Download, Package, Filter, Layers, Palette, Globe, ArrowUpRight, List, LayoutGrid, Star } from "lucide-react";
 import { ClassifiedImportModal } from "@/components/workspace/classified-import-modal";
+import { StoreHighlightsSheet } from "@/components/admin/catalog/StoreHighlightsSheet";
 
-import { ModuleTourModal, ModuleTourTrigger, type TourSlide } from "@/components/ui/module-tour-modal";
+import { ModuleTourModal, type TourSlide } from "@/components/ui/module-tour-modal";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { StatTile, SegmentedControl } from "@/design-system/components";
 import { Button } from "@/components/ui/button";
@@ -19,32 +20,39 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
-import { EmptyState } from "@/components/state/states";
+import { EmptyState, ErrorState } from "@/components/state/states";
 import { CatalogComplementsTab } from "@/components/commerce/catalog-complements-tab";
 import { ImportCatalogModal } from "@/components/admin/catalog/import-catalog-modal";
 import { listAdminProducts, duplicateProduct, toggleProductStatus, bulkUpdateProductStatus, updateProduct } from "@/services/admin-catalog.functions";
-import { getStoreSettings } from "@/services/store.functions";
-import { getNicheSemantics } from "@/lib/niche-semantics";
-import { getNicheCatalogContext } from "@/lib/catalog-niche-context";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
+import { getNicheSemantics } from "@/lib/niches/niche-semantics";
+import { getNicheCatalogContext } from "@/lib/niches/catalog-niche-context";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import type { AdminProductRow } from "@/types/catalog";
 
 export const Route = createFileRoute("/workspace/catalogo/produtos/")({
+ staleTime: 60_000,
+ gcTime: 300_000,
  head: () => ({ meta: [{ title: "Produtos | Workspace Waesy" }] }),
- loader: async () => {
+ loader: async ({ context } = {} as any) => {
    try {
  const [products, store] = await Promise.all([
- listAdminProducts().catch(() => []),
- getStoreSettings().catch(() => null),
+ listAdminProducts(),
+ ensureWorkspaceStoreSettings((context as any)?.queryClient),
  ]);
  return {
  products: products || [],
  store: store || null,
+ loadError: null as string | null,
  };
-   } catch (err) {
+   } catch (err: any) {
      console.error("[loader:workspace.catalogo.produtos.index] Unhandled loader error:", err);
-     return { products: [], store: null };
+     return {
+       products: [],
+       store: null,
+       loadError: err?.message || "Não foi possível carregar os produtos do catálogo.",
+     };
    }
  },
  component: AdminProductsPage,
@@ -205,7 +213,8 @@ const CATALOGO_TOUR_SLIDES: TourSlide[] = [
 ];
 
 function AdminProductsPage() {
-  const { products: initialProducts, store } = ((Route.useLoaderData?.() as any) || {});
+  const { products: initialProducts, store, loadError } = ((Route.useLoaderData?.() as any) || {});
+  const router = useRouter();
   const semantics = getNicheSemantics(store);
   const nicheCtx = getNicheCatalogContext(store);
 
@@ -217,6 +226,7 @@ function AdminProductsPage() {
   const [isProcessing, setIsProcessing] = useState(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [isClassifiedImportOpen, setIsClassifiedImportOpen] = useState(false);
+  const [isHighlightsOpen, setIsHighlightsOpen] = useState(false);
   const [isTourOpen, setIsTourOpen] = useState(false);
   const [viewMode, setViewMode] = useState<"table" | "cards">("table");
   const navigate = useNavigate();
@@ -255,6 +265,18 @@ function AdminProductsPage() {
       return matchesSearch && matchesStatus;
     });
  }, [products, searchQuery, statusFilter]);
+
+  if (loadError) {
+    return (
+      <div className="py-8">
+        <ErrorState
+          title="Erro ao carregar produtos"
+          description={loadError}
+          onRetry={() => router.invalidate()}
+        />
+      </div>
+    );
+  }
 
  // Handle Select All
  const isAllSelected =
@@ -473,6 +495,11 @@ function AdminProductsPage() {
             onSearchChange={setSearchQuery}
             secondaryActions={[
               {
+                label: "Destaques da Vitrine",
+                icon: Star,
+                onClick: () => setIsHighlightsOpen(true),
+              },
+              {
                 label: "Importar do Classificados",
                 icon: ArrowUpRight,
                 onClick: () => setIsClassifiedImportOpen(true), /* focus-visible: */
@@ -526,8 +553,12 @@ function AdminProductsPage() {
               onOpenChange={setIsClassifiedImportOpen}
               storeId={store.id}
               onProductCreated={async () => {
-                const reloaded = await listAdminProducts().catch(() => null);
-                if (reloaded) setProducts(reloaded);
+                try {
+                  const reloaded = await listAdminProducts();
+                  if (reloaded) setProducts(reloaded);
+                } catch (err: any) {
+                  toast.error(err?.message || "Erro ao recarregar produtos.");
+                }
               }}
             />
           )}
@@ -654,7 +685,8 @@ function AdminProductsPage() {
  <div className="min-w-0 flex-1 flex flex-col">
  <div className="flex items-start justify-between gap-2">
  <Link
- to={`/workspace/catalogo/produtos/${product.id}` as never}
+ to="/workspace/catalogo/produtos/$id"
+ params={{ id: product.id }}
  className="font-bold text-base text-foreground leading-snug break-words text-wrap leading-tight whitespace-normal block"
  >
  {product.title}
@@ -770,7 +802,8 @@ function AdminProductsPage() {
  )}
  <div className="min-w-0 flex-1">
  <Link
- to={`/workspace/catalogo/produtos/${product.id}` as never}
+ to="/workspace/catalogo/produtos/$id"
+ params={{ id: product.id }}
  className="font-semibold text-sm text-foreground hover:underline break-words text-wrap leading-tight whitespace-normal block"
  >
  {product.title}
@@ -870,6 +903,13 @@ function AdminProductsPage() {
         slides={CATALOGO_TOUR_SLIDES}
         isOpen={isTourOpen}
         onOpenChange={setIsTourOpen}
+      />
+
+      {/* REG-27: Destaques Rápidos da Vitrine */}
+      <StoreHighlightsSheet
+        open={isHighlightsOpen}
+        onOpenChange={setIsHighlightsOpen}
+        allProducts={products}
       />
     </div>
  );
