@@ -254,6 +254,28 @@ export function blueprintFromPackage(
       ...(flightDetails.duration_text ? { total_duration: flightDetails.duration_text, duration: flightDetails.duration_text } : {}),
       baggage_included: flightDetails.baggage_included ? "Sim" : undefined,
     });
+    if (
+      flightDetails.flight_number_return ||
+      flightDetails.departure_time_return ||
+      flightDetails.arrival_time_return
+    ) {
+      flights.push({
+        id: "pkg-return",
+        type: "return",
+        leg: "volta",
+        airline_name: flightDetails.airline_name || flightDetails.airline_partner || flightDetails.bus_company || "Transporte Principal",
+        flight_number: flightDetails.flight_number_return || undefined,
+        origin_iata: flightDetails.destination_iata || flightDetails.arrival_iata || dest.iata_gateway || "",
+        origin_city: destinationCity,
+        destination_iata: flightDetails.departure_iata || flightDetails.origin_airport || "",
+        destination_city: originCity || "",
+        departure_time: flightDetails.departure_time_return || undefined,
+        arrival_time: flightDetails.arrival_time_return || undefined,
+        stops_count: fdStops,
+        stops: fdStops,
+        baggage_included: flightDetails.baggage_included ? "Sim" : undefined,
+      });
+    }
   }
 
   let hotelsRaw: any[] = Array.isArray(pkg.hotels) && pkg.hotels.length > 0 ? pkg.hotels : [];
@@ -318,12 +340,22 @@ export function blueprintFromPackage(
     date: d.date,
     title: String(d.title || `Dia ${idx + 1}`),
     description: String(d.description || [d.morning, d.afternoon, d.night].filter(Boolean).join(" • ") || ""),
-    location: d.location || undefined,
+    location: d.location || d.city || undefined,
+    city: d.city || d.location || undefined,
+    hotel_name: d.hotel_name || undefined,
+    overnight_city: d.overnight_city || undefined,
+    transfers: Array.isArray(d.transfers) ? d.transfers : undefined,
+    activities: Array.isArray(d.activities) ? d.activities : undefined,
+    highlights: Array.isArray(d.highlights) ? d.highlights : undefined,
     image_url: d.image_url || d.imageUrl || (Array.isArray(d.images) ? d.images[0] : undefined),
     images: Array.isArray(d.images) ? d.images.filter(Boolean) : undefined,
     media: Array.isArray(d.media) ? d.media : undefined,
     video_url: d.video_url || d.videoUrl || undefined,
-    included_meals: Array.isArray(d.included_meals) ? d.included_meals : undefined,
+    included_meals: Array.isArray(d.included_meals)
+      ? d.included_meals
+      : Array.isArray(d.meals_included)
+        ? d.meals_included
+        : undefined,
   }));
 
   const media = normalizeEntityMediaList({
@@ -334,14 +366,63 @@ export function blueprintFromPackage(
 
   const payTextParts: string[] = [];
   if (pkg.payment_conditions?.installments_max) {
-    payTextParts.push(`Até ${pkg.payment_conditions.installments_max}x`);
+    const feeFree = pkg.payment_conditions?.installments_fee_free;
+    payTextParts.push(
+      feeFree && feeFree >= pkg.payment_conditions.installments_max
+        ? `Até ${pkg.payment_conditions.installments_max}x sem juros`
+        : `Até ${pkg.payment_conditions.installments_max}x`
+    );
   }
   if (pkg.payment_conditions?.pix_discount_percent) {
     payTextParts.push(`${pkg.payment_conditions.pix_discount_percent}% desc. no PIX`);
   }
+  if (pkg.payment_conditions?.deposit_percent) {
+    payTextParts.push(`Sinal de ${pkg.payment_conditions.deposit_percent}%`);
+  }
+  if (pkg.payment_conditions?.boleto_enabled && pkg.payment_conditions?.boleto_max_installments) {
+    payTextParts.push(`Boleto em até ${pkg.payment_conditions.boleto_max_installments}x`);
+  }
   if (pkg.payment_conditions?.custom_terms_text) {
     payTextParts.push(String(pkg.payment_conditions.custom_terms_text));
   }
+
+  const rawBoardingPoints = [
+    ...(Array.isArray(pkg.boarding_points) ? pkg.boarding_points : []),
+    ...(Array.isArray(flightDetails.boarding_gateways)
+      ? flightDetails.boarding_gateways.map((g: any) =>
+          typeof g === "string" ? { city: g, location: g } : g
+        )
+      : []),
+    ...(flightDetails.meeting_point
+      ? [{ city: originCity || "Embarque", location: flightDetails.meeting_point }]
+      : []),
+  ];
+
+  const pricingTiersFromRates: Array<{ id: string; label: string; price_cents: number }> = [];
+  const rr = pkg.room_rates as Record<string, any> | undefined;
+  if (rr && typeof rr === "object") {
+    const rateMap: Array<[string, string]> = [
+      ["single_cents", "Apartamento Individual (Single)"],
+      ["double_cents", "Apartamento Duplo (Por Pessoa)"],
+      ["triple_cents", "Apartamento Triplo (Por Pessoa)"],
+      ["quad_cents", "Apartamento Quádruplo (Por Pessoa)"],
+      ["child_cents", "Tarifa Criança (CHD)"],
+      ["extra_bed_cents", "Cama Extra"],
+    ];
+    for (const [k, label] of rateMap) {
+      const val = Number(rr[k] || 0);
+      if (val > 0) {
+        pricingTiersFromRates.push({ id: `rate-${k}`, label, price_cents: val });
+      }
+    }
+  }
+
+  const mergedNotes = [
+    ...(Array.isArray(pkg.boarding_requirements) ? pkg.boarding_requirements : []),
+    ...(Array.isArray(pkg.recommendations)
+      ? pkg.recommendations.map((r: any) => (typeof r === "string" ? r : [r.title, r.description].filter(Boolean).join(": ")))
+      : []),
+  ].filter(Boolean);
 
   return {
     id: ctx?.id || "package",
@@ -368,16 +449,19 @@ export function blueprintFromPackage(
     itinerary,
     includes: Array.isArray(pkg.inclusions) ? pkg.inclusions : [],
     excludes: Array.isArray(pkg.exclusions) ? pkg.exclusions : [],
-    boardingPoints: normalizeBoardingPointsList(pkg.boarding_points),
+    boardingPoints: normalizeBoardingPointsList(rawBoardingPoints),
     boardingRequirements: Array.isArray(pkg.boarding_requirements) ? pkg.boarding_requirements : [],
-    importantNotes: Array.isArray(pkg.boarding_requirements) ? pkg.boarding_requirements : [],
+    importantNotes: mergedNotes,
     cancellationPolicy: pkg.cancellation_policy || null,
     paymentConditionsText: payTextParts.join(" · ") || null,
     publicSeats: [],
     webPageConfig: pkg.web_page_config || null,
     agencyName: ctx?.agencyName || null,
     agencyPhone: ctx?.agencyPhone || null,
-  };
+    ...(pricingTiersFromRates.length > 0 ? { pricingTiers: pricingTiersFromRates } : {}),
+    ...(pkg.adults_count !== undefined ? { adultsCount: Number(pkg.adults_count) } : {}),
+    ...(pkg.children_count !== undefined ? { childrenCount: Number(pkg.children_count) } : {}),
+  } as CanonicalTravelBlueprint;
 }
 
 export function blueprintFromGroupTour(row: Record<string, any>): CanonicalTravelBlueprint {
@@ -526,8 +610,8 @@ export function blueprintToTravelProposalDTO(
     destination_city: blueprint.destinationCity,
     travel_start_date: blueprint.departureDate || undefined,
     travel_end_date: blueprint.returnDate || undefined,
-    adults_count: 1,
-    children_count: 0,
+    adults_count: Number((blueprint as any).adultsCount || 1),
+    children_count: Number((blueprint as any).childrenCount || 0),
     canvas_format: "a4-portrait",
     template_theme: "editorial-flat",
     flights: blueprint.flights,
@@ -536,17 +620,27 @@ export function blueprintToTravelProposalDTO(
     cruises: blueprint.cruises,
     tours: blueprint.tours,
     itinerary: blueprint.itinerary,
-    rooms: [
-      {
-        id: "blueprint-pax-1",
-        roomNumber: 1,
-        roomType: "Por Pessoa",
-        adults: 1,
-        children: 0,
-        price_cents: blueprint.priceCents,
-        price_per_person_cents: blueprint.priceCents,
-      },
-    ],
+    rooms: Array.isArray((blueprint as any).pricingTiers) && (blueprint as any).pricingTiers.length > 0
+      ? (blueprint as any).pricingTiers.map((tier: any, idx: number) => ({
+          id: tier.id || `blueprint-tier-${idx + 1}`,
+          roomNumber: idx + 1,
+          roomType: tier.label || "Por Pessoa",
+          adults: Number((blueprint as any).adultsCount || 1),
+          children: Number((blueprint as any).childrenCount || 0),
+          price_cents: Number(tier.price_cents || blueprint.priceCents || 0),
+          price_per_person_cents: Number(tier.price_cents || blueprint.priceCents || 0),
+        }))
+      : [
+          {
+            id: "blueprint-pax-1",
+            roomNumber: 1,
+            roomType: "Por Pessoa",
+            adults: Number((blueprint as any).adultsCount || 1),
+            children: Number((blueprint as any).childrenCount || 0),
+            price_cents: blueprint.priceCents,
+            price_per_person_cents: blueprint.priceCents,
+          },
+        ],
     includes: blueprint.includes,
     excludes: blueprint.excludes,
     important_notes: blueprint.importantNotes,

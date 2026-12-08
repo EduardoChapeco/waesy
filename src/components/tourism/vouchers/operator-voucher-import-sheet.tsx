@@ -1,12 +1,16 @@
-import { useState, useRef } from "react";
-import { UploadCloud, FileText, Plane, Building2, Car, ShieldCheck, Users, Check, AlertCircle, AlertTriangle, Loader2, ExternalLink, ChevronRight, Ticket, Copy, Plus, Trash2, Calendar, CreditCard, Receipt, Phone, Clock, Luggage, X } from "lucide-react";
+import { useState, useRef, useEffect, useMemo } from "react";
+import { UploadCloud, FileText, Plane, Building2, Car, ShieldCheck, Users, Check, AlertCircle, AlertTriangle, Loader2, ExternalLink, ChevronRight, Ticket, Copy, Plus, Trash2, Calendar, CreditCard, Receipt, Phone, Clock, Luggage, X, Landmark } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
 import { toast } from "sonner";
 import { parseOperatorVoucherAI, applyParsedVoucherToTrip, type OperatorParsedVoucherDTO } from "@/services/travel-lifecycle.functions";
+import { listStoreFinancialAccountsFn, type StoreFinancialAccountDTO } from "@/services/financial-accounts.functions";
+import { computeOperatorSettlement } from "@/lib/travel/operator-settlement-engine";
+import { formatMoney } from "@/lib/money";
 import { extractMediaFromClipboard } from "@/lib/clipboard-media";
 import { TripPaymentReceiptCard } from "@/components/turismo/trip-payment-receipt-card";
 import { PenaltyMiniTimer } from "@/components/turismo/trip-policies-and-penalty-modal";
@@ -56,6 +60,28 @@ export function OperatorVoucherImportSheet({
   >("resumo");
   const [step, setStep] = useState<"input" | "review" | "done">("input");
   const [createdVoucherUrl, setCreatedVoucherUrl] = useState<string>("");
+  const [financialAccounts, setFinancialAccounts] = useState<StoreFinancialAccountDTO[]>([]);
+
+  useEffect(() => {
+    if (!open) return;
+    listStoreFinancialAccountsFn()
+      .then((list) => setFinancialAccounts(Array.isArray(list) ? list : []))
+      .catch(() => setFinancialAccounts([]));
+  }, [open]);
+
+  const settlementPreview = useMemo(() => {
+    const gross = parsedData?.financial_details?.total_amount_cents || 0;
+    const suggestedComm =
+      parsedData?.financial_details?.suggested_commission_cents ??
+      (parsedData?.financial_details?.operator_net_cents
+        ? Math.max(0, gross - parsedData.financial_details.operator_net_cents)
+        : Math.round(gross * 0.1));
+    return computeOperatorSettlement({
+      grossSaleCents: gross,
+      agencyRevenueCents: suggestedComm,
+      splits: (parsedData?.financial_details?.payment_splits || []) as any,
+    });
+  }, [parsedData]);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -172,7 +198,26 @@ export function OperatorVoucherImportSheet({
       });
 
       if (res.success && res.parsed) {
-        setParsedData(res.parsed);
+        const nextParsed = { ...res.parsed };
+        if (nextParsed.financial_details?.payment_splits && financialAccounts.length > 0) {
+          nextParsed.financial_details = {
+            ...nextParsed.financial_details,
+            payment_splits: nextParsed.financial_details.payment_splits.map((sp) => {
+              if (sp.financial_account_id) return sp;
+              const matched =
+                financialAccounts.find(
+                  (a) =>
+                    a.custody_holder === sp.custody_holder &&
+                    (a.settlement_channel === sp.payment_method ||
+                      (sp.payment_method === "boleto_operadora" && a.account_type === "operator_billed")),
+                ) ||
+                financialAccounts.find((a) => a.custody_holder === sp.custody_holder) ||
+                financialAccounts[0];
+              return matched ? { ...sp, financial_account_id: matched.id } : sp;
+            }),
+          };
+        }
+        setParsedData(nextParsed);
         setStep("review");
         toast.success(`OCR Multimodal concluiu a leitura de ${payloadFiles.length} documento(s)!`);
       } else {
@@ -250,8 +295,8 @@ export function OperatorVoucherImportSheet({
         className="w-full sm:max-w-3xl md:max-w-4xl lg:max-w-5xl xl:max-w-6xl p-0 flex flex-col justify-between bg-background text-foreground overflow-hidden overscroll-contain border-l border-border"
       >
         {/* ── HEADER ── */}
-        <div className="p-5 border-b border-border bg-muted/20">
-          <div className="flex items-center justify-between">
+        <div className="p-5 pr-12 border-b border-border bg-muted/20">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-3">
               <div className="size-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
                 <FileText className="size-5" />
@@ -696,6 +741,129 @@ export function OperatorVoucherImportSheet({
               {/* ABA 2: VIAJANTES & VALIDADES DE DOCUMENTOS */}
               {activeReviewTab === "passageiros" && (
                 <div className="space-y-4">
+                  {/* Contratantes / Pagadores identificados pelo OCR */}
+                  <div className="p-4 rounded-lg bg-muted/20 border border-border space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-foreground">
+                        Contratantes / Pagadores ({parsedData.contractors?.length || 0})
+                      </span>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          setParsedData({
+                            ...parsedData,
+                            contractors: [
+                              ...(parsedData.contractors || []),
+                              { name: "", cpf: "", phone: "", email: "", payment_share_cents: 0, payment_method: "" },
+                            ],
+                          })
+                        }
+                        className="text-xs h-11"
+                      >
+                        <Plus className="size-3.5 mr-1" /> Adicionar Contratante
+                      </Button>
+                    </div>
+                    {(parsedData.contractors || []).length === 0 ? (
+                      <p className="text-xs text-muted-foreground">
+                        Nenhum contratante separado identificado; adicione caso o pagador seja diferente dos passageiros.
+                      </p>
+                    ) : (
+                      <div className="space-y-2">
+                        {(parsedData.contractors || []).map((c, cIdx) => (
+                          <div key={cIdx} className="grid grid-cols-1 sm:grid-cols-4 gap-2 p-3 rounded-lg bg-card border border-border items-end">
+                            <div>
+                              <label className="text-xs font-bold text-muted-foreground block mb-1">Nome:</label>
+                              <Input
+                                value={c.name || ""}
+                                onChange={(e) => {
+                                  const next = [...(parsedData.contractors || [])];
+                                  next[cIdx] = { ...next[cIdx], name: e.target.value };
+                                  setParsedData({ ...parsedData, contractors: next });
+                                }}
+                                className="text-xs h-9"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-xs font-bold text-muted-foreground block mb-1">CPF / Doc:</label>
+                              <Input
+                                value={c.cpf || ""}
+                                onChange={(e) => {
+                                  const next = [...(parsedData.contractors || [])];
+                                  next[cIdx] = { ...next[cIdx], cpf: e.target.value };
+                                  setParsedData({ ...parsedData, contractors: next });
+                                }}
+                                className="text-xs h-9 font-mono"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-xs font-bold text-muted-foreground block mb-1">Telefone:</label>
+                              <Input
+                                value={c.phone || ""}
+                                onChange={(e) => {
+                                  const next = [...(parsedData.contractors || [])];
+                                  next[cIdx] = { ...next[cIdx], phone: e.target.value };
+                                  setParsedData({ ...parsedData, contractors: next });
+                                }}
+                                className="text-xs h-9"
+                              />
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                  const defaultAcc = financialAccounts.find((a) => a.is_default) || financialAccounts[0];
+                                  const currentSplits = parsedData.financial_details?.payment_splits || [];
+                                  setParsedData({
+                                    ...parsedData,
+                                    financial_details: {
+                                      ...parsedData.financial_details,
+                                      payment_splits: [
+                                        ...currentSplits,
+                                        {
+                                          payer_name: c.name || "Contratante",
+                                          payer_document: c.cpf || null,
+                                          pax_group_label: c.name || "Pagador",
+                                          financial_account_id: defaultAcc?.id || null,
+                                          payment_method: defaultAcc?.settlement_channel || "pix",
+                                          custody_holder: defaultAcc?.custody_holder || "agency",
+                                          amount_cents: c.payment_share_cents || 0,
+                                          installments_count: 1,
+                                          status: "paid",
+                                          receipt_reference: c.payment_method || null,
+                                        },
+                                      ],
+                                    },
+                                  });
+                                  setActiveReviewTab("financeiro");
+                                  toast.success("Pagador vinculado ao rateio financeiro!");
+                                }}
+                                className="text-xs h-11 flex-1"
+                              >
+                                + Vincular Pagamento
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => {
+                                  const next = (parsedData.contractors || []).filter((_, idx) => idx !== cIdx);
+                                  setParsedData({ ...parsedData, contractors: next });
+                                }}
+                                className="h-11 px-2 text-destructive"
+                              >
+                                <Trash2 className="size-3.5" />
+                              </Button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-foreground">
                       Passageiros da Viagem ({parsedData.passengers?.length || 0})
@@ -1842,6 +2010,252 @@ export function OperatorVoucherImportSheet({
                         </div>
                       </div>
                     )}
+                  </div>
+
+                  {/* Rateio por Pagador / Casal / Pax & Conta Pré-Configurada */}
+                  <div className="p-4 rounded-lg bg-card border border-border space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Landmark className="size-4 text-primary" />
+                        <span className="text-xs font-bold text-foreground">
+                          Rateio por Pessoa / Casal / Pax e Conta de Destino ({parsedData.financial_details?.payment_splits?.length || 0})
+                        </span>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          const defaultAcc = financialAccounts.find((a) => a.is_default) || financialAccounts[0];
+                          const currentSplits = parsedData.financial_details?.payment_splits || [];
+                          setParsedData({
+                            ...parsedData,
+                            financial_details: {
+                              ...parsedData.financial_details,
+                              payment_splits: [
+                                ...currentSplits,
+                                {
+                                  payer_name: parsedData.client_name || "",
+                                  pax_group_label: "",
+                                  financial_account_id: defaultAcc?.id || null,
+                                  payment_method: defaultAcc?.settlement_channel || "pix",
+                                  custody_holder: defaultAcc?.custody_holder || "agency",
+                                  amount_cents: settlementPreview.unallocatedCents || 0,
+                                  installments_count: 1,
+                                  status: defaultAcc?.account_type === "operator_billed" ? "billed" : "paid",
+                                  receipt_reference: "",
+                                },
+                              ],
+                            },
+                          });
+                        }}
+                        className="text-xs h-11"
+                      >
+                        <Plus className="size-3.5 mr-1" /> Adicionar Pagador / Forma
+                      </Button>
+                    </div>
+
+                    {(parsedData.financial_details?.payment_splits || []).length === 0 ? (
+                      <p className="text-xs text-muted-foreground">
+                        Nenhum rateio detalhado. Clique em &quot;Adicionar Pagador / Forma&quot; para vincular cada casal/pessoa a um caixa, banco, Pix ou faturado.
+                      </p>
+                    ) : (
+                      <div className="space-y-3">
+                        {(parsedData.financial_details?.payment_splits || []).map((split, sIdx) => (
+                          <div key={sIdx} className="p-3 rounded-lg bg-muted/20 border border-border space-y-2">
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                              <div>
+                                <label className="text-xs font-bold text-muted-foreground block mb-1">Quem Pagou (Pagador):</label>
+                                <Input
+                                  value={split.payer_name || ""}
+                                  onChange={(e) => {
+                                    const next = [...(parsedData.financial_details?.payment_splits || [])];
+                                    next[sIdx] = { ...next[sIdx], payer_name: e.target.value };
+                                    setParsedData({
+                                      ...parsedData,
+                                      financial_details: { ...parsedData.financial_details, payment_splits: next },
+                                    });
+                                  }}
+                                  placeholder="Ex: Eloir / Casal 1"
+                                  className="text-xs h-9"
+                                />
+                              </div>
+                              <div>
+                                <label className="text-xs font-bold text-muted-foreground block mb-1">Casal / Pax Vinculados:</label>
+                                <Input
+                                  value={split.pax_group_label || ""}
+                                  onChange={(e) => {
+                                    const next = [...(parsedData.financial_details?.payment_splits || [])];
+                                    next[sIdx] = { ...next[sIdx], pax_group_label: e.target.value };
+                                    setParsedData({
+                                      ...parsedData,
+                                      financial_details: { ...parsedData.financial_details, payment_splits: next },
+                                    });
+                                  }}
+                                  placeholder="Ex: Volmir e Janete"
+                                  className="text-xs h-9"
+                                />
+                              </div>
+                              <div>
+                                <label className="text-xs font-bold text-muted-foreground block mb-1">Conta / Caixa / Meio Configurado:</label>
+                                <Select
+                                  value={split.financial_account_id || ""}
+                                  onValueChange={(accId) => {
+                                    const acc = financialAccounts.find((a) => a.id === accId);
+                                    const next = [...(parsedData.financial_details?.payment_splits || [])];
+                                    next[sIdx] = {
+                                      ...next[sIdx],
+                                      financial_account_id: accId,
+                                      custody_holder: acc?.custody_holder || next[sIdx].custody_holder,
+                                      payment_method:
+                                        acc?.account_type === "operator_billed"
+                                          ? "faturado"
+                                          : acc?.settlement_channel || next[sIdx].payment_method,
+                                      status: acc?.account_type === "operator_billed" ? "billed" : next[sIdx].status,
+                                    };
+                                    setParsedData({
+                                      ...parsedData,
+                                      financial_details: { ...parsedData.financial_details, payment_splits: next },
+                                    });
+                                  }}
+                                >
+                                  <SelectTrigger className="text-xs h-9">
+                                    <SelectValue placeholder="Selecione conta/meio" />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    {financialAccounts.map((acc) => (
+                                      <SelectItem key={acc.id} value={acc.id}>
+                                        {acc.name} ({acc.custody_holder === "agency" ? "Agência" : "Operadora"})
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 items-end">
+                              <div>
+                                <label className="text-xs font-bold text-muted-foreground block mb-1">Valor (R$):</label>
+                                <Input
+                                  type="number"
+                                  step="0.01"
+                                  value={split.amount_cents ? (split.amount_cents / 100).toFixed(2) : ""}
+                                  onChange={(e) => {
+                                    const val = Math.round((parseFloat(e.target.value) || 0) * 100);
+                                    const next = [...(parsedData.financial_details?.payment_splits || [])];
+                                    next[sIdx] = { ...next[sIdx], amount_cents: val };
+                                    setParsedData({
+                                      ...parsedData,
+                                      financial_details: { ...parsedData.financial_details, payment_splits: next },
+                                    });
+                                  }}
+                                  className="text-xs h-9 font-mono"
+                                />
+                              </div>
+                              <div>
+                                <label className="text-xs font-bold text-muted-foreground block mb-1">Parcelas:</label>
+                                <Input
+                                  type="number"
+                                  min={1}
+                                  max={48}
+                                  value={split.installments_count || 1}
+                                  onChange={(e) => {
+                                    const next = [...(parsedData.financial_details?.payment_splits || [])];
+                                    next[sIdx] = { ...next[sIdx], installments_count: parseInt(e.target.value) || 1 };
+                                    setParsedData({
+                                      ...parsedData,
+                                      financial_details: { ...parsedData.financial_details, payment_splits: next },
+                                    });
+                                  }}
+                                  className="text-xs h-9 font-mono"
+                                />
+                              </div>
+                              <div>
+                                <label className="text-xs font-bold text-muted-foreground block mb-1">Situação:</label>
+                                <Select
+                                  value={split.status || "paid"}
+                                  onValueChange={(st) => {
+                                    const next = [...(parsedData.financial_details?.payment_splits || [])];
+                                    next[sIdx] = { ...next[sIdx], status: st as any };
+                                    setParsedData({
+                                      ...parsedData,
+                                      financial_details: { ...parsedData.financial_details, payment_splits: next },
+                                    });
+                                  }}
+                                >
+                                  <SelectTrigger className="text-xs h-9">
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    <SelectItem value="paid">Pago / Recebido</SelectItem>
+                                    <SelectItem value="pending">Pendente / A Vencer</SelectItem>
+                                    <SelectItem value="billed">Faturado (Gera Boleto Operadora)</SelectItem>
+                                  </SelectContent>
+                                </Select>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <Input
+                                  value={split.receipt_reference || ""}
+                                  onChange={(e) => {
+                                    const next = [...(parsedData.financial_details?.payment_splits || [])];
+                                    next[sIdx] = { ...next[sIdx], receipt_reference: e.target.value };
+                                    setParsedData({
+                                      ...parsedData,
+                                      financial_details: { ...parsedData.financial_details, payment_splits: next },
+                                    });
+                                  }}
+                                  placeholder="Recibo / Obs"
+                                  className="text-xs h-9"
+                                />
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => {
+                                    const next = (parsedData.financial_details?.payment_splits || []).filter((_, i) => i !== sIdx);
+                                    setParsedData({
+                                      ...parsedData,
+                                      financial_details: { ...parsedData.financial_details, payment_splits: next },
+                                    });
+                                  }}
+                                  className="h-11 px-2 text-destructive shrink-0"
+                                >
+                                  <Trash2 className="size-3.5" />
+                                </Button>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Resumo Contábil Agência x Operadora */}
+                    <div className="p-3 rounded-lg bg-muted/30 border border-border grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                      <div>
+                        <span className="text-muted-foreground block">Recebido na Agência</span>
+                        <span className="font-mono font-bold text-foreground">{formatMoney(settlementPreview.collectedByAgencyTotalCents)}</span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground block">Direto na Operadora</span>
+                        <span className="font-mono font-bold text-foreground">{formatMoney(settlementPreview.collectedByOperatorCents)}</span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground block">Faturado (Boleto)</span>
+                        <span className="font-mono font-bold text-foreground">{formatMoney(settlementPreview.billedToAgencyCents)}</span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground block">
+                          {settlementPreview.operatorPayableCents > 0 ? "Saldo a Pagar à Operadora" : "Comissão a Receber"}
+                        </span>
+                        <span className={`font-mono font-bold ${settlementPreview.operatorPayableCents > 0 ? "text-destructive" : "text-emerald-600"}`}>
+                          {formatMoney(
+                            settlementPreview.operatorPayableCents > 0
+                              ? settlementPreview.operatorPayableCents
+                              : settlementPreview.operatorReceivableCents,
+                          )}
+                        </span>
+                      </div>
+                    </div>
                   </div>
 
                   {/* Regras Tarifárias & Políticas de Cancelamento */}

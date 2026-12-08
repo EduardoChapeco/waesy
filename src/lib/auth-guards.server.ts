@@ -6,7 +6,7 @@
  */
 
 import type { Role } from "@/types/domain";
-import type { ServerIdentity } from "./identity-core";
+import { assertStoreAccess, STAFF_ROLES, type ServerIdentity } from "./identity-core";
 
 export type AuthorizedStaffIdentity = ServerIdentity & {
   id: string;
@@ -276,6 +276,8 @@ export async function requireStoreVerticalAccess(
     throw new Error("Nenhuma empresa ativa encontrada para acessar este módulo.");
   }
 
+  assertStoreAccess(identity, STAFF_ROLES, targetStoreId);
+
   const { getServerClient } = await import("@/lib/supabase");
   const db = getServerClient();
   const { data: store, error } = await db
@@ -340,6 +342,11 @@ export async function requireStoreModuleAccess(
     throw new Error("Nenhuma empresa ativa encontrada para validar este módulo.");
   }
 
+  const isPlatformAdmin = isPlatformAdminIdentity(identity);
+  if (!isPlatformAdmin) {
+    assertStoreAccess(identity, STAFF_ROLES, targetStoreId);
+  }
+
   const db = opts?.db ?? (await import("@/lib/supabase")).getServerClient();
   const { data: store, error } = await db
     .from("stores")
@@ -377,7 +384,6 @@ export async function requireStoreModuleAccess(
     );
   }
 
-  const isPlatformAdmin = isPlatformAdminIdentity(identity);
   if (isPlatformAdmin) {
     return { identity, store, moduleActive: true };
   }

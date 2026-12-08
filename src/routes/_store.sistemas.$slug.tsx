@@ -6,8 +6,13 @@ import { getPublicVerticalLandingFn } from "@/services/vertical-landings.functio
 export const Route = createFileRoute("/_store/sistemas/$slug")({
   staleTime: 15_000,
   loader: async ({ params }) => {
-    const landing = await getPublicVerticalLandingFn({ data: { slug: params.slug } });
-    return { landing };
+    try {
+      const landing = await getPublicVerticalLandingFn({ data: { slug: params.slug } });
+      return { landing };
+    } catch (err) {
+      console.error("[loader:_store.sistemas.$slug] Falha ao carregar landing:", err);
+      return { landing: null };
+    }
   },
   head: ({ loaderData }: any) => {
     const landing = loaderData?.landing;

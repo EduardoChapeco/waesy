@@ -1,8 +1,8 @@
 {
-  "timestamp": "2026-12-04T17:28:18.306Z",
-  "totalFiles": 3279,
-  "totalImported": 2466,
-  "discoveredUnreferencedCount": 66,
+  "timestamp": "2026-12-07T21:48:19.820Z",
+  "totalFiles": 3285,
+  "totalImported": 2467,
+  "discoveredUnreferencedCount": 67,
   "intentionalUnreferencedCount": 45,
   "intentionalUnreferencedFiles": [
     "src/components/ad-engine/public/listing-empty-state.tsx",
@@ -63,7 +63,7 @@
     "src/lib/strategic-frameworks.ts",
     "src/lib/tourism/formatters.ts"
   ],
-  "unreferencedCount": 21,
+  "unreferencedCount": 22,
   "unreferencedFiles": [
     "src/components/atendimento/composer/ChatMessageComposer.tsx",
     "src/components/atendimento/inbox/InboxThreadList.tsx",
@@ -78,6 +78,7 @@
     "src/components/pwa/MobileBottomNav.tsx",
     "src/components/pwa/QuickCheckoutButton.tsx",
     "src/components/suppliers/SupplierAutocomplete.tsx",
+    "src/components/tourism/group-tours/bus-operations-and-checkin-sheet.tsx",
     "src/components/tourism/proposals/ProposalFormFields.tsx",
     "src/components/tourism/studio/StudioFormatPicker.tsx",
     "src/components/tourism/studio/StudioTemplatePicker.tsx",

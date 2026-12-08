@@ -286,10 +286,9 @@ export const saveStorePixelConfig = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
-    assertStoreAccess(identity, ["owner", "admin"]);
-
     const targetStoreId = data.storeId || identity.store_id;
     if (!targetStoreId) throw new Error("Loja não encontrada.");
+    assertStoreAccess(identity, ["owner", "admin"], targetStoreId);
 
     const existing = await supabase
       .from("store_pixel_configs")
@@ -1391,10 +1390,9 @@ export const testStorePixelPipeline = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
-    assertStoreAccess(identity, ["owner", "admin"]);
-
     const storeId = data.storeId || identity.store_id;
     if (!storeId) throw new Error("Loja não encontrada.");
+    assertStoreAccess(identity, ["owner", "admin"], storeId);
 
     const testEventId = `diag_${storeId.slice(0, 8)}_${Date.now()}`;
     const out: { meta?: any; google?: any } = {};

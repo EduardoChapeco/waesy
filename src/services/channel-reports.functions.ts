@@ -253,10 +253,9 @@ export const getChannelFeeReport = createServerFn({ method: "GET" })
   .handler(async ({ data }): Promise<ChannelFeeLineDTO[]> => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
-    assertStoreAccess(identity, ["owner", "admin", "manager"]);
-
     const targetStoreId = data.storeId || identity.store_id;
     if (!targetStoreId) throw new Error("Loja não identificada.");
+    assertStoreAccess(identity, ["owner", "admin", "manager"], targetStoreId);
 
     let query = supabase
       .from("marketplace_external_orders")

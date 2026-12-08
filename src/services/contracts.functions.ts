@@ -1390,7 +1390,16 @@ export const listContracts = createServerFn({ method: "GET" }).handler(async () 
   const identity = await getIdentity();
   if (!identity?.id) throw new Error("Não autenticado");
 
-  const accessFilter = identity.store_id
+  const hasVerifiedStoreScope =
+    Boolean(identity.store_id) &&
+    (Boolean((identity as any).isPlatformAdmin) ||
+      identity.role === "platform_admin" ||
+      identity.role === "master" ||
+      (identity.role !== "customer" &&
+        (!Array.isArray((identity as any).memberships) ||
+          (identity as any).memberships.some((m: any) => m.store_id === identity.store_id))));
+
+  const accessFilter = hasVerifiedStoreScope
     ? `creator_id.eq.${identity.id},store_id.eq.${identity.store_id},metadata->>store_id.eq.${identity.store_id}`
     : `creator_id.eq.${identity.id}`;
 
@@ -1430,7 +1439,16 @@ export const getContractById = createServerFn({ method: "GET" })
     const identity = await getIdentity();
     if (!identity?.id) throw new Error("Não autenticado");
 
-    const accessFilter = identity.store_id
+    const hasVerifiedStoreScope =
+      Boolean(identity.store_id) &&
+      (Boolean((identity as any).isPlatformAdmin) ||
+        identity.role === "platform_admin" ||
+        identity.role === "master" ||
+        (identity.role !== "customer" &&
+          (!Array.isArray((identity as any).memberships) ||
+            (identity as any).memberships.some((m: any) => m.store_id === identity.store_id))));
+
+    const accessFilter = hasVerifiedStoreScope
       ? `creator_id.eq.${identity.id},store_id.eq.${identity.store_id},metadata->>store_id.eq.${identity.store_id}`
       : `creator_id.eq.${identity.id}`;
 

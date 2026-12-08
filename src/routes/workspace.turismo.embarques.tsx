@@ -497,11 +497,21 @@ function WorkspaceBoardingPage() {
     ? Math.ceil((new Date(detail.departure_date).getTime() - Date.now()) / 86400000)
     : null;
 
+  const isKanbanMode = viewMode === 'kanban' || viewMode === 'kanban_days';
+
   return (
-    <div className="w-full px-0 sm:px-4 flex flex-col min-h-dvh pb-12 overflow-x-hidden">
+    <div
+      className={cn(
+        "w-full px-0 sm:px-4 flex flex-col flex-1 min-h-0 overflow-x-hidden",
+        isKanbanMode && !isLoading
+          ? "pb-20 sm:pb-0 sm:h-full sm:overflow-hidden"
+          : "pb-20 sm:pb-12",
+      )}
+    >
       {/* ── Canonical Toolbar ── */}
       {/* design-lint-ignore DL-15 reason:"Toolbar canônica encapsula foco e alvos em suas primitivas" expiry:"2026-12-31" */}
       <WorkspaceCanonicalToolbar
+        className="shrink-0"
         viewModes={[
           { id: 'calendar', label: 'Calendário', icon: Calendar },
           { id: 'kanban', label: 'Estágios', icon: Users },
@@ -542,7 +552,12 @@ function WorkspaceBoardingPage() {
         }
       />
 
-      <div className="flex-1 py-4 sm:py-6 w-full mx-auto overflow-x-hidden">
+      <div
+        className={cn(
+          "flex-1 min-h-0 w-full mx-auto overflow-x-hidden flex flex-col",
+          isKanbanMode && !isLoading ? "pt-4 sm:overflow-hidden" : "py-4 sm:py-6",
+        )}
+      >
         {/* ── CALENDAR VIEW ── */}
         {viewMode === 'calendar' && (
           <div className="space-y-4">
@@ -711,7 +726,7 @@ function WorkspaceBoardingPage() {
               <Loader2 className="size-4 animate-spin motion-reduce:animate-none mr-2" />Carregando embarques...
             </div>
           ) : (
-            <div className="flex gap-4 pb-4 min-h-144 items-stretch overflow-x-auto scroll-area-kanban waesy-kanban-strip">
+            <div className="flex gap-4 pb-2 flex-1 min-h-0 items-stretch overflow-x-auto sm:overflow-y-hidden scroll-area-kanban waesy-kanban-strip">
               {DEPARTURE_STAGES.map((col, colIdx) => {
                 const knownStages = new Set(DEPARTURE_STAGES.map((s) => s.id));
                 const colCards = filteredKanban.filter(
@@ -720,16 +735,16 @@ function WorkspaceBoardingPage() {
                 return (
                   <div
                     key={col.id}
-                    className="flex-none w-80 min-h-144 bg-muted/50 dark:bg-muted/30 rounded-2xl flex flex-col overflow-hidden"
+                    className="flex-none w-80 min-h-96 sm:min-h-0 sm:h-full border border-border/50 bg-muted/35 dark:bg-muted/25 rounded-2xl flex flex-col overflow-hidden"
                   >
-                    <div className="px-4 py-3 flex items-center justify-between shrink-0">
+                    <div className="px-4 py-3 border-b border-border/40 flex items-center justify-between shrink-0">
                       <div>
-                        <h3 className="text-xs font-bold text-foreground">{col.label}</h3>
+                        <h3 className="text-xs font-semibold text-foreground">{col.label}</h3>
                         <p className="text-xs text-muted-foreground">{col.desc}</p>
                       </div>
-                      <Badge variant="outline" className="font-mono text-xs h-5 px-2 bg-card">{colCards.length}</Badge>
+                      <Badge variant="outline" className="font-mono text-2xs h-5 px-2 bg-background/80 border-border/50 text-muted-foreground">{colCards.length}</Badge>
                     </div>
-                    <div className="flex-1 overflow-y-auto px-3 pb-3 space-y-3 no-scrollbar">
+                    <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy p-3 space-y-3">
                       {colCards.length === 0 ? (
                         <div className="h-24 rounded-xl bg-card flex items-center justify-center text-xs text-muted-foreground">
                           Sem viagens
@@ -752,28 +767,28 @@ function WorkspaceBoardingPage() {
               <Loader2 className="size-4 animate-spin motion-reduce:animate-none mr-2" />Carregando linha do tempo diária...
             </div>
           ) : (
-            <div className="flex gap-4 pb-4 min-h-144 items-stretch overflow-x-auto scroll-area-kanban waesy-kanban-strip">
+            <div className="flex gap-4 pb-2 flex-1 min-h-0 items-stretch overflow-x-auto sm:overflow-y-hidden scroll-area-kanban waesy-kanban-strip">
               {dailyKanbanColumns.map(col => (
                 <div
                   key={col.dateKey}
-                  className="flex-none w-72 min-h-144 rounded-2xl bg-muted/50 dark:bg-muted/30 flex flex-col transition-colors"
+                  className="flex-none w-72 min-h-96 sm:min-h-0 sm:h-full rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 flex flex-col overflow-hidden transition-colors motion-reduce:transition-none"
                 >
-                  <div className="px-4 py-3 flex items-center justify-between shrink-0">
+                  <div className="px-4 py-3 border-b border-border/40 flex items-center justify-between shrink-0">
                     <div className="flex items-center gap-2 min-w-0">
-                      {col.isToday && <span className="size-2 rounded-full bg-primary animate-pulse" />}
-                      <span className={`text-xs font-bold truncate ${col.isToday ? 'text-primary' : 'text-foreground'}`}>
+                      {col.isToday && <span className="size-2 rounded-full bg-primary animate-pulse motion-reduce:animate-none" />}
+                      <span className={`text-xs font-semibold truncate ${col.isToday ? 'text-primary' : 'text-foreground'}`}>
                         {col.label}
                       </span>
                     </div>
                     <Badge
                       variant={col.isToday ? 'default' : 'outline'}
-                      className="font-mono text-xs h-6 px-2"
+                      className="font-mono text-2xs h-5 px-2"
                     >
                       {col.cards.length}
                     </Badge>
                   </div>
 
-                  <div className="flex-1 overflow-y-auto px-3 pb-3 space-y-3 no-scrollbar">
+                  <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy p-3 space-y-3">
                     {col.cards.length === 0 ? (
                       <div className="h-24 rounded-xl bg-card flex items-center justify-center text-xs text-muted-foreground">
                         Nenhum embarque
@@ -830,7 +845,7 @@ function WorkspaceBoardingPage() {
             onSubmit={e => { e.preventDefault(); createMutation.mutate(); }}
             className="flex-1 flex flex-col overflow-hidden"
           >
-            <div className="flex-1 overflow-y-auto no-scrollbar p-5 space-y-4">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy p-5 space-y-4">
               <div className="space-y-2 p-3 rounded-lg border border-border/70 bg-muted/20">
                 <Label className="text-xs text-muted-foreground/75 font-semibold text-muted-foreground">Vincular Cliente da Carteira (CRM)</Label>
                 <CustomerSearchCombobox
@@ -952,7 +967,7 @@ function WorkspaceBoardingPage() {
               Cartão Digital de Embarque 9:16 (WhatsApp)
             </DialogTitle>
           </DialogHeader>
-          <div className="p-4 max-h-dvh overflow-y-auto no-scrollbar flex justify-center">
+          <div className="p-4 max-h-dvh overflow-y-auto overscroll-contain scrollbar-waesy flex justify-center">
             {companionCardData && (
               <DigitalCompanionCard {...companionCardData} />
             )}
@@ -969,7 +984,7 @@ function WorkspaceBoardingPage() {
               Scanner Inteligente de Embarque e Bilhetes
             </DialogTitle>
           </DialogHeader>
-          <div className="p-4 max-h-dvh overflow-y-auto no-scrollbar">
+          <div className="p-4 max-h-dvh overflow-y-auto overscroll-contain scrollbar-waesy">
             <MultimodalOcrUploader
               nicheHint="tourism"
               showPreviewModal={false}

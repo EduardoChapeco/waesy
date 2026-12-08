@@ -756,6 +756,8 @@ export default function AgencyQuotesPage() {
               />
               <div
                 ref={kanbanScrollRef}
+                role="region"
+                aria-label="Funil de cotações"
                 className="tab-list flex w-full gap-4 overflow-x-auto sm:overflow-y-hidden pb-2 flex-1 min-h-0 items-stretch scroll-area-kanban waesy-kanban-strip select-none"
               >
               {QUOTE_KANBAN_STAGES.map((col) => {

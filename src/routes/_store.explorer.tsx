@@ -14,7 +14,14 @@ export const Route = createFileRoute("/_store/explorer")({
     ],
     links: [{ rel: "canonical", href: "https://waesy.com.br/explorer" }],
   }),
-  loader: async ({ location }) => loadCommunityHomeData(location.search),
+  loader: async ({ location }) => {
+    try {
+      return await loadCommunityHomeData(location.search);
+    } catch (err) {
+      console.error("[loader:_store.explorer] Falha ao carregar vitrine:", err);
+      return {} as Awaited<ReturnType<typeof loadCommunityHomeData>>;
+    }
+  },
   component: ExplorerHomePage,
 });
 

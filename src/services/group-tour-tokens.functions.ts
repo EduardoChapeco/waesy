@@ -39,7 +39,9 @@ export const generatePassengerMagicLink = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const identity = await getServerIdentity();
     assertStoreAccess(identity);
-    if (data.store_id !== identity.storeId && !identity.isPlatformAdmin) {
+    const effectiveStoreId = (identity as any)?.store_id || (identity as any)?.storeId;
+    const isPlatformAdmin = Boolean((identity as any)?.isPlatformAdmin || identity?.role === "platform_admin");
+    if (data.store_id !== effectiveStoreId && !isPlatformAdmin) {
       throw new Error("Acesso não autorizado para esta organização.");
     }
 
@@ -63,7 +65,7 @@ export const generatePassengerMagicLink = createServerFn({ method: "POST" })
 export const getPublicPassengerForm = createServerFn({ method: "GET" })
  .validator(z.object({ token: z.string().min(5) }))
  .handler(async ({ data }) => {
- const db = getAnonServerClient();
+ const db = getServerClient();
 
  const { data: record, error } = await db
  .from("group_tour_passenger_tokens")
@@ -72,7 +74,8 @@ export const getPublicPassengerForm = createServerFn({ method: "GET" })
  passenger_birth_date, emergency_contact_name, emergency_contact_phone,
  dietary_restrictions, boarding_point, terms_accepted, status, expires_at,
  tourism_experiences:tour_id (
- id, title, location, description, price_cents
+ id, title, location, description, price_cents,
+ departure_city, departure_date, departure_time, return_date, return_time
  )
  `)
  .eq("token", data.token)
@@ -116,11 +119,11 @@ export const getPublicPassengerForm = createServerFn({ method: "GET" })
  tour: {
  title: tourObj?.title || "Excursão em Grupo",
  destination: tourObj?.location || tourMeta.destination || "Destino",
- departure_city: tourMeta.departure_city || "Cidade de Saída",
- departure_date: tourMeta.departure_date || "",
- departure_time: tourMeta.departure_time || "",
- return_date: tourMeta.return_date || "",
- return_time: tourMeta.return_time || "",
+ departure_city: tourObj?.departure_city || tourMeta.departure_city || "Cidade de Saída",
+ departure_date: tourObj?.departure_date || tourMeta.departure_date || "",
+ departure_time: tourObj?.departure_time || tourMeta.departure_time || "",
+ return_date: tourObj?.return_date || tourMeta.return_date || "",
+ return_time: tourObj?.return_time || tourMeta.return_time || "",
  },
  };
  });
@@ -128,7 +131,7 @@ export const getPublicPassengerForm = createServerFn({ method: "GET" })
 export const submitPassengerForm = createServerFn({ method: "POST" })
   .validator(SubmitPassengerFormSchema)
  .handler(async ({ data }) => {
- const db = getAnonServerClient();
+ const db = getServerClient();
 
  // 1. Validar token existente
  const { data: record, error: fetchErr } = await db
@@ -139,6 +142,10 @@ export const submitPassengerForm = createServerFn({ method: "POST" })
 
  if (fetchErr || !record) {
  throw new Error("Token de passageiro inválido.");
+ }
+
+ if (record.status === "completed") {
+ throw new Error("Este formulário já foi enviado e confirmado. Contate a agência para alterações.");
  }
 
  if (new Date(record.expires_at) < new Date()) {

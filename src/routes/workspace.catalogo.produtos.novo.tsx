@@ -337,6 +337,8 @@ export function UnifiedNewProductPage() {
                       categoriesList={editor.categoriesList}
                       onOpenQuickCategory={() => editor.setIsQuickCategoryOpen(true)}
                       onPriceChange={(cents) => editor.form.setValue("price_cents", cents)}
+                      onComparePriceChange={(cents) => editor.form.setValue("compare_at_cents", cents)}
+                      setValue={editor.form.setValue}
                       storeName={store?.name}
                       storePhone={store?.phone || store?.settings?.whatsapp}
                     />
@@ -353,6 +355,8 @@ export function UnifiedNewProductPage() {
                       categoriesList={editor.categoriesList}
                       onOpenQuickCategory={() => editor.setIsQuickCategoryOpen(true)}
                       onPriceChange={(cents) => editor.form.setValue("price_cents", cents)}
+                      onComparePriceChange={(cents) => editor.form.setValue("compare_at_cents", cents)}
+                      setValue={editor.form.setValue}
                       storeName={store?.name}
                       storePhone={store?.phone || store?.settings?.whatsapp}
                     />
@@ -369,6 +373,8 @@ export function UnifiedNewProductPage() {
                       categoriesList={editor.categoriesList}
                       onOpenQuickCategory={() => editor.setIsQuickCategoryOpen(true)}
                       onPriceChange={(cents) => editor.form.setValue("price_cents", cents)}
+                      onComparePriceChange={(cents) => editor.form.setValue("compare_at_cents", cents)}
+                      setValue={editor.form.setValue}
                       storeName={store?.name}
                       storePhone={store?.phone || store?.settings?.whatsapp}
                     />
@@ -385,6 +391,8 @@ export function UnifiedNewProductPage() {
                       categoriesList={editor.categoriesList}
                       onOpenQuickCategory={() => editor.setIsQuickCategoryOpen(true)}
                       onPriceChange={(cents) => editor.form.setValue("price_cents", cents)}
+                      onComparePriceChange={(cents) => editor.form.setValue("compare_at_cents", cents)}
+                      setValue={editor.form.setValue}
                       storeName={store?.name}
                       storePhone={store?.phone || store?.settings?.whatsapp}
                     />
@@ -401,6 +409,8 @@ export function UnifiedNewProductPage() {
                       categoriesList={editor.categoriesList}
                       onOpenQuickCategory={() => editor.setIsQuickCategoryOpen(true)}
                       onPriceChange={(cents) => editor.form.setValue("price_cents", cents)}
+                      onComparePriceChange={(cents) => editor.form.setValue("compare_at_cents", cents)}
+                      setValue={editor.form.setValue}
                       storeName={store?.name}
                       storePhone={store?.phone || store?.settings?.whatsapp}
                     />
@@ -444,6 +454,8 @@ export function UnifiedNewProductPage() {
                       categoriesList={editor.categoriesList}
                       onOpenQuickCategory={() => editor.setIsQuickCategoryOpen(true)}
                       onPriceChange={(cents) => editor.form.setValue("price_cents", cents)}
+                      onComparePriceChange={(cents) => editor.form.setValue("compare_at_cents", cents)}
+                      setValue={editor.form.setValue}
                       storeName={store?.name}
                       storePhone={store?.phone || store?.settings?.whatsapp}
                     />
@@ -594,7 +606,7 @@ export function UnifiedNewProductPage() {
         onSaveDraft={editor.onSaveDraft}
         onSave={editor.form.handleSubmit(editor.onSubmit)}
         primaryLabel={`Publicar ${nicheCtx.entityName}`}
-        status="draft"
+        status={editor.formValues.status || "draft"}
       />
     </CanonicalPage>
   );

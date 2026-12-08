@@ -299,20 +299,25 @@ function AdminProductsPage() {
  // Action: Duplicate Single
  const handleDuplicate = async (productId: string) => {
  setIsProcessing(true);
- const res = await duplicateProduct({ data: { productId } });
- setIsProcessing(false);
-
- if (res.status === "success" && res.data) {
+ try {
+ const res: any = await duplicateProduct({ data: { productId } });
+ if (res?.id || (res?.status === "success" && res?.data)) {
  toast.success(`${nicheCtx.entityName} duplicado com sucesso em modo Rascunho!`);
  const reloaded = await listAdminProducts();
  if (reloaded) setProducts(reloaded);
  } else {
- toast.error((res as any).message || `Erro ao duplicar ${nicheCtx.entityName.toLowerCase()}.`);
+ toast.error(res?.message || `Erro ao duplicar ${nicheCtx.entityName.toLowerCase()}.`);
+ }
+ } catch (err: any) {
+ toast.error(err?.message || `Erro ao duplicar ${nicheCtx.entityName.toLowerCase()}.`);
+ } finally {
+ setIsProcessing(false);
  }
  };
 
  // Action: Edit Price Inline
  const handleUpdatePrice = async (productId: string, price_cents: number) => {
+ try {
  const res = await updateProduct({ data: { id: productId, price_cents } });
  if (res?.id) {
  setProducts((prev) => prev.map((p) => (p.id === productId ? { ...p, price_cents } : p)));
@@ -321,6 +326,10 @@ function AdminProductsPage() {
  }
  toast.error("Erro ao atualizar preço.");
  return false;
+ } catch (err: any) {
+ toast.error(err?.message || "Erro ao atualizar preço.");
+ return false;
+ }
  };
 
  // Action: Edit Stock Inline
@@ -351,6 +360,7 @@ function AdminProductsPage() {
 
  // Action: Toggle Status
  const handleToggleStatus = async (productId: string, newStatus: string) => {
+ try {
  const res = await toggleProductStatus({ data: { productId, status: newStatus as "published" | "draft" | "archived" } });
  if (res?.id) {
  setProducts((prev) =>
@@ -360,15 +370,17 @@ function AdminProductsPage() {
  } else {
  toast.error("Erro ao alterar status.");
  }
+ } catch (err: any) {
+ toast.error(err?.message || "Erro ao alterar status.");
+ }
  };
 
  // Action: Bulk Status Update
  const handleBulkAction = async (newStatus: "published" | "draft" | "archived" | "delete") => {
  if (selectedIds.length === 0) return;
  setIsProcessing(true);
+ try {
  const res = await bulkUpdateProductStatus({ data: { productIds: selectedIds, action: newStatus } });
- setIsProcessing(false);
-
  if (res && res.count >= 0) {
  toast.success(`Ação concluída em ${selectedIds.length} item(ns).`);
  if (newStatus === "delete") {
@@ -381,6 +393,11 @@ function AdminProductsPage() {
  setSelectedIds([]);
  } else {
  toast.error("Erro ao executar ação em lote.");
+ }
+ } catch (err: any) {
+ toast.error(err?.message || "Erro ao executar ação em lote.");
+ } finally {
+ setIsProcessing(false);
  }
  };
 

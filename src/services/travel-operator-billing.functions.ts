@@ -128,7 +128,11 @@ export const getOperatorBillingSummaryFn = createServerFn({ method: "GET" })
       bucket.totalReceivedCents += received;
       bucket.pendingReceivableCents += pendingRec;
 
-      if (isAgencyCollected && !isDirectOperator) {
+      const explicitPayable = Number(sheet.operator_payable_cents || 0);
+      if (explicitPayable > 0) {
+        bucket.cashRetainedAgencyCents += Number(sheet.collected_by_agency_cents || agencyRev);
+        bucket.netPayableToOperatorCents += explicitPayable;
+      } else if (isAgencyCollected && !isDirectOperator) {
         bucket.cashRetainedAgencyCents += agencyRev;
         bucket.netPayableToOperatorCents += Math.max(0, gross - agencyRev);
       }

@@ -214,7 +214,7 @@ const SSR_CLIENT_ONLY_COMPONENTS = [
   { subpath: "components/tourism/OperatorBillingPanel" },
   { subpath: "components/community/post-creation-drawer" },
   { subpath: "components/simlab/observed-experiment-panel" },
-  // DEC-615: Painel Meta Dual-Plane & modais/paineis autenticados exclusivos de cliente (teto <= 24.5 MB)
+  // DEC-616: Painel Meta Dual-Plane & modais/paineis autenticados exclusivos de cliente (teto <= 24.5 MB)
   { subpath: "components/marketing/meta-dual-plane-panel" },
   { subpath: "components/atendimento/ai/AiAgentStudioAndSimulator" },
   { subpath: "components/crm/QuickCustomerProfileModal" },
@@ -226,6 +226,28 @@ const SSR_CLIENT_ONLY_COMPONENTS = [
   { subpath: "components/admin/catalog/product-upsell-card" },
   { subpath: "components/admin/catalog/product-editor/product-edit-media-manager", barrel: "/components/admin/catalog/product-editor/index.ts", rel: "./product-edit-media-manager" },
   { subpath: "components/admin/catalog/product-editor/product-basic-tab", barrel: "/components/admin/catalog/product-editor/index.ts", rel: "./product-basic-tab" },
+  { subpath: "components/editorial/editorial-composer-dialog" },
+  { subpath: "components/eventos/evento-credenciais", barrel: "/components/eventos/index.ts", rel: "./evento-credenciais" },
+  { subpath: "components/chat/artifacts/ArtifactCreativePost", barrel: "/components/chat/artifacts/index.ts", rel: "./ArtifactCreativePost" },
+  { subpath: "components/tourism/booking/OtaSelfServiceCheckoutModal" },
+  { subpath: "components/email/CorporateEmailSettingsPane", barrel: "/components/email/CorporateEmailWorkspace.tsx", rel: "./CorporateEmailSettingsPane" },
+  { subpath: "components/eventos/evento-subpaineis", barrel: "/components/eventos/index.ts", rel: "./evento-subpaineis" },
+  { subpath: "components/eventos/evento-orcamentos", barrel: "/components/eventos/index.ts", rel: "./evento-orcamentos" },
+  { subpath: "components/commerce/business-hours-editor" },
+  { subpath: "components/tourism/suppliers/new-supplier-wizard" },
+  { subpath: "components/eventos/evento-pesquisas", barrel: "/components/eventos/index.ts", rel: "./evento-pesquisas" },
+  { subpath: "components/tourism/EmployeeCommercialProfilePanel" },
+  { subpath: "components/simlab/GeomarketingInteractiveMap" },
+  { subpath: "components/studio/motion/motion-viewport", barrel: "/components/studio/index.ts", rel: "./motion/motion-viewport" },
+  { subpath: "components/commercial/whatsapp-group-ingest-modal" },
+  { subpath: "components/editorial/editorial-kanban-board" },
+  { subpath: "components/tourism/checkout/TravelerVerificationFlow" },
+  { subpath: "components/finance/GlobalPaymentPolicyPanel" },
+  { subpath: "components/commerce/neighborhoods-manager" },
+  { subpath: "components/documents/multimodal-ocr-uploader", barrel: "/components/documents/index.ts", rel: "./multimodal-ocr-uploader" },
+  { subpath: "components/eventos/evento-kanban", barrel: "/components/eventos/index.ts", rel: "./evento-kanban" },
+  { subpath: "components/finance/CashSafesAndWorkingCapitalPanel" },
+  { subpath: "components/hr/official-payslip-modal" },
 ];
 
 const clientOnlyServerCoreGuard = {

@@ -14,6 +14,8 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFo
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
 import { getTripAggregate, saveConfirmationItem, saveTripPassenger, deleteTripPassenger, saveTripFinancialDetails, updateTripPortalCustomization, type TripAggregateDTO, type TripConfirmationItemDTO, type TripPassengerDTO } from "@/services/travel-lifecycle.functions";
+import { listStoreFinancialAccountsFn, type StoreFinancialAccountDTO } from "@/services/financial-accounts.functions";
+import { computeOperatorSettlement } from "@/lib/travel/operator-settlement-engine";
 import { releaseTripVouchersToTraveler } from "@/services/travel-vouchers.functions";
 import { TripOperationalStructureEditor, TripOfficialDocumentsPanel } from "@/components/tourism/trips/trip-post-sale-editors";
 import { MediaGalleryField } from "@/components/ui/media-gallery-field";
@@ -29,7 +31,7 @@ import { formatMoney } from "@/lib/money";
 import { FAMOUS_HOTEL_PRESETS } from "@/lib/tourism/hotel-presets";
 import { CancellationPenaltyCalculatorDialog } from "@/components/turismo/cancellation-penalty-calculator-dialog";
 import { TripPaymentReceiptCard } from "@/components/turismo/trip-payment-receipt-card";
-import { PenaltyMiniTimer } from "@/components/turismo/trip-policies-and-penalty-modal";
+import { PenaltyMiniTimer, TripPoliciesWorkspaceTab } from "@/components/turismo/trip-policies-and-penalty-modal";
 import { AgencyPostIssuanceCurationPanel } from "@/components/turismo/agency-post-issuance-curation-panel";
 
 export const Route = createFileRoute("/workspace/turismo/viagens/$id")({
@@ -57,7 +59,7 @@ export const Route = createFileRoute("/workspace/turismo/viagens/$id")({
   component: WorkspaceTripDetailPage,
 });
 
-type ActiveTab = "overview" | "passengers" | "services" | "locators" | "contract" | "vouchers" | "financial" | "portal";
+type ActiveTab = "overview" | "passengers" | "services" | "locators" | "policies" | "contract" | "vouchers" | "financial" | "portal";
 
 function checkDocumentValidity(
   expiryDateStr?: string | null,
@@ -153,6 +155,14 @@ function WorkspaceTripDetailPage() {
   });
   const [isOcrBoletoLoading, setIsOcrBoletoLoading] = useState(false);
   const [isSavingFinancial, setIsSavingFinancial] = useState(false);
+  const [financialPaymentSplits, setFinancialPaymentSplits] = useState<any[]>(() =>
+    Array.isArray(aggregate?.paymentSplits) ? aggregate.paymentSplits : [],
+  );
+
+  const { data: storeFinancialAccounts = [] } = useQuery<StoreFinancialAccountDTO[]>({
+    queryKey: ["store-financial-accounts"],
+    queryFn: () => listStoreFinancialAccountsFn(),
+  });
 
   const { data: tripCommPermissions } = useQuery({
     queryKey: ["trip-detail-financial-rbac"],
@@ -622,6 +632,7 @@ function WorkspaceTripDetailPage() {
             { id: "passengers", label: "Viajantes & Validades", icon: <Users className="size-3.5" />, badge: String(aggregate.passengers.length) },
             { id: "services", label: "Serviços & Ingressos", icon: <Compass className="size-3.5" /> },
             { id: "locators", label: "Localizadores PNR", icon: <Ticket className="size-3.5" />, badge: String(aggregate.confirmationItems.length) },
+            { id: "policies", label: "Políticas & Multas", icon: <ShieldCheck className="size-3.5" /> },
             { id: "contract", label: "Contrato Digital", icon: <FileCheck2 className="size-3.5" /> },
             { id: "vouchers", label: "Vouchers A4", icon: <Plane className="size-3.5" /> },
             { id: "financial", label: "Financeiro, Boletos e Comissões", icon: <CreditCard className="size-3.5" /> },
@@ -1434,6 +1445,26 @@ function WorkspaceTripDetailPage() {
         </div>
       )}
 
+      {/* ABA 3.5: POLÍTICAS & MULTAS */}
+      {activeTab === "policies" && (
+        <TripPoliciesWorkspaceTab
+          tariffRules={trip.tariff_rules}
+          totalPackageCents={trip.total_cents || 0}
+          departureDate={trip.travel_start_date}
+          issuedAt={trip.created_at}
+          hotelCostCents={
+            Array.isArray(trip.hotels)
+              ? trip.hotels.reduce((acc: number, h: any) => acc + (Number(h?.price_cents) || 0), 0)
+              : 0
+          }
+          transferCostCents={
+            Array.isArray(trip.transfers)
+              ? trip.transfers.reduce((acc: number, t: any) => acc + (Number(t?.price_cents) || 0), 0)
+              : 0
+          }
+        />
+      )}
+
       {/* ABA 4: CONTRATO DIGITAL */}
       {activeTab === "contract" && (
         <div className="p-4 rounded-lg bg-card border border-border/80 space-y-4">
@@ -1984,6 +2015,198 @@ function WorkspaceTripDetailPage() {
               </div>
             )}
 
+            {/* RATEIO POR PAGADOR / CASAL / CONTA PRÉ-CONFIGURADA */}
+            <div className="p-4 rounded-xl bg-muted/20 border border-border space-y-3 mt-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-xs font-bold text-foreground">
+                    Rateio por Pessoa / Casal e Conta Pré-Configurada ({financialPaymentSplits.length})
+                  </h4>
+                  <p className="text-xs text-muted-foreground">
+                    Vincule cada pagador ao caixa, banco, Pix ou faturado operadora para conciliação automática no DRE e Contas a Pagar.
+                  </p>
+                </div>
+                {canEditTripFinancials && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      const defAcc = storeFinancialAccounts.find((a) => a.is_default) || storeFinancialAccounts[0];
+                      setFinancialPaymentSplits((prev) => [
+                        ...prev,
+                        {
+                          payer_name: trip.client_name || "Pagador",
+                          pax_group_label: "",
+                          financial_account_id: defAcc?.id || null,
+                          payment_method: defAcc?.settlement_channel || "pix",
+                          custody_holder: defAcc?.custody_holder || "agency",
+                          amount_cents: 0,
+                          installments_count: 1,
+                          status: defAcc?.account_type === "operator_billed" ? "billed" : "paid",
+                          receipt_reference: "",
+                        },
+                      ]);
+                    }}
+                    className="h-11 text-xs"
+                  >
+                    <Plus className="size-3.5 mr-1" /> Adicionar Pagador
+                  </Button>
+                )}
+              </div>
+
+              {financialPaymentSplits.length > 0 && (
+                <div className="space-y-2">
+                  {financialPaymentSplits.map((sp, spIdx) => (
+                    <div key={sp.id || spIdx} className="p-3 rounded-lg bg-card border border-border grid grid-cols-1 sm:grid-cols-5 gap-2 items-end">
+                      <div>
+                        <Label className="text-xs text-muted-foreground">Pagador</Label>
+                        <Input
+                          value={sp.payer_name || ""}
+                          disabled={!canEditTripFinancials}
+                          onChange={(e) => {
+                            const next = [...financialPaymentSplits];
+                            next[spIdx] = { ...next[spIdx], payer_name: e.target.value };
+                            setFinancialPaymentSplits(next);
+                          }}
+                          className="h-9 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <Label className="text-xs text-muted-foreground">Casal / Pax</Label>
+                        <Input
+                          value={sp.pax_group_label || ""}
+                          disabled={!canEditTripFinancials}
+                          onChange={(e) => {
+                            const next = [...financialPaymentSplits];
+                            next[spIdx] = { ...next[spIdx], pax_group_label: e.target.value };
+                            setFinancialPaymentSplits(next);
+                          }}
+                          className="h-9 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <Label className="text-xs text-muted-foreground">Conta / Caixa</Label>
+                        <Select
+                          value={sp.financial_account_id || ""}
+                          disabled={!canEditTripFinancials}
+                          onValueChange={(accId) => {
+                            const acc = storeFinancialAccounts.find((a) => a.id === accId);
+                            const next = [...financialPaymentSplits];
+                            next[spIdx] = {
+                              ...next[spIdx],
+                              financial_account_id: accId,
+                              custody_holder: acc?.custody_holder || next[spIdx].custody_holder,
+                              payment_method:
+                                acc?.account_type === "operator_billed"
+                                  ? "faturado"
+                                  : acc?.settlement_channel || next[spIdx].payment_method,
+                              status: acc?.account_type === "operator_billed" ? "billed" : next[spIdx].status,
+                            };
+                            setFinancialPaymentSplits(next);
+                          }}
+                        >
+                          <SelectTrigger className="h-9 text-xs">
+                            <SelectValue placeholder="Selecione" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {storeFinancialAccounts.map((acc) => (
+                              <SelectItem key={acc.id} value={acc.id}>
+                                {acc.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div>
+                        <Label className="text-xs text-muted-foreground">Valor (R$)</Label>
+                        <Input
+                          type="number"
+                          step="0.01"
+                          disabled={!canEditTripFinancials}
+                          value={sp.amount_cents ? (sp.amount_cents / 100).toFixed(2) : ""}
+                          onChange={(e) => {
+                            const val = Math.round((parseFloat(e.target.value) || 0) * 100);
+                            const next = [...financialPaymentSplits];
+                            next[spIdx] = { ...next[spIdx], amount_cents: val };
+                            setFinancialPaymentSplits(next);
+                          }}
+                          className="h-9 text-xs font-mono"
+                        />
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Select
+                          value={sp.status || "paid"}
+                          disabled={!canEditTripFinancials}
+                          onValueChange={(st) => {
+                            const next = [...financialPaymentSplits];
+                            next[spIdx] = { ...next[spIdx], status: st };
+                            setFinancialPaymentSplits(next);
+                          }}
+                        >
+                          <SelectTrigger className="h-9 text-xs">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="paid">Pago</SelectItem>
+                            <SelectItem value="pending">Pendente</SelectItem>
+                            <SelectItem value="billed">Faturado</SelectItem>
+                          </SelectContent>
+                        </Select>
+                        {canEditTripFinancials && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setFinancialPaymentSplits((prev) => prev.filter((_, i) => i !== spIdx))}
+                            className="h-11 px-2 text-destructive shrink-0"
+                          >
+                            <Trash2 className="size-3.5" />
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {(() => {
+                const tripSettlement = computeOperatorSettlement({
+                  grossSaleCents: financialGrossCents,
+                  agencyRevenueCents: Math.max(0, financialGrossCents - financialOperatorNetCents),
+                  splits: financialPaymentSplits,
+                });
+                return (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-border text-xs">
+                    <div>
+                      <span className="text-muted-foreground block">Recebido Agência</span>
+                      <span className="font-mono font-bold">{formatMoney(tripSettlement.collectedByAgencyTotalCents)}</span>
+                    </div>
+                    <div>
+                      <span className="text-muted-foreground block">Direto Operadora</span>
+                      <span className="font-mono font-bold">{formatMoney(tripSettlement.collectedByOperatorCents)}</span>
+                    </div>
+                    <div>
+                      <span className="text-muted-foreground block">Faturado</span>
+                      <span className="font-mono font-bold">{formatMoney(tripSettlement.billedToAgencyCents)}</span>
+                    </div>
+                    <div>
+                      <span className="text-muted-foreground block">
+                        {tripSettlement.operatorPayableCents > 0 ? "Devido à Operadora" : "A Receber da Operadora"}
+                      </span>
+                      <span className={`font-mono font-bold ${tripSettlement.operatorPayableCents > 0 ? "text-destructive" : "text-emerald-600"}`}>
+                        {formatMoney(
+                          tripSettlement.operatorPayableCents > 0
+                            ? tripSettlement.operatorPayableCents
+                            : tripSettlement.operatorReceivableCents,
+                        )}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
+
             {/* BOTÃO SALVAR ALTERAÇÕES FINANCEIRAS (EXCLUSIVO GESTOR / FINANCEIRO) */}
             {canEditTripFinancials ? (
               <div className="flex justify-end pt-3">
@@ -2005,6 +2228,7 @@ function WorkspaceTripDetailPage() {
                         paymentMethod: financialPaymentMethod,
                         installmentsCount: financialInstallments.length || undefined,
                         externalFinanceUrl: financialExternalUrl || undefined,
+                        paymentSplits: financialPaymentSplits,
                         installments: financialInstallments.map((it) => ({
                           ...it,
                           status:

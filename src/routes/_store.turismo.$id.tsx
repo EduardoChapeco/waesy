@@ -199,6 +199,7 @@ function TourismDetailPage() {
           tourTitle={experience.title}
           destination={experience.destination || experience.location || "Destino"}
           basePriceCents={unitPriceCents}
+          seats={Array.isArray((experience as any)?.seats) ? (experience as any).seats : []}
           allowSharedRooms={true}
           singleSupplementCents={Math.round(unitPriceCents * 0.35)}
           maxInstallments={Number((experience as any)?.max_installments || (experience as any)?.attributes?.max_installments) || 12}
@@ -519,9 +520,9 @@ function TourismDetailPage() {
               variant="outline"
               className="h-7 text-xs font-semibold rounded-lg border-border/80 min-h-11 sm:min-h-0"
             >
-              <Link to={`/workspace/turismo` as any}>
+              <Link to={(isGroupExcursion ? `/workspace/turismo/grupos/${experience.id}` : `/workspace/turismo`) as any}>
                 <PencilSimple size={14} className="mr-2" />
-                Painel de Turismo
+                {isGroupExcursion ? "Gerenciar Excursão" : "Painel de Turismo"}
               </Link>
             </Button>
           </div>

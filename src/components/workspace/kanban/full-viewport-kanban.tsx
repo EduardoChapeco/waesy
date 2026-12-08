@@ -84,7 +84,7 @@ export function FullViewportKanban<T = any>({
           ref={scrollContainerRef}
           className={cn(
             "scroll-area-kanban flex w-full gap-4 items-stretch flex-1 overflow-x-auto select-none",
-            fitViewport ? "min-h-96 sm:min-h-0 pb-1" : "min-h-96 pb-4",
+            fitViewport ? "min-h-96 sm:min-h-0 sm:overflow-y-hidden pb-1" : "min-h-96 pb-4",
             className
           )}
         >

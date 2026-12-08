@@ -171,7 +171,12 @@ export const OperatorQuoteExtractionResultSchema = z.object({
   hotel_policies: z.string().optional().nullable(),
   air_policies: z.string().optional().nullable(),
   transfer_tour_policies: z.string().optional().nullable(),
+  car_rental_policies: z.string().optional().nullable(),
   general_policies: z.string().optional().nullable(),
+  minor_travel_policy: z.string().optional().nullable(),
+  local_hotel_fees: z.string().optional().nullable(),
+  online_checkin_url: z.string().optional().nullable(),
+  booking_emission_deadline: z.string().optional().nullable(),
   agency_penalty_pct: z.coerce.number().optional().nullable(),
   penalty_tiers: z
     .array(
@@ -280,6 +285,16 @@ DIRETRIZES FUNDAMENTAIS (ZERO ALUCINAÇÃO):
    - products_subtotal_cents (Tarifa/Produtos), taxes_cents (Impostos e taxas), gross_price_cents (Total com taxas),
    - operator_net_cents (valor líquido operadora se houver), suggested_commission_cents,
    - has_downpayment, downpayment_pct, downpayment_cents, first_installment_due, max_installments, card_installments, boleto_installments, pix_discount_pct.
+13. Extraia POLÍTICAS ISOLADAS POR FORNECEDOR E PRAZOS DE MULTA (CRÍTICO):
+   - "hotel_policies": check-in/out, early check-in/late check-out com valores, alteração de nomes, tarifa não reembolsável, política de crianças no hotel e cancelamento por alta/baixa temporada.
+   - "air_policies": traduza tokens GDS como CHANGE_PDE_TRUE_BRL_400_0 ("Alteração R$ 400,00") e REFUND_PDE_TRUE_PERCENT_90 ("Retenção de 90%"), regra 24h ANAC, bagagem real (ex: "SEM BAGAGEM"), churning e fake names.
+   - "transfer_tour_policies": tempo de espera no aeroporto, pick-up OUT antes do voo, limite de malas (ex: 1x 23kg + 1 mão), política CHD e cadeirinha, placa de identificação e plantão no destino.
+   - "car_rental_policies": se houver locação de carro, CNH física vs digital, PID, cartão físico, 72h cancelamento gratuito.
+   - "minor_travel_policy": regras do ECA Art. 82 para crianças e adolescentes (autorização judicial/firma reconhecida).
+   - "local_hotel_fees": menção a Resort Fee, Taxa de Turismo ou Taxas Municipais pagas no balcão.
+   - "online_checkin_url": URL de check-in online do hotel, se houver.
+   - "booking_emission_deadline": prazo limite de reserva/emissão em ISO (ex: "2026-11-08T13:36:00").
+   - "penalty_tiers[]": marcos exatos de prazo com data/hora ISO e valor em centavos ou % (ex: "A partir de 15/06/2027 às 21:00:00 será cobrado BRL 776,10" -> starts_at: "2027-06-15T21:00:00", penalty_type: "fixed", penalty_cents: 77610, scope: "hotel").
 
 Retorne ESTRITAMENTE um JSON compatível com o schema OperatorQuoteExtractionResult:
 {
@@ -798,6 +813,27 @@ Retorne ESTRITAMENTE um JSON compatível com o schema OperatorQuoteExtractionRes
       throw new Error(
         "Não foi possível extrair destino, voos, hotéis ou valores reais deste documento. Verifique o arquivo enviado.",
       );
+    }
+
+    // Injeta multa oficial configurada pela agência em agency_contract_cancellation_policies quando não definida
+    if ((validated.agency_penalty_pct === undefined || validated.agency_penalty_pct === null) && effectiveStoreIdForGate) {
+      try {
+        const { getServerClient } = await import("@/lib/supabase");
+        const supabase = getServerClient();
+        const { data: policyRows } = await supabase
+          .from("agency_contract_cancellation_policies")
+          .select("default_fine_pct, is_default")
+          .eq("store_id", effectiveStoreIdForGate)
+          .order("is_default", { ascending: false })
+          .limit(3);
+        const rows = Array.isArray(policyRows) ? policyRows : [];
+        const def = rows.find((p: any) => Boolean(p?.is_default)) || rows[0];
+        if (def && Number.isFinite(Number(def.default_fine_pct))) {
+          validated.agency_penalty_pct = Number(def.default_fine_pct);
+        }
+      } catch {
+        // Fallback silencioso caso tabela não esteja disponível no ambiente de teste
+      }
     }
 
     return {

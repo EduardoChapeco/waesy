@@ -427,7 +427,7 @@ export const listPendingIssuanceQueue = createServerFn({ method: "GET" })
   .validator(z.object({ storeId: z.string().uuid() }))
   .handler(async ({ data }): Promise<PendingIssuanceItemDTO[]> => {
     const identity = await getServerIdentity();
-    assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
+    assertStoreAccess(identity, ["owner", "admin", "manager", "seller"], data.storeId);
 
     const supabase = getServerClient();
 

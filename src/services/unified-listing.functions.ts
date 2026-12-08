@@ -108,17 +108,66 @@ export const PUBLIC_SPEC_ALLOWLIST = new Set([
   "included_items",
 ]);
 
+const PUBLIC_STRUCTURED_ATTR_KEYS = new Set([
+  "travel",
+  "travel_package",
+  "food_specs",
+]);
+
+const PUBLIC_DISPLAY_SCALAR_KEYS = new Set([
+  "template_style",
+  "showcase_mode",
+  "template_id",
+  "niche",
+  "item_type",
+]);
+
+const INTERNAL_SENSITIVE_ATTR_KEYS = new Set([
+  "cost_cents",
+  "supplier_cost_cents",
+  "net_cost_cents",
+  "margin",
+  "margin_percent",
+  "profit_cents",
+  "internal_notes",
+  "commission_rate",
+  "commission_cents",
+  "supplier_internal_code",
+]);
+
+function stripSensitiveNestedKeys(value: unknown, depth = 0): unknown {
+  if (depth > 8 || value === null || value === undefined) return value;
+  if (Array.isArray(value)) {
+    return value.map((item) => stripSensitiveNestedKeys(item, depth + 1));
+  }
+  if (typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (INTERNAL_SENSITIVE_ATTR_KEYS.has(k.toLowerCase())) continue;
+      if (v !== undefined) {
+        out[k] = stripSensitiveNestedKeys(v, depth + 1);
+      }
+    }
+    return out;
+  }
+  return value;
+}
+
 export function sanitizePublicProductAttributes(
   raw: Record<string, any> | null | undefined,
 ): Record<string, any> {
   if (!raw || typeof raw !== "object") return {};
   const clean: Record<string, any> = {};
   for (const [key, value] of Object.entries(raw)) {
+    if (value === null || value === undefined) continue;
+    const lowerKey = key.toLowerCase();
+    if (PUBLIC_STRUCTURED_ATTR_KEYS.has(lowerKey) && typeof value === "object") {
+      clean[key] = stripSensitiveNestedKeys(value);
+      continue;
+    }
     if (
-      PUBLIC_SPEC_ALLOWLIST.has(key.toLowerCase()) &&
-      typeof value !== "object" &&
-      value !== null &&
-      value !== undefined
+      (PUBLIC_SPEC_ALLOWLIST.has(lowerKey) || PUBLIC_DISPLAY_SCALAR_KEYS.has(lowerKey)) &&
+      typeof value !== "object"
     ) {
       clean[key] = value;
     }

@@ -172,9 +172,17 @@ function QuotesListPage() {
   );
 
   return (
-    <div className="flex flex-col gap-4 flex-1 min-h-screen">
+    <div
+      className={cn(
+        "flex flex-col gap-4 flex-1 min-h-0",
+        viewMode === "kanban" && !isLoading && !isError && quotes.length > 0
+          ? "pb-20 sm:pb-0 sm:h-full sm:overflow-hidden"
+          : "pb-20 sm:pb-8",
+      )}
+    >
       {/* ── 1. Barra Canônica de Operação Silenciosa ── */}
       <WorkspaceCanonicalToolbar
+        className="shrink-0"
         tabs={[
           { id: "kanban", label: "Kanban", icon: Kanban, count: quotes.length },
           { id: "list", label: "Lista", icon: List, count: quotes.length },
@@ -261,8 +269,9 @@ function QuotesListPage() {
       )}
 
       {!isLoading && !isError && quotes.length > 0 && viewMode === "kanban" && (
-        <div className="flex flex-col gap-3 flex-1 min-h-0">
+        <div className="flex flex-col gap-3 flex-1 min-h-0 sm:overflow-hidden">
           <KanbanStageNavigatorBar
+            className="shrink-0"
             stages={visibleStages.map((col: any, idx: number) => {
               const allVisibleStatuses = new Set(visibleStages.flatMap((c: any) => c.statuses || []));
               const count = quotes.filter((q: QuoteSummaryDTO) =>
@@ -290,7 +299,7 @@ function QuotesListPage() {
             />
             <div
               ref={scrollContainerRef}
-              className="flex gap-4 items-stretch pb-4 overflow-x-auto scroll-area-kanban scroll-smooth flex-1 min-h-128 select-none waesy-kanban-strip"
+              className="flex gap-4 items-stretch pb-2 overflow-x-auto sm:overflow-y-hidden scroll-area-kanban scroll-smooth flex-1 min-h-0 select-none waesy-kanban-strip"
             >
             {visibleStages.map((col: any, colIdx: number) => {
               const allVisibleStatuses = new Set(visibleStages.flatMap((c: any) => c.statuses || []));
@@ -310,8 +319,10 @@ function QuotesListPage() {
                   e.dataTransfer.dropEffect = "move";
                   if (dragOverColumnId !== col.id) setDragOverColumnId(col.id);
                 }}
-                onDragLeave={() => {
-                  if (dragOverColumnId === col.id) setDragOverColumnId(null);
+                onDragLeave={(e) => {
+                  if (dragOverColumnId === col.id && !e.currentTarget.contains(e.relatedTarget as Node)) {
+                    setDragOverColumnId(null);
+                  }
                 }}
                 onDrop={(e) => {
                   e.preventDefault();
@@ -328,7 +339,7 @@ function QuotesListPage() {
                   }
                 }}
                 className={cn(
-                  "border border-border/50 bg-muted/35 dark:bg-muted/25 rounded-2xl flex flex-col w-78 min-w-78 sm:w-83 sm:min-w-83 shrink-0 min-h-144 h-full overflow-hidden transition-colors motion-reduce:transition-none",
+                  "border border-border/50 bg-muted/35 dark:bg-muted/25 rounded-2xl flex flex-col w-78 min-w-78 sm:w-83 sm:min-w-83 shrink-0 min-h-96 sm:min-h-0 sm:h-full overflow-hidden transition-colors motion-reduce:transition-none",
                   isDragOver && "ring-2 ring-primary/40 border-primary/40 bg-primary/5"
                 )}
               >

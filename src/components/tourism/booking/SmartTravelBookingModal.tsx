@@ -864,7 +864,13 @@ export function SmartTravelBookingModal({
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => setStep((step - 1) as any)}
+                  onClick={() => {
+                    if (step === 4 && seats.length === 0) {
+                      setStep(2);
+                    } else {
+                      setStep((step - 1) as any);
+                    }
+                  }}
                   className="h-11 min-h-11 px-4 text-xs font-bold focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 >
                   Voltar

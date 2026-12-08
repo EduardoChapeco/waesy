@@ -7,6 +7,7 @@ import {
   formatContractCurrency,
 } from "@/lib/data/excelencia-tour-49-clauses-template";
 import { calculateAnacRights } from "./travel-reaccommodation.functions";
+import { extractOperatorQuoteDeterministically } from "@/lib/tourism/quote-ocr-normalizer";
 
 describe("Tourism End-to-End: OCR Policies, Penalty Tiers, Receipt & 49-Clause Contract", () => {
   it("valida schema de cotação com políticas por seção, penalty_tiers e faq_items", () => {
@@ -143,5 +144,36 @@ describe("Tourism End-to-End: OCR Policies, Penalty Tiers, Receipt & 49-Clause C
 
     const scheduleChangeRights = calculateAnacRights("schedule_change", 1);
     expect(scheduleChangeRights.reaccommodation_options.full_refund_eligible).toBe(true);
+  });
+
+  it("extrai deterministicamente tokens GDS Orinter, datas-limite de multa, check-in online, ECA e locação", () => {
+    const sampleDoc = `
+      CONFIRMAÇÃO DE RESERVA ID:14109636
+      Prazo de reserva 08/11/2026 13:36
+      Vila Gale Mares Resort - All Inclusive — Não reembolsável
+      A partir de 15/06/2027 às 21:00:00 será cobrado BRL 776,10 de penalização.
+      Check-in Online: https://reservas.vilagale.com/checkin-online/
+      CHANGE_PDE_TRUE_BRL_400_0 - BRL 400.00
+      REFUND_PDE_TRUE_PERCENT_90 - PERCENT 90
+      SEM BAGAGEM
+      Limite de tempo para espera no aeroporto para o transfer in: Média de 40 min. após apresentação.
+      Política de Viagem & Hospedagem de Menores: artigo 82 do ECA exige autorização judicial ou firma reconhecida.
+      Taxas locais (Resort Fee, Taxa de Turismo ou Taxas Municipais) pagas no balcão.
+      Cancelamento com 72 horas de antecedência do horário reservado para retirada - SEM COBRANÇAS TAXAS
+    `;
+
+    const extracted = extractOperatorQuoteDeterministically(sampleDoc);
+    expect(extracted.booking_emission_deadline).toBe("2026-11-08T13:36:00");
+    expect(extracted.online_checkin_url).toBe("https://reservas.vilagale.com/checkin-online/");
+    expect(extracted.hotel_policies).toContain("não reembolsável");
+    expect(extracted.air_policies).toContain("400,00");
+    expect(extracted.air_policies).toContain("90%");
+    expect(extracted.air_policies).toContain("sem mala despachada");
+    expect(extracted.transfer_tour_policies).toContain("40 min");
+    expect(extracted.car_rental_policies).toContain("72h");
+    expect(extracted.minor_travel_policy).toContain("ECA");
+    expect(extracted.local_hotel_fees).toContain("Resort Fee");
+    expect(extracted.penalty_tiers?.some((t) => t.penalty_cents === 77610)).toBe(true);
+    expect(extracted.penalty_tiers?.some((t) => t.scope === "flight" && t.penalty_pct === 90)).toBe(true);
   });
 });

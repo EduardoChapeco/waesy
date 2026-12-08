@@ -1117,14 +1117,15 @@ function WorkspaceComercialPage() {
   };
 
   return (
-    <div className="w-full flex-1 flex flex-col gap-4 min-h-0 pb-6 overflow-x-hidden">
-      {loadError && <div role="alert" className="rounded-2xl bg-destructive/10 px-4 py-3 text-sm text-destructive">{loadError}</div>}
+    <div className="w-full flex-1 flex flex-col gap-3 sm:gap-4 min-h-0 pb-20 sm:pb-0 sm:h-full sm:overflow-hidden overflow-x-hidden">
+      {loadError && <div role="alert" className="rounded-2xl bg-destructive/10 px-4 py-3 text-sm text-destructive shrink-0">{loadError}</div>}
       <div className="flex items-center justify-between px-1 shrink-0">
         <p className="text-xs font-medium text-muted-foreground">{nicheBlueprint.kanbanTitle}</p>
       </div>
 
       {/* ── BARRA OPERACIONAL CANÔNICA (SILENCIOSA & ALTA DENSIDADE) ── */}
       <WorkspaceCanonicalToolbar
+        className="shrink-0"
         searchValue={searchTerm}
         onSearchChange={setSearchTerm}
         searchPlaceholder={nicheTerminology.searchPlaceholder}
@@ -1183,7 +1184,7 @@ function WorkspaceComercialPage() {
         />
         <div
           ref={scrollContainerRef}
-          className="flex-1 min-h-144 flex gap-4 overflow-x-auto scroll-area-kanban pb-4 pt-1 items-stretch snap-x snap-mandatory scroll-smooth waesy-kanban-strip"
+          className="flex-1 min-h-0 flex gap-4 overflow-x-auto sm:overflow-y-hidden scroll-area-kanban pb-2 pt-1 items-stretch snap-x snap-mandatory scroll-smooth waesy-kanban-strip"
         >
         {renderedStages.map((stage: any, stageIndex: number) => {
           const stageLeads = leadsByStage[stage.id] || [];
@@ -1207,8 +1208,10 @@ function WorkspaceComercialPage() {
                 e.dataTransfer.dropEffect = "move";
                 if (dragOverStageId !== stage.id) setDragOverStageId(stage.id);
               }}
-              onDragLeave={() => {
-                if (dragOverStageId === stage.id) setDragOverStageId(null);
+              onDragLeave={(e) => {
+                if (dragOverStageId === stage.id && !e.currentTarget.contains(e.relatedTarget as Node)) {
+                  setDragOverStageId(null);
+                }
               }}
               onDrop={(e) => {
                 e.preventDefault();
@@ -1221,7 +1224,7 @@ function WorkspaceComercialPage() {
                 }
               }}
               className={cn(
-                "flex flex-col rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 w-full sm:w-80 min-w-full sm:min-w-80 shrink-0 min-h-144 h-full transition-colors motion-reduce:transition-none duration-200 snap-center overflow-hidden",
+                "flex flex-col rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 w-full sm:w-80 min-w-full sm:min-w-80 shrink-0 min-h-96 sm:min-h-0 sm:h-full transition-colors motion-reduce:transition-none duration-200 snap-center overflow-hidden",
                 isDragOver && "ring-2 ring-primary/40 border-primary/40 bg-primary/5"
               )}
             >
@@ -1381,7 +1384,7 @@ function WorkspaceComercialPage() {
 
       {/* ── MODAL / SHEET LATERAL DE NOVA OPORTUNIDADE (PADRÃO ENTERPRISE) ── */}
       <Sheet open={isNewLeadOpen} onOpenChange={setIsNewLeadOpen}>
-        <SheetContent side="right" className="w-full sm:max-w-2xl p-6 flex flex-col justify-between overflow-y-auto no-scrollbar">
+        <SheetContent side="right" className="w-full sm:max-w-2xl p-6 flex flex-col justify-between overflow-y-auto overscroll-contain scrollbar-waesy">
           <div className="space-y-6">
             <SheetHeader className="p-0 text-left space-y-1 border-b border-border/50 pb-3">
               <div className="flex items-center gap-2">

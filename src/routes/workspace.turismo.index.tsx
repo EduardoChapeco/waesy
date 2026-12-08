@@ -1227,7 +1227,7 @@ export default function WorkspaceTurismoCockpitPage() {
       className={cn(
         "w-full flex-1 flex flex-col min-h-0 px-0 animate-in fade-in duration-200",
         activeViewTab === "kanban"
-          ? "h-full min-h-0 overflow-hidden space-y-2 pb-0"
+          ? "sm:h-full min-h-0 sm:overflow-hidden gap-2 pb-20 sm:pb-0"
           : "space-y-3 pb-16 lg:pb-2"
       )}
     >
@@ -1840,7 +1840,7 @@ export default function WorkspaceTurismoCockpitPage() {
             {/* design-lint-ignore DL-30 reason:"Trilho horizontal canonico com rolagem suave para colunas do funil de atendimento" expiry:"2027-12-31" */}
             <div
               ref={scrollContainerRef}
-              className="flex gap-4 overflow-x-auto scroll-area-kanban pb-4 pt-1 items-stretch snap-x snap-mandatory scroll-smooth w-full flex-1 min-h-0 select-none waesy-kanban-strip"
+              className="flex gap-4 overflow-x-auto sm:overflow-y-hidden scroll-area-kanban pb-2 pt-1 items-stretch snap-x snap-mandatory scroll-smooth w-full flex-1 min-h-0 select-none waesy-kanban-strip"
             >
             {renderedStages.map((stage: any, stageIndex: number) => {
               const stageLeads = leadsByStage[stage.id] || [];
@@ -1862,8 +1862,10 @@ export default function WorkspaceTurismoCockpitPage() {
                     e.dataTransfer.dropEffect = "move";
                     if (dragOverStageId !== stage.id) setDragOverStageId(stage.id);
                   }}
-                  onDragLeave={() => {
-                    if (dragOverStageId === stage.id) setDragOverStageId(null);
+                  onDragLeave={(e) => {
+                    if (dragOverStageId === stage.id && !e.currentTarget.contains(e.relatedTarget as Node)) {
+                      setDragOverStageId(null);
+                    }
                   }}
                   onDrop={(e) => {
                     e.preventDefault();
@@ -1876,7 +1878,7 @@ export default function WorkspaceTurismoCockpitPage() {
                     }
                   }}
                   className={cn(
-                    "flex-none w-full sm:w-80 snap-start rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 transition-colors motion-reduce:transition-none flex flex-col min-h-144 sm:h-full overflow-hidden",
+                    "flex-none w-full sm:w-80 snap-start rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 transition-colors motion-reduce:transition-none flex flex-col sm:h-full sm:min-h-0 overflow-hidden",
                     isDragOver && "ring-2 ring-primary/40 border-primary/40 bg-primary/5",
                     isMobileHidden && "hidden sm:flex"
                   )}
@@ -1916,7 +1918,7 @@ export default function WorkspaceTurismoCockpitPage() {
                   </div>
 
                   {/* Área de Rolagem Isolada dos Cards (Colunas Altas) */}
-                  <div className="p-3 space-y-3 overflow-y-auto overscroll-contain scrollbar-waesy flex-1 min-h-0">
+                  <div className="p-3 space-y-3 flex-none sm:flex-1 sm:min-h-0 sm:overflow-y-auto sm:overscroll-contain scrollbar-waesy">
                     {stageLeads.length === 0 ? (
                       <div className="min-h-24 py-6 px-3 flex flex-col items-center justify-center text-center text-xs text-muted-foreground/70 select-none">
                         <span>Sem oportunidades</span>
@@ -2068,7 +2070,7 @@ export default function WorkspaceTurismoCockpitPage() {
 
       {/* ── MODAL LATERAL DE NOVA OPORTUNIDADE ── */}
       <Sheet open={isNewLeadOpen} onOpenChange={setIsNewLeadOpen}>
-        <SheetContent side="right" className="w-full sm:max-w-2xl p-6 flex flex-col justify-between overflow-y-auto no-scrollbar">
+        <SheetContent side="right" className="w-full sm:max-w-2xl p-6 flex flex-col justify-between overflow-y-auto overscroll-contain scrollbar-waesy">
           <div className="space-y-6">
             <SheetHeader className="p-0 text-left space-y-1 border-b border-border/50 pb-3">
               <SheetTitle className="text-lg font-bold text-foreground">Nova Oportunidade</SheetTitle>

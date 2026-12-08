@@ -483,7 +483,13 @@ function ExchangesDashboardPage() {
   };
 
   return (
-    <div className="w-full px-0 sm:px-0 space-y-6 pb-20 animate-in fade-in duration-200">
+    <div
+      className={
+        viewMode === "kanban" && filteredExchanges.length > 0
+          ? "w-full px-0 flex-1 min-h-0 flex flex-col gap-4 pb-20 sm:pb-0 sm:h-full sm:overflow-hidden animate-in fade-in duration-200"
+          : "w-full px-0 space-y-6 pb-20 animate-in fade-in duration-200"
+      }
+    >
       <PageHeader /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
         title="Trocas"
         actions={
@@ -660,7 +666,7 @@ function ExchangesDashboardPage() {
           </Table>
         </div>
       ) : (
-        <div className="flex gap-4 overflow-x-auto scroll-area-kanban waesy-kanban-strip pb-4 items-stretch min-h-144">
+        <div className="flex gap-4 overflow-x-auto sm:overflow-y-hidden scroll-area-kanban waesy-kanban-strip pb-2 flex-1 min-h-0 items-stretch">
           {KANBAN_COLUMNS.map((col, colIdx) => {
             const knownExchangeStatuses = new Set(KANBAN_COLUMNS.map((c) => c.id));
             const columnExchanges = filteredExchanges.filter(
@@ -669,7 +675,7 @@ function ExchangesDashboardPage() {
             return (
               <div
                 key={col.id}
-                className="min-w-72 sm:min-w-80 w-72 sm:w-80 min-h-144 border border-border/50 bg-muted/35 dark:bg-muted/25 flex flex-col rounded-2xl overflow-hidden"
+                className="min-w-72 sm:min-w-80 w-72 sm:w-80 min-h-96 sm:min-h-0 sm:h-full border border-border/50 bg-muted/35 dark:bg-muted/25 flex flex-col rounded-2xl overflow-hidden"
               >
                 <div className="flex justify-between items-center px-4 py-3 border-b border-border/40 shrink-0">
                   <span className="font-semibold text-xs text-foreground">{col.title}</span>
@@ -677,7 +683,7 @@ function ExchangesDashboardPage() {
                     {columnExchanges.length}
                   </Badge>
                 </div>
-                <div className="p-3 flex-1 overflow-y-auto overscroll-contain scrollbar-waesy">
+                <div className="p-3 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy">
                 {columnExchanges.length === 0 ? (
                   <div className="min-h-24 flex items-center justify-center text-xs text-muted-foreground/70 py-6 px-3 text-center select-none">
                     Sem solicitações

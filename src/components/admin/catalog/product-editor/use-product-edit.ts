@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useRef, useEffect } from "react";
 import { useRouter } from "@tanstack/react-router";
 import { toast } from "sonner";
 import type { MasterProductRecord } from "@/lib/data/master-products-catalog";
@@ -25,8 +25,18 @@ export function useProductEdit(
   const [livePriceCents, setLivePriceCents] = useState(product?.price_cents || 0);
   const [liveCompareCents, setLiveCompareCents] = useState(product?.compare_at_cents || null);
   const [, setLiveCostCents] = useState(product?.cost_cents || null);
-  const [, setLiveStatus] = useState(product?.status || "draft");
+  const [liveStatus, setLiveStatus] = useState(product?.status || "draft");
   const [activePreviewImage, setActivePreviewImage] = useState(0);
+  const liveAttributesRef = useRef<Record<string, any>>({ ...(product?.attributes || {}) });
+  const [latestAttributes, setLatestAttributes] = useState<Record<string, any>>({ ...(product?.attributes || {}) });
+  const travelSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const mergeLiveAttributes = (patch: Record<string, any>) => {
+    const next = { ...liveAttributesRef.current, ...patch };
+    liveAttributesRef.current = next;
+    setLatestAttributes(next);
+    return next;
+  };
 
   const initialVariants: RawVariant[] = useMemo(() => {
     return (product?.product_variants || []).map((v: any) => ({
@@ -141,14 +151,12 @@ export function useProductEdit(
 
   const handleNicheAttributesChange = async (newAttrs: NicheAttributesData) => {
     setNicheAttributes(newAttrs);
+    const merged = mergeLiveAttributes({ ...newAttrs });
     try {
       await updateProduct({
         data: {
           id: product.id,
-          attributes: {
-            ...(product.attributes || {}),
-            ...newAttrs,
-          },
+          attributes: merged,
         },
       });
       toast.success("Especificações atualizadas com sucesso!");
@@ -176,14 +184,12 @@ export function useProductEdit(
 
   const handleFiscalDataChange = async (newFiscal: FiscalData) => {
     setFiscalData(newFiscal);
+    const merged = mergeLiveAttributes({ fiscal: newFiscal });
     try {
       await updateProduct({
         data: {
           id: product.id,
-          attributes: {
-            ...(product.attributes || {}),
-            fiscal: newFiscal,
-          },
+          attributes: merged,
         },
       });
       toast.success("Dados fiscais atualizados com sucesso!");
@@ -301,23 +307,46 @@ export function useProductEdit(
     }
   };
 
-  const handleTravelDataChange = async (newTravel: Partial<TravelPackageData>) => {
+  const handleTravelDataChange = (newTravel: Partial<TravelPackageData>) => {
     setTravelData(newTravel);
-    try {
-      await updateProduct({
-        data: {
-          id: product.id,
-          is_physical: isTravelPackageMode ? false : undefined,
-          attributes: {
-            ...(product.attributes || {}),
-            travel: newTravel,
-          },
-        },
-      });
-    } catch (e) {
-      console.warn("[EditProductPage] Falha ao atualizar dados de viagem:", e);
+    const merged = mergeLiveAttributes({ travel: newTravel });
+    if (travelSaveTimerRef.current) {
+      clearTimeout(travelSaveTimerRef.current);
     }
+    travelSaveTimerRef.current = setTimeout(async () => {
+      try {
+        await updateProduct({
+          data: {
+            id: product.id,
+            is_physical: isTravelPackageMode ? false : undefined,
+            attributes: merged,
+          },
+        });
+      } catch (e) {
+        console.warn("[EditProductPage] Falha ao atualizar dados de viagem:", e);
+        toast.error("Falha ao sincronizar alterações do pacote.");
+      }
+    }, 500);
   };
+
+  useEffect(() => {
+    if (!product?.id) return;
+    setLiveTitle(product.title || "");
+    setLiveDescription(product.description || "");
+    setLiveBrand(product.brand || "");
+    setLivePriceCents(product.price_cents || 0);
+    setLiveCompareCents(product.compare_at_cents || null);
+    setLiveStatus(product.status || "draft");
+    const attrs = { ...(product.attributes || {}) };
+    liveAttributesRef.current = attrs;
+    setLatestAttributes(attrs);
+    if ((attrs as any)?.travel) {
+      setTravelData((attrs as any).travel);
+    }
+    return () => {
+      if (travelSaveTimerRef.current) clearTimeout(travelSaveTimerRef.current);
+    };
+  }, [product?.id]);
 
   const handleApplyCostToProduct = async (calculatedCostCents: number) => {
     setLiveCostCents(calculatedCostCents);
@@ -337,14 +366,15 @@ export function useProductEdit(
   const handleBomItemsChange = async (newItems: BomItem[]) => {
     setBomItems(newItems);
     if (Boolean(product) === false) return;
+    const merged = mergeLiveAttributes({
+      bill_of_materials: newItems,
+      bom_items: newItems,
+    });
     try {
       await updateProduct({
         data: {
           id: product.id,
-          attributes: {
-            ...(product.attributes || {}),
-            bill_of_materials: newItems,
-          },
+          attributes: merged,
         },
       });
       toast.success("Ficha técnica salva com sucesso!");
@@ -421,7 +451,9 @@ export function useProductEdit(
     liveCompareCents,
     setLiveCompareCents,
     setLiveCostCents,
+    liveStatus,
     setLiveStatus,
+    latestAttributes,
     activePreviewImage,
     setActivePreviewImage,
     variants,

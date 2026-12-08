@@ -9,10 +9,14 @@ interface DepartureOptionLike {
   id?: string;
   label?: string;
   departure_date?: string;
+  departure_time?: string;
   return_date?: string;
   price_override_cents?: number | null;
+  price_cents?: number | null;
+  available_seats?: number | null;
   available_spots?: number | null;
   status?: string;
+  notes?: string;
 }
 
 interface ExcursionAndPackageBlocksProps {
@@ -81,31 +85,49 @@ export function ExcursionAndPackageBlocks({
             {safeDepartures.map((dep, idx) => {
               const depId = dep.id || `dep-${idx}`;
               const isSelected = selectedDepartureId ? selectedDepartureId === depId : idx === 0;
-              const priceOverride = Number(dep.price_override_cents || 0);
+              const priceOverride = Number(dep.price_override_cents ?? dep.price_cents ?? 0);
+              const spots = dep.available_seats ?? dep.available_spots ?? null;
+              const isSoldOut = dep.status === "sold_out" || spots === 0;
               return (
                 <button
                   key={depId}
                   type="button"
-                  onClick={() => onSelectDeparture?.(depId)}
+                  disabled={isSoldOut}
+                  onClick={() => !isSoldOut && onSelectDeparture?.(depId)}
                   className={cn(
-                    "min-h-14 p-3 rounded-xl border text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring flex items-center justify-between gap-2",
-                    isSelected
-                      ? "bg-primary/10 border-primary text-foreground"
-                      : "bg-muted/30 border-border hover:bg-muted/60 text-foreground",
+                    "min-h-14 p-3 rounded-xl border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring flex items-center justify-between gap-2",
+                    isSoldOut
+                      ? "bg-muted/20 border-border/50 text-muted-foreground opacity-60 cursor-not-allowed"
+                      : isSelected
+                        ? "bg-primary/10 border-primary text-foreground cursor-pointer"
+                        : "bg-muted/30 border-border hover:bg-muted/60 text-foreground cursor-pointer",
                   )}
                 >
                   <div className="min-w-0 space-y-1">
-                    <p className="text-xs font-bold truncate">
-                      {dep.label || dep.departure_date || `Saída ${idx + 1}`}
-                    </p>
+                    <div className="flex items-center gap-2">
+                      <p className="text-xs font-bold truncate">
+                        {dep.label || dep.departure_date || `Saída ${idx + 1}`}
+                      </p>
+                      {isSoldOut && (
+                        <Badge variant="outline" className="text-2xs px-2 py-0">
+                          Esgotada
+                        </Badge>
+                      )}
+                    </div>
                     {(dep.departure_date || dep.return_date) && (
                       <p className="text-xs font-mono text-muted-foreground">
                         {[dep.departure_date, dep.return_date].filter(Boolean).join(" → ")}
+                        {dep.departure_time ? ` · ${dep.departure_time}` : ""}
                       </p>
                     )}
-                    {dep.available_spots != null && (
+                    {spots != null && !isSoldOut && (
                       <span className="text-xs text-muted-foreground block">
-                        {dep.available_spots} vaga(s)
+                        {spots} vaga(s)
+                      </span>
+                    )}
+                    {dep.notes && (
+                      <span className="text-2xs text-muted-foreground block truncate">
+                        {dep.notes}
                       </span>
                     )}
                   </div>

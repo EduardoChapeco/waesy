@@ -146,8 +146,8 @@ export const saveWorkspaceViewPreference = createServerFn({ method: "POST" })
       throw new Error("Usuário não autenticado");
     }
 
-    // Isolamento multi-tenant: apenas membros autorizados podem salvar preferências na loja
-    assertStoreAccess(identity, STAFF_ROLES);
+    // Isolamento multi-tenant: apenas membros autorizados podem salvar preferências na loja alvo
+    assertStoreAccess(identity, STAFF_ROLES, store_id);
 
     // Tratamento defensivo de opcionais/nulos conforme Invariante B.25
     const safeColumnSettings = column_settings ?? {};

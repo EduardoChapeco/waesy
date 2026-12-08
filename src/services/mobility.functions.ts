@@ -754,6 +754,39 @@ export const listCustomerMobilityRequests = createServerFn({ method: "GET" }).ha
  },
 );
 
+/** Isolamento Zero-Trust: resolve o perfil de condutor vinculado ao usuário autenticado. */
+async function requireMobilityActor(supabase: ReturnType<typeof getServerClient>) {
+  const identity = await getServerIdentity().catch(() => null);
+  if (!identity?.id) throw new Error("Autenticação obrigatória para operar chamados de mobilidade.");
+  const isAdmin = Boolean(
+    (identity as any).isPlatformAdmin || identity.role === "platform_admin" || identity.role === "master",
+  );
+  const { data: courier } = await supabase
+    .from("courier_profiles")
+    .select("id, store_id")
+    .eq("user_id", identity.id)
+    .maybeSingle();
+  return { identity, isAdmin, courierProfileId: (courier?.id as string | undefined) ?? null };
+}
+
+/** Verifica se o ator pode ver/alterar o chamado: cliente dono, condutor atribuído, staff da loja ou admin. */
+function canAccessMobilityOrder(
+  actor: { identity: any; isAdmin: boolean; courierProfileId: string | null },
+  order: { customer_id?: string | null; driver_id?: string | null; store_id?: string | null },
+): boolean {
+  if (actor.isAdmin) return true;
+  if (order.customer_id && order.customer_id === actor.identity.id) return true;
+  if (order.driver_id && actor.courierProfileId && order.driver_id === actor.courierProfileId) return true;
+  if (
+    order.store_id &&
+    Array.isArray(actor.identity.memberships) &&
+    actor.identity.memberships.some((m: any) => m.store_id === order.store_id)
+  ) {
+    return true;
+  }
+  return false;
+}
+
 /**
  * 4. Obtém detalhes de um chamado por ID ou Magic Token.
  */
@@ -774,11 +807,19 @@ export const getMobilityRequestDetails = createServerFn({ method: "GET" })
  }
 
  const { data: order, error } = await query.maybeSingle();
- if (error || !order) {
- throw new Error("Solicitação de mobilidade/entrega não encontrada.");
- }
+  if (error || !order) {
+  throw new Error("Solicitação de mobilidade/entrega não encontrada.");
+  }
 
- const snap = (order.items_snapshot as any[])?.[0] || {};
+  // Magic token (req_*) é capacidade pública do próprio cliente; ID cru exige ator autorizado.
+  if (!idOrToken.startsWith("req_")) {
+    const actor = await requireMobilityActor(supabase);
+    if (!canAccessMobilityOrder(actor, order as any)) {
+      throw new Error("Acesso negado a este chamado de mobilidade.");
+    }
+  }
+
+  const snap = (order.items_snapshot as any[])?.[0] || {};
  return {
  id: order.id,
  store_id: order.store_id || null,
@@ -821,14 +862,18 @@ export const listOpenMobilityRequests = createServerFn({ method: "GET" })
  })
  .optional(),
  )
- .handler(async ({ data }) => {
- const supabase = getServerClient();
+  .handler(async ({ data }) => {
+  const supabase = getServerClient();
+  const actor = await requireMobilityActor(supabase);
+  if (!actor.isAdmin && !actor.courierProfileId) {
+    throw new Error("Apenas condutores cadastrados podem listar chamados em aberto.");
+  }
 
- let query = supabase
- .from("orders")
- .select("*, courier_profiles:courier_profile_id(full_name, phone, vehicle_type, vehicle_model, vehicle_plate, rating)")
- .eq("origin_type", "mobility")
- .in("status", ["draft", "processing", "paid"])
+  let query = supabase
+  .from("orders")
+  .select("*, courier_profiles:courier_profile_id(full_name, phone, vehicle_type, vehicle_model, vehicle_plate, rating)")
+  .eq("origin_type", "mobility")
+  .in("status", ["draft", "processing", "paid"])
  .order("created_at", { ascending: false })
  .limit(40);
 
@@ -845,8 +890,8 @@ export const listOpenMobilityRequests = createServerFn({ method: "GET" })
  store_id: order.store_id || null,
  customer_id: order.customer_id,
  customer_name: order.customer_snapshot?.name || "Cliente",
- customer_phone: order.customer_snapshot?.phone || "",
- service_type: snap.service_type || data?.service_type,
+  customer_phone: canAccessMobilityOrder(actor, order) ? order.customer_snapshot?.phone || "" : "",
+  service_type: snap.service_type || data?.service_type,
  status: order.status,
  origin_address: order.shipping_address?.street || "",
  destination_address: order.shipping_address?.destination || "",
@@ -862,9 +907,9 @@ export const listOpenMobilityRequests = createServerFn({ method: "GET" })
  payment_status: "pending",
  courier_id: order.driver_id || null,
  courier_profile_id: order.driver_id || null,
- magic_token: snap.magic_token || null,
- created_at: order.created_at,
- courier_profiles: order.courier_profiles || null,
+  magic_token: canAccessMobilityOrder(actor, order) ? snap.magic_token || null : null,
+  created_at: order.created_at,
+  courier_profiles: order.courier_profiles || null,
  } as MobilityRequestDTO;
  });
  });
@@ -882,12 +927,18 @@ export const acceptMobilityRequest = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { requestId, courierProfileId = null } = data;
     const supabase = getServerClient();
+    const actor = await requireMobilityActor(supabase);
+    // O condutor efetivo é sempre o do usuário autenticado; admin pode designar explicitamente.
+    const effectiveCourierId = actor.isAdmin ? courierProfileId ?? actor.courierProfileId : actor.courierProfileId;
+    if (!effectiveCourierId) {
+      throw new Error("Apenas condutores cadastrados podem aceitar chamados.");
+    }
 
  const { data: updated, error } = await supabase
  .from("orders")
  .update({
  status: "processing",
- driver_id: data.courierProfileId || null,
+ driver_id: effectiveCourierId,
  updated_at: new Date().toISOString(),
  })
  .eq("id", data.requestId)
@@ -937,6 +988,16 @@ export const updateMobilityStatus = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { requestId, status, cancellationReason = "Cancelado pelo operador" } = data;
     const supabase = getServerClient();
+    const actor = await requireMobilityActor(supabase);
+    const { data: current } = await supabase
+      .from("orders")
+      .select("id, customer_id, driver_id, store_id")
+      .eq("id", requestId)
+      .eq("origin_type", "mobility")
+      .maybeSingle();
+    if (!current || !canAccessMobilityOrder(actor, current as any)) {
+      throw new Error("Acesso negado a este chamado de mobilidade.");
+    }
  // Map mobility statuses to orders statuses
  const orderStatusMap: Record<string, string> = {
  searching: "draft",
@@ -2688,17 +2749,27 @@ export const rescheduleMobilityRequest = createServerFn({ method: "POST" })
   .handler(async ({ data: { requestId, newScheduledFor, notes } }) => {
     const db = getServerClient();
     const now = new Date().toISOString();
+    const actor = await requireMobilityActor(db);
 
     const scheduledDate = validateRescheduleDateHelper(newScheduledFor);
 
     const { data: req } = await db
       .from("mobility_requests")
-      .select("id, status, scheduled_for, rescheduled_count, notes")
+      .select("id, status, scheduled_for, rescheduled_count, notes, customer_id, courier_profile_id, store_id")
       .eq("id", requestId)
       .maybeSingle();
 
     if (!req) {
       throw new Error("Solicitação de mobilidade não encontrada.");
+    }
+    if (
+      !canAccessMobilityOrder(actor, {
+        customer_id: (req as any).customer_id,
+        driver_id: (req as any).courier_profile_id,
+        store_id: (req as any).store_id,
+      })
+    ) {
+      throw new Error("Acesso negado a este chamado de mobilidade.");
     }
 
     if (req.status === "in_progress" || req.status === "completed" || req.status === "delivered") {
@@ -2751,15 +2822,20 @@ export const sendMobilityTip = createServerFn({ method: "POST" })
   .handler(async ({ data: { requestId, amountCents, paymentMethod } }) => {
     const db = getServerClient();
     const now = new Date().toISOString();
+    const actor = await requireMobilityActor(db);
 
     const { data: req } = await db
       .from("mobility_requests")
-      .select("id, status, tip_cents, final_price_cents, estimated_price_cents, courier_profile_id")
+      .select("id, status, tip_cents, final_price_cents, estimated_price_cents, courier_profile_id, customer_id")
       .eq("id", requestId)
       .maybeSingle();
 
     if (!req) {
       throw new Error("Operação de mobilidade não encontrada.");
+    }
+    // Somente o cliente pagador (ou admin) pode enviar gorjeta.
+    if (!actor.isAdmin && (req as any).customer_id !== actor.identity.id) {
+      throw new Error("Apenas o cliente do chamado pode enviar gorjeta.");
     }
 
     if (req.status !== "completed" && req.status !== "delivered") {

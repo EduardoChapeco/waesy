@@ -175,28 +175,49 @@ function rowToContractDTO(contract: any, version: any, storeRow?: any): TravelCo
 
 // ─── Gestão de Cláusulas da Agência (Settings) ────────────────────────────────
 
-export const getAgencyTourismClauses = createServerFn({ method: "GET" }).handler(
- async (): Promise<ContractClauseDTO[]> => {
- const supabase = getServerClient();
- const identity = await getServerIdentity();
+ export const getAgencyTourismClauses = createServerFn({ method: "GET" }).handler(
+  async (): Promise<ContractClauseDTO[]> => {
+  const supabase = getServerClient();
+  const identity = await getServerIdentity();
 
- if (!identity?.store_id) {
- return CANONICAL_TOURISM_CLAUSES;
- }
+  const { EXCELENCIA_TOUR_49_CLAUSES_TEMPLATE } = await import(
+    "@/lib/data/excelencia-tour-49-clauses-template"
+  );
 
- const { data: store } = await supabase
- .from("stores")
- .select("settings")
- .eq("id", identity.store_id)
- .maybeSingle();
+  let agencyPenaltyPct = 30;
+  if (identity?.store_id) {
+    const { data: policyRows } = await supabase
+      .from("agency_contract_cancellation_policies")
+      .select("default_fine_pct, is_default")
+      .eq("store_id", identity.store_id)
+      .order("is_default", { ascending: false })
+      .limit(3);
+    const list = Array.isArray(policyRows) ? policyRows : [];
+    const def = list.find((p: any) => Boolean(p?.is_default)) || list[0];
+    if (def && Number.isFinite(Number(def.default_fine_pct))) {
+      agencyPenaltyPct = Number(def.default_fine_pct);
+    }
 
- const customClauses = (store?.settings as any)?.tourism_contract_clauses;
- if (Array.isArray(customClauses) && customClauses.length > 0) {
- return customClauses;
- }
- return CANONICAL_TOURISM_CLAUSES;
- },
-);
+    const { data: store } = await supabase
+      .from("stores")
+      .select("settings")
+      .eq("id", identity.store_id)
+      .maybeSingle();
+
+    const customClauses = (store?.settings as any)?.tourism_contract_clauses;
+    if (Array.isArray(customClauses) && customClauses.length > 0) {
+      return customClauses;
+    }
+  }
+
+  return EXCELENCIA_TOUR_49_CLAUSES_TEMPLATE.clauses.map((c) => ({
+    number: c.order,
+    section: c.title,
+    clause_text: c.content.replace(/\{\{agency_penalty_pct\}\}/g, String(agencyPenaltyPct)),
+    is_mandatory: c.is_mandatory,
+  }));
+  },
+ );
 
 export const saveAgencyTourismClauses = createServerFn({ method: "POST" })
  .validator(
@@ -335,7 +356,7 @@ export const createTravelContract = createServerFn({ method: "POST" })
 	 totalValueCents: z.number().int().min(0),
 	 paymentConditions: z.string().min(3, "Condições de pagamento obrigatórias"),
 	 passengers: z.array(z.object({ name: z.string().trim().min(2).max(160), document: z.string().max(32).optional() })).max(40).default([]),
-	 customClauses: z.array(z.object({ number: z.number().int(), section: z.string().min(2).max(160), clause_text: z.string().min(5).max(8000), is_mandatory: z.boolean().optional() })).max(40).optional(),
+	 customClauses: z.array(z.object({ number: z.number().int(), section: z.string().min(2).max(160), clause_text: z.string().min(5).max(8000), is_mandatory: z.boolean().optional() })).max(100).optional(),
 	 })
 	 )
 	.handler(async ({ data: input }): Promise<{ success: boolean; id: string; publicToken: string }> => {

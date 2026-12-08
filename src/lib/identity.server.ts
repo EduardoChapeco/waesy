@@ -498,15 +498,19 @@ export async function getServerIdentity(): Promise<ServerIdentity> {
 
     if (isExplicitWorkspace) {
       // Isolamento Estrito de Workspace: dentro do módulo /workspace ou com tenant corporativo ativo,
-      // o contexto é INVARIAVELMENTE 'store'.
-      // Resíduos de cookies civis (ex: waesy_active_context=civil gravados na vitrine) JAMAIS rebaixam o staff corporativo.
-      activeContext = "store";
+      // o contexto é 'store' SOMENTE se o usuário possuir membership verificada ou for platform_admin.
+      // Usuários puramente civis (memberships.length === 0 && !isPlatformAdmin) NUNCA herdam store_id alheio.
       if (matchedMembership) {
+        activeContext = "store";
         activeStoreId = matchedMembership.store_id;
       } else if (isPlatformAdmin && activeStoreId) {
-        // Admin master com permissão de acesso à loja ativa
+        activeContext = "store";
       } else if (memberships.length > 0) {
+        activeContext = "store";
         activeStoreId = memberships[0].store_id;
+      } else {
+        activeStoreId = null;
+        activeContext = "civil";
       }
     } else if (explicitContextCookie === "civil") {
       // Zero-Trust Civil Root (DEC-206): fora do workspace, quando o cookie waesy_active_context=civil está explicitamente presente,

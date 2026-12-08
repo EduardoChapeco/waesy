@@ -258,10 +258,13 @@ async function _getProductBySlug(slug: string): Promise<ProductDetailDTO> {
  state: rawStore.state || null,
  address: rawStore.address || null,
  phone: rawStore.phone || null,
+ whatsapp: storeSettings.whatsapp || storeSettings.whatsapp_number || rawStore.phone || null,
  email: rawStore.email || null,
  logo_url: storeSettings.logoUrl || storeSettings.logo_url || null,
+ segment: storeSettings.segment || storeSettings.niche || storeSettings.niche_id || null,
+ type: storeSettings.type || storeSettings.business_type || null,
+ settings: storeSettings,
  is_verified: true,
- rating: 5.0,
  }
  : null;
 

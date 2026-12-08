@@ -18,6 +18,7 @@ import { Sheet, SheetContent, SheetFooter, SheetHeader, SheetTitle, SheetTrigger
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/state/states";
 import { getActiveRegister, addRegisterEntry } from "@/services/cash.functions";
+import { listStoreFinancialAccountsFn, type StoreFinancialAccountDTO } from "@/services/financial-accounts.functions";
 import { formatDateTime } from "@/lib/datetime";
 import { formatMoney } from "@/lib/money";
 import { playCashRegisterSound, playWarningAlert } from "@/lib/audio-chimes";
@@ -26,11 +27,14 @@ export const Route = createFileRoute("/workspace/financeiro/caixa/lancamentos")(
   head: () => ({ meta: [{ title: "Lançamentos de Caixa | Workspace Waesy" }] }),
   loader: async () => {
     try {
-      const register = await getActiveRegister().catch(() => null);
-      return { register: register || null };
+      const [register, accounts] = await Promise.all([
+        getActiveRegister().catch(() => null),
+        listStoreFinancialAccountsFn().catch(() => []),
+      ]);
+      return { register: register || null, accounts: Array.isArray(accounts) ? accounts : [] };
     } catch (err) {
       console.error("[loader:workspace.financeiro.caixa.lancamentos] Unhandled loader error:", err);
-      return { register: null };
+      return { register: null, accounts: [] };
     }
   },
   component: CaixaLancamentosPage,
@@ -71,9 +75,28 @@ const COMMON_PRESETS = [
   { label: "Despesa Café/Limpeza", type: "out", desc: "Compra rápida de suprimentos da loja", method: "cash" },
 ];
 
+function mapAccountChannelToCashMethod(channel?: string): "cash" | "credit" | "debit" | "pix" | "other" {
+  switch (channel) {
+    case "dinheiro":
+      return "cash";
+    case "pix":
+      return "pix";
+    case "cartao_credito":
+      return "credit";
+    case "cartao_debito":
+      return "debit";
+    default:
+      return "other";
+  }
+}
+
 function CaixaLancamentosPage() {
   const { isCompact: isMobile } = useWindowSizeClass();
-  const { register } = (Route.useLoaderData() as any) || {};
+  const { register, accounts = [] } = (Route.useLoaderData() as { register: any; accounts: StoreFinancialAccountDTO[] }) || {};
+  const manualAccounts = useMemo(
+    () => accounts.filter((a) => a.is_active && a.custody_holder === "agency" && a.allow_manual_entry),
+    [accounts],
+  );
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -82,7 +105,8 @@ function CaixaLancamentosPage() {
 
   const [form, setForm] = useState({
     amountCents: undefined as number | undefined,
-    method: "cash" as "cash" | "credit" | "debit" | "pix" | "other",
+    financialAccountId: manualAccounts[0]?.id || "",
+    method: mapAccountChannelToCashMethod(manualAccounts[0]?.settlement_channel) as "cash" | "credit" | "debit" | "pix" | "other",
     description: "",
     type: "in" as "in" | "out",
   });
@@ -191,6 +215,10 @@ function CaixaLancamentosPage() {
       toast.error("Informe um valor maior que zero.");
       return;
     }
+    if (manualAccounts.length > 0 && !form.financialAccountId) {
+      toast.error("Selecione uma conta ou caixa pré-configurado.");
+      return;
+    }
     setIsSaving(true);
     try {
       const finalCents = form.type === "out" ? -Math.abs(cents) : Math.abs(cents);
@@ -199,6 +227,7 @@ function CaixaLancamentosPage() {
           registerId: register.id,
           amountCents: finalCents,
           method: form.method,
+          financialAccountId: form.financialAccountId || undefined,
           description: form.description || (form.type === "out" ? "Sangria de caixa" : "Suprimento de caixa"),
         },
       });
@@ -214,7 +243,8 @@ function CaixaLancamentosPage() {
       setOpen(false);
       setForm({
         amountCents: undefined,
-        method: "cash",
+        financialAccountId: manualAccounts[0]?.id || "",
+        method: mapAccountChannelToCashMethod(manualAccounts[0]?.settlement_channel),
         description: "",
         type: "in",
       });
@@ -313,20 +343,27 @@ function CaixaLancamentosPage() {
                     </div>
 
                     <div className="space-y-2">
-                      <Label htmlFor="entry-method" className="text-xs font-bold">Forma</Label>
+                      <Label htmlFor="entry-account" className="text-xs font-bold">Conta / Caixa Pré-Configurado</Label>
                       <Select
-                        value={form.method}
-                        onValueChange={(v) => setForm((f) => ({ ...f, method: v as typeof form.method }))}
+                        value={form.financialAccountId}
+                        onValueChange={(v) => {
+                          const selected = manualAccounts.find((a) => a.id === v);
+                          setForm((f) => ({
+                            ...f,
+                            financialAccountId: v,
+                            method: mapAccountChannelToCashMethod(selected?.settlement_channel),
+                          }));
+                        }}
                       >
-                        <SelectTrigger id="entry-method" className="rounded-lg text-xs h-10">
-                          <SelectValue />
+                        <SelectTrigger id="entry-account" className="rounded-lg text-xs h-11">
+                          <SelectValue placeholder="Selecione a conta" />
                         </SelectTrigger>
                         <SelectContent className="rounded-lg">
-                          <SelectItem value="cash">Dinheiro em Espécie</SelectItem>
-                          <SelectItem value="pix">Pix Instantâneo</SelectItem>
-                          <SelectItem value="credit">Cartão de Crédito</SelectItem>
-                          <SelectItem value="debit">Cartão de Débito</SelectItem>
-                          <SelectItem value="other">Outro Meio</SelectItem>
+                          {manualAccounts.map((acc) => (
+                            <SelectItem key={acc.id} value={acc.id}>
+                              {acc.name}
+                            </SelectItem>
+                          ))}
                         </SelectContent>
                       </Select>
                     </div>

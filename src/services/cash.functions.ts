@@ -335,11 +335,17 @@ export async function _addRegisterEntry(
    marketplaceFeeCents?: number;
    netPayoutCents?: number;
    externalReferenceId?: string;
+   financialAccountId?: string;
  }
 ): Promise<{ status: "success" }> {
  const supabase = getServerClient();
  const identity = await getServerIdentity();
  assertStoreAccess(identity, ["owner", "admin", "manager", "finance", "seller"]);
+
+ if (options?.financialAccountId) {
+   const { assertActiveStoreFinancialAccount } = await import("./financial-accounts.functions");
+   await assertActiveStoreFinancialAccount(supabase, identity.store_id, options.financialAccountId);
+ }
 
  const { data: register } = await supabase
  .from("cash_registers")
@@ -399,6 +405,7 @@ export async function _addRegisterEntry(
   marketplace_fee_cents: options?.marketplaceFeeCents || 0,
   net_payout_cents: options?.netPayoutCents || (amountCents - (options?.marketplaceFeeCents || 0)),
   external_reference_id: options?.externalReferenceId || null,
+  financial_account_id: options?.financialAccountId || null,
  });
 
  if (error) throw new Error("Erro ao registrar movimentação: " + error.message);
@@ -527,14 +534,16 @@ export const addRegisterEntry = createServerFn({ method: "POST" })
  marketplaceFeeCents: z.number().optional(),
  netPayoutCents: z.number().optional(),
  externalReferenceId: z.string().optional(),
+ financialAccountId: z.string().uuid().optional(),
  }),
  )
- .handler(async ({ data: { registerId, amountCents, method, description, channelSource, marketplaceFeeCents, netPayoutCents, externalReferenceId } }) => {
+ .handler(async ({ data: { registerId, amountCents, method, description, channelSource, marketplaceFeeCents, netPayoutCents, externalReferenceId, financialAccountId } }) => {
  return await _addRegisterEntry(registerId, amountCents, method, description, {
    channelSource,
    marketplaceFeeCents,
    netPayoutCents,
    externalReferenceId,
+   financialAccountId,
  });
  });
 

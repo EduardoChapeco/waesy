@@ -17,12 +17,32 @@ Na rota `/workspace/turismo/cotacoes` (`src/routes/workspace.turismo.cotacoes.ts
 - **REQ-06 (Estabilidade de Drag-and-Drop e Matriz de Estados):** WHEN um card for arrastado sobre elementos filhos de uma coluna, THE handler `onDragLeave` SHALL validar `!e.currentTarget.contains(e.relatedTarget as Node)` para evitar flicker, AND a query de cotacoes SHALL manter estados de carregamento, vazio e erro com reintento.
 
 ## 3. Arquivos Autorizados no Escopo Atomico
+### Onda 1 (Alvo Direto `/workspace/turismo/cotacoes`)
 - `src/routes/workspace.turismo.cotacoes.tsx`
 - `src/components/workspace/niche-operational-guard.tsx`
 - `src/components/workspace/workspace-dashboard-sheet.tsx`
 - `src/routes/__tests__/scroll-and-webviews-contract.test.tsx`
 - `docs/specs/SPEC-20261204-COTACOES-KANBAN-SCROLL.md`
 - `docs/design/DECISIONS.md`
+
+### Onda 2 (Auditoria do Conselho BigTech + Propagacao Recursiva para Kanbans Irmaos)
+- **REQ-07 (Primitivas Compartilhadas de Kanban):** `FullViewportKanban` SHALL aplicar `sm:overflow-y-hidden` no trilho horizontal quando `fitViewport` estiver ativo, AND `NicheKanbanBoard` SHALL ativar `fitViewport` por padrao.
+- **REQ-08 (Propagacao Transversal nos Funis do Workspace):** Todas as rotas irmaas com quadro Kanban (`workspace.turismo.index.tsx`, `workspace.turismo.embarques.tsx`, `workspace.orcamentos.index.tsx`, `workspace.comercial.tsx`, `workspace.crm.tsx`, `workspace.pedidos.trocas.tsx`, `workspace.advocacia.index.tsx`, `workspace.empregos.candidatos.tsx`, `workspace.pdv.cozinha.tsx`, `kds-order-manager.tsx`) SHALL eliminar `min-h-144` / `min-h-128` / `min-h-screen` / `min-h-dvh` aprisionantes, substituir `overflow-y-auto no-scrollbar` por `min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy`, habilitar scrollbar horizontal visivel (`scroll-area-kanban waesy-kanban-strip`) com `sm:overflow-y-hidden`, e blindar `onDragLeave` contra flicker em filhos.
+- **REQ-09 (Paridade Visual e Acessibilidade WCAG 2.2 em Cotacoes):** As colunas do Kanban em `/workspace/turismo/cotacoes` SHALL compartilhar a superficie canonica (`border border-border/50 bg-muted/35 dark:bg-muted/25`, header com `border-b border-border/40`) e expor landmark `role="region" aria-label="Funil de cotações"`.
+
+Arquivos adicionais autorizados na Onda 2:
+- `src/components/workspace/kanban/full-viewport-kanban.tsx`
+- `src/components/workspace/kanban/niche-kanban-board.tsx`
+- `src/routes/workspace.crm.tsx`
+- `src/routes/workspace.turismo.index.tsx`
+- `src/routes/workspace.turismo.embarques.tsx`
+- `src/routes/workspace.orcamentos.index.tsx`
+- `src/routes/workspace.comercial.tsx`
+- `src/routes/workspace.pedidos.trocas.tsx`
+- `src/routes/workspace.advocacia.index.tsx`
+- `src/routes/workspace.empregos.candidatos.tsx`
+- `src/routes/workspace.pdv.cozinha.tsx`
+- `src/components/workspace/orders/kds-order-manager.tsx`
 
 ## 4. Invariantes e Criterios de Aceite
 - Preservacao integral do contrato existente em `src/services/__tests__/kanban-multiniche-and-pixel-e2e.test.ts` (`viewSwitcher={`, `border-dashed border-border/50 bg-transparent`, `onDrop={(e) =>`).

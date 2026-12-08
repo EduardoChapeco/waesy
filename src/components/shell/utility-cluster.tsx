@@ -10,6 +10,19 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { signOut } from "@/services/auth.functions";
 import { setTenantContext } from "@/services/identity.functions";
 import { setClientContextCookies, getClientActiveContext } from "@/lib/context-auth";
+import { clearAllChatClientCache } from "@/lib/chat-client-cache";
+
+/** Purga resíduos de sessão (B7) ao trocar de contexto ou sair: caches de chat e prévias transitórias. */
+function purgeClientSessionResidue(): void {
+  try {
+    clearAllChatClientCache();
+    if (typeof window !== "undefined") {
+      window.sessionStorage?.removeItem("waesy_preview_payload");
+    }
+  } catch {
+    /* storage indisponível */
+  }
+}
 import { useCartContext } from "@/lib/cart-context";
 import { useQuery } from "@tanstack/react-query";
 import { getMyCreatorProfilesList } from "@/services/affiliates.functions";
@@ -31,6 +44,7 @@ export function UtilityCluster({ session, embedded = false }: UtilityClusterProp
   const [isAccountOpen, setIsAccountOpen] = useState(false);
 
   const handleSwitchCourier = async () => {
+    purgeClientSessionResidue();
     setClientContextCookies({ context: "courier" });
     await setTenantContext({ data: { store_id: null } }).catch(() => null);
     toast.success("Modo Condutor (Waesy Go) ativado");
@@ -136,6 +150,7 @@ export function UtilityCluster({ session, embedded = false }: UtilityClusterProp
 
   const handleSwitchCreator = async (persona: any) => {
     const handleClean = persona.handle || persona.stage_name || "criador";
+    purgeClientSessionResidue();
     setClientContextCookies({ context: "creator", creatorHandle: handleClean });
     await setTenantContext({ data: { store_id: null } }).catch(() => null);
     toast.success(`Contexto ativo: @${handleClean}`);
@@ -144,6 +159,7 @@ export function UtilityCluster({ session, embedded = false }: UtilityClusterProp
   };
 
   const handleSwitchCivil = async () => {
+    purgeClientSessionResidue();
     setClientContextCookies({ context: "civil" });
     await setTenantContext({ data: { store_id: null } }).catch(() => null);
     toast.success(`Contexto ativo: ${userName} (Conta Civil)`);
@@ -155,6 +171,7 @@ export function UtilityCluster({ session, embedded = false }: UtilityClusterProp
     if (isSwitching) return;
     setIsSwitching(true);
     try {
+      purgeClientSessionResidue();
       setClientContextCookies({ context: "store", storeId });
       await setTenantContext({ data: { store_id: storeId } }).catch(() => null);
       toast.success("Acessando painel da empresa...");
@@ -169,6 +186,7 @@ export function UtilityCluster({ session, embedded = false }: UtilityClusterProp
   const handleLogout = async () => {
     try {
       if (typeof window !== "undefined") {
+        purgeClientSessionResidue();
         setClientContextCookies({ context: "civil" });
         try {
           const { getBrowserClient } = await import("@/lib/supabase");

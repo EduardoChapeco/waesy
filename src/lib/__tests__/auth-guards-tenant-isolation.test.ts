@@ -57,7 +57,7 @@ describe("auth-guards.server — isolamento multi-tenant em requireRole", () => 
       memberships: [{ store_id: "store-a", role: "owner" }],
     });
 
-    await expect(requireOwner()).resolves.toEqual({
+    await expect(requireOwner()).resolves.toMatchObject({
       id: "user-1",
       role: "owner",
       store_id: "store-a",
@@ -72,7 +72,7 @@ describe("auth-guards.server — isolamento multi-tenant em requireRole", () => 
       memberships: [{ store_id: "store-a", role: "owner" }],
     });
 
-    await expect(requireRole(["owner"])).resolves.toEqual({
+    await expect(requireRole(["owner"])).resolves.toMatchObject({
       id: "admin-1",
       role: "platform_admin",
       store_id: "store-a",

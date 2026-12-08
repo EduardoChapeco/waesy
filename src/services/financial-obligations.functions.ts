@@ -64,6 +64,7 @@ const CreateObligationSchema = z.object({
 const MarkPaidSchema = z.object({
   obligationId: z.string().min(1),
   paymentMethod: z.string().default("pix"),
+  financialAccountId: z.string().uuid().optional(),
   paidAt: z.string().optional(),
   notes: z.string().optional(),
 });
@@ -182,12 +183,16 @@ export const createFinancialObligation = createServerFn({ method: "POST" })
  */
 export const markObligationAsPaid = createServerFn({ method: "POST" })
   .validator(MarkPaidSchema)
-  .handler(async ({ data: { obligationId, paymentMethod, paidAt, notes } }) => {
+  .handler(async ({ data: { obligationId, paymentMethod, financialAccountId, paidAt, notes } }) => {
     await requireFinance();
     const identity = await getServerIdentity();
     if (!identity.store_id) throw new Error("Contexto de loja inválido");
 
     const supabase = getServerClient();
+    if (financialAccountId) {
+      const { assertActiveStoreFinancialAccount } = await import("./financial-accounts.functions");
+      await assertActiveStoreFinancialAccount(supabase, identity.store_id, financialAccountId);
+    }
     const now = new Date().toISOString();
     const resolvedPaidAt = paidAt || now;
 
@@ -216,6 +221,7 @@ export const markObligationAsPaid = createServerFn({ method: "POST" })
           status: "paid",
           paid_at: resolvedPaidAt,
           payment_method: paymentMethod,
+          ...(financialAccountId ? { financial_account_id: financialAccountId } : {}),
           notes: nextNotes,
           updated_at: now,
         })

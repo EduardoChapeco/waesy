@@ -155,10 +155,9 @@ export const saveStoreNFeConfig = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
-    assertStoreAccess(identity, ["owner", "admin"]);
-
     const targetStoreId = data.storeId || identity.store_id;
     if (!targetStoreId) throw new Error("Loja não identificada.");
+    assertStoreAccess(identity, ["owner", "admin"], targetStoreId);
 
     const payload = {
       store_id: targetStoreId,
@@ -261,10 +260,9 @@ export const emitNFeInvoice = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<StoreNFeInvoiceDTO> => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
-    assertStoreAccess(identity, ["owner", "admin"]);
-
     const targetStoreId = data.storeId || identity.store_id;
     if (!targetStoreId) throw new Error("Loja não identificada.");
+    assertStoreAccess(identity, ["owner", "admin"], targetStoreId);
 
     // Busca configuração fiscal
     const { data: config } = await supabase

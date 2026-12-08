@@ -310,16 +310,28 @@ function TravelProductReserveView({
     window.open(`https://wa.me/${cleanPhone}?text=${msg}`, "_blank");
   };
 
+  const defaultPaxCount = Math.max(
+    1,
+    Number((travelData as any)?.adults_count || 0) + Number((travelData as any)?.children_count || 0) || 1
+  );
+
   const handleTravelReserve = async (selectedDeparture?: DepartureOption) => {
+    const isCustomQuote = Boolean(
+      (travelData as any)?.is_custom_quote || (travelData as any)?.visibility_mode === "unlisted"
+    );
+    const effectiveCents =
+      (selectedDeparture?.price_override_cents && selectedDeparture.price_override_cents > 0)
+        ? selectedDeparture.price_override_cents
+        : (product.priceCents || 0);
     const targetVariantId = product.variants?.[0]?.id;
-    if (targetVariantId && (product.priceCents || 0) > 0) {
+    if (!isCustomQuote && targetVariantId && effectiveCents > 0) {
       if (identity?.id && storeId) {
         registerStorefrontProductInterest({
           data: {
             productId: product.id,
             storeId,
             selectedDeparture: (selectedDeparture || undefined) as any,
-            guestsCount: 1,
+            guestsCount: defaultPaxCount,
           },
         }).catch(() => {});
       }
@@ -327,7 +339,7 @@ function TravelProductReserveView({
         await addToCart({
           data: {
             variantId: targetVariantId,
-            quantity: 1,
+            quantity: defaultPaxCount,
           },
         });
         toast.success("Pacote de viagem adicionado ao carrinho!");
@@ -345,7 +357,7 @@ function TravelProductReserveView({
             productId: product.id,
             storeId,
             selectedDeparture: (selectedDeparture || undefined) as any,
-            guestsCount: 1,
+            guestsCount: defaultPaxCount,
           },
         });
         if (!res?.requiresContact) {
@@ -427,14 +439,16 @@ function TravelProductReserveView({
         onReserveClick={handleTravelReserve}
         onEditClick={onNavigateEdit}
       />
-      <ProductAiSdrChat
-        productId={product.id}
-        storeId={storeId}
-        storeName={(product as any)?.store?.name}
-        itemTitle={product.title}
-        niche="tourism"
-        triggerVariant="floating"
-      />
+      {(travelData as any)?.ai_sales_advisor_enabled !== false && (
+        <ProductAiSdrChat
+          productId={product.id}
+          storeId={storeId}
+          storeName={(product as any)?.store?.name}
+          itemTitle={product.title}
+          niche="tourism"
+          triggerVariant="floating"
+        />
+      )}
       <Sheet open={inquiryOpen} onOpenChange={setInquiryOpen}>
         <SheetContent className="space-y-4">
           <SheetHeader>
@@ -562,6 +576,8 @@ function ProductPage() {
   const isTravelPackage = Boolean(
     isTourismStore ||
       product.attributes?.travel ||
+      (product.attributes as any)?.travel_package ||
+      (product.attributes as any)?.showcase_mode === "travel" ||
       (product as any)?.metadata?.travel ||
       (product as any)?.metadata?.travel_package ||
       (product as any)?.product_type?.slug === "pacote-viagem" ||
@@ -586,6 +602,7 @@ function ProductPage() {
   if (isTravelPackage) {
     const travelData =
       (product as any)?.attributes?.travel ||
+      (product as any)?.attributes?.travel_package ||
       (product as any)?.metadata?.travel_package ||
       (product as any)?.metadata?.travel ||
       {};

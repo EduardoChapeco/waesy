@@ -170,7 +170,7 @@ export const createGroupTour = createServerFn({ method: "POST" })
       webPageConfig: z.any().optional().nullable(),
       isPublic: z.boolean().default(true),
       viewTemplate: z.enum(["standard", "instagram_editorial"]).default("instagram_editorial").optional(),
-      status: z.enum(["open", "confirmed", "closed", "completed", "cancelled"]).default("open"),
+      status: z.enum(["draft", "open", "confirmed", "closed", "completed", "cancelled"]).default("open"),
     })
   )
   .handler(async ({ data: input }): Promise<{ success: boolean; id: string }> => {
@@ -409,6 +409,18 @@ export const duplicateGroupTour = createServerFn({ method: "POST" })
         rooms: [],
         included_items: src.included_items || [],
         excluded_items: src.excluded_items || [],
+        boarding_points: src.boarding_points || [],
+        hotels: src.hotels || [],
+        transfers: src.transfers || [],
+        tours: src.tours || [],
+        itinerary: src.itinerary || [],
+        media: src.media || [],
+        pricing_tiers: src.pricing_tiers || [],
+        extra_options: src.extra_options || [],
+        vehicle_layout_id: src.vehicle_layout_id || null,
+        vehicle_layout_name: src.vehicle_layout_name || null,
+        payment_conditions: src.payment_conditions || null,
+        web_page_config: src.web_page_config || null,
         cover_image_url: src.cover_image_url || null,
         image_url: src.image_url || null,
         notes: src.notes || null,
@@ -547,7 +559,12 @@ export const updateGroupTourAllocations = createServerFn({ method: "POST" })
  const patch: any = {
  updated_at: new Date().toISOString(),
  };
- if (data.seats) patch.seats = data.seats;
+ if (data.seats) {
+   patch.seats = data.seats;
+   const passengerSeats = data.seats.filter((s: any) => !s.type || s.type === "seat");
+   patch.total_seats = passengerSeats.length;
+   patch.available_seats = passengerSeats.filter((s: any) => s.status === "available").length;
+ }
  if (data.rooms) patch.rooms = data.rooms;
  if (data.busCompanyName !== undefined) patch.bus_company_name = data.busCompanyName;
  if (data.busPlate !== undefined) patch.bus_plate = data.busPlate;
@@ -1556,7 +1573,7 @@ export const UpdateGroupTourContentSchema = z.object({
   depositPercent: z.number().min(0).max(100).optional(),
   fullPaymentBeforeDeparture: z.boolean().optional(),
   webPageConfig: z.any().optional().nullable(),
-  status: z.enum(["open", "confirmed", "closed", "completed", "cancelled"]).optional().nullable(),
+  status: z.enum(["draft", "open", "confirmed", "closed", "completed", "cancelled"]).optional().nullable(),
 });
 
 export const updateGroupTourContent = createServerFn({ method: "POST" })
@@ -1575,7 +1592,7 @@ export const updateGroupTourContent = createServerFn({ method: "POST" })
       throw new Error("Excursão não encontrada.");
     }
 
-    if (existing.store_id && identity.store_id && existing.store_id !== identity.store_id) {
+    if (existing.store_id !== identity.store_id && identity.role !== "platform_admin") {
       throw new Error("Sem permissão para editar excursão de outra loja.");
     }
 
@@ -1632,9 +1649,6 @@ export const updateGroupTourContent = createServerFn({ method: "POST" })
     if (data.transfers !== undefined && data.transfers !== null) {
       patch.transfers = normalizeTransfersList(data.transfers);
     }
-    if (data.cruises !== undefined && data.cruises !== null) {
-      patch.cruises = data.cruises;
-    }
     if (data.tours !== undefined && data.tours !== null) {
       patch.tours = normalizeToursList(data.tours);
     }
@@ -1656,12 +1670,14 @@ export const updateGroupTourContent = createServerFn({ method: "POST" })
     if (
       data.applyDepositRule !== undefined ||
       data.depositPercent !== undefined ||
-      data.fullPaymentBeforeDeparture !== undefined
+      data.fullPaymentBeforeDeparture !== undefined ||
+      (data.cruises !== undefined && data.cruises !== null)
     ) {
       const { meta: existingMeta } = parseExperienceMetaDescription((existing as any).description);
       const nextApply = data.applyDepositRule !== undefined ? Boolean(data.applyDepositRule) : Boolean(existingMeta.apply_deposit_rule);
       const nextMeta = {
         ...existingMeta,
+        ...(data.cruises !== undefined && data.cruises !== null ? { cruises: data.cruises } : {}),
         apply_deposit_rule: nextApply,
         deposit_percent: nextApply
           ? Number(data.depositPercent !== undefined ? data.depositPercent : existingMeta.deposit_percent || 0)

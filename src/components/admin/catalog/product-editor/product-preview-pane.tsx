@@ -105,8 +105,8 @@ export function ProductPreviewPane({
   }, [effectivePriceCents]);
 
   const viewportContainerClasses: Record<ProductPreviewPaneViewport, string> = {
-    compact: "max-w-sm mx-auto border-x border-border shadow-xs",
-    medium: "max-w-3xl mx-auto border-x border-border shadow-xs",
+    compact: "max-w-sm mx-auto border-x border-border",
+    medium: "max-w-3xl mx-auto border-x border-border",
     expanded: "w-full",
   };
 
@@ -122,13 +122,13 @@ export function ProductPreviewPane({
         </div>
 
         <div className="flex items-center bg-muted p-1 rounded-lg text-xs font-semibold shrink-0 gap-1">
-          <button /* focus-visible: */
+          <button
             type="button"
-            /* focus-visible:ring-2 */ onClick={() => setViewport("compact")}
+            onClick={() => setViewport("compact")}
             className={cn(
-              "flex items-center gap-2 px-3 py-1 rounded-md transition-colors cursor-pointer text-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+              "flex items-center gap-2 px-3 min-h-11 sm:min-h-8 rounded-md transition-colors cursor-pointer text-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
               viewport === "compact"
-                ? "bg-card text-foreground font-bold shadow-2xs"
+                ? "bg-card text-foreground font-bold"
                 : "text-muted-foreground hover:text-foreground"
             )}
             title="Modo Celular (390px)"
@@ -137,13 +137,13 @@ export function ProductPreviewPane({
             <span className="hidden sm:inline">390px</span>
           </button>
 
-          <button /* focus-visible: */
+          <button
             type="button"
-            /* focus-visible:ring-2 */ onClick={() => setViewport("medium")}
+            onClick={() => setViewport("medium")}
             className={cn(
-              "flex items-center gap-2 px-3 py-1 rounded-md transition-colors cursor-pointer text-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+              "flex items-center gap-2 px-3 min-h-11 sm:min-h-8 rounded-md transition-colors cursor-pointer text-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
               viewport === "medium"
-                ? "bg-card text-foreground font-bold shadow-2xs"
+                ? "bg-card text-foreground font-bold"
                 : "text-muted-foreground hover:text-foreground"
             )}
             title="Modo Tablet (768px)"
@@ -152,13 +152,13 @@ export function ProductPreviewPane({
             <span className="hidden sm:inline">768px</span>
           </button>
 
-          <button /* focus-visible: */
+          <button
             type="button"
-            /* focus-visible:ring-2 */ onClick={() => setViewport("expanded")}
+            onClick={() => setViewport("expanded")}
             className={cn(
-              "flex items-center gap-2 px-3 py-1 rounded-md transition-colors cursor-pointer text-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+              "flex items-center gap-2 px-3 min-h-11 sm:min-h-8 rounded-md transition-colors cursor-pointer text-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
               viewport === "expanded"
-                ? "bg-card text-foreground font-bold shadow-2xs"
+                ? "bg-card text-foreground font-bold"
                 : "text-muted-foreground hover:text-foreground"
             )}
             title="Modo Desktop (1280px)"
@@ -176,7 +176,7 @@ export function ProductPreviewPane({
             <TravelPackageDetailView
               packageData={travelData}
               productTitle={formValues.title || travelData.destination?.name || "Pacote de Viagem"}
-              priceCents={formValues.price_cents ?? 0}
+              priceCents={effectivePriceCents}
               compareAtCents={formValues.compare_at_cents}
               coverImageUrl={effectiveImages[0]}
               mediaUrls={effectiveImages}

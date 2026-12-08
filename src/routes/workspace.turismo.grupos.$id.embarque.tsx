@@ -335,12 +335,44 @@ function GroupTourBoardingPage() {
             type="button"
             variant={statusFilter === "checked_in" ? "default" : "outline"}
             onClick={() => setStatusFilter("checked_in")}
-            className="min-h-11 sm:min-h-9 h-11 sm:h-9 px-4 sm:px-3 rounded-lg text-xs font-semibold cursor-pointer"
+            className="min-h-11 sm:min-h-9 h-11 sm:h-9 px-4 sm:px-3 rounded-lg text-xs font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
           >
             Embarcados ({overview?.checkedInCount ?? 0})
           </Button>
+          <Button
+            type="button"
+            variant={statusFilter === "no_show" ? "default" : "outline"}
+            onClick={() => setStatusFilter("no_show")}
+            className="min-h-11 sm:min-h-9 h-11 sm:h-9 px-4 sm:px-3 rounded-lg text-xs font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Ausentes ({overview?.noShowCount ?? 0})
+          </Button>
         </div>
       </div>
+
+      {Array.isArray(overview?.points) && overview.points.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 pb-1">
+          <Button
+            type="button"
+            variant={selectedPointFilter === "all" ? "secondary" : "outline"}
+            onClick={() => setSelectedPointFilter("all")}
+            className="min-h-11 sm:min-h-9 h-11 sm:h-9 px-3 rounded-lg text-xs font-semibold shrink-0 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Todos os Pontos
+          </Button>
+          {overview.points.map((pt: any) => (
+            <Button
+              key={pt.id}
+              type="button"
+              variant={selectedPointFilter === pt.point_name ? "secondary" : "outline"}
+              onClick={() => setSelectedPointFilter(pt.point_name)}
+              className="min-h-11 sm:min-h-9 h-11 sm:h-9 px-3 rounded-lg text-xs font-semibold shrink-0 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {pt.point_name} ({pt.scheduled_time})
+            </Button>
+          ))}
+        </div>
+      )}
 
  {/* ── 4. Lista Rápida de Passageiros ── */}
  <div className="space-y-3">
@@ -499,15 +531,18 @@ function GroupTourBoardingPage() {
                      ({p.scheduled_time})
                    </span>
                  </div>
-                 <Button
-                   type="button"
-                   variant="ghost"
-                   size="icon"
-                   onClick={() => handleDeletePoint(p.id)}
-                   className="size-11 min-h-11 min-w-11 text-muted-foreground hover:text-rose-600 rounded-lg cursor-pointer"
-                 >
-                   <Trash2 className="size-3" />
-                 </Button>
+                 {!String(p.id).startsWith("exp-bp-") && (
+                   <Button
+                     type="button"
+                     variant="ghost"
+                     size="icon"
+                     onClick={() => handleDeletePoint(p.id)}
+                     aria-label={`Remover ponto ${p.point_name}`}
+                     className="size-11 min-h-11 min-w-11 text-muted-foreground hover:text-destructive rounded-lg cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                   >
+                     <Trash2 className="size-3" />
+                   </Button>
+                 )}
                </div>
              ))}
            </div>
@@ -522,7 +557,7 @@ function GroupTourBoardingPage() {
              value={pointName}
              onChange={(e) => setPointName(e.target.value)}
              placeholder="Ex: Posto Ipiranga Centro"
-             className="h-9 text-xs rounded-lg"
+             className="h-11 text-xs rounded-lg"
              autoFocus
            />
          </div>

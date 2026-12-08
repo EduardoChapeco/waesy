@@ -13,17 +13,36 @@ export const listClientWalletPasses = createServerFn({ method: 'GET' })
     }).optional()
   )
   .handler(async ({ data }): Promise<ClientWalletPass[]> => {
+    const identity = await getServerIdentity();
+    if (!identity?.id) {
+      throw new Error("Autenticação obrigatória para acessar passes da carteira.");
+    }
+
     const db = getServerClient();
+    const isStaffScope =
+      Boolean((identity as any).isPlatformAdmin) ||
+      identity.role === "platform_admin" ||
+      identity.role === "master" ||
+      identity.role !== "customer";
+
     let query = db
       .from('client_wallet_passes')
       .select('*')
       .eq('status', 'active')
       .order('created_at', { ascending: false });
 
-    if (data?.storeId) {
-      query = query.eq('store_id', data.storeId);
+    if (isStaffScope) {
+      const targetStoreId = data?.storeId || identity.store_id;
+      if (!targetStoreId) {
+        throw new Error("Identificador da loja não fornecido.");
+      }
+      assertStoreAccess(identity, ['owner', 'admin', 'manager', 'seller'], targetStoreId);
+      query = query.eq('store_id', targetStoreId);
+    } else {
+      query = query.eq('client_id', identity.id);
     }
-    if (data?.clientId) {
+
+    if (data?.clientId && isStaffScope) {
       query = query.eq('client_id', data.clientId);
     }
     if (data?.tripId) {
@@ -56,7 +75,7 @@ export const createWalletPass = createServerFn({ method: 'POST' })
     if (!effectiveStoreId) {
       throw new Error("Identificador da loja não fornecido.");
     }
-    assertStoreAccess(identity, ['owner', 'admin', 'manager', 'seller']);
+    assertStoreAccess(identity, ['owner', 'admin', 'manager', 'seller'], effectiveStoreId);
 
     const db = getServerClient();
     const { data: row, error } = await db
@@ -84,7 +103,27 @@ export const createWalletPass = createServerFn({ method: 'POST' })
 export const listTripMemories = createServerFn({ method: 'GET' })
   .validator(z.object({ tripId: z.string().uuid() }))
   .handler(async ({ data }): Promise<TripMemory[]> => {
+    const identity = await getServerIdentity();
+    if (!identity?.id) {
+      throw new Error("Autenticação obrigatória para acessar memórias da viagem.");
+    }
     const db = getServerClient();
+    const { data: trip } = await db
+      .from('tourism_trips')
+      .select('id, store_id, customer_id, client_email')
+      .eq('id', data.tripId)
+      .maybeSingle();
+    if (!trip) {
+      throw new Error("Viagem não encontrada.");
+    }
+    const isTripCustomer =
+      trip.customer_id === identity.id ||
+      (Boolean(identity.email) &&
+        String(trip.client_email || '').trim().toLowerCase() === String(identity.email).trim().toLowerCase());
+    if (!isTripCustomer) {
+      assertStoreAccess(identity, ['owner', 'admin', 'manager', 'seller'], trip.store_id);
+    }
+
     const { data: rows, error } = await db
       .from('trip_memories')
       .select('*')
@@ -108,11 +147,31 @@ export const addTripMemory = createServerFn({ method: 'POST' })
     })
   )
   .handler(async ({ data }): Promise<TripMemory> => {
+    const identity = await getServerIdentity();
+    if (!identity?.id) {
+      throw new Error("Autenticação obrigatória para registrar memória da viagem.");
+    }
     const db = getServerClient();
+    const { data: trip } = await db
+      .from('tourism_trips')
+      .select('id, store_id, customer_id, client_email')
+      .eq('id', data.trip_id)
+      .maybeSingle();
+    if (!trip) {
+      throw new Error("Viagem não encontrada.");
+    }
+    const isTripCustomer =
+      trip.customer_id === identity.id ||
+      (Boolean(identity.email) &&
+        String(trip.client_email || '').trim().toLowerCase() === String(identity.email).trim().toLowerCase());
+    if (!isTripCustomer) {
+      assertStoreAccess(identity, ['owner', 'admin', 'manager', 'seller'], trip.store_id);
+    }
+
     const { data: row, error } = await db
       .from('trip_memories')
       .insert({
-        store_id: data.store_id || null,
+        store_id: trip.store_id || null,
         trip_id: data.trip_id,
         uploader_name: data.uploader_name,
         media_url: data.media_url,

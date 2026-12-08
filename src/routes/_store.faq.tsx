@@ -7,8 +7,13 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/
 export const Route = createFileRoute("/_store/faq")({
   head: () => ({ meta: [{ title: "Dúvidas Frequentes | Waesy" }] }),
   loader: async () => {
-    const data = await getPublicFaqs();
-    return Array.isArray(data) ? data : [];
+    try {
+      const data = await getPublicFaqs();
+      return Array.isArray(data) ? data : [];
+    } catch (err) {
+      console.error("[loader:_store.faq] Falha ao carregar FAQ:", err);
+      return [];
+    }
   },
   component: Page,
 });

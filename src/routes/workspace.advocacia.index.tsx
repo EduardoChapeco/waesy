@@ -593,7 +593,7 @@ function WorkspaceAdvocaciaPage() {
 
  {/* Quadro Kanban ou Lista / Tabela de Prazos */}
  {deadlineViewMode === "kanban" ? (
- <div className="flex gap-4 overflow-x-auto scroll-area-carousel no-scrollbar pb-4 items-stretch min-h-144">
+ <div className="flex gap-4 overflow-x-auto sm:overflow-y-hidden scroll-area-kanban waesy-kanban-strip waesy-kanban-viewport pb-2 items-stretch">
  {[
  {
  id: "pending",
@@ -622,7 +622,7 @@ function WorkspaceAdvocaciaPage() {
  ].map((col) => (
  <div
  key={col.id}
- className="flex-none w-80 min-h-144 h-full rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 flex flex-col overflow-hidden"
+ className="flex-none w-80 h-full min-h-0 rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 flex flex-col overflow-hidden"
  >
  <div className="flex items-center justify-between px-4 py-3 border-b border-border/40 shrink-0">
  <div className="flex items-center gap-2">
@@ -633,7 +633,7 @@ function WorkspaceAdvocaciaPage() {
  {col.items.length}
  </span>
  </div>
- <div className="flex-1 p-3 space-y-3 overflow-y-auto overscroll-contain scrollbar-waesy">
+ <div className="flex-1 min-h-0 p-3 space-y-3 overflow-y-auto overscroll-contain scrollbar-waesy">
  {col.items.length === 0 ? (
  <div className="min-h-24 flex items-center justify-center text-xs text-muted-foreground/70 py-6 px-3 text-center select-none">
  Sem prazos

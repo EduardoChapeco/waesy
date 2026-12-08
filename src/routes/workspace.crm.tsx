@@ -325,12 +325,12 @@ export default function WorkspaceCrmPage() {
       className={cn(
         "w-full flex-1 flex flex-col min-h-0 px-0 animate-in fade-in duration-200",
         activeTab === "funil"
-          ? "h-full min-h-0 overflow-hidden space-y-2 pb-0"
+          ? "sm:h-full min-h-0 sm:overflow-hidden gap-2 pb-20 sm:pb-0"
           : "w-full space-y-4 sm:space-y-6 pb-20 px-0 sm:px-4 md:px-0"
       )}
     >
       {/* ── 1. TopBar Direta (Linha 1 no Mobile: Título + Badge + Menu Kebab) ── */}
-      <div className="flex flex-row items-center justify-between gap-2 border-b border-border/40 pb-3 pt-1">
+      <div className="flex flex-row items-center justify-between gap-2 border-b border-border/40 pb-3 pt-1 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <span className="p-2 rounded-lg bg-primary/10 text-primary shrink-0">
             <Users className="size-4 sm:size-5" />
@@ -404,7 +404,7 @@ export default function WorkspaceCrmPage() {
       </div>
 
       {/* ── Sub-Navegação Silenciosa: Clientes vs Funil vs Personas vs WhatsApp ── */}
-      <div className="waesy-tab-strip items-center gap-1 border-b border-border/40 pb-2">
+      <div className="waesy-tab-strip items-center gap-1 border-b border-border/40 pb-2 shrink-0">
         <button
           type="button"
           onClick={() => setActiveTab("clientes")}
@@ -491,8 +491,8 @@ export default function WorkspaceCrmPage() {
       </div>
 
       {activeTab === "funil" ? (
-        <div className="flex-1 flex flex-col min-h-0 overflow-hidden pt-2 gap-2">
-          <div className="flex items-center justify-end gap-2">
+        <div className="flex-1 flex flex-col min-h-0 sm:overflow-hidden pt-2 gap-2">
+          <div className="flex items-center justify-end gap-2 shrink-0">
             <Button
               type="button"
               variant="outline"

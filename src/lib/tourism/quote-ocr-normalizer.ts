@@ -148,6 +148,27 @@ export interface NormalizedQuoteExtractionEnvelope {
   boleto_installments?: number | null;
   currency?: string | null;
   cancellation_rules?: string | null;
+  hotel_policies?: string | null;
+  air_policies?: string | null;
+  transfer_tour_policies?: string | null;
+  car_rental_policies?: string | null;
+  general_policies?: string | null;
+  minor_travel_policy?: string | null;
+  local_hotel_fees?: string | null;
+  online_checkin_url?: string | null;
+  booking_emission_deadline?: string | null;
+  agency_penalty_pct?: number | null;
+  penalty_tiers?: Array<{
+    label: string;
+    scope?: string | null;
+    starts_at?: string | null;
+    ends_at?: string | null;
+    penalty_type: "free" | "fixed" | "percent" | "full";
+    penalty_cents?: number | null;
+    penalty_pct?: number | null;
+    description?: string | null;
+  }> | null;
+  faq_items?: Array<{ question: string; answer: string }> | null;
   notes?: string | null;
   raw_itinerary_lines?: string[];
   itinerary_days?: NormalizedExtractedItineraryDay[];
@@ -683,6 +704,18 @@ export function normalizeExtractedQuoteResult(rawJson: Record<string, any>): Nor
     boleto_installments: typeof safe.boleto_installments === "number" ? safe.boleto_installments : null,
     currency: safe.currency ? String(safe.currency).trim() : "BRL",
     cancellation_rules: safe.cancellation_rules ? String(safe.cancellation_rules).trim() : null,
+    hotel_policies: safe.hotel_policies ? String(safe.hotel_policies).trim() : null,
+    air_policies: safe.air_policies ? String(safe.air_policies).trim() : null,
+    transfer_tour_policies: safe.transfer_tour_policies ? String(safe.transfer_tour_policies).trim() : null,
+    car_rental_policies: safe.car_rental_policies ? String(safe.car_rental_policies).trim() : null,
+    general_policies: safe.general_policies ? String(safe.general_policies).trim() : null,
+    minor_travel_policy: safe.minor_travel_policy ? String(safe.minor_travel_policy).trim() : null,
+    local_hotel_fees: safe.local_hotel_fees ? String(safe.local_hotel_fees).trim() : null,
+    online_checkin_url: safe.online_checkin_url ? String(safe.online_checkin_url).trim() : null,
+    booking_emission_deadline: safe.booking_emission_deadline ? String(safe.booking_emission_deadline).trim() : null,
+    agency_penalty_pct: typeof safe.agency_penalty_pct === "number" ? safe.agency_penalty_pct : null,
+    penalty_tiers: Array.isArray(safe.penalty_tiers) ? safe.penalty_tiers : null,
+    faq_items: Array.isArray(safe.faq_items) ? safe.faq_items : null,
     notes: safe.notes ? String(safe.notes).trim() : null,
     raw_itinerary_lines: Array.isArray(safe.raw_itinerary_lines)
       ? safe.raw_itinerary_lines.map((l: any) => String(l || "").trim()).filter(Boolean)
@@ -1319,6 +1352,8 @@ export function extractOperatorQuoteDeterministically(
       ? Math.round(grossPriceCents / effectiveMaxInstallments)
       : undefined);
 
+  const policies = extractStructuredPoliciesFromText(clean, travelStart);
+
   return {
     operator_name: operatorName || null,
     quote_reference_number: quoteReferenceNumber || null,
@@ -1342,5 +1377,198 @@ export function extractOperatorQuoteDeterministically(
     suggested_commission_cents: suggestedCommissionCents || null,
     max_installments: effectiveMaxInstallments || null,
     installment_cents: effectiveInstallmentCents || null,
+    ...policies,
+  };
+}
+
+/**
+ * Extrai deterministicamente políticas isoladas por fornecedor, tokens GDS (Orinter/FRT),
+ * prazos de multa com data/hora exata, regras de menores (ECA), taxas locais e locação.
+ */
+export function extractStructuredPoliciesFromText(
+  clean: string,
+  travelStart?: string | null,
+): Partial<NormalizedQuoteExtractionEnvelope> {
+  const penaltyTiers: NonNullable<NormalizedQuoteExtractionEnvelope["penalty_tiers"]> = [];
+  const hotelLines: string[] = [];
+  const airLines: string[] = [];
+  const transferLines: string[] = [];
+  const carLines: string[] = [];
+  const generalLines: string[] = [];
+
+  const toIsoDateTime = (brDate: string, timeStr?: string): string | null => {
+    const isoDate = normalizeDateToken(brDate);
+    if (!isoDate) return null;
+    const hhmmss = timeStr && /^\d{2}:\d{2}(:\d{2})?$/.test(timeStr)
+      ? (timeStr.length === 5 ? `${timeStr}:00` : timeStr)
+      : "23:59:59";
+    return `${isoDate}T${hhmmss}`;
+  };
+
+  // 1. Prazo de reserva / emissão
+  const bookingDeadlineMatch = clean.match(/prazo\s+de\s+reserva\s*[:\-]?\s*(\d{2}\/\d{2}\/\d{4})(?:\s+(\d{2}:\d{2}))?/i);
+  const bookingEmissionDeadline = bookingDeadlineMatch
+    ? toIsoDateTime(bookingDeadlineMatch[1], bookingDeadlineMatch[2])
+    : null;
+
+  // 2. Marcos exatos de penalidade em moeda (ex: "A partir de 15/06/2027 às 21:00:00 será cobrado BRL 776,10")
+  const exactPenaltyRegex =
+    /(?:a\s+partir\s+de|ap[óo]s)\s+(\d{2}\/\d{2}\/\d{4})(?:\s+[àa]s?\s+(\d{2}:\d{2}(?::\d{2})?))?[^\n.]{0,60}?(?:cobrad[oa]|multa(?:\s+de)?|penaliza[çc][ãa]o(?:\s+de)?)\s*(?:R\$|BRL)?\s*([\d.,]+)/gi;
+  let epMatch: RegExpExecArray | null;
+  while ((epMatch = exactPenaltyRegex.exec(clean)) !== null) {
+    const startsAt = toIsoDateTime(epMatch[1], epMatch[2]);
+    const cents = parseMoneyToCents(epMatch[3], { keyIsCents: false });
+    if (startsAt && cents && cents > 0) {
+      const endsFree = new Date(new Date(startsAt).getTime() - 1000).toISOString().slice(0, 19);
+      if (penaltyTiers.length === 0) {
+        penaltyTiers.push({
+          label: "[Hotel] Cancelamento gratuito antes do prazo limite",
+          scope: "hotel",
+          ends_at: endsFree,
+          penalty_type: "free",
+          description: `Sem multa de hospedagem antes de ${epMatch[1]}${epMatch[2] ? ` às ${epMatch[2]}` : ""}.`,
+        });
+      }
+      penaltyTiers.push({
+        label: `[Hotel] Penalidade após ${epMatch[1]}${epMatch[2] ? ` ${epMatch[2]}` : ""}`,
+        scope: "hotel",
+        starts_at: startsAt,
+        penalty_type: "fixed",
+        penalty_cents: cents,
+        description: epMatch[0].trim(),
+      });
+      hotelLines.push(epMatch[0].trim());
+    }
+  }
+
+  // 3. Tarifa Não Reembolsável explícita (FRT/Infotera)
+  if (/\b(?:n[ãa]o\s+reembols[áa]vel|non[- ]?refundable)\b/i.test(clean)) {
+    hotelLines.push("Tarifa de hospedagem não reembolsável (sujeita a 100% de retenção em caso de cancelamento).");
+    if (!penaltyTiers.some((t) => t.scope === "hotel")) {
+      penaltyTiers.push({
+        label: "[Hotel] Tarifa Não Reembolsável",
+        scope: "hotel",
+        penalty_type: "full",
+        penalty_pct: 100,
+        description: "Reserva em tarifa promocional não reembolsável desde a confirmação.",
+      });
+    }
+  }
+
+  // 4. Alta vs Baixa temporada hotel (Orinter / Hotéis Net)
+  const hotelSeasonLines = clean.match(/(?:cancelamentos\/altera[çc][ãa]o\s+de\s+reservas|alta\s+temporada|baixa\s+temporada|no\s*show)[^\n]{10,220}/gi);
+  if (hotelSeasonLines) {
+    hotelLines.push(...Array.from(new Set(hotelSeasonLines.map((l) => l.trim()))).slice(0, 4));
+  }
+
+  // 5. Check-in / Check-out, Early/Late, Check-in Online e Alteração de Nomes
+  const checkinOutMatch = clean.match(/check-?in\s*[:\-]?\s*[^\n]{3,60}check-?out\s*[:\-]?\s*[^\n]{3,40}/i);
+  if (checkinOutMatch) hotelLines.push(checkinOutMatch[0].trim());
+
+  const earlyLateMatch = clean.match(/early\s+check-?in[^\n]{10,220}/i);
+  if (earlyLateMatch) hotelLines.push(earlyLateMatch[0].trim());
+
+  const nameChangeMatch = clean.match(/pol[íi]tica\s+de\s+altera[çc][ãa]o\s+de\s+nomes[^\n]{10,200}/i);
+  if (nameChangeMatch) hotelLines.push(nameChangeMatch[0].trim());
+
+  const onlineCheckinMatch = clean.match(/https?:\/\/[^\s]+checkin[^\s]*/i);
+  const onlineCheckinUrl = onlineCheckinMatch ? onlineCheckinMatch[0].trim() : null;
+  if (onlineCheckinUrl) {
+    hotelLines.push(`Check-in Online disponível a partir de 48h antes: ${onlineCheckinUrl}`);
+  }
+
+  // 6. Tokens GDS / Aéreo (Orinter: CHANGE_PDE_TRUE_BRL_400_0, REFUND_PDE_TRUE_PERCENT_90)
+  const changeTokenMatch = clean.match(/CHANGE_(?:PDE|ADE)_(?:TRUE|FALSE)_(?:BRL|USD|EUR)_([\d_]+)/i);
+  if (changeTokenMatch) {
+    const rawNum = changeTokenMatch[1].replace(/_/g, ".");
+    const changeCents = parseMoneyToCents(rawNum, { keyIsCents: false });
+    if (changeCents && changeCents > 0) {
+      airLines.push(`Alteração aérea (regra tarifária): taxa de R$ ${(changeCents / 100).toFixed(2).replace(".", ",")} por passageiro + eventual diferença tarifária.`);
+    }
+  }
+  const refundTokenMatch = clean.match(/REFUND_(?:PDE|ADE)_(?:TRUE|FALSE)_PERCENT_(\d{1,3})/i);
+  if (refundTokenMatch) {
+    const pct = parseInt(refundTokenMatch[1], 10);
+    if (pct > 0 && pct <= 100) {
+      airLines.push(`Reembolso aéreo (regra tarifária): penalidade/retenção de ${pct}% sobre a tarifa base (taxas de embarque reembolsáveis).`);
+      penaltyTiers.push({
+        label: `[Aéreo] Penalidade tarifária de reembolso (${pct}%)`,
+        scope: "flight",
+        penalty_type: "percent",
+        penalty_pct: pct,
+        description: "Aplicável após o prazo de 24h de arrependimento da Resolução ANAC nº 400.",
+      });
+    }
+  }
+  if (/sem\s+bagagem|0x\s*mala\s*despachada/i.test(clean)) {
+    airLines.push("Bagagem aérea: tarifa sem mala despachada inclusa (apenas item pessoal + mala de mão até 10kg conforme bilhete).");
+  }
+  if (/churning/i.test(clean)) {
+    airLines.push("Regra de Churning: máximo de 3 alterações/reservas repetidas por segmento; 4ª tentativa sujeita a taxa administrativa (ADM).");
+  }
+  if (/fake\s+names/i.test(clean)) {
+    airLines.push("Fake Names: reservas com nomes fictícios ou duplicados geram cobrança administrativa (ADM) repassada ao emissor.");
+  }
+
+  // 7. Receptivos / Transfers / Passeios
+  const transferMatches = clean.match(/(?:limite\s+de\s+tempo\s+para\s+espera|hor[áa]rio\s+de\s+pick-?up|franquia\s+de\s+bagagem\s+no\s+transfer|pol[íi]tica\s+de\s+chd|pol[íi]tica\s+de\s+cadeirinha|as\s+datas\s+dos\s+passeios\s+regulares)[^\n]{10,240}/gi);
+  if (transferMatches) {
+    transferLines.push(...Array.from(new Set(transferMatches.map((l) => l.trim()))));
+  }
+
+  // 8. Menores (ECA Art. 82) e Taxas Locais
+  const minorMatch = clean.match(/(?:pol[íi]tica\s+de\s+viagem\s*&\s*hospedagem\s+de\s+menores|artigo\s+82\s+do\s+eca|crian[çc]as\s+(?:de\s+)?at[ée]\s+1[12]\s+anos)[^\n]{15,350}/i);
+  const minorTravelPolicy = minorMatch ? minorMatch[0].trim() : null;
+
+  const localFeesMatch = clean.match(/(?:resort\s+fee|taxa\s+de\s+turismo|taxas\s+municipais)[^\n]{10,220}/i);
+  const localHotelFees = localFeesMatch ? localFeesMatch[0].trim() : null;
+
+  // 9. Locação de Carros (72h + CNH física)
+  if (/loca[çc][ãa]o\s+(?:internacional|nacional|de\s+carros)|reservas\s+de\s+loca[çc][õo]es|hor[áa]rio\s+reservado\s+para\s+retirada/i.test(clean)) {
+    if (/72\s*horas\s+de\s+anteced[êe]ncia/i.test(clean)) {
+      carLines.push("Cancelamento gratuito até 72h antes da retirada; abaixo de 72h sujeito a cobrança total ou parcial.");
+      penaltyTiers.push({
+        label: "[Locação] Cancelamento gratuito até 72h antes da retirada",
+        scope: "car",
+        penalty_type: "free",
+        description: "Após 72h da retirada reservada, cobrança total ou parcial conforme locadora.",
+      });
+    }
+    if (/cnh\s+f[íi]sica/i.test(clean)) {
+      carLines.push("Locação internacional exige CNH física válida (CNH digital não aceita), PID quando aplicável e cartão de crédito físico nominal.");
+    }
+  }
+
+  // 10. Taxas administrativas da operadora (ex: FRT 0-7d / 8-30d / 30d+ ou Orinter 15%)
+  if (/de\s+8\s+a\s+30\s+dias[^\n]{5,80}7%|de\s+30\s+dias\s+ou\s+mais[^\n]{5,80}10%/i.test(clean)) {
+    generalLines.push("Taxa administrativa da operadora (FRT): 0–7 dias da assinatura apenas multas de fornecedores; 8–30 dias 7% + fornecedores; 30+ dias 10% + fornecedores.");
+  } else if (/multa\s+de\s+15%\s+sobre\s+o\s+valor\s+do\s+contrato/i.test(clean)) {
+    generalLines.push("Taxa administrativa da operadora (Orinter): 15% sobre o valor do contrato + perdas e multas de fornecedores.");
+  }
+  if (/boleto\s+banc[áa]rio\s+somente\s+para\s+embarques\s+superiores\s+a\s+90\s+dias/i.test(clean)) {
+    generalLines.push("Boleto bancário disponível apenas para embarques com mais de 90 dias de antecedência (sujeito a análise de crédito).");
+  }
+  if (/60%\s+do\s+total\s+da\s+viagem/i.test(clean)) {
+    generalLines.push("Regra Tarifa Operadora: estada mínima de hospedagem de 60% (acima de 7 noites nac. / 15 noites int.) ou 100% abaixo disso, sob pena de ADM.");
+  }
+
+  const cancellationSummaryParts = [
+    hotelLines[0] ? `Hospedagem: ${hotelLines[0]}` : "",
+    airLines[0] ? `Aéreo: ${airLines[0]}` : "",
+    generalLines[0] ? `Operadora: ${generalLines[0]}` : "",
+  ].filter(Boolean);
+
+  return {
+    ...(hotelLines.length > 0 ? { hotel_policies: hotelLines.join("\n") } : {}),
+    ...(airLines.length > 0 ? { air_policies: airLines.join("\n") } : {}),
+    ...(transferLines.length > 0 ? { transfer_tour_policies: transferLines.join("\n") } : {}),
+    ...(carLines.length > 0 ? { car_rental_policies: carLines.join("\n") } : {}),
+    ...(generalLines.length > 0 ? { general_policies: generalLines.join("\n") } : {}),
+    ...(minorTravelPolicy ? { minor_travel_policy: minorTravelPolicy } : {}),
+    ...(localHotelFees ? { local_hotel_fees: localHotelFees } : {}),
+    ...(onlineCheckinUrl ? { online_checkin_url: onlineCheckinUrl } : {}),
+    ...(bookingEmissionDeadline ? { booking_emission_deadline: bookingEmissionDeadline } : {}),
+    ...(penaltyTiers.length > 0 ? { penalty_tiers: penaltyTiers } : {}),
+    ...(cancellationSummaryParts.length > 0 ? { cancellation_rules: cancellationSummaryParts.join(" | ") } : {}),
   };
 }

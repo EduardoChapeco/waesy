@@ -40,6 +40,7 @@ export interface NicheKanbanBoardProps {
   onTransitionStatus: (itemId: string, nextStatus: string) => Promise<void> | void;
   onCardClick?: (item: NicheKanbanCardData) => void;
   onIgnoreItem?: (item: NicheKanbanCardData) => void;
+  fitViewport?: boolean;
   className?: string;
 }
 
@@ -50,6 +51,7 @@ export function NicheKanbanBoard({
   onTransitionStatus,
   onCardClick,
   onIgnoreItem,
+  fitViewport = true,
   className,
 }: NicheKanbanBoardProps) {
   const manifest = getNicheManifest(nicheId);
@@ -278,6 +280,7 @@ export function NicheKanbanBoard({
       columns={columns}
       className={className}
       columnWidthClass="w-72 sm:w-80"
+      fitViewport={fitViewport}
       onDropItem={(itemId, targetColumnId) => onTransitionStatus(itemId, targetColumnId)}
     />
   );

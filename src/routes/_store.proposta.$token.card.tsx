@@ -4,10 +4,15 @@ import { ProposalCardTemplate } from "@/components/tourism/proposal-card-templat
 
 export const Route = createFileRoute("/_store/proposta/$token/card")({
   loader: async ({ params }) => {
-    const res = await getPublicTravelProposalByToken({
-      data: { token: params.token },
-    });
-    return { proposal: (res as any)?.proposal ?? res ?? null };
+    try {
+      const res = await getPublicTravelProposalByToken({
+        data: { token: params.token },
+      });
+      return { proposal: (res as any)?.proposal ?? res ?? null };
+    } catch (err) {
+      console.error("[loader:_store.proposta.card] Falha ao carregar proposta:", err);
+      return { proposal: null };
+    }
   },
   component: ProposalCardRenderRoute,
 });

@@ -66,6 +66,7 @@ import {
   TripPoliciesAndPenaltyModal,
   SectionPolicyInfoButton,
   PenaltyMiniTimer,
+  TripPoliciesWorkspaceTab,
   type SectionPolicyPayload,
 } from "@/components/turismo/trip-policies-and-penalty-modal";
 import { TripPaymentReceiptCard } from "@/components/turismo/trip-payment-receipt-card";
@@ -104,7 +105,7 @@ export const Route = createFileRoute("/viajante/viagem/$id")({
   component: TripPortalPage,
 });
 
-type PortalTabKey = "resumo" | "pre_embarque" | "roteiro" | "financeiro" | "copilot" | "emergencia" | "grupo";
+type PortalTabKey = "resumo" | "pre_embarque" | "roteiro" | "politicas" | "financeiro" | "copilot" | "emergencia" | "grupo";
 
 export default function TripPortalPage() {
   const { id } = Route.useParams();
@@ -820,6 +821,7 @@ export default function TripPortalPage() {
             ...(!(trip as any).portal_content?.visibility?.hide_itinerary
               ? [{ id: "roteiro", label: "Roteiro & Mapa Curado", icon: Compass }]
               : []),
+            { id: "politicas", label: "Políticas & Prazos", icon: ShieldAlert },
             ...(!(trip as any).portal_content?.visibility?.hide_financial &&
             (installments.length > 0 || Boolean(trip.financial_details) || totalTripCents > 0)
               ? [{ id: "financeiro", label: "Financeiro & Recibo", icon: CreditCard }]
@@ -1703,6 +1705,26 @@ export default function TripPortalPage() {
                 </div>
               ) : null}
             </div>
+          )}
+
+          {/* ABA 3.5: POLÍTICAS & PRAZOS */}
+          {activeTab === "politicas" && (
+            <TripPoliciesWorkspaceTab
+              tariffRules={trip.tariff_rules}
+              totalPackageCents={totalTripCents}
+              departureDate={trip.travel_start_date}
+              issuedAt={trip.created_at}
+              hotelCostCents={
+                Array.isArray(trip.hotels)
+                  ? trip.hotels.reduce((acc: number, h: any) => acc + (Number(h?.price_cents) || 0), 0)
+                  : 0
+              }
+              transferCostCents={
+                Array.isArray(trip.transfers)
+                  ? trip.transfers.reduce((acc: number, t: any) => acc + (Number(t?.price_cents) || 0), 0)
+                  : 0
+              }
+            />
           )}
 
           {/* ABA 4: FINANCEIRO & BOLETOS */}

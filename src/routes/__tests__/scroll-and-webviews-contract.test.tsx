@@ -128,4 +128,51 @@ describe("Scroll Global, Sticky Headers e Contratos Web-View", () => {
     );
     expect(dashboardSheetSrc).not.toContain("overflow-y-auto no-scrollbar");
   });
+
+  it("Todos os Kanbans irmãos do Workspace erradicam min-h-144, no-scrollbar em colunas/sheets e travas móveis", () => {
+    const fullKanbanSrc = readRel("src/components/workspace/kanban/full-viewport-kanban.tsx");
+    expect(fullKanbanSrc).toContain("sm:overflow-y-hidden");
+
+    const nicheKanbanSrc = readRel("src/components/workspace/kanban/niche-kanban-board.tsx");
+    expect(nicheKanbanSrc).toContain("fitViewport = true");
+    expect(nicheKanbanSrc).toContain("fitViewport={fitViewport}");
+
+    const crmSrc = readRel("src/routes/workspace.crm.tsx");
+    expect(crmSrc).toContain("sm:h-full min-h-0 sm:overflow-hidden");
+
+    const siblingKanbans = [
+      "src/routes/workspace.turismo.cotacoes.tsx",
+      "src/routes/workspace.turismo.index.tsx",
+      "src/routes/workspace.turismo.embarques.tsx",
+      "src/routes/workspace.orcamentos.index.tsx",
+      "src/routes/workspace.comercial.tsx",
+      "src/routes/workspace.pedidos.trocas.tsx",
+      "src/routes/workspace.advocacia.index.tsx",
+      "src/routes/workspace.empregos.candidatos.tsx",
+      "src/routes/workspace.pdv.cozinha.tsx",
+      "src/components/workspace/orders/kds-order-manager.tsx",
+    ];
+
+    for (const relPath of siblingKanbans) {
+      const src = readRel(relPath);
+      expect(src, `${relPath} não deve declarar min-h-144`).not.toContain("min-h-144");
+      expect(src, `${relPath} não deve ocultar scrollbar vertical em containers overflow-y-auto`).not.toMatch(
+        /overflow-y-auto[^\n"]*no-scrollbar/,
+      );
+      expect(src, `${relPath} deve usar scroll-area-kanban e scrollbar-waesy`).toContain("scroll-area-kanban");
+      expect(src, `${relPath} deve usar scrollbar-waesy`).toContain("scrollbar-waesy");
+    }
+
+    for (const dndRoute of [
+      "src/routes/workspace.turismo.cotacoes.tsx",
+      "src/routes/workspace.turismo.index.tsx",
+      "src/routes/workspace.orcamentos.index.tsx",
+      "src/routes/workspace.comercial.tsx",
+    ]) {
+      const src = readRel(dndRoute);
+      expect(src, `${dndRoute} deve blindar onDragLeave contra filhos`).toContain(
+        "e.currentTarget.contains(e.relatedTarget as Node)",
+      );
+    }
+  });
 });

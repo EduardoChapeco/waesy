@@ -15,7 +15,6 @@ import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { listVehicleLayouts } from "@/services/vehicle-layouts.functions";
 import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 import { NewGroupTourWizard } from "@/components/tourism/group-tours/NewGroupTourWizard";
-import { BusOperationsAndCheckinSheet } from "@/components/tourism/group-tours/bus-operations-and-checkin-sheet";
 import { formatMoney } from "@/lib/money";
 
 export const Route = createFileRoute("/workspace/turismo/grupos/")({
@@ -47,7 +46,6 @@ export default function WorkspaceGroupToursIndexPage() {
   const [selectedStatus, setSelectedStatus] = useState("all");
   const [isNewSheetOpen, setIsNewSheetOpen] = useState(false);
   const [isDashboardOpen, setIsDashboardOpen] = useState(false);
-  const [isBusOpsOpen, setIsBusOpsOpen] = useState(false);
 
   const { data: tours, refetch, isLoading } = useQuery({
     queryKey: ["agency-group-tours", selectedStatus, search],
@@ -154,8 +152,21 @@ export default function WorkspaceGroupToursIndexPage() {
     { id: "all", label: "Todas as Excursões", icon: Bus, count: metrics.totalTours },
     { id: "open", label: "Inscrições Abertas", icon: CheckCircle2 },
     { id: "confirmed", label: "Confirmadas", icon: Clock },
+    { id: "draft", label: "Rascunhos", icon: Clock },
     { id: "closed", label: "Encerradas", icon: Building },
   ];
+
+  const getGroupStatusLabel = (status: string) => {
+    switch (status) {
+      case "open": return "Aberto";
+      case "confirmed": return "Confirmado";
+      case "draft": return "Rascunho";
+      case "closed": return "Encerrado";
+      case "completed": return "Concluído";
+      case "cancelled": return "Cancelado";
+      default: return status;
+    }
+  };
 
   return (
     <NicheOperationalGuard
@@ -181,9 +192,9 @@ export default function WorkspaceGroupToursIndexPage() {
             onClick: () => setIsNewSheetOpen(true),
           }}
           secondaryAction={{
-            label: "Poltronas & Check-in",
+            label: "Frota & Layouts",
             icon: Bus,
-            onClick: () => setIsBusOpsOpen(true),
+            onClick: () => navigate({ to: "/workspace/turismo/frota" as any }),
           }}
         />
 
@@ -219,7 +230,7 @@ export default function WorkspaceGroupToursIndexPage() {
           <div className="waesy-card-grid gap-4">
             {filteredTours.map((t: GroupTourDTO) => {
               const occupiedSeats = (t.seats || []).filter((s) => s.status === "reserved").length;
-              const occupancyPct = Math.round((occupiedSeats / t.total_seats) * 100);
+              const occupancyPct = t.total_seats > 0 ? Math.round((occupiedSeats / t.total_seats) * 100) : 0;
 
               return (
                 <Card
@@ -235,16 +246,16 @@ export default function WorkspaceGroupToursIndexPage() {
                         className="w-full h-full object-cover"
                       />
                       <div className="absolute top-3 left-3">
-                        <Badge className="bg-background/95 text-foreground border border-border/80 text-xs font-semibold shadow-xs">
+                        <Badge className="bg-background/95 text-foreground border border-border/80 text-xs font-semibold">
                           {t.destination}
                         </Badge>
                       </div>
                       <div className="absolute top-3 right-3">
                         <Badge
                           variant="secondary"
-                          className="text-xs font-semibold uppercase shadow-xs"
+                          className="text-xs font-semibold uppercase"
                         >
-                          {t.status === "open" ? "Aberto" : t.status === "confirmed" ? "Confirmado" : t.status}
+                          {getGroupStatusLabel(t.status)}
                         </Badge>
                       </div>
                     </div>
@@ -254,7 +265,7 @@ export default function WorkspaceGroupToursIndexPage() {
                         {t.destination}
                       </span>
                       <Badge variant="outline" className="text-xs font-mono uppercase font-bold">
-                        {t.status === "open" ? "Aberto" : t.status === "confirmed" ? "Confirmado" : t.status}
+                        {getGroupStatusLabel(t.status)}
                       </Badge>
                     </div>
                   )}
@@ -370,13 +381,6 @@ export default function WorkspaceGroupToursIndexPage() {
             }}
           />
         )}
-
-        <BusOperationsAndCheckinSheet
-          open={isBusOpsOpen}
-          onOpenChange={setIsBusOpsOpen}
-          storeId={store?.id || ""}
-          experiences={toursList.map((t: GroupTourDTO) => ({ id: t.id, title: t.title }))}
-        />
 
         {/* ── 4. DASHBOARD SHEET DE MÉTRICAS DA FROTA ── */}
         <WorkspaceDashboardSheet

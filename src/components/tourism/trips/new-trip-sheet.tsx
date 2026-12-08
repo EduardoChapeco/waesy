@@ -48,6 +48,7 @@ export function NewTripSheet({
   const [showPasteBox, setShowPasteBox] = useState(false);
   const [pastedText, setPastedText] = useState("");
   const [keepOpenForNext, setKeepOpenForNext] = useState(false);
+  const [extractedOcrPayload, setExtractedOcrPayload] = useState<any | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const resetForm = () => {
@@ -70,9 +71,11 @@ export function NewTripSheet({
     setSaleDate("");
     setNotes("");
     setPastedText("");
+    setExtractedOcrPayload(null);
   };
 
   const applyExtractedTripData = (q: any) => {
+    setExtractedOcrPayload(q);
     const dest = q.destination && q.destination !== "Destino a definir"
       ? q.destination
       : (q.hotels?.[0]?.city || q.flights?.[0]?.destination_city || "");
@@ -165,6 +168,23 @@ export function NewTripSheet({
       const cleanedNum = parseFloat(totalBrl.replace(/[^\d,.-]/g, "").replace(",", ".")) || 0;
       const totalCents = Math.round(cleanedNum * 100);
 
+      const ocr = extractedOcrPayload;
+      const tariffRules = ocr ? {
+        cancellation_penalty: ocr.cancellation_rules || null,
+        hotel_policies: ocr.hotel_policies || null,
+        air_policies: ocr.air_policies || null,
+        transfer_tour_policies: ocr.transfer_tour_policies || null,
+        car_rental_policies: ocr.car_rental_policies || null,
+        general_operator_policies: ocr.general_policies || null,
+        minor_travel_policy: ocr.minor_travel_policy || null,
+        local_hotel_fees: ocr.local_hotel_fees || null,
+        online_checkin_url: ocr.online_checkin_url || null,
+        booking_emission_deadline: ocr.booking_emission_deadline || null,
+        agency_penalty_pct: typeof ocr.agency_penalty_pct === "number" ? ocr.agency_penalty_pct : null,
+        penalty_tiers: Array.isArray(ocr.penalty_tiers) ? ocr.penalty_tiers : null,
+        faq_items: Array.isArray(ocr.faq_items) ? ocr.faq_items : null,
+      } : null;
+
       return createManualTrip({
         data: {
           storeId,
@@ -187,6 +207,20 @@ export function NewTripSheet({
           operatorName: operatorName.trim() || null,
           saleDate: saleDate || null,
           generateContract,
+          tariffRules,
+          flights: Array.isArray(ocr?.flights) ? ocr.flights : null,
+          hotels: Array.isArray(ocr?.hotels) ? ocr.hotels : null,
+          transfers: Array.isArray(ocr?.transfers) ? ocr.transfers : null,
+          tours: Array.isArray(ocr?.tours) ? ocr.tours : null,
+          itinerary: Array.isArray(ocr?.itinerary_days) ? ocr.itinerary_days : null,
+          inclusions: Array.isArray(ocr?.inclusions) ? ocr.inclusions : null,
+          exclusions: Array.isArray(ocr?.exclusions) ? ocr.exclusions : null,
+          financialDetails: ocr ? {
+            total_amount_cents: totalCents || ocr.gross_price_cents || 0,
+            fare_cents: ocr.products_subtotal_cents || null,
+            taxes_cents: ocr.taxes_cents || null,
+            installments_count: ocr.max_installments || null,
+          } : null,
         },
       });
     },
@@ -484,6 +518,21 @@ export function NewTripSheet({
                       Extrair Dados
                     </Button>
                   </div>
+                </div>
+              )}
+              {extractedOcrPayload && (
+                <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex flex-wrap items-center gap-2 text-xs">
+                  <ShieldCheck className="size-3.5 text-emerald-600 shrink-0" />
+                  <span className="font-semibold text-foreground">Políticas e itens prontos para salvar:</span>
+                  {extractedOcrPayload.hotel_policies && <Badge variant="secondary" className="text-2xs">Hotel</Badge>}
+                  {extractedOcrPayload.air_policies && <Badge variant="secondary" className="text-2xs">Aéreo</Badge>}
+                  {extractedOcrPayload.transfer_tour_policies && <Badge variant="secondary" className="text-2xs">Receptivo</Badge>}
+                  {extractedOcrPayload.car_rental_policies && <Badge variant="secondary" className="text-2xs">Locação</Badge>}
+                  {Array.isArray(extractedOcrPayload.penalty_tiers) && extractedOcrPayload.penalty_tiers.length > 0 && (
+                    <Badge variant="outline" className="text-2xs font-mono">
+                      {extractedOcrPayload.penalty_tiers.length} prazo(s) de multa
+                    </Badge>
+                  )}
                 </div>
               )}
             </div>

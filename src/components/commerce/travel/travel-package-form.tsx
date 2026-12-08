@@ -92,6 +92,7 @@ import {
   TravelPackageWebPageSection,
 } from "./travel-package-unified-extensions";
 import { clampInstallments } from "@/lib/tourism/payment-policy";
+import { listAgencyGroupTours } from "@/services/group-tours.functions";
 
 export interface TravelPackageFormProps {
   value: Partial<TravelPackageData>;
@@ -105,6 +106,7 @@ export interface TravelPackageFormProps {
   categoriesList?: Array<{ id: string; name: string }>;
   onOpenQuickCategory?: () => void;
   onPriceChange?: (cents: number) => void;
+  onComparePriceChange?: (cents: number) => void;
   storeName?: string;
   storePhone?: string;
 }
@@ -154,6 +156,7 @@ export function TravelPackageForm({
   categoriesList = [],
   onOpenQuickCategory,
   onPriceChange,
+  onComparePriceChange,
   setValue,
   storeName = "Agência Parceira",
   storePhone = "",
@@ -190,6 +193,11 @@ export function TravelPackageForm({
   const { data: hotelsBankList = [], isLoading: isLoadingHotels } = useQuery({
     queryKey: ["travel_hotels_options"],
     queryFn: () => listHotelsBank().catch(() => []),
+  });
+
+  const { data: agencyGroupTours = [] } = useQuery({
+    queryKey: ["travel_agency_group_tours_options"],
+    queryFn: () => listAgencyGroupTours().catch(() => []),
   });
 
   const destination = value.destination || { name: "", region: "", country: "Brasil" };
@@ -352,6 +360,7 @@ export function TravelPackageForm({
       ...value,
       resort: {
         ...resort,
+        hotel_id: (hotelItem as any).id || (resort as any).hotel_id,
         name: hotelItem.name,
         meal_plan: defaultMealPlan,
         cover_image_url: hotelItem.cover_photo_url || resort.cover_image_url,
@@ -364,7 +373,7 @@ export function TravelPackageForm({
           hotelItem.photos && hotelItem.photos.length > 0
             ? hotelItem.photos
             : resort.photos,
-      },
+      } as any,
       destination: {
         ...destination,
         name: hotelCity,
@@ -385,13 +394,14 @@ export function TravelPackageForm({
       ...value,
       resort: {
         ...resort,
+        hotel_id: hotel.id,
         name: hotel.name,
         meal_plan: hotel.regime_options?.[0] || resort.meal_plan || "",
         cover_image_url: hotel.cover_photo_url || resort.cover_image_url,
         badges: hotel.badges && hotel.badges.length > 0 ? hotel.badges : resort.badges,
         bio_bullets: hotel.bio_bullets && hotel.bio_bullets.length > 0 ? hotel.bio_bullets : resort.bio_bullets,
         photos: hotel.photos && hotel.photos.length > 0 ? hotel.photos : resort.photos,
-      },
+      } as any,
       destination: {
         ...destination,
         name: hotel.city || destination.name,
@@ -406,10 +416,14 @@ export function TravelPackageForm({
     const dest = destinationsList.find((d: DestinationDTO) => d.id === destId);
     if (!dest) return;
 
+    const lat = Number((dest as any).latitude ?? (dest as any).lat ?? 0);
+    const lng = Number((dest as any).longitude ?? (dest as any).lng ?? 0);
+
     onChange({
       ...value,
       destination: {
         ...destination,
+        destination_id: dest.id,
         name: dest.name,
         region: dest.state
           ? `${dest.state}, ${dest.country}`
@@ -420,7 +434,10 @@ export function TravelPackageForm({
         iata_gateway: dest.iata_gateway || destination.iata_gateway,
         gallery_urls: dest.gallery_urls && dest.gallery_urls.length > 0 ? dest.gallery_urls : destination.gallery_urls,
         description: dest.description || destination.description,
-      },
+        ...(Number.isFinite(lat) && Number.isFinite(lng) && lat !== 0 && lng !== 0
+          ? { map_coordinates: { latitude: lat, longitude: lng } }
+          : {}),
+      } as any,
     });
     toast.success(`Destino "${dest.name}" vinculado ao pacote!`);
   };
@@ -441,8 +458,15 @@ export function TravelPackageForm({
       });
 
       queryClient.invalidateQueries({ queryKey: ["travel_destinations_options"] });
-      updateDestination("name", created.name);
-      if (created.region) updateDestination("region", created.region);
+      onChange({
+        ...value,
+        destination: {
+          ...destination,
+          destination_id: created.id,
+          name: created.name,
+          ...(created.region ? { region: created.region } : {}),
+        } as any,
+      });
       setShowNewDestModal(false);
       setQuickDestName("");
       setQuickDestRegion("");
@@ -466,20 +490,24 @@ export function TravelPackageForm({
           name: quickHotelName.trim(),
           city: quickHotelCity.trim(),
           country: "Brasil",
-          stars: 4,
           regime_options: [quickHotelRegime],
-          bio_bullets: [
-            "Excelente localização e infraestrutura completa de lazer",
-            `${quickHotelRegime}: comodidade e gastronomia para suas férias`,
-          ],
-          badges: ["Parceiro Oficial", "Pé na Areia"],
         },
       });
 
       queryClient.invalidateQueries({ queryKey: ["travel_hotels_options"] });
-      updateResort("name", created.name);
-      updateResort("meal_plan", quickHotelRegime);
-      updateDestination("name", created.city);
+      onChange({
+        ...value,
+        resort: {
+          ...resort,
+          hotel_id: created.id,
+          name: created.name,
+          meal_plan: quickHotelRegime,
+        } as any,
+        destination: {
+          ...destination,
+          name: created.city || destination.name,
+        },
+      });
       setShowNewHotelModal(false);
       setQuickHotelName("");
       setQuickHotelCity("");
@@ -937,7 +965,7 @@ export function TravelPackageForm({
       {showRoteiro && (
         <div className="space-y-6">
           {/* Identificação e Visibilidade do Pacote */}
-          <div className="bg-card rounded-lg p-5 space-y-4 border border-border/70 shadow-2xs">
+          <div className="bg-card rounded-lg p-5 space-y-4 border border-border/70">
             <div className="flex items-center justify-between pb-2 border-b border-border/40">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-foreground">
                 <Tag className="size-4 text-primary" />
@@ -957,6 +985,51 @@ export function TravelPackageForm({
                 className="h-11 rounded-lg text-sm bg-background font-medium focus-visible:ring-2 focus-visible:ring-ring"
               />
             </div>
+
+            {setValue && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between">
+                    <Label className="text-xs font-medium text-foreground">Categoria do Catálogo</Label>
+                    {onOpenQuickCategory && (
+                      <button
+                        type="button"
+                        onClick={onOpenQuickCategory}
+                        className="text-xs font-semibold text-primary hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded px-1"
+                      >
+                        Nova categoria
+                      </button>
+                    )}
+                  </div>
+                  <Select
+                    value={formValues?.category_id || "none"}
+                    onValueChange={(v) => setValue("category_id", v === "none" ? "" : v)}
+                  >
+                    <SelectTrigger className="h-11 rounded-lg text-xs bg-background">
+                      <SelectValue placeholder="Selecione a categoria..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">Sem categoria</SelectItem>
+                      {categoriesList.map((cat) => (
+                        <SelectItem key={cat.id} value={cat.id}>
+                          {cat.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1">
+                  <Label className="text-xs font-medium text-foreground">Resumo Comercial (Vitrine)</Label>
+                  <Input
+                    value={formValues?.short_description ?? ""}
+                    onChange={(e) => setValue("short_description", e.target.value)}
+                    placeholder="Ex: 5 noites All Inclusive com aéreo e transfer"
+                    className="h-11 rounded-lg text-xs bg-background"
+                  />
+                </div>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
@@ -1191,20 +1264,14 @@ export function TravelPackageForm({
             )}
           </div>
 
-          {/* Destaques Visuais (Story Highlights) */}
-          <div className="bg-card rounded-lg p-5 space-y-4 border border-border/70 shadow-2xs">
+          {/* Destaques Visuais */}
+          <div className="bg-card rounded-lg p-5 space-y-4 border border-border/70">
             <div className="flex items-center justify-between pb-2 border-b border-border/40">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-foreground">
                 <Star className="size-4 text-primary" />
-                <span>Destaques Visuais (Story Highlights)</span>
+                <span>Destaques Visuais</span>
               </div>
-              <Badge variant="outline" className="text-2xs font-mono text-primary bg-primary/10 border-primary/30">
-                Círculos Táteis
-              </Badge>
             </div>
-            <p className="text-xs text-muted-foreground">
-              Círculos interativos inspirados no formato de stories para destacar Resort, Gastronomia, Piscinas e Praias.
-            </p>
             <StoryHighlightUploader
               highlights={highlights}
               onChange={handleHighlightsChange}
@@ -1213,17 +1280,12 @@ export function TravelPackageForm({
             />
           </div>
 
-          {/* Diferenciais do Pacote (Bio Bullets) */}
-          <div className="bg-card rounded-lg p-5 space-y-4 border border-border/70 shadow-2xs">
+          {/* Diferenciais do Pacote */}
+          <div className="bg-card rounded-lg p-5 space-y-4 border border-border/70">
             <div className="flex items-center justify-between pb-2 border-b border-border/40">
-              <div>
-                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-foreground">
-                  <CheckCircle2 className="size-4 text-primary" />
-                  <span>Diferenciais do Pacote</span>
-                </div>
-                <p className="text-xs text-muted-foreground mt-1">
-                  Pontos fortes exibidos em formato de bullets destacados no anúncio.
-                </p>
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-foreground">
+                <CheckCircle2 className="size-4 text-primary" />
+                <span>Diferenciais do Pacote</span>
               </div>
             </div>
 
@@ -1861,8 +1923,14 @@ export function TravelPackageForm({
                       label="Aeroporto de Origem (IATA)"
                       value={flightDetails.origin_airport || flightDetails.departure_iata || ""}
                       onChange={(val) => {
-                        updateFlightDetails("origin_airport", val);
-                        updateFlightDetails("departure_iata", val);
+                        onChange({
+                          ...value,
+                          flight_details: {
+                            ...flightDetails,
+                            origin_airport: val,
+                            departure_iata: val,
+                          },
+                        });
                       }}
                       placeholder="Buscar aeroporto de saída..."
                     />
@@ -1873,8 +1941,17 @@ export function TravelPackageForm({
                       label="Aeroporto de Destino (IATA)"
                       value={flightDetails.destination_iata || destination.iata_gateway || ""}
                       onChange={(val) => {
-                        updateFlightDetails("destination_iata", val);
-                        updateDestination("iata_gateway", val);
+                        onChange({
+                          ...value,
+                          flight_details: {
+                            ...flightDetails,
+                            destination_iata: val,
+                          },
+                          destination: {
+                            ...destination,
+                            iata_gateway: val,
+                          },
+                        });
                       }}
                       placeholder="Buscar aeroporto de chegada..."
                     />
@@ -1885,8 +1962,14 @@ export function TravelPackageForm({
                     <Select
                       value={flightDetails.airline_partner || flightDetails.airline_name || ""}
                       onValueChange={(val) => {
-                        updateFlightDetails("airline_partner", val);
-                        updateFlightDetails("airline_name", val);
+                        onChange({
+                          ...value,
+                          flight_details: {
+                            ...flightDetails,
+                            airline_partner: val,
+                            airline_name: val,
+                          },
+                        });
                       }}
                     >
                       <SelectTrigger className="h-11 rounded-lg text-xs bg-background">
@@ -1917,6 +2000,63 @@ export function TravelPackageForm({
                         <SelectItem value="Fretamento Exclusivo">Fretamento Exclusivo (Charter)</SelectItem>
                       </SelectContent>
                     </Select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-border/40">
+                  <div className="space-y-1">
+                    <Label className="text-xs font-medium text-foreground">Nº Voo Ida</Label>
+                    <Input
+                      value={flightDetails.flight_number_out || ""}
+                      onChange={(e) => updateFlightDetails("flight_number_out", e.target.value.toUpperCase())}
+                      placeholder="Ex: LA 3410"
+                      className="h-11 rounded-lg text-xs bg-background font-mono uppercase"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs font-medium text-foreground">Saída Ida</Label>
+                    <Input
+                      type="time"
+                      value={flightDetails.departure_time_out || ""}
+                      onChange={(e) => updateFlightDetails("departure_time_out", e.target.value)}
+                      className="h-11 rounded-lg text-xs bg-background font-mono"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs font-medium text-foreground">Chegada Ida</Label>
+                    <Input
+                      type="time"
+                      value={flightDetails.arrival_time_out || ""}
+                      onChange={(e) => updateFlightDetails("arrival_time_out", e.target.value)}
+                      className="h-11 rounded-lg text-xs bg-background font-mono"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs font-medium text-foreground">Nº Voo Volta</Label>
+                    <Input
+                      value={flightDetails.flight_number_return || ""}
+                      onChange={(e) => updateFlightDetails("flight_number_return", e.target.value.toUpperCase())}
+                      placeholder="Ex: LA 3411"
+                      className="h-11 rounded-lg text-xs bg-background font-mono uppercase"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs font-medium text-foreground">Saída Volta</Label>
+                    <Input
+                      type="time"
+                      value={flightDetails.departure_time_return || ""}
+                      onChange={(e) => updateFlightDetails("departure_time_return", e.target.value)}
+                      className="h-11 rounded-lg text-xs bg-background font-mono"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs font-medium text-foreground">Chegada Volta</Label>
+                    <Input
+                      type="time"
+                      value={flightDetails.arrival_time_return || ""}
+                      onChange={(e) => updateFlightDetails("arrival_time_return", e.target.value)}
+                      className="h-11 rounded-lg text-xs bg-background font-mono"
+                    />
                   </div>
                 </div>
 
@@ -2228,7 +2368,7 @@ export function TravelPackageForm({
                           value={opt.label || ""}
                           onChange={(e) => handleUpdateDeparture(opt.id, { label: e.target.value })}
                           placeholder="Ex: Feriado de Páscoa"
-                          className="h-10 rounded-lg text-xs bg-background"
+                          className="h-11 rounded-lg text-xs bg-background"
                         />
                       </div>
 
@@ -2238,7 +2378,7 @@ export function TravelPackageForm({
                           type="date"
                           value={opt.departure_date}
                           onChange={(e) => handleUpdateDeparture(opt.id, { departure_date: e.target.value })}
-                          className="h-10 rounded-lg text-xs bg-background font-mono"
+                          className="h-11 rounded-lg text-xs bg-background font-mono"
                         />
                       </div>
 
@@ -2248,7 +2388,7 @@ export function TravelPackageForm({
                           type="date"
                           value={opt.return_date}
                           onChange={(e) => handleUpdateDeparture(opt.id, { return_date: e.target.value })}
-                          className="h-10 rounded-lg text-xs bg-background font-mono"
+                          className="h-11 rounded-lg text-xs bg-background font-mono"
                         />
                       </div>
 
@@ -2260,7 +2400,7 @@ export function TravelPackageForm({
                             handleUpdateDeparture(opt.id, { status: val })
                           }
                         >
-                          <SelectTrigger className="h-10 rounded-lg text-xs bg-background">
+                          <SelectTrigger className="h-11 rounded-lg text-xs bg-background">
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
@@ -2272,12 +2412,108 @@ export function TravelPackageForm({
                           </SelectContent>
                         </Select>
                       </div>
+
+                      <div className="space-y-1">
+                        <Label className="text-2xs font-medium text-muted-foreground">Horário de Saída</Label>
+                        <Input
+                          type="time"
+                          value={opt.departure_time || ""}
+                          onChange={(e) => handleUpdateDeparture(opt.id, { departure_time: e.target.value })}
+                          className="h-11 rounded-lg text-xs bg-background font-mono"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <Label className="text-2xs font-medium text-muted-foreground">Vagas Disponíveis</Label>
+                        <Input
+                          type="number"
+                          min={0}
+                          value={opt.available_seats ?? ""}
+                          onChange={(e) =>
+                            handleUpdateDeparture(opt.id, {
+                              available_seats: e.target.value === "" ? undefined : Math.max(0, Number(e.target.value)),
+                            })
+                          }
+                          placeholder="Ex: 12"
+                          className="h-11 rounded-lg text-xs bg-background font-mono"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <Label className="text-2xs font-medium text-muted-foreground">Preço Específico (R$)</Label>
+                        <Input
+                          type="number"
+                          step="0.01"
+                          value={opt.price_override_cents ? opt.price_override_cents / 100 : ""}
+                          onChange={(e) => {
+                            const val = parseFloat(e.target.value || "0");
+                            handleUpdateDeparture(opt.id, {
+                              price_override_cents: val > 0 ? Math.round(val * 100) : undefined,
+                            });
+                          }}
+                          placeholder="Opcional"
+                          className="h-11 rounded-lg text-xs bg-background font-mono"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <Label className="text-2xs font-medium text-muted-foreground">Observação</Label>
+                        <Input
+                          value={opt.notes || ""}
+                          onChange={(e) => handleUpdateDeparture(opt.id, { notes: e.target.value })}
+                          placeholder="Ex: Voo direto saindo de GRU"
+                          className="h-11 rounded-lg text-xs bg-background"
+                        />
+                      </div>
                     </div>
                   </div>
                 ))}
               </div>
             )}
           </div>
+
+          {/* Vínculo com Grupo / Excursão (Mapa de Poltronas & Embarque) */}
+          {agencyGroupTours.length > 0 && (
+            <div className="bg-card rounded-lg p-5 space-y-3 border border-border/70">
+              <div className="flex items-center justify-between pb-2 border-b border-border/40">
+                <span className="text-xs font-bold uppercase tracking-wider text-foreground">
+                  Vínculo com Grupo / Excursão
+                </span>
+                {(value as any).linked_group_tour_id && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => onChange({ ...value, linked_group_tour_id: null } as any)}
+                    className="h-11 min-h-11 text-xs text-muted-foreground hover:text-destructive cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    Desvincular
+                  </Button>
+                )}
+              </div>
+              <Select
+                value={(value as any).linked_group_tour_id || "none"}
+                onValueChange={(val) =>
+                  onChange({
+                    ...value,
+                    linked_group_tour_id: val === "none" ? null : val,
+                  } as any)
+                }
+              >
+                <SelectTrigger className="h-11 rounded-lg text-xs bg-background">
+                  <SelectValue placeholder="Vincular a uma excursão/grupo com mapa de poltronas..." />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Sem vínculo (Pacote avulso)</SelectItem>
+                  {agencyGroupTours.map((gt: any) => (
+                    <SelectItem key={gt.id} value={gt.id}>
+                      {gt.title} {gt.departureDate ? `(${gt.departureDate})` : ""}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
 
           <TravelPackageMultiFlightsSection value={value} onChange={onChange} />
           <TravelPackageCruisesSection value={value} onChange={onChange} />
@@ -2291,13 +2527,13 @@ export function TravelPackageForm({
       {showTarifas && (
         <div className="space-y-6">
           {/* Preço Base de Vitrine */}
-          <div className="bg-card rounded-lg p-5 space-y-4 border border-border/70 shadow-2xs">
+          <div className="bg-card rounded-lg p-5 space-y-4 border border-border/70">
             <div className="flex items-center justify-between pb-2 border-b border-border/40">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-foreground">
                 <DollarSign className="size-4 text-primary" />
                 <span>Preço Base do Pacote (Por Pessoa em Apto Duplo)</span>
               </div>
-              <Badge variant="outline" className="text-2xs font-mono text-emerald-600 bg-emerald-500/10 border-emerald-500/20">
+              <Badge variant="outline" className="text-2xs font-mono text-primary bg-primary/10 border-primary/20">
                 Moeda: Real (BRL)
               </Badge>
             </div>
@@ -2313,7 +2549,11 @@ export function TravelPackageForm({
                     value={formValues?.compare_at_cents ? formValues.compare_at_cents / 100 : ""}
                     onChange={(e) => {
                       const cents = Math.round(parseFloat(e.target.value || "0") * 100);
-                      if (onPriceChange) onPriceChange(cents);
+                      if (onComparePriceChange) {
+                        onComparePriceChange(cents);
+                      } else if (setValue) {
+                        setValue("compare_at_cents", cents);
+                      }
                     }}
                     placeholder="0,00 (Preço riscado anterior)"
                     className="h-11 pl-9 rounded-lg text-sm bg-background font-mono"

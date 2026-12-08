@@ -54,6 +54,9 @@ export interface SectionPolicyPayload {
   issuedAt?: string | null;
   cancellationDeadline?: string | null;
   agencyPenaltyPct?: number;
+  flightCostCents?: number;
+  hotelCostCents?: number;
+  transferCostCents?: number;
 }
 
 function getCategoryIcon(category: PolicySectionCategory) {
@@ -232,34 +235,43 @@ export function TripPoliciesAndPenaltyModal({
   policy: SectionPolicyPayload | null;
 }) {
   const [showSimulator, setShowSimulator] = useState(false);
+  const [simulatedDate, setSimulatedDate] = useState(() => new Date().toISOString().slice(0, 10));
 
   const simulationResult = useMemo(() => {
     if (!policy || !policy.totalPackageCents || policy.totalPackageCents <= 0) return null;
-    const nowIso = new Date().toISOString();
-    const issuedIso = policy.issuedAt || nowIso;
+    const requestedIso = simulatedDate
+      ? `${simulatedDate}T12:00:00Z`
+      : new Date().toISOString();
+    const issuedIso = policy.issuedAt || new Date().toISOString();
     const depDate =
       policy.departureDate && /^\d{4}-\d{2}-\d{2}/.test(policy.departureDate)
         ? policy.departureDate.slice(0, 10)
         : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
     const tiers = policy.penaltyTiers || [];
-    const nowMs = Date.now();
-    const activeTier = tiers.find((t) => resolveTierStatus(t, nowMs) === "active");
+    const simMs = new Date(requestedIso).getTime();
+    const activeTier = tiers.find((t) => resolveTierStatus(t, simMs) === "active");
     const fixedPenaltyFromTier =
       activeTier?.penalty_type === "fixed" && activeTier.penalty_cents
         ? activeTier.penalty_cents
         : 0;
 
     const total = policy.totalPackageCents;
-    const airCents = Math.round(total * 0.4);
-    const hotelCents = Math.round(total * 0.45);
-    const transferCents = Math.max(0, total - airCents - hotelCents);
+    const hasExplicitBreakdown =
+      (policy.flightCostCents && policy.flightCostCents > 0) ||
+      (policy.hotelCostCents && policy.hotelCostCents > 0) ||
+      (policy.transferCostCents && policy.transferCostCents > 0);
+    const airCents = hasExplicitBreakdown ? (policy.flightCostCents || 0) : Math.round(total * 0.4);
+    const hotelCents = hasExplicitBreakdown ? (policy.hotelCostCents || 0) : Math.round(total * 0.45);
+    const transferCents = hasExplicitBreakdown
+      ? (policy.transferCostCents || 0)
+      : Math.max(0, total - airCents - hotelCents);
 
     return {
       calc: calculateTripCancellationPenalties({
         totalPackageCents: total,
         issuedAt: issuedIso,
-        requestedAt: nowIso,
+        requestedAt: requestedIso,
         departureDate: depDate,
         flights: {
           baseFareCents: Math.round(airCents * 0.85),
@@ -281,7 +293,7 @@ export function TripPoliciesAndPenaltyModal({
       }),
       activeTier,
     };
-  }, [policy]);
+  }, [policy, simulatedDate]);
 
   if (!policy) return null;
 
@@ -384,16 +396,25 @@ export function TripPoliciesAndPenaltyModal({
 
         {showSimulator && simulationResult && (
           <div className="p-4 rounded-xl border border-destructive/30 bg-destructive/5 space-y-3 text-xs">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <AlertTriangle className="size-4 text-destructive shrink-0" />
                 <span className="font-bold text-foreground">
-                  Simulação de Cancelamento na Data de Hoje
+                  Simulação de Cancelamento
                 </span>
               </div>
-              <Badge variant="outline" className="font-mono text-2xs">
-                Total Pacote: {formatMoney(simulationResult.calc.totalPackageCents)}
-              </Badge>
+              <div className="flex items-center gap-2">
+                <label htmlFor="sim-cancel-date" className="text-muted-foreground font-semibold">
+                  Data simulada:
+                </label>
+                <input
+                  id="sim-cancel-date"
+                  type="date"
+                  value={simulatedDate}
+                  onChange={(e) => setSimulatedDate(e.target.value)}
+                  className="h-11 min-h-11 px-3 rounded-lg border border-border bg-background text-foreground font-mono text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                />
+              </div>
             </div>
 
             <div className="space-y-2 divide-y divide-border/50">
@@ -468,5 +489,296 @@ export function SectionPolicyInfoButton({
       <Info className="size-4 text-primary shrink-0" />
       <span>{label}</span>
     </Button>
+  );
+}
+
+export interface TripPoliciesWorkspaceTabProps {
+  tariffRules?: {
+    cancellation_deadline?: string | null;
+    cancellation_penalty?: string | null;
+    cancel_penalty_text?: string | null;
+    change_fee?: string | null;
+    baggage_rules?: string | null;
+    baggage_allowance_summary?: string | null;
+    observations?: string | null;
+    hotel_policies?: string | null;
+    air_policies?: string | null;
+    transfer_tour_policies?: string | null;
+    car_rental_policies?: string | null;
+    general_operator_policies?: string | null;
+    minor_travel_policy?: string | null;
+    local_hotel_fees?: string | null;
+    online_checkin_url?: string | null;
+    booking_emission_deadline?: string | null;
+    agency_penalty_pct?: number | null;
+    penalty_tiers?: PolicyPenaltyTier[] | null;
+  } | null;
+  totalPackageCents?: number;
+  departureDate?: string | null;
+  issuedAt?: string | null;
+  flightCostCents?: number;
+  hotelCostCents?: number;
+  transferCostCents?: number;
+}
+
+export function TripPoliciesWorkspaceTab({
+  tariffRules,
+  totalPackageCents = 0,
+  departureDate,
+  issuedAt,
+  flightCostCents = 0,
+  hotelCostCents = 0,
+  transferCostCents = 0,
+}: TripPoliciesWorkspaceTabProps) {
+  const [simulatedDate, setSimulatedDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const agencyPct = tariffRules?.agency_penalty_pct ?? 30;
+  const tiers = Array.isArray(tariffRules?.penalty_tiers) ? tariffRules.penalty_tiers : [];
+
+  const simulation = useMemo(() => {
+    if (!totalPackageCents || totalPackageCents <= 0) return null;
+    const requestedIso = simulatedDate ? `${simulatedDate}T12:00:00Z` : new Date().toISOString();
+    const depDate =
+      departureDate && /^\d{4}-\d{2}-\d{2}/.test(departureDate)
+        ? departureDate.slice(0, 10)
+        : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const simMs = new Date(requestedIso).getTime();
+    const activeTier = tiers.find((t) => resolveTierStatus(t, simMs) === "active");
+    const fixedFromTier =
+      activeTier?.penalty_type === "fixed" && activeTier.penalty_cents
+        ? activeTier.penalty_cents
+        : 0;
+    const hasExplicit = flightCostCents > 0 || hotelCostCents > 0 || transferCostCents > 0;
+    const airCents = hasExplicit ? flightCostCents : Math.round(totalPackageCents * 0.4);
+    const hotelCents = hasExplicit ? hotelCostCents : Math.round(totalPackageCents * 0.45);
+    const transferCents = hasExplicit
+      ? transferCostCents
+      : Math.max(0, totalPackageCents - airCents - hotelCents);
+
+    return calculateTripCancellationPenalties({
+      totalPackageCents,
+      issuedAt: issuedAt || new Date().toISOString(),
+      requestedAt: requestedIso,
+      departureDate: depDate,
+      flights: {
+        baseFareCents: Math.round(airCents * 0.85),
+        boardingTaxesCents: Math.round(airCents * 0.15),
+        isRefundableFare: false,
+        airlineCancellationPenaltyCents: 0,
+      },
+      hotel: {
+        totalHotelCents: hotelCents,
+        freeCancellationUntil: tariffRules?.cancellation_deadline || null,
+        penaltyIfAfterDeadlineCents: fixedFromTier || hotelCents,
+        isNonRefundableRate: activeTier?.penalty_type === "full",
+      },
+      transfers: {
+        totalTransferCents: transferCents,
+      },
+      agencyServiceFeePct: agencyPct,
+      operatorRefundFeePct: 15,
+    });
+  }, [
+    totalPackageCents,
+    simulatedDate,
+    departureDate,
+    issuedAt,
+    tiers,
+    flightCostCents,
+    hotelCostCents,
+    transferCostCents,
+    tariffRules?.cancellation_deadline,
+    agencyPct,
+  ]);
+
+  const sections = [
+    {
+      id: "hotel",
+      title: "Hospedagem & Check-in",
+      icon: Hotel,
+      text: tariffRules?.hotel_policies,
+      extraUrl: tariffRules?.online_checkin_url,
+    },
+    {
+      id: "air",
+      title: "Aéreo, Bagagem & ANAC",
+      icon: Plane,
+      text: [
+        tariffRules?.air_policies,
+        tariffRules?.baggage_rules || tariffRules?.baggage_allowance_summary,
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    },
+    {
+      id: "transfer",
+      title: "Receptivos, Transfers & Passeios",
+      icon: Car,
+      text: tariffRules?.transfer_tour_policies,
+    },
+    {
+      id: "car",
+      title: "Locação de Veículos",
+      icon: Compass,
+      text: tariffRules?.car_rental_policies,
+    },
+    {
+      id: "minors",
+      title: "Menores (ECA) & Taxas Locais",
+      icon: ShieldAlert,
+      text: [tariffRules?.minor_travel_policy, tariffRules?.local_hotel_fees]
+        .filter(Boolean)
+        .join("\n\n"),
+    },
+    {
+      id: "operator",
+      title: "Operadora, Multas & Condições Gerais",
+      icon: ShieldCheck,
+      text: [
+        tariffRules?.general_operator_policies,
+        tariffRules?.cancellation_penalty || tariffRules?.cancel_penalty_text,
+        tariffRules?.observations,
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
+    },
+  ].filter((s) => Boolean(s.text && s.text.trim()));
+
+  return (
+    <div className="space-y-6">
+      <PenaltyMiniTimer
+        tiers={tiers}
+        agencyPenaltyPct={agencyPct}
+        totalPackageCents={totalPackageCents}
+      />
+
+      {simulation && (
+        <div className="p-4 rounded-xl border border-border bg-card space-y-4 text-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Calculator className="size-4 text-primary shrink-0" />
+              <div>
+                <h3 className="text-sm font-bold text-foreground">
+                  Calculadora Automática de Prazos e Multas
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  Simule o impacto de um cancelamento ou alteração em qualquer data.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <label htmlFor="tab-sim-date" className="text-xs font-semibold text-muted-foreground whitespace-nowrap">
+                Simular em:
+              </label>
+              <input
+                id="tab-sim-date"
+                type="date"
+                value={simulatedDate}
+                onChange={(e) => setSimulatedDate(e.target.value)}
+                className="h-11 min-h-11 px-3 rounded-lg border border-border bg-background text-foreground font-mono text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="p-3 rounded-lg bg-muted/30 border border-border/60 space-y-1">
+              <span className="text-muted-foreground block">Valor Total do Pacote</span>
+              <span className="text-base font-bold font-mono text-foreground">
+                {formatMoney(simulation.totalPackageCents)}
+              </span>
+            </div>
+            <div className="p-3 rounded-lg bg-destructive/5 border border-destructive/30 space-y-1">
+              <span className="text-muted-foreground block">Retenções & Multas Estimadas</span>
+              <span className="text-base font-bold font-mono text-destructive">
+                - {formatMoney(simulation.totalPenaltiesAndRetentionsCents)}
+              </span>
+            </div>
+            <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 space-y-1">
+              <span className="text-muted-foreground block">Reembolso Líquido Estimado</span>
+              <span className="text-base font-bold font-mono text-emerald-600 dark:text-emerald-400">
+                {formatMoney(simulation.refundableToCustomerCents)}
+              </span>
+            </div>
+          </div>
+
+          <div className="space-y-2 divide-y divide-border/50">
+            <div className="flex items-center justify-between pt-1">
+              <span className="text-muted-foreground">
+                Multa Contratual da Agência ({agencyPct}% prestação de serviço)
+              </span>
+              <span className="font-mono font-bold text-foreground">
+                - {formatMoney(simulation.agencyRetainedServiceCents)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between pt-2">
+              <span className="text-muted-foreground">
+                Aéreo {simulation.isAnac24hFlightExemptionApplied ? "(Isento 24h ANAC)" : "(Tarifa base)"}
+              </span>
+              <span className="font-mono font-bold text-foreground">
+                - {formatMoney(simulation.flightPenaltyCents)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between pt-2">
+              <span className="text-muted-foreground">
+                Hospedagem {simulation.isHotelFreeCancellationActive ? "(Dentro do prazo gratuito)" : "(Após prazo/não reembolsável)"}
+              </span>
+              <span className="font-mono font-bold text-foreground">
+                - {formatMoney(simulation.hotelPenaltyCents)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between pt-2">
+              <span className="text-muted-foreground">Transfers & Terrestres</span>
+              <span className="font-mono font-bold text-foreground">
+                - {formatMoney(simulation.transferPenaltyCents)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between pt-2">
+              <span className="text-muted-foreground">Taxa Administrativa da Operadora</span>
+              <span className="font-mono font-bold text-foreground">
+                - {formatMoney(simulation.operatorAdministrativeFeeCents)}
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {sections.length > 0 ? (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {sections.map((sec) => {
+            const Icon = sec.icon;
+            return (
+              <div key={sec.id} className="p-4 rounded-xl border border-border bg-card space-y-2">
+                <div className="flex items-center gap-2 pb-2 border-b border-border/60">
+                  <Icon className="size-4 text-primary shrink-0" />
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">
+                    {sec.title}
+                  </h4>
+                </div>
+                <p className="text-xs text-muted-foreground whitespace-pre-line break-words leading-relaxed">
+                  {sec.text}
+                </p>
+                {sec.extraUrl && (
+                  <a
+                    href={sec.extraUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-2 h-11 min-h-11 px-3 rounded-lg border border-border bg-muted/30 text-xs font-semibold text-primary hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    Abrir Check-in Online do Hotel
+                  </a>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="p-8 rounded-xl border border-border bg-card text-center space-y-2">
+          <ShieldCheck className="size-8 mx-auto text-muted-foreground" />
+          <p className="text-sm font-bold text-foreground">Nenhuma política específica importada ainda</p>
+          <p className="text-xs text-muted-foreground">
+            Importe a confirmação ou contrato da operadora via OCR para exibir prazos de hotel, aéreo, receptivos e multas.
+          </p>
+        </div>
+      )}
+    </div>
   );
 }

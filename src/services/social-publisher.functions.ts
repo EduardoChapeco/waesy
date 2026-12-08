@@ -45,10 +45,9 @@ export const listSocialPosts = createServerFn({ method: "GET" })
   .handler(async ({ data }): Promise<SocialPostDTO[]> => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
-    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"]);
-
     const targetStoreId = data?.storeId || identity.store_id;
     if (!targetStoreId) throw new Error("Loja não identificada.");
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"], targetStoreId);
 
     let query = supabase
       .from("store_social_posts")
@@ -96,10 +95,9 @@ export const createSocialPost = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
-    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"]);
-
     const targetStoreId = data.storeId || identity.store_id;
     if (!targetStoreId) throw new Error("Loja não identificada.");
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"], targetStoreId);
 
     const { data: post, error } = await supabase
       .from("store_social_posts")
@@ -147,10 +145,9 @@ export const updateSocialPost = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
-    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"]);
-
     const targetStoreId = data.storeId || identity.store_id;
     if (!targetStoreId) throw new Error("Loja não identificada.");
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"], targetStoreId);
 
     // Garante que o post pertence à loja antes de editar
     const { data: existing } = await supabase
@@ -195,10 +192,9 @@ export const scheduleSocialPost = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
-    assertStoreAccess(identity, ["owner", "admin"]);
-
     const targetStoreId = data.storeId || identity.store_id;
     if (!targetStoreId) throw new Error("Loja não identificada.");
+    assertStoreAccess(identity, ["owner", "admin"], targetStoreId);
 
     const scheduledDate = new Date(data.scheduledAt);
     if (scheduledDate <= new Date()) {
@@ -242,10 +238,9 @@ export const publishSocialPost = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
-    assertStoreAccess(identity, ["owner", "admin"]);
-
     const targetStoreId = data.storeId || identity.store_id;
     if (!targetStoreId) throw new Error("Loja não identificada.");
+    assertStoreAccess(identity, ["owner", "admin"], targetStoreId);
 
     const { data: post } = await supabase
       .from("store_social_posts")
@@ -321,10 +316,9 @@ export const deleteSocialPost = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
-    assertStoreAccess(identity, ["owner", "admin"]);
-
     const targetStoreId = data.storeId || identity.store_id;
     if (!targetStoreId) throw new Error("Loja não identificada.");
+    assertStoreAccess(identity, ["owner", "admin"], targetStoreId);
 
     const { error } = await supabase
       .from("store_social_posts")

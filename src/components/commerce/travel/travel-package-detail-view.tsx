@@ -49,8 +49,10 @@ export function TravelPackageDetailView({
   const hasRichBlueprintData = Boolean(
     (packageData as any)?.web_page_config ||
       (Array.isArray((packageData as any)?.hotels) && (packageData as any).hotels.length > 0) ||
+      (Array.isArray((packageData as any)?.flights) && (packageData as any).flights.length > 0) ||
       (Array.isArray((packageData as any)?.transfers) && (packageData as any).transfers.length > 0) ||
-      (Array.isArray((packageData as any)?.tours) && (packageData as any).tours.length > 0),
+      (Array.isArray((packageData as any)?.tours) && (packageData as any).tours.length > 0) ||
+      (Array.isArray((packageData as any)?.cruises) && (packageData as any).cruises.length > 0),
   );
   const [layoutMode, setLayoutMode] = useState<"editorial" | "classic">(
     hasRichBlueprintData ? "editorial" : "classic",
@@ -121,15 +123,26 @@ export function TravelPackageDetailView({
  mediaUrls[0] ||
  "";
 
-  const hasResort = Boolean(resort?.name || packageData?.resort?.name || (packageData as any)?.hotel_name || (packageData as any)?.hotel_details);
+  const destLat = Number(destination?.map_coordinates?.latitude ?? destination?.latitude ?? destination?.lat ?? 0);
+  const destLng = Number(destination?.map_coordinates?.longitude ?? destination?.longitude ?? destination?.lng ?? 0);
+  const hasDestCoords = Number.isFinite(destLat) && Number.isFinite(destLng) && destLat !== 0 && destLng !== 0;
+
+  const hasResort = Boolean(
+    resort?.name ||
+    packageData?.resort?.name ||
+    (packageData as any)?.hotel_name ||
+    (packageData as any)?.hotel_details ||
+    (Array.isArray((packageData as any)?.hotels) && (packageData as any).hotels.length > 0)
+  );
   const hasItinerary = Boolean(itineraryDays && itineraryDays.length > 0);
   const hasExplore = Boolean(
     flightDetails?.flight_number_out ||
     flightDetails?.departure_time_out ||
     flightDetails?.bus_company ||
     flightDetails?.meeting_point ||
+    (Array.isArray((packageData as any)?.flights) && (packageData as any).flights.length > 0) ||
     (Array.isArray(departureOptions) && departureOptions.length > 0) ||
-    (destination?.latitude && destination?.longitude) ||
+    hasDestCoords ||
     (packageData as any)?.payment_conditions
   );
 
@@ -187,21 +200,23 @@ export function TravelPackageDetailView({
 
   const mapMarkers = useMemo((): MapMarkerItem[] => {
     const list: MapMarkerItem[] = [];
-    if (destination.lat && destination.lng) {
+    if (hasDestCoords) {
       list.push({
         id: "dest-center",
-        lat: Number(destination.lat),
-        lng: Number(destination.lng),
+        lat: destLat,
+        lng: destLng,
         title: destination.name || productTitle,
         category: "Destino Principal",
         kind: "destination",
       });
     }
-    if (resort.lat && resort.lng) {
+    const rLat = Number(resort?.map_coordinates?.latitude ?? resort?.latitude ?? resort?.lat ?? 0);
+    const rLng = Number(resort?.map_coordinates?.longitude ?? resort?.longitude ?? resort?.lng ?? 0);
+    if (Number.isFinite(rLat) && Number.isFinite(rLng) && rLat !== 0 && rLng !== 0) {
       list.push({
         id: "resort-stay",
-        lat: Number(resort.lat),
-        lng: Number(resort.lng),
+        lat: rLat,
+        lng: rLng,
         title: resort.name || "Hospedagem",
         category: "Hospedagem",
         kind: "hotel",
@@ -472,28 +487,39 @@ export function TravelPackageDetailView({
  <h1 className="text-2xl sm:text-3xl font-serif font-bold text-primary-foreground tracking-tight ">
  {destination.name || productTitle}
  </h1>
+ {(resort.name || destination.description) && (
  <p className="text-xs sm:text-sm text-primary-foreground/90 mt-1 max-w-md line-clamp-2 leading-relaxed">
- {resort.name || "Experiência completa com hospedagem, lazer e atrações locais."}
+ {resort.name || destination.description}
  </p>
+ )}
  </div>
  </div>
 
- {/* Destaques em Círculos Visuais (Apenas se cadastrados) */}
+ {/* Destaques em Círculos Visuais (Apenas se cadastrados com imagem válida) */}
  {((packageData?.story_highlights && packageData.story_highlights.length > 0) || (resort.highlights && resort.highlights.length > 0)) && (
  <section className="w-full pt-1 pb-2 overflow-x-auto scroll-area-carousel no-scrollbar">
  <div className="flex gap-4 px-4 sm:px-6">
- {(packageData?.story_highlights || resort.highlights || []).map((hl: any) => (
- <div key={hl.id} className="flex flex-col items-center gap-2 shrink-0 cursor-pointer group">
- <div className="size-16 sm:size-18 rounded-full p-1 bg-border group-hover:bg-primary/40 group-hover:scale-105 transition-transform shadow-2xs">
- <div className="size-full rounded-full bg-background p-1 overflow-hidden">
- <img src={hl.imageUrl || hl.image} alt={hl.label || hl.title || "Destaque"} className="size-full object-cover rounded-full" />
+ {(packageData?.story_highlights || resort.highlights || []).filter((hl: any) => hl && (hl.label || hl.title || hl.imageUrl || hl.image)).map((hl: any) => {
+   const imgSrc = hl.imageUrl || hl.image;
+   return (
+ <div key={hl.id || hl.label} className="flex flex-col items-center gap-2 shrink-0 group">
+ <div className="size-16 sm:size-18 rounded-full p-1 bg-border group-hover:bg-primary/40 transition-colors">
+ <div className="size-full rounded-full bg-background p-1 overflow-hidden flex items-center justify-center">
+ {imgSrc ? (
+ <img src={imgSrc} alt={hl.label || hl.title || "Destaque"} className="size-full object-cover rounded-full" />
+ ) : (
+ <span className="text-xs font-bold text-muted-foreground uppercase">
+   {(hl.label || hl.title || "?").slice(0, 2)}
+ </span>
+ )}
  </div>
  </div>
  <span className="text-xs font-medium text-foreground tracking-tight text-center max-w-16 truncate">
  {hl.label || hl.title}
  </span>
  </div>
- ))}
+   );
+ })}
  </div>
  </section>
  )}
@@ -783,81 +809,23 @@ export function TravelPackageDetailView({
  </div>
  </div>
 
- {/* Card de Condição Comercial & Preço */}
- <div className="bg-card border border-border/70 rounded-lg p-4 flex items-center justify-between shadow-2xs">
- <div className="space-y-1">
- <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
- {totalCents > 0
- ? maxInstallments > 0
- ? feeFreeInstallments >= maxInstallments
- ? "Parcelamento sem juros"
- : `Parcelamento facilitado (${feeFreeInstallments}x sem juros)`
- : "Pagamento à Vista"
- : "Condição Comercial"}
- </span>
- <div className="flex items-baseline gap-1">
- {totalCents > 0 ? (
- maxInstallments > 0 ? (
- <>
- <span className="text-xl font-bold text-foreground">{maxInstallments}x</span>
- <span className="text-sm font-bold text-foreground">{formattedInstallment}</span>
- </>
- ) : (
- <span className="text-xl font-bold text-foreground tracking-tight">{formattedTotal}</span>
- )
- ) : (
- <span className="text-lg font-bold text-foreground">Sob Consulta</span>
- )}
- </div>
- <div className="flex items-center gap-2 text-xs text-muted-foreground">
- {totalCents > 0 ? (
- <>
- {maxInstallments > 0 && <span>Total: {formattedTotal}</span>}
- {pixDiscountPercent > 0 && (
- <span className="text-emerald-600 font-semibold">
- {maxInstallments > 0 ? "• " : ""}{formattedPixTotal} à vista no PIX ({pixDiscountPercent}% OFF)
- </span>
- )}
- </>
- ) : (
- <span>Consulte datas e tarifas com os consultores</span>
- )}
- </div>
- </div>
- {applyDepositRule && depositBalancePlan.depositPercent > 0 ? (
-   <div className="text-right space-y-1">
-     <span className="text-xs font-mono font-bold text-primary block">
-       Sinal {depositBalancePlan.depositPercent}%: {formatMoney(depositBalancePlan.depositCents)}
-     </span>
-     {totalCents > 0 && (
-       <span className="text-2xs text-muted-foreground font-mono block">
-         Saldo: {formatMoney(depositBalancePlan.balanceCents)}
-         {fullPaymentBeforeDeparture ? " · Quitação até o embarque" : ""}
-       </span>
-     )}
-   </div>
- ) : totalCents > 0 ? (
- <span className="text-xs font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
- Melhor Tarifa
- </span>
- ) : null}
- </div>
-
  {/* Grid 3x3 de Fotos das Acomodações (Apenas se houver fotos) */}
- {gallery.length > 0 && (
+ {((Array.isArray(resort.photos) && resort.photos.length > 0 ? resort.photos : gallery)).length > 0 && (
  <div className="space-y-2">
  <div className="flex items-center justify-between">
  <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
  Fotos da Estrutura
  </h4>
- <span className="text-xs text-muted-foreground font-mono">{gallery.length} fotos</span>
+ <span className="text-xs text-muted-foreground font-mono">
+   {(Array.isArray(resort.photos) && resort.photos.length > 0 ? resort.photos : gallery).length} fotos
+ </span>
  </div>
  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 rounded-lg overflow-hidden border border-border/50">
- {gallery.slice(0, 6).map((imgUrl: string, i: number) => (
+ {(Array.isArray(resort.photos) && resort.photos.length > 0 ? resort.photos : gallery).slice(0, 6).map((imgUrl: string, i: number) => (
  <div key={i} className="aspect-square bg-muted/40 overflow-hidden group">
  <img
  src={imgUrl}
- alt="Resort"
+ alt={resort.name || "Hospedagem"}
  className="size-full object-cover group-hover:scale-105 transition-transform duration-300"
  />
  </div>
@@ -1296,7 +1264,7 @@ export function TravelPackageDetailView({
  )}
 
  {/* ─── RESUMO MULTIMODAL MISTO ─── */}
- {transportType === "misto" && flightDetails.mixed_transport_summary && (
+ {isCombo && flightDetails.mixed_transport_summary && (
  <div className="p-3 rounded-lg bg-primary/5 border border-primary/20 text-xs text-foreground/90 leading-relaxed">
  <span className="font-bold text-primary block mb-1">Roteiro Multimodal Combinado:</span>
  {flightDetails.mixed_transport_summary}
@@ -1325,22 +1293,30 @@ export function TravelPackageDetailView({
  </div>
  )}
 
+ {(flightDetails.baggage_included !== false || flightDetails.transfer_included === true) && (
  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 border-t border-border/40 text-xs">
+ {flightDetails.baggage_included !== false && (
  <div className="flex items-center gap-2 text-muted-foreground">
  <Luggage className="size-3.5 text-primary" />
  <span>
  {isBus
  ? "Bagagem de Bordo + Bagageiro inclusos"
  : isCruise
- ? "Franquia Livre de Bagagens Marítimas"
- : "Bagagem Despachada 23kg inclusa"}
+ ? "Franquia de Bagagem Marítima"
+ : flightDetails.baggage_included
+   ? "Bagagem de mão (10kg) inclusa"
+   : "Consulte franquia de bagagem"}
  </span>
  </div>
+ )}
+ {flightDetails.transfer_included === true && (
  <div className="flex items-center gap-2 text-muted-foreground">
  <Car className="size-3.5 text-primary" />
  <span>Transfer In/Out Incluso</span>
  </div>
+ )}
  </div>
+ )}
  </div>
 
  {/* Datas & Saídas Confirmadas (Opções Disponíveis de Reserva) */}
@@ -1468,7 +1444,19 @@ export function TravelPackageDetailView({
  </main>
 
  {/* ── 3. Barra Fixa Inferior de Conversão (Bottom Booking Bar Dinâmica & Bilateral) ── */}
- <footer className={cn("fixed bottom-0 z-30 bg-background border-t border-border p-3 sm:p-4 pb-safe", isCompact ? "left-0 right-0" : "left-1/2 -translate-x-1/2 w-full max-w-4xl rounded-t-lg border-x")}>
+ <footer
+   className={cn(
+     "bg-background border-t border-border p-3 sm:p-4 pb-safe",
+     isInteractivePreview
+       ? "sticky bottom-0 z-20 w-full"
+       : cn(
+           "fixed bottom-0 z-30",
+           isCompact
+             ? "left-0 right-0"
+             : "left-1/2 -translate-x-1/2 w-full max-w-4xl rounded-t-lg border-x"
+         )
+   )}
+ >
  <div className="max-w-4xl mx-auto flex items-center justify-between gap-3">
  <div className="flex flex-col">
  <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">

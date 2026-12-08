@@ -122,6 +122,7 @@ export interface TripAggregateDTO {
  vouchers: TourismVoucherDTO[];
  officialDocuments?: any[];
  boletos?: any[];
+ paymentSplits?: any[];
  store: {
  id: string;
  name: string;
@@ -412,7 +413,7 @@ export const getTripAggregate = createServerFn({ method: "GET" })
  throw new Error("Acesso negado a viagem de outra loja.");
  }
 
- const [paxRes, confRes, vouchersRes, contractRes, docsRes, boletosRes] = await Promise.all([
+ const [paxRes, confRes, vouchersRes, contractRes, docsRes, boletosRes, splitsRes] = await Promise.all([
  supabase.from("trip_passengers").select("*").eq("store_id", trip.store_id).eq("trip_id", data.tripId),
  supabase.from("trip_confirmation_items").select("*").eq("store_id", trip.store_id).eq("trip_id", data.tripId).order("service_date", { ascending: true }),
  supabase.from("tourism_vouchers").select("*").eq("store_id", trip.store_id).eq("trip_id", data.tripId).order("created_at", { ascending: false }),
@@ -421,6 +422,7 @@ export const getTripAggregate = createServerFn({ method: "GET" })
    : supabase.from("travel_contracts").select("*").eq("store_id", trip.store_id).eq("trip_id", data.tripId).order("created_at", { ascending: false }).limit(1).maybeSingle(),
  supabase.from("travel_trip_official_documents").select("*").eq("store_id", trip.store_id).eq("trip_id", data.tripId).order("created_at", { ascending: false }),
  supabase.from("travel_trip_installment_boletos").select("*").eq("store_id", trip.store_id).eq("trip_id", data.tripId).order("installment_number", { ascending: true }),
+ supabase.from("travel_trip_payment_splits").select("*").eq("store_id", trip.store_id).eq("trip_id", data.tripId).order("created_at", { ascending: true }),
  ]);
 
  for (const [label, result] of [
@@ -486,6 +488,7 @@ export const getTripAggregate = createServerFn({ method: "GET" })
  contract: resolvedContract,
  officialDocuments: docsRes?.data || [],
  boletos: boletosRes?.data || [],
+ paymentSplits: splitsRes?.data || [],
  store: {
  id: trip.stores?.id || trip.store_id,
  name: trip.stores?.name || "",
@@ -705,6 +708,22 @@ export const createManualTrip = createServerFn({ method: "POST" })
       operatorName: z.string().optional().nullable(),
       saleDate: z.string().optional().nullable(),
       generateContract: z.boolean().optional(),
+      tariffRules: z.record(z.string(), z.any()).optional().nullable(),
+      flights: z.array(z.record(z.string(), z.any())).optional().nullable(),
+      hotels: z.array(z.record(z.string(), z.any())).optional().nullable(),
+      transfers: z.array(z.record(z.string(), z.any())).optional().nullable(),
+      tours: z.array(z.record(z.string(), z.any())).optional().nullable(),
+      itinerary: z.array(z.record(z.string(), z.any())).optional().nullable(),
+      inclusions: z.array(z.string()).optional().nullable(),
+      exclusions: z.array(z.string()).optional().nullable(),
+      financialDetails: z.record(z.string(), z.any()).optional().nullable(),
+      passengers: z.array(z.object({
+        name: z.string(),
+        document: z.string().optional().nullable(),
+        birth_date: z.string().optional().nullable(),
+        email: z.string().optional().nullable(),
+        phone: z.string().optional().nullable(),
+      })).optional().nullable(),
     })
   )
   .handler(async ({ data }) => {
@@ -715,22 +734,56 @@ export const createManualTrip = createServerFn({ method: "POST" })
       throw new Error("A viagem pertence a outra loja; acesso negado.");
     }
 
+    // Buscar política oficial de multa da agência em agency_contract_cancellation_policies quando houver contrato ou tariffRules
+    let configuredAgencyFinePct = 30;
+    if (effectiveStoreId && (data.generateContract || data.tariffRules !== undefined)) {
+      try {
+        const { data: agencyPolicies } = await supabase
+          .from("agency_contract_cancellation_policies")
+          .select("default_fine_pct, is_default")
+          .eq("store_id", effectiveStoreId)
+          .order("is_default", { ascending: false })
+          .limit(3);
+        const list = Array.isArray(agencyPolicies) ? agencyPolicies : [];
+        const def = list.find((p: any) => Boolean(p?.is_default)) || list[0];
+        if (def && Number.isFinite(Number(def.default_fine_pct))) {
+          configuredAgencyFinePct = Number(def.default_fine_pct);
+        }
+      } catch {
+        // fallback silencioso
+      }
+    }
+
     const randInts = new Uint32Array(2);
     crypto.getRandomValues(randInts);
     const tripNumber = `TRIP-${new Date().getFullYear()}-${1000 + (randInts[0] % 9000)}`;
     const voucherCode = `VOUCH-${100000 + (randInts[1] % 900000)}`;
     const voucherToken = `vch_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
 
-    const flights = data.airlineName || data.flightLocator ? [{
-      airline_name: data.airlineName || "Companhia Aérea",
-      flight_number: data.flightLocator || "",
-      destination_iata: data.destinationCity,
-    }] : [];
+    const flights = Array.isArray(data.flights) && data.flights.length > 0
+      ? data.flights
+      : (data.airlineName || data.flightLocator ? [{
+          airline_name: data.airlineName || "Companhia Aérea",
+          flight_number: data.flightLocator || "",
+          destination_iata: data.destinationCity,
+        }] : []);
 
-    const hotels = data.hotelName ? [{
-      hotel_name: data.hotelName,
-      nights_count: 1,
-    }] : [];
+    const hotels = Array.isArray(data.hotels) && data.hotels.length > 0
+      ? data.hotels
+      : (data.hotelName ? [{
+          hotel_name: data.hotelName,
+          nights_count: 1,
+        }] : []);
+
+    const mergedTariffRules = data.tariffRules
+      ? {
+          ...data.tariffRules,
+          agency_penalty_pct:
+            typeof data.tariffRules.agency_penalty_pct === "number"
+              ? data.tariffRules.agency_penalty_pct
+              : configuredAgencyFinePct,
+        }
+      : { agency_penalty_pct: configuredAgencyFinePct };
 
     const { data: newTrip, error: tripInsertErr } = await supabase
       .from("tourism_trips")
@@ -753,12 +806,15 @@ export const createManualTrip = createServerFn({ method: "POST" })
         client_document: data.clientDocument || null,
         flights,
         hotels,
-        transfers: [],
-        tours: [],
+        transfers: Array.isArray(data.transfers) ? data.transfers : [],
+        tours: Array.isArray(data.tours) ? data.tours : [],
         insurance: {},
-        itinerary: [],
+        itinerary: Array.isArray(data.itinerary) ? data.itinerary : [],
         rooms: [],
-        includes: [],
+        includes: Array.isArray(data.inclusions) ? data.inclusions : [],
+        excludes: Array.isArray(data.exclusions) ? data.exclusions : [],
+        tariff_rules: mergedTariffRules,
+        financial_details: data.financialDetails || null,
         notes: [
           data.operatorName?.trim() ? `Operadora: ${data.operatorName.trim()}` : "",
           data.saleDate ? `Data da Venda: ${data.saleDate}` : "",
@@ -827,6 +883,43 @@ export const createManualTrip = createServerFn({ method: "POST" })
 
     let contractId: string | undefined;
     if (data.generateContract) {
+      const { buildMultiContractorContractMarkdown } = await import("@/lib/data/excelencia-tour-49-clauses-template");
+      const { data: storeInfo } = effectiveStoreId
+        ? await supabase.from("stores").select("name, cnpj, address, city").eq("id", effectiveStoreId).maybeSingle()
+        : { data: null as any };
+      const contractMd = buildMultiContractorContractMarkdown({
+        agency_legal_name: storeInfo?.name || "Agência de Viagens",
+        agency_fantasy_name: storeInfo?.name || "Agência de Viagens",
+        agency_cnpj: storeInfo?.cnpj || "A informar",
+        agency_address: storeInfo?.address || "Sede da Agência",
+        agency_city: storeInfo?.city || data.destinationCity,
+        agency_penalty_pct: configuredAgencyFinePct,
+        reservation_id: tripNumber,
+        operator_name: data.operatorName || "Operadora Parceira",
+        departure_date: data.travelStartDate || "A confirmar",
+        return_date: data.travelEndDate || "A confirmar",
+        services_included: Array.isArray(data.inclusions) && data.inclusions.length > 0
+          ? data.inclusions
+          : [data.title],
+        contractors: [{
+          name: data.clientName,
+          cpf: data.clientDocument || null,
+          phone: data.clientWhatsapp || null,
+          email: data.clientEmail || null,
+          payment_share_cents: data.totalCents || 0,
+        }],
+        passengers: (Array.isArray(data.passengers) && data.passengers.length > 0
+          ? data.passengers
+          : [{ name: data.clientName, document: data.clientDocument || null }]
+        ).map((p) => ({
+          name: p.name,
+          document: p.document || null,
+          birth_date: p.birth_date || null,
+        })),
+        total_cents: data.totalCents || 0,
+        payment_description: "Conforme condições acordadas na reserva e recibo anexo.",
+      });
+
       const { data: contractRow, error: contractErr } = await supabase
         .from("contracts")
         .insert({
@@ -847,6 +940,8 @@ export const createManualTrip = createServerFn({ method: "POST" })
             total_cents: data.totalCents || 0,
             sale_date: data.saleDate || null,
             operator_name: data.operatorName || null,
+            agency_penalty_pct: configuredAgencyFinePct,
+            template_id: "template-turismo-excelencia-49-clausulas",
           },
         })
         .select("id")
@@ -856,7 +951,7 @@ export const createManualTrip = createServerFn({ method: "POST" })
         await supabase.from("contract_versions").insert({
           contract_id: contractRow.id,
           version_number: 1,
-          content_html: `<h1>Contrato de Prestação de Serviços Turísticos</h1><p><strong>Contratante:</strong> ${data.clientName}${data.clientDocument ? ` (CPF/CNPJ: ${data.clientDocument})` : ""}</p><p><strong>Destino:</strong> ${data.destinationCity}</p><p><strong>Período:</strong> ${data.travelStartDate || "A confirmar"} a ${data.travelEndDate || "A confirmar"}</p><p><strong>Passageiros:</strong> ${data.adultsCount} adulto(s)${data.childrenCount ? `, ${data.childrenCount} criança(s)` : ""}</p><p><strong>Valor Total:</strong> R$ ${((data.totalCents || 0) / 100).toFixed(2).replace(".", ",")}</p>`,
+          content_html: contractMd,
           is_sealed: false,
         });
       }
@@ -1027,6 +1122,8 @@ export interface OperatorParsedVoucherDTO {
   } | null;
   financial_details?: {
     total_amount_cents?: number;
+    operator_net_cents?: number | null;
+    suggested_commission_cents?: number | null;
     fare_cents?: number | null;
     taxes_cents?: number | null;
     fees_cents?: number | null;
@@ -1041,6 +1138,23 @@ export interface OperatorParsedVoucherDTO {
       barcode?: string | null;
       instructions?: string | null;
     }>;
+    payment_splits?: Array<{
+      id?: string;
+      payer_name: string;
+      payer_document?: string | null;
+      pax_group_label?: string | null;
+      passenger_names?: string[] | null;
+      financial_account_id?: string | null;
+      payment_method: string;
+      custody_holder: "agency" | "operator";
+      amount_cents: number;
+      installments_count?: number;
+      due_date?: string | null;
+      status: "pending" | "paid" | "billed" | "overdue" | "cancelled";
+      boleto_barcode?: string | null;
+      receipt_reference?: string | null;
+      notes?: string | null;
+    }> | null;
     receipt_info?: string | null;
     receipt?: {
       receipt_number?: string | null;
@@ -1133,8 +1247,21 @@ DIRETRIZES FUNDAMENTAIS DE EXTRAÇÃO (ZERO ALUCINAÇÃO, ZERO PERDA DE DADOS):
    - Para cada passageiro, extraia nome completo, idade ("age"), faixa etária ("age_category": 'Adulto'/'Criança'/'Infantil') e número de bilhete/ETK ("ticket_number", ex: 'MCFBRFQ-').
    - NUNCA coloque código de bilhete/ETK em "document" como passaporte, e NUNCA invente datas fictícias como '2030-01-01' ou '1970-01-01'. Só deixe null se não constar em NENHUM dos arquivos enviados.
    - Em voos, se houver Localizador GDS (ex: SWBDQT) ou Localizador da Cia Aérea, extraia em "gds_locator", "airline_locator" e "locator".
-7. FINANCEIRO & RECIBO DE PAGAMENTO ESTRUTURADO:
-   - Extraia total_amount_cents, fare_cents (tarifa), taxes_cents (taxas), fees_cents (impostos), moeda, payment_type ('credit_card' | 'boleto' | 'pix' | 'cash' | 'mixed'), payment_method, installments_count, installments[] (com vencimento, valor, código de barras/linha digitável se houver boleto).
+7. FINANCEIRO, RATEIO POR PAGADOR/CASAL & RECIBO DE PAGAMENTO ESTRUTURADO (CRÍTICO):
+   - Extraia total_amount_cents, operator_net_cents (se constar líquido da operadora), suggested_commission_cents (se constar comissão), fare_cents (tarifa), taxes_cents (taxas), fees_cents (impostos), moeda, payment_type ('credit_card' | 'boleto' | 'pix' | 'cash' | 'mixed'), payment_method, installments_count, installments[] (com vencimento, valor, código de barras/linha digitável se houver boleto).
+   - RATEIO POR PAGADOR / CASAL / FORMA DE PAGAMENTO ("payment_splits[]"):
+     Sempre que o documento ou recibo listar múltiplos pagamentos, pessoas, casais ou formas mistas (ex: "ELOIR PAGAMENTO À VISTA EM DINHEIRO R$ 10.348,00 / VOLMIR CARTÃO 10x R$ 20.000,00 / FATURADO R$ 14.052,00"), NUNCA trunque ou resuma em uma única linha! Extraia TODOS os itens em "financial_details.payment_splits[]" com:
+     * payer_name (nome de quem pagou ou "Agência - Faturado"),
+     * payer_document (CPF se constar),
+     * pax_group_label (ex: "Casal 1", "Família Silva", ou nomes dos passageiros vinculados),
+     * passenger_names (array com nomes dos passageiros cobertos por esse pagamento),
+     * payment_method ('dinheiro' | 'pix' | 'cartao_credito' | 'cartao_debito' | 'transferencia' | 'boleto_agencia' | 'boleto_operadora' | 'faturado' | 'credito_operadora' | 'outro'),
+     * custody_holder: 'agency' quando pago à vista/dinheiro/pix/transferência/maquininha para a AGÊNCIA; 'operator' quando pago no cartão direto na operadora, boleto da operadora ou faturado para a operadora,
+     * amount_cents (valor exato em centavos inteiros),
+     * installments_count (número de parcelas),
+     * due_date (YYYY-MM-DD se houver),
+     * status ('paid' se já quitado/recibo emitido, 'billed' se for faturado/boleto a pagar à operadora, 'pending' se a vencer),
+     * receipt_reference (número do recibo, autorização ou observação completa sem cortar).
    - Se houver Recibo de Pagamento à operadora, preencha "receipt" com: receipt_number, buyer_name, buyer_email, buyer_phone, payment_date, payment_time, card_brand, card_holder, card_masked (ex: 250060******0046), authorization_code, approval_code, tid, installment_cents, installments_count, total_cents.
 8. REGRAS TARIFÁRIAS, POLÍTICAS ISOLADAS POR FORNECEDOR & TIMERS DE MULTA:
    - NUNCA promova a política de cancelamento de um único hotel (ex: "30 dias antes do check-in") como política global de toda a viagem em "tariff_rules.cancellation_penalty"!
@@ -1536,6 +1663,25 @@ export const applyParsedVoucherToTrip = createServerFn({ method: "POST" })
         });
 
         const commissionRevenueCents = Math.max(0, Number((savedSheet as any)?.agency_revenue_cents || 0));
+        const paymentSplits = Array.isArray(parsed.financial_details?.payment_splits)
+          ? parsed.financial_details!.payment_splits!
+          : [];
+        if (paymentSplits.length > 0) {
+          const { syncTripPaymentSplitsAndAccounting } = await import("./trip-payment-splits.server");
+          await syncTripPaymentSplitsAndAccounting({
+            supabase,
+            storeId: identity.store_id,
+            tripId: resolvedTripId,
+            tripNumber: result.trip_number ? String(result.trip_number) : null,
+            operatorName: parsed.operator_name || "Operadora",
+            destination: parsed.destination_city || parsed.trip_title || "Viagem",
+            actorProfileId: identity.id,
+            grossSaleCents: totalAmountCents,
+            agencyRevenueCents: commissionRevenueCents,
+            dueDateFallback: parsed.travel_start_date || null,
+            splits: paymentSplits as any,
+          });
+        }
         if (commissionRevenueCents > 0) {
           const { data: existingCommissionTx } = await supabase
             .from("financial_transactions")
@@ -2420,6 +2566,23 @@ export const SaveTripFinancialInputSchema = z.object({
     status: z.enum(["pending", "paid", "overdue"]).default("pending"),
     paid_at: z.string().optional().nullable(),
   })).optional(),
+  paymentSplits: z.array(z.object({
+    id: z.string().optional(),
+    payer_name: z.string().min(1),
+    payer_document: z.string().optional().nullable(),
+    pax_group_label: z.string().optional().nullable(),
+    passenger_names: z.array(z.string()).optional().nullable(),
+    financial_account_id: z.string().uuid().optional().nullable(),
+    payment_method: z.string().min(1),
+    custody_holder: z.enum(["agency", "operator"]),
+    amount_cents: z.number().int().nonnegative(),
+    installments_count: z.number().int().min(1).max(48).optional(),
+    due_date: z.string().optional().nullable(),
+    status: z.enum(["pending", "paid", "billed", "overdue", "cancelled"]).default("pending"),
+    boleto_barcode: z.string().optional().nullable(),
+    receipt_reference: z.string().optional().nullable(),
+    notes: z.string().optional().nullable(),
+  })).optional(),
 });
 
 export const saveTripFinancialDetails = createServerFn({ method: "POST" })
@@ -2577,7 +2740,7 @@ export const saveTripFinancialDetails = createServerFn({ method: "POST" })
           payMethod === "pix" || payMethod.includes("dinheiro") || payMethod.includes("cash")
             ? "pix_direto_agencia"
             : "operadora_financiado";
-        await syncTourismSaleToFinancialSheetServer({
+        const savedSheet = await syncTourismSaleToFinancialSheetServer({
           supabase,
           storeId: trip.store_id,
           actorProfileId: identity.id,
@@ -2596,6 +2759,23 @@ export const saveTripFinancialDetails = createServerFn({ method: "POST" })
           overPaymentMethod: overPayMethod,
           bookingStatus: "confirmada",
         });
+
+        if (Array.isArray(data.paymentSplits)) {
+          const { syncTripPaymentSplitsAndAccounting } = await import("./trip-payment-splits.server");
+          await syncTripPaymentSplitsAndAccounting({
+            supabase,
+            storeId: trip.store_id,
+            tripId: trip.id,
+            tripNumber: (trip as any).trip_number || null,
+            operatorName: String(updatedDetails.operator_name || trip.operator_name || "Operadora"),
+            destination: String((trip as any).destination || (trip as any).title || "Viagem"),
+            actorProfileId: identity.id,
+            grossSaleCents: grossForSheet,
+            agencyRevenueCents: Number((savedSheet as any)?.agency_revenue_cents || updatedDetails.agency_commission_cents || 0),
+            dueDateFallback: (trip as any).departure_date || null,
+            splits: data.paymentSplits as any,
+          });
+        }
       }
     } catch (syncErr: any) {
       throw new Error(

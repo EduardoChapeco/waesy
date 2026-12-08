@@ -121,7 +121,7 @@ export const listPublicTourism = createServerFn({ method: "GET" })
  let query = supabase
  .from("tourism_experiences")
  .select("*")
- .eq("status", "active")
+ .in("status", ["active", "open", "confirmed"])
  .order("is_featured", { ascending: false })
  .order("created_at", { ascending: false })
  .limit(limit);
@@ -1918,7 +1918,9 @@ export const registerStorefrontProductInterest = createServerFn({ method: "POST"
       (product.attributes as any)?.travel ||
       {};
     const dep = (data.selectedDeparture || {}) as Record<string, any>;
-    const depUnitCents = Number(dep.price_cents || product.price_cents || 0);
+    const depUnitCents = Number(
+      dep.price_override_cents || dep.price_cents || product.price_cents || 0
+    );
     const totalEstimateCents = depUnitCents * (data.guestsCount || 1);
 
     const { ingestOmnichannelLead } = await import("./omnichannel-lead-ingestion");

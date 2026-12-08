@@ -11,7 +11,12 @@ import { Button } from "@/components/ui/button";
 
 export const Route = createFileRoute("/app/$slug")({
   loader: async ({ params }) => {
-    return await getPublicBrandedAppBySlugFn({ data: { slug: params.slug } });
+    try {
+      return await getPublicBrandedAppBySlugFn({ data: { slug: params.slug } });
+    } catch (err) {
+      console.error("[loader:app.$slug] Falha ao carregar app:", err);
+      return null;
+    }
   },
   head: ({ loaderData, params }) => {
     const bundle = loaderData;

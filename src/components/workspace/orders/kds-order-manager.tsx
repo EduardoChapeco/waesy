@@ -643,7 +643,7 @@ export function KDSPage({
 
  {/* Live Dashboard Operacional ou Kanban Board */}
  {viewMode === "live_dashboard" ? (
- <div className="flex-1 overflow-y-auto no-scrollbar p-4 sm:p-6 space-y-6 bg-muted/20 no-print">
+ <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy p-4 sm:p-6 space-y-6 bg-muted/20 no-print">
  {/* 8 KPIs do Turno Operacional */}
  <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
  <div className="p-4 rounded-lg bg-card border border-border/80 space-y-1">
@@ -956,7 +956,7 @@ export function KDSPage({
  </div>
  ) : (
  /* Kanban Board */
- <main /* design-lint-ignore DL-30 reason:"Quadro Kanban de pedidos com colunas de rolagem horizontal contínua" expiry:"2027-10-30" */ className="flex-1 overflow-x-auto scroll-area-carousel no-scrollbar p-4 flex gap-4 bg-muted/30 no-print">
+ <main /* design-lint-ignore DL-30 reason:"Quadro Kanban de pedidos com colunas de rolagem horizontal contínua" expiry:"2027-10-30" */ className="flex-1 min-h-0 overflow-x-auto sm:overflow-y-hidden scroll-area-kanban waesy-kanban-strip p-4 flex gap-4 bg-muted/30 no-print">
  {columns.map((col) => {
  const isPrepCol = col.id === "processing";
  const colOrders = orders
@@ -1007,7 +1007,7 @@ export function KDSPage({
  .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
 
  return (
- <div key={col.id} className="flex-shrink-0 w-88 min-h-144 h-full rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 flex flex-col overflow-hidden">
+ <div key={col.id} className="flex-shrink-0 w-88 min-h-0 h-full rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 flex flex-col overflow-hidden">
  <div
  className="px-4 py-3 border-b border-border/40 flex items-center justify-between shrink-0"
  >
@@ -1020,7 +1020,7 @@ export function KDSPage({
  </Badge>
  </div>
 
- <div className="flex-1 p-3 overflow-y-auto overscroll-contain scrollbar-waesy flex flex-col gap-3">
+ <div className="flex-1 min-h-0 p-3 overflow-y-auto overscroll-contain scrollbar-waesy flex flex-col gap-3">
  {colOrders.map((order) => {
  const elapsedMinutes = Math.floor(
  (Date.now() - new Date(order.created_at).getTime()) / 60000,
@@ -1317,7 +1317,7 @@ export function KDSPage({
  </SheetHeader>
 
  {/* Corpo com Scroll das Abas */}
- <div className="flex-1 overflow-y-auto no-scrollbar p-5 space-y-5 text-xs">
+ <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy p-5 space-y-5 text-xs">
  {/* ── ABA 1: DETALHES DOS ITENS & FINANCEIRO ── */}
  {sheetTab === "details" && (
  <div className="space-y-4">
@@ -1722,7 +1722,7 @@ export function KDSPage({
  </DialogTitle>
  </DialogHeader>
 
- <div className="space-y-3 py-3 max-h-96 sm:max-h-128 overflow-y-auto no-scrollbar">
+ <div className="space-y-3 py-3 max-h-96 sm:max-h-128 overflow-y-auto overscroll-contain scrollbar-waesy">
  <p className="text-xs text-muted-foreground">
  Estes pedidos ultrapassaram o tempo alvo estabelecido. Acione a equipe de cozinha ou notifique o cliente para garantir a melhor experiência.
  </p>

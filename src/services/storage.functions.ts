@@ -209,7 +209,8 @@ export const getSignedUploadUrl = createServerFn({ method: "POST" })
         "home-categories",
       ]);
       const isStaffUser = role !== "customer" && Boolean(store_id);
-      if (adminOnlyBuckets.has(bucket) && role !== "platform_admin" && !isStaffUser) {
+      const isMasterRole = role === "platform_admin" || role === "master";
+      if (adminOnlyBuckets.has(bucket) && !isMasterRole) {
         throw new Error("Bucket restrito à administração da plataforma.");
       }
 
@@ -242,6 +243,8 @@ export const getSignedUploadUrl = createServerFn({ method: "POST" })
           "rma-proofs",
           "legal-documents",
           "receipts",
+          "order-receipts",
+          "copilot-uploads",
           "identity-vault",
         ].includes(bucket)
           ? urlData.publicUrl

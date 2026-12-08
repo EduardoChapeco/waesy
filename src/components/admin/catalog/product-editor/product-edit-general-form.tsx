@@ -28,6 +28,7 @@ interface ProductEditGeneralFormProps {
   brands?: string[];
   nicheCtx: any;
   variants?: RawVariant[];
+  latestAttributes?: Record<string, any>;
   onSavingChange?: (saving: boolean) => void;
   onTitleChange: (v: string) => void;
   onDescriptionChange: (v: string) => void;
@@ -45,6 +46,7 @@ export function ProductEditGeneralForm({
   brands = [],
   nicheCtx,
   variants,
+  latestAttributes,
   onSavingChange,
   onTitleChange,
   onDescriptionChange,
@@ -212,6 +214,7 @@ export function ProductEditGeneralForm({
           type_id: values.type_id !== "none" ? values.type_id : null,
           attributes: {
             ...(values.attributes || {}),
+            ...(latestAttributes || {}),
             is_published_to_marketplace: values.is_published_to_marketplace !== false,
             logistics,
             weight_kg: values.weight_kg ? parseFloat(values.weight_kg) : null,

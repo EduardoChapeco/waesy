@@ -17,6 +17,7 @@ export const listFlightItineraries = createServerFn({ method: 'GET' })
     if (!effectiveStoreId) {
       throw new Error("Identificador da loja não fornecido.");
     }
+    assertStoreAccess(identity, ['owner', 'admin', 'manager', 'seller'], effectiveStoreId);
 
     const db = getServerClient();
     let query = db
@@ -107,7 +108,7 @@ export const createFlightItinerary = createServerFn({ method: 'POST' })
     if (!effectiveStoreId) {
       throw new Error("Identificador da loja não fornecido.");
     }
-    assertStoreAccess(identity, ['owner', 'admin', 'manager', 'seller']);
+    assertStoreAccess(identity, ['owner', 'admin', 'manager', 'seller'], effectiveStoreId);
 
     const db = getServerClient();
     // Buscar maior versão

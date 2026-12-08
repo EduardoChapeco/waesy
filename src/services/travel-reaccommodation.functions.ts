@@ -84,7 +84,7 @@ export const createFlightChangeCase = createServerFn({ method: 'POST' })
     if (!effectiveStoreId) {
       throw new Error("Identificador da loja não fornecido.");
     }
-    assertStoreAccess(identity, ['owner', 'admin', 'manager', 'seller']);
+    assertStoreAccess(identity, ['owner', 'admin', 'manager', 'seller'], effectiveStoreId);
 
     const db = getServerClient();
     const rights = calculateAnacRights(data.change_reason as ChangeReason, data.delay_hours);

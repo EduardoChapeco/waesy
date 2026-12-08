@@ -2277,6 +2277,32 @@ export function UnifiedProposalWorkspace({
               ? { proposal_niche: normalizeProposalNicheId(selectedSourceCatalogItem.nicheId) }
               : {}),
             ...sanitizeLeadCustomFieldsForProposal(lead?.customFields || {}),
+            ...(() => {
+              const ocrQ = (lead?.customFields as any)?.ocr_extracted_quote;
+              if (!ocrQ || typeof ocrQ !== "object") return {};
+              const hasPolicies = Boolean(
+                ocrQ.hotel_policies ||
+                  ocrQ.air_policies ||
+                  ocrQ.transfer_tour_policies ||
+                  ocrQ.car_rental_policies ||
+                  ocrQ.general_policies ||
+                  ocrQ.cancellation_rules ||
+                  (Array.isArray(ocrQ.penalty_tiers) && ocrQ.penalty_tiers.length > 0),
+              );
+              if (!hasPolicies) return {};
+              return {
+                policies_config: {
+                  ...((lead?.customFields as any)?.policies_config || {}),
+                  ...(ocrQ.hotel_policies ? { hotel_policies: ocrQ.hotel_policies } : {}),
+                  ...(ocrQ.air_policies ? { air_policies: ocrQ.air_policies } : {}),
+                  ...(ocrQ.transfer_tour_policies ? { transfer_tour_policies: ocrQ.transfer_tour_policies } : {}),
+                  ...(ocrQ.general_policies ? { general_policies: ocrQ.general_policies } : {}),
+                  ...(ocrQ.cancellation_rules ? { cancellation_rules: ocrQ.cancellation_rules } : {}),
+                  ...(Array.isArray(ocrQ.penalty_tiers) ? { penalty_tiers: ocrQ.penalty_tiers } : {}),
+                  ...(typeof ocrQ.agency_penalty_pct === "number" ? { agency_penalty_pct: ocrQ.agency_penalty_pct } : {}),
+                },
+              };
+            })(),
             ...(gatewayResolution
               ? {
                   gateway_logistics: `Desembarque em ${gatewayResolution.primaryAirportIata} (${gatewayResolution.primaryAirportName}) + ${gatewayResolution.recommendedTransferType.replace("_", " ")} (${gatewayResolution.primaryDistanceKm} km / ${gatewayResolution.primaryTransferDurationMins} min).`,

@@ -199,7 +199,7 @@ export async function _listAdminProducts(options?: { limit?: number; cursor?: st
  .from("products")
  .select(
  `
- id, title, slug, status, price_cents, compare_at_cents, brand,
+ id, title, slug, status, price_cents, compare_at_cents, brand, is_physical, is_published_to_marketplace,
  product_types (id, name),
  product_media (url, alt, sort_order),
  product_variants (id, sku, price_override_cents, stock_on_hand, allow_backorder, backorder_lead_time_days, requires_payment_for_backorder, attributes)
@@ -210,7 +210,17 @@ export async function _listAdminProducts(options?: { limit?: number; cursor?: st
  .limit(Math.min(Math.max(options?.limit || 100, 1), 200));
 
  if (error) throw error;
- return data;
+ return (data || []).map((row: any) => {
+   const variantsList = Array.isArray(row.product_variants) ? row.product_variants : [];
+   const aggregatedStock = variantsList.reduce(
+     (acc: number, v: any) => acc + Number(v?.stock_on_hand ?? 0),
+     0
+   );
+   return {
+     ...row,
+     stock: aggregatedStock,
+   };
+ });
 }
 
 export const listAdminProducts = createServerFn({ method: "GET" })
@@ -346,6 +356,10 @@ export async function _createProduct(input: {
  short_description: input.short_description || null,
  status: input.status || "draft",
  brand: input.brand || null,
+ manufacturer: input.manufacturer || null,
+ ean: input.ean || null,
+ meta_title: input.meta_title || null,
+ meta_description: input.meta_description || null,
  price_cents: effectiveBasePriceCents,
  compare_at_cents: input.compare_at_cents || null,
  cost_cents: input.cost_cents || null,
@@ -378,8 +392,7 @@ export async function _createProduct(input: {
  const mediaRows = input.media_urls.map((url, idx) => ({
  product_id: productId,
  url,
- position: idx,
- is_cover: idx === 0,
+ sort_order: idx,
  }));
  await db.from("product_media").insert(mediaRows);
  } catch {
@@ -414,10 +427,10 @@ export async function _createProduct(input: {
 	}
 	}
 
-	// Sincroniza Ficha Técnica (bom_items) na tabela relacional product_recipes
-	const bomItemsCreate = Array.isArray((input.attributes as any)?.bom_items)
-		? ((input.attributes as any).bom_items as any[])
-		: [];
+	// Sincroniza Ficha Técnica (bom_items / bill_of_materials) na tabela relacional product_recipes
+	const rawBomCreate =
+		(input.attributes as any)?.bom_items ?? (input.attributes as any)?.bill_of_materials;
+	const bomItemsCreate = Array.isArray(rawBomCreate) ? (rawBomCreate as any[]) : [];
 	if (bomItemsCreate.length > 0) {
 		try {
 			const recipeRows = bomItemsCreate

@@ -128,26 +128,18 @@ function EditProductPage() {
           title={edit.liveTitle || `Editar ${nicheCtx.entityName}`}
           actions={
             <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="submit"
-                form="product-edit-general-form"
-                disabled={edit.isSaving}
-                size="sm"
-                className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold bg-primary text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
-              >
-                {edit.isSaving ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none mr-2" /> : null}
-                Salvar Alterações
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => edit.setIsMasterCatalogOpen(true)} /* focus-visible: */
-                className="rounded-lg text-xs font-semibold gap-2 border-primary/30 text-primary hover:bg-primary/5 cursor-pointer h-11 min-h-11 focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <Star className="size-4" />
-                <span>Sincronizar Catálogo Central</span>
-              </Button>
+              {!edit.isTravelPackageMode && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => edit.setIsMasterCatalogOpen(true)}
+                  className="rounded-lg text-xs font-semibold gap-2 border-primary/30 text-primary hover:bg-primary/5 cursor-pointer h-11 min-h-11 focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Star className="size-4" />
+                  <span>Sincronizar Catálogo Central</span>
+                </Button>
+              )}
               <NativeBackButton fallbackHref="/workspace/catalogo/produtos" />
               <Button variant="outline" asChild size="sm" className="h-11 min-h-11 rounded-lg focus-visible:ring-2 focus-visible:ring-ring">
                 <Link to="/produto/$slug" params={{ slug: product.slug }} target="_blank">
@@ -187,7 +179,9 @@ function EditProductPage() {
               ? [{ id: "turismo", label: "Roteiro", icon: <Plane className="size-4" /> }]
               : []),
             { id: "geral", label: "Básico", icon: <Box className="size-4" /> },
-            { id: "especificacoes-nicho", label: "Especificações", icon: <Boxes className="size-4" /> },
+            ...(!edit.isTravelPackageMode
+              ? [{ id: "especificacoes-nicho", label: "Especificações", icon: <Boxes className="size-4" /> }]
+              : []),
             ...(nicheCtx.isFoodBusiness
               ? [{ id: "especificacoes", label: "Cardápio", icon: <Utensils className="size-4" /> }]
               : []),
@@ -244,6 +238,19 @@ function EditProductPage() {
                 value={edit.travelData}
                 onChange={edit.handleTravelDataChange}
                 priceCents={edit.livePriceCents}
+                formValues={{
+                  title: edit.liveTitle,
+                  description: edit.liveDescription,
+                  price_cents: edit.livePriceCents,
+                  compare_at_cents: edit.liveCompareCents,
+                  brand: edit.liveBrand,
+                }}
+                onTitleChange={(e) => edit.setLiveTitle(e.target.value)}
+                onPriceChange={edit.setLivePriceCents}
+                onComparePriceChange={edit.setLiveCompareCents}
+                categoriesList={categories}
+                storeName={store?.name}
+                storePhone={store?.phone || store?.settings?.whatsapp}
               />
             </div>
           )}
@@ -255,6 +262,7 @@ function EditProductPage() {
               productTypes={productTypes}
               brands={brands}
               nicheCtx={nicheCtx}
+              latestAttributes={edit.latestAttributes}
 
               onSavingChange={edit.setIsSavingGeneral}
               variants={edit.variants}
@@ -268,34 +276,33 @@ function EditProductPage() {
             />
           </div>
 
-          <div id="especificacoes-nicho" className="scroll-mt-32 pt-12 border-t">
-            <div className="mb-6">
-              <h2 className="text-xl font-bold flex items-center gap-2">
-                <Boxes className="size-5 text-primary" /> Especificações
-              </h2>
-              <p className="text-sm text-muted-foreground">
-                Atributos técnicos, medidas físicas, ficha de veículo, imóvel ou parâmetros de serviço.
-              </p>
+          {!edit.isTravelPackageMode && (
+            <div id="especificacoes-nicho" className="scroll-mt-32 pt-12 border-t">
+              <div className="mb-6">
+                <h2 className="text-xl font-bold flex items-center gap-2">
+                  <Boxes className="size-5 text-primary" /> Especificações
+                </h2>
+              </div>
+              <ProductSpecsTab
+                attributes={edit.nicheAttributes}
+                onChange={edit.handleNicheAttributesChange}
+                nicheContext={nicheCtx}
+                nicheId={semantics.nicheId}
+                selectedProductType={productTypes.find((pt: any) => pt.id === product.type_id) || null}
+                synchronizedLogistics={{
+                  weightKg: Number(product.weight_kg) || 0,
+                  widthCm: Number(product.width_cm) || 0,
+                  heightCm: Number(product.height_cm) || 0,
+                  lengthCm: Number(product.length_cm) || 0,
+                  logistics: (product.attributes as any)?.logistics || {},
+                  onJumpToPackaging: () => {
+                    const el = document.getElementById("geral");
+                    if (el) el.scrollIntoView({ behavior: "smooth" });
+                  },
+                }}
+              />
             </div>
-            <ProductSpecsTab
-              attributes={edit.nicheAttributes}
-              onChange={edit.handleNicheAttributesChange}
-              nicheContext={nicheCtx}
-              nicheId={semantics.nicheId}
-              selectedProductType={productTypes.find((pt: any) => pt.id === product.type_id) || null}
-              synchronizedLogistics={{
-                weightKg: Number(product.weight_kg) || 0,
-                widthCm: Number(product.width_cm) || 0,
-                heightCm: Number(product.height_cm) || 0,
-                lengthCm: Number(product.length_cm) || 0,
-                logistics: (product.attributes as any)?.logistics || {},
-                onJumpToPackaging: () => {
-                  const el = document.getElementById("geral");
-                  if (el) el.scrollIntoView({ behavior: "smooth" });
-                },
-              }}
-            />
-          </div>
+          )}
 
           {nicheCtx.isFoodBusiness && (
             <div id="especificacoes" className="scroll-mt-32 pt-12 border-t">
@@ -396,7 +403,7 @@ function EditProductPage() {
           entityName={nicheCtx.entityName}
           isSubmitting={edit.isSaving}
           formId="product-edit-general-form"
-          status={product.status}
+          status={edit.liveStatus || product.status}
           previewUrl={`/produto/${product.slug}`}
         />
       </div>
