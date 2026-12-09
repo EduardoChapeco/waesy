@@ -31,12 +31,14 @@ export const listWhatsAppContactIdentities = createServerFn({ method: "GET" })
     let query = db.from("whatsapp_contact_identities").select("id, store_id, channel_instance_id, customer_id, lead_id, provider, external_user_id, phone_e164, display_name, profile_name, consent_status, consent_source, consent_at, contact_scope, suppress_lead_capture, internal_role_label, muted_at, first_seen_at, last_seen_at, metadata, created_at, updated_at").eq("store_id", identity.store_id).order("last_seen_at", { ascending: false }).limit(data?.limit || 50);
     if (data?.consentStatus && data.consentStatus !== "all") query = query.eq("consent_status", data.consentStatus);
     if (data?.contactScope && data.contactScope !== "all") query = query.eq("contact_scope", data.contactScope);
-    if (data?.query?.trim()) query = query.or(`display_name.ilike.%${data.query.trim()}%,phone_e164.ilike.%${data.query.trim()}%,external_user_id.ilike.%${data.query.trim()}%`);
+    const { sanitizePostgrestFilterValue } = await import("@/lib/security/operator-url-guard");
+    const safeQ = data?.query?.trim() ? sanitizePostgrestFilterValue(data.query.trim(), 80) : "";
+    if (safeQ) query = query.or(`display_name.ilike.%${safeQ}%,phone_e164.ilike.%${safeQ}%,external_user_id.ilike.%${safeQ}%`);
     const { data: rows, error } = await query;
     if (error && /contact_scope|suppress_lead_capture|column/i.test(error.message || "")) {
       let fallback = db.from("whatsapp_contact_identities").select("id, store_id, channel_instance_id, customer_id, lead_id, provider, external_user_id, phone_e164, display_name, profile_name, consent_status, consent_source, consent_at, first_seen_at, last_seen_at, metadata, created_at, updated_at").eq("store_id", identity.store_id).order("last_seen_at", { ascending: false }).limit(data?.limit || 50);
       if (data?.consentStatus && data.consentStatus !== "all") fallback = fallback.eq("consent_status", data.consentStatus);
-      if (data?.query?.trim()) fallback = fallback.or(`display_name.ilike.%${data.query.trim()}%,phone_e164.ilike.%${data.query.trim()}%,external_user_id.ilike.%${data.query.trim()}%`);
+      if (safeQ) fallback = fallback.or(`display_name.ilike.%${safeQ}%,phone_e164.ilike.%${safeQ}%,external_user_id.ilike.%${safeQ}%`);
       const fbRes = await fallback;
       if (fbRes.error) throw new Error(`Falha ao listar identidades WhatsApp: ${fbRes.error.message}`);
       return fbRes.data || [];

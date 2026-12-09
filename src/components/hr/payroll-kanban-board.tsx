@@ -108,7 +108,7 @@ export function PayrollKanbanBoard({
   };
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-3 overflow-x-auto scroll-area pb-2">
+    <div className="flex gap-4 overflow-x-auto scroll-area-kanban waesy-kanban-strip pb-2 items-stretch">
       {STAGES.map((stage) => {
         const stageItems = items.filter((item) => item.stage === stage.id);
         const stageTotalNetCents = stageItems.reduce((acc, cur) => acc + cur.netSalaryCents, 0);
@@ -117,7 +117,7 @@ export function PayrollKanbanBoard({
         return (
           <div
             key={stage.id}
-            className="flex flex-col rounded-lg border border-border bg-card p-3 space-y-3 min-w-60"
+            className="flex-none w-72 sm:w-80 flex flex-col rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 p-3 space-y-3 overflow-hidden"
           >
             {/* Cabeçalho da Coluna Kanban */}
             <div className="space-y-1 pb-2 border-b border-border">
@@ -152,12 +152,12 @@ export function PayrollKanbanBoard({
                   return (
                     <div
                       key={item.employeeId}
-                      className="p-3 rounded-lg border border-border bg-background space-y-2 transition-colors hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="p-3 rounded-lg border border-border bg-background space-y-2 transition-colors hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring overflow-hidden min-w-0"
                       tabIndex={0}
                     >
                       {/* Topo do Card */}
                       <div className="flex items-start justify-between gap-1">
-                        <div>
+                        <div className="min-w-0 flex-1">
                           <p className="text-xs font-bold text-foreground line-clamp-1">{item.name}</p>
                           <p className="text-xs text-muted-foreground line-clamp-1">{item.role}</p>
                         </div>
@@ -183,7 +183,7 @@ export function PayrollKanbanBoard({
                       </div>
 
                       {/* Ações do Card */}
-                      <div className="pt-1 flex items-center justify-between gap-1">
+                      <div className="pt-1 flex flex-wrap items-center justify-between gap-1 min-w-0">
                         <Button
                           type="button"
                           variant="ghost"

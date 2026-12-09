@@ -503,7 +503,7 @@ export async function executeMcpToolCall(data: McpToolCallRequest): Promise<McpT
   // 🛡️ AI-GUARD: ENFORCE DE RATE LIMITING E PROTEÇÃO ANTI-ABUSO CONTRA IAS
   try {
     if (toolEntry.tier === "public") {
-      const callerId = String(data.arguments?.clientIp || data.authToken || "anonymous_public").trim();
+      const callerId = String(data.authToken || "anonymous_public").trim();
       enforceRateLimit(callerId, toolEntry.rateLimitBucket || "webmcp_tool_call_public");
     } else {
       const callerId = String(data.storeId || data.arguments?.storeId || "staff_anonymous").trim();

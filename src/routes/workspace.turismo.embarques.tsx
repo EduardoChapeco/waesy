@@ -1093,7 +1093,7 @@ function DepartureCard({
           onOpen();
         }
       }}
-      className="p-4 rounded-2xl bg-card cursor-pointer hover:bg-card/90 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring select-none"
+      className="p-4 rounded-2xl bg-card cursor-pointer hover:bg-card/90 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring select-none overflow-hidden min-w-0"
     >
       <div className="flex items-start justify-between gap-1 mb-2">
         <div className="min-w-0 flex-1">

@@ -14,7 +14,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity, assertStoreAccess, MANAGER_ROLES, STAFF_ROLES } from "@/lib/server-access";
-import { cleanApiKey, encryptSecret, maskSecret } from "@/lib/crypto-vault.server";
+import { cleanApiKey, decryptSecret, encryptSecret, maskSecret } from "@/lib/crypto-vault.server";
 import { META_ADS_OFFICIAL_MCP_ENDPOINT } from "@/lib/ai/mcp-client";
 import {
   computeGroupCohortUnitEconomics,
@@ -731,6 +731,284 @@ export async function executeSyncRetentionCustomAudience(
   }
 }
 
+/**
+ * Persiste credenciais permanentes Meta Ads (System User Token + CAPI) de forma canonica no cofre cifrado.
+ * Mantem `store_pixel_configs.meta_capi_token = null` para evitar ciphertext na coluna legada.
+ */
+export async function executePersistMetaSystemUserCredentials(
+  dbInput: ReturnType<typeof getServerClient> | undefined,
+  params: {
+    storeId: string;
+    systemUserToken: string;
+    adAccountId: string;
+    pixelId?: string | null;
+    capiAccessToken?: string | null;
+    verifiedAccountName?: string | null;
+  },
+): Promise<{
+  ok: true;
+  adAccountId: string;
+  accountName: string | null;
+  pixelId: string | null;
+  tokenHint: string;
+}> {
+  const db = dbInput || getServerClient();
+  const cleanedToken = cleanApiKey(params.systemUserToken);
+  const cleanActId = params.adAccountId.replace(/^act_/i, "").replace(/\D/g, "");
+  if (!cleanActId) {
+    throw new Error("ID da conta de anuncios Meta invalido.");
+  }
+  const cleanedCapiToken = params.capiAccessToken ? cleanApiKey(params.capiAccessToken) : cleanedToken;
+  const cleanPixelId = params.pixelId ? params.pixelId.replace(/\D/g, "") : "";
+  const verifiedAccountName = params.verifiedAccountName ?? null;
+  const nowIso = new Date().toISOString();
+
+  const secretPayload = encryptSecret(
+    JSON.stringify({
+      system_user_access_token: cleanedToken,
+      access_token: cleanedToken,
+      capi_access_token: cleanedCapiToken,
+    }),
+  );
+
+  await db.from("integration_credentials").upsert(
+    {
+      store_id: params.storeId,
+      provider: "meta_ads",
+      is_active: true,
+      public_metadata: {
+        account_id: cleanActId,
+        ad_account_id: `act_${cleanActId}`,
+        pixel_id: cleanPixelId || null,
+        token_type: "system_user_permanent",
+        token_hint: maskSecret(cleanedToken),
+        verified_name: verifiedAccountName,
+      },
+      secret_payload_encrypted: secretPayload,
+      updated_at: nowIso,
+    },
+    { onConflict: "store_id,provider" },
+  );
+
+  await db.from("store_ad_accounts").upsert(
+    {
+      store_id: params.storeId,
+      platform: "meta_ads",
+      account_id: cleanActId,
+      account_name: verifiedAccountName || `Conta Meta ${cleanActId}`,
+      pixel_id: cleanPixelId || null,
+      status: "connected",
+      access_token_encrypted: encryptSecret(cleanedToken),
+      updated_at: nowIso,
+    } as any,
+    { onConflict: "store_id,platform" },
+  );
+
+  if (cleanPixelId) {
+    // Preserva test_event_code ja existente no cofre meta_pixel ou na configuracao do pixel
+    let existingTestEventCode = "";
+    try {
+      const { data: prevPixelCred } = await db
+        .from("integration_credentials")
+        .select("secret_payload_encrypted")
+        .eq("store_id", params.storeId)
+        .eq("provider", "meta_pixel")
+        .maybeSingle();
+      if (prevPixelCred?.secret_payload_encrypted) {
+        const parsed = JSON.parse(decryptSecret(prevPixelCred.secret_payload_encrypted));
+        if (typeof parsed?.test_event_code === "string" && parsed.test_event_code.trim()) {
+          existingTestEventCode = parsed.test_event_code.trim();
+        }
+      }
+    } catch {}
+
+    const pixelPublicMeta = {
+      pixel_id: cleanPixelId,
+      token_hint: maskSecret(cleanedCapiToken),
+      source: "meta_dual_plane",
+    };
+
+    await db.from("integration_credentials").upsert(
+      {
+        store_id: params.storeId,
+        provider: "meta_pixel",
+        is_active: true,
+        token_payload: pixelPublicMeta,
+        public_metadata: pixelPublicMeta,
+        secret_payload_encrypted: encryptSecret(
+          JSON.stringify({
+            access_token: cleanedCapiToken,
+            capi_access_token: cleanedCapiToken,
+            ...(existingTestEventCode ? { test_event_code: existingTestEventCode } : {}),
+          }),
+        ),
+        updated_at: nowIso,
+      },
+      { onConflict: "store_id,provider" },
+    );
+
+    await (db.from("store_pixel_configs") as any).upsert(
+      {
+        store_id: params.storeId,
+        meta_pixel_id: cleanPixelId,
+        meta_capi_token: null,
+        updated_at: nowIso,
+      },
+      { onConflict: "store_id" },
+    );
+  }
+
+  return {
+    ok: true,
+    adAccountId: `act_${cleanActId}`,
+    accountName: verifiedAccountName,
+    pixelId: cleanPixelId || null,
+    tokenHint: maskSecret(cleanedToken),
+  };
+}
+
+/**
+ * Persiste alertas operacionais de anomalias Meta Ads/Grupos de forma idempotente (deduplicacao diaria por loja+codigo)
+ * em `system_audit_logs`, `audit_logs` e `notifications` para os gestores ativos da loja (REQ-12).
+ */
+export async function persistOperationalAnomaliesForStore(
+  dbInput: ReturnType<typeof getServerClient> | undefined,
+  params: {
+    storeId: string;
+    anomalies: OperationalAnomalyDTO[];
+    route?: string;
+    source?: string;
+    now?: Date;
+  },
+): Promise<{
+  persistedCount: number;
+  skippedDuplicates: number;
+  notifiedManagers: number;
+}> {
+  if (!params.anomalies || params.anomalies.length === 0) {
+    return { persistedCount: 0, skippedDuplicates: 0, notifiedManagers: 0 };
+  }
+
+  const db = dbInput || getServerClient();
+  const nowDate = params.now || new Date();
+  const dayIso = nowDate.toISOString().slice(0, 10);
+  const todayStartIso = `${dayIso}T00:00:00.000Z`;
+  const route = params.route || "/api/cron/meta-ads-sync";
+  const source = params.source || "cron_meta_ads_sync";
+
+  // Deduplicacao diaria por (store_id, anomaly.code, YYYY-MM-DD)
+  const existingKeys = new Set<string>();
+  const { data: todayLogs } = await (db.from("system_audit_logs") as any)
+    .select("error_payload")
+    .eq("subsystem", "meta_ads_dual_plane")
+    .gte("created_at", todayStartIso)
+    .limit(250)
+    .then((r: any) => r, () => ({ data: [] }));
+
+  for (const row of (todayLogs || []) as any[]) {
+    const key = row?.error_payload?.dedup_key;
+    if (typeof key === "string" && key) {
+      existingKeys.add(key);
+    }
+  }
+
+  const freshAnomalies = params.anomalies.filter((a) => {
+    const key = `${params.storeId}:${a.code}:${dayIso}`;
+    return !existingKeys.has(key);
+  });
+
+  const skippedDuplicates = params.anomalies.length - freshAnomalies.length;
+  if (freshAnomalies.length === 0) {
+    return { persistedCount: 0, skippedDuplicates, notifiedManagers: 0 };
+  }
+
+  const { data: managerRows } = await db
+    .from("workspace_members")
+    .select("profile_id, role")
+    .eq("store_id", params.storeId)
+    .in("role", ["owner", "admin", "manager"])
+    .limit(10)
+    .then((r) => r, () => ({ data: [] }));
+
+  const managerIds = Array.from(
+    new Set(
+      ((managerRows || []) as any[])
+        .map((m) => (m?.profile_id ? String(m.profile_id) : ""))
+        .filter(Boolean),
+    ),
+  );
+
+  let persistedCount = 0;
+  let notifiedManagers = 0;
+
+  for (const anomaly of freshAnomalies) {
+    const dedupKey = `${params.storeId}:${anomaly.code}:${dayIso}`;
+    const dbSeverity = anomaly.severity === "critical" ? "ERROR" : "WARN";
+    const anomalyDetail = `${anomaly.metricLabel}: ${anomaly.currentValue} (limite ${anomaly.thresholdValue}) — ${anomaly.recommendedAction}`;
+
+    const { error: sysErr } = await (db.from("system_audit_logs") as any)
+      .insert({
+        severity: dbSeverity,
+        subsystem: "meta_ads_dual_plane",
+        route,
+        message: `[${anomaly.code}] ${anomaly.title} — ${anomalyDetail}`,
+        error_payload: {
+          store_id: params.storeId,
+          dedup_key: dedupKey,
+          source,
+          detected_at: nowDate.toISOString(),
+          anomaly,
+        },
+        created_at: nowDate.toISOString(),
+      })
+      .then((r: any) => r, (err: any) => ({ error: err }));
+
+    if (!sysErr) {
+      persistedCount += 1;
+      existingKeys.add(dedupKey);
+    }
+
+    if (managerIds.length > 0) {
+      await (db.from("audit_logs") as any)
+        .insert({
+          store_id: params.storeId,
+          user_id: managerIds[0],
+          action: "META_ADS_ANOMALY_DETECTED",
+          entity_type: "meta_ads_campaign",
+          payload_snapshot: {
+            dedup_key: dedupKey,
+            source,
+            anomaly,
+          },
+          description: `${anomaly.title}: ${anomalyDetail}`,
+          route,
+        })
+        .then(() => null, () => null);
+
+      const notifRows = managerIds.map((userId) => ({
+        user_id: userId,
+        type: "meta_ads_anomaly",
+        title: anomaly.title,
+        message: anomalyDetail,
+        link_url: "/workspace/marketing/anuncios?tab=grupos",
+        is_read: false,
+      }));
+      const { error: notifErr } = await (db.from("notifications") as any)
+        .insert(notifRows)
+        .then((r: any) => r, (err: any) => ({ error: err }));
+      if (!notifErr) {
+        notifiedManagers += managerIds.length;
+      }
+    }
+  }
+
+  return {
+    persistedCount,
+    skippedDuplicates,
+    notifiedManagers,
+  };
+}
+
 // ─── Server Functions Autenticadas (Tenant-Scoped) ───────────────────────────
 
 export const getMetaDualPlaneDashboardFn = createServerFn({ method: "GET" })
@@ -792,66 +1070,14 @@ export const saveMetaSystemUserTokenFn = createServerFn({ method: "POST" })
       }
     }
 
-    const nowIso = new Date().toISOString();
-    const secretPayload = encryptSecret(
-      JSON.stringify({
-        system_user_access_token: cleanedToken,
-        access_token: cleanedToken,
-        capi_access_token: cleanedCapiToken,
-      }),
-    );
-
-    await db.from("integration_credentials").upsert(
-      {
-        store_id: storeId,
-        provider: "meta_ads",
-        is_active: true,
-        public_metadata: {
-          account_id: cleanActId,
-          ad_account_id: `act_${cleanActId}`,
-          pixel_id: cleanPixelId || null,
-          token_type: "system_user_permanent",
-          token_hint: maskSecret(cleanedToken),
-          verified_name: verifiedAccountName,
-        },
-        secret_payload_encrypted: secretPayload,
-        updated_at: nowIso,
-      },
-      { onConflict: "store_id,provider" },
-    );
-
-    await db.from("store_ad_accounts").upsert(
-      {
-        store_id: storeId,
-        platform: "meta_ads",
-        account_id: cleanActId,
-        account_name: verifiedAccountName || `Conta Meta ${cleanActId}`,
-        pixel_id: cleanPixelId || null,
-        status: "connected",
-        access_token_encrypted: encryptSecret(cleanedToken),
-        updated_at: nowIso,
-      } as any,
-      { onConflict: "store_id,platform" },
-    );
-
-    if (cleanPixelId) {
-      await (db.from("store_pixel_configs") as any).upsert(
-        {
-          store_id: storeId,
-          meta_pixel_id: cleanPixelId,
-          meta_capi_token: encryptSecret(cleanedCapiToken),
-          updated_at: nowIso,
-        },
-        { onConflict: "store_id" },
-      );
-    }
-
-    return {
-      ok: true,
-      adAccountId: `act_${cleanActId}`,
-      accountName: verifiedAccountName,
-      tokenHint: maskSecret(cleanedToken),
-    };
+    return executePersistMetaSystemUserCredentials(db, {
+      storeId: storeId!,
+      systemUserToken: cleanedToken,
+      adAccountId: cleanActId,
+      pixelId: cleanPixelId || null,
+      capiAccessToken: cleanedCapiToken,
+      verifiedAccountName,
+    });
   });
 
 export const syncMetaDualPlaneNowFn = createServerFn({ method: "POST" })
@@ -987,6 +1213,7 @@ export const runMetaRemoteConnectorActionFn = createServerFn({ method: "POST" })
       identity.id,
       `mcp_ext:${data.serverSlug}:${data.toolName}`,
       data.args || {},
+      { storeId: storeId! },
     );
     return {
       status: res.status,

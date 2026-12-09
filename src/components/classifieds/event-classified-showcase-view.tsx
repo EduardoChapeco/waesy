@@ -749,10 +749,12 @@ export function EventClassifiedShowcaseView({
                   <div className="text-sm text-foreground/90 whitespace-pre-line leading-relaxed break-words">
                     {sec.content}
                   </div>
-                  {sec.cta_label && sec.cta_url && (
+                  {sec.cta_label &&
+                    sec.cta_url &&
+                    /^(https?:\/\/|\/(?!\/))/i.test(sec.cta_url.trim()) && (
                     <div className="pt-2">
                       <a
-                        href={sec.cta_url}
+                        href={sec.cta_url.trim()}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-2 h-11 min-h-11 px-4 rounded-lg bg-primary text-primary-foreground text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"

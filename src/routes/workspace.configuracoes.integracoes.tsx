@@ -1731,13 +1731,29 @@ function UnifiedIntegrationsHubPage() {
             <Badge variant="outline" className="text-xs border-border bg-muted text-foreground">
               Pool de IA Ativo
             </Badge>
-            <Button asChild variant="outline" size="sm" className="h-11 min-h-11 px-3 text-xs rounded-lg font-medium cursor-pointer gap-2 border-border text-foreground hover:bg-muted">
-              <Link to="/workspace/configuracoes/inteligencia-artificial">
-                <Bot className="size-4 text-primary" />
-                Modelos de IA
-                <ExternalLink className="size-3 text-muted-foreground" />
-              </Link>
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button asChild variant="outline" size="sm" className="h-11 min-h-11 px-3 text-xs rounded-lg font-medium cursor-pointer gap-2 border-border text-foreground hover:bg-muted">
+                <Link to="/workspace/configuracoes" search={{ tab: "conhecimento" }}>
+                  <FileText className="size-4 text-primary" />
+                  Base de Conhecimento da Empresa
+                  <ExternalLink className="size-3 text-muted-foreground" />
+                </Link>
+              </Button>
+              <Button asChild variant="outline" size="sm" className="h-11 min-h-11 px-3 text-xs rounded-lg font-medium cursor-pointer gap-2 border-border text-foreground hover:bg-muted">
+                <Link to="/workspace/configuracoes/ai">
+                  <Key className="size-4 text-primary" />
+                  Cofre BYOK & Roteador
+                  <ExternalLink className="size-3 text-muted-foreground" />
+                </Link>
+              </Button>
+              <Button asChild variant="outline" size="sm" className="h-11 min-h-11 px-3 text-xs rounded-lg font-medium cursor-pointer gap-2 border-border text-foreground hover:bg-muted">
+                <Link to="/workspace/configuracoes/inteligencia-artificial">
+                  <Bot className="size-4 text-primary" />
+                  Agentes de IA
+                  <ExternalLink className="size-3 text-muted-foreground" />
+                </Link>
+              </Button>
+            </div>
           </div>
 
           <div className="grid lg:grid-cols-2 gap-6">

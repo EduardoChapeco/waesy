@@ -164,7 +164,7 @@ describe("Omni-Block Engine & State Tree Audit (MASTER PROMPT V129)", () => {
   });
 
   it("9. Deve conter a matriz canônica expandida com templates de nicho e vendas de software vertical", () => {
-    expect(NICHE_TEMPLATE_MATRIX.length).toBe(19);
+    expect(NICHE_TEMPLATE_MATRIX.length).toBe(21);
 
     const templateIds = NICHE_TEMPLATE_MATRIX.map((t) => t.id);
     expect(templateIds).toContain("template_legal_jus");
@@ -187,6 +187,9 @@ describe("Omni-Block Engine & State Tree Audit (MASTER PROMPT V129)", () => {
     expect(templateIds).toContain("template_saas_food_restaurante");
     expect(templateIds).toContain("template_saas_b2b_mercos");
     expect(templateIds).toContain("template_saas_supermarket_osuper");
+    // Templates de landing pages comerciais (MotoLink & Waesy SaaS)
+    expect(templateIds).toContain("template_landing_ml_partner");
+    expect(templateIds).toContain("template_landing_weasy_saas");
   });
 
   it("10. Deve garantir validação estrita via OmniPageDocumentSchema para páginas geradas por templates", () => {

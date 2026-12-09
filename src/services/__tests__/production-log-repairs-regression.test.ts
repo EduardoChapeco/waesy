@@ -74,17 +74,21 @@ describe("Produção — Regressão Forense de Logs, RPCs, Schema Drift e Rotas 
     const supermarketTs = readRepoFile("src/services/supermarket.functions.ts");
     expect(supermarketTs).not.toContain('"store_delivery_windows"');
 
-    const sitemapTs = readRepoFile("src/routes/sitemap[.]xml.ts");
-    expect(sitemapTs).not.toContain('"travel_destinations"');
-    expect(sitemapTs).not.toContain('"travel_hotels"');
-    expect(sitemapTs).not.toContain('"mined_recipes"');
-    expect(sitemapTs).not.toContain('"links_in_bio"');
-    expect(sitemapTs).not.toContain('"store_raffles"');
-    expect(sitemapTs).toContain('"destinations"');
-    expect(sitemapTs).toContain('"global_hotels"');
-    expect(sitemapTs).toContain('"mined_raw_extractions"');
-    expect(sitemapTs).toContain('"link_in_bio"');
-    expect(sitemapTs).toContain('"raffles"');
+    const sitemapDataTs = readRepoFile("src/services/sitemap-data.server.ts");
+    expect(sitemapDataTs).not.toContain('"travel_destinations"');
+    expect(sitemapDataTs).not.toContain('"travel_hotels"');
+    expect(sitemapDataTs).not.toContain('"mined_recipes"');
+    expect(sitemapDataTs).not.toContain('"links_in_bio"');
+    expect(sitemapDataTs).not.toContain('"store_raffles"');
+    expect(sitemapDataTs).toContain('"destinations"');
+    expect(sitemapDataTs).toContain('"global_hotels"');
+    expect(sitemapDataTs).toContain('"mined_raw_extractions"');
+    expect(sitemapDataTs).toContain('"link_in_bio"');
+    expect(sitemapDataTs).toContain('"raffles"');
+
+    const sitemapRouteTs = readRepoFile("src/routes/sitemap[.]xml.ts");
+    expect(sitemapRouteTs).toContain("@/services/sitemap-data.server");
+    expect(sitemapRouteTs).toContain("fetchMainSitemapDynamicPaths");
 
     const rlsTestTs = readRepoFile("src/services/__tests__/cross-tenant-rls-isolation.test.ts");
     expect(rlsTestTs).toContain("if (!isPoolConnected || !addressBId) return;");
@@ -111,9 +115,13 @@ describe("Produção — Regressão Forense de Logs, RPCs, Schema Drift e Rotas 
     expect(surfaceTs).toContain("if (!surface || !isSurfaceUuid)");
     expect(surfaceTs).toContain("if (!canonicalSurf?.id) return { success: true };");
 
+    const sitemapDataTs = readRepoFile("src/services/sitemap-data.server.ts");
+    expect(sitemapDataTs).toContain("stores:stores!directory_listings_store_id_fkey(slug)");
+    expect(sitemapDataTs).not.toContain('select("id, store_id, stores(slug), updated_at")');
+
     const sitemapEmpresasTs = readRepoFile("src/routes/sitemap-empresas[.]xml.ts");
-    expect(sitemapEmpresasTs).toContain("stores:stores!directory_listings_store_id_fkey(slug)");
-    expect(sitemapEmpresasTs).not.toContain('select("id, store_id, stores(slug), updated_at")');
+    expect(sitemapEmpresasTs).toContain("@/services/sitemap-data.server");
+    expect(sitemapEmpresasTs).toContain("fetchEmpresasSitemapData");
 
     const socialTs = readRepoFile("src/services/social.functions.ts");
     expect(socialTs).toContain("stores:stores!directory_listings_store_id_fkey(name, settings)");

@@ -2,6 +2,14 @@ import { ArrowRight, CheckCircle2, Play } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { VerticalLandingSectionDTO } from "@/lib/vertical-landing-types";
+import { LandingSplitHighlightStack } from "@/components/builder/blocks/LandingSplitHighlightStack";
+import { LandingWaveDualCards } from "@/components/builder/blocks/LandingWaveDualCards";
+import { LandingIntroCarouselSplit } from "@/components/builder/blocks/LandingIntroCarouselSplit";
+import { LandingProcessTimeline } from "@/components/builder/blocks/LandingProcessTimeline";
+import { LandingPlatformTabsShowcase } from "@/components/builder/blocks/LandingPlatformTabsShowcase";
+import { LandingChecklistIllustration } from "@/components/builder/blocks/LandingChecklistIllustration";
+import { LandingConversionBanner } from "@/components/builder/blocks/LandingConversionBanner";
+import { FaqCleanAccordion } from "@/components/builder/blocks/FaqCleanAccordion";
 
 export interface VerticalLandingSectionsProps {
   sections: VerticalLandingSectionDTO[];
@@ -18,15 +26,157 @@ export function VerticalLandingSections({
   }
 
   return (
-    <div className="space-y-10">
+    <div className="space-y-12">
       {activeSections.map((section) => {
         const hasMedia = Boolean(section.media_desktop_url || section.media_mobile_url || section.video_url);
         const isSplitLeft = section.layout_variant === "split_left";
+
+        if (section.section_type === "feature_split" && section.layout_variant === "bento" && section.items_json.length > 0) {
+          return (
+            <LandingSplitHighlightStack
+              key={section.id}
+              id={`section-${section.id}`}
+              data={{
+                title: section.title,
+                subtitle: section.subtitle || undefined,
+                highlightTitle: section.body || section.title,
+                highlightImageUrl: section.media_desktop_url || section.media_mobile_url || null,
+                highlightTone: "accent",
+                items: section.items_json,
+              }}
+            />
+          );
+        }
+
+        if (section.section_type === "media_showcase" && section.layout_variant === "grid_2" && section.items_json.length > 0) {
+          return (
+            <LandingWaveDualCards
+              key={section.id}
+              id={`section-${section.id}`}
+              data={{
+                surfaceTone: "dark",
+                waveEnabled: true,
+                title: section.title,
+                subtitle: section.subtitle || undefined,
+                cards: section.items_json,
+                ctaLabel: section.cta_label || undefined,
+                ctaHref: section.cta_href || defaultSignupHref,
+              }}
+            />
+          );
+        }
+
+        if (section.section_type === "media_showcase" && (section.layout_variant === "banner_wide" || section.layout_variant === "grid_3") && section.items_json.length > 0) {
+          return (
+            <LandingIntroCarouselSplit
+              key={section.id}
+              id={`section-${section.id}`}
+              data={{
+                layout: section.layout_variant === "banner_wide" ? "sticky_left" : "header_controls",
+                title: section.title,
+                subtitle: section.subtitle || undefined,
+                ctaLabel: section.cta_label || undefined,
+                ctaHref: section.cta_href || defaultSignupHref,
+                slides: section.items_json,
+              }}
+            />
+          );
+        }
+
+        if (section.section_type === "workflow_steps" && section.items_json.length > 0) {
+          return (
+            <LandingProcessTimeline
+              key={section.id}
+              id={`section-${section.id}`}
+              data={{
+                title: section.title,
+                subtitle: section.subtitle || undefined,
+                steps: section.items_json,
+              }}
+            />
+          );
+        }
+
+        if (section.section_type === "modules_grid" && section.layout_variant === "bento" && section.items_json.length > 0) {
+          return (
+            <LandingPlatformTabsShowcase
+              key={section.id}
+              id={`section-${section.id}`}
+              data={{
+                surfaceTone: "dark",
+                title: section.title,
+                subtitle: section.subtitle || undefined,
+                tabs: section.items_json.map((item) => ({
+                  label: item.badge || item.title,
+                  title: item.title,
+                  description: item.description,
+                  imageUrl: item.imageUrl || section.media_desktop_url || null,
+                  linkLabel: section.cta_label || undefined,
+                  linkHref: section.cta_href || defaultSignupHref,
+                })),
+              }}
+            />
+          );
+        }
+
+        if (section.section_type === "feature_split" && section.layout_variant === "split_right" && section.items_json.length >= 4 && !section.video_url) {
+          return (
+            <LandingChecklistIllustration
+              key={section.id}
+              id={`section-${section.id}`}
+              data={{
+                title: section.title,
+                subtitle: section.subtitle || undefined,
+                items: section.items_json,
+                ctaLabel: section.cta_label || undefined,
+                ctaHref: section.cta_href || defaultSignupHref,
+                disclaimerText: section.body || undefined,
+                illustrationUrl: section.media_desktop_url || section.media_mobile_url || null,
+              }}
+            />
+          );
+        }
+
+        if (section.section_type === "faq_accordion" && section.items_json.length > 0) {
+          return (
+            <FaqCleanAccordion
+              key={section.id}
+              id={`section-${section.id}`}
+              data={{
+                title: section.title,
+                subtitle: section.subtitle || undefined,
+                variant: section.layout_variant === "banner_wide" ? "dark_dividers" : "soft_cards",
+                items: section.items_json.map((it, idx) => ({
+                  id: `${section.id}-${idx}`,
+                  question: it.title,
+                  answer: it.description || "",
+                })),
+              }}
+            />
+          );
+        }
+
+        if (section.section_type === "cta_banner") {
+          return (
+            <LandingConversionBanner
+              key={section.id}
+              id={`section-${section.id}`}
+              data={{
+                variant: section.layout_variant === "banner_wide" ? "brand_notch" : "centered_pill",
+                badgeText: section.badge_tag || undefined,
+                title: section.title,
+                subtitle: section.subtitle || undefined,
+                primaryCtaLabel: section.cta_label || "Começar agora",
+                primaryCtaHref: section.cta_href || defaultSignupHref,
+              }}
+            />
+          );
+        }
+
         const isGrid =
           section.layout_variant === "grid_2" ||
           section.layout_variant === "grid_3" ||
-          section.layout_variant === "bento" ||
-          section.section_type === "workflow_steps";
+          section.layout_variant === "bento";
 
         if (isGrid && section.items_json.length > 0) {
           const colsClass =

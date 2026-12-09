@@ -9,6 +9,30 @@ export function buildDefaultTabsForTemplate(
   templateId: BrandedAppTemplateId,
   nicheFeatures: BrandedAppNicheFeatures = {},
 ): AppNavTabConfig[] {
+  if (templateId === "news_portal") {
+    return [
+      { id: "home", label: "Início", icon: "Home", kind: "home", enabled: true, order: 0, show_in_bottom_nav: true },
+      { id: "noticias", label: "Notícias", icon: "Newspaper", kind: "news", enabled: true, order: 1, show_in_bottom_nav: true },
+      { id: "revista", label: "Revista", icon: "BookOpen", kind: "magazine", enabled: true, order: 2, show_in_bottom_nav: true },
+      ...(nicheFeatures.enableClientPortal !== false
+        ? [{ id: "conta", label: "Assinante", icon: "User", kind: "client_portal" as const, enabled: true, order: 3, show_in_bottom_nav: true }]
+        : []),
+      { id: "empresa", label: "Redação", icon: "Building2", kind: "about", enabled: true, order: 4, show_in_bottom_nav: true },
+    ];
+  }
+
+  if (templateId === "digital_magazine") {
+    return [
+      { id: "home", label: "Banca", icon: "BookOpen", kind: "home", enabled: true, order: 0, show_in_bottom_nav: true },
+      { id: "revista", label: "Edição Atual", icon: "BookOpen", kind: "magazine", enabled: true, order: 1, show_in_bottom_nav: true },
+      { id: "noticias", label: "Portal", icon: "Newspaper", kind: "news", enabled: true, order: 2, show_in_bottom_nav: true },
+      ...(nicheFeatures.enableClientPortal !== false
+        ? [{ id: "conta", label: "Assinante", icon: "User", kind: "client_portal" as const, enabled: true, order: 3, show_in_bottom_nav: true }]
+        : []),
+      { id: "empresa", label: "Editorial", icon: "Building2", kind: "about", enabled: true, order: 4, show_in_bottom_nav: true },
+    ];
+  }
+
   const catalogLabel =
     templateId === "tourism_cvc"
       ? "Pacotes"
@@ -114,6 +138,138 @@ export function buildDefaultSectionsForTemplate(
       config: {},
     },
   ];
+
+  if (templateId === "news_portal") {
+    baseSections.push(
+      {
+        id: `default-news-feed-${prefix}`,
+        store_id: storeId,
+        section_type: "news_feed",
+        section_order: 1,
+        title: "Últimas Notícias do Portal",
+        is_active: true,
+        layout_mode: "list",
+        source_type: "news",
+        source_id: null,
+        tab_id: "home",
+        city_filter: null,
+        items_limit: 12,
+        config: { showSearch: true },
+      },
+      {
+        id: `default-magazine-rail-${prefix}`,
+        store_id: storeId,
+        section_type: "magazine_issues_rail",
+        section_order: 2,
+        title: "Revista Digital Mensal",
+        is_active: true,
+        layout_mode: "carousel",
+        source_type: "magazine",
+        source_id: null,
+        tab_id: "home",
+        city_filter: null,
+        items_limit: 6,
+        config: { ctaLabel: "Ler Edição" },
+      },
+      {
+        id: `default-magazine-next-${prefix}`,
+        store_id: storeId,
+        section_type: "magazine_next_issue_promo",
+        section_order: 3,
+        title: "Próxima Edição da Revista",
+        is_active: true,
+        layout_mode: "list",
+        source_type: "magazine",
+        source_id: null,
+        tab_id: "home",
+        city_filter: null,
+        items_limit: 1,
+        config: { ctaLabel: "Clique aqui e conheça" },
+      },
+      {
+        id: `default-magazine-sub-${prefix}`,
+        store_id: storeId,
+        section_type: "magazine_subscription_cta",
+        section_order: 4,
+        title: "Assine a Revista e o Portal",
+        is_active: true,
+        layout_mode: "grid",
+        source_type: "magazine",
+        source_id: null,
+        tab_id: "home",
+        city_filter: null,
+        items_limit: 4,
+        config: { ctaLabel: "Assinar Agora" },
+      },
+    );
+    return baseSections;
+  }
+
+  if (templateId === "digital_magazine") {
+    baseSections.push(
+      {
+        id: `default-magazine-rail-${prefix}`,
+        store_id: storeId,
+        section_type: "magazine_issues_rail",
+        section_order: 1,
+        title: "Edições da Revista",
+        is_active: true,
+        layout_mode: "grid",
+        source_type: "magazine",
+        source_id: null,
+        tab_id: "home",
+        city_filter: null,
+        items_limit: 12,
+        config: { ctaLabel: "Abrir Revista" },
+      },
+      {
+        id: `default-magazine-next-${prefix}`,
+        store_id: storeId,
+        section_type: "magazine_next_issue_promo",
+        section_order: 2,
+        title: "Vem aí na Próxima Edição",
+        is_active: true,
+        layout_mode: "list",
+        source_type: "magazine",
+        source_id: null,
+        tab_id: "home",
+        city_filter: null,
+        items_limit: 1,
+        config: { ctaLabel: "Clique aqui e conheça" },
+      },
+      {
+        id: `default-magazine-sub-${prefix}`,
+        store_id: storeId,
+        section_type: "magazine_subscription_cta",
+        section_order: 3,
+        title: "Clube de Assinantes da Revista",
+        is_active: true,
+        layout_mode: "grid",
+        source_type: "magazine",
+        source_id: null,
+        tab_id: "home",
+        city_filter: null,
+        items_limit: 4,
+        config: { ctaLabel: "Assinar Revista" },
+      },
+      {
+        id: `default-news-feed-${prefix}`,
+        store_id: storeId,
+        section_type: "news_feed",
+        section_order: 4,
+        title: "Matérias em Destaque",
+        is_active: true,
+        layout_mode: "list",
+        source_type: "news",
+        source_id: null,
+        tab_id: "home",
+        city_filter: null,
+        items_limit: 8,
+        config: {},
+      },
+    );
+    return baseSections;
+  }
 
   if (templateId === "tourism_cvc") {
     const otaEnabled =

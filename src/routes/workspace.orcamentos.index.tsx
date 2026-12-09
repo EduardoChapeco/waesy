@@ -377,7 +377,7 @@ function QuotesListPage() {
                           setDragOverColumnId(null);
                         }}
                         className={cn(
-                          "bg-card rounded-2xl p-4 space-y-2 transition-colors group cursor-grab active:cursor-grabbing",
+                          "bg-card rounded-2xl p-4 space-y-2 transition-colors group cursor-grab active:cursor-grabbing overflow-hidden min-w-0",
                           draggingQuoteId === q.id && "opacity-50 ring-2 ring-primary/40"
                         )}
                       >

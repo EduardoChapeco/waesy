@@ -140,7 +140,7 @@ export function NicheKanbanBoard({
             }}
             onClick={() => onCardClick?.(item)}
             className={cn(
-              "group relative flex flex-col gap-2 p-4 rounded-2xl bg-card transition-colors duration-150 cursor-grab active:cursor-grabbing select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "group relative flex flex-col gap-2 p-4 rounded-2xl bg-card transition-colors duration-150 cursor-grab active:cursor-grabbing select-none overflow-hidden min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               item.status === "lost" && "opacity-70"
             )}
           >

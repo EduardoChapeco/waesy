@@ -3123,7 +3123,7 @@ export const WORKSPACE_ROUTES: RouteEntry[] = [
     roles: ["owner", "admin", "manager", "seller", "support"],
     phase: 2,
     navGroup: "Atendimento",
-    navIcon: "Sparkles",
+    navIcon: "Bot",
   },
   {
     path: "/workspace/atendimento/whatsapp",

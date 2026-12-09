@@ -5,7 +5,7 @@ import { invalidateWorkspaceRouteCache } from "@/lib/workspace-route-cache";
 import { SidebarSimple, SquaresFour } from "@phosphor-icons/react";
 import { StatefulNavIcon } from "@/components/ui/stateful-nav-icon";
 import { WorkspaceQuickChatDock } from "./workspace-quick-chat-dock";
-import { Package, Tags, Tag, Store, LayoutDashboard, Settings, Calendar, Users, ShoppingBag, UserCircle, Truck, Boxes, Banknote, FileText, LayoutTemplate, Layers, Link2, Image as ImageIcon, ChevronDown, ChevronRight, ClipboardList, ShieldAlert, Megaphone, Flame, Newspaper, Plus, Sliders, BarChart3, DollarSign, Ticket, ArrowUpRight, User, LogOut, Bell, ChevronsUpDown, Building2, ShieldCheck, UtensilsCrossed, Compass, ExternalLink, Coins, Zap, Scale, Wrench, MapPin, Navigation, Briefcase, Plane, ShoppingCart, Eye, Receipt, AlertTriangle, ArrowDownUp, Search, HelpCircle, LayoutGrid } from "lucide-react";
+import { Package, Tags, Tag, Store, LayoutDashboard, Settings, Calendar, Users, ShoppingBag, UserCircle, Truck, Boxes, Banknote, FileText, LayoutTemplate, Layers, Link2, Image as ImageIcon, ChevronDown, ChevronRight, ClipboardList, ShieldAlert, Megaphone, Flame, Newspaper, Plus, Sliders, BarChart3, DollarSign, Ticket, ArrowUpRight, User, LogOut, Bell, ChevronsUpDown, Building2, ShieldCheck, UtensilsCrossed, Compass, ExternalLink, Coins, Zap, Scale, Wrench, MapPin, Navigation, Briefcase, Plane, ShoppingCart, Eye, Receipt, AlertTriangle, ArrowDownUp, Search, HelpCircle, LayoutGrid, Download } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { signOut } from "@/services/auth.functions";
@@ -156,6 +156,8 @@ export function WorkspaceShell({
 
   const [isAllToolsOpen, setIsAllToolsOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [deferredWorkspacePrompt, setDeferredWorkspacePrompt] = useState<any>(null);
+  const [isWorkspaceStandalone, setIsWorkspaceStandalone] = useState(false);
 
   const [isSwitching, setIsSwitching] = useState(false);
   const isPlatformAdmin = isPlatformAdminSession(session);
@@ -522,11 +524,49 @@ export function WorkspaceShell({
         window.matchMedia?.("(display-mode: standalone)")?.matches ||
         Boolean((window.navigator as any)?.standalone) ||
         window.location.search.includes("pwa=workspace");
+      setIsWorkspaceStandalone(isStandalone);
       if (isStandalone) {
         document.cookie = "waesy_pwa_mode=workspace; path=/; max-age=31536000; SameSite=Lax";
       }
     } catch {}
   }, [activeStoreId]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onBeforeInstallPrompt = (e: Event) => {
+      e.preventDefault();
+      setDeferredWorkspacePrompt(e);
+    };
+    const onAppInstalled = () => {
+      setDeferredWorkspacePrompt(null);
+      setIsWorkspaceStandalone(true);
+      document.cookie = "waesy_pwa_mode=workspace; path=/; max-age=31536000; SameSite=Lax";
+      toast.success("App do Workspace instalado com sucesso!");
+    };
+    window.addEventListener("beforeinstallprompt", onBeforeInstallPrompt);
+    window.addEventListener("appinstalled", onAppInstalled);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onBeforeInstallPrompt);
+      window.removeEventListener("appinstalled", onAppInstalled);
+    };
+  }, []);
+
+  const handleInstallWorkspaceApp = async () => {
+    if (deferredWorkspacePrompt) {
+      try {
+        await deferredWorkspacePrompt.prompt();
+        const choice = await deferredWorkspacePrompt.userChoice;
+        if (choice?.outcome === "accepted") {
+          setDeferredWorkspacePrompt(null);
+          document.cookie = "waesy_pwa_mode=workspace; path=/; max-age=31536000; SameSite=Lax";
+        }
+      } catch {
+        toast.error("Não foi possível iniciar a instalação do aplicativo.");
+      }
+      return;
+    }
+    toast.info("No navegador, clique no ícone de instalar na barra de endereço (ou Compartilhar > Adicionar à Tela de Início no iOS).");
+  };
 
   const handleLogout = async () => {
     try {
@@ -796,7 +836,7 @@ export function WorkspaceShell({
                   </Link>
                 </TooltipTrigger>
                 <TooltipContent side="right" sideOffset={8}>
-                  Sistema Operacional Ativo
+                  Agentes e Operação de IA
                 </TooltipContent>
               </Tooltip>
 
@@ -1253,6 +1293,16 @@ export function WorkspaceShell({
                   </Link>
                 </DropdownMenuItem>
 
+                {!isWorkspaceStandalone && (
+                  <DropdownMenuItem
+                    onClick={handleInstallWorkspaceApp}
+                    className="rounded-xl cursor-pointer text-xs min-h-11 font-medium text-primary"
+                  >
+                    <Download className="size-3.5 mr-2 text-primary" />
+                    <span>{deferredWorkspacePrompt ? "Instalar App do Painel" : "Como Instalar App"}</span>
+                  </DropdownMenuItem>
+                )}
+
                 <DropdownMenuItem asChild className="rounded-xl cursor-pointer text-xs min-h-11">
                   <Link to="/onboarding/empresa">
                     <Plus className="size-3.5 mr-2 text-muted-foreground" />
@@ -1300,6 +1350,7 @@ export function WorkspaceShell({
             className={cn(
               "w-full max-w-full min-w-0 mx-auto flex-1 flex flex-col min-h-0",
               currentPath.startsWith("/workspace/estudio") ||
+                currentPath.startsWith("/workspace/viabilidade") ||
                 currentPath === "/workspace/atendimento/chat" ||
                 currentPath.startsWith("/workspace/atendimento/chat/") ||
                 currentPath.startsWith("/workspace/copilot") ||

@@ -85,6 +85,7 @@ vi.mock("@/services/travel-quote-session.service", () => ({
 vi.mock("@/lib/supabase", () => {
   const buildChain = (table: string) => {
     const eqFilters: Array<[string, any]> = [];
+    const gteFilters: Array<[string, any]> = [];
     let pendingAction: "select" | "insert" | "update" | "delete" = "select";
     let pendingPayload: any = null;
 
@@ -120,6 +121,15 @@ vi.mock("@/lib/supabase", () => {
       neq: () => api,
       in: () => api,
       not: () => api,
+      is: () => api,
+      ilike: () => api,
+      gt: () => api,
+      gte: (col: string, val: any) => {
+        gteFilters.push([col, val]);
+        return api;
+      },
+      lt: () => api,
+      lte: () => api,
       or: (expr: string) => {
         if (table === "travel_quotes") state.lastQuoteOrFilter = expr;
         return api;
@@ -134,7 +144,14 @@ vi.mock("@/lib/supabase", () => {
       },
       maybeSingle: async () => {
         if (table === "travel_quotes" && pendingAction === "select") {
-          return { data: state.quoteRows[0] || null, error: null };
+          const matched = state.quoteRows.find((row) => {
+            const matchesEq = eqFilters.every(([col, val]) => row[col] === val);
+            const matchesGte = gteFilters.every(
+              ([col, val]) => row[col] === undefined || String(row[col]) >= String(val),
+            );
+            return matchesEq && matchesGte;
+          });
+          return { data: matched || null, error: null };
         }
         if (table === "travel_quote_sessions") {
           return { data: { id: "990e8400-e29b-41d4-a716-446655440999" }, error: null };

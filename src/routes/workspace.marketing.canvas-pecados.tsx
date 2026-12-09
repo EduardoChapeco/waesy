@@ -3,6 +3,9 @@ import { createFileRoute } from "@tanstack/react-router";
 import { Target, Send, Copy, CheckCircle2, Users, RefreshCw, Share2, MessageCircle, Megaphone, Smartphone, ChevronRight, TrendingUp, Sliders, Flame, ShieldCheck, AlertTriangle, BookmarkCheck, ShoppingBag } from "lucide-react";
 import { SEVEN_SINS_DEFINITIONS, SinType, generateSevenSinCopy, runSimLabPersonaTest, saveSevenSinHookToStore, listStoreProductsQuick, SimLabPersonaResult } from "@/services/seven-sins-simlab.functions";
 import { getStoreSettings } from "@/services/store.functions";
+import { getCompanyAiContextSummary } from "@/services/company-ai-context.functions";
+import type { CompanyAiContextSummaryDTO } from "@/lib/ai/niche-strategic-scopes";
+import { CompanyAiContextBar } from "@/components/marketing/company-ai-context-bar";
 import { SevenSinHookDTO } from "@/types/squads-and-onboarding";
 
 export const Route = createFileRoute("/workspace/marketing/canvas-pecados")({
@@ -10,10 +13,13 @@ export const Route = createFileRoute("/workspace/marketing/canvas-pecados")({
   loader: async () => {
     try {
       const store = await getStoreSettings().catch(() => null);
-      return { store };
+      const contextSummary = store?.id
+        ? await getCompanyAiContextSummary({ data: { storeId: store.id } }).catch(() => null)
+        : null;
+      return { store, contextSummary };
     } catch (err) {
       console.error("[loader:workspace.marketing.canvas-pecados] Unhandled loader error:", err);
-      return { store: null };
+      return { store: null, contextSummary: null as CompanyAiContextSummaryDTO | null };
     }
   },
   component: SevenSinsCanvasPage,
@@ -30,13 +36,23 @@ const SIN_COLOR_CLASSES: Record<string, string> = {
 };
 
 export function SevenSinsCanvasPage() {
-  const { store } = (Route.useLoaderData() as any) || {};
+  const { store, contextSummary: initialContextSummary } = (Route.useLoaderData() as any) || {};
   const storeId = store?.id || "";
 
+  const [contextSummary, setContextSummary] = useState<CompanyAiContextSummaryDTO | null>(
+    initialContextSummary || null
+  );
   const [selectedSin, setSelectedSin] = useState<SinType>("orgulho");
   const [productName, setProductName] = useState("");
   const [selectedProductId, setSelectedProductId] = useState<string>("");
-  const [productsList, setProductsList] = useState<Array<{ id: string; title: string; price_cents: number | null }>>([]);
+  const [productsList, setProductsList] = useState<
+    Array<{
+      id: string;
+      title: string;
+      price_cents: number | null;
+      entity_label?: string;
+    }>
+  >([]);
   const [targetChannel, setTargetChannel] = useState<
     "whatsapp" | "instagram_ad" | "push_notification" | "storefront_banner"
   >("whatsapp");
@@ -232,6 +248,11 @@ export function SevenSinsCanvasPage() {
         </div>
       )}
 
+      {/* ── CONTEXTO DA EMPRESA ── */}
+      <div className="w-full px-0 sm:px-0 mt-5">
+        <CompanyAiContextBar summary={contextSummary} />
+      </div>
+
       {/* ── LENTES CRIATIVAS OPCIONAIS ── */}
       <div className="w-full px-0 sm:px-0 mt-6">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-3">
@@ -303,7 +324,7 @@ export function SevenSinsCanvasPage() {
                   <option value="">Digitar manualmente...</option>
                   {productsList.map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.title} {p.price_cents ? `(R$ ${(p.price_cents / 100).toFixed(2).replace(".", ",")})` : ""}
+                      {p.entity_label ? `[${p.entity_label}] ` : ""}{p.title} {p.price_cents ? `(R$ ${(p.price_cents / 100).toFixed(2).replace(".", ",")})` : ""}
                     </option>
                   ))}
                 </select>

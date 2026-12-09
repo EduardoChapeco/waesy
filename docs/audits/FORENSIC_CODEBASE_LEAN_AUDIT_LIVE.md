@@ -1,12 +1,12 @@
 # Auditoria Forense AST — Inventário Real de Duplicação, Monólitos, Legado & Stack
 
-- Gerado em: `2026-12-07T21:47:29.558Z`
-- Total arquivos `src/` (não-teste): `2588` (`1,245,182` linhas; top 20 monólitos = `8.5%` do código)
-- Reachable em runtime a partir de rotas/worker/app: `2319` | Inalcançáveis do runtime: `271`
-- Classificação anti-perda de inalcançáveis: `222` dormentes úteis (**MANTER/CONECTAR**), `33` `@deprecated`/shims, `16` duplicados/substituídos candidatos a purga
+- Gerado em: `2026-12-08T20:10:14.484Z`
+- Total arquivos `src/` (não-teste): `2606` (`1,256,155` linhas; top 20 monólitos = `8.5%` do código)
+- Reachable em runtime a partir de rotas/worker/app: `2338` | Inalcançáveis do runtime: `270`
+- Classificação anti-perda de inalcançáveis: `221` dormentes úteis (**MANTER/CONECTAR**), `33` `@deprecated`/shims, `16` duplicados/substituídos candidatos a purga
 - Quebras de import/re-export: `0` | Violações de camada: `45` | Armadilhas de redirect em rotas: `0`
-- Clusters de funções clone AST: `26` | Helpers watchlisted repetidos: `0`
-- Quarentena (`legacy_quarantine/`): `0` arquivos | Migrations: `704` (+ `271` referências em `supabase/reference-migrations/`)
+- Clusters de funções clone AST: `28` | Helpers watchlisted repetidos: `0`
+- Quarentena (`legacy_quarantine/`): `0` arquivos | Migrations: `710` (+ `271` referências em `supabase/reference-migrations/`)
 
 ## 1. Imports / Re-exports Quebrados
 
@@ -31,17 +31,17 @@ _Nenhuma rota pesada com redirect incondicional._
 | 4 | `src/components/classifieds/creator/SpecializedClassifiedEditor.tsx` | 7639 | 1 | 7537 | 842 | 354 | 51 |
 | 5 | `src/services/crm.functions.ts` | 6857 | 9 | 203 | 685 | 0 | 246 |
 | 6 | `src/components/builder/OmniEditor.tsx` | 6331 | 3 | 2955 | 262 | 55 | 122 |
-| 7 | `src/components/tourism/unified-proposal-workspace.tsx` | 6251 | 2 | 6021 | 524 | 78 | 67 |
+| 7 | `src/components/tourism/unified-proposal-workspace.tsx` | 6277 | 2 | 6047 | 533 | 78 | 69 |
 | 8 | `src/services/travel-proposal.functions.ts` | 5074 | 33 | 336 | 621 | 0 | 98 |
-| 9 | `src/components/tourism/studio/studio-sidebar-editor.tsx` | 4926 | 3 | 4547 | 298 | 16 | 49 |
-| 10 | `src/lib/builder/omni-templates.ts` | 4805 | 4 | 198 | 6 | 0 | 0 |
+| 9 | `src/lib/builder/omni-templates.ts` | 5024 | 4 | 198 | 6 | 0 | 0 |
+| 10 | `src/components/tourism/studio/studio-sidebar-editor.tsx` | 4926 | 3 | 4547 | 298 | 16 | 49 |
 | 11 | `src/services/builder.functions.ts` | 4487 | 4 | 407 | 305 | 0 | 99 |
 | 12 | `src/services/mining.functions.ts` | 4287 | 2 | 113 | 262 | 0 | 33 |
-| 13 | `src/services/classifieds.functions.ts` | 4187 | 3 | 436 | 314 | 0 | 59 |
-| 14 | `src/services/marketplace-hub.functions.ts` | 4054 | 11 | 777 | 343 | 0 | 55 |
-| 15 | `src/services/travel-lifecycle.functions.ts` | 4053 | 5 | 54 | 340 | 0 | 132 |
+| 13 | `src/services/travel-lifecycle.functions.ts` | 4235 | 5 | 54 | 359 | 0 | 142 |
+| 14 | `src/services/classifieds.functions.ts` | 4187 | 3 | 436 | 314 | 0 | 59 |
+| 15 | `src/services/marketplace-hub.functions.ts` | 4054 | 11 | 777 | 343 | 0 | 55 |
 | 16 | `src/services/ai-conversations.functions.ts` | 3875 | 20 | 973 | 303 | 0 | 47 |
-| 17 | `src/registries/mcp-tool-registry.ts` | 3860 | 3 | 3 | 166 | 0 | 62 |
+| 17 | `src/registries/mcp-tool-registry.ts` | 3868 | 3 | 3 | 167 | 0 | 62 |
 | 18 | `src/lib/niches/niche-ssot.ts` | 3850 | 15 | 930 | 61 | 0 | 6 |
 | 19 | `src/services/events.functions.ts` | 3818 | 24 | 202 | 270 | 0 | 55 |
 | 20 | `src/lib/routes.ts` | 3817 | 3 | 11 | 3 | 0 | 0 |
@@ -52,7 +52,7 @@ _Nenhuma rota pesada com redirect incondicional._
 |---|---|---:|---|
 | `src/lib/ai/openrouter.ts` | `callOpenRouter` | 2 | Migrar callers p/ canônico e remover |
 | `src/services/ai-conversations.functions.ts` | `resolveAiPipelineSteps` | 10 | Migrar callers p/ canônico e remover |
-| `src/lib/identity-core.ts` | `PLATFORM_ADMIN_ROLES` | 28 | Migrar callers p/ canônico e remover |
+| `src/lib/identity-core.ts` | `PLATFORM_ADMIN_ROLES` | 34 | Migrar callers p/ canônico e remover |
 | `src/types/omni-builder.ts` | arquivo inteiro | 43 | Migrar callers p/ canônico e remover |
 
 ## 6. Inalcançáveis: Candidatos à Purga vs Dormentes Protegidos
@@ -151,6 +151,6 @@ _Nenhuma rota pesada com redirect incondicional._
 | Grupo de Stack | Pacotes & Imports em `src/` |
 |---|---|
 | Postgres Drivers | `pg` (4 arq src / 35 scripts) vs `postgres` (0 arq src / 100 scripts) |
-| Icon Libraries | `lucide-react` (1236 arq src / 9 scripts) vs `@phosphor-icons/react` (175 arq src / 2 scripts) |
+| Icon Libraries | `lucide-react` (1247 arq src / 9 scripts) vs `@phosphor-icons/react` (175 arq src / 2 scripts) |
 | Client PDF/Rasterizers | `jspdf` (5 arq src / 2 scripts) vs `html2canvas` (1 arq src / 2 scripts) |
 | Client Carousels/Sliders | `embla-carousel-react` (3 arq src / 1 scripts) vs `vaul` (4 arq src / 1 scripts) |

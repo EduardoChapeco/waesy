@@ -82,7 +82,7 @@ export function EditorialAdSlot({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const hasDispatchedLoadedRef = useRef(false);
   const hasDispatchedViewableRef = useRef(false);
-  const viewTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const viewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dwellStartRef = useRef<number | null>(null);
   const totalDwellSecondsRef = useRef<number>(0);
   const slotUniqueId = useId();

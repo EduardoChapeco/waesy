@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/state/states";
 import { listPayments } from "@/services/order.functions";
 import { approvePayment, rejectPayment } from "@/services/payment.functions";
+import { listStoreFinancialAccountsFn, type StoreFinancialAccountDTO } from "@/services/financial-accounts.functions";
 import { getGlobalPaymentPolicy } from "@/services/store.functions";
 import { GlobalPaymentPolicyPanel } from "@/components/finance/GlobalPaymentPolicyPanel";
 import { CashSafesAndWorkingCapitalPanel } from "@/components/finance/CashSafesAndWorkingCapitalPanel";
@@ -26,24 +27,34 @@ export const Route = createFileRoute("/workspace/financeiro/pagamentos")({
   head: () => ({ meta: [{ title: "Pagamentos | Workspace Waesy" }] }),
   loader: async () => {
     try {
-      const [res, policy] = await Promise.all([
+      const [res, policy, accounts] = await Promise.all([
         listPayments().catch(() => []),
         getGlobalPaymentPolicy().catch(() => createDefaultGlobalPaymentPolicy()),
+        listStoreFinancialAccountsFn().catch(() => []),
       ]);
       return {
         payments: Array.isArray(res) ? res : [],
         policy: policy || createDefaultGlobalPaymentPolicy(),
+        accounts: Array.isArray(accounts) ? accounts : [],
       };
     } catch (err) {
       console.error("[loader:workspace.financeiro.pagamentos] Unhandled loader error:", err);
-      return { payments: [], policy: createDefaultGlobalPaymentPolicy() };
+      return { payments: [], policy: createDefaultGlobalPaymentPolicy(), accounts: [] };
     }
   },
   component: AdminPaymentsPage,
 });
 
 function AdminPaymentsPage() {
-  const loaderData = Route.useLoaderData() as { payments: any[]; policy: GlobalPaymentPolicy };
+  const loaderData = Route.useLoaderData() as {
+    payments: any[];
+    policy: GlobalPaymentPolicy;
+    accounts?: StoreFinancialAccountDTO[];
+  };
+  const agencyAccounts = useMemo(
+    () => (loaderData?.accounts || []).filter((a) => a.is_active && a.custody_holder === "agency"),
+    [loaderData?.accounts],
+  );
   const [payments, setPayments] = useState<any[]>(loaderData?.payments || []);
   const [globalPolicy, setGlobalPolicy] = useState<GlobalPaymentPolicy>(
     loaderData?.policy || createDefaultGlobalPaymentPolicy(),
@@ -66,7 +77,8 @@ function AdminPaymentsPage() {
     isOpen: false,
     order: null,
   });
-  const [selectedMethod, setSelectedMethod] = useState("pix");
+  const [selectedAccountId, setSelectedAccountId] = useState(() => agencyAccounts[0]?.id || "");
+  const [selectedMethod, setSelectedMethod] = useState(() => agencyAccounts[0]?.settlement_channel || "pix");
   const [isApproving, setIsApproving] = useState(false);
 
   // Modal Rejeição
@@ -175,6 +187,7 @@ function AdminPaymentsPage() {
         data: {
           orderId: approveModal.order.id,
           receivedMethod: selectedMethod,
+          financialAccountId: selectedAccountId || undefined,
         },
       });
 
@@ -550,8 +563,33 @@ function AdminPaymentsPage() {
           </div>
 
           <div className="space-y-2">
+            <label className="text-xs font-bold text-foreground">Conta / Caixa Pré-Configurado</label>
+            <Select
+              value={selectedAccountId}
+              onValueChange={(accId) => {
+                setSelectedAccountId(accId);
+                const acc = agencyAccounts.find((a) => a.id === accId);
+                if (acc) {
+                  setSelectedMethod(acc.settlement_channel);
+                }
+              }}
+            >
+              <SelectTrigger className="rounded-lg h-11 text-xs">
+                <SelectValue placeholder="Selecione a conta/caixa de recebimento" />
+              </SelectTrigger>
+              <SelectContent className="rounded-lg text-xs">
+                {agencyAccounts.map((acc) => (
+                  <SelectItem key={acc.id} value={acc.id}>
+                    {acc.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="space-y-2">
             <label className="text-xs font-bold text-foreground">Meio de Recebimento Confirmado</label>
-            <Select value={selectedMethod} onValueChange={setSelectedMethod}>
+            <Select value={selectedMethod} onValueChange={(v) => setSelectedMethod(v as typeof selectedMethod)}>
               <SelectTrigger className="rounded-lg h-11 text-xs">
                 <SelectValue />
               </SelectTrigger>

@@ -115,10 +115,14 @@ export async function getServerIdentity(): Promise<ServerIdentity> {
   const hasStoreContextCookie = Boolean(
     capturedCookie && /waesy_active_context=store/i.test(capturedCookie),
   );
+  let hasStoreHeader = false;
+  try {
+    hasStoreHeader = getRequestHeader("x-waesy-context") === "store";
+  } catch {}
   const isWorkspaceRequest =
     capturedReferer.includes("/workspace") ||
     capturedUrl.includes("/workspace") ||
-    getRequestHeader("x-waesy-context") === "store" ||
+    hasStoreHeader ||
     (hasTenantCookie && hasStoreContextCookie);
 
   // 1. Micro-cache em memória de 10 segundos (apenas objetos resolvidos, nunca Promises cross-request)
@@ -131,8 +135,9 @@ export async function getServerIdentity(): Promise<ServerIdentity> {
     const cached = IDENTITY_MEMO_CACHE.get(memoKey);
     if (cached) {
       if (cached.expiresAt > now && cached.identity?.id) {
-        if (evt?.context) evt.context.__server_identity__ = cached.identity;
-        return cached.identity;
+        const cloned = structuredClone(cached.identity);
+        if (evt?.context) evt.context.__server_identity__ = cloned;
+        return cloned;
       }
       IDENTITY_MEMO_CACHE.delete(memoKey);
     }
@@ -377,7 +382,7 @@ export async function getServerIdentity(): Promise<ServerIdentity> {
       isPlatformAdminRole(user?.app_metadata?.role) ||
       Boolean(user?.app_metadata?.is_master) ||
       Boolean(user?.app_metadata?.is_platform_admin) ||
-      isBootstrapPlatformAdminEmail(user?.email);
+      (Boolean(user?.email_confirmed_at) && isBootstrapPlatformAdminEmail(user?.email));
 
     // ── Passo 4: Resolver contexto ativo (Civil vs Creator vs Store) a partir do cookie capturado
     let explicitContextCookie: string | null = null;
@@ -586,7 +591,7 @@ export async function getServerIdentity(): Promise<ServerIdentity> {
         if (oldestKey) IDENTITY_MEMO_CACHE.delete(oldestKey);
       }
       IDENTITY_MEMO_CACHE.set(memoKey, {
-        identity: resolvedIdentity,
+        identity: structuredClone(resolvedIdentity),
         expiresAt: Date.now() + 10_000,
       });
     }

@@ -5,6 +5,8 @@ import { getServerIdentity, assertStoreAccess } from '@/lib/server-access';
 import { TOKEN_HEX } from '@/lib/design-tokens';
 import { escapeHtml } from '@/lib/sanitize';
 import { executeUnifiedAiCall } from '@/services/api-orchestrator.functions';
+import { buildCompanyAiContext } from '@/services/company-ai-context.server';
+import { formatCompanyAiContextForPrompt } from '@/lib/ai/niche-strategic-scopes';
 
 export type PostFormat = 'single' | 'carousel' | 'story_reels';
 export type VisualTemplate = 'minimal-dark' | 'bold-color' | 'editorial' | 'data-card' | 'testimonial' | 'clean-white';
@@ -216,16 +218,38 @@ export async function executeOrchestrateMarketingPost(data: {
   }).strict();
   const schema = z.object({ strategy, copy }).strict();
 
+  const companyCtx = await buildCompanyAiContext({
+    storeId: data.storeId,
+    includeIbge: false,
+    includeRegionalCompetitors: false,
+    includeCatalog: true,
+    includeStrategicMemory: true,
+  }).catch(() => null);
+
+  const formattedContext = companyCtx
+    ? formatCompanyAiContextForPrompt(companyCtx, {
+        module: 'social_post',
+        includeCompetitors: false,
+        includeCatalog: true,
+        includeMemory: true,
+        maxOfferings: 8,
+      })
+    : '';
+
   const inputFacts = {
-    business_name: data.companyName,
-    segment: data.segment || null,
+    business_name: data.companyName || companyCtx?.company.name || '',
+    segment: data.segment || companyCtx?.nicheScope.nicheLabel || null,
+    location: companyCtx?.territory.locationLabel || null,
     campaign_theme: data.theme,
     creative_lens: data.targetSin || null,
+    niche_compliance_rules: companyCtx?.nicheScope.copyComplianceRules || [],
+    tone_of_voice: companyCtx?.strategicMemory.brandDna?.toneOfVoice || null,
+    forbidden_words: companyCtx?.strategicMemory.brandDna?.forbiddenWords || [],
   };
   const aiResult = await executeUnifiedAiCall({
-    systemPrompt: `Crie um rascunho de campanha de marketing em português brasileiro. Retorne somente JSON com strategy e copy, incluindo 1 a 8 slides e um slide por item. Use exclusivamente os fatos recebidos.
-Não invente estatísticas, resultados, garantias, depoimentos, certificações, escassez, descontos, preço, entrega, disponibilidade, participação de mercado ou eficácia. Não chame o rascunho de validado, vencedor ou de alta conversão. Quando faltar informação, escreva conteúdo educativo/hipotético sem apresentar a lacuna como fato. A lente criativa, se houver, é apenas uma opção de estilo, não evidência de eficácia. A saída será revisada por uma pessoa antes de ser publicada.`,
-    userPrompt: JSON.stringify(inputFacts),
+    systemPrompt: `Crie um rascunho de campanha de marketing em português brasileiro para o nicho ${companyCtx?.nicheScope.nicheLabel || 'informado'}. Retorne somente JSON com strategy e copy, incluindo 1 a 8 slides e um slide por item. Use exclusivamente os fatos recebidos.
+Não invente estatísticas, resultados, garantias, depoimentos, certificações, escassez, descontos, preço, entrega, disponibilidade, participação de mercado ou eficácia. Não chame o rascunho de validado, vencedor ou de alta conversão. Respeite regras de conformidade do nicho e palavras proibidas. Quando faltar informação, escreva conteúdo educativo/hipotético sem apresentar a lacuna como fato. A lente criativa, se houver, é apenas uma opção de estilo, não evidência de eficácia. A saída será revisada por uma pessoa antes de ser publicada.`,
+    userPrompt: `${formattedContext ? `${formattedContext}\n\n` : ''}${JSON.stringify(inputFacts)}`,
     responseFormat: 'json_object',
     temperature: 0.4,
     feature: 'squad_marketing_post_draft',

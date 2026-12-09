@@ -453,16 +453,18 @@ describe("DEC-578 — Orphan Routes Coverage, Editorial Zero-Fake & Marketing Mu
     expect(draft.caption.toLowerCase()).toContain("exclusivo");
     expect(draft.hashtags.length).toBeGreaterThan(0);
 
-    // Navegação: /workspace/cms/calendario presente no supermódulo Vitrine tanto em Turismo quanto Varejo
+    // Navegação: /workspace/cms/calendario presente no supermódulo Marketing (Estratégia & Planejamento) em Turismo e Varejo
     for (const seg of ["tourism", "retail"]) {
       const pillars = getMasterSidebarPillars(
         resolveWorkspaceNavigation({ segment: seg }, { userRole: "owner" }),
         { segment: seg },
       );
-      const vitrine = pillars.find((p) => p.id === "vitrine");
-      expect(vitrine).toBeDefined();
+      const marketing = pillars.find((p) => p.id === "marketing");
+      expect(marketing).toBeDefined();
+      const strategyGroup = marketing?.groups.find((g) => g.label === "Estratégia & Planejamento");
+      expect(strategyGroup).toBeDefined();
       expect(
-        vitrine?.items.some(
+        strategyGroup?.items.some(
           (i) => i.path === "/workspace/cms/calendario" && i.label === "Calendário Editorial",
         ),
       ).toBe(true);

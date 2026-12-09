@@ -69,6 +69,15 @@ self.addEventListener("message", (event) => {
   if (!event.data) return;
   if (event.data.type === "SKIP_WAITING") {
     self.skipWaiting();
+  } else if (event.data.type === "CACHE_MAGAZINE_ISSUE") {
+    const urls = Array.isArray(event.data.urls) ? event.data.urls.filter(Boolean) : [];
+    if (urls.length > 0) {
+      event.waitUntil(
+        caches
+          .open("waesy-magazine-offline-v1")
+          .then((cache) => Promise.allSettled(urls.map((u) => cache.add(u))))
+      );
+    }
   } else if (event.data.type === "PURGE_APP_CACHE") {
     const rawTarget = String(event.data.slug || event.data.host || "").trim().toLowerCase();
     const targetCacheName = rawTarget ? `${TENANT_RUNTIME_CACHE_PREFIX}${rawTarget}` : null;

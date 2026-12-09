@@ -32,7 +32,11 @@ import {
 import type { NewsArticleDTO, SponsorDTO } from "@/services/news.functions";
 import type { BannerDTO } from "@/services/banner.functions";
 import { isUuid } from "@/lib/utils";
-import { listArticleComments, submitArticleComment } from "@/services/news.functions";
+import {
+  listArticleComments,
+  submitArticleComment,
+  submitCommunityNewsTip,
+} from "@/services/news.functions";
 import {
   CANONICAL_PROMETHEE_TABS,
   normalizePrometheeArticle,
@@ -54,6 +58,11 @@ export interface WaesyNewsPortalProps {
   initialBanners?: BannerDTO[];
   initialActiveCity?: string;
   initialLoadError?: string;
+  storeId?: string;
+  brandTitle?: string;
+  brandLogoUrl?: string | null;
+  embeddedInBrandedApp?: boolean;
+  onOpenMagazineTab?: () => void;
 }
 
 
@@ -70,6 +79,7 @@ export function WaesyNewsPortal({
   initialBanners = [],
   initialActiveCity = "",
   initialLoadError,
+  storeId,
 }: WaesyNewsPortalProps) {
   const [selectedCity, setSelectedCity] = useState<string>(
     initialActiveCity && initialActiveCity !== "all" && initialActiveCity !== "Global"
@@ -291,6 +301,17 @@ export function WaesyNewsPortal({
       coverImageUrl: null,
     };
     setCitizenArticles((prev) => [created, ...prev]);
+    const targetStoreId = storeId || initialArticles[0]?.store_id;
+    if (targetStoreId && isUuid(targetStoreId)) {
+      submitCommunityNewsTip({
+        data: {
+          storeId: targetStoreId,
+          tipText: `${citTitle.trim()}\n\n${text}`,
+          authorName: citAuthor.trim() || "Morador da Região",
+          contactInfo: citCity || undefined,
+        },
+      }).catch(() => {});
+    }
     setCitTitle("");
     setCitBody("");
     setIsCitizenOpen(false);

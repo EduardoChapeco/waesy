@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Inbox, LayoutTemplate, Mail, Settings, Sparkles } from "lucide-react";
+import { Inbox, LayoutTemplate, Mail, Settings, SlidersHorizontal } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { CorporateEmailInboxPane } from "./CorporateEmailInboxPane";
@@ -38,7 +38,7 @@ export function CorporateEmailWorkspace({
     {
       id: "automations",
       label: "Automações",
-      icon: Sparkles,
+      icon: SlidersHorizontal,
     },
     {
       id: "templates",

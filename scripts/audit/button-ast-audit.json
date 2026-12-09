@@ -1,8 +1,8 @@
 {
-  "timestamp": "2026-12-07T21:46:59.865Z",
-  "totalFilesScanned": 1506,
-  "totalButtonsScanned": 11091,
-  "totalControls": 11091,
+  "timestamp": "2026-12-09T18:06:12.517Z",
+  "totalFilesScanned": 1494,
+  "totalButtonsScanned": 11148,
+  "totalControls": 11148,
   "totalIssues": 0,
   "summary": {
     "deadButtons": 0,
@@ -13,12 +13,12 @@
   },
   "summaryBySeverity": {},
   "summaryByIntent": {
-    "navigate": 2558,
-    "local-state": 6471,
-    "mutate": 789,
-    "submit": 379,
-    "open-modal-with-continuation": 333,
-    "preview-only": 65,
+    "navigate": 2618,
+    "local-state": 6472,
+    "mutate": 791,
+    "submit": 378,
+    "open-modal-with-continuation": 337,
+    "preview-only": 56,
     "copy-share": 492,
     "disabled-with-reason": 4
   },

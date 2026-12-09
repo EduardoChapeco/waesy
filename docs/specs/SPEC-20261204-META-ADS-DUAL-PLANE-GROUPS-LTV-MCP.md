@@ -1,8 +1,8 @@
 # SPEC-20261204: Integracao Meta Ads Dual-Plane (API Oficial Tempo Real + Conector Remoto OAuth 2.1), Funil de Grupos, Venda Assistida e LTV/Churn
 
-- **Data:** 2026-12-04
-- **Status:** Aprovada para Execucao End-to-End
-- **DEC alvo:** `DEC-615`
+- **Data:** 2026-12-04 (remediacao final 2026-12-08)
+- **Status:** Concluida e Validada End-to-End
+- **DEC alvo:** `DEC-616` (hardening final em `DEC-621`)
 - **Escopo de Workspace:** `c:\Users\Excelência Tour SMO\Documents\waesy`
 
 ---
@@ -88,4 +88,5 @@ Unificar na plataforma Waesy a operacao bidirecional completa de Meta Ads em doi
 2. `npm run typecheck` com Exit Code `0`.
 3. `node scripts/design-lint.mjs --ratchet` com `0` novas violacoes (`0 P0`, `0 P1`).
 4. `npm run build` com Exit Code `0` e `dist/_worker.js/index.js <= 24.5 MB`.
-5. Registro em `docs/design/DECISIONS.md` (`DEC-615`).
+5. Registro em `docs/design/DECISIONS.md` (`DEC-616` e `DEC-621`).
+6. Persistencia estruturada de anomalias no cron global e por loja (`/api/cron/meta-ads-sync`), isolamento por `store_id` no conector remoto OAuth 2.1, cofre canonico `meta_pixel` sem ciphertext na coluna legada e workflow agendado `.github/workflows/meta-ads-dual-plane-cron.yml`.

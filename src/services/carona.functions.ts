@@ -627,11 +627,27 @@ export const sendCaronaChatMessage = createServerFn({ method: "POST" })
     }
 
     const db = getServerClient();
-    const { data: booking } = await db
+    const { data: booking, error: bookingErr } = await db
       .from("carona_segment_bookings")
-      .select("id, chat_messages, agreed_price_cents, status")
+      .select("id, ride_id, passenger_id, chat_messages, agreed_price_cents, status")
       .eq("id", bookingId)
       .maybeSingle();
+
+    if (bookingErr || !booking) {
+      throw new Error("Reserva de carona não encontrada.");
+    }
+
+    const { data: ride } = await db
+      .from("carona_rides")
+      .select("id, driver_id")
+      .eq("id", booking.ride_id)
+      .maybeSingle();
+
+    const isPassenger = booking.passenger_id === identity.id;
+    const isDriver = ride?.driver_id === identity.id;
+    if (!isPassenger && !isDriver && !identity.isPlatformAdmin) {
+      throw new Error("Acesso negado: você não participa desta reserva de carona.");
+    }
 
     const newMsg = {
       id: crypto.randomUUID(),
@@ -641,10 +657,6 @@ export const sendCaronaChatMessage = createServerFn({ method: "POST" })
       created_at: new Date().toISOString(),
     };
 
-    if (!booking) {
-      return { success: true, message: newMsg };
-    }
-
     const currentMessages = Array.isArray(booking.chat_messages) ? booking.chat_messages : [];
     const updatedMessages = [...currentMessages, newMsg];
 
@@ -653,7 +665,10 @@ export const sendCaronaChatMessage = createServerFn({ method: "POST" })
     };
     if (typeof proposedPriceCents === "number") {
       patch.proposed_price_cents = proposedPriceCents;
-      patch.agreed_price_cents = proposedPriceCents;
+      // Somente contraproposta/aceite explícito pelo motorista atualiza o valor acordado durante negociação.
+      if (isDriver && booking.status === "pending_negotiation") {
+        patch.agreed_price_cents = proposedPriceCents;
+      }
     }
 
     const { data: updated, error } = await db

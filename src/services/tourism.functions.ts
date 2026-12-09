@@ -1243,6 +1243,31 @@ export const createAgencyTravelQuote = createServerFn({ method: "POST" })
    if (leadLookupError || !lead?.id) throw new Error("O lead informado não pertence à agência desta cotação.");
  }
 
+ const allowDuplicate = Boolean((data.metadata as any)?.allow_duplicate);
+ if (!allowDuplicate && storeId && data.contact_whatsapp) {
+   const sinceIso = new Date(Date.now() - 60_000).toISOString();
+   const { data: recentDup } = await supabase
+     .from("travel_quotes")
+     .select("id, lead_id, quote_session_id, protocol_number")
+     .eq("store_id", storeId)
+     .eq("contact_whatsapp", data.contact_whatsapp)
+     .eq("destination_city", data.destination_city)
+     .gte("created_at", sinceIso)
+     .limit(1)
+     .maybeSingle();
+   if (recentDup?.id) {
+     return {
+       id: recentDup.id,
+       leadId: recentDup.lead_id ?? null,
+       quoteSessionId: recentDup.quote_session_id ?? null,
+       protocol: recentDup.protocol_number ?? null,
+       protocol_number: recentDup.protocol_number ?? null,
+       matchedLeadsCount: 0,
+       deduplicated: true,
+     };
+   }
+ }
+
  const protocolNumber = `COT-${new Date().getFullYear()}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
  const { data: inserted, error } = await supabase
  .from("travel_quotes")
@@ -1430,6 +1455,42 @@ export const updateAgencyTravelQuote = createServerFn({ method: "POST" })
      .eq("id", id)
      .eq("store_id", identity.store_id);
    if (tqErr) throw new Error(tqErr.message || "Erro ao atualizar solicitação de cotação.");
+ }
+
+ if (updatedRows && updatedRows.length > 0 && (patch.status !== undefined || patch.quote_amount_cents !== undefined)) {
+   try {
+     const { data: linkedQuote } = await supabase
+       .from("travel_quotes")
+       .select("lead_id")
+       .eq("id", id)
+       .eq("store_id", identity.store_id)
+       .maybeSingle();
+     if (linkedQuote?.lead_id) {
+       const crmStageMap: Record<string, string> = {
+         new: "new",
+         analyzing: "quoting",
+         quoted: "proposal",
+         won: "won",
+         lost: "lost",
+       };
+       const leadPatch: Record<string, any> = { updated_at: new Date().toISOString() };
+       if (patch.status) {
+         const mappedStage = crmStageMap[patch.status] || patch.status;
+         leadPatch.status = mappedStage;
+         leadPatch.pipeline_stage = mappedStage;
+       }
+       if (patch.quote_amount_cents !== undefined && patch.quote_amount_cents !== null && patch.quote_amount_cents > 0) {
+         leadPatch.estimated_value_cents = patch.quote_amount_cents;
+       }
+       await supabase
+         .from("leads_crm")
+         .update(leadPatch)
+         .eq("id", linkedQuote.lead_id)
+         .eq("store_id", identity.store_id);
+     }
+   } catch (syncErr) {
+     console.warn("[tourism.functions] Falha não-bloqueante ao sincronizar lead_crm:", syncErr);
+   }
  }
 
  let matchedLeadsCount = 0;

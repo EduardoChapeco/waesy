@@ -301,7 +301,7 @@ export function EventoKanban({ eventId }: EventoKanbanProps) {
           renderItem: (task: any) => (
             <Card
               key={task.id}
-              className="rounded-2xl bg-card p-4 transition-colors duration-200 group"
+              className="rounded-2xl bg-card p-4 transition-colors duration-200 group overflow-hidden min-w-0"
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="space-y-1 flex-1 min-w-0">
@@ -330,7 +330,7 @@ export function EventoKanban({ eventId }: EventoKanbanProps) {
                   size="iconSm"
                   aria-label="Excluir tarefa"
                   onClick={() => handleDeleteTask(task.id)}
-                  className="text-muted-foreground hover:text-destructive opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+                  className="text-muted-foreground hover:text-destructive sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity shrink-0"
                   title="Excluir tarefa"
                 >
                   <Trash2 className="size-3.5" />
@@ -338,8 +338,8 @@ export function EventoKanban({ eventId }: EventoKanbanProps) {
               </div>
 
               {/* Rodapé do Card com Ações Rápidas de Transição de Coluna */}
-              <div className="mt-3 pt-3 border-t border-border/40 flex items-center justify-between text-2xs text-muted-foreground">
-                <div className="flex items-center gap-1">
+              <div className="mt-3 pt-3 border-t border-border/40 flex flex-wrap items-center justify-between gap-2 text-2xs text-muted-foreground min-w-0">
+                <div className="flex items-center gap-1 shrink-0">
                   {task.data_fim ? (
                     <span className="flex items-center gap-1 text-muted-foreground">
                       <Calendar className="size-3" />
@@ -351,7 +351,7 @@ export function EventoKanban({ eventId }: EventoKanbanProps) {
                 </div>
 
                 {/* Botões para avançar ou recuar de coluna */}
-                <div className="flex items-center gap-1">
+                <div className="flex flex-wrap items-center gap-1 min-w-0">
                   {columns
                     .filter((c) => c.id !== col.id)
                     .map((targetCol) => (
@@ -361,7 +361,7 @@ export function EventoKanban({ eventId }: EventoKanbanProps) {
                         variant="secondary"
                         size="sm"
                         onClick={() => handleMoveTask(task.id, targetCol.id)}
-                        className="px-2 rounded-lg text-3xs gap-1"
+                        className="h-11 min-h-11 sm:h-7 sm:min-h-7 px-2 rounded-lg text-3xs gap-1"
                         title={`Mover para ${targetCol.nome}`}
                       >
                         <span>{targetCol.nome.substring(0, 4)}</span>

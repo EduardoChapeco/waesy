@@ -44,6 +44,10 @@ export interface BrandKitProfileVoiceDTO {
   tone_rules: string[];
   do_words: string[];
   dont_words: string[];
+  persona_name?: string;
+  formality?: "casual" | "consultative" | "formal" | "technical";
+  verbosity?: "concise" | "balanced" | "detailed";
+  approved_examples?: string[];
 }
 
 type BrandKitColorsDTO = BrandKitProfileColorsDTO;
@@ -202,12 +206,32 @@ export const getStoreBrandKit = createServerFn({ method: "GET" })
     }
     assertStoreAccess(identity, undefined, storeId);
 
-    const { data: profile, error: profileError } = await supabase
-      .from("brand_dna_profiles")
-      .select("*")
-      .eq("store_id", storeId)
-      .maybeSingle();
+    const [profileRes, voiceSettingsRes, legacyKitRes] = await Promise.all([
+      supabase
+        .from("brand_dna_profiles")
+        .select("*")
+        .eq("store_id", storeId)
+        .maybeSingle(),
+      Promise.resolve(
+        supabase
+          .from("ai_brand_voice_settings")
+          .select("persona_name, formality, verbosity, approved_examples, forbidden_terms")
+          .eq("store_id", storeId)
+          .maybeSingle(),
+      ).catch(() => ({ data: null })),
+      Promise.resolve(
+        supabase
+          .from("brand_kits")
+          .select("id, colors, typography, fonts, logos, voice, archetype, tone_of_voice, analysis_status, edited_by_human, updated_at")
+          .eq("store_id", storeId)
+          .maybeSingle(),
+      ).catch(() => ({ data: null })),
+    ]);
+
+    const { data: profile, error: profileError } = profileRes;
     if (profileError) throw new Error(`Falha ao carregar Brand Kit: ${profileError.message}`);
+    const voiceSettings = (voiceSettingsRes as any)?.data || null;
+    const legacyKit = (legacyKitRes as any)?.data || null;
 
     if (profile) {
       const colors = safeJson<BrandKitColorsDTO>(profile.color_palette, DEFAULT_BRAND_KIT_COLORS);
@@ -218,20 +242,28 @@ export const getStoreBrandKit = createServerFn({ method: "GET" })
         shadow: "none",
         icon_set: "lucide",
       });
+      const profileForbidden = Array.isArray(profile.forbidden_words) ? profile.forbidden_words : [];
+      const voiceForbidden = Array.isArray(voiceSettings?.forbidden_terms) ? voiceSettings.forbidden_terms : [];
 
       return {
         id: profile.id,
         store_id: profile.store_id,
-        archetype: profile.archetype || "",
+        archetype: profile.archetype || legacyKit?.archetype || "",
         archetype_justification: profile.archetype_justification || "",
         colors,
         typography,
         logos,
         voice: {
-          tone_of_voice: profile.tone_of_voice || "",
+          tone_of_voice: profile.tone_of_voice || legacyKit?.tone_of_voice || "",
           tone_rules: profile.tone_rules || [],
           do_words: profile.do_words || [],
-          dont_words: profile.forbidden_words || [],
+          dont_words: profileForbidden.length > 0 ? profileForbidden : voiceForbidden,
+          persona_name: voiceSettings?.persona_name || undefined,
+          formality: voiceSettings?.formality || undefined,
+          verbosity: voiceSettings?.verbosity || undefined,
+          approved_examples: Array.isArray(voiceSettings?.approved_examples)
+            ? voiceSettings.approved_examples
+            : undefined,
         },
         content_pillars: profile.content_pillars || [],
         visual_style: visualStyle,
@@ -252,6 +284,53 @@ export const getStoreBrandKit = createServerFn({ method: "GET" })
       };
     }
 
+    if (legacyKit) {
+      const legacyColors = safeJson<BrandKitColorsDTO>(legacyKit.colors, DEFAULT_BRAND_KIT_COLORS);
+      const legacyTypography = safeJson<BrandKitTypographyDTO>(
+        legacyKit.fonts || legacyKit.typography,
+        DEFAULT_BRAND_KIT_TYPOGRAPHY,
+      );
+      const legacyLogos = safeJson<BrandKitLogosDTO>(legacyKit.logos, DEFAULT_BRAND_KIT_LOGOS);
+      const legacyVoice = safeJson<Partial<BrandKitProfileVoiceDTO>>(legacyKit.voice, {});
+      return {
+        id: legacyKit.id || null,
+        store_id: storeId,
+        archetype: legacyKit.archetype || "",
+        archetype_justification: "",
+        colors: legacyColors,
+        typography: legacyTypography,
+        logos: legacyLogos,
+        voice: {
+          tone_of_voice: legacyVoice.tone_of_voice || legacyKit.tone_of_voice || "",
+          tone_rules: Array.isArray(legacyVoice.tone_rules) ? legacyVoice.tone_rules : [],
+          do_words: Array.isArray(legacyVoice.do_words) ? legacyVoice.do_words : [],
+          dont_words:
+            Array.isArray(legacyVoice.dont_words) && legacyVoice.dont_words.length > 0
+              ? legacyVoice.dont_words
+              : Array.isArray(voiceSettings?.forbidden_terms)
+                ? voiceSettings.forbidden_terms
+                : [],
+          persona_name: voiceSettings?.persona_name || undefined,
+          formality: voiceSettings?.formality || undefined,
+          verbosity: voiceSettings?.verbosity || undefined,
+          approved_examples: Array.isArray(voiceSettings?.approved_examples)
+            ? voiceSettings.approved_examples
+            : undefined,
+        },
+        content_pillars: [],
+        visual_style: { border_radius: "none", shadow: "none", icon_set: "lucide" },
+        swot_analysis: { strengths: [], weaknesses: [], opportunities: [], threats: [] },
+        seven_sins_triggers: {},
+        source_url: null,
+        source_evidence: {},
+        ai_provider: null,
+        ai_model: null,
+        analysis_status: legacyKit.analysis_status || "legacy_unverified",
+        edited_by_human: Boolean(legacyKit.edited_by_human),
+        updated_at: legacyKit.updated_at || null,
+      };
+    }
+
     return {
       id: null,
       store_id: storeId,
@@ -260,7 +339,18 @@ export const getStoreBrandKit = createServerFn({ method: "GET" })
       colors: DEFAULT_BRAND_KIT_COLORS,
       typography: DEFAULT_BRAND_KIT_TYPOGRAPHY,
       logos: DEFAULT_BRAND_KIT_LOGOS,
-      voice: { tone_of_voice: "", tone_rules: [], do_words: [], dont_words: [] },
+      voice: {
+        tone_of_voice: "",
+        tone_rules: [],
+        do_words: [],
+        dont_words: Array.isArray(voiceSettings?.forbidden_terms) ? voiceSettings.forbidden_terms : [],
+        persona_name: voiceSettings?.persona_name || undefined,
+        formality: voiceSettings?.formality || undefined,
+        verbosity: voiceSettings?.verbosity || undefined,
+        approved_examples: Array.isArray(voiceSettings?.approved_examples)
+          ? voiceSettings.approved_examples
+          : undefined,
+      },
       content_pillars: [],
       visual_style: { border_radius: "none", shadow: "none", icon_set: "lucide" },
       swot_analysis: {
@@ -286,7 +376,7 @@ export const saveStoreBrandKit = createServerFn({ method: "POST" })
     z
       .object({
         storeId: z.string().uuid().optional(),
-        archetype: z.string().min(2),
+        archetype: z.string().optional().default(""),
         archetype_justification: z.string().optional(),
         colors: z.object({
           primary: z.string(),
@@ -319,6 +409,10 @@ export const saveStoreBrandKit = createServerFn({ method: "POST" })
           tone_rules: z.array(z.string()).default([]),
           do_words: z.array(z.string()).default([]),
           dont_words: z.array(z.string()).default([]),
+          persona_name: z.string().optional(),
+          formality: z.enum(["casual", "consultative", "formal", "technical"]).optional(),
+          verbosity: z.enum(["concise", "balanced", "detailed"]).optional(),
+          approved_examples: z.array(z.string()).optional(),
         }),
         content_pillars: z.array(z.string()).default([]),
         visual_style: z
@@ -342,18 +436,70 @@ export const saveStoreBrandKit = createServerFn({ method: "POST" })
 
     const now = new Date().toISOString();
 
+    const [{ data: existingProfile }, { data: storeInfo }] = await Promise.all([
+      Promise.resolve(
+        supabase
+          .from("brand_dna_profiles")
+          .select("archetype, archetype_justification, tone_of_voice, tone_rules, do_words, forbidden_words, content_pillars")
+          .eq("store_id", storeId)
+          .maybeSingle(),
+      ).catch(() => ({ data: null })),
+      Promise.resolve(
+        supabase
+          .from("stores")
+          .select("name")
+          .eq("id", storeId)
+          .maybeSingle(),
+      ).catch(() => ({ data: null })),
+    ]);
+
+    const resolvedArchetype =
+      data.archetype?.trim() || existingProfile?.archetype || "O Criador";
+    const resolvedArchetypeJustification =
+      data.archetype_justification?.trim() ||
+      existingProfile?.archetype_justification ||
+      "Configurado pelo workspace e revisado pelo operador.";
+    const resolvedToneOfVoice =
+      data.voice.tone_of_voice?.trim() ||
+      existingProfile?.tone_of_voice ||
+      "Confiante, claro e direto";
+    const resolvedToneRules =
+      data.voice.tone_rules.length > 0
+        ? data.voice.tone_rules
+        : Array.isArray(existingProfile?.tone_rules)
+          ? existingProfile.tone_rules
+          : [];
+    const resolvedDoWords =
+      data.voice.do_words.length > 0
+        ? data.voice.do_words
+        : Array.isArray(existingProfile?.do_words)
+          ? existingProfile.do_words
+          : [];
+    const resolvedDontWords =
+      data.voice.dont_words.length > 0
+        ? data.voice.dont_words
+        : Array.isArray(existingProfile?.forbidden_words)
+          ? existingProfile.forbidden_words
+          : [];
+    const resolvedPillars =
+      data.content_pillars.length > 0
+        ? data.content_pillars
+        : Array.isArray(existingProfile?.content_pillars)
+          ? existingProfile.content_pillars
+          : [];
+
     const { error } = await supabase
       .from("brand_dna_profiles")
       .upsert(
         {
           store_id: storeId,
-          archetype: data.archetype,
-          archetype_justification: data.archetype_justification || "",
-          tone_of_voice: data.voice.tone_of_voice,
-          tone_rules: data.voice.tone_rules,
-          do_words: data.voice.do_words,
-          content_pillars: data.content_pillars,
-          forbidden_words: data.voice.dont_words,
+          archetype: resolvedArchetype,
+          archetype_justification: resolvedArchetypeJustification,
+          tone_of_voice: resolvedToneOfVoice,
+          tone_rules: resolvedToneRules,
+          do_words: resolvedDoWords,
+          content_pillars: resolvedPillars,
+          forbidden_words: resolvedDontWords,
           color_palette: data.colors,
           typography: data.typography,
           logos: data.logos,
@@ -385,6 +531,59 @@ export const saveStoreBrandKit = createServerFn({ method: "POST" })
       }
     } catch (syncErr) {
       console.warn("[saveStoreBrandKit] Aviso ao sincronizar com stores:", syncErr);
+    }
+
+    // Sincronização bilateral com brand_kits (elimina split-brain com studio.functions.ts)
+    try {
+      const brandName = (storeInfo as any)?.name?.trim() || "Marca";
+      await supabase.from("brand_kits").upsert(
+        {
+          store_id: storeId,
+          brand_name: brandName,
+          archetype: resolvedArchetype,
+          tone_of_voice: resolvedToneOfVoice,
+          primary_color: data.colors.primary || null,
+          secondary_color: data.colors.secondary || null,
+          accent_color: data.colors.accent || null,
+          logo_url: data.logos?.main_url || null,
+          icon_url: data.logos?.icon_url || null,
+          colors: data.colors,
+          fonts: data.typography,
+          logos: data.logos,
+          voice: {
+            tone_of_voice: resolvedToneOfVoice,
+            tone_rules: resolvedToneRules,
+            do_words: resolvedDoWords,
+            dont_words: resolvedDontWords,
+          },
+          analysis_status: "human_edited",
+          edited_by_human: true,
+          updated_at: now,
+        },
+        { onConflict: "store_id" },
+      );
+    } catch (kitErr) {
+      console.warn("[saveStoreBrandKit] Aviso ao espelhar em brand_kits:", kitErr);
+    }
+
+    // Sincronização com ai_brand_voice_settings (elimina split-brain com Copilot / Atendimento)
+    try {
+      await supabase.from("ai_brand_voice_settings").upsert(
+        {
+          store_id: storeId,
+          persona_name: data.voice.persona_name?.trim() || "Consultor Oficial",
+          formality: data.voice.formality || "consultative",
+          verbosity: data.voice.verbosity || "concise",
+          approved_examples: Array.isArray(data.voice.approved_examples)
+            ? data.voice.approved_examples
+            : [],
+          forbidden_terms: resolvedDontWords,
+          updated_at: now,
+        },
+        { onConflict: "store_id" },
+      );
+    } catch (voiceErr) {
+      console.warn("[saveStoreBrandKit] Aviso ao espelhar em ai_brand_voice_settings:", voiceErr);
     }
 
     return { success: true, updated_at: now };

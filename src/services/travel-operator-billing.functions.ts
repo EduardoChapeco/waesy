@@ -167,6 +167,7 @@ export const getOperatorBillingSummaryFn = createServerFn({ method: "GET" })
 export const ReconcileOperatorReceivableSchema = z.object({
   sheetId: z.string().uuid(),
   receivedCents: z.number().int().nonnegative(),
+  financialAccountId: z.string().uuid().optional(),
   actualReceiptDate: z.string().optional(),
   invoiceNumber: z.string().optional(),
   invoiceStatus: z
@@ -187,6 +188,11 @@ export const reconcileOperatorReceivableFn = createServerFn({ method: "POST" })
     assertStoreAccess(identity, ["owner", "admin", "manager", "finance", "gerente", "financeiro"]);
     const storeId = identity.store_id;
     const supabase = getServerClient();
+
+    if (data.financialAccountId) {
+      const { assertActiveStoreFinancialAccount } = await import("./financial-accounts.functions");
+      await assertActiveStoreFinancialAccount(supabase, storeId, data.financialAccountId);
+    }
 
     const { data: sheet, error } = await supabase
       .from("travel_sale_financial_sheets")
@@ -242,6 +248,7 @@ export const reconcileOperatorReceivableFn = createServerFn({ method: "POST" })
         type: "revenue_sale",
         amount_cents: deltaReceived,
         category: "comissao_operadora",
+        financial_account_id: data.financialAccountId || null,
         description: `Recebimento Comissão ${sheet.primary_operator} — ${sheet.internal_code} (${sheet.client_name})`,
         reference_date: receiptDate,
         created_by: identity.id,

@@ -17,6 +17,7 @@ import {
   Ticket,
   ChatCircleDots,
   Newspaper,
+  BookOpen,
 } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -42,6 +43,8 @@ import { CorporateVollConciergeView } from "@/components/tourism/corporate-voll-
 import { LeadFormRenderer } from "@/components/leads/lead-form-renderer";
 import { EventHorizontalCard } from "@/components/events/EventHorizontalCard";
 import { AppInstallDrawer } from "@/components/branded-app/app-install-drawer";
+import { WaesyNewsPortal } from "@/components/news/waesy-news-portal";
+import { DigitalMagazineReader } from "@/components/news/digital-magazine-reader";
 import {
   AppSectionsRenderer,
   BrandedProductItemCard,
@@ -114,6 +117,8 @@ function renderTabIcon(kind: AppNavTabConfig["kind"], className?: string) {
       return <Briefcase className={className} weight="bold" />;
     case "news":
       return <Newspaper className={className} weight="bold" />;
+    case "magazine":
+      return <BookOpen className={className} weight="bold" />;
     case "about":
       return <Info className={className} weight="bold" />;
     case "field_rep":
@@ -886,7 +891,31 @@ export function BrandedAppShell({
           )}
 
         {/* Roteamento por Tipo de Aba */}
-        {activeTab?.kind === "home" && (
+        {activeTab?.kind === "home" && appConfig.template_id === "digital_magazine" ? (
+          <DigitalMagazineReader
+            storeId={store.id}
+            storeName={store.name}
+            issues={bundle.magazineIssues || []}
+            plans={bundle.subscriptionPlans || []}
+          />
+        ) : activeTab?.kind === "home" &&
+          appConfig.template_id === "news_portal" &&
+          (bundle.newsArticles || []).length > 0 ? (
+          <WaesyNewsPortal
+            initialArticles={bundle.newsArticles || []}
+            initialSponsors={bundle.sponsors || []}
+            initialBanners={bundle.banners || []}
+            initialActiveCity={effectiveCity || ""}
+            storeId={store.id}
+            brandTitle={appConfig.app_name || store.name}
+            brandLogoUrl={squareLogo}
+            embeddedInBrandedApp
+            onOpenMagazineTab={() => {
+              const magTab = activeTabs.find((t) => t.kind === "magazine");
+              if (magTab) setActiveTabId(magTab.id);
+            }}
+          />
+        ) : activeTab?.kind === "home" && (
           <AppSectionsRenderer
             bundle={bundle}
             sections={sections}
@@ -1521,68 +1550,92 @@ export function BrandedAppShell({
         )}
 
         {activeTab?.kind === "news" && (
-          <div className="space-y-6">
-            <div>
-              <h2 className="text-lg font-extrabold text-foreground tracking-tight">
-                {activeTab.label || "Notícias & Blog"}
-              </h2>
-              <p className="text-xs text-muted-foreground">
-                Publicações, comunicados e novidades oficiais de {store.name}.
-              </p>
-            </div>
-            {(bundle.posts || []).length === 0 ? (
-              <EmptyState
-                title="Nenhuma publicação no momento"
-                description="Quando a empresa publicar notícias ou artigos, eles aparecerão aqui."
-              />
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {(bundle.posts || []).map((post: any) => {
-                  const media =
-                    post.cover_url ||
-                    post.image_url ||
-                    (Array.isArray(post.media_urls) ? post.media_urls[0] : null);
-                  const body = post.content || post.excerpt || post.description || "";
-                  return (
-                    <article
-                      key={post.id}
-                      className="rounded-2xl border border-border bg-card overflow-hidden flex flex-col"
-                    >
-                      {media && (
-                        <div className="aspect-video w-full bg-muted overflow-hidden">
-                          {isVideoMediaUrl(media) ? (
-                            <video
-                              src={media}
-                              controls
-                              playsInline
-                              className="size-full object-cover"
-                            />
-                          ) : (
-                            <img src={media} alt={post.title || "Publicação"} className="size-full object-cover" />
+          (bundle.newsArticles || []).length > 0 ? (
+            <WaesyNewsPortal
+              initialArticles={bundle.newsArticles || []}
+              initialBanners={bundle.banners || []}
+              storeId={store.id}
+              brandTitle={appConfig.app_name || store.name}
+              brandLogoUrl={squareLogo}
+              embeddedInBrandedApp
+              onOpenMagazineTab={() => {
+                const magTab = activeTabs.find((t) => t.kind === "magazine");
+                if (magTab) setActiveTabId(magTab.id);
+              }}
+            />
+          ) : (
+            <div className="space-y-6">
+              <div>
+                <h2 className="text-lg font-extrabold text-foreground tracking-tight">
+                  {activeTab.label || "Notícias & Blog"}
+                </h2>
+                <p className="text-xs text-muted-foreground">
+                  Publicações, comunicados e novidades oficiais de {store.name}.
+                </p>
+              </div>
+              {(bundle.posts || []).length === 0 ? (
+                <EmptyState
+                  title="Nenhuma publicação no momento"
+                  description="Quando a empresa publicar notícias ou artigos, eles aparecerão aqui."
+                />
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {(bundle.posts || []).map((post: any) => {
+                    const media =
+                      post.cover_url ||
+                      post.image_url ||
+                      (Array.isArray(post.media_urls) ? post.media_urls[0] : null);
+                    const body = post.content || post.excerpt || post.description || "";
+                    return (
+                      <article
+                        key={post.id}
+                        className="rounded-2xl border border-border bg-card overflow-hidden flex flex-col"
+                      >
+                        {media && (
+                          <div className="aspect-video w-full bg-muted overflow-hidden">
+                            {isVideoMediaUrl(media) ? (
+                              <video
+                                src={media}
+                                controls
+                                playsInline
+                                className="size-full object-cover"
+                              />
+                            ) : (
+                              <img src={media} alt={post.title || "Publicação"} className="size-full object-cover" />
+                            )}
+                          </div>
+                        )}
+                        <div className="p-4 space-y-2 flex-1">
+                          {post.category && (
+                            <Badge variant="outline" className="text-xs">
+                              {post.category}
+                            </Badge>
+                          )}
+                          <h3 className="text-sm font-extrabold text-foreground">
+                            {post.title || "Comunicado"}
+                          </h3>
+                          {body && (
+                            <p className="text-xs text-muted-foreground whitespace-pre-line break-words">
+                              {body}
+                            </p>
                           )}
                         </div>
-                      )}
-                      <div className="p-4 space-y-2 flex-1">
-                        {post.category && (
-                          <Badge variant="outline" className="text-xs">
-                            {post.category}
-                          </Badge>
-                        )}
-                        <h3 className="text-sm font-extrabold text-foreground">
-                          {post.title || "Comunicado"}
-                        </h3>
-                        {body && (
-                          <p className="text-xs text-muted-foreground whitespace-pre-line break-words">
-                            {body}
-                          </p>
-                        )}
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )
+        )}
+
+        {activeTab?.kind === "magazine" && (
+          <DigitalMagazineReader
+            storeId={store.id}
+            storeName={store.name}
+            issues={bundle.magazineIssues || []}
+            plans={bundle.subscriptionPlans || []}
+          />
         )}
 
         {activeTab?.kind === "about" && (

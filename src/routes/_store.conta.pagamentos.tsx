@@ -49,6 +49,7 @@ import {
 } from "@/services/payment-operational.functions";
 import { getProfilePixSettings, saveProfilePixSettings } from "@/services/payment.functions";
 import { getReceiptDetails, type FinancialReceiptDTO } from "@/services/financial-ledger.functions";
+import { useWindowSizeClass } from "@/hooks/use-mobile";
 
 export const Route = createFileRoute("/_store/conta/pagamentos")({
   head: () => ({ meta: [{ title: "Pagamentos | Waesy" }] }),
@@ -88,6 +89,7 @@ type FilterStatus = "all" | "paid" | "pending" | "received" | "refunded";
 function CustomerPaymentsCenterPage() {
   const loaderData = Route.useLoaderData() as any;
   const router = useRouter();
+  const { isCompact } = useWindowSizeClass();
 
   const [activeTab, setActiveTab] = useState<MainTab>("history");
   const [filterStatus, setFilterStatus] = useState<FilterStatus>("all");
@@ -326,7 +328,7 @@ function CustomerPaymentsCenterPage() {
   );
 
   return (
-    <div className="min-h-screen bg-background text-foreground w-full max-w-5xl mx-auto space-y-6 pb-24 px-0 sm:px-6 md:px-0">
+    <div className="min-h-dvh bg-background text-foreground w-full max-w-5xl mx-auto space-y-6 pb-24 px-0 sm:px-6 md:px-0">
       {/* ── 1. Top Bar Canônica Apple HIG (Mobile Native Header vs Desktop System Header) ── */}
       <NativeMobileHeader
         title="Pagamentos"
@@ -569,10 +571,8 @@ function CustomerPaymentsCenterPage() {
                 </Button>
               )}
             </div>
-          ) : (
-            <>
-              {/* 1. Mobile Native App View (< 640px): Cards Squircles */}
-              <div className="block sm:hidden space-y-3">
+          ) : isCompact ? (
+              <div className="space-y-3">
                 {filteredHistory.map((item: any) => {
                   const isIncoming = item.direction === "incoming";
                   const isPaid = item.status === "paid";
@@ -647,9 +647,8 @@ function CustomerPaymentsCenterPage() {
                   );
                 })}
               </div>
-
-              {/* 2. Desktop System App View (>= 640px): Tabela Estruturada */}
-              <div className="hidden sm:block rounded-lg border border-border/40 overflow-hidden bg-card">
+            ) : (
+              <div className="rounded-lg border border-border/40 overflow-hidden bg-card">
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -735,8 +734,7 @@ function CustomerPaymentsCenterPage() {
                   </TableBody>
                 </Table>
               </div>
-            </>
-          )}
+            )}
         </div>
       )}
 

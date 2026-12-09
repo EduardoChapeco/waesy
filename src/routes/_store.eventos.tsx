@@ -446,7 +446,7 @@ function EventosPage() {
   const { isCompact } = useEffectiveViewport();
 
   return (
-    <div className="w-full min-h-screen bg-background">
+    <div className="w-full min-h-dvh bg-background">
       {/* ── BIFURCAÇÃO 1: SUBVITRINE QUANDO UMA CATEGORIA ESPECÍFICA FOR SELECIONADA ── */}
       {selectedCategory !== "todos" ? (
         <EventSubvitrineView

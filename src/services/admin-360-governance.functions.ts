@@ -1039,6 +1039,15 @@ export const recordStaffActionLog = createServerFn({ method: "POST" })
 // 8. VISÃO TRANSPARENTE DO CLIENTE CIVIL: MINHA ATIVIDADE
 // ============================================================================
 
+export interface ActivityItem {
+  id: string;
+  category: "forms" | "cart" | "orders" | "mobility";
+  title: string;
+  description: string;
+  timestamp: string;
+  metadata?: Record<string, any>;
+}
+
 export const getMyActivityHistory = createServerFn({ method: "GET" })
   .validator(getMyActivityHistoryInput)
   .handler(async ({ data }) => {
@@ -1100,15 +1109,6 @@ export const getMyActivityHistory = createServerFn({ method: "GET" })
             .limit(safeLimit)
         : Promise.resolve({ data: [] }),
     ]);
-
-    interface ActivityItem {
-      id: string;
-      category: "forms" | "cart" | "orders" | "mobility";
-      title: string;
-      description: string;
-      timestamp: string;
-      metadata?: Record<string, any>;
-    }
 
     const items: ActivityItem[] = [];
 

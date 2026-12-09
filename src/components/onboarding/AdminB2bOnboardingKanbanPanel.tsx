@@ -135,13 +135,13 @@ export function AdminB2bOnboardingKanbanPanel() {
           description="Leads capturados na landing /home e empresas credenciadas em /onboarding/empresa aparecem aqui automaticamente."
         />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-4 items-start">
+        <div className="flex gap-4 overflow-x-auto scroll-area-kanban waesy-kanban-strip pb-2 items-stretch">
           {B2B_STAGES.map((stage, stageIdx) => {
             const stageCards = cards.filter((c) => c.pipeline_stage === stage.key);
             const nextStage = B2B_STAGES[stageIdx + 1]?.key || null;
 
             return (
-              <div key={stage.key} className="rounded-lg bg-muted/40 p-3 space-y-3">
+              <div key={stage.key} className="flex-none w-72 sm:w-80 rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 p-3 space-y-3 overflow-hidden">
                 <div className="flex items-center justify-between gap-2 px-1">
                   <div>
                     <h3 className="text-xs font-bold text-foreground">{stage.label}</h3>
@@ -154,10 +154,10 @@ export function AdminB2bOnboardingKanbanPanel() {
 
                 <div className="space-y-3">
                   {stageCards.map((card) => (
-                    <div key={card.id} className="rounded-lg border border-border bg-card p-4 space-y-3">
+                    <div key={card.id} className="rounded-lg border border-border bg-card p-4 space-y-3 overflow-hidden min-w-0">
                       <div className="space-y-1">
                         <div className="flex items-start justify-between gap-2">
-                          <span className="text-sm font-bold text-foreground leading-snug break-words">
+                          <span className="text-sm font-bold text-foreground leading-snug break-words min-w-0 flex-1">
                             {card.company_name}
                           </span>
                           <Badge variant="outline" className="text-2xs font-mono uppercase shrink-0">
@@ -215,13 +215,13 @@ export function AdminB2bOnboardingKanbanPanel() {
                         )}
                       </div>
 
-                      <div className="flex items-center justify-between gap-2 pt-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 min-w-0">
                         {card.whatsapp ? (
                           <a
                             href={`https://wa.me/55${card.whatsapp.replace(/\D/g, "")}`}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 h-11 min-h-11 px-3 rounded-lg border border-border text-xs font-semibold text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                            className="inline-flex items-center gap-1 h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg border border-border text-xs font-semibold text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                           >
                             <Phone className="size-3.5" />
                             <span>WhatsApp</span>
@@ -236,7 +236,7 @@ export function AdminB2bOnboardingKanbanPanel() {
                             variant="outline"
                             disabled={movingId === card.id}
                             onClick={() => handleAdvanceStage(card, nextStage)}
-                            className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-1 cursor-pointer focus-visible:ring-2"
+                            className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-semibold gap-1 cursor-pointer focus-visible:ring-2"
                           >
                             {movingId === card.id ? (
                               <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />

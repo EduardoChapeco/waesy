@@ -19,7 +19,7 @@ import {
   MessageSquare,
   CalendarRange,
   Kanban,
-  Sparkles,
+  Zap,
   Link2,
   ClipboardList,
   CheckCircle2,
@@ -454,7 +454,7 @@ function CalendarioEditorialPage() {
             </Button>
             <Button asChild variant="outline" size="sm" className="h-11 sm:h-9 px-3 rounded-lg text-xs font-semibold gap-2">
               <Link to="/workspace/marketing/brand-kit">
-                <Sparkles className="size-3.5" />
+                <Zap className="size-3.5" />
                 <span>Brand DNA</span>
               </Link>
             </Button>

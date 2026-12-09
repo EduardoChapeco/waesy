@@ -17,11 +17,8 @@
     "src/**/__tests__/**/*.tsx"
   ],
   "compilerOptions": {
-    "composite": true,
-    "declaration": true,
-    "emitDeclarationOnly": true,
-    "outDir": "./node_modules/.cache/tsc/routes-out",
-    "declarationDir": "./node_modules/.cache/tsc/routes-dts",
+    "noEmit": true,
+    "types": ["vite/client", "node"],
     "tsBuildInfoFile": "./node_modules/.cache/tsc/tsconfig.routes.tsbuildinfo"
   }
 }

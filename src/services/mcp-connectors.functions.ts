@@ -7,7 +7,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
-import { getServerIdentity } from "@/lib/server-access";
+import { assertStoreAccess, getServerIdentity, MANAGER_ROLES } from "@/lib/server-access";
 import { cleanApiKey, decryptSecret, encryptSecret, maskSecret, signOAuthState } from "@/lib/crypto-vault.server";
 import {
   assertSafeExternalMcpUrl,
@@ -397,7 +397,10 @@ export const deleteExternalMcpServer = createServerFn({ method: "POST" })
 /**
  * Helper interno server-side para injetar ferramentas MCP externas ativas no prompt do Copilot.
  */
-export async function listActiveExternalMcpToolsForUser(userId: string): Promise<
+export async function listActiveExternalMcpToolsForUser(
+  userId: string,
+  opts?: { storeId?: string | null },
+): Promise<
   Array<{
     compositeToolName: string;
     serverId: string;
@@ -411,13 +414,20 @@ export async function listActiveExternalMcpToolsForUser(userId: string): Promise
   if (!userId) return [];
   try {
     const supabase = getServerClient();
-    const { data, error } = await (supabase as any)
+    const scopedStoreId = opts?.storeId ? String(opts.storeId).trim() : "";
+    let query = (supabase as any)
       .from("ai_mcp_servers")
-      .select("id, slug, name, tools_manifest")
-      .eq("user_id", userId)
+      .select("id, slug, name, store_id, user_id, tools_manifest")
       .eq("is_active", true)
-      .neq("health_status", "error")
-      .limit(15);
+      .neq("health_status", "error");
+
+    if (scopedStoreId) {
+      query = query.or(`store_id.eq.${scopedStoreId},and(store_id.is.null,user_id.eq.${userId})`);
+    } else {
+      query = query.eq("user_id", userId);
+    }
+
+    const { data, error } = await query.limit(15);
 
     if (error || !Array.isArray(data)) return [];
 
@@ -432,6 +442,10 @@ export async function listActiveExternalMcpToolsForUser(userId: string): Promise
     }> = [];
 
     for (const srv of data) {
+      if (scopedStoreId) {
+        if (srv.store_id && String(srv.store_id) !== scopedStoreId) continue;
+        if (!srv.store_id && String(srv.user_id) !== String(userId)) continue;
+      }
       const tools = Array.isArray(srv.tools_manifest) ? srv.tools_manifest : [];
       for (const tool of tools) {
         if (!tool?.name) continue;
@@ -459,7 +473,8 @@ export async function listActiveExternalMcpToolsForUser(userId: string): Promise
 export async function invokeExternalMcpToolForUser(
   userId: string,
   compositeToolName: string,
-  args: Record<string, unknown>
+  args: Record<string, unknown>,
+  opts?: { storeId?: string | null; db?: ReturnType<typeof getServerClient> },
 ): Promise<{
   status: "success" | "error";
   serverName?: string;
@@ -478,15 +493,22 @@ export async function invokeExternalMcpToolForUser(
 
   const serverSlug = parts[1];
   const realToolName = parts.slice(2).join(":");
+  const scopedStoreId = opts?.storeId ? String(opts.storeId).trim() : "";
 
-  const supabase = getServerClient();
-  const { data: srv, error } = await (supabase as any)
+  const supabase = opts?.db || getServerClient();
+  let srvQuery = (supabase as any)
     .from("ai_mcp_servers")
     .select("*")
-    .eq("user_id", userId)
     .eq("slug", serverSlug)
-    .eq("is_active", true)
-    .maybeSingle();
+    .eq("is_active", true);
+
+  if (scopedStoreId) {
+    srvQuery = srvQuery.or(`store_id.eq.${scopedStoreId},and(store_id.is.null,user_id.eq.${userId})`);
+  } else {
+    srvQuery = srvQuery.eq("user_id", userId);
+  }
+
+  const { data: srv, error } = await srvQuery.maybeSingle();
 
   if (error || !srv) {
     return {
@@ -499,6 +521,23 @@ export async function invokeExternalMcpToolForUser(
         },
       ],
     };
+  }
+
+  if (scopedStoreId) {
+    const isCrossTenant = Boolean(srv.store_id && String(srv.store_id) !== scopedStoreId);
+    const isForeignPersonal = Boolean(!srv.store_id && String(srv.user_id) !== String(userId));
+    if (isCrossTenant || isForeignPersonal) {
+      return {
+        status: "error",
+        toolName: realToolName,
+        content: [
+          {
+            type: "text",
+            text: `Acesso negado: conector remoto "${serverSlug}" não pertence à loja ativa.`,
+          },
+        ],
+      };
+    }
   }
 
   try {
@@ -539,6 +578,7 @@ export async function invokeExternalMcpToolForUser(
 
 const startOAuthFlowSchema = z.object({
   preset: z.enum(["meta_ads_official", "custom"]).default("meta_ads_official"),
+  storeId: z.string().uuid().optional(),
   endpointUrl: z.string().trim().url().optional(),
   name: z.string().trim().min(2).max(120).optional(),
   clientId: z.string().trim().max(255).optional(),
@@ -575,7 +615,11 @@ export const startExternalMcpOAuthFlow = createServerFn({ method: "POST" })
           : [];
 
     const supabase = getServerClient();
-    const storeId = identity.store_id || (identity as any)?.activeStoreId || (identity as any)?.storeId || null;
+    const storeId =
+      data.storeId || identity.store_id || (identity as any)?.activeStoreId || (identity as any)?.storeId || null;
+    if (data.storeId) {
+      assertStoreAccess(identity, MANAGER_ROLES, data.storeId);
+    }
 
     // Descobre metadados OAuth 2.1 (ou fallback oficial da Meta)
     const oauthMeta = await discoverExternalMcpOAuthMetadata(safeUrl.toString());
@@ -632,19 +676,34 @@ export const startExternalMcpOAuthFlow = createServerFn({ method: "POST" })
       }
     }
 
-    // Upsert do servidor na tabela ai_mcp_servers
-    const { data: existing } = await (supabase as any)
+    // Upsert do servidor na tabela ai_mcp_servers sem sobrescrever conector de outra loja do mesmo gestor
+    let effectiveSlug = serverSlug;
+    let existing: { id: string; store_id?: string | null } | null = null;
+    const { data: primaryMatch } = await (supabase as any)
       .from("ai_mcp_servers")
-      .select("id")
+      .select("id, store_id")
       .eq("user_id", identity.id)
       .eq("slug", serverSlug)
       .maybeSingle();
+
+    if (primaryMatch?.id && storeId && primaryMatch.store_id && String(primaryMatch.store_id) !== String(storeId)) {
+      effectiveSlug = `${serverSlug.slice(0, 50)}-${String(storeId).replace(/-/g, "").slice(0, 8)}`;
+      const { data: storeSlugMatch } = await (supabase as any)
+        .from("ai_mcp_servers")
+        .select("id, store_id")
+        .eq("user_id", identity.id)
+        .eq("slug", effectiveSlug)
+        .maybeSingle();
+      existing = storeSlugMatch || null;
+    } else {
+      existing = primaryMatch || null;
+    }
 
     const baseRow = {
       user_id: identity.id,
       store_id: storeId,
       name: serverName,
-      slug: serverSlug,
+      slug: effectiveSlug,
       description: isMetaPreset
         ? "Conector remoto oficial Meta Ads (OAuth 2.1 PKCE)"
         : `Conector remoto OAuth 2.1 (${safeUrl.hostname})`,

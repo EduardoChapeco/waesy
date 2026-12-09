@@ -44,6 +44,31 @@ Arquivos adicionais autorizados na Onda 2:
 - `src/routes/workspace.pdv.cozinha.tsx`
 - `src/components/workspace/orders/kds-order-manager.tsx`
 
+### Onda 3 (Fechamento Integral dos Kanbans Secundarios, Helpdesk e Contrato Legado)
+- **REQ-10 (Oportunidades e Pedidos Emissoes):** `workspace.turismo.oportunidades.tsx` SHALL eliminar `min-h-screen`, aplicar viewport lock desktop (`sm:h-full sm:overflow-hidden`) no modo quadro (`boardColumns`), usar `scroll-area-kanban waesy-kanban-strip sm:overflow-y-hidden`, `min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy` nas colunas e sheets; `workspace.pedidos.index.tsx` SHALL eliminar `min-h-144` das 4 colunas de emissoes e substituir `overflow-y-auto no-scrollbar` na conferencia de itens.
+- **REQ-11 (Editorial Kanban e Helpdesk Tri-Pane):** `editorial-kanban-board.tsx` SHALL aplicar `min-h-0` na lista de cards e blindar `onDragLeave` contra filhos; `HelpdeskTriPaneWorkspace.tsx` SHALL substituir `min-h-144` por `min-h-96 lg:h-vh-75` / `min-h-0` e substituir `overflow-y-auto no-scrollbar` nos 4 paineis por `overscroll-contain scrollbar-waesy`.
+- **REQ-12 (Atualizacao de Teste de Contrato Legado):** `kanban-multiniche-and-pixel-e2e.test.ts` SHALL validar `VoucherSidebarEditor.tsx` (sucessor canonico do removido `VoucherStudio.tsx`) e o empty state plano `"Sem cotações"` em `workspace.turismo.cotacoes.tsx`.
+
+Arquivos adicionais autorizados na Onda 3:
+- `src/routes/workspace.turismo.oportunidades.tsx`
+- `src/routes/workspace.pedidos.index.tsx`
+- `src/components/editorial/editorial-kanban-board.tsx`
+- `src/components/support/HelpdeskTriPaneWorkspace.tsx`
+- `src/services/__tests__/kanban-multiniche-and-pixel-e2e.test.ts`
+
+### Onda 4 (Contencao Horizontal de Cards e Rodapes em Todos os Kanbans + `sm:min-w-0` em `Button`)
+- **REQ-13 (Contencao Horizontal Universal de Cards e Rodapes Kanban):**
+  1. `Button` (`src/components/ui/button.tsx`) SHALL declarar `sm:min-w-0` em `size="sm"` para permitir compactacao natural de acoes secundarias no desktop (`>= 640px`), preservando `min-h-11 min-w-11` no mobile.
+  2. `FullViewportKanban` (`src/components/workspace/kanban/full-viewport-kanban.tsx`) SHALL adotar `columnWidthClass = "min-w-72 sm:min-w-80 flex-1"` por padrao.
+  3. `/workspace/turismo/cotacoes` (`src/routes/workspace.turismo.cotacoes.tsx`) SHALL mover `CrudActionsMenu` para o cabecalho do card ao lado do valor, mantendo o rodape de acoes em linha unica com `flex-wrap` e `sm:min-w-0`, e `min-w-0` no container interno da coluna.
+  4. `/workspace/pedidos` (`src/routes/workspace.pedidos.index.tsx`) SHALL converter o Kanban de emissoes para trilho horizontal `scroll-area-kanban waesy-kanban-strip` com colunas `w-full sm:w-80` e todos os cards de Kanbans irmaos (`workspace.turismo.oportunidades.tsx`, `kds-order-manager.tsx`, `editorial-kanban-board.tsx`, `payroll-kanban-board.tsx`, `AdminB2bOnboardingKanbanPanel.tsx`, `task-item-card.tsx`, `workspace.orcamentos.index.tsx`, `workspace.advocacia.index.tsx`, `workspace.empregos.candidatos.tsx`, `workspace.pedidos.trocas.tsx`, `workspace.pdv.cozinha.tsx`) SHALL conter `overflow-hidden min-w-0` e rodapes responsivos sem vazamento horizontal.
+
+Arquivos adicionais autorizados na Onda 4:
+- `src/components/ui/button.tsx`
+- `src/components/hr/payroll-kanban-board.tsx`
+- `src/components/onboarding/AdminB2bOnboardingKanbanPanel.tsx`
+- `src/components/tasks/task-item-card.tsx`
+
 ## 4. Invariantes e Criterios de Aceite
 - Preservacao integral do contrato existente em `src/services/__tests__/kanban-multiniche-and-pixel-e2e.test.ts` (`viewSwitcher={`, `border-dashed border-border/50 bg-transparent`, `onDrop={(e) =>`).
 - Zero novas violacoes P0/P1 em `node scripts/design-lint.mjs --ratchet`.

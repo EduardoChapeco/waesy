@@ -263,16 +263,27 @@ describe("Studio Unificado de Documentos & Builders Contextuais", () => {
     expect(budgetSrc).toContain("resolveTenantDocumentIdentity");
     expect(budgetSrc).not.toContain("Minha Empresa Parceira");
 
-    const contractEditorSrc = readWorkspaceFile("src/components/office/contract-editor-sheet.tsx");
-    expect(contractEditorSrc).toContain("<StudioFrame");
-    expect(contractEditorSrc).toContain("<DocumentExportMenu");
-    expect(contractEditorSrc).toContain("<ContractVariablePicker");
-    expect(contractEditorSrc).toContain("<ContractClauseLibrary");
-    expect(contractEditorSrc).toContain("<ContractSignPad");
-    expect(contractEditorSrc).toContain("ADVANCED_CONTRACT_TEMPLATES");
-    expect(contractEditorSrc).toContain("resolveTenantDocumentIdentity");
-    expect(contractEditorSrc).not.toContain("Minha Loja Waesy");
-    expect(contractEditorSrc).not.toContain("Waesy Office Suite");
+    const contractStudioSrc = readWorkspaceFile("src/components/contracts/contract-workspace-studio.tsx");
+    expect(contractStudioSrc).toContain("<WaesyDocumentEditor");
+    expect(contractStudioSrc).toContain("<ContractVariablePicker");
+    expect(contractStudioSrc).toContain("<ContractClausesAndAddendumsPanel");
+    expect(contractStudioSrc).toContain("<DigitalSignatureCanvas");
+    expect(contractStudioSrc).toContain("ADVANCED_CONTRACT_TEMPLATES");
+    expect(contractStudioSrc).toContain("downloadSignedContractPackagePdf");
+    expect(contractStudioSrc).not.toContain("Minha Loja Waesy");
+    expect(contractStudioSrc).not.toContain("Waesy Office Suite");
+
+    const universalStudioSrc = readWorkspaceFile("src/components/documents/UniversalDocumentStudio.tsx");
+    expect(universalStudioSrc).toContain("<StudioFrame");
+    expect(universalStudioSrc).toContain("<DocumentExportMenu");
+    expect(universalStudioSrc).toContain("ADVANCED_CONTRACT_TEMPLATES");
+    expect(universalStudioSrc).not.toContain("Minha Loja Waesy");
+    expect(universalStudioSrc).not.toContain("Waesy Office Suite");
+
+    const contractNewRouteSrc = readWorkspaceFile("src/routes/workspace.contratos.novo.tsx");
+    expect(contractNewRouteSrc).toContain("<ContractWorkspaceStudio");
+    const contractEditRouteSrc = readWorkspaceFile("src/routes/workspace.contratos.$id.editor.tsx");
+    expect(contractEditRouteSrc).toContain("<ContractWorkspaceStudio");
 
     const contractRouteSrc = readWorkspaceFile("src/routes/workspace.contratos.index.tsx");
     expect(contractRouteSrc).not.toContain("bg-card border border-border rounded-lg w-full max-w-4xl max-h-screen overflow-y-auto p-6");
@@ -281,16 +292,18 @@ describe("Studio Unificado de Documentos & Builders Contextuais", () => {
     expect(presentationSrc).toContain("<DocumentExportMenu");
     expect(presentationSrc).not.toContain("Sala VIP Excelência Tour");
 
-    const voucherStudioSrc = readWorkspaceFile("src/components/tourism/vouchers/VoucherStudio.tsx");
-    expect(voucherStudioSrc).toContain("<DocumentExportMenu");
+    const voucherRouteSrc = readWorkspaceFile("src/routes/workspace.turismo.vouchers.$id.tsx");
+    expect(voucherRouteSrc).toContain("<DocumentExportMenu");
 
     const proposalRouteSrc = readWorkspaceFile("src/routes/workspace.turismo.propostas.$id.tsx");
     expect(proposalRouteSrc).toContain("<DocumentExportMenu");
 
-    const voucherStorySrc = readWorkspaceFile("src/components/tourism/vouchers/templates/template-voucher-story.tsx");
-    expect(voucherStorySrc).not.toContain("Waesy Travel Suite");
+    const voucherCanvasSrc = readWorkspaceFile("src/components/tourism/vouchers/VoucherCanvasRenderer.tsx");
+    expect(voucherCanvasSrc).not.toContain("Waesy Travel Suite");
+    expect(voucherCanvasSrc).not.toContain("Agência Waesy Turismo");
 
-    const voucherA4Src = readWorkspaceFile("src/components/tourism/vouchers/templates/template-voucher-a4.tsx");
-    expect(voucherA4Src).not.toContain("Agência Waesy Turismo");
+    const voucherWebShowcaseSrc = readWorkspaceFile("src/components/tourism/vouchers/VoucherWebShowcase.tsx");
+    expect(voucherWebShowcaseSrc).not.toContain("Waesy Travel Suite");
+    expect(voucherWebShowcaseSrc).not.toContain("Agência Waesy Turismo");
   });
 });

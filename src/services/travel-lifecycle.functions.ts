@@ -430,6 +430,13 @@ export const getTripAggregate = createServerFn({ method: "GET" })
    ["confirmações", confRes],
    ["vouchers", vouchersRes],
    ["contrato", contractRes],
+ ] as const) {
+   if (result.error) {
+     throw new Error(`Falha ao carregar ${label}: ${result.error.message}`);
+   }
+ }
+
+ for (const [label, result] of [
    ["documentos", docsRes],
    ["boletos", boletosRes],
  ] as const) {
@@ -522,7 +529,9 @@ export const listStoreTrips = createServerFn({ method: "GET" })
  q = q.eq("status", data.status);
  }
  if (data?.query && data.query.trim()) {
- q = q.or(`title.ilike.%${data.query.trim()}%,destination_city.ilike.%${data.query.trim()}%,client_name.ilike.%${data.query.trim()}%`);
+   const { sanitizePostgrestFilterValue } = await import("@/lib/security/operator-url-guard");
+   const safeQ = sanitizePostgrestFilterValue(data.query.trim(), 80);
+   if (safeQ) q = q.or(`title.ilike.%${safeQ}%,destination_city.ilike.%${safeQ}%,client_name.ilike.%${safeQ}%`);
  }
 
  const { data: rows, error } = await q.limit(50);

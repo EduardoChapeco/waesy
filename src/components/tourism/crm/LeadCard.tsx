@@ -333,7 +333,7 @@ export function LeadCard({
         }
       }}
       onClick={() => onOpenDetails?.(lead)}
-      className="p-4 rounded-2xl bg-card transition-colors duration-150 space-y-3 text-xs group cursor-grab active:cursor-grabbing relative select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="p-4 rounded-2xl bg-card transition-colors duration-150 space-y-3 text-xs group cursor-grab active:cursor-grabbing relative select-none overflow-hidden min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       {/* Topo do Card: Nome em Destaque + WhatsApp 1-Clique + Menu Contextual */}
       <div className="flex items-start justify-between gap-2">

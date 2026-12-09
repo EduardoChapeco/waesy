@@ -3613,7 +3613,10 @@ export const uploadCopilotMultimodalAttachment = createServerFn({ method: "POST"
   .validator(uploadCopilotAttachmentSchema)
   .handler(async ({ data }): Promise<CopilotMultimodalAttachmentResult> => {
     const identity = await getServerIdentity().catch(() => null);
-    enforceRateLimit(identity?.id || "guest", "media_upload");
+    if (!identity?.id) {
+      throw new Error("Autenticação obrigatória para enviar anexos privados no Copilot.");
+    }
+    enforceRateLimit(identity.id, "media_upload");
 
     const cleanMime = data.fileType.toLowerCase().split(";")[0].trim();
     const ALLOWED_COPILOT_MIMES = new Set([
@@ -3648,7 +3651,13 @@ export const uploadCopilotMultimodalAttachment = createServerFn({ method: "POST"
       throw new Error("Arquivo excede o limite máximo permitido de 15 MB.");
     }
 
-    const tenantId = data.tenantId || identity?.store_id || identity?.id || "general";
+    const isAuthorizedCustomTenant =
+      Boolean(data.tenantId) &&
+      (identity.isPlatformAdmin ||
+        identity.store_id === data.tenantId ||
+        identity.id === data.tenantId ||
+        identity.memberships?.some((m: { store_id: string }) => m.store_id === data.tenantId));
+    const tenantId = isAuthorizedCustomTenant ? data.tenantId! : identity.store_id || identity.id;
     const ext = data.fileName.split(".").pop() || "bin";
     const baseNameNoExt = data.fileName
       .replace(/\.[^.]+$/, "")
@@ -3666,28 +3675,20 @@ export const uploadCopilotMultimodalAttachment = createServerFn({ method: "POST"
     });
 
     if (uploadError) {
-      const fallbackBucket = "store-assets";
-      const { error: fbErr } = await supabase.storage.from(fallbackBucket).upload(storagePath, buffer, {
-        contentType: cleanMime,
-        upsert: true,
-      });
-      if (fbErr) {
-        throw new Error(
-          `Falha no upload do anexo em todos os buckets autorizados: ${uploadError.message} / ${fbErr.message}`,
-        );
-      }
-      const { data: fbUrl } = supabase.storage.from(fallbackBucket).getPublicUrl(storagePath);
-      uploadUrl = fbUrl?.publicUrl || "";
-    } else {
-      // copilot-uploads é bucket privado (migration 20270623000000): gera signedUrl válida (24h) com fallback para getPublicUrl
-      const signed = await supabase.storage.from(bucket).createSignedUrl(storagePath, 86400).catch(() => null);
-      if (signed?.data?.signedUrl) {
-        uploadUrl = signed.data.signedUrl;
-      } else {
-        const { data: pubData } = supabase.storage.from(bucket).getPublicUrl(storagePath);
-        uploadUrl = pubData?.publicUrl || "";
-      }
+      console.error("[uploadCopilotMultimodalAttachment] Falha no bucket privado copilot-uploads:", uploadError.message);
+      throw new Error(`Falha no upload privado do anexo no Copilot: ${uploadError.message}`);
     }
+
+    // copilot-uploads é bucket estritamente privado: exige URL assinada válida (sem fallback para getPublicUrl nem store-assets)
+    const { data: signedData, error: signedError } = await supabase.storage
+      .from(bucket)
+      .createSignedUrl(storagePath, 86400);
+
+    if (signedError || !signedData?.signedUrl) {
+      console.error("[uploadCopilotMultimodalAttachment] Falha ao gerar URL assinada:", signedError?.message || "URL vazia");
+      throw new Error("Falha ao gerar URL assinada segura para o anexo do Copilot.");
+    }
+    uploadUrl = signedData.signedUrl;
 
     if (!uploadUrl) {
       throw new Error("Não foi possível obter a URL do anexo enviado.");

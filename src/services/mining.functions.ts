@@ -26,7 +26,7 @@ import { resolveCityNewsCover } from "@/lib/news/city-editorial-images";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient, getAnonServerClient } from "@/lib/supabase";
-import { getServerIdentity, requireAdmin, assertStoreAccess, STAFF_ROLES } from "@/lib/server-access";
+import { getServerIdentity, requireAdmin, requirePlatformAdmin, assertStoreAccess, STAFF_ROLES } from "@/lib/server-access";
 import { slugify } from "@/lib/slug-utils";
 import { decryptSecret } from "@/lib/crypto-vault.server";
 import { enforceRateLimit } from "@/lib/rate-limiter";
@@ -3854,7 +3854,7 @@ export const updateMinedProductFn = createServerFn({ method: "POST" })
     }),
   )
   .handler(async ({ data }) => {
-    await requireAdmin();
+    await requirePlatformAdmin();
     const supabase = getServerClient();
     const updatePayload: Record<string, any> = {
       updated_at: new Date().toISOString(),
@@ -3891,7 +3891,7 @@ export const updateMinedProductFn = createServerFn({ method: "POST" })
 export const deleteMinedProductFn = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.string() }))
   .handler(async ({ data }) => {
-    await requireAdmin();
+    await requirePlatformAdmin();
     const supabase = getServerClient();
     const { error } = await supabase.from("mined_products").delete().eq("id", data.id);
 

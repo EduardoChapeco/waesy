@@ -99,7 +99,11 @@ export async function handleAiStreamRequest(
         try {
           identity = await getServerIdentity().catch(() => null);
           if (input.guest && !identity?.id) {
-            enforceRateLimit("guest", "ai_generation");
+            const clientIp =
+              request.headers.get("cf-connecting-ip") ||
+              (request.headers.get("x-forwarded-for") || "").split(",")[0]?.trim() ||
+              "unknown";
+            enforceRateLimit(`guest:${clientIp}`, "ai_generation");
             if (
               /\b(minerar|mineração|leads?|planilha|vagas?|eventos?|cnpj|processo)\b/i.test(
                 effectivePrompt,

@@ -28,6 +28,10 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { getNicheSemantics } from "@/lib/niches/niche-semantics";
 import { MultiBrandEcosystemGovernanceCard } from "@/components/workspace/multi-brand-ecosystem-governance-card";
+import { getStoreBrandKit } from "@/services/brand-kit.functions";
+import { getCompanyAiContextSummary } from "@/services/company-ai-context.functions";
+import { BrandKitManagerPanel } from "@/components/settings/brand-kit-manager-panel";
+import { CompanyKnowledgeBasePanel } from "@/components/settings/company-knowledge-base-panel";
 import { clearAllChatClientCache } from "@/lib/chat-client-cache";
 import {
   CANONICAL_HARD_REFRESH_CONFIRM_PHRASE,
@@ -38,12 +42,27 @@ import {
 
 export const ConfigTabSearchSchema = z.object({
   tab: z
-    .enum(["vitrine", "geral", "contato", "entrega", "horarios", "politicas", "checkout", "sistema", "auditoria", "seo"])
+    .enum([
+      "vitrine",
+      "marca",
+      "conhecimento",
+      "geral",
+      "contato",
+      "entrega",
+      "horarios",
+      "politicas",
+      "checkout",
+      "sistema",
+      "auditoria",
+      "seo",
+    ])
     .optional(),
 });
 
 export type CanonicalConfigTab =
   | "vitrine"
+  | "marca"
+  | "conhecimento"
   | "contato"
   | "entrega"
   | "horarios"
@@ -53,6 +72,25 @@ export type CanonicalConfigTab =
 
 export function resolveCanonicalConfigTab(rawTab?: string | null): CanonicalConfigTab {
   const normalized = String(rawTab || "").trim().toLowerCase();
+  if (
+    normalized === "marca" ||
+    normalized === "brand" ||
+    normalized === "brand-kit" ||
+    normalized === "brandkit" ||
+    normalized === "identidade"
+  ) {
+    return "marca";
+  }
+  if (
+    normalized === "conhecimento" ||
+    normalized === "ia" ||
+    normalized === "base-conhecimento" ||
+    normalized === "knowledge" ||
+    normalized === "rag" ||
+    normalized === "dna"
+  ) {
+    return "conhecimento";
+  }
   if (normalized === "contato" || normalized === "address" || normalized === "endereco") {
     return "contato";
   }
@@ -90,14 +128,18 @@ export const Route = createFileRoute("/workspace/configuracoes/")({
  validateSearch: (search: Record<string, unknown>) => ConfigTabSearchSchema.catch({}).parse(search),
  loader: async () => {
    try {
-     const [settingsRes, hoursRes, policiesRes, manualMethodsRes, seoRes, paymentSettingsRes] = await Promise.all([
+     const [settingsRes, hoursRes, policiesRes, manualMethodsRes, seoRes, paymentSettingsRes, brandKitRes] = await Promise.all([
        getStoreSettings(),
        getWorkingHours().catch(() => null),
        getPolicies().catch(() => null),
        listManualPaymentMethods().catch(() => []),
        getStoreSeo().catch(() => null),
        getPaymentSettings().catch(() => null),
+       getStoreBrandKit().catch(() => null),
      ]);
+     const contextSummary = settingsRes?.id
+       ? await getCompanyAiContextSummary({ data: { storeId: settingsRes.id } }).catch(() => null)
+       : null;
      return {
        store: settingsRes,
        workingHours: hoursRes,
@@ -105,6 +147,8 @@ export const Route = createFileRoute("/workspace/configuracoes/")({
        manualMethods: manualMethodsRes || [],
        seoData: seoRes,
        paymentSettings: paymentSettingsRes,
+       initialBrandKit: brandKitRes,
+       initialContextSummary: contextSummary,
        loadError: settingsRes ? null : "Nenhuma empresa vinculada ao workspace atual.",
      };
    } catch (err: any) {
@@ -115,6 +159,8 @@ export const Route = createFileRoute("/workspace/configuracoes/")({
        manualMethods: [],
        seoData: null,
        paymentSettings: null,
+       initialBrandKit: null,
+       initialContextSummary: null,
        loadError: err?.message || "Erro ao carregar as configurações da empresa.",
      };
    }
@@ -194,6 +240,8 @@ export default function WorkspaceConfiguracoesPage() {
     manualMethods: initialManualMethods,
     seoData: initialSeoData,
     paymentSettings: initialPaymentSettings,
+    initialBrandKit,
+    initialContextSummary,
     loadError,
   } = ((Route.useLoaderData?.() as any) || {});
   const router = useRouter();
@@ -221,6 +269,8 @@ export default function WorkspaceConfiguracoesPage() {
       initialManualMethods={initialManualMethods}
       initialSeoData={initialSeoData}
       initialPaymentSettings={initialPaymentSettings}
+      initialBrandKit={initialBrandKit}
+      initialContextSummary={initialContextSummary}
     />
   );
 }
@@ -232,6 +282,8 @@ function WorkspaceConfiguracoesContent({
   initialManualMethods,
   initialSeoData,
   initialPaymentSettings,
+  initialBrandKit,
+  initialContextSummary,
 }: {
   store: any;
   initialHours: any;
@@ -239,6 +291,8 @@ function WorkspaceConfiguracoesContent({
   initialManualMethods: any[];
   initialSeoData?: any;
   initialPaymentSettings?: any;
+  initialBrandKit?: any;
+  initialContextSummary?: any;
 }) {
   const router = useRouter();
   const navigate = useNavigate();
@@ -994,6 +1048,12 @@ function WorkspaceConfiguracoesContent({
  <TabsTrigger value="vitrine" className="rounded-md text-xs font-semibold px-4 py-2 shrink-0 snap-start whitespace-nowrap min-h-11 flex items-center justify-center cursor-pointer">
  Vitrine
  </TabsTrigger>
+ <TabsTrigger value="marca" className="rounded-md text-xs font-semibold px-4 py-2 shrink-0 snap-start whitespace-nowrap min-h-11 flex items-center justify-center cursor-pointer">
+ Marca & Voz
+ </TabsTrigger>
+ <TabsTrigger value="conhecimento" className="rounded-md text-xs font-semibold px-4 py-2 shrink-0 snap-start whitespace-nowrap min-h-11 flex items-center justify-center cursor-pointer">
+ Base de Conhecimento
+ </TabsTrigger>
  <TabsTrigger value="contato" className="rounded-md text-xs font-semibold px-4 py-2 shrink-0 snap-start whitespace-nowrap min-h-11 flex items-center justify-center cursor-pointer">
  Contato
  </TabsTrigger>
@@ -1347,6 +1407,23 @@ function WorkspaceConfiguracoesContent({
      </div>
    </div>
  </Card>
+ </TabsContent>
+
+ {/* ABA MARCA: Brand Kit & Voz da Marca */}
+ <TabsContent value="marca" className="space-y-6">
+   <BrandKitManagerPanel
+     store={store}
+     initialBrandKit={initialBrandKit}
+     embedded
+   />
+ </TabsContent>
+
+ {/* ABA CONHECIMENTO: Base de Conhecimento da IA & RAG */}
+ <TabsContent value="conhecimento" className="space-y-6">
+   <CompanyKnowledgeBasePanel
+     store={store}
+     initialContextSummary={initialContextSummary}
+   />
  </TabsContent>
 
  {/* ABA 2: Contato & Endereço */}

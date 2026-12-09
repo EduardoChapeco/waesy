@@ -50,6 +50,14 @@ const GenerateCertSchema = ClientTelemetrySchema.extend({
 export const generateTransactionCertificate = createServerFn({ method: "POST" })
  .validator(GenerateCertSchema)
  .handler(async ({ data }) => {
+ const { getServerIdentity, getGuestSession } = await import("@/lib/server-access");
+ const [identity, guestSession] = await Promise.all([
+   getServerIdentity().catch(() => ({ id: null })),
+   getGuestSession().catch(() => null),
+ ]);
+ if (!identity?.id && !guestSession) {
+   throw new Error("Sessão autenticada ou de visitante obrigatória para certificação.");
+ }
  const req = getRequest();
  const db = getServerClient();
 

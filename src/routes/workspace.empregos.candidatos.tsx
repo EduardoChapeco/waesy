@@ -58,6 +58,7 @@ import { listStoreJobApplications, updateJobApplication, hireJobCandidate } from
 import { formatMoney } from "@/lib/money";
 import { getWorkspaceLinkedInStatus, searchTalentHunterPool, type HunterCandidateDTO } from "@/services/linkedin-integrations.functions";
 import { ProUpgradePaywallModal } from "@/components/monetization/pro-upgrade-paywall-modal";
+import { useWindowSizeClass } from "@/hooks/use-mobile";
 
 export const Route = createFileRoute("/workspace/empregos/candidatos")({
   head: () => ({ meta: [{ title: "Candidaturas" }] }),
@@ -83,6 +84,7 @@ export const Route = createFileRoute("/workspace/empregos/candidatos")({
 
 function WorkspaceCandidatesPage() {
   const loaderData = Route.useLoaderData() as any;
+  const { isCompact } = useWindowSizeClass();
   const initialApps = loaderData?.apps || (Array.isArray(loaderData) ? loaderData : []);
   const linkedInStatus = loaderData?.linkedInStatus || { isPro: false };
   const isPro = Boolean(linkedInStatus?.isPro);
@@ -672,7 +674,7 @@ function WorkspaceCandidatesPage() {
                         }
                       }}
                       onClick={() => handleOpenDossier(app)}
-                      className="rounded-2xl bg-card p-4 space-y-3 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="rounded-2xl bg-card p-4 space-y-3 cursor-pointer transition-colors overflow-hidden min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0 flex-1 space-y-1">
@@ -717,7 +719,7 @@ function WorkspaceCandidatesPage() {
                             setInterviewModalApp(app);
                             setInterviewDate("");
                           }}
-                          className="h-9 min-h-11 sm:min-h-0 rounded-lg text-2xs font-semibold gap-1"
+                          className="h-9 min-h-11 sm:min-h-0 min-w-0 rounded-lg text-2xs font-semibold gap-1"
                         >
                           <Calendar className="size-3" />
                           <span>Entrevista</span>
@@ -726,7 +728,7 @@ function WorkspaceCandidatesPage() {
                           <Button
                             size="sm"
                             onClick={() => handleOpenHireModal(app)}
-                            className="h-9 min-h-11 sm:min-h-0 rounded-lg text-2xs font-semibold gap-1 bg-primary text-primary-foreground"
+                            className="h-9 min-h-11 sm:min-h-0 min-w-0 rounded-lg text-2xs font-semibold gap-1 bg-primary text-primary-foreground"
                           >
                             <UserCheck className="size-3" />
                             <span>Contratar</span>
@@ -736,7 +738,7 @@ function WorkspaceCandidatesPage() {
                             size="sm"
                             variant="ghost"
                             onClick={() => handleOpenDossier(app)}
-                            className="h-9 min-h-11 sm:min-h-0 rounded-lg text-2xs font-semibold"
+                            className="h-9 min-h-11 sm:min-h-0 min-w-0 rounded-lg text-2xs font-semibold"
                           >
                             Dossiê
                           </Button>
@@ -757,10 +759,8 @@ function WorkspaceCandidatesPage() {
             Quando candidatos se inscreverem nas suas vagas publicadas, eles aparecerão aqui.
           </p>
         </div>
-      ) : (
-        <>
-          {/* ── BIFURCAÇÃO: MOBILE WHATSAPP LIST EDGE-TO-EDGE (< 640px) ── */}
-          <div className="block sm:hidden rounded-lg border border-border/60 bg-card divide-y divide-border/40 overflow-hidden shadow-none">
+      ) : isCompact ? (
+          <div className="rounded-lg border border-border/60 bg-card divide-y divide-border/40 overflow-hidden shadow-none">
             {filteredApps.map((app) => (
               <div role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } }}
                 key={app.id}
@@ -821,9 +821,8 @@ function WorkspaceCandidatesPage() {
               </div>
             ))}
           </div>
-
-          {/* ── BIFURCAÇÃO: DESKTOP GRID (>= 640px) ── */}
-          <div className="hidden sm:grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {filteredApps.map((app) => (
               <div
                 key={app.id}
@@ -1027,12 +1026,11 @@ function WorkspaceCandidatesPage() {
               </div>
             ))}
           </div>
-        </>
       )}
 
       {/* ── 5. BOTTOM SHEET DO CANDIDATO (100dvh MOBILE & DRAWER) ── */}
       <Sheet open={isDossierOpen} onOpenChange={setIsDossierOpen}>
-        <SheetContent side="bottom" className="p-5 space-y-4 max-h-screen overflow-y-auto">
+        <SheetContent side="bottom" className="p-5 space-y-4 max-h-dvh overflow-y-auto">
           {dossierCandidate && (
             <>
               <SheetHeader className="text-left pb-2 border-b border-border/40">

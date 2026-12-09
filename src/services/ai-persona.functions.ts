@@ -243,23 +243,44 @@ export const buildAiPersonaContext = createServerFn({ method: "POST" })
     }),
   )
   .handler(async ({ data: input }) => {
-    let effectiveUserId = input.userId || input.civilId || null;
-    let effectiveSessionId = input.sessionId || null;
+    const { getServerIdentity } = await import("@/lib/server-access");
+    const { isPlatformAdminIdentity } = await import("@/lib/identity-core");
+    const callerIdentity = await getServerIdentity().catch(() => null);
 
-    if (!effectiveUserId && !effectiveSessionId) {
+    let effectiveUserId: string | null = null;
+    let effectiveSessionId: string | null = null;
+
+    const requestedUserId = input.userId || input.civilId || null;
+    if (requestedUserId) {
+      if (!callerIdentity?.id) {
+        throw new Error("Unauthorized: Autenticação obrigatória para consultar persona de usuário.");
+      }
+      if (callerIdentity.id !== requestedUserId && !isPlatformAdminIdentity(callerIdentity)) {
+        throw new Error("Forbidden: Não autorizado a consultar persona de outro usuário.");
+      }
+      effectiveUserId = requestedUserId;
+    } else if (callerIdentity?.id) {
+      effectiveUserId = callerIdentity.id;
+    }
+
+    if (!effectiveUserId) {
       try {
         const identity = await getCurrentIdentity();
         effectiveUserId = identity.customer_id;
-        effectiveSessionId = identity.session_token;
+        effectiveSessionId = input.sessionId && input.sessionId === identity.session_token
+          ? input.sessionId
+          : identity.session_token;
       } catch {
-        // Visitante não autenticado
+        // Visitante não autenticado sem sessão válida
       }
+    } else if (input.sessionId) {
+      effectiveSessionId = input.sessionId;
     }
 
     const context = await getAiPersonaContextInternal({
       userId: effectiveUserId,
       sessionId: effectiveSessionId,
-      civilId: input.civilId || effectiveUserId,
+      civilId: effectiveUserId,
     });
 
     const compressedContext = JSON.stringify(context);

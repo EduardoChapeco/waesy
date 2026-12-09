@@ -18,7 +18,7 @@ export function GlobalPopupRenderer({ popups }: GlobalPopupRendererProps) {
  if (!popups || popups.length === 0) return;
 
  // Check rules for each popup (Microphase 2 implementation logic)
- const timers: NodeJS.Timeout[] = [];
+ const timers: ReturnType<typeof setTimeout>[] = [];
 
  popups.forEach((popup) => {
  // Check if already seen using localStorage

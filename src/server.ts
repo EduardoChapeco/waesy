@@ -75,7 +75,7 @@ export default {
       let effectiveRequest = request;
       try {
         const url = new URL(request.url);
-        const host = (request.headers.get("x-forwarded-host") || request.headers.get("host") || url.host || "").toLowerCase();
+        const host = (request.headers.get("host") || url.host || "").toLowerCase();
         const isPainelSubdomain =
           host.startsWith("painel.") ||
           host.startsWith("painel-") ||

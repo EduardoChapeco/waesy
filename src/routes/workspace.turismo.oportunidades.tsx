@@ -481,10 +481,25 @@ export default function WorkspaceTurismoOportunidadesPage() {
     });
   };
 
+  const isOpportunityBoardLocked =
+    activeTab === "opportunities" &&
+    Boolean(boardColumns) &&
+    !isLoadingRadar &&
+    !isErrorRadar &&
+    filteredMatches.length > 0;
+
   return (
-    <div className="flex flex-col min-h-screen bg-background text-foreground pb-24">
+    <div
+      className={cn(
+        "flex flex-col flex-1 min-h-0 bg-background text-foreground",
+        isOpportunityBoardLocked
+          ? "pb-20 sm:pb-0 sm:h-full sm:overflow-hidden"
+          : "pb-20 sm:pb-12",
+      )}
+    >
       {/* Barra de Topo Canônica do Workspace */}
       <WorkspaceCanonicalToolbar
+        className="shrink-0"
         title="Radar Comercial & Oportunidades"
         searchPlaceholder="Buscar por viajante, destino ou pacote..."
         searchValue={search}
@@ -503,7 +518,7 @@ export default function WorkspaceTurismoOportunidadesPage() {
       />
 
       {/* Navegação entre Abas */}
-      <div className="px-4 py-2 border-b border-border bg-card flex flex-wrap items-center justify-between gap-4">
+      <div className="px-4 py-2 border-b border-border bg-card flex flex-wrap items-center justify-between gap-4 shrink-0">
         <div className="flex flex-wrap items-center gap-2">
           <Button
             variant={activeTab === "opportunities" ? "default" : "outline"}
@@ -655,13 +670,23 @@ export default function WorkspaceTurismoOportunidadesPage() {
       </div>
 
       {/* Conteúdo Principal */}
-      <main className="flex-1 p-4 w-full space-y-4">
+      <main
+        className={cn(
+          "flex-1 min-h-0 p-4 w-full flex flex-col gap-4",
+          isOpportunityBoardLocked && "sm:overflow-hidden",
+        )}
+      >
         {isOcrScannerOpen && (
           <TravelAiImporterBanner onExtracted={handleOcrOfferExtractedAndMatch} />
         )}
 
         {activeTab === "opportunities" && (
-          <div className="space-y-4">
+          <div
+            className={cn(
+              "flex flex-col gap-4",
+              isOpportunityBoardLocked && "flex-1 min-h-0 sm:overflow-hidden",
+            )}
+          >
             {isLoadingRadar && matches.length === 0 ? (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {[1, 2, 3].map((k) => (
@@ -704,27 +729,31 @@ export default function WorkspaceTurismoOportunidadesPage() {
                 </div>
               </Card>
             ) : boardColumns ? (
-              <div className="tab-list flex items-start gap-4 overflow-x-auto pb-6 no-scrollbar">
+              <div
+                role="region"
+                aria-label="Quadro de oportunidades"
+                className="tab-list flex items-stretch gap-4 overflow-x-auto sm:overflow-y-hidden pb-2 flex-1 min-h-0 scroll-area-kanban waesy-kanban-strip"
+              >
                 {boardColumns.map((col) => {
                   const Icon = col.icon;
                   return (
                     <div
                       key={col.id}
-                      className="flex-1 min-w-72 max-w-sm bg-muted/20 border border-border/60 rounded-xl p-3 flex flex-col gap-3 shrink-0"
+                      className="flex-none w-80 min-h-96 sm:min-h-0 sm:h-full bg-muted/35 dark:bg-muted/25 border border-border/50 rounded-2xl flex flex-col overflow-hidden"
                     >
                       {/* Header da Coluna */}
-                      <div className="flex items-center justify-between pb-2 border-b border-border/40">
+                      <div className="flex items-center justify-between px-4 py-3 border-b border-border/40 shrink-0 gap-2">
                         <div className="flex items-center gap-2 min-w-0">
                           <Icon className="size-4 text-primary shrink-0" />
-                          <span className="font-semibold text-sm text-foreground truncate">{col.title}</span>
+                          <span className="font-semibold text-xs text-foreground truncate">{col.title}</span>
                         </div>
-                        <Badge variant="secondary" className="text-xs px-2 py-1 shrink-0 font-bold">
+                        <Badge variant="secondary" className="font-mono text-2xs px-2 py-0 h-5 rounded-md border border-border/50 bg-background/80 text-muted-foreground tabular-nums shrink-0 font-semibold">
                           {col.matches.length}
                         </Badge>
                       </div>
 
                       {/* Lista de Cards da Coluna */}
-                      <div className="flex flex-col gap-3 overflow-y-auto max-h-screen pr-1">
+                      <div className="p-3 flex-1 min-h-0 flex flex-col gap-3 overflow-y-auto overscroll-contain scrollbar-waesy">
                         {col.matches.length === 0 ? (
                           <div className="p-6 text-center text-xs text-muted-foreground italic border border-dashed border-border/40 rounded-lg">
                             Nenhuma oportunidade nesta coluna
@@ -874,7 +903,7 @@ export default function WorkspaceTurismoOportunidadesPage() {
 
       {/* Sheet de Inspeção da Oportunidade */}
       <Sheet open={Boolean(selectedMatch)} onOpenChange={() => setSelectedMatch(null)}>
-        <SheetContent side="right" className="w-full sm:max-w-xl overflow-y-auto p-6 space-y-6">
+        <SheetContent side="right" className="w-full sm:max-w-xl overflow-y-auto overscroll-contain scrollbar-waesy p-6 space-y-6">
           <SheetHeader>
             <SheetTitle className="text-xl font-bold flex items-center gap-2">
               <TrendingUp className="size-5 text-primary" />
@@ -1240,7 +1269,7 @@ function NewInterestSheet({ open, onOpenChange, onSuccess }: NewInterestSheetPro
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="w-full sm:max-w-xl overflow-y-auto p-6 space-y-6">
+      <SheetContent side="right" className="w-full sm:max-w-xl overflow-y-auto overscroll-contain scrollbar-waesy p-6 space-y-6">
         <SheetHeader>
           <SheetTitle className="text-xl font-bold flex items-center gap-2">
             <Plus className="size-5 text-primary" />
@@ -1413,13 +1442,13 @@ function OpportunityMatchCard({
   return (
     <Card
       className={cn(
-        "p-4 border transition-colors flex flex-col justify-between rounded-xl",
+        "p-4 border transition-colors flex flex-col justify-between rounded-xl overflow-hidden min-w-0",
         isHighPriority
           ? "border-success/40 bg-success/5 hover:border-success/60"
           : "border-border bg-card hover:border-border/80"
       )}
     >
-      <div>
+      <div className="min-w-0">
         {/* Cabeçalho do Card com Score & Origem */}
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <Badge variant={isHighPriority ? "success" : "secondary"} className="px-3 py-1 font-semibold text-xs">
@@ -1512,40 +1541,40 @@ function OpportunityMatchCard({
       </div>
 
       {/* Ações Rápidas com Touch Target Piso 44px */}
-      <div className="mt-5 pt-3 border-t border-border flex items-center gap-2">
+      <div className="mt-5 pt-3 border-t border-border flex flex-wrap items-center gap-1 min-w-0">
         <Button
           size="sm"
           onClick={() => onOpenWhatsApp(match)}
-          className="flex-1 h-11 min-h-11 font-medium bg-success hover:bg-success/90 text-success-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex-1 min-w-0 h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 font-medium bg-success hover:bg-success/90 text-success-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
           <MessageSquare className="size-4 mr-2" />
           WhatsApp
         </Button>
         <Button
           variant="outline"
-          size="sm"
+          size="iconSm"
           onClick={() => onCopyApproach(match)}
           aria-label="Copiar texto de abordagem"
-          className="h-11 min-h-11 px-3 focus-visible:ring-2 focus-visible:ring-ring"
+          className="size-11 min-h-11 min-w-11 sm:size-9 sm:min-h-9 sm:min-w-9 shrink-0 focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Copy className="size-4" />
         </Button>
         <Button
           variant="secondary"
-          size="sm"
+          size="iconSm"
           onClick={() => onInspect(match)}
           aria-label="Ver detalhes da compatibilidade"
-          className="h-11 min-h-11 px-3 focus-visible:ring-2 focus-visible:ring-ring"
+          className="size-11 min-h-11 min-w-11 sm:size-9 sm:min-h-9 sm:min-w-9 shrink-0 focus-visible:ring-2 focus-visible:ring-ring"
         >
           <SlidersHorizontal className="size-4" />
         </Button>
         {match.status !== "dismissed" && (
           <Button
             variant="ghost"
-            size="sm"
+            size="iconSm"
             onClick={() => onDismiss(match)}
             aria-label="Descartar oportunidade"
-            className="h-11 min-h-11 px-3 text-destructive hover:bg-destructive/10 focus-visible:ring-2 focus-visible:ring-ring"
+            className="size-11 min-h-11 min-w-11 sm:size-9 sm:min-h-9 sm:min-w-9 shrink-0 text-destructive hover:bg-destructive/10 focus-visible:ring-2 focus-visible:ring-ring"
           >
             <X className="size-4" />
           </Button>
@@ -1686,7 +1715,7 @@ function BulkImportSheet({ open, onOpenChange, onSuccess }: BulkImportSheetProps
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="w-full sm:max-w-2xl overflow-y-auto p-6 space-y-6">
+      <SheetContent side="right" className="w-full sm:max-w-2xl overflow-y-auto overscroll-contain scrollbar-waesy p-6 space-y-6">
         <SheetHeader>
           <SheetTitle className="text-xl font-bold flex items-center gap-2">
             <Upload className="size-5 text-primary" />
@@ -1876,7 +1905,7 @@ function OfferAnalyzerSheet({ open, onOpenChange, onPersisted }: OfferAnalyzerSh
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="w-full sm:max-w-2xl overflow-y-auto p-6 space-y-6">
+      <SheetContent side="right" className="w-full sm:max-w-2xl overflow-y-auto overscroll-contain scrollbar-waesy p-6 space-y-6">
         <SheetHeader>
           <SheetTitle className="text-xl font-bold flex items-center gap-2">
             <Calculator className="size-5 text-primary" />

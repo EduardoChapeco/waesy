@@ -15,6 +15,7 @@ import { SheetPage } from "@/components/ui/sheet-page";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { listFinancialObligations, createFinancialObligation, markObligationAsPaid, deleteFinancialObligation, exportObligationsCsv, type FinancialObligation, type ObligationCategory, type ObligationStatus } from "@/services/financial-obligations.functions";
+import { listStoreFinancialAccountsFn, type StoreFinancialAccountDTO } from "@/services/financial-accounts.functions";
 import { formatMoney } from "@/lib/money";
 import { playCashRegisterSound, playWarningAlert } from "@/lib/audio-chimes";
 
@@ -22,11 +23,17 @@ export const Route = createFileRoute("/workspace/financeiro/contas-pagar")({
   head: () => ({ meta: [{ title: "Contas a Pagar | Workspace Waesy" }] }),
   loader: async () => {
     try {
-      const obligations = await listFinancialObligations();
-      return { obligations: Array.isArray(obligations) ? obligations : [] };
+      const [obligations, accounts] = await Promise.all([
+        listFinancialObligations().catch(() => []),
+        listStoreFinancialAccountsFn().catch(() => []),
+      ]);
+      return {
+        obligations: Array.isArray(obligations) ? obligations : [],
+        accounts: Array.isArray(accounts) ? accounts : [],
+      };
     } catch (err) {
       console.error("[loader:workspace.financeiro.contas-pagar] Unhandled error:", err);
-      return { obligations: [] };
+      return { obligations: [], accounts: [] };
     }
   },
   component: ContasPagarPage,
@@ -48,7 +55,11 @@ const CATEGORY_LABELS: Record<ObligationCategory, { label: string; icon: any; co
 function ContasPagarPage() {
   const { isCompact: isMobile } = useWindowSizeClass();
   const router = useRouter();
-  const loaderData = Route.useLoaderData() as { obligations: FinancialObligation[] };
+  const loaderData = Route.useLoaderData() as { obligations: FinancialObligation[]; accounts?: StoreFinancialAccountDTO[] };
+  const agencyAccounts = useMemo(
+    () => (loaderData.accounts || []).filter((a) => a.is_active && a.custody_holder === "agency"),
+    [loaderData.accounts],
+  );
   const [obligations, setObligations] = useState<FinancialObligation[]>(loaderData.obligations || []);
 
   const [searchTerm, setSearchTerm] = useState("");
@@ -73,7 +84,8 @@ function ContasPagarPage() {
     isOpen: false,
     obligation: null,
   });
-  const [payMethod, setPayMethod] = useState("pix");
+  const [payAccountId, setPayAccountId] = useState(() => agencyAccounts[0]?.id || "");
+  const [payMethod, setPayMethod] = useState(() => agencyAccounts[0]?.settlement_channel || "pix");
   const [payNotes, setPayNotes] = useState("");
   const [isPaying, setIsPaying] = useState(false);
 
@@ -242,12 +254,17 @@ function ContasPagarPage() {
   // ── BAIXA / LIQUIDAÇÃO ───────────────────────────────────────────────────
   const handleConfirmPay = async () => {
     if (!payModal.obligation) return;
+    if (agencyAccounts.length > 0 && !payAccountId) {
+      toast.error("Selecione a conta ou caixa pré-configurado de saída.");
+      return;
+    }
     setIsPaying(true);
     try {
       const res = await markObligationAsPaid({
         data: {
           obligationId: payModal.obligation.id,
           paymentMethod: payMethod,
+          financialAccountId: payAccountId || undefined,
           paidAt: new Date().toISOString(),
           notes: payNotes || undefined,
         },
@@ -963,18 +980,26 @@ function ContasPagarPage() {
           </div>
 
           <div className="space-y-2">
-            <Label className="text-xs font-bold text-foreground">Forma de Pagamento Utilizada</Label>
-            <Select value={payMethod} onValueChange={setPayMethod}>
+            <Label className="text-xs font-bold text-foreground">Conta / Caixa Pré-Configurado de Saída</Label>
+            <Select
+              value={payAccountId}
+              onValueChange={(accId) => {
+                setPayAccountId(accId);
+                const selected = agencyAccounts.find((a) => a.id === accId);
+                if (selected) {
+                  setPayMethod(selected.settlement_channel);
+                }
+              }}
+            >
               <SelectTrigger className="rounded-lg h-11 text-xs">
-                <SelectValue />
+                <SelectValue placeholder="Selecione a conta/caixa de origem" />
               </SelectTrigger>
               <SelectContent className="rounded-lg text-xs">
-                <SelectItem value="pix">Pix da Conta da Empresa</SelectItem>
-                <SelectItem value="boleto">Boleto Bancário Compensado</SelectItem>
-                <SelectItem value="ted">Transferência Bancária / TED</SelectItem>
-                <SelectItem value="cash">Dinheiro do Caixa Físico</SelectItem>
-                <SelectItem value="credit_card">Cartão de Crédito Corporativo</SelectItem>
-                <SelectItem value="debit_card">Cartão de Débito</SelectItem>
+                {agencyAccounts.map((acc) => (
+                  <SelectItem key={acc.id} value={acc.id}>
+                    {acc.name}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>

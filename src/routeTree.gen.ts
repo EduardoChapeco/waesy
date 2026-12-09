@@ -390,6 +390,7 @@ import { Route as WorkspaceModeracaoIndexRouteImport } from './routes/workspace.
 import { Route as WorkspaceModeracaoKycRouteImport } from './routes/workspace.moderacao.kyc'
 import { Route as WorkspaceMuralNovoRouteImport } from './routes/workspace.mural.novo'
 import { Route as WorkspaceNoticiasIndexRouteImport } from './routes/workspace.noticias.index'
+import { Route as WorkspaceNoticiasIdRouteImport } from './routes/workspace.noticias.$id'
 import { Route as WorkspaceNoticiasNovoRouteImport } from './routes/workspace.noticias.novo'
 import { Route as WorkspaceOnboardingIndexRouteImport } from './routes/workspace.onboarding.index'
 import { Route as WorkspaceOnboardingRevisaoRouteImport } from './routes/workspace.onboarding.revisao'
@@ -2488,6 +2489,11 @@ const WorkspaceNoticiasIndexRoute = WorkspaceNoticiasIndexRouteImport.update({
   path: '/noticias/',
   getParentRoute: () => WorkspaceRoute,
 } as any)
+const WorkspaceNoticiasIdRoute = WorkspaceNoticiasIdRouteImport.update({
+  id: '/noticias/$id',
+  path: '/noticias/$id',
+  getParentRoute: () => WorkspaceRoute,
+} as any)
 const WorkspaceNoticiasNovoRoute = WorkspaceNoticiasNovoRouteImport.update({
   id: '/noticias/novo',
   path: '/noticias/novo',
@@ -3469,6 +3475,7 @@ export interface FileRoutesByFullPath {
   '/workspace/master/influencers': typeof WorkspaceMasterInfluencersRoute
   '/workspace/moderacao/kyc': typeof WorkspaceModeracaoKycRoute
   '/workspace/mural/novo': typeof WorkspaceMuralNovoRoute
+  '/workspace/noticias/$id': typeof WorkspaceNoticiasIdRoute
   '/workspace/noticias/novo': typeof WorkspaceNoticiasNovoRoute
   '/workspace/onboarding/revisao': typeof WorkspaceOnboardingRevisaoRoute
   '/workspace/orcamentos/$id': typeof WorkspaceOrcamentosIdRouteWithChildren
@@ -3954,6 +3961,7 @@ export interface FileRoutesByTo {
   '/workspace/master/influencers': typeof WorkspaceMasterInfluencersRoute
   '/workspace/moderacao/kyc': typeof WorkspaceModeracaoKycRoute
   '/workspace/mural/novo': typeof WorkspaceMuralNovoRoute
+  '/workspace/noticias/$id': typeof WorkspaceNoticiasIdRoute
   '/workspace/noticias/novo': typeof WorkspaceNoticiasNovoRoute
   '/workspace/onboarding/revisao': typeof WorkspaceOnboardingRevisaoRoute
   '/workspace/orcamentos/$id': typeof WorkspaceOrcamentosIdRouteWithChildren
@@ -4450,6 +4458,7 @@ export interface FileRoutesById {
   '/workspace/master/influencers': typeof WorkspaceMasterInfluencersRoute
   '/workspace/moderacao/kyc': typeof WorkspaceModeracaoKycRoute
   '/workspace/mural/novo': typeof WorkspaceMuralNovoRoute
+  '/workspace/noticias/$id': typeof WorkspaceNoticiasIdRoute
   '/workspace/noticias/novo': typeof WorkspaceNoticiasNovoRoute
   '/workspace/onboarding/revisao': typeof WorkspaceOnboardingRevisaoRoute
   '/workspace/orcamentos/$id': typeof WorkspaceOrcamentosIdRouteWithChildren
@@ -4946,6 +4955,7 @@ export interface FileRouteTypes {
     | '/workspace/master/influencers'
     | '/workspace/moderacao/kyc'
     | '/workspace/mural/novo'
+    | '/workspace/noticias/$id'
     | '/workspace/noticias/novo'
     | '/workspace/onboarding/revisao'
     | '/workspace/orcamentos/$id'
@@ -5431,6 +5441,7 @@ export interface FileRouteTypes {
     | '/workspace/master/influencers'
     | '/workspace/moderacao/kyc'
     | '/workspace/mural/novo'
+    | '/workspace/noticias/$id'
     | '/workspace/noticias/novo'
     | '/workspace/onboarding/revisao'
     | '/workspace/orcamentos/$id'
@@ -5926,6 +5937,7 @@ export interface FileRouteTypes {
     | '/workspace/master/influencers'
     | '/workspace/moderacao/kyc'
     | '/workspace/mural/novo'
+    | '/workspace/noticias/$id'
     | '/workspace/noticias/novo'
     | '/workspace/onboarding/revisao'
     | '/workspace/orcamentos/$id'
@@ -8821,6 +8833,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WorkspaceNoticiasIndexRouteImport
       parentRoute: typeof WorkspaceRoute
     }
+    '/workspace/noticias/$id': {
+      id: '/workspace/noticias/$id'
+      path: '/noticias/$id'
+      fullPath: '/workspace/noticias/$id'
+      preLoaderRoute: typeof WorkspaceNoticiasIdRouteImport
+      parentRoute: typeof WorkspaceRoute
+    }
     '/workspace/noticias/novo': {
       id: '/workspace/noticias/novo'
       path: '/noticias/novo'
@@ -10353,6 +10372,7 @@ interface WorkspaceRouteChildren {
   WorkspaceMasterInfluencersRoute: typeof WorkspaceMasterInfluencersRoute
   WorkspaceModeracaoKycRoute: typeof WorkspaceModeracaoKycRoute
   WorkspaceMuralNovoRoute: typeof WorkspaceMuralNovoRoute
+  WorkspaceNoticiasIdRoute: typeof WorkspaceNoticiasIdRoute
   WorkspaceNoticiasNovoRoute: typeof WorkspaceNoticiasNovoRoute
   WorkspaceOnboardingRevisaoRoute: typeof WorkspaceOnboardingRevisaoRoute
   WorkspaceOrcamentosIdRoute: typeof WorkspaceOrcamentosIdRouteWithChildren
@@ -10557,6 +10577,7 @@ const WorkspaceRouteChildren: WorkspaceRouteChildren = {
   WorkspaceMasterInfluencersRoute: WorkspaceMasterInfluencersRoute,
   WorkspaceModeracaoKycRoute: WorkspaceModeracaoKycRoute,
   WorkspaceMuralNovoRoute: WorkspaceMuralNovoRoute,
+  WorkspaceNoticiasIdRoute: WorkspaceNoticiasIdRoute,
   WorkspaceNoticiasNovoRoute: WorkspaceNoticiasNovoRoute,
   WorkspaceOnboardingRevisaoRoute: WorkspaceOnboardingRevisaoRoute,
   WorkspaceOrcamentosIdRoute: WorkspaceOrcamentosIdRouteWithChildren,

@@ -111,7 +111,9 @@ export const STUDIO_TEMPLATE_BLOCK_CONFIG_SCHEMAS = {
   media_gallery_mosaic: StudioGalleryConfigSchema,
   testimonials_social_proof: StudioTestimonialsConfigSchema,
   contact_form_direct: StudioContactFormConfigSchema,
-  faq_clean_accordion: FaqBlockDataSchema.strict(),
+  faq_clean_accordion: FaqBlockDataSchema.extend({
+    variant: z.enum(["bordered", "soft_cards", "dark_dividers"]).optional(),
+  }).strict(),
   interactive_quote_calculator: InteractiveCalculatorBlockDataSchema.strict(),
   infinite_marquee_ribbon: InfiniteMarqueeBlockDataSchema.strict(),
   interactive_comparison_slider: ComparisonSliderBlockDataSchema.strict(),

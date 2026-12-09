@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { getServerClient } from "@/lib/supabase";
+import { fetchProductsSitemapRows } from "@/services/sitemap-data.server";
 
 import type {} from "@tanstack/react-start";
 export const Route = createFileRoute("/sitemap-products.xml")({
@@ -7,24 +7,11 @@ export const Route = createFileRoute("/sitemap-products.xml")({
     handlers: {
       GET: async ({ request }: { request: Request }) => {
         try {
-          const db = getServerClient();
           const url = new URL(request.url);
           const siteOrigin = url.origin;
 
           // Busca todos os produtos publicados de todas as lojas para indexação global
-          const { data: products, error } = await db
-            .from("products")
-            .select(
-              "slug, updated_at, store_id, stores!inner(slug)"
-            )
-            .in("status", ["published", "active"])
-            .order("updated_at", { ascending: false })
-            .limit(50000); // Limite padrão Google Sitemap
-
-          if (error) {
-            console.error("[sitemap-products.xml] error:", error);
-            return new Response("Error generating sitemap", { status: 500 });
-          }
+          const products = await fetchProductsSitemapRows({ requireStoreSlug: true });
 
           let xml = `<?xml version="1.0" encoding="UTF-8"?>\n`;
           xml += `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"\n`;

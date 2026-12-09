@@ -114,8 +114,7 @@ export async function resolveCustomDomainAppRequest(
   enrichedHeaders: Headers,
 ): Promise<Request | null> {
   const url = new URL(request.url);
-  const forwardedHost = request.headers.get("x-forwarded-host");
-  const rawHost = forwardedHost || request.headers.get("host") || url.host;
+  const rawHost = request.headers.get("host") || url.host;
 
   if (!isTenantCustomDomainCandidate(rawHost)) {
     return null;

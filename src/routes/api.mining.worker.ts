@@ -1,15 +1,28 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { processCrawlQueueBatch, enqueueRssItemsBatch, dispatchScheduledMiningJobFn } from "@/services/mining.functions";
 import { executeAutomatedNewsHarvest } from "@/services/mining/automated-harvest";
+import { timingSafeCompare } from "@/lib/crypto-vault.server";
 
 import type {} from "@tanstack/react-start";
 async function handleWorkerExecution(request: Request) {
   try {
     const authHeader = request.headers.get("authorization");
-    const workerSecret = process.env.MINING_WORKER_SECRET || process.env.CRON_SECRET || process.env.WAESY_CRON_TOKEN || "waesy_omni_cron_key_v2026";
-    const token = authHeader?.startsWith("Bearer ") ? authHeader.slice(7).trim() : authHeader?.trim();
+    const candidateSecrets = [
+      process.env.MINING_WORKER_SECRET,
+      process.env.CRON_SECRET,
+      process.env.WAESY_CRON_TOKEN,
+    ]
+      .map((s) => (s || "").trim())
+      .filter(Boolean);
+    const token = authHeader?.startsWith("Bearer ") ? authHeader.slice(7).trim() : (authHeader?.trim() || "");
 
-    if (!token || (token !== workerSecret && token !== (process.env.WAESY_CRON_TOKEN || "waesy_omni_cron_key_v2026"))) {
+    const isAuthorized = Boolean(
+      token &&
+      candidateSecrets.length > 0 &&
+      candidateSecrets.some((secret) => timingSafeCompare(token, secret)),
+    );
+
+    if (!isAuthorized) {
       return new Response(JSON.stringify({ error: "Unauthorized" }), {
         status: 401,
         headers: { "Content-Type": "application/json" },

@@ -60,7 +60,7 @@ export function AdminLandingSectionDialog({
   const [ctaLabel, setCtaLabel] = useState("");
   const [ctaHref, setCtaHref] = useState("");
   const [isActive, setIsActive] = useState(true);
-  const [items, setItems] = useState<Array<{ title: string; description?: string; badge?: string }>>([]);
+  const [items, setItems] = useState<Array<{ title: string; description?: string; badge?: string; imageUrl?: string | null }>>([]);
 
   useEffect(() => {
     if (!open) return;
@@ -136,11 +136,13 @@ export function AdminLandingSectionDialog({
               <Select value={sectionType} onValueChange={(v) => setSectionType(v as VerticalLandingSectionType)}>
                 <SelectTrigger className="h-11 min-h-11"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="feature_split">Destaque com Mídia</SelectItem>
-                  <SelectItem value="workflow_steps">Passos do Fluxo</SelectItem>
-                  <SelectItem value="media_showcase">Vitrine Visual / Prints</SelectItem>
+                  <SelectItem value="feature_split">Destaque Split / Checklist / Pilha</SelectItem>
+                  <SelectItem value="modules_grid">Grade de Cards / Abas da Plataforma</SelectItem>
+                  <SelectItem value="workflow_steps">Timeline de Passos</SelectItem>
+                  <SelectItem value="media_showcase">Carrossel / Cards Ondulados</SelectItem>
                   <SelectItem value="video_demo">Demonstração em Vídeo</SelectItem>
-                  <SelectItem value="cta_banner">Chamada de Conversão</SelectItem>
+                  <SelectItem value="faq_accordion">FAQ / Perguntas Frequentes</SelectItem>
+                  <SelectItem value="cta_banner">Banner Final de Conversão</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -152,8 +154,9 @@ export function AdminLandingSectionDialog({
                   <SelectItem value="split_right">Texto Esquerda + Mídia Direita</SelectItem>
                   <SelectItem value="split_left">Mídia Esquerda + Texto Direita</SelectItem>
                   <SelectItem value="grid_3">Grade 3 Colunas</SelectItem>
-                  <SelectItem value="grid_2">Grade 2 Colunas</SelectItem>
-                  <SelectItem value="bento">Bento Grid</SelectItem>
+                  <SelectItem value="grid_2">Grade 2 Colunas (ou Dark Wave)</SelectItem>
+                  <SelectItem value="bento">Bento / Pilha Destaque / Abas</SelectItem>
+                  <SelectItem value="banner_wide">Largo (Timeline / Carrossel / Banner)</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -217,12 +220,27 @@ export function AdminLandingSectionDialog({
               </Button>
             </div>
             {items.map((it, idx) => (
-              <div key={idx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
-                <Input placeholder="Título" value={it.title} onChange={(e) => setItems((prev) => prev.map((x, i) => (i === idx ? { ...x, title: e.target.value } : x)))} className="h-11 sm:col-span-5" />
-                <Input placeholder="Descrição" value={it.description || ""} onChange={(e) => setItems((prev) => prev.map((x, i) => (i === idx ? { ...x, description: e.target.value } : x)))} className="h-11 sm:col-span-6" />
-                <button type="button" onClick={() => setItems((prev) => prev.filter((_, i) => i !== idx))} aria-label="Remover item" className="size-11 min-h-11 min-w-11 rounded-lg border border-border text-destructive hover:bg-destructive/10 flex items-center justify-center sm:col-span-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                  <Trash2 className="size-4" />
-                </button>
+              <div key={idx} className="rounded-xl border border-border/70 bg-muted/20 p-3 space-y-2">
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                  <Input placeholder="Título" value={it.title} onChange={(e) => setItems((prev) => prev.map((x, i) => (i === idx ? { ...x, title: e.target.value } : x)))} className="h-11 sm:col-span-4" />
+                  <Input placeholder="Descrição" value={it.description || ""} onChange={(e) => setItems((prev) => prev.map((x, i) => (i === idx ? { ...x, description: e.target.value } : x)))} className="h-11 sm:col-span-5" />
+                  <Input placeholder="Selo (opcional)" value={it.badge || ""} onChange={(e) => setItems((prev) => prev.map((x, i) => (i === idx ? { ...x, badge: e.target.value } : x)))} className="h-11 sm:col-span-2" />
+                  <button type="button" onClick={() => setItems((prev) => prev.filter((_, i) => i !== idx))} aria-label="Remover item" className="size-11 min-h-11 min-w-11 rounded-lg border border-border text-destructive hover:bg-destructive/10 flex items-center justify-center sm:col-span-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    <Trash2 className="size-4" />
+                  </button>
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-2xs font-semibold text-muted-foreground">Imagem / Ícone do Item (Opcional)</Label>
+                  <MediaUploader
+                    accept="image"
+                    maxFiles={1}
+                    bucket="cms-media"
+                    folder={`landings/${landingSlug}/section-items`}
+                    enableCrop={false}
+                    value={it.imageUrl || []}
+                    onChange={(urls) => setItems((prev) => prev.map((x, i) => (i === idx ? { ...x, imageUrl: urls[0] || null } : x)))}
+                  />
+                </div>
               </div>
             ))}
           </div>

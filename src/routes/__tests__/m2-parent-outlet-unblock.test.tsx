@@ -99,10 +99,6 @@ vi.mock("@/components/onboarding/fast-company-onboarding", () => ({
   FastCompanyOnboarding: () => React.createElement("div", null, "FastOnboarding"),
 }));
 
-vi.mock("@/components/commerce/business-location-picker", () => ({
-  BusinessLocationPicker: () => React.createElement("div", null, "LocationPicker"),
-}));
-
 vi.mock("@/components/commerce/neighborhoods-manager", () => ({
   NeighborhoodsManager: () => React.createElement("div", null, "NeighborhoodsManager"),
 }));

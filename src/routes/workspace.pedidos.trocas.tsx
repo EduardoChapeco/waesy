@@ -6,6 +6,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { listExchanges, updateExchangeStatus } from "@/services/exchanges.functions";
+import { inspectRmaItem } from "@/services/rma.functions";
 import { formatMoney } from "@/lib/money";
 import { EmptyState } from "@/components/state/states";
 import { Search, KanbanSquare, Table as TableIcon, CheckCircle2, Gift, RefreshCw, Banknote, XCircle, FileSpreadsheet, RotateCcw, Clock, ShieldCheck, ShieldAlert, AlertTriangle, Camera, ExternalLink } from "lucide-react";
@@ -115,12 +116,40 @@ function ResolutionDrawer({
     "store_credit",
   );
   const [refundCents, setRefundCents] = useState<number>(exchange?.orderTotal || 0);
+  const [inspectingItemId, setInspectingItemId] = useState<string | null>(null);
+  const [inspectedItemIds, setInspectedItemIds] = useState<Record<string, boolean>>({});
+  const [inspectionCondition, setInspectionCondition] = useState<"perfect" | "damaged" | "wrong_item">("perfect");
+  const [inspectionDestination, setInspectionDestination] = useState<"restock" | "discard" | "return_to_supplier" | "quarantine">("restock");
 
   useEffect(() => {
     if (exchange?.orderTotal) {
       setRefundCents(exchange.orderTotal);
     }
+    setInspectedItemIds({});
   }, [exchange]);
+
+  const handleDockInspectItem = async (item: { id: string; qty: number; qtyReceived?: number }) => {
+    const remainingQty = Math.max(1, Number(item.qty || 1) - Number(item.qtyReceived || 0));
+    setInspectingItemId(item.id);
+    try {
+      await inspectRmaItem({
+        data: {
+          rmaItemId: item.id,
+          qty: remainingQty,
+          condition: inspectionCondition,
+          destination: inspectionDestination,
+          notes: "Conferência física na doca via Trocas",
+        },
+      });
+      setInspectedItemIds((prev) => ({ ...prev, [item.id]: true }));
+      toast.success("Inspeção física na doca registrada.");
+      onResolved();
+    } catch (e: unknown) {
+      toast.error((e instanceof Error ? e.message : String(e)) || "Erro ao registrar inspeção na doca.");
+    } finally {
+      setInspectingItemId(null);
+    }
+  };
 
   const handleResolve = async () => {
     if (refundCents < 0) {
@@ -223,6 +252,63 @@ function ResolutionDrawer({
             <div className="p-3 bg-muted/20 border border-border/40 rounded-lg text-xs text-muted-foreground flex items-center gap-2">
               <Camera className="size-4 text-muted-foreground" />
               <span>Nenhuma foto de avaria anexada pelo cliente.</span>
+            </div>
+          )}
+
+          {/* Conferência Física na Doca (inspect_rma_item) */}
+          {Array.isArray(exchange?.rmaItems) && exchange.rmaItems.length > 0 && (
+            <div className="p-4 bg-muted/20 border border-border/60 rounded-lg space-y-3">
+              <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">
+                Conferência Física na Doca (RMA)
+              </Label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <select
+                  aria-label="Condição física do item"
+                  value={inspectionCondition}
+                  onChange={(e) => setInspectionCondition(e.target.value as any)}
+                  className="h-11 rounded-lg border border-border/70 bg-background px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <option value="perfect">Condição: Perfeito</option>
+                  <option value="damaged">Condição: Avariado</option>
+                  <option value="wrong_item">Condição: Item Divergente</option>
+                </select>
+                <select
+                  aria-label="Destino de estoque"
+                  value={inspectionDestination}
+                  onChange={(e) => setInspectionDestination(e.target.value as any)}
+                  className="h-11 rounded-lg border border-border/70 bg-background px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <option value="restock">Destino: Reestocar</option>
+                  <option value="quarantine">Destino: Quarentena</option>
+                  <option value="return_to_supplier">Destino: Fornecedor</option>
+                  <option value="discard">Destino: Descarte</option>
+                </select>
+              </div>
+              <div className="space-y-2">
+                {exchange.rmaItems.map((it: any) => {
+                  const isDone = Boolean(inspectedItemIds[it.id] || Number(it.qtyReceived || 0) >= Number(it.qty || 1));
+                  return (
+                    <div key={it.id} className="flex items-center justify-between gap-3 p-3 rounded-lg bg-background border border-border/50 text-xs">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-foreground truncate">{it.productTitle}</p>
+                        <p className="text-muted-foreground">
+                          Qtd: {it.qtyReceived || 0}/{it.qty} • {it.reason || "Devolução"}
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={isDone ? "secondary" : "outline"}
+                        disabled={isDone || inspectingItemId === it.id}
+                        onClick={() => handleDockInspectItem(it)}
+                        className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold shrink-0 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        {isDone ? "Inspecionado" : inspectingItemId === it.id ? "Salvando..." : "Registrar Doca"}
+                      </Button>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
 
@@ -693,17 +779,17 @@ function ExchangesDashboardPage() {
                     {columnExchanges.map((ex: any) => (
                       <div
                         key={ex.id}
-                        className="bg-card p-4 rounded-2xl space-y-3"
+                        className="bg-card p-4 rounded-2xl space-y-3 overflow-hidden min-w-0"
                       >
-                        <div className="flex justify-between items-start gap-2">
-                          <div>
-                            <div className="flex items-center gap-2 mb-1">
+                        <div className="flex justify-between items-start gap-2 min-w-0">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2 mb-1">
                               <span className="font-bold font-mono text-xs text-foreground">#{ex.orderToken}</span>
                               {getExchangeChannelBadge(ex.channel || ex.origin_channel)}
                             </div>
-                            <p className="text-xs text-muted-foreground font-medium">{ex.customerName}</p>
+                            <p className="text-xs text-muted-foreground font-medium truncate">{ex.customerName}</p>
                           </div>
-                          <Badge variant={getStatusBadge(ex.status)} className="text-xs">
+                          <Badge variant={getStatusBadge(ex.status)} className="text-xs shrink-0">
                             {translateStatus(ex.status)}
                           </Badge>
                         </div>

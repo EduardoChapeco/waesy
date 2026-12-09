@@ -81,18 +81,57 @@ export const recordCourierArrival = createServerFn({ method: "POST" })
     z.object({
       orderId: z.string().uuid(),
       courierId: z.string().uuid().optional(),
+      deliveryToken: z.string().min(6).optional(),
       latitude: z.number().optional(),
       longitude: z.number().optional(),
     })
   )
-  .handler(async ({ data: { orderId, courierId } }) => {
-    const identity = await getServerIdentity().catch(() => ({ id: null }));
-    const effectiveCourierId = identity?.id || courierId || null;
-
+  .handler(async ({ data: { orderId, courierId, deliveryToken } }) => {
     const supabase = getServerClient();
+    const identity = await getServerIdentity().catch(() => ({ id: null, store_id: null, memberships: [], isPlatformAdmin: false }));
+
+    let authorizedCourierId: string | null = identity?.id || null;
+
+    if (!authorizedCourierId) {
+      if (!deliveryToken) {
+        throw new Error("Acesso não autorizado: informe uma sessão autenticada ou token de entrega válido.");
+      }
+      const { data: linkRow } = await supabase
+        .from("delivery_magic_links")
+        .select("id, fulfillment_id, expires_at")
+        .eq("token", deliveryToken)
+        .maybeSingle();
+
+      if (
+        !linkRow ||
+        linkRow.fulfillment_id !== orderId ||
+        (linkRow.expires_at && new Date(linkRow.expires_at).getTime() <= Date.now())
+      ) {
+        throw new Error("Token de entrega inválido ou expirado.");
+      }
+      authorizedCourierId = courierId || null;
+    } else if (!identity.isPlatformAdmin) {
+      const [{ data: courierProfile }, { data: orderRow }] = await Promise.all([
+        supabase.from("courier_profiles").select("id").eq("user_id", authorizedCourierId).maybeSingle(),
+        supabase.from("orders").select("id, store_id, driver_id, courier_profile_id").eq("id", orderId).maybeSingle(),
+      ]);
+      const isDriver =
+        orderRow &&
+        ((courierProfile?.id &&
+          (orderRow.courier_profile_id === courierProfile.id || orderRow.driver_id === courierProfile.id)) ||
+          orderRow.courier_profile_id === authorizedCourierId ||
+          orderRow.driver_id === authorizedCourierId);
+      const isStoreStaff = Boolean(
+        orderRow?.store_id && identity.memberships?.some((m) => m.store_id === orderRow.store_id),
+      );
+      if (orderRow && !isDriver && !isStoreStaff) {
+        throw new Error("Acesso negado para registrar chegada neste pedido.");
+      }
+    }
+
     const { data, error } = await supabase.rpc("record_courier_arrival", {
       p_order_id: orderId,
-      p_courier_id: effectiveCourierId,
+      p_courier_id: authorizedCourierId,
     });
 
     if (error) {

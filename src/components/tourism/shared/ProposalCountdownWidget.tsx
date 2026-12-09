@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Clock, Sparkles, X } from "lucide-react";
+import { Clock, SlidersHorizontal, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { computeRealCountdownState } from "@/lib/tourism/proposal-payment-calc";
@@ -182,7 +182,7 @@ export function ProposalCountdownWidget({
           style={customStyle}
           className="h-11 min-h-11 px-4 rounded-xl gap-2 font-bold cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <Sparkles className="size-4 shrink-0" />
+          <SlidersHorizontal className="size-4 shrink-0" />
           <span>{titleText}</span>
           <span className="font-mono tabular-nums px-2 py-1 rounded bg-background/20 text-xs">
             {timeString}

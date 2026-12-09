@@ -6,7 +6,7 @@ import {
   Globe,
   Plus,
   Search,
-  Sparkles,
+  SlidersHorizontal,
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -277,7 +277,7 @@ function AdminMasterHotelsPage() {
       {/* Mineração Multi-Fonte por URL */}
       <div className="rounded-lg border border-border bg-card p-4 space-y-3">
         <Label className="text-xs font-bold text-foreground flex items-center gap-2">
-          <Sparkles className="size-4 text-primary" />
+          <SlidersHorizontal className="size-4 text-primary" />
           <span>Minerar e Sincronizar por URL (Site Oficial, Zarpo, Booking, TripAdvisor)</span>
         </Label>
         <div className="flex flex-col sm:flex-row gap-3">

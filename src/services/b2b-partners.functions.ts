@@ -153,8 +153,11 @@ export const getAccountantFinancialSummary = createServerFn({ method: "GET" })
       .eq("status", "active")
       .maybeSingle();
 
-    const isStoreMember = identity.store_id === targetStoreId;
-    if (!access && !isStoreMember && identity.role !== "admin" && identity.role !== "master") {
+    const { isPlatformAdminIdentity } = await import("@/lib/identity-core");
+    const isStoreMember =
+      identity.store_id === targetStoreId ||
+      (identity.memberships || []).some((m) => m.store_id === targetStoreId);
+    if (!access && !isStoreMember && !isPlatformAdminIdentity(identity)) {
       throw new Error("Sem permissão contábil para esta loja");
     }
 

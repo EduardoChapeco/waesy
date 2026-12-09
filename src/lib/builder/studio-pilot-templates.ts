@@ -64,8 +64,8 @@ export const STUDIO_PILOT_TEMPLATES: StudioTemplateManifest[] = [
         type: "hero_minimal_split",
         config: {
           badgeText: "CARDÁPIO · PEDIDOS · RESERVAS",
-          title: "[[NOME_DO_ESTABELECIMENTO]]",
-          subtitle: "[[DESCREVA_A_PROPOSTA_DO_NEGÓCIO_COM_FATOS_FORNECIDOS]]",
+          title: "Cardápio da Casa e Reservas",
+          subtitle: "Confira nossas opções disponíveis hoje, horários de atendimento e envie seu pedido ou solicitação de mesa diretamente pelo canal oficial.",
           primaryCta: { label: "Ver cardápio", href: "#cardapio" },
           secondaryCta: { label: "Pedir ou reservar", href: "#pedido" },
           imageUrl: "",
@@ -78,11 +78,11 @@ export const STUDIO_PILOT_TEMPLATES: StudioTemplateManifest[] = [
         type: "bento_asymmetric_4",
         config: {
           sectionTitle: "Destaques do cardápio",
-          sectionSubtitle: "Substitua cada item por prato, ingredientes e informações reais do estabelecimento.",
+          sectionSubtitle: "Atualize os nomes, ingredientes e observações conforme a disponibilidade diária da cozinha.",
           cells: [
-            { id: "menu-item-1", tag: "DESTAQUE", title: "[[NOME_DO_PRATO_1]]", description: "[[INGREDIENTES_E_DESCRIÇÃO_REAL_1]]", colSpan: 2 },
-            { id: "menu-item-2", tag: "CARDÁPIO", title: "[[NOME_DO_PRATO_2]]", description: "[[INGREDIENTES_E_DESCRIÇÃO_REAL_2]]", colSpan: 1 },
-            { id: "menu-item-3", tag: "CARDÁPIO", title: "[[NOME_DO_PRATO_3]]", description: "[[INGREDIENTES_E_DESCRIÇÃO_REAL_3]]", colSpan: 1 },
+            { id: "menu-item-1", tag: "DESTAQUE", title: "Prato Principal da Casa", description: "Preparo artesanal servido conforme o cardápio do dia, com acompanhamentos selecionados pela cozinha.", colSpan: 2 },
+            { id: "menu-item-2", tag: "CARDÁPIO", title: "Entrada e Porções", description: "Opções quentes ou frias para compartilhar na mesa ou pedir para entrega local.", colSpan: 1 },
+            { id: "menu-item-3", tag: "CARDÁPIO", title: "Sobremesas e Bebidas", description: "Seleção de bebidas frescas, cafés e sobremesas disponíveis no período de atendimento.", colSpan: 1 },
           ],
         },
       },
@@ -92,11 +92,11 @@ export const STUDIO_PILOT_TEMPLATES: StudioTemplateManifest[] = [
         type: "media_gallery_mosaic",
         config: {
           title: "Fotos do cardápio e do ambiente",
-          subtitle: "Use fotos reais para pratos e salão; imagem de banco deve ser identificada como inspiração genérica.",
+          subtitle: "Use fotos reais dos pratos e do salão; imagens de inspiração devem permanecer identificadas.",
           layout: "mosaic",
           items: [
-            { id: "dish-real-1", imageUrl: "", imageAlt: "", title: "[[FOTO_REAL_DO_PRATO]]", caption: "[[LEGENDA_FIEL_AO_ITEM]]" },
-            { id: "venue-real-1", imageUrl: "", imageAlt: "", title: "[[FOTO_REAL_DO_AMBIENTE_OU_INSPIRAÇÃO_IDENTIFICADA]]", caption: "[[DESCREVA_O_QUE_A_IMAGEM_REALMENTE_MOSTRA]]" },
+            { id: "dish-real-1", imageUrl: "", imageAlt: "", title: "Apresentação dos Pratos", caption: "Adicione fotografia real produzida no próprio estabelecimento." },
+            { id: "venue-real-1", imageUrl: "", imageAlt: "", title: "Salão e Atendimento", caption: "Mostre o ambiente interno, balcão de retirada ou área de mesas." },
           ],
         },
       },
@@ -107,9 +107,9 @@ export const STUDIO_PILOT_TEMPLATES: StudioTemplateManifest[] = [
         config: {
           title: "Antes de pedir",
           items: [
-            { id: "delivery-area", question: "Quais são as áreas e condições de entrega?", answer: "[[ÁREA_DE_ENTREGA_TAXAS_E_CONDIÇÕES_CONFIRMADAS_PELO_NEGÓCIO]]" },
-            { id: "business-hours", question: "Quais são os horários de funcionamento?", answer: "[[HORÁRIOS_REAIS_E_DIAS_DE_ATENDIMENTO]]" },
-            { id: "dietary-info", question: "Onde vejo ingredientes e alergênicos?", answer: "[[ORIENTAÇÃO_REAL_DO_ESTABELECIMENTO_SOBRE_INGREDIENTES_E_ALERGÊNICOS]]" },
+            { id: "delivery-area", question: "Quais são as áreas e condições de entrega?", answer: "Consulte os bairros atendidos, taxa aplicável e modalidade de retirada no momento da solicitação." },
+            { id: "business-hours", question: "Quais são os horários de funcionamento?", answer: "Confirme os dias e horários vigentes de atendimento no salão e delivery antes de enviar seu pedido." },
+            { id: "dietary-info", question: "Onde vejo ingredientes e alergênicos?", answer: "Informe restrições alimentares ou alergias nas observações do pedido para validação direta com a cozinha." },
           ],
         },
       },
@@ -163,8 +163,8 @@ export const STUDIO_PILOT_TEMPLATES: StudioTemplateManifest[] = [
         type: "hero_minimal_split",
         config: {
           badgeText: "SERVIÇOS · PROFISSIONAIS · AGENDAMENTO",
-          title: "[[NOME_DO_NEGÓCIO_E_SERVIÇO_PRINCIPAL]]",
-          subtitle: "[[EXPLIQUE_O_ATENDIMENTO_COM_INFORMAÇÕES_VERIFICADAS_E_SEM_PROMETER_RESULTADOS]]",
+          title: "Cuidado, Bem-Estar e Atendimento Agendado",
+          subtitle: "Conheça os procedimentos disponíveis, a formação dos profissionais e solicite um horário pelo canal oficial de atendimento.",
           primaryCta: { label: "Conhecer serviços", href: "#servicos" },
           secondaryCta: { label: "Solicitar agendamento", href: "#agendar" },
           imageUrl: "",
@@ -177,11 +177,11 @@ export const STUDIO_PILOT_TEMPLATES: StudioTemplateManifest[] = [
         type: "bento_asymmetric_4",
         config: {
           sectionTitle: "Serviços oferecidos",
-          sectionSubtitle: "Preencha somente modalidades que o negócio realmente oferece e revise as informações profissionais.",
+          sectionSubtitle: "Preencha somente modalidades oferecidas e revise as informações profissionais.",
           cells: [
-            { id: "service-1", tag: "SERVIÇO", title: "[[NOME_DO_SERVIÇO_1]]", description: "[[DESCRIÇÃO_E_INDICAÇÕES_APROVADAS_PELO_PROFISSIONAL]]", colSpan: 2 },
-            { id: "service-2", tag: "SERVIÇO", title: "[[NOME_DO_SERVIÇO_2]]", description: "[[DESCRIÇÃO_REAL_DO_SERVIÇO_2]]", colSpan: 1 },
-            { id: "service-3", tag: "ATENDIMENTO", title: "[[COMO_FUNCIONA]]", description: "[[ETAPAS_REAIS_DE_AVALIAÇÃO_E_ATENDIMENTO]]", colSpan: 1 },
+            { id: "service-1", tag: "SERVIÇO", title: "Avaliação e Atendimento Individual", description: "Sessão personalizada conforme escopo profissional e objetivos alinhados na triagem.", colSpan: 2 },
+            { id: "service-2", tag: "SERVIÇO", title: "Sessões de Acompanhamento", description: "Protocolos de manutenção e bem-estar conduzidos mediante agendamento prévio.", colSpan: 1 },
+            { id: "service-3", tag: "ATENDIMENTO", title: "Fluxo de Atendimento", description: "Triagem inicial, alinhamento de indicações e confirmação de agenda com a recepção.", colSpan: 1 },
           ],
         },
       },
@@ -194,8 +194,8 @@ export const STUDIO_PILOT_TEMPLATES: StudioTemplateManifest[] = [
           subtitle: "Fotos de equipe e do estabelecimento devem representar pessoas e local reais, com autorização.",
           layout: "mosaic",
           items: [
-            { id: "team-member-1", imageUrl: "", imageAlt: "", title: "[[NOME_E_FUNÇÃO_REAL]]", caption: "[[CREDENCIAL_VERIFICADA_E_ESPECIALIDADE]]" },
-            { id: "clinic-room-1", imageUrl: "", imageAlt: "", title: "[[ESPAÇO_REAL]]", caption: "[[DESCRIÇÃO_FIEL_DO_LOCAL]]" },
+            { id: "team-member-1", imageUrl: "", imageAlt: "", title: "Equipe Técnica", caption: "Inclua nome completo, especialidade e registro profissional quando aplicável." },
+            { id: "clinic-room-1", imageUrl: "", imageAlt: "", title: "Sala de Atendimento", caption: "Apresente fotografia autêntica do espaço de recepção ou consultório." },
           ],
         },
       },
@@ -206,9 +206,9 @@ export const STUDIO_PILOT_TEMPLATES: StudioTemplateManifest[] = [
         config: {
           title: "Dúvidas antes do atendimento",
           items: [
-            { id: "initial-assessment", question: "Como funciona a avaliação inicial?", answer: "[[PROCESSO_REAL_VALIDADO_PELO_PROFISSIONAL_RESPONSÁVEL]]" },
-            { id: "preparation", question: "Há preparo ou contraindicações?", answer: "[[INSTRUÇÕES_REVISADAS_PELO_PROFISSIONAL_NÃO_SUBSTITUIR_ORIENTAÇÃO_CLÍNICA]]" },
-            { id: "booking", question: "Como remarcar ou cancelar?", answer: "[[POLÍTICA_REAL_DE_REMARCAÇÃO_E_CANCELAMENTO]]" },
+            { id: "initial-assessment", question: "Como funciona a avaliação inicial?", answer: "O primeiro atendimento realiza escuta das necessidades e verificação técnica de elegibilidade." },
+            { id: "preparation", question: "Há preparo ou contraindicações?", answer: "Orientações específicas e eventuais contraindicações são confirmadas individualmente pelo profissional antes da sessão." },
+            { id: "booking", question: "Como remarcar ou cancelar?", answer: "Solicitações de remarcação ou cancelamento seguem as regras informadas na confirmação do horário." },
           ],
         },
       },
@@ -262,8 +262,8 @@ export const STUDIO_PILOT_TEMPLATES: StudioTemplateManifest[] = [
         type: "hero_minimal_split",
         config: {
           badgeText: "CURSO · MENTORIA · CONTEÚDO",
-          title: "[[NOME_DA_OFERTA_E_RESULTADO_REALISTA]]",
-          subtitle: "[[EXPLIQUE_O_QUE_É_ENSINADO_SEM_PROMETER_RENDA_OU_RESULTADOS]]",
+          title: "Programa de Formação e Mentoria Prática",
+          subtitle: "Apresente com clareza a ementa, metodologia aplicada e formato de acompanhamento sem promessas irreais.",
           primaryCta: { label: "Ver conteúdo", href: "#conteudo" },
           secondaryCta: { label: "Tirar dúvidas", href: "#inscricao" },
           imageUrl: "",
@@ -278,9 +278,9 @@ export const STUDIO_PILOT_TEMPLATES: StudioTemplateManifest[] = [
           sectionTitle: "O que você vai estudar",
           sectionSubtitle: "Descreva módulos, atividades e materiais que estejam realmente incluídos.",
           cells: [
-            { id: "module-1", tag: "MÓDULO 1", title: "[[TEMA_REAL_1]]", description: "[[OBJETIVO_DE_APRENDIZADO_1]]", colSpan: 2 },
-            { id: "module-2", tag: "MÓDULO 2", title: "[[TEMA_REAL_2]]", description: "[[OBJETIVO_DE_APRENDIZADO_2]]", colSpan: 1 },
-            { id: "format", tag: "FORMATO", title: "[[FORMATO_E_DURAÇÃO]]", description: "[[ACESSO_SUPORTE_E_REQUISITOS_REAIS]]", colSpan: 1 },
+            { id: "module-1", tag: "MÓDULO 1", title: "Fundamentos e Diagnóstico", description: "Conceitos essenciais, critérios de análise e organização da base prática inicial.", colSpan: 2 },
+            { id: "module-2", tag: "MÓDULO 2", title: "Aplicação Orientada", description: "Exercícios guiados, modelos de trabalho e revisão de casos reais apresentados nas aulas.", colSpan: 1 },
+            { id: "format", tag: "FORMATO", title: "Acesso e Suporte", description: "Detalhe o período de acesso, encontros previstos, materiais e canais de suporte.", colSpan: 1 },
           ],
         },
       },
@@ -291,9 +291,9 @@ export const STUDIO_PILOT_TEMPLATES: StudioTemplateManifest[] = [
         config: {
           title: "É para você?",
           items: [
-            { id: "fit", question: "Para quem é esta oferta?", answer: "[[PERFIL_E_PRÉ_REQUISITOS_REAIS]]" },
-            { id: "not-fit", question: "O que não está incluído?", answer: "[[LIMITES_E_EXCLUSÕES_REAIS_DA_OFERTA]]" },
-            { id: "refund", question: "Quais são as condições de acesso e reembolso?", answer: "[[POLÍTICA_REAL_DE_ACESSO_SUPORTE_E_REEMBOLSO]]" },
+            { id: "fit", question: "Para quem é esta oferta?", answer: "Indique o perfil de alunos e conhecimentos prévios recomendados para acompanhar as aulas." },
+            { id: "not-fit", question: "O que não está incluído?", answer: "Esclareça entregas fora do escopo do programa, consultorias avulsas ou ferramentas externas." },
+            { id: "refund", question: "Quais são as condições de acesso e reembolso?", answer: "Apresente prazo de acesso, política legal de arrependimento e canal de suporte ao aluno." },
           ],
         },
       },

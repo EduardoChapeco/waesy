@@ -13,6 +13,7 @@ interface NicheOperationalGuardProps {
   toolTitle?: string;
   toolDescription?: string;
   store?: any;
+  allowBypass?: boolean;
   children: ReactNode;
 }
 
@@ -22,6 +23,7 @@ export function NicheOperationalGuard({
   toolTitle = "Módulo Especializado",
   toolDescription = "Esta ferramenta foi customizada para nichos operacionais específicos.",
   store,
+  allowBypass = false,
   children,
 }: NicheOperationalGuardProps) {
   const [dismissed, setDismissed] = useState(false);
@@ -41,8 +43,8 @@ export function NicheOperationalGuard({
   });
 
   // Se o nicho da loja for o mesmo do alvo ou nenhum nicho específico exigido, libera o acesso direto
-  if (effectiveNiches.length === 0 || matchesNiche || dismissed) {
-    if (dismissed && effectiveNiches.length > 0 && !matchesNiche) {
+  if (effectiveNiches.length === 0 || matchesNiche || (allowBypass && dismissed)) {
+    if (allowBypass && dismissed && effectiveNiches.length > 0 && !matchesNiche) {
       return (
         <div className="flex-1 min-h-0 flex flex-col gap-4">
           <div className="p-3 px-4 rounded-lg bg-warning/10 border border-warning/20 text-warning-strong text-xs flex items-center justify-between gap-3 shrink-0">
@@ -263,8 +265,9 @@ export function NicheOperationalGuard({
 
  <div className="pt-4 border-t border-border/60 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-muted-foreground">
  <span>
- Precisa operar com {targetLabel}?
+ Precisa operar com {targetLabel}? Ajuste o segmento da loja nas configurações.
  </span>
+ {allowBypass && (
  <Button
  type="button"
  variant="ghost"
@@ -274,6 +277,7 @@ export function NicheOperationalGuard({
  >
  Acessar esta ferramenta mesmo assim
  </Button>
+ )}
  </div>
  </Card>
  </div>

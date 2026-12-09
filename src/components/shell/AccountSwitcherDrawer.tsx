@@ -45,7 +45,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useAccountSwitcherDrawer } from "@/lib/drawer-store";
 import { VerifiedBadge } from "@/components/common/VerifiedBadge";
-import { setClientContextCookies, getClientActiveContext } from "@/lib/context-auth";
+import { setClientContextCookies, getClientActiveContext, purgeClientSessionResidue } from "@/lib/context-auth";
 import { signOut } from "@/services/auth.functions";
 import { getBrowserClient } from "@/lib/supabase";
 
@@ -76,6 +76,7 @@ export function AccountSwitcherDrawer({ session, userRole }: AccountSwitcherDraw
 
   const handleSwitchContext = (type: "civil" | "store" | "courier" | "creator") => {
     setOpen(false);
+    purgeClientSessionResidue();
     if (type === "civil") {
       setClientContextCookies({ context: "civil" });
       navigate({ to: "/conta" });
@@ -112,6 +113,7 @@ export function AccountSwitcherDrawer({ session, userRole }: AccountSwitcherDraw
       // Ignora erro de rede em logout
     }
     if (typeof window !== "undefined") {
+      purgeClientSessionResidue({ fullSignOut: true });
       setClientContextCookies({ context: "civil" });
       window.location.href = "/entrar";
     }

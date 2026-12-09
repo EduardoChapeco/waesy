@@ -2,6 +2,24 @@ import { createHash } from "node:crypto";
 import { getServerClient } from "@/lib/supabase";
 import { isSyntheticPlaceholderEmail } from "@/lib/contact-sanitize";
 import { decryptSecret } from "@/lib/crypto-vault.server";
+
+const LEGACY_AES_GCM_RE = /^[0-9a-f]{24}:[0-9a-f]{32}:[0-9a-f]+$/i;
+function unwrapVaultSecret(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  let current = raw.trim();
+  if (!current || current.includes("••")) return "";
+  for (let depth = 0; depth < 3; depth += 1) {
+    if (current.length <= 58 || !LEGACY_AES_GCM_RE.test(current)) return current;
+    try {
+      const next = decryptSecret(current).trim();
+      if (!next || next === current) return "";
+      current = next;
+    } catch {
+      return "";
+    }
+  }
+  return LEGACY_AES_GCM_RE.test(current) ? "" : current;
+}
 import { selectMatchedPixelsForContext } from "@/lib/pixel-routing";
 import { resolveContactCaptureSuppression } from "@/lib/whatsapp-contact-suppression.server";
 import { canonicalizeWhatsAppPhoneE164 } from "@/lib/whatsapp-canonical-phone";
@@ -75,9 +93,9 @@ export function normalizePhoneE164(value: unknown): string | null {
   if (!raw || raw.includes("@g.us") || raw.includes("@newsletter") || raw.includes("@lid")) {
     return null;
   }
-  const cleanJid = raw.replace(/@.*$/, "");
-  const canonical = canonicalizeWhatsAppPhoneE164(cleanJid);
+  const canonical = canonicalizeWhatsAppPhoneE164(raw);
   if (canonical) return canonical;
+  const cleanJid = raw.replace(/@.*$/, "");
   const digits = digitsOnly(cleanJid);
   if (digits.length < 8 || digits.length > 15) return null;
   if (/^120363\d{10,}$/.test(digits)) return null;
@@ -687,14 +705,18 @@ export async function dispatchServerSidePixelConversion(
     if (cred?.secret_payload_encrypted) {
       try {
         const parsed = JSON.parse(decryptSecret(cred.secret_payload_encrypted));
-        if (typeof parsed?.access_token === "string") fallbackAccessToken = parsed.access_token.trim();
+        const rawVaultToken =
+          (typeof parsed?.access_token === "string" && parsed.access_token) ||
+          (typeof parsed?.capi_access_token === "string" && parsed.capi_access_token) ||
+          "";
+        if (rawVaultToken) fallbackAccessToken = unwrapVaultSecret(rawVaultToken);
         if (typeof parsed?.test_event_code === "string" && parsed.test_event_code.trim()) {
           fallbackTestEventCode = parsed.test_event_code.trim();
         }
       } catch {}
     }
     if (!fallbackAccessToken && typeof pixelConfig?.meta_capi_token === "string") {
-      fallbackAccessToken = pixelConfig.meta_capi_token.trim();
+      fallbackAccessToken = unwrapVaultSecret(pixelConfig.meta_capi_token);
     }
     if (!fallbackAccessToken) {
       try {

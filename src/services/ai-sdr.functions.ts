@@ -12,6 +12,7 @@ import { getServerIdentity } from "@/lib/server-access";
 import { sanitizeForAI } from "@/lib/ai/openrouter";
 import { getNextActiveKey, executeUnifiedAiCall } from "@/services/api-orchestrator.functions";
 import { getAiPersonaContextInternal } from "@/services/ai-persona.functions";
+import { buildOperationalStoreAiBrief } from "@/services/store-knowledge.server";
 import { assertStoreEntitlement } from "@/lib/architecture/module-plan-governance";
 import { resolveUnifiedNicheId } from "@/lib/niches/niche-ssot";
 
@@ -581,6 +582,19 @@ Orientação Estratégica: Adapte sutilmente sua abordagem ao perfil (${personaC
 
     const spinGuide = buildAdaptiveSpinQuestionsForNiche(isTravel ? "tourism" : itemNiche);
 
+    const lastUserMessageText =
+      [...sanitizedMessages].reverse().find((m) => m.role === "user")?.content || itemTitle;
+
+    const operationalBrief = targetStoreId
+      ? await buildOperationalStoreAiBrief({
+          db,
+          storeId: targetStoreId,
+          queryText: lastUserMessageText,
+          includeRag: true,
+          maxRagChunks: 4,
+        }).catch(() => null)
+      : null;
+
     const systemPrompt = `Você é o Especialista de Vendas e Negociação (SDR) da Waesy Platform.
 Sua missão é atender potenciais compradores com empatia, rigor comercial, simpatia e técnica consultiva de fechamento.
 
@@ -616,9 +630,11 @@ ${customAiInstructions
   ? `=== INSTRUÇÕES PARTICULARES DO ANUNCIANTE ===\n${sanitizeForAI(customAiInstructions, 1000)}`
   : ""}
 
-${storeData?.ai_knowledge_base
-  ? `=== BASE INSTITUCIONAL DA LOJA ${storeData.name} ===\n${sanitizeForAI(storeData.ai_knowledge_base, 800)}`
-  : ""}
+${operationalBrief?.formattedPromptBlock
+  ? operationalBrief.formattedPromptBlock
+  : storeData?.ai_knowledge_base
+    ? `=== BASE INSTITUCIONAL DA LOJA ${storeData.name} ===\n${sanitizeForAI(storeData.ai_knowledge_base, 2400)}`
+    : ""}
 
 ${complementaryProducts.length > 0
   ? `=== CATÁLOGO COMPLEMENTAR DA LOJA ===\n` +

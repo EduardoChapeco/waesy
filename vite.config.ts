@@ -5,6 +5,7 @@
 //     React/TanStack dedupe, error logger plugins, and sandbox detection (port/host/strictPort).
 // You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const serverBrowserOnlyShim = fileURLToPath(
@@ -83,9 +84,6 @@ const SSR_CLIENT_ONLY_COMPONENTS = [
   { subpath: "components/tourism/vouchers/VoucherStudio", barrel: "/components/tourism/index.ts", rel: "./vouchers/VoucherStudio" },
   { subpath: "components/tourism/quotes/passhub-live-quoter-panel" },
   { subpath: "components/tourism/studio/studio-frame" },
-  { subpath: "components/tourism/studio/StudioTemplatePicker" },
-  { subpath: "components/tourism/studio/StudioFormatPicker" },
-  { subpath: "components/tourism/studio/StudioToolbar" },
   { subpath: "components/documents/CommercialBudgetPadSheet" },
   { subpath: "components/hr/employee-dossier-modal" },
   { subpath: "components/chat/whatsapp-qr-connect-modal" },
@@ -180,7 +178,6 @@ const SSR_CLIENT_ONLY_COMPONENTS = [
   { subpath: "components/chat/chat-commerce-drawer" },
   { subpath: "components/support/support-macros-and-supervision-sheet" },
   { subpath: "components/tourism/travel-qualification-and-signers-sheet" },
-  { subpath: "components/tourism/group-tours/bus-operations-and-checkin-sheet" },
   { subpath: "components/tourism/corporate/corporate-governance-finance-panel" },
   { subpath: "components/contracts/contract-settlement-and-templates-sheet" },
   { subpath: "components/pos/pdv-settings-and-tables-sheet" },
@@ -248,6 +245,127 @@ const SSR_CLIENT_ONLY_COMPONENTS = [
   { subpath: "components/eventos/evento-kanban", barrel: "/components/eventos/index.ts", rel: "./evento-kanban" },
   { subpath: "components/finance/CashSafesAndWorkingCapitalPanel" },
   { subpath: "components/hr/official-payslip-modal" },
+  // DEC-622/623: Painéis/editores autenticados exclusivos de cliente (teto <= 24.5 MB Cloudflare Worker)
+  { subpath: "components/news/workspace-magazine-manager" },
+  { subpath: "components/news/workspace-subscriptions-manager" },
+  { subpath: "components/finance/FinancialAccountsManagerPanel" },
+  { subpath: "components/hr/DepartmentManagerPanel" },
+  { subpath: "components/onboarding/AdminB2bOnboardingKanbanPanel" },
+  { subpath: "components/documents/UniversalDocumentStudio" },
+  { subpath: "components/hr/payroll-kanban-board" },
+  { subpath: "components/tasks/task-kanban" },
+  // DEC-626: Painéis client-only pesados e modais WebGL/canvas para manter headroom < 23.5 MB no Worker SSR
+  { subpath: "components/settings/brand-kit-manager-panel" },
+  { subpath: "components/simlab/ViabilityFloatingCard" },
+  { subpath: "components/simlab/ViabilityDossierSheet" },
+  { subpath: "components/tourism/crm/LeadCard" },
+  { subpath: "components/settings/company-knowledge-base-panel" },
+  { subpath: "components/commerce/flyers/flyer-interactive-viewer-modal" },
+  { subpath: "components/workspace/crm/store-personas-matrix" },
+  { subpath: "components/workspace/RolePermissionsMatrix" },
+  { subpath: "components/tourism/crm/lead-reminders-manager" },
+  { subpath: "components/recipes/recipe-story-modal" },
+  { subpath: "components/turismo/trip-policies-and-penalty-modal" },
+  { subpath: "components/news/digital-magazine-reader" },
+  { subpath: "components/chat/artifacts/ArtifactInteractiveTable" },
+  // M3 (Micro-Onda 7.1): Painéis/editores/modais exclusivamente de workspace/admin (zero callers em _store.* ou src/services/*)
+  { subpath: "components/admin/catalog/product-editor/product-preview-pane" },
+  { subpath: "components/admin/catalog/product-editor/product-fiscal-tab" },
+  { subpath: "components/admin/catalog/product-editor/product-media-tab" },
+  { subpath: "components/admin/catalog/product-editor/product-edit-variants-manager" },
+  { subpath: "components/admin/catalog/product-editor/product-packaging-selector" },
+  { subpath: "components/admin/catalog/product-editor/product-import-sheet" },
+  { subpath: "components/admin/catalog/product-editor/product-category-modal" },
+  { subpath: "components/admin/catalog/product-editor/product-dimension-modal" },
+  { subpath: "components/admin/product-editor/variant-options-builder" },
+  { subpath: "components/admin/catalog/product-modifiers-card" },
+  { subpath: "components/admin/catalog/master-catalog-search-dialog" },
+  { subpath: "components/admin/catalog/import-catalog-modal" },
+  { subpath: "components/admin/catalog/StoreHighlightsSheet" },
+  { subpath: "components/commerce/catalog-complements-tab" },
+  { subpath: "components/admin/stock-audit-dialog" },
+  { subpath: "components/workspace/classified-import-modal" },
+  { subpath: "components/email/CorporateEmailWorkspace" },
+  { subpath: "components/email/EmailTemplatesAndCampaignsPane" },
+  { subpath: "components/email/CorporateEmailAutomationsPane" },
+  { subpath: "components/email/EmailHtmlFrame" },
+  { subpath: "components/eventos/evento-documentos" },
+  { subpath: "components/eventos/evento-parceiros" },
+  { subpath: "components/eventos/evento-loja" },
+  { subpath: "components/eventos/evento-auditoria" },
+  { subpath: "components/eventos/evento-lineup" },
+  { subpath: "components/eventos/evento-setores" },
+  { subpath: "components/eventos/evento-custos" },
+  { subpath: "components/eventos/alocar-equipe-sheet" },
+  { subpath: "components/eventos/ticket-preview" },
+  { subpath: "components/tourism/groups/group-tour-cash-ledger" },
+  { subpath: "components/tourism/groups/group-tour-budget" },
+  { subpath: "components/tourism/groups/rooming-list-manager" },
+  { subpath: "components/tourism/groups/bus-seat-map" },
+  { subpath: "components/tourism/groups/generate-magic-link-modal" },
+  { subpath: "components/tourism/groups/bus-fleet-selector-modal" },
+  { subpath: "components/tourism/visas/new-visa-wizard" },
+  { subpath: "components/tourism/quotes/InfotravelGdsConnectorSheet" },
+  { subpath: "components/turismo/cancellation-penalty-calculator-dialog" },
+  { subpath: "components/turismo/hotel-deadlines-sentinel-card" },
+  { subpath: "components/tourism/shared/room-occupancy-builder" },
+  { subpath: "components/tourism/shared/travel-period-tags-picker" },
+  { subpath: "components/tourism/shared/destination-tags-picker" },
+  { subpath: "components/tourism/shared/travel-intent-ai-importer" },
+  { subpath: "components/tourism/promotional-flyer/travel-ai-importer-banner" },
+  { subpath: "components/tourism/crm/advanced-lead-tags-picker" },
+  { subpath: "components/tourism/hotels/hotel-autocomplete-input" },
+  { subpath: "components/tourism/radar/radar-map-widget" },
+  { subpath: "components/admin/gmaps-scraper-panel" },
+  { subpath: "components/admin/web-agent-panel" },
+  { subpath: "components/admin/user-governance-modal" },
+  { subpath: "components/admin/godaddy-dns-guide-card" },
+  { subpath: "components/admin/landing-cms/admin-landing-sections-editor" },
+  { subpath: "components/admin/landing-cms/admin-landing-section-dialog" },
+  { subpath: "components/admin/landing-cms/admin-landing-hero-form" },
+  { subpath: "components/admin/landing-cms/admin-landing-modules-plans-editor" },
+  { subpath: "components/admin/landing-cms/admin-landing-plans-faq-editor" },
+  { subpath: "components/crm/DocumentsPanel" },
+  { subpath: "components/crm/merge-customer-dialog" },
+  { subpath: "components/crm/CustomerSearchCombobox" },
+  { subpath: "components/workspace/crm/whatsapp-leads-inbox" },
+  { subpath: "components/workspace/crm/rotary-queue-view" },
+  { subpath: "components/workspace/crm/field-routes-view" },
+  { subpath: "components/workspace/kanban/niche-kanban-board" },
+  { subpath: "components/workspace/kanban/full-viewport-kanban" },
+  { subpath: "components/workspace/kanban/universal-kanban-card" },
+  { subpath: "components/workspace/timeline/unified-entity-timeline" },
+  { subpath: "components/workspace/AgendaHeatmap" },
+  { subpath: "components/workspace/workspace-dashboard-sheet" },
+  { subpath: "components/workspace/store-share-qr-modal" },
+  { subpath: "components/workspace/welcome-onboarding-modal" },
+  { subpath: "components/tasks/task-calendar-view" },
+  { subpath: "components/hr/monthly-timecard-sheet-modal" },
+  { subpath: "components/hr/medical-certificate-modal" },
+  { subpath: "components/jus/historical-monitor-sheet" },
+  { subpath: "components/jus/complete-deadline-dialog" },
+  { subpath: "components/admin/orders/picking-wizard" },
+  { subpath: "components/admin/orders/rma-request-wizard" },
+  { subpath: "components/admin/orders/order-edit-wizard" },
+  { subpath: "components/admin/services/service-search-dialog" },
+  { subpath: "components/booking/manual-appointment-modal" },
+  { subpath: "components/squads/squad-architect-sheet" },
+  { subpath: "components/commercial/lead-import-modal" },
+  { subpath: "components/adtech/campaign-draft-card" },
+  { subpath: "components/marketing/campaign-dynamic-block" },
+  { subpath: "components/marketing/company-ai-context-bar" },
+  { subpath: "components/monetization/pro-upgrade-paywall-modal" },
+  { subpath: "components/commerce/ai-curation-upgrade-modal" },
+  { subpath: "components/onboarding/magic-onboarding-card" },
+  { subpath: "components/chat/artifacts/ArtifactTravelDossier" },
+  { subpath: "components/documents/DocumentExportMenu" },
+  { subpath: "components/ui/media-gallery-field" },
+  { subpath: "components/ui/address-field" },
+  { subpath: "components/ui/bidirectional-media-uploader" },
+  { subpath: "components/ui/destination-picker" },
+  { subpath: "components/ui/searchable-select" },
+  { subpath: "components/profile/occupation-autocomplete" },
+  { subpath: "components/studio/motion/motion-props-panel" },
 ];
 
 const clientOnlyServerCoreGuard = {
@@ -269,10 +387,18 @@ const clientOnlyServerCoreGuard = {
       }
       const normalizedSource = source.replace(/\\/g, "/");
       const normalizedImporter = importer?.replace(/\\/g, "/");
+      const resolvedRelative =
+        normalizedSource.startsWith(".") && normalizedImporter
+          ? path.posix.resolve(path.posix.dirname(normalizedImporter), normalizedSource)
+          : null;
       const matchesClientOnlyComponent = SSR_CLIENT_ONLY_COMPONENTS.some((entry) =>
         normalizedSource === `@/${entry.subpath}` ||
         normalizedSource.endsWith(`/${entry.subpath}`) ||
         normalizedSource.endsWith(`/${entry.subpath}.tsx`) ||
+        (resolvedRelative !== null &&
+          (resolvedRelative.endsWith(`/src/${entry.subpath}`) ||
+            resolvedRelative.endsWith(`/src/${entry.subpath}.tsx`) ||
+            resolvedRelative.endsWith(`/src/${entry.subpath}.ts`))) ||
         (entry.rel && entry.barrel && normalizedSource === entry.rel && normalizedImporter?.endsWith(entry.barrel)),
       );
       if (matchesClientOnlyComponent) {

@@ -1866,6 +1866,16 @@ export const recordArrivalAndStartTimer = createServerFn({ method: "POST" })
     if (!identity?.id) throw new Error("Acesso não autorizado.");
 
     const db = getServerClient();
+    const [{ data: driverProfile }, { data: reqRow }] = await Promise.all([
+      db.from("courier_profiles").select("id").eq("user_id", identity.id).maybeSingle(),
+      db.from("mobility_requests").select("id, courier_profile_id, status").eq("id", requestId).maybeSingle(),
+    ]);
+
+    if (!reqRow) throw new Error("Chamado não encontrado.");
+    if (!identity.isPlatformAdmin && (!driverProfile?.id || reqRow.courier_profile_id !== driverProfile.id)) {
+      throw new Error("Acesso negado: apenas o condutor atribuído pode registrar chegada.");
+    }
+
     const now = new Date().toISOString();
     const gpsInfo =
       latitude != null && longitude != null
@@ -1906,13 +1916,18 @@ export const cancelByCustomerNoShow = createServerFn({ method: "POST" })
     if (!identity?.id) throw new Error("Acesso não autorizado.");
 
     const db = getServerClient();
-    const { data: req } = await db
-      .from("mobility_requests")
-      .select("*")
-      .eq("id", requestId)
-      .single();
+    const [{ data: driverProfile }, { data: req }] = await Promise.all([
+      db.from("courier_profiles").select("id").eq("user_id", identity.id).maybeSingle(),
+      db.from("mobility_requests").select("*").eq("id", requestId).maybeSingle(),
+    ]);
 
     if (!req) throw new Error("Chamado não encontrado.");
+    if (!identity.isPlatformAdmin && (!driverProfile?.id || req.courier_profile_id !== driverProfile.id)) {
+      throw new Error("Acesso negado: apenas o condutor atribuído pode registrar não comparecimento.");
+    }
+    if (!["accepted", "in_progress"].includes(String(req.status || ""))) {
+      throw new Error("Cancelamento por não comparecimento permitido apenas em corridas ativas.");
+    }
 
     const now = new Date().toISOString();
     const fareCents = req.estimated_price_cents || req.final_price_cents || 1000;
@@ -2350,6 +2365,31 @@ export const updateCourierDeliveryStatus = createServerFn({ method: "POST" })
     if (!identity?.id) throw new Error("Acesso não autorizado.");
 
     const db = getServerClient();
+    const [{ data: courierProfile }, { data: orderRow }] = await Promise.all([
+      db.from("courier_profiles").select("id").eq("user_id", identity.id).maybeSingle(),
+      db.from("orders").select("id, store_id, driver_id, courier_profile_id").eq("id", orderId).maybeSingle(),
+    ]);
+
+    if (!orderRow) throw new Error("Entrega não encontrada.");
+
+    const isAssignedCourier = Boolean(
+      courierProfile?.id &&
+      (orderRow.courier_profile_id === courierProfile.id || orderRow.driver_id === courierProfile.id),
+    ) || orderRow.driver_id === identity.id || orderRow.courier_profile_id === identity.id;
+
+    let isAuthorizedStaff = Boolean(identity.isPlatformAdmin);
+    if (!isAuthorizedStaff && orderRow.store_id) {
+      isAuthorizedStaff = Boolean(
+        identity.memberships?.some(
+          (m) => m.store_id === orderRow.store_id && ["owner", "admin", "manager", "seller", "support"].includes(String(m.role)),
+        ),
+      );
+    }
+
+    if (!isAssignedCourier && !isAuthorizedStaff) {
+      throw new Error("Acesso negado: apenas o entregador atribuído ou equipe autorizada pode atualizar a entrega.");
+    }
+
     const { data, error } = await db
       .from("orders")
       .update({

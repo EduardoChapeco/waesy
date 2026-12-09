@@ -97,7 +97,7 @@ export const getWorkspaceViewPreference = createServerFn({ method: "GET" })
       }
 
       // Verificação de acesso à loja (membro ativo)
-      assertStoreAccess(identity, STAFF_ROLES);
+      assertStoreAccess(identity, STAFF_ROLES, store_id);
 
       const db = getServerClient();
       const { data: row, error } = await db
@@ -207,7 +207,7 @@ export const resetWorkspaceViewPreference = createServerFn({ method: "POST" })
       throw new Error("Usuário não autenticado");
     }
 
-    assertStoreAccess(identity, STAFF_ROLES);
+    assertStoreAccess(identity, STAFF_ROLES, store_id);
 
     const db = getServerClient();
     const { error } = await db

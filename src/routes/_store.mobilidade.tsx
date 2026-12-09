@@ -687,7 +687,7 @@ function MobilityPage() {
           "absolute z-30 overflow-y-auto no-scrollbar bg-card p-5 text-foreground border-border shadow-overlay space-y-4 animate-in duration-300",
           selectedCategory === "ride" && scheduleMode === "now" && requestStatus === "idle"
             ? "hidden sm:block sm:bottom-4 sm:top-4 sm:left-4 sm:right-auto sm:w-96 sm:max-w-md sm:max-h-none sm:rounded-lg sm:border sm:slide-in-from-left-4"
-            : "bottom-0 left-0 right-0 max-h-screen rounded-t-lg border-t sm:bottom-4 sm:top-4 sm:left-4 sm:right-auto sm:w-96 sm:max-w-md sm:max-h-none sm:rounded-lg sm:border slide-in-from-bottom-4 sm:slide-in-from-left-4"
+            : "bottom-0 left-0 right-0 max-h-dvh rounded-t-lg border-t sm:bottom-4 sm:top-4 sm:left-4 sm:right-auto sm:w-96 sm:max-w-md sm:max-h-none sm:rounded-lg sm:border slide-in-from-bottom-4 sm:slide-in-from-left-4"
         )}
       >
         {/* Cabeçalho */}

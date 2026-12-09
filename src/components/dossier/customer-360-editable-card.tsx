@@ -15,7 +15,7 @@ import {
   Users,
   Info,
   Clock,
-  Sparkles,
+  SlidersHorizontal,
   Plane,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";

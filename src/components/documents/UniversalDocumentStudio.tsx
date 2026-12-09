@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   FileText,
-  Sparkles,
+  Zap,
   Palette,
   Building2,
   X,
@@ -2357,7 +2357,7 @@ export function UniversalDocumentStudio({
 
                       <div className="flex items-center justify-between gap-4 pt-2 text-xs text-muted-foreground">
                         <div className="flex items-center gap-2">
-                          <Sparkles className="size-4 text-primary shrink-0" />
+                          <Zap className="size-4 text-primary shrink-0" />
                           <span>
                             Documento autenticado por {tenant.companyName} · Protocolo{" "}
                             {formState.protocolCode}

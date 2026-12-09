@@ -38,6 +38,16 @@ export const BRANDED_APP_TEMPLATE_OPTIONS: BrandedAppTemplateOption[] = [
     tag: "E-commerce",
   },
   {
+    id: "news_portal",
+    label: "Portal de Notícias",
+    tag: "Jornal / Waesy News",
+  },
+  {
+    id: "digital_magazine",
+    label: "Revista Digital",
+    tag: "Edição Mensal",
+  },
+  {
     id: "standard_catalog",
     label: "Catálogo Digital",
     tag: "Universal",

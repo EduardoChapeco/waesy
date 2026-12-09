@@ -43,7 +43,8 @@ export const promoteClassifiedToWorkspace = createServerFn({ method: "POST" })
       throw new Error("Anúncio classificado não encontrado.");
     }
 
-    const isAdmin = identity.role === "admin" || identity.role === "master";
+    const { isPlatformAdminIdentity } = await import("@/lib/identity-core");
+    const isAdmin = isPlatformAdminIdentity(identity as any);
     if (classified.author_profile_id !== identity.id && !isAdmin) {
       throw new Error("Você não tem autorização para promover este anúncio.");
     }

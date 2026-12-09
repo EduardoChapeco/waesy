@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { getServerClient } from "@/lib/supabase";
+import { fetchEmpresasSitemapData } from "@/services/sitemap-data.server";
 import type {} from "@tanstack/react-start";
 
 const BASE_URL = "https://waesy.com.br";
@@ -9,30 +9,16 @@ export const Route = createFileRoute("/sitemap-empresas.xml")({
     handlers: {
       GET: async ({ request }: { request: Request }) => {
         try {
-          const db = getServerClient();
           const url = new URL(request.url);
           const siteOrigin = url.origin && !url.origin.includes("localhost") ? url.origin : BASE_URL;
 
-          const [storesRes, dirRes] = await Promise.all([
-            db
-              .from("stores")
-              .select("slug, id, updated_at")
-              .eq("is_active", true)
-              .order("updated_at", { ascending: false })
-              .limit(10000),
-            db
-              .from("directory_listings")
-              .select("id, store_id, stores:stores!directory_listings_store_id_fkey(slug), updated_at")
-              .order("updated_at", { ascending: false })
-              .limit(10000),
-          ]);
+          const { stores, directoryListings } = await fetchEmpresasSitemapData();
 
           const seen = new Set<string>();
           let xml = `<?xml version="1.0" encoding="UTF-8"?>\n`;
           xml += `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n`;
 
-          if (storesRes.data) {
-            for (const s of storesRes.data) {
+          for (const s of stores) {
               const lastMod = s.updated_at
                 ? new Date(s.updated_at).toISOString().slice(0, 10)
                 : new Date().toISOString().slice(0, 10);
@@ -57,11 +43,9 @@ export const Route = createFileRoute("/sitemap-empresas.xml")({
                 xml += `    <priority>0.7</priority>\n`;
                 xml += `  </url>\n`;
               }
-            }
           }
 
-          if (dirRes.data) {
-            for (const d of dirRes.data) {
+          for (const d of directoryListings) {
               const lastMod = d.updated_at
                 ? new Date(d.updated_at).toISOString().slice(0, 10)
                 : new Date().toISOString().slice(0, 10);
@@ -77,7 +61,6 @@ export const Route = createFileRoute("/sitemap-empresas.xml")({
                 xml += `    <priority>0.7</priority>\n`;
                 xml += `  </url>\n`;
               }
-            }
           }
 
           xml += `</urlset>`;

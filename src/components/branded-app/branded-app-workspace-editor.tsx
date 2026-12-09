@@ -143,6 +143,7 @@ const TAB_KIND_LABELS: Record<AppNavTabConfig["kind"], string> = {
   profile: "Meu Perfil",
   jobs: "Vagas / Empregos",
   news: "Notícias / Blog",
+  magazine: "Revista Digital",
   field_rep: "Representante / Vendas",
   omni_match: "OmniMatch / Tinder",
   about: "Sobre & Contato",
@@ -175,6 +176,10 @@ const SECTION_TYPE_OPTIONS: Array<{ value: BrandedAppSectionType; label: string 
   { value: "omni_document", label: "Página Completa do Omni Builder" },
   { value: "jobs_board", label: "Mural de Vagas da Empresa" },
   { value: "news_feed", label: "Notícias & Blogposts" },
+  { value: "magazine_issues_rail", label: "Revista Digital Mensal (Banca)" },
+  { value: "magazine_next_issue_promo", label: "Prévia / Propaganda Próxima Edição" },
+  { value: "magazine_subscription_cta", label: "Assinatura da Revista & Clube" },
+  { value: "editorial_ad_banner", label: "Publicidade / Banner Patrocinado (Ad Server)" },
   { value: "reviews_showcase", label: "Avaliações Verificadas" },
   { value: "custom_domain_cta", label: "Banner/CTA de Acesso Oficial" },
 ];
@@ -215,7 +220,12 @@ function resolveDefaultSourceForSectionType(
     case "jobs_board":
       return "jobs";
     case "news_feed":
+    case "editorial_ad_banner":
       return "news";
+    case "magazine_issues_rail":
+    case "magazine_next_issue_promo":
+    case "magazine_subscription_cta":
+      return "magazine";
     case "reviews_showcase":
       return "reviews";
     case "highlight_cards":

@@ -130,11 +130,13 @@ describe("Studio V2 Server Functions (Web Page, Roteiro IA, OCR Combinado)", () 
       id: STAFF_ID,
       store_id: STORE_ID,
       role: "owner",
+      memberships: [{ store_id: STORE_ID, role: "owner" }],
     });
     mocks.getServerIdentity.mockResolvedValue({
       id: STAFF_ID,
       store_id: STORE_ID,
       role: "owner",
+      memberships: [{ store_id: STORE_ID, role: "owner" }],
     });
   });
 

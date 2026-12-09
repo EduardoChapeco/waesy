@@ -15,6 +15,8 @@ import type {
 } from "@/types/studio-machine";
 import { DEFAULT_BRAND_PROFILE } from "@/lib/builder/studio-machine-constants";
 import { executeUnifiedAiCall } from "./api-orchestrator.functions";
+import { buildCompanyAiContext } from "./company-ai-context.server";
+import { formatCompanyAiContextForPrompt } from "@/lib/ai/niche-strategic-scopes";
 
 // ============================================================
 // Schemas & Types
@@ -798,8 +800,38 @@ export const getBrandKit = createServerFn({ method: "GET" })
       .maybeSingle();
 
     if (error) throw new Error(`Falha ao carregar o Brand Kit da loja: ${error.message}`);
+    if (data) return data as BrandKitDTO | null;
 
-    return data as BrandKitDTO | null;
+    // Fallback unificado para brand_dna_profiles (SSOT)
+    try {
+      const { data: dna } = await supabase
+        .from("brand_dna_profiles")
+        .select("*")
+        .eq("store_id", identity.store_id)
+        .maybeSingle();
+      if (dna) {
+        return {
+          id: dna.id,
+          store_id: dna.store_id,
+          colors: dna.color_palette || {},
+          fonts: dna.typography || {},
+          logos: dna.logos || {},
+          voice: {
+            tone_of_voice: dna.tone_of_voice || "",
+            tone_rules: dna.tone_rules || [],
+            do_words: dna.do_words || [],
+            dont_words: dna.forbidden_words || [],
+          },
+          analysis_status: dna.analysis_status,
+          edited_by_human: dna.edited_by_human,
+          updated_at: dna.updated_at,
+        } as unknown as BrandKitDTO;
+      }
+    } catch {
+      // Fallback defensivo
+    }
+
+    return null;
   });
 
 /**
@@ -906,21 +938,49 @@ export const generateBrandKitWithAI = createServerFn({ method: "POST" })
 
     if (!identity.store_id) throw new Error("Loja não identificada.");
 
-    // Lê briefing existente para dar contexto à IA
-    const { data: briefing } = await supabase
-      .from("briefings")
-      .select("title, business_model, ideal_customer_profile, competitors")
-      .eq("store_id", identity.store_id)
-      .maybeSingle();
+    // Carrega contexto completo da empresa + colunas reais JSONB de briefings
+    const [companyCtx, briefingRes] = await Promise.all([
+      buildCompanyAiContext({
+        storeId: identity.store_id,
+        includeIbge: false,
+        includeRegionalCompetitors: false,
+      }).catch(() => null),
+      supabase
+        .from("briefings")
+        .select("*")
+        .eq("store_id", identity.store_id)
+        .maybeSingle(),
+    ]);
+
+    const briefing = briefingRes?.data as Record<string, any> | null;
+    const briefingIcp = (briefing?.ideal_customer_profile as Record<string, any>) || {};
+    const briefingCompany = (briefing?.company as Record<string, any>) || briefingIcp.company || {};
+    const briefingAudience = (briefing?.audience as Record<string, any>) || briefingIcp.audience || {};
+    const briefingContent = (briefing?.content as Record<string, any>) || briefingIcp.content || {};
 
     const briefingContext = briefing
       ? {
-          company_name: (briefing as any).title || "",
-          segment: (briefing as any).business_model || "",
-          brand_dna: (briefing as any).ideal_customer_profile || "",
-          tone_of_voice: "",
+          company_name: briefingCompany.name || briefing.title || companyCtx?.company.name || "",
+          segment: briefingCompany.segment || briefing.business_model || companyCtx?.nicheScope.nicheLabel || "",
+          brand_dna: briefingCompany.brand_dna || briefingAudience.personality || "",
+          tone_of_voice: briefingContent.tone_of_voice || companyCtx?.strategicMemory.brandDna?.toneOfVoice || "",
+          value_proposition: briefingCompany.value_proposition || "",
         }
-      : {};
+      : {
+          company_name: companyCtx?.company.name || "",
+          segment: companyCtx?.nicheScope.nicheLabel || "",
+          brand_dna: companyCtx?.strategicMemory.brandDna?.archetype || "",
+          tone_of_voice: companyCtx?.strategicMemory.brandDna?.toneOfVoice || "",
+        };
+
+    const formattedContext = companyCtx
+      ? formatCompanyAiContextForPrompt(companyCtx, {
+          module: "brand_kit",
+          includeCompetitors: false,
+          includeCatalog: true,
+          includeMemory: true,
+        })
+      : "";
 
     const aiPrompt = `Gere uma identidade visual completa (paleta harmônica acessível WCAG AA + recomendação tipográfica) em JSON estrito com chaves:
 {
@@ -928,34 +988,41 @@ export const generateBrandKitWithAI = createServerFn({ method: "POST" })
   "typography": { "heading_font": "...", "body_font": "..." },
   "rationale": "explicação breve das escolhas"
 }
-Contexto da marca: ${JSON.stringify({ ...briefingContext, context_hint: data?.context_hint || "" })}`;
+${formattedContext ? `${formattedContext}\n\n` : ""}Contexto da marca: ${JSON.stringify({ ...briefingContext, context_hint: data?.context_hint || "" })}`;
 
     const aiResult = await executeUnifiedAiCall({
       prompt: aiPrompt,
       systemInstruction:
-        "Você é um Diretor de Design especializado em sistemas de marca acessíveis WCAG AA. Retorne estritamente JSON válido.",
+        `Você é um Diretor de Design especializado em sistemas de marca acessíveis WCAG AA para o nicho ${companyCtx?.nicheScope.nicheLabel || "comercial"}. Retorne estritamente JSON válido.`,
       preferredProvider: "gemini",
       jsonMode: true,
+      expectJson: true,
+      feature: "brand_kit_generation",
+      storeId: identity.store_id,
+      ownerId: identity.id || undefined,
       maxTokens: 900,
       temperature: 0.6,
     });
 
-    if (!aiResult.text) {
+    const rawText = aiResult.text || aiResult.content || "";
+    if (!aiResult.parsedJson && !rawText) {
       throw new Error("O provedor de IA não retornou uma resposta para geração de paleta.");
     }
 
-    let generated: any;
-    try {
-      generated = JSON.parse(aiResult.text);
-    } catch (parseErr) {
-      const { logSystemError } = await import("@/lib/logger");
-      logSystemError({
-        route: "studio.generateBrandPaletteAI",
-        contractName: "generateBrandPaletteAI",
-        error: parseErr,
-        payload: { storeId: identity.store_id },
-      });
-      throw new Error("A resposta da IA não continha um JSON válido de paleta.");
+    let generated: any = aiResult.parsedJson;
+    if (!generated) {
+      try {
+        generated = JSON.parse(rawText);
+      } catch (parseErr) {
+        const { logSystemError } = await import("@/lib/logger");
+        logSystemError({
+          route: "studio.generateBrandPaletteAI",
+          contractName: "generateBrandPaletteAI",
+          error: parseErr,
+          payload: { storeId: identity.store_id },
+        });
+        throw new Error("A resposta da IA não continha um JSON válido de paleta.");
+      }
     }
 
     if (
@@ -1009,11 +1076,28 @@ export const getBrandBriefing = createServerFn({ method: "GET" })
       return null;
     }
 
-    return data as BrandBriefingDTO | null;
+    if (!data) return null;
+
+    const row = data as Record<string, any>;
+    const icp = (row.ideal_customer_profile && typeof row.ideal_customer_profile === "object"
+      ? row.ideal_customer_profile
+      : {}) as Record<string, any>;
+
+    return {
+      id: row.id,
+      store_id: row.store_id,
+      company: row.company || icp.company || (row.title ? { name: row.title, segment: row.business_model || "" } : {}),
+      audience: row.audience || icp.audience || {},
+      market: row.market || icp.market || {},
+      content: row.content || icp.content || {},
+      channels: row.channels || icp.channels || [],
+      completeness_score: Number(row.completeness_score ?? icp.completeness_score ?? 0),
+      updated_at: row.updated_at,
+    } as BrandBriefingDTO;
   });
 
 /**
- * saveBrandBriefing — Persiste o briefing estratégico
+ * saveBrandBriefing — Persiste o briefing estratégico usando as colunas reais de public.briefings
  */
 export const saveBrandBriefing = createServerFn({ method: "POST" })
   .validator(
@@ -1032,14 +1116,25 @@ export const saveBrandBriefing = createServerFn({ method: "POST" })
 
     if (!identity.store_id) throw new Error("Loja não identificada.");
 
+    const companyObj = data.company ?? {};
+    const audienceObj = data.audience ?? {};
+    const marketObj = data.market ?? {};
+    const contentObj = data.content ?? {};
+    const channelsArr = data.channels ?? [];
+    const completeness = data.completeness_score ?? 0;
+
     const payload = {
       store_id: identity.store_id,
-      company: data.company ?? {},
-      audience: data.audience ?? {},
-      market: data.market ?? {},
-      content: data.content ?? {},
-      channels: data.channels ?? [],
-      completeness_score: data.completeness_score ?? 0,
+      title: String(companyObj.name || "Briefing Estratégico").trim() || "Briefing Estratégico",
+      business_model: companyObj.segment ? String(companyObj.segment) : null,
+      ideal_customer_profile: {
+        company: companyObj,
+        audience: audienceObj,
+        market: marketObj,
+        content: contentObj,
+        channels: channelsArr,
+        completeness_score: completeness,
+      },
       updated_at: new Date().toISOString(),
     };
 
@@ -1049,6 +1144,7 @@ export const saveBrandBriefing = createServerFn({ method: "POST" })
       .eq("store_id", identity.store_id)
       .maybeSingle();
 
+    let savedBriefing: BrandBriefingDTO;
     if (existing?.id) {
       const { data: updated, error } = await supabase
         .from("briefings")
@@ -1058,7 +1154,7 @@ export const saveBrandBriefing = createServerFn({ method: "POST" })
         .single();
 
       if (error) throw new Error("Erro ao atualizar Briefing: " + error.message);
-      return updated as BrandBriefingDTO;
+      savedBriefing = updated as BrandBriefingDTO;
     } else {
       const { data: created, error } = await supabase
         .from("briefings")
@@ -1067,13 +1163,67 @@ export const saveBrandBriefing = createServerFn({ method: "POST" })
         .single();
 
       if (error) throw new Error("Erro ao criar Briefing: " + error.message);
-      return created as BrandBriefingDTO;
+      savedBriefing = created as BrandBriefingDTO;
     }
+
+    // Sincronização bilateral com brand_dna_profiles (preserva cores/logos/SWOT existentes)
+    try {
+      const contentObj = (data.content || {}) as Record<string, any>;
+      const pillars = Array.isArray(contentObj.pillars)
+        ? contentObj.pillars.map(String).filter(Boolean)
+        : undefined;
+      const avoidList =
+        typeof contentObj.avoid_topics === "string" && contentObj.avoid_topics.trim()
+          ? contentObj.avoid_topics
+              .split(/[,;\n]+/)
+              .map((s: string) => s.trim())
+              .filter(Boolean)
+          : undefined;
+      const toneStr =
+        typeof contentObj.tone_of_voice === "string" ? contentObj.tone_of_voice.trim() : "";
+
+      if (toneStr || (pillars && pillars.length > 0) || (avoidList && avoidList.length > 0)) {
+        const { data: existingDna } = await supabase
+          .from("brand_dna_profiles")
+          .select("id")
+          .eq("store_id", identity.store_id)
+          .maybeSingle();
+
+        if (existingDna?.id) {
+          await supabase
+            .from("brand_dna_profiles")
+            .update({
+              ...(toneStr ? { tone_of_voice: toneStr } : {}),
+              ...(pillars && pillars.length > 0 ? { content_pillars: pillars } : {}),
+              ...(avoidList && avoidList.length > 0 ? { forbidden_words: avoidList } : {}),
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", existingDna.id);
+        }
+      }
+    } catch {
+      // Não bloqueia salvamento do briefing
+    }
+
+    return savedBriefing;
   });
 
 /**
- * generateBrandBriefingWithAI — Usa IA para completar lacunas estratégicas do briefing
+ * generateBrandBriefingWithAI — Usa IA + contexto empresarial completo para preencher o briefing
  */
+const BrandBriefingAiOutputSchema = z.object({
+  brand_dna: z.string().trim().min(1),
+  tagline: z.string().trim().optional().default(""),
+  tone_of_voice: z.string().trim().min(1),
+  target_audience: z.string().trim().optional().default(""),
+  brand_personality: z.string().trim().optional().default(""),
+  main_differentials: z.string().trim().min(1),
+  value_proposition: z.string().trim().min(1),
+  content_pillars: z.array(z.string().trim().min(1)).min(1),
+  keywords: z.array(z.string().trim().min(1)).default([]),
+  avoid_topics: z.string().trim().optional().default(""),
+});
+
 export const generateBrandBriefingWithAI = createServerFn({ method: "POST" })
   .validator(
     z
@@ -1090,29 +1240,56 @@ export const generateBrandBriefingWithAI = createServerFn({ method: "POST" })
 
     if (!identity.store_id) throw new Error("Loja não identificada.");
 
+    const companyCtx = await buildCompanyAiContext({
+      storeId: identity.store_id,
+      includeIbge: true,
+      includeRegionalCompetitors: true,
+      includeCatalog: true,
+      includeStrategicMemory: true,
+    }).catch(() => null);
+
     const formContext = {
-      company_name: data?.company_name || "",
-      segment: data?.segment || "",
-      target_audience: data?.target_audience || "",
-      main_differentials: data?.main_differentials || "",
+      company_name: data?.company_name?.trim() || companyCtx?.company.name || "",
+      segment: data?.segment?.trim() || companyCtx?.nicheScope.nicheLabel || "",
+      target_audience: data?.target_audience?.trim() || "",
+      main_differentials: data?.main_differentials?.trim() || "",
     };
 
+    const formattedContext = companyCtx
+      ? formatCompanyAiContextForPrompt(companyCtx, {
+          module: "briefing",
+          includeCompetitors: true,
+          includeCatalog: true,
+          includeMemory: true,
+        })
+      : "";
+
     const aiResult = await executeUnifiedAiCall({
-      prompt: `Com base nos dados abaixo, gere um Briefing Estratégico completo em JSON com chaves "business_model", "ideal_customer_profile", "tone_of_voice", "value_proposition", "content_pillars" (array de strings) e "competitor_positioning". Dados: ${JSON.stringify(formContext)}`,
+      prompt: `${formattedContext ? `${formattedContext}\n\n` : ""}Dados informados no formulário atual:\n${JSON.stringify(formContext)}\n\nGere um Briefing Estratégico nichado e aderente aos fatos reais em JSON estrito com exatamente estas chaves:\n{\n  "brand_dna": "síntese da essência e posicionamento da marca",\n  "tagline": "frase curta de posicionamento",\n  "tone_of_voice": "descrição prática do tom de voz",\n  "target_audience": "perfil do público-alvo na região",\n  "brand_personality": "3 a 5 traços de personalidade",\n  "main_differentials": "diferenciais reais ou hipóteses explícitas frente aos concorrentes locais",\n  "value_proposition": "proposta de valor central",\n  "content_pillars": ["pilar 1", "pilar 2", "pilar 3", "pilar 4"],\n  "keywords": ["palavra-chave 1", "palavra-chave 2", "palavra-chave 3", "palavra-chave 4", "palavra-chave 5"],\n  "avoid_topics": "termos ou abordagens que a marca deve evitar"\n}`,
       systemInstruction:
-        "Você é um Estrategista de Marca Sênior. Retorne exclusivamente JSON válido em português do Brasil sem preenchimentos genéricos.",
+        `Você é um Estrategista de Marca Sênior especialista no nicho ${companyCtx?.nicheScope.nicheLabel || "empresarial"}. Use somente os dados reais cadastrados da empresa, endereço/região, catálogo e concorrentes locais; quando algo for inferência, sinalize como hipótese sem inventar estatísticas. Retorne exclusivamente JSON válido em português do Brasil.`,
       preferredProvider: "gemini",
       jsonMode: true,
-      maxTokens: 1200,
-      temperature: 0.6,
+      expectJson: true,
+      feature: "brand_briefing_generation",
+      storeId: identity.store_id,
+      ownerId: identity.id || undefined,
+      maxTokens: 1400,
+      temperature: 0.4,
     });
 
-    if (!aiResult.text) {
+    const rawText = aiResult.text || aiResult.content || "";
+    if (!aiResult.parsedJson && !rawText) {
       throw new Error("Serviço de IA indisponível para gerar o briefing estratégico.");
     }
 
     try {
-      return JSON.parse(aiResult.text);
+      const rawObj = aiResult.parsedJson ?? JSON.parse(rawText);
+      const parsed = BrandBriefingAiOutputSchema.safeParse(rawObj);
+      if (!parsed.success) {
+        throw new Error(`Esquema de briefing inválido: ${parsed.error.issues.map((i) => i.path.join(".")).join(", ")}`);
+      }
+      return parsed.data;
     } catch (parseErr) {
       const { logSystemError } = await import("@/lib/logger");
       logSystemError({
@@ -1121,7 +1298,11 @@ export const generateBrandBriefingWithAI = createServerFn({ method: "POST" })
         error: parseErr,
         payload: { storeId: identity.store_id },
       });
-      throw new Error("Erro ao interpretar o briefing retornado pela IA.");
+      throw new Error(
+        parseErr instanceof Error
+          ? `Erro ao interpretar o briefing retornado pela IA: ${parseErr.message}`
+          : "Erro ao interpretar o briefing retornado pela IA.",
+      );
     }
   });
 

@@ -47,8 +47,26 @@ export interface GeoPointOfInterest {
   weight?: number;
   avgPriceCents?: number | null;
   rating?: number | null;
-  source?: "supabase_directory" | "supabase_store" | "osm_overpass" | "heuristic_local";
+  reviewsCount?: number | null;
+  source?:
+    | "supabase_directory"
+    | "supabase_store"
+    | "osm_overpass"
+    | "web_search"
+    | "market_radar"
+    | "brasilapi_cnpj"
+    | "heuristic_local";
   address?: string | null;
+  website?: string | null;
+  phone?: string | null;
+  whatsapp?: string | null;
+  instagram?: string | null;
+  openingHours?: string | null;
+  brand?: string | null;
+  cnpj?: string | null;
+  cnae?: string | null;
+  sourceUrl?: string | null;
+  sourceLabel?: string | null;
 }
 
 export interface GoatAccessibilityResult {
@@ -334,19 +352,32 @@ export function getClientGeoTelemetry() {
   return undefined;
 }
 
+export function findKnownCityCoordinates(cityName: string): {
+  latitude: number;
+  longitude: number;
+  state: string;
+  urbanAreaKm2: number;
+} | null {
+  const norm = normalizeCityKey(cityName);
+  if (!norm) return null;
+  if (KNOWN_MUNICIPALITY_COORDINATES[norm]) {
+    return KNOWN_MUNICIPALITY_COORDINATES[norm];
+  }
+  for (const [key, coords] of Object.entries(KNOWN_MUNICIPALITY_COORDINATES)) {
+    if (norm.includes(key) || (norm.length >= 4 && key.includes(norm))) {
+      return coords;
+    }
+  }
+  return null;
+}
+
 export function resolveKnownCityCoordinates(cityName: string): {
   latitude: number;
   longitude: number;
   state: string;
   urbanAreaKm2: number;
 } {
-  const norm = normalizeCityKey(cityName);
-  for (const [key, coords] of Object.entries(KNOWN_MUNICIPALITY_COORDINATES)) {
-    if (norm.includes(key) || key.includes(norm)) {
-      return coords;
-    }
-  }
-  return KNOWN_MUNICIPALITY_COORDINATES.chapeco;
+  return findKnownCityCoordinates(cityName) ?? KNOWN_MUNICIPALITY_COORDINATES.chapeco;
 }
 
 /**

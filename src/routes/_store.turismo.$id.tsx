@@ -27,6 +27,7 @@ import { buildTourismSeoHead } from "@/lib/seo/universal-seo-head";
 import { ProposalWebShowcase } from "@/components/tourism/studio/proposal-web-showcase";
 import { ExcursionAndPackageBlocks } from "@/components/tourism/studio/excursion-and-package-blocks";
 import { blueprintFromGroupTour, blueprintToTravelProposalDTO } from "@/lib/tourism/travel-blueprint";
+import { RouteErrorFallback } from "@/components/state/route-error-fallback";
 
 export const Route = createFileRoute("/_store/turismo/$id")({
   head: ({
@@ -35,12 +36,25 @@ export const Route = createFileRoute("/_store/turismo/$id")({
     loaderData?: { experience: TourismItemDTO | null; session: any };
   }) => buildTourismSeoHead(loaderData?.experience),
   loader: async ({ params }): Promise<{ experience: TourismItemDTO | null; session: any }> => {
-    const [experience, session] = await Promise.all([
-      getPublicTourismById({ data: { experienceId: params.id } }).catch(() => null),
-      getUserSession().catch(() => null),
-    ]);
-    return { experience, session };
+    try {
+      const [experience, session] = await Promise.all([
+        getPublicTourismById({ data: { experienceId: params.id } }),
+        getUserSession().catch(() => null),
+      ]);
+      return { experience, session };
+    } catch (error) {
+      console.error("[loader:/_store/turismo/$id]", error);
+      return { experience: null, session: null };
+    }
   },
+  errorComponent: ({ error, reset }) => (
+    <RouteErrorFallback
+      error={error}
+      reset={reset}
+      title="Falha ao carregar experiência"
+      description="Não foi possível carregar os detalhes desta experiência turística."
+    />
+  ),
   component: TourismDetailPage,
 });
 

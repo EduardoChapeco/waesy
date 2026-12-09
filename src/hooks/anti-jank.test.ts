@@ -81,14 +81,14 @@ describe("Anti-Jank & Runtime Performance Suite (Prompt 16)", () => {
         path.resolve("src/components/ui/address-field.tsx"),
         "utf8"
       );
-      const locationPicker = fs.readFileSync(
-        path.resolve("src/components/commerce/business-location-picker.tsx"),
+      const onboardingMapPicker = fs.readFileSync(
+        path.resolve("src/components/onboarding/onboarding-map-picker.tsx"),
         "utf8"
       );
 
       expect(studioMap).toContain("maplibre-gl/dist/maplibre-gl.css");
       expect(addressField).toContain("maplibre-gl/dist/maplibre-gl.css");
-      expect(locationPicker).toContain("maplibre-gl/dist/maplibre-gl.css");
+      expect(onboardingMapPicker).toContain("maplibre-gl/dist/maplibre-gl.css");
     });
 
     it("declara classes de virtualização nativa (content-visibility: auto) para feeds e listas longas", () => {

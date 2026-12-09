@@ -73,18 +73,26 @@ export const Route = createFileRoute("/api/auth/marketplace/callback")({
           }
 
           const callerIdentity = await getServerIdentity().catch(() => null);
-          if (callerIdentity?.id) {
-            try {
-              assertStoreAccess(callerIdentity, ["owner", "admin", "manager"], storeId);
-            } catch (accessErr: any) {
-              const redirectUrl = new URL(returnPath, url.origin);
-              redirectUrl.searchParams.set(
-                "error",
-                accessErr?.message || "Acesso negado para vincular integração desta loja.",
-              );
-              redirectUrl.searchParams.set("platform", platform);
-              return Response.redirect(redirectUrl.toString(), 302);
-            }
+          if (!callerIdentity?.id) {
+            const redirectUrl = new URL(returnPath, url.origin);
+            redirectUrl.searchParams.set(
+              "error",
+              "Sessão expirada ou não autenticada. Faça login para vincular integração desta loja.",
+            );
+            redirectUrl.searchParams.set("platform", platform);
+            return Response.redirect(redirectUrl.toString(), 302);
+          }
+
+          try {
+            assertStoreAccess(callerIdentity, ["owner", "admin", "manager"], storeId);
+          } catch (accessErr: any) {
+            const redirectUrl = new URL(returnPath, url.origin);
+            redirectUrl.searchParams.set(
+              "error",
+              accessErr?.message || "Acesso negado para vincular integração desta loja.",
+            );
+            redirectUrl.searchParams.set("platform", platform);
+            return Response.redirect(redirectUrl.toString(), 302);
           }
 
           const supabase = getServerClient();

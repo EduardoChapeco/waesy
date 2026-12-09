@@ -204,6 +204,7 @@ export function MetaDualPlanePanel({ mode = "ads", storeId }: MetaDualPlanePanel
         data: {
           preset: "meta_ads_official",
           returnTo,
+          ...(storeId ? { storeId } : {}),
           ...(origin ? { origin } : {}),
         },
       });

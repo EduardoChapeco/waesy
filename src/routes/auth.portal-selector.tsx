@@ -10,7 +10,7 @@ import {
   LogOut,
   Store,
   CheckCircle2,
-  Sparkles,
+  SlidersHorizontal,
   MapPin,
   Briefcase,
   Layers,

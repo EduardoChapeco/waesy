@@ -15,7 +15,7 @@ export const Route = createFileRoute("/api/openapi.json")({
             title: "Waesy Universal Commerce, Local Marketplace & AI Protocol API",
             version: "2.2.0",
             description:
-              "Especificação OpenAPI 3.1 canônica da plataforma Waesy (https://waesy.com.br). Integra descoberta comercial pública, diretório de empresas verificadas (Cartão CNPJ), portal de notícias regionais, feeds de sindicação (Google/Meta), webhooks transacionais e protocolo WebMCP (Streamable HTTP JSON-RPC 2.0) com 26 ferramentas derivadas, recursos e prompts para agentes autônomos sob isolamento multi-tenant Zero-Trust.",
+              `Especificação OpenAPI 3.1 canônica da plataforma Waesy (https://waesy.com.br). Integra descoberta comercial pública, diretório de empresas verificadas (Cartão CNPJ), portal de notícias regionais, feeds de sindicação (Google/Meta), webhooks transacionais e protocolo WebMCP (Streamable HTTP JSON-RPC 2.0) com ${MCP_TOOLS_MANIFEST.length} ferramentas derivadas, recursos e prompts para agentes autônomos sob isolamento multi-tenant Zero-Trust.`,
             contact: {
               name: "Waesy Engineering & Developer Relations",
               url: "https://waesy.com.br/developers",

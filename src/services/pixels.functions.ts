@@ -5,6 +5,24 @@ import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity, assertStoreAccess, resolveTenantStoreId } from "@/lib/server-access";
 import { logSystemError } from "@/lib/logger";
 import { decryptSecret, encryptSecret } from "@/lib/crypto-vault.server";
+
+const PIXEL_AES_GCM_RE = /^[0-9a-f]{24}:[0-9a-f]{32}:[0-9a-f]+$/i;
+function unwrapPixelSecret(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  let current = raw.trim();
+  if (!current || current.includes("••")) return "";
+  for (let depth = 0; depth < 3; depth += 1) {
+    if (current.length <= 58 || !PIXEL_AES_GCM_RE.test(current)) return current;
+    try {
+      const next = decryptSecret(current).trim();
+      if (!next || next === current) return "";
+      current = next;
+    } catch {
+      return "";
+    }
+  }
+  return PIXEL_AES_GCM_RE.test(current) ? "" : current;
+}
 import { invalidateMicroCache, invalidateMicroCachePrefix } from "@/lib/cache/micro-cache";
 import { resolveKanbanStageSynonym } from "@/lib/niches/kanban-niche-taxonomy";
 import { slugify } from "@/lib/slug-utils";
@@ -130,9 +148,10 @@ async function migrateLegacyPixelSecrets(
   config: Record<string, any>,
 ) {
   const current = await getActiveIntegrationPayload(storeId, "meta_pixel");
-  const legacyToken = typeof config.meta_capi_token === "string" ? config.meta_capi_token.trim() : "";
+  const currentToken = unwrapPixelSecret(current?.access_token || current?.capi_access_token);
+  const legacyToken = unwrapPixelSecret(config.meta_capi_token);
   const legacyTestCode = typeof config.meta_test_event_code === "string" ? config.meta_test_event_code.trim() : "";
-  if (!current?.access_token && (legacyToken || legacyTestCode)) {
+  if (!currentToken && (legacyToken || legacyTestCode)) {
     await persistPixelSecrets(
       supabase,
       storeId,
@@ -144,6 +163,21 @@ async function migrateLegacyPixelSecrets(
     );
     await supabase.from("store_pixel_configs").update({ meta_capi_token: null, meta_test_event_code: null, updated_at: new Date().toISOString() }).eq("store_id", storeId);
     return { ...(current || {}), access_token: legacyToken || undefined, test_event_code: legacyTestCode || undefined };
+  }
+  if (currentToken && typeof current?.access_token === "string" && current.access_token.trim() !== currentToken) {
+    // Auto-cura de token eventualmente cifrado em duplicidade no cofre
+    await persistPixelSecrets(
+      supabase,
+      storeId,
+      config.meta_pixel_id ? { pixel_id: String(config.meta_pixel_id) } : {},
+      {
+        access_token: currentToken,
+        ...(typeof current?.test_event_code === "string" && current.test_event_code.trim()
+          ? { test_event_code: current.test_event_code.trim() }
+          : {}),
+      },
+    ).catch(() => null);
+    return { ...(current || {}), access_token: currentToken };
   }
   return current || {};
 }
@@ -313,8 +347,8 @@ export const saveStorePixelConfig = createServerFn({ method: "POST" })
 
     const resolvedMetaAccessToken =
       data.meta_capi_token?.trim() ||
-      (typeof existingMetaVault?.access_token === "string" ? existingMetaVault.access_token.trim() : "") ||
-      (existing.data?.meta_capi_token ? String(existing.data.meta_capi_token) : "");
+      unwrapPixelSecret(existingMetaVault?.access_token || existingMetaVault?.capi_access_token) ||
+      unwrapPixelSecret(existing.data?.meta_capi_token);
     const resolvedTestEventCode =
       data.meta_test_event_code?.trim() ||
       (typeof existingMetaVault?.test_event_code === "string" ? existingMetaVault.test_event_code.trim() : "") ||

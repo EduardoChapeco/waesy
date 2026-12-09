@@ -37,6 +37,8 @@ import { CvcNavigationDock } from "@/components/tourism/cvc-navigation-dock";
 import { TourismDynamicSearchPanel } from "@/components/tourism/tourism-dynamic-search-panel";
 import { CorporateVollConciergeView } from "@/components/tourism/corporate-voll-concierge-view";
 import { AppCompanyInfoTab } from "@/components/branded-app/app-company-info-tab";
+import { NewsPaywallCard } from "@/components/news/news-paywall-card";
+import { EditorialAdSlot } from "@/components/news/editorial-ad-slot";
 import { getBrandedAppInfiniteCatalogFn } from "@/services/branded-app.functions";
 import {
   resolveBrandedAppNicheTaxonomy,
@@ -1769,7 +1771,16 @@ export function AppSectionsRenderer({
 
         // 4. Carrossel de Banners
         if (section.section_type === "banner_carousel") {
-          if (!bundle.banners || bundle.banners.length === 0) return null;
+          const normalizedCity = String(activeCity || "").trim().toLowerCase();
+          const geoFilteredBanners = (bundle.banners || []).filter((b: any) => {
+            const nowMs = Date.now();
+            if (b.starts_at && new Date(b.starts_at).getTime() > nowMs) return false;
+            if (b.ends_at && new Date(b.ends_at).getTime() < nowMs) return false;
+            const bCity = String(b.city_filter || "").trim().toLowerCase();
+            if (!bCity || !normalizedCity) return true;
+            return bCity === normalizedCity || normalizedCity.includes(bCity) || bCity.includes(normalizedCity);
+          });
+          if (geoFilteredBanners.length === 0) return null;
           return (
             <section key={section.id} aria-label={section.title || "Banners promocionais"} className="space-y-3">
               {section.title && (
@@ -1778,7 +1789,7 @@ export function AppSectionsRenderer({
                 </h2>
               )}
               <BannerHeroCarousel
-                banners={bundle.banners}
+                banners={geoFilteredBanners}
                 fallbackHref={null}
                 isBrandedApp
                 storeSlug={bundle.store.slug}
@@ -2379,7 +2390,8 @@ export function AppSectionsRenderer({
 
         // 10.7b Notícias & Publicações da Empresa (Zero mídias falsas)
         if (section.section_type === "news_feed") {
-          const posts = (bundle.posts || []).slice(0, section.items_limit || 12);
+          const newsArticles = (bundle.newsArticles || []).slice(0, section.items_limit || 12);
+          const posts = newsArticles.length > 0 ? newsArticles : (bundle.posts || []).slice(0, section.items_limit || 12);
           if (posts.length === 0) return null;
           return (
             <section key={section.id} aria-label={section.title || "Notícias e Blog"} className="space-y-3">
@@ -2387,8 +2399,12 @@ export function AppSectionsRenderer({
                 {section.title || "Notícias & Novidades"}
               </h2>
               {renderItemsCollection(posts, section.layout_mode, (post: any) => {
-                const media = post.cover_url || post.image_url || (Array.isArray(post.media_urls) ? post.media_urls[0] : null);
-                const textContent = post.content || post.excerpt || post.description || "";
+                const media =
+                  post.cover_media_url ||
+                  post.cover_url ||
+                  post.image_url ||
+                  (Array.isArray(post.media_urls) ? post.media_urls[0] : null);
+                const textContent = post.subtitle || post.content || post.excerpt || post.description || "";
                 return (
                   <article className="rounded-2xl border border-border bg-card overflow-hidden flex flex-col h-full">
                     {media && (
@@ -2423,6 +2439,213 @@ export function AppSectionsRenderer({
                   </article>
                 );
               })}
+            </section>
+          );
+        }
+
+        // 10.7c Trilho de Edições da Revista Digital Mensal
+        if (section.section_type === "magazine_issues_rail") {
+          const issues = (bundle.magazineIssues || []).slice(0, section.items_limit || 8);
+          if (issues.length === 0) return null;
+          const ctaLabel = String(section.config?.ctaLabel || "Ler Edição");
+          return (
+            <section key={section.id} aria-label={section.title || "Revista Digital"} className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-lg font-extrabold text-foreground tracking-tight">
+                    {section.title || "Revista Digital Mensal"}
+                  </h2>
+                  {section.config?.subtitle && (
+                    <p className="text-xs text-muted-foreground">{String(section.config.subtitle)}</p>
+                  )}
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-11 min-h-11 rounded-xl text-xs font-bold gap-2"
+                  onClick={() => {
+                    const magTab = (bundle.appConfig?.navigation_tabs || []).find(
+                      (t: any) => t.kind === "magazine",
+                    );
+                    onNavigateTab?.(magTab?.id || "revista");
+                  }}
+                >
+                  <span>Ver Banca Completa</span>
+                  <ArrowRight className="size-4" />
+                </Button>
+              </div>
+              {renderItemsCollection(issues, section.layout_mode, (issue: any) => (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const magTab = (bundle.appConfig?.navigation_tabs || []).find(
+                      (t: any) => t.kind === "magazine",
+                    );
+                    onNavigateTab?.(magTab?.id || "revista");
+                  }}
+                  className="w-full text-left rounded-2xl border border-border bg-card overflow-hidden flex flex-col h-full hover:bg-muted/30 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {issue.cover_image_url && (
+                    <div className="aspect-3/4 w-full bg-muted overflow-hidden">
+                      <img
+                        src={issue.cover_image_url}
+                        alt={issue.title}
+                        className="size-full object-cover"
+                      />
+                    </div>
+                  )}
+                  <div className="p-4 space-y-2 flex-1 flex flex-col justify-between">
+                    <div className="space-y-2">
+                      <Badge variant="outline" className="w-fit text-xs">
+                        Edição #{issue.edition_number} · {issue.month}/{issue.year}
+                      </Badge>
+                      <h3 className="text-sm font-extrabold text-foreground">
+                        {issue.title}
+                      </h3>
+                      {issue.subtitle && (
+                        <p className="text-xs text-muted-foreground line-clamp-2">
+                          {issue.subtitle}
+                        </p>
+                      )}
+                    </div>
+                    <span className="inline-flex items-center gap-2 pt-2 text-xs font-bold text-primary">
+                      <span>{ctaLabel}</span>
+                      <ArrowRight className="size-4" />
+                    </span>
+                  </div>
+                </button>
+              ))}
+            </section>
+          );
+        }
+
+        // 10.7d Propaganda / Prévia da Próxima Edição da Revista
+        if (section.section_type === "magazine_next_issue_promo") {
+          const nextIssue = bundle.nextMagazineIssue || null;
+          const headline =
+            String(section.config?.headline || "").trim() ||
+            nextIssue?.teaser_headline ||
+            nextIssue?.title ||
+            section.title ||
+            "Próxima Edição da Revista";
+          const description =
+            String(section.config?.subtitle || "").trim() ||
+            nextIssue?.teaser_description ||
+            nextIssue?.subtitle ||
+            "Acompanhe em primeira mão as reportagens especiais, entrevistas e novidades da próxima edição mensal.";
+          const coverUrl =
+            String(section.config?.coverUrl || "").trim() ||
+            nextIssue?.cover_image_url ||
+            null;
+          const releaseDate =
+            String(section.config?.releaseDateLabel || "").trim() ||
+            (nextIssue?.scheduled_publish_at
+              ? `Lançamento previsto: ${new Date(nextIssue.scheduled_publish_at).toLocaleDateString("pt-BR")}`
+              : nextIssue
+                ? `Edição #${nextIssue.edition_number} · ${nextIssue.month}/${nextIssue.year}`
+                : "Em breve na banca digital");
+          const ctaLabel = String(section.config?.ctaLabel || "Clique aqui e conheça");
+          const rawCtaUrl = String(section.config?.ctaUrl || "").trim();
+          const ctaUrl = rawCtaUrl
+            ? sanitizeBrandedAppHref(rawCtaUrl, { storeSlug: bundle.store.slug })
+            : "";
+
+          return (
+            <section
+              key={section.id}
+              aria-label={section.title || "Próxima Edição"}
+              className="rounded-3xl border border-border bg-card overflow-hidden grid grid-cols-1 md:grid-cols-12"
+            >
+              {coverUrl && (
+                <div className="md:col-span-4 aspect-video md:aspect-auto bg-muted overflow-hidden">
+                  <img
+                    src={coverUrl}
+                    alt={headline}
+                    className="size-full object-cover"
+                  />
+                </div>
+              )}
+              <div className={`${coverUrl ? "md:col-span-8" : "md:col-span-12"} p-6 flex flex-col justify-between gap-4`}>
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant="default" className="text-xs">
+                      Próxima Edição
+                    </Badge>
+                    <span className="text-xs font-semibold text-muted-foreground">
+                      {releaseDate}
+                    </span>
+                  </div>
+                  <h2 className="text-xl font-black tracking-tight text-foreground">
+                    {headline}
+                  </h2>
+                  <p className="text-sm text-muted-foreground leading-relaxed">
+                    {description}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  {ctaUrl ? (
+                    <Button asChild className="h-11 min-h-11 rounded-xl gap-2 font-bold px-5">
+                      <a href={ctaUrl} target="_blank" rel="noreferrer">
+                        <span>{ctaLabel}</span>
+                        <ArrowRight className="size-4" />
+                      </a>
+                    </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      className="h-11 min-h-11 rounded-xl gap-2 font-bold px-5"
+                      onClick={() => {
+                        const magTab = (bundle.appConfig?.navigation_tabs || []).find(
+                          (t: any) => t.kind === "magazine",
+                        );
+                        onNavigateTab?.(magTab?.id || "revista");
+                      }}
+                    >
+                      <span>{ctaLabel}</span>
+                      <ArrowRight className="size-4" />
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </section>
+          );
+        }
+
+        // 10.7e Bloco de Assinatura da Revista & Clube de Leitores
+        if (section.section_type === "magazine_subscription_cta") {
+          const plans = bundle.subscriptionPlans || [];
+          return (
+            <section key={section.id} aria-label={section.title || "Assinatura da Revista"}>
+              <NewsPaywallCard
+                storeId={bundle.store.id}
+                storeName={bundle.store.name}
+                plans={plans}
+                title={section.title || "Assine a Revista e o Portal"}
+                description={
+                  String(section.config?.subtitle || "").trim() ||
+                  "Tenha acesso ilimitado às edições mensais da revista digital, leitura offline e reportagens exclusivas."
+                }
+              />
+            </section>
+          );
+        }
+
+        // 10.7f Espaço Publicitário do Ad Server (Geolocalizado + Cotas + Telemetria IAB)
+        if (section.section_type === "editorial_ad_banner") {
+          const adZone = (section.config?.adZone || "portal_top_billboard") as any;
+          return (
+            <section key={section.id} aria-label={section.title || "Publicidade"} className="space-y-2">
+              {section.title && (
+                <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  {section.title}
+                </span>
+              )}
+              <EditorialAdSlot
+                placementZone={adZone}
+                storeId={bundle.store.id}
+                viewerCity={activeCity || undefined}
+              />
             </section>
           );
         }

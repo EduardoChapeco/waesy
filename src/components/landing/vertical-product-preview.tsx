@@ -10,7 +10,7 @@ import {
   MessageSquare,
   Plane,
   ShoppingBag,
-  Sparkles,
+  SlidersHorizontal,
   Users,
   Zap,
 } from "lucide-react";
@@ -120,7 +120,7 @@ const VERTICAL_PILLARS: Record<string, PillarFlowItem[]> = {
       highlights: ["Fluxos reutilizáveis", "Controle de créditos IA", "Radar de oportunidades"],
       metricLabel: "Autonomia",
       metricValue: "Sob demanda",
-      icon: Sparkles,
+      icon: SlidersHorizontal,
     },
   ],
   pro: [

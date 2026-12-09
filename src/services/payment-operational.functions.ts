@@ -270,12 +270,20 @@ export const listUserPaymentHistory = createServerFn({ method: "GET" }).handler(
 
     // 5. Transferências P2P do Ledger Financeiro
     try {
-      const { data: ledgerEntries } = await db
-        .from("financial_ledger_entries")
-        .select("id, transaction_id, entry_type, amount_cents, status, description, created_at, debit_account:financial_ledger_accounts!debit_account_id(profile_id), credit_account:financial_ledger_accounts!credit_account_id(profile_id)")
-        .or(`debit_account_id.in.(select id from financial_ledger_accounts where profile_id='${user.id}'),credit_account_id.in.(select id from financial_ledger_accounts where profile_id='${user.id}')`)
-        .order("created_at", { ascending: false })
-        .limit(30);
+      const { data: userAccounts } = await db
+        .from("financial_ledger_accounts")
+        .select("id")
+        .eq("profile_id", user.id);
+
+      const accountIds = (userAccounts || []).map((a: any) => a.id).filter(Boolean);
+      const { data: ledgerEntries } = accountIds.length > 0
+        ? await db
+            .from("financial_ledger_entries")
+            .select("id, transaction_id, entry_type, amount_cents, status, description, created_at, debit_account:financial_ledger_accounts!debit_account_id(profile_id), credit_account:financial_ledger_accounts!credit_account_id(profile_id)")
+            .or(`debit_account_id.in.(${accountIds.join(",")}),credit_account_id.in.(${accountIds.join(",")})`)
+            .order("created_at", { ascending: false })
+            .limit(30)
+        : { data: [] };
 
       if (ledgerEntries) {
         for (const entry of ledgerEntries) {

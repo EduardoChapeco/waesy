@@ -88,7 +88,7 @@ export function EditorialKanbanBoard({
   };
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-3">
+    <div className="flex gap-4 overflow-x-auto sm:overflow-y-hidden scroll-area-kanban waesy-kanban-strip pb-2 items-stretch">
       {EDITORIAL_KANBAN_COLUMNS.map((col, colIdx) => {
         const knownEditorialStages = new Set(EDITORIAL_KANBAN_COLUMNS.map((c) => c.id));
         const colPosts = posts.filter((p) => {
@@ -104,15 +104,17 @@ export function EditorialKanbanBoard({
               e.preventDefault();
               if (dragOverStage !== col.id) setDragOverStage(col.id);
             }}
-            onDragLeave={() => {
-              if (dragOverStage === col.id) setDragOverStage(null);
+            onDragLeave={(e) => {
+              if (dragOverStage === col.id && !e.currentTarget.contains(e.relatedTarget as Node)) {
+                setDragOverStage(null);
+              }
             }}
             onDrop={(e) => {
               e.preventDefault();
               void handleDropOnStage(col.id);
             }}
             className={cn(
-              "rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 flex flex-col min-h-72 overflow-hidden transition-colors duration-200 motion-reduce:transition-none",
+              "flex-none w-full sm:w-80 rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 flex flex-col min-h-72 overflow-hidden transition-colors duration-200 motion-reduce:transition-none",
               isOver && "ring-2 ring-primary/40 border-primary/40 bg-primary/5",
             )}
           >
@@ -144,7 +146,7 @@ export function EditorialKanbanBoard({
             </div>
 
             {/* Cards da coluna */}
-            <div className="p-3 flex-1 overflow-y-auto overscroll-contain scrollbar-waesy">
+            <div className="p-3 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy">
             {colPosts.length === 0 ? (
               <div className="min-h-24 flex items-center justify-center py-6 px-3 text-center select-none">
                 <span className="text-xs text-muted-foreground/70">Sem publicações</span>
@@ -171,7 +173,7 @@ export function EditorialKanbanBoard({
                         setDragOverStage(null);
                       }}
                       className={cn(
-                        "rounded-xl border border-border/70 bg-card p-3 space-y-3 cursor-grab active:cursor-grabbing transition-opacity duration-200 motion-reduce:transition-none",
+                        "rounded-xl border border-border/70 bg-card p-3 space-y-3 cursor-grab active:cursor-grabbing transition-opacity duration-200 motion-reduce:transition-none overflow-hidden min-w-0",
                         isBusy && "opacity-60 pointer-events-none",
                       )}
                     >
@@ -324,14 +326,14 @@ export function EditorialKanbanBoard({
                       )}
 
                       {/* Rodapé do Card: seletor acessível de coluna + editar/excluir */}
-                      <div className="flex items-center justify-between gap-1 pt-1 border-t border-border/50">
+                      <div className="flex items-center justify-between gap-2 pt-1 border-t border-border/50 min-w-0">
                         <select
                           value={post.editorial_stage || "scheduled"}
                           onChange={(e) =>
                             void onMoveStage(post.id, e.target.value as EditorialStage)
                           }
                           aria-label={`Mover etapa de ${post.title}`}
-                          className="h-11 sm:h-9 max-w-36 rounded-lg border border-border bg-background px-2 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          className="h-11 sm:h-9 flex-1 min-w-0 rounded-lg border border-border bg-background px-2 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           {EDITORIAL_KANBAN_COLUMNS.map((opt) => (
                             <option key={opt.id} value={opt.id}>
@@ -339,13 +341,13 @@ export function EditorialKanbanBoard({
                             </option>
                           ))}
                         </select>
-                        <div className="flex items-center gap-1">
+                        <div className="flex items-center gap-1 shrink-0">
                           <Button
                             type="button"
                             variant="ghost"
                             size="sm"
                             onClick={() => onEdit(post)}
-                            className="size-11 min-h-11 p-0 rounded-lg"
+                            className="size-11 min-h-11 min-w-11 sm:size-8 sm:min-h-8 sm:min-w-8 p-0 rounded-lg"
                             aria-label={`Editar ${post.title}`}
                           >
                             <Pencil className="size-3.5" />
@@ -355,7 +357,7 @@ export function EditorialKanbanBoard({
                             variant="ghost"
                             size="sm"
                             onClick={() => onDelete(post.id)}
-                            className="size-11 min-h-11 p-0 rounded-lg text-muted-foreground hover:text-destructive"
+                            className="size-11 min-h-11 min-w-11 sm:size-8 sm:min-h-8 sm:min-w-8 p-0 rounded-lg text-muted-foreground hover:text-destructive"
                             aria-label={`Remover ${post.title}`}
                           >
                             <Trash2 className="size-3.5" />

@@ -9,20 +9,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { signOut } from "@/services/auth.functions";
 import { setTenantContext } from "@/services/identity.functions";
-import { setClientContextCookies, getClientActiveContext } from "@/lib/context-auth";
-import { clearAllChatClientCache } from "@/lib/chat-client-cache";
-
-/** Purga resíduos de sessão (B7) ao trocar de contexto ou sair: caches de chat e prévias transitórias. */
-function purgeClientSessionResidue(): void {
-  try {
-    clearAllChatClientCache();
-    if (typeof window !== "undefined") {
-      window.sessionStorage?.removeItem("waesy_preview_payload");
-    }
-  } catch {
-    /* storage indisponível */
-  }
-}
+import { setClientContextCookies, getClientActiveContext, purgeClientSessionResidue } from "@/lib/context-auth";
 import { useCartContext } from "@/lib/cart-context";
 import { useQuery } from "@tanstack/react-query";
 import { getMyCreatorProfilesList } from "@/services/affiliates.functions";
@@ -52,6 +39,7 @@ export function UtilityCluster({ session, embedded = false }: UtilityClusterProp
   };
 
   const handleOpenWorkspace = async (targetStoreId?: string) => {
+    purgeClientSessionResidue();
     const storeId = targetStoreId || activeStoreId || memberships[0]?.store_id;
     if (storeId) {
       setClientContextCookies({ context: "store", storeId });
@@ -186,7 +174,7 @@ export function UtilityCluster({ session, embedded = false }: UtilityClusterProp
   const handleLogout = async () => {
     try {
       if (typeof window !== "undefined") {
-        purgeClientSessionResidue();
+        purgeClientSessionResidue({ fullSignOut: true });
         setClientContextCookies({ context: "civil" });
         try {
           const { getBrowserClient } = await import("@/lib/supabase");

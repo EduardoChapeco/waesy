@@ -827,7 +827,19 @@ export const savePackageCommission = createServerFn({ method: "POST" })
     })
   )
   .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
     const supabase = getServerClient();
+    const { data: pkg, error: pkgErr } = await supabase
+      .from("service_packages")
+      .select("id, store_id")
+      .eq("id", data.packageId)
+      .maybeSingle();
+
+    if (pkgErr || !pkg?.store_id) {
+      throw new Error("Pacote de serviços não encontrado.");
+    }
+    assertStoreAccess(identity, ["owner", "admin", "manager"], pkg.store_id);
+
     const payload = {
       package_id: data.packageId,
       professional_id: data.professionalId,
@@ -842,6 +854,7 @@ export const savePackageCommission = createServerFn({ method: "POST" })
         .from("service_package_commissions")
         .update(payload)
         .eq("id", data.id)
+        .eq("package_id", data.packageId)
         .select()
         .single();
       if (error) throw new Error("Erro ao atualizar comissão: " + error.message);
@@ -889,6 +902,9 @@ export const savePackageRecurrence = createServerFn({ method: "POST" })
     })
   )
   .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "seller"], data.storeId);
+
     const supabase = getServerClient();
     const payload = {
       customer_pass_id: data.customerPassId,
@@ -908,6 +924,7 @@ export const savePackageRecurrence = createServerFn({ method: "POST" })
         .from("service_package_recurrences")
         .update(payload)
         .eq("id", data.id)
+        .eq("store_id", data.storeId)
         .select()
         .single();
       if (error) throw new Error("Erro ao atualizar recorrência: " + error.message);

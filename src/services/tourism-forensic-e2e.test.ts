@@ -95,6 +95,15 @@ function makeTripAggregateMockDb(options?: {
         filters[col] = val;
         return chain;
       }),
+      in: vi.fn((col: string, vals: unknown[]) => {
+        filters[`in:${col}`] = vals;
+        return chain;
+      }),
+      ilike: vi.fn(() => chain),
+      is: vi.fn(() => chain),
+      not: vi.fn(() => chain),
+      gte: vi.fn(() => chain),
+      lte: vi.fn(() => chain),
       or: vi.fn(() => chain),
       order: vi.fn(() => chain),
       limit: vi.fn(() => chain),
@@ -235,6 +244,13 @@ describe("Forensic E2E Remediation — Tourism Chain & Studio V2", () => {
         const chain: any = {
           select: vi.fn(() => chain),
           eq: vi.fn(() => chain),
+          in: vi.fn(() => chain),
+          ilike: vi.fn(() => chain),
+          is: vi.fn(() => chain),
+          not: vi.fn(() => chain),
+          gte: vi.fn(() => chain),
+          lte: vi.fn(() => chain),
+          or: vi.fn(() => chain),
           order: vi.fn(() => chain),
           limit: vi.fn(() => chain),
           insert: vi.fn((payload: any) => {

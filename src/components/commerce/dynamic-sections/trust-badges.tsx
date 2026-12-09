@@ -6,7 +6,7 @@ import {
   RotateCcw,
   CreditCard,
   Award,
-  Sparkles,
+  SlidersHorizontal,
   CheckCircle2,
   Clock,
   HeartHandshake,
@@ -173,7 +173,7 @@ export function TrustBadges({
       case "award":
         return <Award className="size-8 text-primary" />;
       case "sparkles":
-        return <Sparkles className="size-8 text-primary" />;
+        return <SlidersHorizontal className="size-8 text-primary" />;
       case "clock":
         return <Clock className="size-8 text-primary" />;
       case "check":

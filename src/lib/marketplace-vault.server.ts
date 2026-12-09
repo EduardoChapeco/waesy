@@ -13,7 +13,8 @@ export function safeDecryptVaultValue(val: unknown): string {
   try {
     return decryptSecret(trimmed);
   } catch {
-    return trimmed;
+    // Fail-closed para payloads criptografados (iv:tag:cipher); permite apenas legado não-cifrado
+    return trimmed.includes(":") ? "" : trimmed;
   }
 }
 

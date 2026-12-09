@@ -282,7 +282,7 @@ describe("Banco Central de Conhecimento & Dados Globais (Waesy Enterprise)", () 
       const smoRes = await searchCentralCities({ data: { query: "São Miguel do Oeste" } });
       expect(smoRes.cities.length).toBeGreaterThan(0);
       const smo = smoRes.cities[0];
-      expect(smo.ibge_code).toBe("4217203");
+      expect(smo.ibge_code).toBe("4217204");
       expect(smo.state).toBe("SC");
       expect(smo.ddd).toBe("49");
       expect(smo.nearest_airport_iata).toBe("XAP");

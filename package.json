@@ -1,7 +1,7 @@
 {
   "name": "usewaesy",
   "private": true,
-  "sideEffects": false,
+  "sideEffects": ["*.css", "dist/_worker.js/_runtime.mjs"],
   "type": "module",
   "scripts": {
     "dev": "node --max-old-space-size=6144 ./node_modules/vite/bin/vite.js dev",

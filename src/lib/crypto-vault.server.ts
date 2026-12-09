@@ -161,6 +161,45 @@ export function decryptSecret(encryptedPayload: string): string {
 // ─── Utilitários ──────────────────────────────────────────────────────────────
 
 /**
+ * Retorna true se o valor corresponde ao formato AES-256-GCM gerado por `encryptSecret()`
+ * (`iv_hex(24):authtag_hex(32):ciphertext_hex`).
+ */
+const AES_GCM_VAULT_REGEX = /^[0-9a-f]{24}:[0-9a-f]{32}:[0-9a-f]+$/i;
+
+export function isEncryptedSecretPayload(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const trimmed = value.trim();
+  return trimmed.length > 58 && AES_GCM_VAULT_REGEX.test(trimmed);
+}
+
+/**
+ * Descriptografa de forma defensiva credenciais legadas ou cifradas (inclusive dupla cifra acidental).
+ * - Se for texto cifrado AES-GCM válido, descriptografa (até 3 camadas).
+ * - Se for texto cifrado AES-GCM corrompido/chave incompatível, retorna "" (fail-closed: nunca vaza ciphertext como token).
+ * - Se for token legado em texto plano (ex: "EAAG..."), retorna o valor limpo.
+ */
+export function safeDecryptSecret(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  let current = raw.trim();
+  if (!current || current.includes("••")) return "";
+
+  for (let depth = 0; depth < 3; depth += 1) {
+    if (!isEncryptedSecretPayload(current)) {
+      return current;
+    }
+    try {
+      const next = decryptSecret(current).trim();
+      if (!next || next === current) return "";
+      current = next;
+    } catch {
+      return "";
+    }
+  }
+
+  return isEncryptedSecretPayload(current) ? "" : current;
+}
+
+/**
  * Retorna true se o payload está no formato AES-GCM (novo) ou base64 legado.
  * Útil para migrations progressivas sem downtime.
  */

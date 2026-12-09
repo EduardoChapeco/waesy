@@ -404,18 +404,27 @@ export const confirmPayment = createServerFn({ method: "POST" })
  });
 
 export const approvePayment = createServerFn({ method: "POST" })
- .validator(withDataPayload(z.object({ orderId: z.string().uuid(), receivedMethod: z.string().optional() })))
- .handler(async ({ data: { orderId, receivedMethod } }) => {
+ .validator(withDataPayload(z.object({
+  orderId: z.string().uuid(),
+  receivedMethod: z.string().optional(),
+  financialAccountId: z.string().uuid().optional(),
+ })))
+ .handler(async ({ data: { orderId, receivedMethod, financialAccountId } }) => {
  try {
  // SECURITY FIX: Enforce administrative authorization
- await requireAdmin();
+ const identity = await requireAdmin();
+ const db = getServerClient();
+
+ if (financialAccountId && identity.store_id) {
+  const { assertActiveStoreFinancialAccount } = await import("./financial-accounts.functions");
+  await assertActiveStoreFinancialAccount(db, identity.store_id, financialAccountId);
+ }
 
  const confirmRes = await confirmPayment({ data: { orderId, receivedMethod } });
  if (confirmRes.status !== "success") {
  throw new Error("Erro ao confirmar transação financeira");
  }
 
- const db = getServerClient();
  const { data } = await db.from("orders").select("*").eq("id", orderId).single();
 
  return data;
@@ -712,11 +721,15 @@ export const getPublicPaymentMethods = createServerFn({ method: "GET" })
  .eq("is_active", true)
  .order("created_at", { ascending: true });
 
- if (error) return [];
+ if (error) {
+ console.error("[payment] getPublicPaymentMethods DB error:", error.message);
+ throw new Error(`Erro ao carregar métodos de pagamento: ${error.message}`);
+ }
  return data || [];
  } catch (e: unknown) {
- console.warn("[payment] getPublicPaymentMethods error:", e);
- return [];
+ const message = e instanceof Error ? e.message : String(e);
+ console.error("[payment] getPublicPaymentMethods error:", message);
+ throw new Error(message || "Erro ao carregar métodos de pagamento.");
  }
  });
 

@@ -61,6 +61,13 @@ function makeTableQueryBuilder(tableName: string) {
     }),
     neq: vi.fn(() => builder),
     in: vi.fn(() => builder),
+    is: vi.fn((col: string, val: any) => {
+      ctx.filters[col] = val;
+      return builder;
+    }),
+    not: vi.fn(() => builder),
+    gte: vi.fn(() => builder),
+    lte: vi.fn(() => builder),
     or: vi.fn(() => builder),
     ilike: vi.fn(() => builder),
     order: vi.fn(() => builder),
@@ -202,6 +209,13 @@ function createOmnichannelMockDb(opts: {
         return builder;
       }),
       in: vi.fn(() => builder),
+      is: vi.fn((col: string, val: any) => {
+        filters[col] = val;
+        return builder;
+      }),
+      not: vi.fn(() => builder),
+      gte: vi.fn(() => builder),
+      lte: vi.fn(() => builder),
       or: vi.fn(() => builder),
       ilike: vi.fn(() => builder),
       order: vi.fn(() => builder),

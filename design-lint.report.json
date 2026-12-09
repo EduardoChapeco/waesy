@@ -1,30 +1,20 @@
 {
   "version": "2.0.0",
-  "timestamp": "2026-12-07T23:03:03.126Z",
-  "inspectedFiles": 2594,
-  "totalViolations": 8,
+  "timestamp": "2026-12-09T18:06:01.286Z",
+  "inspectedFiles": 2588,
+  "totalViolations": 0,
   "summary": {
-    "totalViolations": 8,
+    "totalViolations": 0,
     "bySeverity": {
       "P0": 0,
-      "P1": 8,
+      "P1": 0,
       "P2": 0,
       "P3": 0
     },
-    "byRule": {
-      "DL-03": 8
-    },
-    "byModule": {
-      "components/app": {
-        "total": 8,
-        "P0": 0,
-        "P1": 8,
-        "P2": 0,
-        "P3": 0
-      }
-    },
-    "filesWithViolations": 1,
-    "filesCount": 2594
+    "byRule": {},
+    "byModule": {},
+    "filesWithViolations": 0,
+    "filesCount": 2588
   },
   "config": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -330,94 +320,5 @@
       }
     ]
   },
-  "violationsSample": [
-    {
-      "id": "DL-03",
-      "rule": "DL-03",
-      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/components/finance/FinancialAccountsManagerPanel.tsx",
-      "module": "components/app",
-      "line": 282,
-      "column": 29,
-      "severity": "P1",
-      "match": "space-y-1.5",
-      "message": "Espaçamento \"space-y-1.5\" viola a grade estrita de múltiplos de 4px."
-    },
-    {
-      "id": "DL-03",
-      "rule": "DL-03",
-      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/components/finance/FinancialAccountsManagerPanel.tsx",
-      "module": "components/app",
-      "line": 294,
-      "column": 31,
-      "severity": "P1",
-      "match": "space-y-1.5",
-      "message": "Espaçamento \"space-y-1.5\" viola a grade estrita de múltiplos de 4px."
-    },
-    {
-      "id": "DL-03",
-      "rule": "DL-03",
-      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/components/finance/FinancialAccountsManagerPanel.tsx",
-      "module": "components/app",
-      "line": 320,
-      "column": 31,
-      "severity": "P1",
-      "match": "space-y-1.5",
-      "message": "Espaçamento \"space-y-1.5\" viola a grade estrita de múltiplos de 4px."
-    },
-    {
-      "id": "DL-03",
-      "rule": "DL-03",
-      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/components/finance/FinancialAccountsManagerPanel.tsx",
-      "module": "components/app",
-      "line": 339,
-      "column": 31,
-      "severity": "P1",
-      "match": "space-y-1.5",
-      "message": "Espaçamento \"space-y-1.5\" viola a grade estrita de múltiplos de 4px."
-    },
-    {
-      "id": "DL-03",
-      "rule": "DL-03",
-      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/components/finance/FinancialAccountsManagerPanel.tsx",
-      "module": "components/app",
-      "line": 355,
-      "column": 31,
-      "severity": "P1",
-      "match": "space-y-1.5",
-      "message": "Espaçamento \"space-y-1.5\" viola a grade estrita de múltiplos de 4px."
-    },
-    {
-      "id": "DL-03",
-      "rule": "DL-03",
-      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/components/finance/FinancialAccountsManagerPanel.tsx",
-      "module": "components/app",
-      "line": 368,
-      "column": 31,
-      "severity": "P1",
-      "match": "space-y-1.5",
-      "message": "Espaçamento \"space-y-1.5\" viola a grade estrita de múltiplos de 4px."
-    },
-    {
-      "id": "DL-03",
-      "rule": "DL-03",
-      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/components/finance/FinancialAccountsManagerPanel.tsx",
-      "module": "components/app",
-      "line": 378,
-      "column": 31,
-      "severity": "P1",
-      "match": "space-y-1.5",
-      "message": "Espaçamento \"space-y-1.5\" viola a grade estrita de múltiplos de 4px."
-    },
-    {
-      "id": "DL-03",
-      "rule": "DL-03",
-      "file": "C:/Users/Excelência Tour SMO/Documents/waesy/src/components/finance/FinancialAccountsManagerPanel.tsx",
-      "module": "components/app",
-      "line": 388,
-      "column": 31,
-      "severity": "P1",
-      "match": "space-y-1.5",
-      "message": "Espaçamento \"space-y-1.5\" viola a grade estrita de múltiplos de 4px."
-    }
-  ]
+  "violationsSample": []
 }

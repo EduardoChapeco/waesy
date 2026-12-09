@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -64,16 +64,21 @@ describe("SPEC-20261203-ALL-MODULES-ORPHAN-RESCUE-E2E — Ondas A–F", () => {
       expect(fnSlice).toContain("assertStoreAccess(identity, STAFF_ROLES");
     });
 
-    it("mounts BusOperationsAndCheckinSheet in workspace.turismo.grupos.index.tsx and preserves /workspace/turismo/frota link", () => {
+    it("integrates NewGroupTourWizard, /workspace/turismo/frota and /workspace/turismo/grupos/$id in workspace.turismo.grupos.index.tsx without deleted BusOperationsAndCheckinSheet (DEC-619)", () => {
       const routeSrc = readRepoFile("src/routes/workspace.turismo.grupos.index.tsx");
-      expect(routeSrc).toContain("BusOperationsAndCheckinSheet");
-
-      const sheetSrc = readRepoFile("src/components/tourism/group-tours/bus-operations-and-checkin-sheet.tsx");
-      expect(sheetSrc).toContain("listBusLayouts");
-      expect(sheetSrc).toContain("createBusLayout");
-      expect(sheetSrc).toContain("reserveExperienceSeat");
-      expect(sheetSrc).toContain("validateEventTicketCheckin");
-      expect(sheetSrc).toContain('to="/workspace/turismo/frota"');
+      expect(routeSrc).toContain("NewGroupTourWizard");
+      expect(routeSrc).toContain("listVehicleLayouts");
+      expect(routeSrc).toContain('"/workspace/turismo/frota"');
+      expect(routeSrc).toContain("/workspace/turismo/grupos/${t.id}");
+      expect(routeSrc).not.toContain("BusOperationsAndCheckinSheet");
+      expect(
+        existsSync(
+          resolve(
+            process.cwd(),
+            "src/components/tourism/group-tours/bus-operations-and-checkin-sheet.tsx",
+          ),
+        ),
+      ).toBe(false);
     });
 
     it("mounts TravelContractSignersSheet in workspace.turismo.contratos.index.tsx", () => {

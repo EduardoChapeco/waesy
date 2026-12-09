@@ -735,8 +735,8 @@ describe("SPEC-20261114: Multi-Niche Kanban Flows, Synonyms, Sondagem & Briefing
     expect(buttonSrc).toContain('pillowOutline: "border border-border/70');
     expect(buttonSrc).not.toMatch(/pillowOutline:[^\n]*rounded-full/);
 
-    // 2. VoucherStudio has zero rounded-full action buttons, textareas, or card repeater divs
-    const voucherSrc = read("src/components/tourism/vouchers/VoucherStudio.tsx");
+    // 2. VoucherSidebarEditor (sucessor canônico do VoucherStudio) has zero rounded-full action buttons, textareas, or card repeater divs
+    const voucherSrc = read("src/components/tourism/vouchers/VoucherSidebarEditor.tsx");
     expect(voucherSrc).not.toMatch(/<Textarea[^>]*rounded-full/);
     expect(voucherSrc).not.toMatch(/space-y-2 rounded-full border border-border/);
     expect(voucherSrc).not.toMatch(/rounded-full p-2 text-muted-foreground/);
@@ -770,7 +770,7 @@ describe("SPEC-20261114: Multi-Niche Kanban Flows, Synonyms, Sondagem & Briefing
 
     const cotacoesSrc = read("src/routes/workspace.turismo.cotacoes.tsx");
     expect(cotacoesSrc).toContain("viewSwitcher={");
-    expect(cotacoesSrc).toContain("border-dashed border-border/50 bg-transparent");
+    expect(cotacoesSrc).toContain("Sem cotações");
     expect(cotacoesSrc).toContain("onDrop={(e) =>");
 
     const orcamentosSrc = read("src/routes/workspace.orcamentos.index.tsx");

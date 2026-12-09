@@ -49,6 +49,8 @@ export const saveStorePwaConfig = createServerFn({ method: "POST" })
           "events_sympla",
           "services_agenda",
           "ecommerce_retail",
+          "news_portal",
+          "digital_magazine",
         ])
         .optional()
         .default("standard_catalog"),

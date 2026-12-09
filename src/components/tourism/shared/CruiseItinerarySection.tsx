@@ -8,7 +8,7 @@ import {
   Compass,
   MapPin,
   Ship,
-  Sparkles,
+  SlidersHorizontal,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { CruiseRouteSvgMap } from "./CruiseRouteSvgMap";

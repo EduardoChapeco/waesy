@@ -6,6 +6,8 @@ import { VerticalLandingSections } from "./vertical-landing-sections";
 import { VerticalPillarShowcase, VerticalProductPreview } from "./vertical-product-preview";
 import { resolveSubsystemHref, type VerticalSubsystemDescriptor } from "@/lib/vertical-subsystems";
 import type { VerticalLandingPageDTO } from "@/lib/vertical-landing-types";
+import { LandingConversionBanner } from "@/components/builder/blocks/LandingConversionBanner";
+import { FaqCleanAccordion } from "@/components/builder/blocks/FaqCleanAccordion";
 
 export interface WaesySalesLandingProps {
   subsystems: VerticalSubsystemDescriptor[];
@@ -139,6 +141,36 @@ export function WaesySalesLanding({
           />
         )}
       </div>
+
+      {rootLanding?.faq_items && rootLanding.faq_items.length > 0 && (
+        <FaqCleanAccordion
+          id="waesy-faq"
+          data={{
+            title: "Perguntas Frequentes",
+            subtitle: "Entenda como os sistemas e o Hub Waesy funcionam juntos.",
+            variant: "soft_cards",
+            items: rootLanding.faq_items.map((faq, idx) => ({
+              id: `waesy-faq-${idx}`,
+              question: faq.question,
+              answer: faq.answer,
+            })),
+          }}
+        />
+      )}
+
+      <LandingConversionBanner
+        id="waesy-cta-final"
+        data={{
+          variant: "centered_pill",
+          badgeText: heroBadge,
+          title: "Tudo pronto para escalar sua operação?",
+          subtitle: "Comece com o Waesy Pro ou escolha uma vertical dedicada no seu domínio.",
+          primaryCtaLabel: rootLanding?.hero_cta_label || "Começar no Waesy Pro",
+          primaryCtaHref: proHref.href,
+          secondaryCtaLabel: "Explorar Cidade",
+          secondaryCtaHref: "/explorer",
+        }}
+      />
     </div>
   );
 }

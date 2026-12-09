@@ -801,13 +801,33 @@ export const acknowledgeCompanyDocumentRead = createServerFn({ method: "POST" })
     }),
   )
   .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    if (!identity?.id) {
+      throw new Error("Autenticação obrigatória para confirmar leitura.");
+    }
+
     const db = getServerClient();
+    const { data: docRow } = await db
+      .from("company_documents")
+      .select("id, store_id")
+      .eq("id", data.documentId)
+      .maybeSingle();
+
+    const isSelf = identity.id === data.employeeId;
+    const hasDocStoreStaff = Boolean(
+      docRow?.store_id && identity.memberships?.some((m) => m.store_id === docRow.store_id),
+    );
+    if (!isSelf && !hasDocStoreStaff && !identity.isPlatformAdmin) {
+      throw new Error("Acesso negado: confirmação de leitura restrita ao próprio colaborador.");
+    }
+
+    const effectiveEmployeeId = isSelf ? identity.id : data.employeeId;
     const { error } = await db
       .from("company_document_reads")
       .upsert(
         {
           document_id: data.documentId,
-          employee_id: data.employeeId,
+          employee_id: effectiveEmployeeId,
           read_at: new Date().toISOString(),
         },
         { onConflict: "document_id,employee_id" },

@@ -131,6 +131,18 @@ const CATALOG_METADATA: Record<string, {
     copyFramework: "problem-solution",
     assetSlots: ["software_mockup", "product_gallery", "logo"],
   },
+  template_landing_ml_partner: {
+    goal: "lead_capture",
+    tags: ["landing", "parceiros", "conversao", "b2b", "clean-wave"],
+    copyFramework: "problem-solution",
+    assetSlots: ["hero", "gallery", "logo"],
+  },
+  template_landing_weasy_saas: {
+    goal: "lead_capture",
+    tags: ["landing", "saas", "modular", "conversao", "ia"],
+    copyFramework: "problem-solution",
+    assetSlots: ["software_mockup", "hero", "logo"],
+  },
 };
 
 function inferFunnelStage(goal: StudioTemplateGoal): StudioTemplateManifest["funnelStage"] {

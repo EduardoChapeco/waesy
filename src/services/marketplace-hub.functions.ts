@@ -3205,10 +3205,15 @@ export const listMarketplaceQuestions = createServerFn({ method: "GET" })
       }
 
       const { data, error } = await query;
-      if (error) return [];
+      if (error) {
+        console.error("[marketplace-hub] listMarketplaceQuestions error:", error.message);
+        throw new Error(`Erro ao listar perguntas de marketplace: ${error.message}`);
+      }
       return data || [];
-    } catch {
-      return [];
+    } catch (e: unknown) {
+      const message = e instanceof Error ? e.message : String(e);
+      console.error("[marketplace-hub] listMarketplaceQuestions exception:", message);
+      throw new Error(message || "Erro ao listar perguntas de marketplace.");
     }
   });
 

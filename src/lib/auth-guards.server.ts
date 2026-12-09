@@ -223,8 +223,9 @@ export async function requirePlatformAdmin(): Promise<AuthorizedPlatformAdminIde
     console.warn("[auth-guards] Falha ao consultar e-mail do usuário na auth admin:", userFetchError.message);
   }
   const email = userData?.user?.email?.toLowerCase();
+  const isEmailConfirmed = Boolean(userData?.user?.email_confirmed_at);
 
-  if (email && isBootstrapPlatformAdminEmail(email)) {
+  if (email && isEmailConfirmed && isBootstrapPlatformAdminEmail(email)) {
     const { error: promotionError } = await db
       .from("profiles")
       .update({ role: "platform_admin" })

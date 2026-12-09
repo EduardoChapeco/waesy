@@ -30,6 +30,7 @@ import {
   listTaxShieldEntries,
   listMonthlyClosings,
   closeMonthlyCompetence,
+  recordTaxShieldEntry,
 } from "@/services/travel-continuous-flow.functions";
 import { InlineSalesSpreadsheetAndGoalsPanel } from "@/components/tourism/InlineSalesSpreadsheetAndGoalsPanel";
 import { OperatorBillingPanel } from "@/components/tourism/OperatorBillingPanel";
@@ -80,8 +81,13 @@ export const Route = createFileRoute("/workspace/turismo/comissoes")({
   staleTime: 60_000,
   gcTime: 300_000,
   loader: async () => {
-    const sheets = await listTravelSaleFinancialSheets({ data: {} });
-    return { initialSheets: sheets };
+    try {
+      const sheets = await listTravelSaleFinancialSheets({ data: {} });
+      return { initialSheets: sheets };
+    } catch (error) {
+      console.error("[loader:/workspace/turismo/comissoes]", error);
+      throw error;
+    }
   },
   component: TravelSalesFinancialCompositionPage,
   errorComponent: FinancialSheetsError,
@@ -200,6 +206,17 @@ function TravelSalesFinancialCompositionPage() {
   const [loadingTaxShield, setLoadingTaxShield] = useState(false);
   const [taxShieldLoaded, setTaxShieldLoaded] = useState(false);
   const [isClosingMonth, setIsClosingMonth] = useState(false);
+  const [taxShieldModalOpen, setTaxShieldModalOpen] = useState(false);
+  const [isSavingTaxShield, setIsSavingTaxShield] = useState(false);
+  const [tsForm, setTsForm] = useState({
+    entryCode: "",
+    operatorName: "",
+    operatorLocator: "",
+    clientName: "",
+    grossBrl: "",
+    operatorCostBrl: "",
+    taxRatePct: "6",
+  });
 
   const loadTaxShieldAndClosings = async () => {
     setLoadingTaxShield(true);
@@ -229,6 +246,43 @@ function TravelSalesFinancialCompositionPage() {
       toast.error(err?.message || "Erro ao travar competência.");
     } finally {
       setIsClosingMonth(false);
+    }
+  };
+
+  const handleRecordTaxShieldEntry = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const grossCents = Math.round((Number(tsForm.grossBrl.replace(",", ".")) || 0) * 100);
+    const costCents = Math.round((Number(tsForm.operatorCostBrl.replace(",", ".")) || 0) * 100);
+    const takeRateCents = Math.max(0, grossCents - costCents);
+    const taxRate = Number(tsForm.taxRatePct.replace(",", ".")) || 6;
+    if (!tsForm.entryCode.trim() || !tsForm.operatorName.trim() || !tsForm.operatorLocator.trim() || !tsForm.clientName.trim()) {
+      toast.error("Preencha código, operadora, localizador e cliente.");
+      return;
+    }
+    setIsSavingTaxShield(true);
+    try {
+      await recordTaxShieldEntry({
+        data: {
+          entryCode: tsForm.entryCode.trim(),
+          operatorName: tsForm.operatorName.trim(),
+          operatorLocator: tsForm.operatorLocator.trim(),
+          clientName: tsForm.clientName.trim(),
+          grossOperatorVolumeCents: grossCents,
+          operatorCostCents: costCents,
+          agencyGrossTakeRateCents: takeRateCents,
+          taxableServiceBaseCents: takeRateCents,
+          projectedTaxRatePct: taxRate,
+          invoiceStatus: "pending",
+        },
+      });
+      toast.success("Lançamento de blindagem fiscal registrado.");
+      setTaxShieldModalOpen(false);
+      setTsForm({ entryCode: "", operatorName: "", operatorLocator: "", clientName: "", grossBrl: "", operatorCostBrl: "", taxRatePct: "6" });
+      await loadTaxShieldAndClosings();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao registrar lançamento fiscal.");
+    } finally {
+      setIsSavingTaxShield(false);
     }
   };
 
@@ -1382,6 +1436,14 @@ function TravelSalesFinancialCompositionPage() {
                 />
                 <Button
                   type="button"
+                  variant="outline"
+                  onClick={() => setTaxShieldModalOpen(true)}
+                  className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold focus-visible:ring-2"
+                >
+                  Novo Lançamento
+                </Button>
+                <Button
+                  type="button"
                   disabled={isClosingMonth}
                   onClick={handleCloseCompetenceMonth}
                   className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold focus-visible:ring-2"
@@ -2153,6 +2215,100 @@ function TravelSalesFinancialCompositionPage() {
               <span>{isSaving ? "Salvando..." : "Salvar Composição Financeira"}</span>
             </Button>
           </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={taxShieldModalOpen} onOpenChange={setTaxShieldModalOpen}>
+        <DialogContent className="max-w-lg rounded-2xl">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold">Novo Lançamento Tributário</DialogTitle>
+            <DialogDescription className="text-xs">
+              Registre a base tributável real (take rate da agência) no livro-razão fiscal.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleRecordTaxShieldEntry} className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs">Código</Label>
+                <Input
+                  value={tsForm.entryCode}
+                  onChange={(e) => setTsForm((p) => ({ ...p, entryCode: e.target.value }))}
+                  placeholder="TS-2026-001"
+                  className="h-11 rounded-lg text-xs"
+                  required
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Localizador</Label>
+                <Input
+                  value={tsForm.operatorLocator}
+                  onChange={(e) => setTsForm((p) => ({ ...p, operatorLocator: e.target.value }))}
+                  placeholder="LOC-9942"
+                  className="h-11 rounded-lg text-xs"
+                  required
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs">Operadora</Label>
+                <Input
+                  value={tsForm.operatorName}
+                  onChange={(e) => setTsForm((p) => ({ ...p, operatorName: e.target.value }))}
+                  placeholder="Orinter / CVC"
+                  className="h-11 rounded-lg text-xs"
+                  required
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Cliente</Label>
+                <Input
+                  value={tsForm.clientName}
+                  onChange={(e) => setTsForm((p) => ({ ...p, clientName: e.target.value }))}
+                  placeholder="Nome do passageiro"
+                  className="h-11 rounded-lg text-xs"
+                  required
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs">Bruto (R$)</Label>
+                <Input
+                  value={tsForm.grossBrl}
+                  onChange={(e) => setTsForm((p) => ({ ...p, grossBrl: e.target.value }))}
+                  placeholder="5000.00"
+                  className="h-11 rounded-lg text-xs font-mono"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Custo Op. (R$)</Label>
+                <Input
+                  value={tsForm.operatorCostBrl}
+                  onChange={(e) => setTsForm((p) => ({ ...p, operatorCostBrl: e.target.value }))}
+                  placeholder="4400.00"
+                  className="h-11 rounded-lg text-xs font-mono"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Alíquota (%)</Label>
+                <Input
+                  value={tsForm.taxRatePct}
+                  onChange={(e) => setTsForm((p) => ({ ...p, taxRatePct: e.target.value }))}
+                  placeholder="6"
+                  className="h-11 rounded-lg text-xs font-mono"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="outline" onClick={() => setTaxShieldModalOpen(false)} className="h-11 rounded-lg text-xs">
+                Cancelar
+              </Button>
+              <Button type="submit" disabled={isSavingTaxShield} className="h-11 rounded-lg text-xs font-semibold">
+                {isSavingTaxShield ? "Salvando..." : "Registrar"}
+              </Button>
+            </div>
+          </form>
         </DialogContent>
       </Dialog>
     </div>

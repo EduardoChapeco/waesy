@@ -347,6 +347,7 @@ describe("Proposal Studio Multi-Niche, Bento Grid & Workspace CRUD E2E", () => {
               insertedPayload = payload;
               return chain;
             }),
+            maybeSingle: vi.fn(async () => chain.single()),
             single: vi.fn(async () => ({
               data: insertedPayload
                 ? { id: "new-voucher-id", ...insertedPayload }

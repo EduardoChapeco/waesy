@@ -146,7 +146,28 @@ function createFlexibleMockDb(
         op.filters.push([`in:${col}`, vals]);
         return chain;
       },
+      ilike: (col: string, val: unknown) => {
+        op.filters.push([`ilike:${col}`, val]);
+        return chain;
+      },
+      is: (col: string, val: unknown) => {
+        op.filters.push([`is:${col}`, val]);
+        return chain;
+      },
+      not: (col: string, operator: string, val: unknown) => {
+        op.filters.push([`not:${col}:${operator}`, val]);
+        return chain;
+      },
       gt: () => chain,
+      gte: (col: string, val: unknown) => {
+        op.filters.push([`gte:${col}`, val]);
+        return chain;
+      },
+      lt: () => chain,
+      lte: (col: string, val: unknown) => {
+        op.filters.push([`lte:${col}`, val]);
+        return chain;
+      },
       order: () => chain,
       limit: () => chain,
       single: () => resolveNow(),

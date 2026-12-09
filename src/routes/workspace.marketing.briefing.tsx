@@ -21,6 +21,9 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { getBrandBriefing, saveBrandBriefing, generateBrandBriefingWithAI, type BrandBriefingDTO } from "@/services/studio.functions";
 import { getStoreSettings } from "@/services/store.functions";
+import { getCompanyAiContextSummary } from "@/services/company-ai-context.functions";
+import type { CompanyAiContextSummaryDTO } from "@/lib/ai/niche-strategic-scopes";
+import { CompanyAiContextBar } from "@/components/marketing/company-ai-context-bar";
 
 // ── Rota ─────────────────────────────────────────────────────────────────────
 export const Route = createFileRoute("/workspace/marketing/briefing")({
@@ -29,14 +32,21 @@ export const Route = createFileRoute("/workspace/marketing/briefing")({
   }),
   loader: async () => {
     try {
-    const [store, briefing] = await Promise.all([
-      getStoreSettings().catch(() => null),
-      getBrandBriefing().catch(() => null),
-    ]);
-    return { store, briefing };
+      const [store, briefing] = await Promise.all([
+        getStoreSettings().catch(() => null),
+        getBrandBriefing().catch(() => null),
+      ]);
+      const contextSummary = (store as any)?.id
+        ? await getCompanyAiContextSummary({ data: { storeId: (store as any).id } }).catch(() => null)
+        : null;
+      return { store, briefing, contextSummary };
     } catch (err) {
       console.error("[loader:workspace.marketing.briefing] Unhandled loader error:", err);
-      return { store: null, briefing: null };
+      return {
+        store: null,
+        briefing: null,
+        contextSummary: null as CompanyAiContextSummaryDTO | null,
+      };
     }
   },
   component: BrandBriefingPage,
@@ -228,20 +238,30 @@ function SectionCard({
 
 // ── Componente principal ──────────────────────────────────────────────────────
 export function BrandBriefingPage() {
-  const { briefing: initialBriefing } = ((Route.useLoaderData?.() as any) || {});
+  const { store, briefing: initialBriefing, contextSummary: initialContextSummary } =
+    ((Route.useLoaderData?.() as any) || {});
 
   const [form, setForm] = useState<BriefingForm>(EMPTY_FORM);
   const [isSaving, setIsSaving] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
 
-  // Deserializa JSONB do banco → form plano (lógica do satélite)
+  // Deserializa JSONB do banco → form plano + pré-preenchimento do cadastro da empresa
   useEffect(() => {
     if (!initialBriefing) {
-      setForm(EMPTY_FORM);
+      setForm({
+        ...EMPTY_FORM,
+        company_name: (store as any)?.name || "",
+        segment: initialContextSummary?.nicheLabel || (store as any)?.segment || "",
+      });
       return;
     }
-    setForm(dbToForm(initialBriefing as Record<string, any>));
-  }, [initialBriefing]);
+    const parsed = dbToForm(initialBriefing as Record<string, any>);
+    setForm({
+      ...parsed,
+      company_name: parsed.company_name || (store as any)?.name || "",
+      segment: parsed.segment || initialContextSummary?.nicheLabel || (store as any)?.segment || "",
+    });
+  }, [initialBriefing, store, initialContextSummary]);
 
   const updateForm = (updates: Partial<BriefingForm>) => {
     const next = { ...form, ...updates };
@@ -286,10 +306,14 @@ export function BrandBriefingPage() {
       if (result) {
         const nextForm: BriefingForm = {
           ...form,
+          tagline: result.tagline || form.tagline,
           brand_dna: result.brand_dna || form.brand_dna,
           tone_of_voice: result.tone_of_voice || form.tone_of_voice,
+          target_audience: result.target_audience || form.target_audience,
+          brand_personality: result.brand_personality || form.brand_personality,
           main_differentials: result.main_differentials || form.main_differentials,
           value_proposition: result.value_proposition || form.value_proposition,
+          avoid_topics: result.avoid_topics || form.avoid_topics,
           content_pillars: Array.isArray(result.content_pillars)
             ? result.content_pillars
             : form.content_pillars,
@@ -408,6 +432,11 @@ export function BrandBriefingPage() {
             </div>
           </div>
         </div>
+      </div>
+
+      {/* ── CONTEXTO EMPRESARIAL PARA IA ── */}
+      <div className="w-full px-0 sm:px-4 md:px-0 pt-5">
+        <CompanyAiContextBar summary={initialContextSummary || null} />
       </div>
 
       {/* ── LAYOUT PRINCIPAL: Editor + Painel Radar ── */}

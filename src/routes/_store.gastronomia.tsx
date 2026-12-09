@@ -219,7 +219,7 @@ function GastronomiaVerticalPage() {
   if (surfaceExperience?.mode === "omni_published" && surfaceExperience.document) {
     const live = surfaceExperience.liveData || {};
     return (
-      <main className="min-h-screen bg-background">
+      <main className="min-h-dvh bg-background">
         <OmniPageRenderer
           document={surfaceExperience.document}
           products={live.products?.length ? live.products : catalogProducts || []}

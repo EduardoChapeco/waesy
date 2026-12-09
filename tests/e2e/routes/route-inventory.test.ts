@@ -13,7 +13,7 @@ import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 
-describe("Platform Route Inventory (446 Routes)", () => {
+describe("Platform Route Inventory (497 Routes)", () => {
   const routesDir = path.resolve(process.cwd(), "src/routes");
   const allEntries = fs.readdirSync(routesDir);
 
@@ -29,20 +29,20 @@ describe("Platform Route Inventory (446 Routes)", () => {
     (f) => !f.includes(".test.") && !f.includes(".spec.")
   );
 
-  it("audits total platform route inventory to match exactly 492 route source files", () => {
-    // Inventory Master canonical route source file count (+4 DEC-593/DEC-599 routes: email automations/inbound, instagram webhook, workspace email)
-    expect(allRouteSourceFiles.length).toBe(492);
-    expect(routePages.length).toBe(490);
+  it("audits total platform route inventory to match exactly 497 route source files", () => {
+    // Inventory Master canonical route source file count (+5 routes incl. workspace.noticias.$id.tsx, workspace.turismo.vouchers.$id.tsx)
+    expect(allRouteSourceFiles.length).toBe(497);
+    expect(routePages.length).toBe(495);
   });
 
-  it("verifies workspace operational management routes (206 operational routes + receipt route)", () => {
+  it("verifies workspace operational management routes (209 operational routes + receipt route)", () => {
     const workspaceRoutes = allRouteSourceFiles.filter(
       (f) => f.startsWith("workspace.") || f.startsWith("workspace_")
     );
-    expect(workspaceRoutes.length).toBe(207);
-    // 206 operational routes + 1 standalone receipt route
+    expect(workspaceRoutes.length).toBe(210);
+    // 209 operational routes + 1 standalone receipt route
     const operationalRoutes = workspaceRoutes.filter((f) => f.startsWith("workspace."));
-    expect(operationalRoutes.length).toBe(206);
+    expect(operationalRoutes.length).toBe(209);
   });
 
   it("verifies public store and vitrine routes (171 route files)", () => {
@@ -82,6 +82,8 @@ describe("Platform Route Inventory (446 Routes)", () => {
       "workspace.agenda.index.tsx",
       "workspace.pedidos.index.tsx",
       "workspace.tarefas.tsx",
+      "workspace.noticias.$id.tsx",
+      "workspace.turismo.vouchers.$id.tsx",
       "_store.destaques.$slug.tsx",
       "__root.tsx",
     ];

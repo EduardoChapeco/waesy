@@ -253,7 +253,17 @@ function StoreLayout() {
         window.document.cookie.includes("waesy_pwa_mode=workspace") ||
         Boolean(activeSession?.user?.user_metadata?.is_staff_account);
 
-      if (isWorkspacePwa && (path === "/" || path === "")) {
+      const isAllowedInWorkspacePwa =
+        path.startsWith("/entrar") ||
+        path.startsWith("/painel") ||
+        path.startsWith("/workspace") ||
+        path.startsWith("/termos") ||
+        path.startsWith("/privacidade") ||
+        path.startsWith("/ajuda") ||
+        path.startsWith("/app/") ||
+        path.startsWith("/perfil-da-loja");
+
+      if (isWorkspacePwa && !isAllowedInWorkspacePwa) {
         window.location.replace("/workspace");
         return;
       }

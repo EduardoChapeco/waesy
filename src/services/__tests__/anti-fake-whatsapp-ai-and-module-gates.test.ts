@@ -192,7 +192,12 @@ describe("Anti-Fake SSOT: WhatsApp Connection, Module Gates & Omnichannel AI Hon
           },
         ],
       });
-      const staffIdentity = { id: "user-1", role: "owner", store_id: "store-free" };
+      const staffIdentity = {
+        id: "user-1",
+        role: "owner",
+        store_id: "store-free",
+        memberships: [{ store_id: "store-free", role: "owner" }],
+      };
 
       await expect(
         requireStoreModuleAccess("module_omnichannel_whatsapp", "store-free", { db, identity: staffIdentity }),
@@ -242,7 +247,12 @@ describe("Anti-Fake SSOT: WhatsApp Connection, Module Gates & Omnichannel AI Hon
           },
         ],
       });
-      const staffIdentity = { id: "user-2", role: "owner", store_id: "store-ent" };
+      const staffIdentity = {
+        id: "user-2",
+        role: "owner",
+        store_id: "store-ent",
+        memberships: [{ store_id: "store-ent", role: "owner" }],
+      };
       const res = await requireStoreModuleAccess("module_omnichannel_whatsapp", "store-ent", {
         db,
         identity: staffIdentity,

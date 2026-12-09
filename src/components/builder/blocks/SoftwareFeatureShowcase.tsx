@@ -44,7 +44,7 @@ const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
   Smartphone,
   Laptop,
   Flame,
-  Sparkles: Layers,
+  SlidersHorizontal: Layers,
 };
 
 export const SoftwareFeatureShowcase: React.FC<SoftwareFeatureShowcaseProps> = ({

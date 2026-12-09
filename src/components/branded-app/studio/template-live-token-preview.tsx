@@ -28,6 +28,8 @@ export type BrandedAppVerticalPresetId =
   | "ecommerce_retail"
   | "auto_workshop"
   | "real_estate"
+  | "news_portal"
+  | "digital_magazine"
   | "standard_catalog";
 
 export interface BrandedAppVerticalPreset {
@@ -135,6 +137,32 @@ export const BRANDED_APP_VERTICAL_PRESETS: readonly BrandedAppVerticalPreset[] =
     headingFont: "Georgia, serif",
     bodyFont: "Inter, sans-serif",
     sectionsSummary: ["Imóveis", "Estrutura", "Visitas"],
+  },
+  {
+    id: "news_portal",
+    baseTemplateId: "news_portal",
+    studioTemplateId: "template_editorial_news",
+    label: "Portal de Notícias",
+    tag: "Jornal & Redação",
+    accentHex: TOKEN_HEX.neutral900,
+    surfaceHex: TOKEN_HEX.white,
+    textHex: TOKEN_HEX.neutral900,
+    headingFont: "Georgia, serif",
+    bodyFont: "Inter, sans-serif",
+    sectionsSummary: ["Breaking", "Feed", "Revista"],
+  },
+  {
+    id: "digital_magazine",
+    baseTemplateId: "digital_magazine",
+    studioTemplateId: "template_editorial_news",
+    label: "Revista Digital",
+    tag: "Edição Mensal",
+    accentHex: TOKEN_HEX.amber700,
+    surfaceHex: TOKEN_HEX.neutral50,
+    textHex: TOKEN_HEX.neutral900,
+    headingFont: "Georgia, serif",
+    bodyFont: "Georgia, serif",
+    sectionsSummary: ["Capa", "Sumário", "Edições"],
   },
   {
     id: "standard_catalog",

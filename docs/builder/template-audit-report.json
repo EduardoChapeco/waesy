@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-12-07T21:47:58.309Z",
+  "generatedAt": "2026-12-09T18:05:53.585Z",
   "summary": {
-    "total": 22,
-    "passed": 7,
+    "total": 24,
+    "passed": 12,
     "warnings": 12,
-    "failed": 3,
-    "reviewRequired": 22,
+    "failed": 0,
+    "reviewRequired": 24,
     "publishableFailed": 0
   },
   "templates": [
@@ -495,120 +495,52 @@
       ]
     },
     {
+      "templateId": "template_landing_ml_partner",
+      "templateName": "Landing Parceiros & Conversão (Estilo Clean Wave)",
+      "status": "pass",
+      "score": 100,
+      "findings": [],
+      "metrics": {
+        "blockCount": 7,
+        "serializedBytes": 3532,
+        "imageReferences": 0,
+        "externalImageReferences": 0,
+        "assetsWithProvenance": 0
+      },
+      "limitations": [
+        "Auditoria de performance é estática: não executa navegador, rede, Lighthouse nem mede LCP/INP/CLS/TTFB.",
+        "Contraste só é calculado quando foreground e background são cores hex opacas explícitas; gradientes e imagens exigem revisão visual.",
+        "Metadados fornecidos pelo usuário/provedor são evidência de provenance, não uma opinião jurídica sobre licença."
+      ]
+    },
+    {
+      "templateId": "template_landing_weasy_saas",
+      "templateName": "Landing SaaS & Loja Clean (Estilo Modular)",
+      "status": "pass",
+      "score": 100,
+      "findings": [],
+      "metrics": {
+        "blockCount": 7,
+        "serializedBytes": 2883,
+        "imageReferences": 0,
+        "externalImageReferences": 0,
+        "assetsWithProvenance": 0
+      },
+      "limitations": [
+        "Auditoria de performance é estática: não executa navegador, rede, Lighthouse nem mede LCP/INP/CLS/TTFB.",
+        "Contraste só é calculado quando foreground e background são cores hex opacas explícitas; gradientes e imagens exigem revisão visual.",
+        "Metadados fornecidos pelo usuário/provedor são evidência de provenance, não uma opinião jurídica sobre licença."
+      ]
+    },
+    {
       "templateId": "pilot_gastronomy_orders",
       "templateName": "Gastronomia — Cardápio, pedido e reserva",
-      "status": "fail",
-      "score": 0,
-      "findings": [
-        {
-          "ruleId": "CONTENT_PLACEHOLDER_UNRESOLVED",
-          "category": "content",
-          "severity": "error",
-          "path": "blocks[0].config.title",
-          "message": "Texto placeholder permanece no documento. Preencha com informação real ou remova a seção antes de publicar."
-        },
-        {
-          "ruleId": "CONTENT_PLACEHOLDER_UNRESOLVED",
-          "category": "content",
-          "severity": "error",
-          "path": "blocks[0].config.subtitle",
-          "message": "Texto placeholder permanece no documento. Preencha com informação real ou remova a seção antes de publicar."
-        },
-        {
-          "ruleId": "CONTENT_PLACEHOLDER_UNRESOLVED",
-          "category": "content",
-          "severity": "error",
-          "path": "blocks[1].config.cells[0].title",
-          "message": "Texto placeholder permanece no documento. Preencha com informação real ou remova a seção antes de publicar."
-        },
-        {
-          "ruleId": "CONTENT_PLACEHOLDER_UNRESOLVED",
-          "category": "content",
-          "severity": "error",
-          "path": "blocks[1].config.cells[0].description",
-          "message": "Texto placeholder permanece no documento. Preencha com informação real ou remova a seção antes de publicar."
-        },
-        {
-          "ruleId": "CONTENT_PLACEHOLDER_UNRESOLVED",
-          "category": "content",
-          "severity": "error",
-          "path": "blocks[1].config.cells[1].title",
-          "message": "Texto placeholder permanece no documento. Preencha com informação real ou remova a seção antes de publicar."
-        },
-        {
-          "ruleId": "CONTENT_PLACEHOLDER_UNRESOLVED",
-          "category": "content",
-          "severity": "error",
-          "path": "blocks[1].config.cells[1].description",
-          "message": "Texto placeholder permanece no documento. Preencha com informação real ou remova a seção antes de publicar."
-        },
-        {
-          "ruleId": "CONTENT_PLACEHOLDER_UNRESOLVED",
-          "category": "content",
-          "severity": "error",
-          "path": "blocks[1].config.cells[2].title",
-          "message": "Texto placeholder permanece no documento. Preencha com informação real ou remova a seção antes de publicar."
-        },
-        {
-          "ruleId": "CONTENT_PLACEHOLDER_UNRESOLVED",
-          "category": "content",
-          "severity": "error",
-          "path": "blocks[1].config.cells[2].description",
-          "message": "Texto placeholder permanece no documento. Preencha com informação real ou remova a seção antes de publicar."
-        },
-        {
-          "ruleId": "CONTENT_PLACEHOLDER_UNRESOLVED",
-          "category": "content",
-          "severity": "error",
-          "path": "blocks[2].config.items[0].title",
-          "message": "Texto placeholder permanece no documento. Preencha com informação real ou remova a seção antes de publicar."
-        },
-        {
-          "ruleId": "CONTENT_PLACEHOLDER_UNRESOLVED",
-          "category": "content",
-          "severity": "error",
-          "path": "blocks[2].config.items[0].caption",
-          "message": "Texto placeholder permanece no documento. Preencha com informação real ou remova a seção antes de publicar."
-        },
-        {
-          "ruleId": "CONTENT_PLACEHOLDER_UNRESOLVED",
-          "category": "content",
-          "severity": "error",
-          "path": "blocks[2].config.items[1].title",
-          "message": "Texto placeholder permanece no documento. Preencha com informação real ou remova a seção antes de publicar."
-        },
-        {
-          "ruleId": "CONTENT_PLACEHOLDER_UNRESOLVED",
-          "category": "content",
-          "severity": "error",
-          "path": "blocks[2].config.items[1].caption",
-          "message": "Texto placeholder permanece no documento. Preencha com informação real ou remova a seção antes de publicar."
-        },
-        {
-          "ruleId": "CONTENT_PLACEHOLDER_UNRESOLVED",
-          "category": "content",
-          "severity": "error",
-          "path": "blocks[3].config.items[0].answer",
-          "message": "Texto placeholder permanece no documento. Preencha com informação real ou remova a seção antes de publicar."
-        },
-        {
-          "ruleId": "CONTENT_PLACEHOLDER_UNRESOLVED",
-          "category": "content",
-          "severity": "error",
-          "path": "blocks[3].config.items[1].answer",
-          "message": "Texto placeholder permanece no documento. Preencha com informação real ou remova a seção antes de publicar."
-        },
-        {
-          "ruleId": "CONTENT_PLACEHOLDER_UNRESOLVED",
-          "category": "content",
-          "severity": "error",
-          "path": "blocks[3].config.items[2].answer",
-          "message": "Texto placeholder permanece no documento. Preencha com informação real ou remova a seção antes de publicar."
-        }
-      ],
+      "status": "pass",
+      "score": 100,
+      "findings": [],
       "metrics": {
         "blockCount": 5,
-        "serializedBytes": 2647,
+        "serializedBytes": 3060,
         "imageReferences": 0,
         "externalImageReferences": 0,
         "assetsWithProvenance": 0
@@ -622,118 +554,12 @@
     {
       "templateId": "pilot_wellness_booking",
       "templateName": "Bem-estar — Serviços e agendamento",
-      "status": "fail",
-      "score": 0,
-      "findings": [
-        {
-          "ruleId": "CONTENT_PLACEHOLDER_UNRESOLVED",
-          "category": "content",
-          "severity": "error",
-          "path": "blocks[0].config.title",
-          "message": "Texto placeholder permanece no documento. Preencha com informação real ou remova a seção antes de publicar."
-        },
-        {
-          "ruleId": "CONTENT_PLACEHOLDER_UNRESOLVED",
-          "category": "content",
-          "severity": "error",
-          "path": "blocks[0].config.subtitle",
-          "message": "Texto placeholder permanece no documento. Preencha com informação real ou remova a seção antes de publicar."
-        },
-        {
-          "ruleId": "CONTENT_PLACEHOLDER_UNRESOLVED",
-          "category": "content",
-          "severity": "error",
-          "path": "blocks[1].config.cells[0].title",
-          "message": "Texto placeholder permanece no documento. Preencha com informação real ou remova a seção antes de publicar."
-        },
-        {
-          "ruleId": "CONTENT_PLACEHOLDER_UNRESOLVED",
-          "category": "content",
-          "severity": "error",
-          "path": "blocks[1].config.cells[0].description",
-          "message": "Texto placeholder permanece no documento. Preencha com informação real ou remova a seção antes de publicar."
-        },
-        {
-          "ruleId": "CONTENT_PLACEHOLDER_UNRESOLVED",
-          "category": "content",
-          "severity": "error",
-          "path": "blocks[1].config.cells[1].title",
-          "message": "Texto placeholder permanece no documento. Preencha com informação real ou remova a seção antes de publicar."
-        },
-        {
-          "ruleId": "CONTENT_PLACEHOLDER_UNRESOLVED",
-          "category": "content",
-          "severity": "error",
-          "path": "blocks[1].config.cells[1].description",
-          "message": "Texto placeholder permanece no documento. Preencha com informação real ou remova a seção antes de publicar."
-        },
-        {
-          "ruleId": "CONTENT_PLACEHOLDER_UNRESOLVED",
-          "category": "content",
-          "severity": "error",
-          "path": "blocks[1].config.cells[2].title",
-          "message": "Texto placeholder permanece no documento. Preencha com informação real ou remova a seção antes de publicar."
-        },
-        {
-          "ruleId": "CONTENT_PLACEHOLDER_UNRESOLVED",
-          "category": "content",
-          "severity": "error",
-          "path": "blocks[1].config.cells[2].description",
-          "message": "Texto placeholder permanece no documento. Preencha com informação real ou remova a seção antes de publicar."
-        },
-        {
-          "ruleId": "CONTENT_PLACEHOLDER_UNRESOLVED",
-          "category": "content",
-          "severity": "error",
-          "path": "blocks[2].config.items[0].title",
-          "message": "Texto placeholder permanece no documento. Preencha com informação real ou remova a seção antes de publicar."
-        },
-        {
-          "ruleId": "CONTENT_PLACEHOLDER_UNRESOLVED",
-          "category": "content",
-          "severity": "error",
-          "path": "blocks[2].config.items[0].caption",
-          "message": "Texto placeholder permanece no documento. Preencha com informação real ou remova a seção antes de publicar."
-        },
-        {
-          "ruleId": "CONTENT_PLACEHOLDER_UNRESOLVED",
-          "category": "content",
-          "severity": "error",
-          "path": "blocks[2].config.items[1].title",
-          "message": "Texto placeholder permanece no documento. Preencha com informação real ou remova a seção antes de publicar."
-        },
-        {
-          "ruleId": "CONTENT_PLACEHOLDER_UNRESOLVED",
-          "category": "content",
-          "severity": "error",
-          "path": "blocks[2].config.items[1].caption",
-          "message": "Texto placeholder permanece no documento. Preencha com informação real ou remova a seção antes de publicar."
-        },
-        {
-          "ruleId": "CONTENT_PLACEHOLDER_UNRESOLVED",
-          "category": "content",
-          "severity": "error",
-          "path": "blocks[3].config.items[0].answer",
-          "message": "Texto placeholder permanece no documento. Preencha com informação real ou remova a seção antes de publicar."
-        },
-        {
-          "ruleId": "CONTENT_PLACEHOLDER_UNRESOLVED",
-          "category": "content",
-          "severity": "error",
-          "path": "blocks[3].config.items[1].answer",
-          "message": "Texto placeholder permanece no documento. Preencha com informação real ou remova a seção antes de publicar."
-        },
-        {
-          "ruleId": "CONTENT_PLACEHOLDER_UNRESOLVED",
-          "category": "content",
-          "severity": "error",
-          "path": "blocks[3].config.items[2].answer",
-          "message": "Texto placeholder permanece no documento. Preencha com informação real ou remova a seção antes de publicar."
-        }
-      ],
+      "status": "pass",
+      "score": 100,
+      "findings": [],
       "metrics": {
         "blockCount": 5,
-        "serializedBytes": 2682,
+        "serializedBytes": 3055,
         "imageReferences": 0,
         "externalImageReferences": 0,
         "assetsWithProvenance": 0
@@ -747,90 +573,12 @@
     {
       "templateId": "pilot_creator_course_enrollment",
       "templateName": "Criadores — Curso, mentoria e inscrição",
-      "status": "fail",
-      "score": 0,
-      "findings": [
-        {
-          "ruleId": "CONTENT_PLACEHOLDER_UNRESOLVED",
-          "category": "content",
-          "severity": "error",
-          "path": "blocks[0].config.title",
-          "message": "Texto placeholder permanece no documento. Preencha com informação real ou remova a seção antes de publicar."
-        },
-        {
-          "ruleId": "CONTENT_PLACEHOLDER_UNRESOLVED",
-          "category": "content",
-          "severity": "error",
-          "path": "blocks[0].config.subtitle",
-          "message": "Texto placeholder permanece no documento. Preencha com informação real ou remova a seção antes de publicar."
-        },
-        {
-          "ruleId": "CONTENT_PLACEHOLDER_UNRESOLVED",
-          "category": "content",
-          "severity": "error",
-          "path": "blocks[1].config.cells[0].title",
-          "message": "Texto placeholder permanece no documento. Preencha com informação real ou remova a seção antes de publicar."
-        },
-        {
-          "ruleId": "CONTENT_PLACEHOLDER_UNRESOLVED",
-          "category": "content",
-          "severity": "error",
-          "path": "blocks[1].config.cells[0].description",
-          "message": "Texto placeholder permanece no documento. Preencha com informação real ou remova a seção antes de publicar."
-        },
-        {
-          "ruleId": "CONTENT_PLACEHOLDER_UNRESOLVED",
-          "category": "content",
-          "severity": "error",
-          "path": "blocks[1].config.cells[1].title",
-          "message": "Texto placeholder permanece no documento. Preencha com informação real ou remova a seção antes de publicar."
-        },
-        {
-          "ruleId": "CONTENT_PLACEHOLDER_UNRESOLVED",
-          "category": "content",
-          "severity": "error",
-          "path": "blocks[1].config.cells[1].description",
-          "message": "Texto placeholder permanece no documento. Preencha com informação real ou remova a seção antes de publicar."
-        },
-        {
-          "ruleId": "CONTENT_PLACEHOLDER_UNRESOLVED",
-          "category": "content",
-          "severity": "error",
-          "path": "blocks[1].config.cells[2].title",
-          "message": "Texto placeholder permanece no documento. Preencha com informação real ou remova a seção antes de publicar."
-        },
-        {
-          "ruleId": "CONTENT_PLACEHOLDER_UNRESOLVED",
-          "category": "content",
-          "severity": "error",
-          "path": "blocks[1].config.cells[2].description",
-          "message": "Texto placeholder permanece no documento. Preencha com informação real ou remova a seção antes de publicar."
-        },
-        {
-          "ruleId": "CONTENT_PLACEHOLDER_UNRESOLVED",
-          "category": "content",
-          "severity": "error",
-          "path": "blocks[2].config.items[0].answer",
-          "message": "Texto placeholder permanece no documento. Preencha com informação real ou remova a seção antes de publicar."
-        },
-        {
-          "ruleId": "CONTENT_PLACEHOLDER_UNRESOLVED",
-          "category": "content",
-          "severity": "error",
-          "path": "blocks[2].config.items[1].answer",
-          "message": "Texto placeholder permanece no documento. Preencha com informação real ou remova a seção antes de publicar."
-        },
-        {
-          "ruleId": "CONTENT_PLACEHOLDER_UNRESOLVED",
-          "category": "content",
-          "severity": "error",
-          "path": "blocks[2].config.items[2].answer",
-          "message": "Texto placeholder permanece no documento. Preencha com informação real ou remova a seção antes de publicar."
-        }
-      ],
+      "status": "pass",
+      "score": 100,
+      "findings": [],
       "metrics": {
         "blockCount": 4,
-        "serializedBytes": 1993,
+        "serializedBytes": 2358,
         "imageReferences": 0,
         "externalImageReferences": 0,
         "assetsWithProvenance": 0

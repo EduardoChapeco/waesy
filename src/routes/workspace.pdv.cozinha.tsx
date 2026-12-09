@@ -723,7 +723,7 @@ function KitchenTicketCard({
  }[urgency];
 
  return (
- <div className="rounded-2xl bg-card overflow-hidden flex flex-col transition-colors duration-200">
+ <div className="rounded-2xl bg-card overflow-hidden min-w-0 flex flex-col transition-colors duration-200">
  {/* Topo do Ticket */}
  <div className={cn("p-3 flex justify-between items-center", headerUrgencyClass)}>
  <div className="flex items-center gap-2">

@@ -1713,27 +1713,40 @@ export const listSupervisionDashboardMetrics = createServerFn({ method: "GET" })
 
 
 // ── OPERAÇÕES CANÔNICAS DE ATENDIMENTO AO CLIENTE (UNIFICADAS) ──
-export const listAdminTickets = createServerFn({ method: "GET" }).handler(async () => {
-  const supabase = getServerClient();
-  const identity = await getServerIdentity();
-  assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support"]);
+export const listAdminTickets = createServerFn({ method: "GET" })
+  .validator(z.object({ store_id: z.string().uuid().optional() }).optional())
+  .handler(async ({ data }) => {
+    const supabase = getServerClient();
+    const identity = await getServerIdentity();
+    const targetStoreId = data?.store_id || identity.store_id;
+    assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support"], targetStoreId);
 
-  const { data: tickets, error } = await supabase
-    .from("support_tickets")
-    .select(
-      "id, customer_id, subject, status, context_type, context_id, created_at, updated_at, profiles:customer_id(full_name, email, phone)",
-    )
-    .eq("store_id", identity.store_id)
-    .order("updated_at", { ascending: false });
+    let query = supabase
+      .from("support_tickets")
+      .select(
+        "id, customer_id, subject, status, context_type, context_id, created_at, updated_at, profiles:customer_id(full_name, email, phone)",
+      )
+      .order("updated_at", { ascending: false });
 
-  if (error || !tickets) return [];
+    if (targetStoreId) {
+      query = query.eq("store_id", targetStoreId);
+    } else if (!identity.isPlatformAdmin) {
+      throw new Error("Loja não identificada para listar tickets.");
+    }
 
-  return tickets.map((t: any) => ({
-    ...t,
-    customerName: t.profiles?.full_name || "Cliente",
-    customerEmail: t.profiles?.email || "",
-  }));
-});
+    const { data: tickets, error } = await query;
+
+    if (error) {
+      console.error("[support-tickets] listAdminTickets error:", error.message);
+      throw new Error(`Erro ao listar tickets administrativos: ${error.message}`);
+    }
+
+    return (tickets || []).map((t: any) => ({
+      ...t,
+      customerName: t.profiles?.full_name || "Cliente",
+      customerEmail: t.profiles?.email || "",
+    }));
+  });
 
 export const listCustomerTickets = createServerFn({ method: "GET" }).handler(async () => {
   const supabase = getServerClient();

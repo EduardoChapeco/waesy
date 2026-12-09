@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Layers,
-  Sparkles,
+  SlidersHorizontal,
   Plus,
   Flame,
   CheckCircle2,
@@ -234,7 +234,7 @@ export default function WorkspaceMatchTimeStudioPage() {
             {isGeneratingBatch ? (
               <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
             ) : (
-              <Sparkles className="size-4 text-primary" />
+              <SlidersHorizontal className="size-4 text-primary" />
             )}
             Gerar Perguntas IA
           </Button>

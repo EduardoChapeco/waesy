@@ -5,7 +5,6 @@
 
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import * as crypto from "crypto";
 import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity } from "@/lib/server-access";
 import { executeAiCoreGateway } from "./ai-core-gateway.functions";
@@ -74,11 +73,30 @@ export interface CopilotChatArtifactRecord {
  * Gera um vetor de 1536 dimensões normalizado por norma L2 a partir do texto.
  * Utilizado para persistência e indexação no pgvector tanto em dev como em produção.
  */
+function deterministicBytes32(input: string): Uint8Array {
+  const bytes = new Uint8Array(32);
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let k = 0; k < input.length; k++) {
+    const ch = input.charCodeAt(k);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= ch + k;
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  for (let j = 0; j < 32; j++) {
+    h1 = Math.imul(h1 ^ (h1 >>> 13), 0x85ebca6b + j);
+    h2 = Math.imul(h2 ^ (h2 >>> 15), 0xc2b2ae35 + j);
+    bytes[j] = ((h1 ^ h2) >>> ((j % 4) * 8)) & 0xff;
+  }
+  return bytes;
+}
+
 export function generateDeterministicEmbedding(text: string, dimensions = 1536): number[] {
   const normalized = text.toLowerCase().trim();
   const vector = new Float64Array(dimensions);
   
-  // Utiliza hash SHA-256 e PRNG pseudo-aleatório determinístico por token
+  // Utiliza hash determinístico puro (compatível com browser e edge worker)
   const tokens = normalized.split(/\s+/).filter(Boolean);
   if (tokens.length === 0) {
     tokens.push("empty");
@@ -86,7 +104,7 @@ export function generateDeterministicEmbedding(text: string, dimensions = 1536):
 
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i];
-    const hash = crypto.createHash("sha256").update(`${token}_${i}`).digest();
+    const hash = deterministicBytes32(`${token}_${i}`);
     for (let j = 0; j < 32 && j < dimensions; j++) {
       const idx = (hash[j] * 47 + j * 31) % dimensions;
       vector[idx] += (hash[j] - 128) / 128.0;
@@ -655,7 +673,7 @@ export async function assembleHierarchicalCopilotContext(params: {
   memoryChunksCount: number;
 }> {
   const db = getServerClient();
-  const [brandRes, storeLayersRes, personalLongTerm] = await Promise.all([
+  const [brandRes, storeLayersRes, personalLongTerm, storeDnaBriefRes] = await Promise.all([
     params.storeId
       ? Promise.resolve(
           db
@@ -680,6 +698,22 @@ export async function assembleHierarchicalCopilotContext(params: {
       profileId: params.profileId,
       currentPrompt: params.currentPrompt,
     }),
+    params.storeId
+      ? (async () => {
+          try {
+            const { buildOperationalStoreAiBrief } = await import("@/services/store-knowledge.server");
+            return await buildOperationalStoreAiBrief({
+              db,
+              storeId: params.storeId!,
+              queryText: params.currentPrompt,
+              includeRag: Boolean(params.currentPrompt?.trim()),
+              maxRagChunks: 3,
+            });
+          } catch {
+            return null;
+          }
+        })()
+      : Promise.resolve(null),
   ]);
 
   const sections: string[] = [];
@@ -688,7 +722,7 @@ export async function assembleHierarchicalCopilotContext(params: {
     ? (storeLayersRes as any).data
     : [];
 
-  if (brand || companyLayers.length > 0) {
+  if (brand || companyLayers.length > 0 || storeDnaBriefRes?.brandVoiceText) {
     const brandLines: string[] = [];
     if (brand) {
       brandLines.push(
@@ -702,6 +736,8 @@ export async function assembleHierarchicalCopilotContext(params: {
           `Exemplos aprovados da marca: ${brand.approved_examples.slice(0, 2).map((ex: unknown) => String(ex)).join(" | ")}`,
         );
       }
+    } else if (storeDnaBriefRes?.brandVoiceText) {
+      brandLines.push(storeDnaBriefRes.brandVoiceText);
     }
     for (const layer of companyLayers) {
       brandLines.push(
@@ -709,6 +745,20 @@ export async function assembleHierarchicalCopilotContext(params: {
       );
     }
     sections.push(`<COMPANY_POLICY_AND_BRAND_VOICE>\n${brandLines.join("\n")}\n</COMPANY_POLICY_AND_BRAND_VOICE>`);
+  }
+
+  if (storeDnaBriefRes && (storeDnaBriefRes.knowledgeDirectives || storeDnaBriefRes.policiesText || storeDnaBriefRes.ragHits.length > 0)) {
+    const kbLines = [
+      storeDnaBriefRes.workingHoursText ? `Horários: ${storeDnaBriefRes.workingHoursText}` : null,
+      storeDnaBriefRes.policiesText || null,
+      storeDnaBriefRes.knowledgeDirectives || null,
+      storeDnaBriefRes.ragHits.length > 0
+        ? `Trechos RAG relevantes:\n${storeDnaBriefRes.ragHits.map((h) => `- [${h.document_title}] ${h.content.slice(0, 350)}`).join("\n")}`
+        : null,
+    ].filter(Boolean);
+    if (kbLines.length > 0) {
+      sections.push(`<COMPANY_KNOWLEDGE_BASE>\n${kbLines.join("\n\n")}\n</COMPANY_KNOWLEDGE_BASE>`);
+    }
   }
 
   if (params.projectContextBlock?.trim()) {

@@ -4,6 +4,7 @@ import {
   computeCortex360DynamicPrice,
   computeGoatGravitationalAccessibility,
   computeRegionalTamSamSom,
+  findKnownCityCoordinates,
   generateCatchmentRingsFeatureCollection,
   generateIsochronePolygonGeoJSON,
   type GeoPointOfInterest,
@@ -159,6 +160,14 @@ describe("Geomarketing Spatial Engine & Cortex 360 Econometrics (Pilar 2)", () =
 
       expect(res.dynamicPriceCents).toBeLessThan(6000);
       expect(res.multiplier).toBeLessThan(1.0);
+    });
+  });
+
+  describe("findKnownCityCoordinates", () => {
+    it("retorna null para string vazia ou município desconhecido", () => {
+      expect(findKnownCityCoordinates("")).toBeNull();
+      expect(findKnownCityCoordinates("Cidade Inexistente XYZ")).toBeNull();
+      expect(findKnownCityCoordinates("São Miguel do Oeste")?.state).toBe("SC");
     });
   });
 });

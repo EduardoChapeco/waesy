@@ -499,7 +499,21 @@ export const updateQuoteStatus = createServerFn({ method: "POST" })
 export const approveQuote = createServerFn({ method: "POST" })
  .validator(withDataPayload(z.object({ quote_id: z.string().uuid() })))
  .handler(async ({ data }) => {
+ const identity = await getServerIdentity();
+ assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
+
  const db = getServerClient();
+ const { data: existingQuote, error: lookupError } = await db
+   .from("quotes")
+   .select("id, store_id")
+   .eq("id", data.quote_id)
+   .eq("store_id", identity.store_id)
+   .maybeSingle();
+
+ if (lookupError || !existingQuote || existingQuote.store_id !== identity.store_id) {
+   throw new Error("Orçamento não encontrado ou pertence a outra empresa.");
+ }
+
  const { data: result, error } = await db.rpc("approve_quote", {
  p_quote_id: data.quote_id,
  });

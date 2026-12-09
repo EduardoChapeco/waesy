@@ -57,6 +57,16 @@ export const CreateQuickOrderSchema = z.object({
 
 export type CreateQuickOrderInput = z.infer<typeof CreateQuickOrderSchema>;
 
+export function resolveAuthoritativeWeightGrams(itemDetails?: string): number | null {
+  if (!itemDetails) return null;
+  const match = itemDetails.match(/(\d+(?:[.,]\d+)?)\s*(kg|g)\b/i);
+  if (!match) return null;
+  const numeric = Number(match[1].replace(",", "."));
+  if (!Number.isFinite(numeric) || numeric <= 0) return null;
+  const grams = match[2].toLowerCase() === "kg" ? Math.round(numeric * 1000) : Math.round(numeric);
+  return grams > 0 ? grams : null;
+}
+
 export function validateQuickOrderArithmetic(input: Pick<CreateQuickOrderInput, "items" | "subtotalCents">): void {
   const itemsSubtotalCents = input.items.reduce((sum, item) => {
     const expectedItemTotal = item.quantity * item.unitPriceCents;
@@ -151,13 +161,20 @@ export const createQuickOrder = createServerFn({ method: "POST" })
 
       validateQuickOrderArithmetic(input);
 
+      if (!input.productId && !input.classifiedId) {
+        return {
+          status: "error",
+          message: "Referência oficial de produto ou anúncio obrigatória para este pedido.",
+        };
+      }
+
       // 1.5 Validação Server-Side Autoritativa de Preços e Descontos no Catálogo
       let authoritativeDiscountCap = 0;
 
       if (input.productId) {
         const { data: productRow, error: prodErr } = await db
           .from("products")
-          .select("id, store_id, price_cents, status")
+          .select("id, store_id, price_cents, attributes, status")
           .eq("id", input.productId)
           .maybeSingle();
 
@@ -172,26 +189,52 @@ export const createQuickOrder = createServerFn({ method: "POST" })
         }
 
         const primaryItem = input.items[0];
-        let minAllowedUnitCents = Math.max(0, Number(productRow.price_cents) || 0);
-        if (primaryItem?.variantId) {
+        const baseProductCents = Math.max(0, Number(productRow.price_cents) || 0);
+        const resolveVariantMinCents = async (variantId?: string): Promise<number | null> => {
+          if (!variantId) return baseProductCents;
           const { data: variantRow } = await db
             .from("product_variants")
             .select("id, price_override_cents, product_id")
-            .eq("id", primaryItem.variantId)
+            .eq("id", variantId)
             .eq("product_id", productRow.id)
             .maybeSingle();
-          if (!variantRow) {
-            return { status: "error", message: "Variação de produto inválida." };
-          }
-          if (variantRow.price_override_cents != null) {
-            minAllowedUnitCents = Math.max(0, Number(variantRow.price_override_cents));
-          }
+          if (!variantRow) return null;
+          return variantRow.price_override_cents != null
+            ? Math.max(0, Number(variantRow.price_override_cents))
+            : baseProductCents;
+        };
+
+        const primaryMinCents = await resolveVariantMinCents(primaryItem?.variantId);
+        if (primaryMinCents === null) {
+          return { status: "error", message: "Variação de produto inválida." };
         }
-        if (minAllowedUnitCents > 0 && primaryItem && primaryItem.unitPriceCents < minAllowedUnitCents) {
+        if (primaryMinCents > 0 && primaryItem && primaryItem.unitPriceCents < primaryMinCents) {
           return {
             status: "error",
             message: "Preço do produto divergente do catálogo oficial.",
           };
+        }
+
+        const prodBump = ((productRow as any).attributes?.order_bump_offer || {}) as Record<string, any>;
+        for (let idx = 1; idx < input.items.length; idx++) {
+          const extraItem = input.items[idx];
+          if (extraItem.variantId) {
+            const extraMin = await resolveVariantMinCents(extraItem.variantId);
+            if (extraMin === null || extraItem.unitPriceCents < extraMin) {
+              return { status: "error", message: "Item adicional inválido ou preço adulterado." };
+            }
+          } else if (
+            idx === 1 &&
+            prodBump?.enabled &&
+            extraItem.unitPriceCents >= Math.max(0, Number(prodBump.special_price_cents || 0))
+          ) {
+            continue;
+          } else {
+            return {
+              status: "error",
+              message: "Item adicional não autorizado pelo catálogo oficial.",
+            };
+          }
         }
       } else if (input.classifiedId) {
         const { data: clsRow, error: clsErr } = await db
@@ -213,32 +256,70 @@ export const createQuickOrder = createServerFn({ method: "POST" })
         const tiers = Array.isArray(attrs.progressive_discount_tiers || attrs.discount_tiers)
           ? (attrs.progressive_discount_tiers || attrs.discount_tiers)
           : [];
-        const maxTierPct = tiers.reduce(
-          (mx: number, t: any) => Math.max(mx, Number(t?.discount_percent || t?.percent || 0)),
-          0,
-        );
-        const pixPct = input.paymentMethod === "pix" ? Number(attrs.pix_discount_percent || 0) : 0;
-        const maxAllowedPct = Math.min(90, Math.max(0, maxTierPct + pixPct));
+        const qty = primaryItem?.quantity || 1;
+        const matchingTier = [...tiers]
+          .filter((t: any) => qty >= Math.max(1, Number(t?.min_quantity || 1)))
+          .sort((a: any, b: any) => Number(b?.min_quantity || 0) - Number(a?.min_quantity || 0))[0];
 
-        if (basePriceCents > 0 && primaryItem) {
-          const isWeightMode = Boolean(attrs.fresh_pricing?.enabled) && /\d+g|\d+(?:\.\d+)?kg/i.test(primaryItem.itemDetails || "");
-          if (!isWeightMode) {
-            const minUnitAfterMaxTier = Math.floor(basePriceCents * (1 - maxTierPct / 100));
-            if (primaryItem.unitPriceCents < minUnitAfterMaxTier) {
-              return {
-                status: "error",
-                message: "Preço do anúncio inferior ao permitido pelas regras da oferta.",
-              };
-            }
+        const tierPct = matchingTier
+          ? matchingTier.discount_type === "fixed"
+            ? 0
+            : Number(matchingTier.discount_value ?? matchingTier.discount_percent ?? matchingTier.percent ?? 0)
+          : 0;
+        const tierFixedCents = matchingTier && matchingTier.discount_type === "fixed"
+          ? Math.max(0, Number(matchingTier.discount_value || 0))
+          : 0;
+
+        const pixPct = input.paymentMethod === "pix" ? Math.max(0, Number(attrs.pix_discount_percent || 0)) : 0;
+
+        const freshCfg = attrs.grocery_fresh_pricing?.supports_fresh_pricing
+          ? attrs.grocery_fresh_pricing
+          : attrs.fresh_pricing;
+        const isFreshEnabled = Boolean(freshCfg?.enabled || freshCfg?.supports_fresh_pricing);
+        const parsedWeightGrams = isFreshEnabled ? resolveAuthoritativeWeightGrams(primaryItem?.itemDetails) : null;
+
+        let effectiveAuthoritativeUnitCents = basePriceCents;
+        if (parsedWeightGrams !== null) {
+          if (parsedWeightGrams < 10) {
+            return {
+              status: "error",
+              message: "Peso mínimo inválido para venda fracionada.",
+            };
+          }
+          const pricePerKgCents = Math.max(
+            0,
+            Number(freshCfg?.price_per_kg_cents) || (basePriceCents > 0 ? basePriceCents * 2 : 0),
+          );
+          effectiveAuthoritativeUnitCents = Math.round((pricePerKgCents * parsedWeightGrams) / 1000);
+        }
+
+        if (effectiveAuthoritativeUnitCents > 0 && primaryItem) {
+          const minAfterTierPct = Math.floor(effectiveAuthoritativeUnitCents * (1 - Math.min(90, tierPct) / 100));
+          const minAllowedUnit = Math.max(0, minAfterTierPct - tierFixedCents - 2);
+          if (primaryItem.unitPriceCents < minAllowedUnit) {
+            return {
+              status: "error",
+              message: "Preço do anúncio inferior ao permitido pelas regras da oferta.",
+            };
           }
         }
-        authoritativeDiscountCap = Math.round((input.subtotalCents * maxAllowedPct) / 100) + 100;
+
+        const primarySubtotal = primaryItem ? primaryItem.totalCents : input.subtotalCents;
+        const pixCap = Math.round((primarySubtotal * Math.min(90, pixPct)) / 100);
+        const fixedOrderCap = tierPct > 0 || pixPct > 0 || tierFixedCents > 0 ? 5 : 0;
+        authoritativeDiscountCap = pixCap + fixedOrderCap;
 
         if (input.items.length > 1) {
           const bumpOffer = attrs.order_bump_offer;
+          const minBump = Math.max(0, Number(bumpOffer?.special_price_cents || 0));
+          if (!bumpOffer?.enabled || input.items.length > 2) {
+            return {
+              status: "error",
+              message: "Item adicional (order bump) inválido ou não habilitado para esta oferta.",
+            };
+          }
           const bumpItem = input.items[1];
-          const minBump = Number(bumpOffer?.special_price_cents || 0);
-          if (!bumpOffer?.enabled || (minBump > 0 && bumpItem.unitPriceCents < minBump)) {
+          if (minBump > 0 && bumpItem.unitPriceCents < minBump) {
             return {
               status: "error",
               message: "Item adicional (order bump) inválido ou valor adulterado.",

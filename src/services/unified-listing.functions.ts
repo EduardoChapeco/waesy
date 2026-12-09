@@ -11,7 +11,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
-import { getServerIdentity } from "@/lib/server-access";
+import { getServerIdentity, requirePlatformAdmin } from "@/lib/server-access";
 import { microCache } from "@/lib/cache/micro-cache";
 import {
   createListingInputSchema,
@@ -700,6 +700,7 @@ export const transitionListingStatusAction = createServerFn({ method: "POST" })
 // ---------------------------------------------------------------------------
 export const autoExpireClassifiedsJobAction = createServerFn({ method: "POST" }).handler(
   async () => {
+    await requirePlatformAdmin();
     const db = getServerClient();
     const now = new Date().toISOString();
 
@@ -739,8 +740,8 @@ export const autoExpireClassifiedsJobAction = createServerFn({ method: "POST" })
 export const moderateListingAction = createServerFn({ method: "POST" })
   .validator(moderationActionSchema)
   .handler(async ({ data }) => {
+    const identity = await requirePlatformAdmin();
     const db = getServerClient();
-    const identity = await getServerIdentity().catch(() => null);
 
     const listing = await getUnifiedListingById({ data: { id: data.listing_id, format: "json" } });
 

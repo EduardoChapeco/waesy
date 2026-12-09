@@ -774,6 +774,94 @@ export function BrandedAppSectionInspector({
           </div>
         )}
 
+        {/* Editor de Zona do Ad Server Editorial */}
+        {section.section_type === "editorial_ad_banner" && (
+          <div className="space-y-2 rounded-xl border border-border bg-muted/20 p-4">
+            <Label className="text-xs font-semibold">Zona de Anúncio (Ad Server)</Label>
+            <select
+              aria-label="Zona de Anúncio"
+              value={String(section.config?.adZone || "portal_top_billboard")}
+              onChange={(e) => updateConfig({ adZone: e.target.value })}
+              className="h-11 min-h-11 w-full rounded-xl border border-input bg-background px-3 text-xs text-foreground"
+            >
+              <option value="portal_top_billboard">Superbanner Topo</option>
+              <option value="breaking_rail_card">Destaque Giro Rápido</option>
+              <option value="feed_in_stream">Patrocinado no Feed</option>
+              <option value="sidebar_sticky">Mídia Lateral</option>
+              <option value="article_inline_mid">Publicidade no Texto</option>
+              <option value="article_footer_cta">Rodapé Comercial</option>
+              <option value="builder_custom_slot">Espaço Promocional Livre</option>
+            </select>
+          </div>
+        )}
+
+        {/* Editor de Seções da Revista Digital & Assinaturas */}
+        {(section.section_type === "magazine_issues_rail" ||
+          section.section_type === "magazine_subscription_cta" ||
+          section.section_type === "magazine_next_issue_promo") && (
+          <div className="space-y-3 rounded-xl border border-border bg-muted/20 p-4">
+            <div className="space-y-2">
+              <Label className="text-xs font-semibold">Subtítulo / Chamada Editorial</Label>
+              <Input
+                value={String(section.config?.subtitle || "")}
+                onChange={(e) => updateConfig({ subtitle: e.target.value || undefined })}
+                placeholder={
+                  section.section_type === "magazine_next_issue_promo"
+                    ? "Confira os destaques que chegam na próxima edição mensal"
+                    : section.section_type === "magazine_subscription_cta"
+                      ? "Assine e desbloqueie a revista digital e reportagens especiais"
+                      : "Leia as edições mensais em formato de revista digital"
+                }
+                className="h-11 min-h-11 rounded-xl text-xs bg-background"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label className="text-xs font-semibold">Texto do Botão (CTA)</Label>
+              <Input
+                value={String(section.config?.ctaLabel || "")}
+                onChange={(e) => updateConfig({ ctaLabel: e.target.value || undefined })}
+                placeholder={
+                  section.section_type === "magazine_next_issue_promo"
+                    ? "Clique aqui e conheça"
+                    : section.section_type === "magazine_subscription_cta"
+                      ? "Assinar Agora"
+                      : "Ler Edição"
+                }
+                className="h-11 min-h-11 rounded-xl text-xs bg-background"
+              />
+            </div>
+            {section.section_type === "magazine_next_issue_promo" && (
+              <>
+                <div className="space-y-2">
+                  <Label className="text-xs font-semibold">Data Prevista (Opcional — sobrescreve a edição)</Label>
+                  <Input
+                    value={String(section.config?.releaseDateLabel || "")}
+                    onChange={(e) => updateConfig({ releaseDateLabel: e.target.value || undefined })}
+                    placeholder="Ex: Lançamento dia 01 do próximo mês"
+                    className="h-11 min-h-11 rounded-xl text-xs bg-background"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label className="text-xs font-semibold">Link do Botão (Opcional)</Label>
+                  <Input
+                    value={String(section.config?.ctaUrl || "")}
+                    onChange={(e) => updateConfig({ ctaUrl: e.target.value || undefined })}
+                    placeholder="Deixe vazio para abrir a aba da Revista"
+                    className="h-11 min-h-11 rounded-xl text-xs bg-background"
+                  />
+                </div>
+                <ImageUpload
+                  value={String(section.config?.coverUrl || "")}
+                  onChange={(url) => updateConfig({ coverUrl: url || undefined })}
+                  bucket="store-assets"
+                  aspectPreset="banner"
+                  label="Capa / Banner de Pré-lançamento (Opcional)"
+                />
+              </>
+            )}
+          </div>
+        )}
+
         {/* Editor de CTA Oficial / Corporativo */}
         {(section.section_type === "custom_domain_cta" ||
           section.section_type === "corporate_travel_cta") && (

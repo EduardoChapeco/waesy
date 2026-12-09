@@ -1,5 +1,18 @@
-import React, { useEffect, useRef, useState } from "react";
-import { Compass, Loader2, MapPin, Navigation, Store, Building2, Crosshair } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Building2,
+  Clock,
+  Compass,
+  Crosshair,
+  ExternalLink,
+  Loader2,
+  Minus,
+  Navigation,
+  Phone,
+  Plus,
+  Store,
+  X,
+} from "lucide-react";
 import { getCanonicalMapStyle, setupMapResizeObserver } from "@/lib/map-styles";
 import {
   calculateHaversineDistanceKm,
@@ -7,8 +20,11 @@ import {
   type GeoPointOfInterest,
   type IsochroneFeatureCollectionGeoJSON,
 } from "@/lib/geo-analytics";
+import type { CompetitorWebAuditDTO } from "@/services/geomarketing-cortex.functions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { formatMoney as formatBrlFromCents } from "@/lib/money";
 
 export interface GeomarketingInteractiveMapProps {
   centerLat: number;
@@ -20,10 +36,42 @@ export interface GeomarketingInteractiveMapProps {
   anchors: GeoPointOfInterest[];
   onSelectCoordinates?: (lat: number, lon: number) => void;
   isSimulating?: boolean;
+  fullBleed?: boolean;
+  score?: number | null;
+  verdict?: "GO" | "PIVOT" | "NO_GO" | null;
+  pendingPin?: { lat: number; lon: number } | null;
+  focusedPoiId?: string | null;
+  onSelectPoi?: (poi: GeoPointOfInterest | null) => void;
+  onInspectCompetitor?: (poi: GeoPointOfInterest) => void;
+  inspectingPoiId?: string | null;
+  poiAudit?: CompetitorWebAuditDTO | null;
 }
 
-function buildCanvasColor(hexWithoutHash: string): string {
-  return `${String.fromCharCode(35)}${hexWithoutHash}`;
+function resolveTokenColorForMap(tokenVarName: string): string {
+  if (typeof document === "undefined") return "";
+  const probe = document.createElement("span");
+  probe.style.color = `var(${tokenVarName})`;
+  probe.style.display = "none";
+  document.body.appendChild(probe);
+  const computed = getComputedStyle(probe).color;
+  probe.remove();
+
+  const fallback = getComputedStyle(document.documentElement).color || "CanvasText";
+  const colorToRasterize = computed || fallback;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = 1;
+  canvas.height = 1;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return colorToRasterize;
+
+  ctx.clearRect(0, 0, 1, 1);
+  ctx.fillStyle = colorToRasterize;
+  ctx.fillRect(0, 0, 1, 1);
+  const px = ctx.getImageData(0, 0, 1, 1).data;
+  if (px[3] === 0) return colorToRasterize;
+  const hexChannel = (n: number) => n.toString(16).padStart(2, "0");
+  return `#${hexChannel(px[0])}${hexChannel(px[1])}${hexChannel(px[2])}`;
 }
 
 export function GeomarketingInteractiveMap({
@@ -36,16 +84,29 @@ export function GeomarketingInteractiveMap({
   anchors,
   onSelectCoordinates,
   isSimulating = false,
+  fullBleed = false,
+  score = null,
+  verdict = null,
+  pendingPin = null,
+  focusedPoiId = null,
+  onSelectPoi,
+  onInspectCompetitor,
+  inspectingPoiId = null,
+  poiAudit = null,
 }: GeomarketingInteractiveMapProps) {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<any>(null);
   const maplibreRef = useRef<any>(null);
   const markersRef = useRef<any[]>([]);
+  const pendingMarkerRef = useRef<any>(null);
   const onSelectRef = useRef(onSelectCoordinates);
   onSelectRef.current = onSelectCoordinates;
+  const onSelectPoiRef = useRef(onSelectPoi);
+  onSelectPoiRef.current = onSelectPoi;
 
   const [isMapLoaded, setIsMapLoaded] = useState(false);
   const [selectedPoi, setSelectedPoi] = useState<GeoPointOfInterest | null>(null);
+  const [themeRevision, setThemeRevision] = useState(0);
   const [visibleLayers, setVisibleLayers] = useState<{
     isochrones: boolean;
     competitors: boolean;
@@ -55,6 +116,20 @@ export function GeomarketingInteractiveMap({
     competitors: true,
     anchors: true,
   });
+
+  useEffect(() => {
+    if (typeof document === "undefined" || typeof MutationObserver === "undefined") return;
+    const observer = new MutationObserver(() => {
+      setThemeRevision((prev) => prev + 1);
+    });
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+    return () => observer.disconnect();
+  }, []);
+
+  const handleSelectPoi = (poi: GeoPointOfInterest | null) => {
+    setSelectedPoi(poi);
+    onSelectPoiRef.current?.(poi);
+  };
 
   // Inicialização do MapLibre GL
   useEffect(() => {
@@ -89,11 +164,6 @@ export function GeomarketingInteractiveMap({
 
         cleanupResize = setupMapResizeObserver(map, mapContainerRef.current);
 
-        map.addControl(
-          new maplibregl.NavigationControl({ showCompass: true }),
-          "bottom-right",
-        );
-
         map.on("load", () => {
           if (!isMounted) return;
           mapInstanceRef.current = map;
@@ -120,6 +190,10 @@ export function GeomarketingInteractiveMap({
       cleanupResize?.();
       markersRef.current.forEach((m) => m.remove());
       markersRef.current = [];
+      if (pendingMarkerRef.current) {
+        pendingMarkerRef.current.remove();
+        pendingMarkerRef.current = null;
+      }
       if (mapInstanceRef.current) {
         mapInstanceRef.current.remove();
         mapInstanceRef.current = null;
@@ -127,18 +201,39 @@ export function GeomarketingInteractiveMap({
     };
   }, []);
 
-  // Atualiza centro e polígonos de isócronas (500m, 1km, 2km)
+  // Foca automaticamente em um POI selecionado externamente (ex: lista do card flutuante)
+  const allPois = useMemo(() => [...competitors, ...anchors], [competitors, anchors]);
+  useEffect(() => {
+    if (!focusedPoiId) return;
+    const match = allPois.find((p) => p.id === focusedPoiId);
+    if (!match) return;
+    setSelectedPoi(match);
+    if (mapInstanceRef.current) {
+      mapInstanceRef.current.flyTo({
+        center: [match.longitude, match.latitude],
+        zoom: 15.2,
+        duration: 500,
+      });
+    }
+  }, [focusedPoiId, allPois]);
+
+  // Centraliza mapa apenas quando o ponto alvo muda
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map || !isMapLoaded) return;
+    map.flyTo({
+      center: [centerLon, centerLat],
+      zoom: 14.2,
+      duration: 500,
+    });
+  }, [centerLat, centerLon, isMapLoaded]);
+
+  // Atualiza polígonos e cores de isócronas (500m, 1km, 2km)
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map || !isMapLoaded) return;
 
     try {
-      map.flyTo({
-        center: [centerLon, centerLat],
-        zoom: 14.2,
-        duration: 600,
-      });
-
       const geojsonData =
         isochroneGeojson && isochroneGeojson.type === "FeatureCollection"
           ? isochroneGeojson
@@ -148,9 +243,29 @@ export function GeomarketingInteractiveMap({
       const fillLayerId = "cortex-isochrone-fill";
       const lineLayerId = "cortex-isochrone-line";
 
+      const ringWalk5 = resolveTokenColorForMap("--success");
+      const ringWalk10 = resolveTokenColorForMap("--primary");
+      const ringDrive = resolveTokenColorForMap("--info");
+
+      const fillPaintExpr = [
+        "match",
+        ["get", "travelMode"],
+        "walk_5min",
+        ringWalk5,
+        "walk_10min",
+        ringWalk10,
+        ringDrive,
+      ];
+
       const existingSource = map.getSource(sourceId);
       if (existingSource) {
         existingSource.setData(geojsonData);
+        if (map.getLayer(fillLayerId)) {
+          map.setPaintProperty(fillLayerId, "fill-color", fillPaintExpr);
+        }
+        if (map.getLayer(lineLayerId)) {
+          map.setPaintProperty(lineLayerId, "line-color", fillPaintExpr);
+        }
       } else {
         map.addSource(sourceId, {
           type: "geojson",
@@ -162,23 +277,15 @@ export function GeomarketingInteractiveMap({
           type: "fill",
           source: sourceId,
           paint: {
-            "fill-color": [
-              "match",
-              ["get", "travelMode"],
-              "walk_5min",
-              buildCanvasColor("10b981"),
-              "walk_10min",
-              buildCanvasColor("3b82f6"),
-              buildCanvasColor("6366f1"),
-            ],
+            "fill-color": fillPaintExpr,
             "fill-opacity": [
               "match",
               ["get", "travelMode"],
               "walk_5min",
-              0.2,
+              0.18,
               "walk_10min",
-              0.12,
-              0.07,
+              0.1,
+              0.05,
             ],
           },
         });
@@ -188,15 +295,7 @@ export function GeomarketingInteractiveMap({
           type: "line",
           source: sourceId,
           paint: {
-            "line-color": [
-              "match",
-              ["get", "travelMode"],
-              "walk_5min",
-              buildCanvasColor("059669"),
-              "walk_10min",
-              buildCanvasColor("2563eb"),
-              buildCanvasColor("4f46e5"),
-            ],
+            "line-color": fillPaintExpr,
             "line-width": 2,
             "line-dasharray": [2, 2],
           },
@@ -213,7 +312,34 @@ export function GeomarketingInteractiveMap({
     } catch (err) {
       console.warn("[GeomarketingInteractiveMap] Aviso ao atualizar camadas GeoJSON:", err);
     }
-  }, [centerLat, centerLon, isochroneGeojson, isMapLoaded, visibleLayers.isochrones]);
+  }, [centerLat, centerLon, isochroneGeojson, isMapLoaded, visibleLayers.isochrones, themeRevision]);
+
+  // Atualiza marcador de prévia ao clicar em qualquer esquina
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    const maplibregl = maplibreRef.current;
+    if (!map || !maplibregl || !isMapLoaded) return;
+
+    if (pendingMarkerRef.current) {
+      pendingMarkerRef.current.remove();
+      pendingMarkerRef.current = null;
+    }
+
+    if (pendingPin && Number.isFinite(pendingPin.lat) && Number.isFinite(pendingPin.lon)) {
+      const el = document.createElement("div");
+      el.className =
+        "h-11 px-3 rounded-full bg-foreground text-background border-2 border-background flex items-center gap-2 font-semibold text-xs pointer-events-none";
+      const dot = document.createElement("span");
+      dot.className = "size-2 rounded-full bg-primary animate-ping motion-reduce:animate-none";
+      const label = document.createElement("span");
+      label.textContent = "Nova esquina";
+      el.appendChild(dot);
+      el.appendChild(label);
+      pendingMarkerRef.current = new maplibregl.Marker({ element: el })
+        .setLngLat([pendingPin.lon, pendingPin.lat])
+        .addTo(map);
+    }
+  }, [pendingPin, isMapLoaded]);
 
   // Atualiza marcadores (Ponto Alvo, Concorrentes e Âncoras de Tráfego)
   useEffect(() => {
@@ -224,16 +350,24 @@ export function GeomarketingInteractiveMap({
     markersRef.current.forEach((m) => m.remove());
     markersRef.current = [];
 
-    // 1. Marcador do Ponto Alvo (Empreendimento)
+    // 1. Marcador do Ponto Alvo
     const targetEl = document.createElement("button");
     targetEl.type = "button";
     targetEl.className =
-      "h-11 px-3 rounded-lg bg-primary text-primary-foreground border-2 border-background flex items-center gap-2 font-bold text-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary";
-    targetEl.title = `${businessName} (Ponto Alvo)`;
-    targetEl.innerHTML = `<span class="size-2.5 rounded-full bg-primary-foreground animate-ping motion-reduce:animate-none"></span><span>Ponto Alvo</span>`;
+      "h-11 px-3 rounded-full bg-primary text-primary-foreground border-2 border-background flex items-center gap-2 font-semibold text-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+    targetEl.title = `${businessName} · ${targetAddress}`;
+    const scoreText = typeof score === "number" ? ` · ${score}` : "";
+    const pulseDot = document.createElement("span");
+    pulseDot.className = isSimulating
+      ? "size-2 rounded-full bg-primary-foreground animate-ping motion-reduce:animate-none"
+      : "size-2 rounded-full bg-primary-foreground";
+    const targetLabel = document.createElement("span");
+    targetLabel.textContent = `Ponto Alvo${scoreText}`;
+    targetEl.appendChild(pulseDot);
+    targetEl.appendChild(targetLabel);
     targetEl.onclick = (e) => {
       e.stopPropagation();
-      setSelectedPoi(null);
+      handleSelectPoi(null);
     };
 
     const targetMarker = new maplibregl.Marker({ element: targetEl })
@@ -247,16 +381,22 @@ export function GeomarketingInteractiveMap({
         if (!Number.isFinite(comp.latitude) || !Number.isFinite(comp.longitude)) return;
         const el = document.createElement("button");
         el.type = "button";
-        el.className =
-          "h-11 min-w-11 px-3 rounded-lg bg-destructive text-destructive-foreground border-2 border-background flex items-center justify-center gap-1 font-bold text-xs cursor-pointer transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive";
+        const isActive = selectedPoi?.id === comp.id;
+        el.className = cn(
+          "h-11 min-w-11 px-3 rounded-full border-2 border-background flex items-center justify-center gap-1 font-semibold text-xs cursor-pointer transition-transform duration-200 motion-reduce:transition-none hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive",
+          isActive
+            ? "bg-foreground text-background scale-105"
+            : "bg-destructive text-destructive-foreground",
+        );
         el.title = `${comp.name} (Concorrente)`;
-        const priceLabel = comp.avgPriceCents
-          ? `R$${Math.round(comp.avgPriceCents / 100)}`
+        const labelSpan = document.createElement("span");
+        labelSpan.textContent = comp.avgPriceCents
+          ? formatBrlFromCents(comp.avgPriceCents)
           : `C${idx + 1}`;
-        el.innerHTML = `<span>${priceLabel}</span>`;
+        el.appendChild(labelSpan);
         el.onclick = (e) => {
           e.stopPropagation();
-          setSelectedPoi(comp);
+          handleSelectPoi(comp);
         };
 
         const marker = new maplibregl.Marker({ element: el })
@@ -266,19 +406,24 @@ export function GeomarketingInteractiveMap({
       });
     }
 
-    // 3. Marcadores de Âncoras Urbanas Geradoras de Tráfego
+    // 3. Marcadores de Âncoras Urbanas
     if (visibleLayers.anchors) {
       anchors.forEach((anc, idx) => {
         if (!Number.isFinite(anc.latitude) || !Number.isFinite(anc.longitude)) return;
         const el = document.createElement("button");
         el.type = "button";
-        el.className =
-          "size-11 rounded-lg bg-secondary text-secondary-foreground border-2 border-background flex items-center justify-center font-bold text-xs cursor-pointer transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
-        el.title = `${anc.name} (Âncora de Fluxo)`;
-        el.innerHTML = `<span>A${idx + 1}</span>`;
+        const isActive = selectedPoi?.id === anc.id;
+        el.className = cn(
+          "size-11 rounded-full border-2 border-background flex items-center justify-center font-semibold text-xs cursor-pointer transition-transform duration-200 motion-reduce:transition-none hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          isActive ? "bg-foreground text-background scale-105" : "bg-card text-foreground",
+        );
+        el.title = `${anc.name} (Âncora)`;
+        const labelSpan = document.createElement("span");
+        labelSpan.textContent = `A${idx + 1}`;
+        el.appendChild(labelSpan);
         el.onclick = (e) => {
           e.stopPropagation();
-          setSelectedPoi(anc);
+          handleSelectPoi(anc);
         };
 
         const marker = new maplibregl.Marker({ element: el })
@@ -291,11 +436,15 @@ export function GeomarketingInteractiveMap({
     centerLat,
     centerLon,
     businessName,
+    targetAddress,
+    score,
+    isSimulating,
     competitors,
     anchors,
     isMapLoaded,
     visibleLayers.competitors,
     visibleLayers.anchors,
+    selectedPoi?.id,
   ]);
 
   const selectedDistanceKm = selectedPoi
@@ -308,170 +457,286 @@ export function GeomarketingInteractiveMap({
     : 0;
 
   return (
-    <div className="space-y-4">
-      {/* Barra de Camadas e Controles Táteis (h-11) */}
-      <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-lg bg-card border border-border/60">
-        <div className="flex flex-wrap items-center gap-2">
+    <div
+      className={cn(
+        "relative w-full overflow-hidden bg-muted/20",
+        fullBleed
+          ? "h-full min-h-0"
+          : "h-96 sm:h-112 rounded-xl border border-border",
+      )}
+    >
+      <div
+        ref={mapContainerRef}
+        className="w-full h-full waesy-map-canvas-filter"
+      />
+
+      {!isMapLoaded && (
+        <div className="absolute inset-0 bg-background/80 flex flex-col items-center justify-center gap-3 z-20">
+          <Loader2 className="size-6 animate-spin motion-reduce:animate-none text-primary" />
+          <span className="text-xs font-medium text-muted-foreground">
+            Carregando mapa...
+          </span>
+        </div>
+      )}
+
+      {/* Barra Flutuante de Camadas e Zoom no Topo Direito (afastada da barra esquerda no mobile e do Dock inferior) */}
+      <div className="absolute top-16 right-3 sm:top-4 sm:right-4 z-20 flex flex-col items-end gap-2 max-w-full">
+        <div
+          data-surface="popover"
+          className="flex flex-wrap items-center justify-end gap-1 p-1 rounded-xl bg-card border border-border shadow-overlay"
+        >
           <Button
             type="button"
-            variant={visibleLayers.isochrones ? "secondary" : "outline"}
+            variant={visibleLayers.isochrones ? "secondary" : "ghost"}
             onClick={() =>
               setVisibleLayers((prev) => ({ ...prev, isochrones: !prev.isochrones }))
             }
-            className="h-11 px-3 rounded-lg text-xs font-semibold gap-2"
+            className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Compass className="size-4 text-primary" />
-            <span>Isócronas (500m / 1km / 2km)</span>
+            <span className="hidden sm:inline">Isócronas</span>
           </Button>
 
           <Button
             type="button"
-            variant={visibleLayers.competitors ? "secondary" : "outline"}
+            variant={visibleLayers.competitors ? "secondary" : "ghost"}
             onClick={() =>
               setVisibleLayers((prev) => ({ ...prev, competitors: !prev.competitors }))
             }
-            className="h-11 px-3 rounded-lg text-xs font-semibold gap-2"
+            className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Store className="size-4 text-destructive" />
-            <span>Concorrentes ({competitors.length})</span>
+            <span className="hidden sm:inline">Concorrentes ({competitors.length})</span>
+            <span className="sm:hidden">{competitors.length}</span>
           </Button>
 
           <Button
             type="button"
-            variant={visibleLayers.anchors ? "secondary" : "outline"}
+            variant={visibleLayers.anchors ? "secondary" : "ghost"}
             onClick={() =>
               setVisibleLayers((prev) => ({ ...prev, anchors: !prev.anchors }))
             }
-            className="h-11 px-3 rounded-lg text-xs font-semibold gap-2"
+            className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Building2 className="size-4 text-primary" />
-            <span>Âncoras de Fluxo ({anchors.length})</span>
+            <span className="hidden sm:inline">Âncoras ({anchors.length})</span>
+            <span className="sm:hidden">{anchors.length}</span>
+          </Button>
+
+          <div className="h-6 w-px bg-border mx-1 hidden sm:block" />
+
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => {
+              if (mapInstanceRef.current) {
+                mapInstanceRef.current.flyTo({
+                  center: [centerLon, centerLat],
+                  zoom: 14.5,
+                  duration: 500,
+                });
+              }
+            }}
+            aria-label="Centralizar mapa"
+            className="size-11 min-h-11 min-w-11 p-0 rounded-lg focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Crosshair className="size-4" />
+          </Button>
+
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => {
+              if (typeof navigator !== "undefined" && navigator.geolocation && onSelectRef.current) {
+                navigator.geolocation.getCurrentPosition(
+                  (pos) => {
+                    onSelectRef.current?.(
+                      Number(pos.coords.latitude.toFixed(6)),
+                      Number(pos.coords.longitude.toFixed(6)),
+                    );
+                  },
+                  () => undefined,
+                  { enableHighAccuracy: true, timeout: 6000 },
+                );
+              }
+            }}
+            aria-label="Usar localização GPS"
+            className="size-11 min-h-11 min-w-11 p-0 rounded-lg focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Navigation className="size-4" />
           </Button>
         </div>
 
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <Crosshair className="size-4 text-primary shrink-0" />
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                if (mapInstanceRef.current) {
-                  mapInstanceRef.current.flyTo({ center: [centerLon, centerLat], zoom: 14.5, duration: 500 });
-                }
-              }}
-              className="h-11 px-3 rounded-lg text-xs font-semibold gap-2"
-            >
-              <Crosshair className="size-4 text-primary shrink-0" />
-              <span>Centralizar</span>
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                if (typeof navigator !== "undefined" && navigator.geolocation && onSelectRef.current) {
-                  navigator.geolocation.getCurrentPosition(
-                    (pos) => {
-                      onSelectRef.current?.(
-                        Number(pos.coords.latitude.toFixed(6)),
-                        Number(pos.coords.longitude.toFixed(6)),
-                      );
-                    },
-                    () => undefined,
-                    { enableHighAccuracy: true, timeout: 6000 },
-                  );
-                }
-              }}
-              className="h-11 px-3 rounded-lg text-xs font-semibold gap-2"
-            >
-              <Navigation className="size-4 text-primary shrink-0" />
-              <span>Usar Minha Localização GPS</span>
-            </Button>
-          </div>
+        {/* Controles de Zoom compactos */}
+        <div
+          data-surface="popover"
+          className="hidden sm:flex items-center gap-1 p-1 rounded-xl bg-card border border-border shadow-overlay"
+        >
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => mapInstanceRef.current?.zoomIn({ duration: 250 })}
+            aria-label="Aproximar mapa"
+            className="size-11 min-h-11 min-w-11 p-0 rounded-lg focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Plus className="size-4" />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => mapInstanceRef.current?.zoomOut({ duration: 250 })}
+            aria-label="Afastar mapa"
+            className="size-11 min-h-11 min-w-11 p-0 rounded-lg focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Minus className="size-4" />
+          </Button>
         </div>
-      </div>
 
-      {/* Container do Mapa Interativo */}
-      <div className="relative w-full h-96 sm:h-112 rounded-lg overflow-hidden border border-border/70 bg-muted/30">
-        <div ref={mapContainerRef} className="w-full h-full dark:[&_.maplibregl-canvas]:brightness-75 dark:[&_.maplibregl-canvas]:invert dark:[&_.maplibregl-canvas]:contrast-125 dark:[&_.maplibregl-canvas]:hue-rotate-180" />
-
-        {(!isMapLoaded || isSimulating) && (
-          <div className="absolute inset-0 bg-background/90 flex flex-col items-center justify-center gap-3 z-20">
-            <Loader2 className="size-7 animate-spin motion-reduce:animate-none text-primary" />
-            <p className="text-xs font-semibold text-foreground">
-              {isSimulating
-                ? "Recalculando isócronas, concorrentes OSM e enxame SimLabs 4.0..."
-                : "Carregando malha territorial e isócronas GOAT..."}
-            </p>
+        {/* Legenda discreta de isócronas */}
+        {visibleLayers.isochrones && (
+          <div
+            data-surface="popover"
+            className="hidden sm:inline-flex items-center gap-3 px-3 py-2 rounded-xl bg-card border border-border shadow-overlay text-xs text-muted-foreground font-mono"
+          >
+            <span className="inline-flex items-center gap-1">
+              <span className="size-2 rounded-full bg-success" />
+              <span>500m</span>
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="size-2 rounded-full bg-primary" />
+              <span>1km</span>
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="size-2 rounded-full bg-info" />
+              <span>2km</span>
+            </span>
           </div>
         )}
 
-        {/* Legenda Flutuante Compacta */}
-        <div className="absolute top-3 left-3 z-10 p-3 rounded-lg bg-card border border-border space-y-2 max-w-xs">
-          <div className="flex items-center gap-2 text-xs font-bold text-foreground">
-            <MapPin className="size-3.5 text-primary shrink-0" />
-            <span className="break-words leading-tight">{targetAddress}</span>
-          </div>
-          <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-            <span className="inline-flex items-center gap-1">
-              <span className="size-2.5 rounded-full bg-primary" />
-              500m (5m pé)
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="size-2.5 rounded-full bg-foreground" />
-              1km (10m pé)
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="size-2.5 rounded-full bg-muted-foreground" />
-              2km (Veículo)
-            </span>
-          </div>
-          <p className="text-xs font-mono text-muted-foreground">
-            Lat {centerLat.toFixed(5)} · Lon {centerLon.toFixed(5)}
-          </p>
-        </div>
-
         {/* Card de Inspeção de POI Selecionado */}
         {selectedPoi && (
-          <div className="absolute bottom-3 left-3 right-3 sm:right-auto sm:w-80 z-20 p-4 rounded-lg bg-card border border-border space-y-2">
+          <div
+            data-surface="popover"
+            className="w-80 max-w-sm p-4 rounded-xl bg-card border border-border shadow-overlay space-y-3"
+          >
             <div className="flex items-start justify-between gap-2">
-              <div>
-                <Badge
-                  variant={selectedPoi.kind === "competitor" ? "destructive" : "secondary"}
-                  className="text-xs mb-1"
-                >
-                  {selectedPoi.kind === "competitor"
-                    ? "Concorrente no Raio"
-                    : "Âncora Geradora de Tráfego"}
-                </Badge>
-                <h4 className="text-sm font-bold text-foreground break-words leading-tight">
+              <div className="min-w-0 space-y-1">
+                <div className="flex items-center gap-2">
+                  <Badge
+                    variant={selectedPoi.kind === "competitor" ? "destructive" : "secondary"}
+                    className="text-xs"
+                  >
+                    {selectedPoi.kind === "competitor" ? "Concorrente" : "Âncora"}
+                  </Badge>
+                  <span className="text-xs font-mono text-muted-foreground tabular-nums">
+                    {selectedDistanceKm.toFixed(2)} km
+                  </span>
+                </div>
+                <h4 className="text-sm font-semibold text-foreground break-words leading-tight">
                   {selectedPoi.name}
                 </h4>
               </div>
               <Button
                 type="button"
                 variant="ghost"
-                onClick={() => setSelectedPoi(null)}
-                className="h-11 px-3 rounded-lg text-xs font-semibold"
+                onClick={() => handleSelectPoi(null)}
+                aria-label="Fechar inspeção"
+                className="size-11 min-h-11 min-w-11 p-0 rounded-lg shrink-0 focus-visible:ring-2 focus-visible:ring-ring"
               >
-                Fechar
+                <X className="size-4" />
               </Button>
             </div>
 
             <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-              <span className="inline-flex items-center gap-1 font-medium text-foreground">
-                <Navigation className="size-3.5 text-primary" />
-                {selectedDistanceKm.toFixed(2)} km do ponto
-              </span>
+              <span>{selectedPoi.category}</span>
               {selectedPoi.avgPriceCents ? (
-                <span className="font-mono text-foreground">
-                  Ticket ~ R$ {(selectedPoi.avgPriceCents / 100).toFixed(2)}
+                <span className="font-mono text-foreground tabular-nums">
+                  Ticket ~ {formatBrlFromCents(selectedPoi.avgPriceCents)}
+                </span>
+              ) : null}
+              {typeof selectedPoi.rating === "number" && (selectedPoi.reviewsCount ?? 0) > 0 ? (
+                <span className="font-mono text-foreground tabular-nums">
+                  Nota {selectedPoi.rating.toFixed(1)} ({selectedPoi.reviewsCount})
                 </span>
               ) : null}
             </div>
 
             {selectedPoi.address && (
               <p className="text-xs text-muted-foreground break-words">{selectedPoi.address}</p>
+            )}
+
+            {(selectedPoi.openingHours || selectedPoi.phone || selectedPoi.website) && (
+              <div className="space-y-1 text-xs text-muted-foreground">
+                {selectedPoi.openingHours && (
+                  <div className="flex items-center gap-2">
+                    <Clock className="size-3 shrink-0" />
+                    <span className="break-words">{selectedPoi.openingHours}</span>
+                  </div>
+                )}
+                {selectedPoi.phone && (
+                  <div className="flex items-center gap-2 font-mono">
+                    <Phone className="size-3 shrink-0" />
+                    <span>{selectedPoi.phone}</span>
+                  </div>
+                )}
+                {selectedPoi.website && (
+                  <a
+                    href={
+                      selectedPoi.website.startsWith("http")
+                        ? selectedPoi.website
+                        : `https://${selectedPoi.website}`
+                    }
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-primary hover:underline font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+                  >
+                    <ExternalLink className="size-3 shrink-0" />
+                    <span className="truncate max-w-60">{selectedPoi.website}</span>
+                  </a>
+                )}
+              </div>
+            )}
+
+            {selectedPoi.kind === "competitor" && onInspectCompetitor && (
+              <div className="pt-1 border-t border-border/60 space-y-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={inspectingPoiId === selectedPoi.id}
+                  onClick={() => onInspectCompetitor(selectedPoi)}
+                  className="w-full h-11 min-h-11 rounded-lg text-xs font-semibold focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {inspectingPoiId === selectedPoi.id ? "Auditando..." : "Auditar canais"}
+                </Button>
+
+                {poiAudit && poiAudit.competitorId === selectedPoi.id && (
+                  <div className="p-3 rounded-lg bg-muted/40 space-y-1 text-xs">
+                    {poiAudit.communicationTone && (
+                      <div className="font-semibold text-foreground">
+                        {poiAudit.communicationTone}
+                        {poiAudit.estimatedRating !== null
+                          ? ` · Nota ${poiAudit.estimatedRating.toFixed(1)}`
+                          : ""}
+                      </div>
+                    )}
+                    {poiAudit.publicPriceRange && (
+                      <div className="font-mono text-muted-foreground">
+                        Faixa: {poiAudit.publicPriceRange}
+                      </div>
+                    )}
+                    {poiAudit.channelsDetected.length > 0 && (
+                      <div className="text-muted-foreground">
+                        Canais: {poiAudit.channelsDetected.join(", ")}
+                      </div>
+                    )}
+                    {poiAudit.strategicWeaknessToExploit && (
+                      <p className="text-foreground leading-relaxed">
+                        {poiAudit.strategicWeaknessToExploit}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
             )}
           </div>
         )}

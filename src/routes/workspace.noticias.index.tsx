@@ -21,6 +21,9 @@ import {
   Loader2,
   CheckSquare,
   X,
+  BookOpen,
+  CreditCard,
+  Pencil,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -52,17 +55,30 @@ import { EmptyState } from "@/components/state/states";
 import { CrudActionsMenu } from "@/components/ui/crud-actions-menu";
 import { AiCurationUpgradeModal } from "@/components/commerce/ai-curation-upgrade-modal";
 import { ImageUpload } from "@/components/ui/image-upload";
+import { WorkspaceMagazineManager } from "@/components/news/workspace-magazine-manager";
+import { WorkspaceSubscriptionsManager } from "@/components/news/workspace-subscriptions-manager";
+import {
+  listWorkspaceMagazineIssues,
+  listWorkspaceSubscriptionPlans,
+  listWorkspaceSubscribers,
+  type MagazineIssueDTO,
+  type NewsSubscriptionPlanDTO,
+  type NewsReaderSubscriptionDTO,
+} from "@/services/magazine.functions";
 
 export const Route = createFileRoute("/workspace/noticias/")({
   head: () => ({ meta: [{ title: "Notícias & Automação Editorial | Workspace Waesy" }] }),
   loader: async () => {
     try {
-      const [articles, tips, mined, schedules, socialSettings] = await Promise.all([
+      const [articles, tips, mined, schedules, socialSettings, magazineIssues, subscriptionPlans, subscribers] = await Promise.all([
         listWorkspaceArticles().catch(() => []),
         listCommunityNewsTips().catch(() => []),
         listMinedArticles({ data: { limit: 20, status: "pending_review" } }).catch(() => ({ items: [], total: 0 })),
         listEditorialSocialSchedulesFn({ data: {} }).catch(() => []),
         getEditorialSocialSettingsFn({ data: {} }).catch(() => null),
+        listWorkspaceMagazineIssues().catch(() => []),
+        listWorkspaceSubscriptionPlans().catch(() => []),
+        listWorkspaceSubscribers().catch(() => []),
       ]);
       return {
         articles: Array.isArray(articles) ? articles : [],
@@ -70,10 +86,22 @@ export const Route = createFileRoute("/workspace/noticias/")({
         mined: Array.isArray(mined?.items) ? mined.items : [],
         schedules: Array.isArray(schedules) ? schedules : [],
         socialSettings: socialSettings || null,
+        magazineIssues: Array.isArray(magazineIssues) ? magazineIssues : [],
+        subscriptionPlans: Array.isArray(subscriptionPlans) ? subscriptionPlans : [],
+        subscribers: Array.isArray(subscribers) ? subscribers : [],
       };
     } catch (err) {
       console.error("[loader:workspace.noticias.index] Unhandled loader error:", err);
-      return { articles: [], tips: [], mined: [], schedules: [], socialSettings: null };
+      return {
+        articles: [],
+        tips: [],
+        mined: [],
+        schedules: [],
+        socialSettings: null,
+        magazineIssues: [],
+        subscriptionPlans: [],
+        subscribers: [],
+      };
     }
   },
   component: WorkspaceNoticiasIndexPage,
@@ -85,6 +113,9 @@ function WorkspaceNoticiasIndexPage() {
   const initialMined = Array.isArray(rawLoaderData.mined) ? rawLoaderData.mined : [];
   const initialTips = Array.isArray(rawLoaderData.tips) ? rawLoaderData.tips : [];
   const initialSchedules = Array.isArray(rawLoaderData.schedules) ? rawLoaderData.schedules : [];
+  const initialMagazineIssues = (Array.isArray(rawLoaderData.magazineIssues) ? rawLoaderData.magazineIssues : []) as MagazineIssueDTO[];
+  const initialSubscriptionPlans = (Array.isArray(rawLoaderData.subscriptionPlans) ? rawLoaderData.subscriptionPlans : []) as NewsSubscriptionPlanDTO[];
+  const initialSubscribers = (Array.isArray(rawLoaderData.subscribers) ? rawLoaderData.subscribers : []) as NewsReaderSubscriptionDTO[];
   const initialSettings = (rawLoaderData.socialSettings as EditorialSocialSettingsDTO) || {
     store_id: "",
     auto_publish_stories_enabled: false,
@@ -393,10 +424,18 @@ function WorkspaceNoticiasIndexPage() {
 
       {/* Abas Principais */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full space-y-6">
-        <TabsList className="grid grid-cols-2 sm:grid-cols-4 h-11 w-full max-w-2xl p-1 bg-muted/40 rounded-lg">
+        <TabsList className="grid grid-cols-2 sm:grid-cols-6 h-auto sm:h-11 w-full max-w-4xl p-1 bg-muted/40 rounded-lg gap-1">
           <TabsTrigger value="materias" className="h-9 min-h-11 rounded-md text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <Newspaper className="size-4 shrink-0" />
             <span className="truncate">Matérias ({articles.length})</span>
+          </TabsTrigger>
+          <TabsTrigger value="revista" className="h-9 min-h-11 rounded-md text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <BookOpen className="size-4 shrink-0" />
+            <span className="truncate">Revista ({initialMagazineIssues.length})</span>
+          </TabsTrigger>
+          <TabsTrigger value="assinaturas" className="h-9 min-h-11 rounded-md text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <CreditCard className="size-4 shrink-0" />
+            <span className="truncate">Assinaturas ({initialSubscriptionPlans.length})</span>
           </TabsTrigger>
           <TabsTrigger value="mineradas" className="h-9 min-h-11 rounded-md text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <Radio className="size-4 shrink-0" />
@@ -404,7 +443,7 @@ function WorkspaceNoticiasIndexPage() {
           </TabsTrigger>
           <TabsTrigger value="social" className="h-9 min-h-11 rounded-md text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <Instagram className="size-4 shrink-0" />
-            <span className="truncate">Instagram & Fila ({schedules.length})</span>
+            <span className="truncate">Instagram ({schedules.length})</span>
           </TabsTrigger>
           <TabsTrigger value="pautas" className="h-9 min-h-11 rounded-md text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <Inbox className="size-4 shrink-0" />
@@ -543,6 +582,17 @@ function WorkspaceNoticiasIndexPage() {
 
                   <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
                     <Button
+                      asChild
+                      variant="outline"
+                      size="sm"
+                      className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <Link to="/workspace/noticias/$id" params={{ id: art.id }}>
+                        <Pencil className="size-4" />
+                        <span>Editar</span>
+                      </Link>
+                    </Button>
+                    <Button
                       type="button"
                       variant="outline"
                       size="sm"
@@ -572,6 +622,20 @@ function WorkspaceNoticiasIndexPage() {
               ))}
             </div>
           )}
+        </TabsContent>
+
+        <TabsContent value="revista" className="space-y-4">
+          <WorkspaceMagazineManager
+            initialIssues={initialMagazineIssues}
+            articles={articles}
+          />
+        </TabsContent>
+
+        <TabsContent value="assinaturas" className="space-y-4">
+          <WorkspaceSubscriptionsManager
+            initialPlans={initialSubscriptionPlans}
+            initialSubscribers={initialSubscribers}
+          />
         </TabsContent>
 
         {/* ── Aba 2: Curadoria & Mineração IA ── */}

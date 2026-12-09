@@ -11,7 +11,7 @@ import { CurrencyField } from "@/components/ui/currency-field";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { formatMoney } from "@/lib/money";
 import { playCashRegisterSound } from "@/lib/audio-chimes";
-import { Target, TrendingUp, Calendar, DollarSign, ShoppingCart, Receipt, FileSpreadsheet, Settings2, CheckCircle2, AlertCircle, Clock, Star, ArrowUpRight, Sparkles, Loader2, ShieldCheck, Users } from "lucide-react";
+import { Target, TrendingUp, Calendar, DollarSign, ShoppingCart, Receipt, FileSpreadsheet, Settings2, CheckCircle2, AlertCircle, Clock, Star, ArrowUpRight, SlidersHorizontal, Loader2, ShieldCheck, Users } from "lucide-react";
 import { getRevenueGoalsAndForecast, saveRevenueGoals, generateGoalsAiInsightsFn, RevenueGoalsAndForecastDTO } from "@/services/revenue-goals.functions";
 
 export const Route = createFileRoute("/workspace/relatorios/metas")({
@@ -286,7 +286,7 @@ function RevenueGoalsPage() {
               size="sm"
               className="rounded-lg text-xs font-bold h-11 min-h-11 gap-2 cursor-pointer focus-visible:ring-2"
             >
-              {isLoadingAi ? <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" /> : <Sparkles className="size-3.5 text-primary" />}
+              {isLoadingAi ? <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" /> : <SlidersHorizontal className="size-3.5 text-primary" />}
               <span>{isLoadingAi ? "Calculando IA..." : "Analisar com IA"}</span>
             </Button>
             <Button
@@ -591,7 +591,7 @@ function RevenueGoalsPage() {
           <div className="p-4 rounded-xl border border-primary/30 bg-primary/5 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-bold text-primary flex items-center gap-2">
-                <Sparkles className="size-3.5" />
+                <SlidersHorizontal className="size-3.5" />
                 Diagnóstico Executivo ({aiInsights.provider})
               </span>
               <Badge variant="outline" className="text-2xs">

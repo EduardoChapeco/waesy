@@ -496,6 +496,12 @@ export function ConvenienceShowcaseView({
         });
       }
 
+      const orderSubtotalCents = subtotalCents + bumpPriceCents;
+      const pixSavedCents =
+        orderPaymentMethod === "pix" && pixDiscountPercent > 0
+          ? Math.max(0, subtotalCents - pixSubtotalCents)
+          : 0;
+
       const res = await createQuickOrder({
         data: {
           storeId: classified?.store_id || (previewData as any)?.storeId || undefined,
@@ -506,9 +512,9 @@ export function ConvenienceShowcaseView({
           customerName: customerName.trim(),
           customerPhone: customerPhone.trim(),
           items,
-          subtotalCents,
+          subtotalCents: orderSubtotalCents,
           deliveryFeeCents: currentDeliveryFeeCents,
-          discountCents: discountResult.totalSavedCents || 0,
+          discountCents: pixSavedCents,
           grandTotalCents,
           deliveryMode: orderDeliveryMode,
           scheduledWindow: orderDeliveryMode === "scheduled" ? orderScheduledWindow : undefined,

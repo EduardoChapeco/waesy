@@ -6,6 +6,7 @@ import {
   resolveWorkspaceNavigation,
 } from "@/lib/workspace-navigation";
 import { checkStoreVerticalAccess } from "@/lib/architecture/vertical-entitlement";
+import { getWhatsAppNicheCatalog } from "@/lib/niches/niche-ssot";
 import { getWhatsAppAutomationPresetForNiche } from "@/routes/workspace.whatsapp.automacoes";
 
 describe("Onda 2 — Supermódulos, Auto-Ocultar Ativação, Zero 404/as never, Isolamento Chat/Copilot, WhatsApp Nichado e Editorial Honesto", () => {
@@ -27,8 +28,8 @@ describe("Onda 2 — Supermódulos, Auto-Ocultar Ativação, Zero 404/as never, 
     expect(activationPillar?.badge).toBe("60%");
     expect(activationPillar?.items.some((i) => i.path === "/workspace/onboarding")).toBe(true);
 
-    // Supermódulos coesos de Turismo: Comercial + Viagens & Embarques (10 principais + Ativação temporária)
-    expect(beforeComplete.length).toBeLessThanOrEqual(11);
+    // Supermódulos coesos de Turismo: Comercial + Viagens & Embarques (12 canônicos + Ativação temporária = 13)
+    expect(beforeComplete.length).toBe(13);
     const comercialPillar = beforeComplete.find((p) => p.id === "comercial");
     const operacaoPillar = beforeComplete.find((p) => p.id === "operacao");
     expect(comercialPillar).toBeDefined();
@@ -42,13 +43,13 @@ describe("Onda 2 — Supermódulos, Auto-Ocultar Ativação, Zero 404/as never, 
     expect(chatItem?.externalNewTab).toBe(true);
     expect(copilotItem?.externalNewTab).toBe(true);
 
-    // Após 100% de ativação, supermódulo Ativação some da rail principal (<= 10 supermódulos), mantendo acesso discreto em Configurações
+    // Após 100% de ativação, supermódulo Ativação some da rail principal (12 supermódulos), mantendo acesso discreto em Configurações
     const afterComplete = getMasterSidebarPillars(groups, {
       segment: "tourism",
       settings: { segment: "tourism", onboarding_completed: true },
     });
     expect(afterComplete.some((p) => p.id === "ativacao")).toBe(false);
-    expect(afterComplete.length).toBe(10);
+    expect(afterComplete.length).toBe(12);
     expect(
       afterComplete.find((p) => p.id === "configuracoes")?.items.some((i) => i.path === "/workspace/onboarding"),
     ).toBe(true);
@@ -107,7 +108,9 @@ describe("Onda 2 — Supermódulos, Auto-Ocultar Ativação, Zero 404/as never, 
 
   it("nicha automações WhatsApp para Turismo sem vazar Mobilidade/Motoboy ou Estoque de Varejo", () => {
     const tourismPreset = getWhatsAppAutomationPresetForNiche("tourism");
-    expect(tourismPreset.defaultTemplate.shortcut).toBe("boas_vindas_viagem");
+    const tourismCatalog = getWhatsAppNicheCatalog("tourism");
+    expect(tourismPreset.defaultTemplate.shortcut).toBe("cadastro_cliente_boas_vindas");
+    expect(tourismCatalog.templates.some((t) => t.shortcut === "boas_vindas_viagem")).toBe(true);
     expect(tourismPreset.variables).toContain("{{destino}}");
     expect(tourismPreset.variables).toContain("{{link_proposta}}");
     const cardsText = tourismPreset.conciergeCards

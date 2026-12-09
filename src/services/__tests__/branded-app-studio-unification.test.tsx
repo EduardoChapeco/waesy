@@ -111,7 +111,7 @@ function buildMinimalBundle(sections: BrandedAppSectionDTO[]): BrandedAppRuntime
 }
 
 describe("SPEC-20261202 — Unificação Total do App Studio & Resgate dos Builders Nativos", () => {
-  it("1. Erradica visual sketch/cartoon e oferece 8 presets reais por vertical (Turismo, WowBook, Delivery, Eventos, Varejo, Oficina, Imobiliária, Catálogo)", () => {
+  it("1. Erradica visual sketch/cartoon e oferece 10 presets reais por vertical (Turismo, WowBook, Delivery, Eventos, Varejo, Oficina, Imobiliária, Notícias, Revista, Catálogo)", () => {
     const presetIds = BRANDED_APP_VERTICAL_PRESETS.map((p) => p.id);
     expect(presetIds).toEqual([
       "tourism_cvc",
@@ -121,6 +121,8 @@ describe("SPEC-20261202 — Unificação Total do App Studio & Resgate dos Build
       "ecommerce_retail",
       "auto_workshop",
       "real_estate",
+      "news_portal",
+      "digital_magazine",
       "standard_catalog",
     ]);
 
@@ -131,6 +133,8 @@ describe("SPEC-20261202 — Unificação Total do App Studio & Resgate dos Build
       "events_sympla",
       "services_agenda",
       "ecommerce_retail",
+      "news_portal",
+      "digital_magazine",
     ]);
 
     for (const preset of BRANDED_APP_VERTICAL_PRESETS) {

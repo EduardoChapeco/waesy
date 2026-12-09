@@ -10,6 +10,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { resolveUnifiedNicheId } from "@/lib/niches/niche-ssot";
 import { executeUnifiedAiCall } from "@/services/api-orchestrator.functions";
+import { searchStoreKnowledgeHybridServer } from "@/services/store-knowledge.server";
 
 export const LeadStructuredDossierSchema = z.object({
   niche_id: z.string().nullable().optional(),
@@ -593,6 +594,18 @@ export async function searchSelectiveStoreRagMemory(
   },
 ): Promise<string[]> {
   if (isTrivialChatNoise(params.queryText)) return [];
+  const maxTotal = params.limit ?? 4;
+
+  // 1. Consulta prioritária à Biblioteca RAG Oficial (store_knowledge_documents / store_knowledge_chunks)
+  const officialHits = await searchStoreKnowledgeHybridServer(db, {
+    storeId: params.storeId,
+    queryText: params.queryText,
+    matchCount: Math.max(2, Math.ceil(maxTotal / 2)),
+  }).catch(() => []);
+
+  const officialSnippets = officialHits.map(
+    (h) => `[RAG/${h.source_type}: ${h.document_title}] ${h.content.slice(0, 320)}`,
+  );
 
   const tokens = params.queryText
     .toLowerCase()
@@ -600,7 +613,7 @@ export async function searchSelectiveStoreRagMemory(
     .split(/\s+/)
     .filter((t) => t.length >= 3);
 
-  if (tokens.length === 0) return [];
+  if (tokens.length === 0) return officialSnippets.slice(0, maxTotal);
 
   const { data: rows, error } = await db
     .from("copilot_semantic_memory")
@@ -610,7 +623,7 @@ export async function searchSelectiveStoreRagMemory(
     .order("created_at", { ascending: false })
     .limit(40);
 
-  if (error || !rows || rows.length === 0) return [];
+  if (error || !rows || rows.length === 0) return officialSnippets.slice(0, maxTotal);
 
   const scored = (rows as Array<{ content: string; memory_domain: string; lead_id?: string | null; thread_id?: string | null }>)
     .filter((row) => {
@@ -633,9 +646,10 @@ export async function searchSelectiveStoreRagMemory(
     })
     .filter((item) => item.score > 0)
     .sort((a, b) => b.score - a.score)
-    .slice(0, params.limit ?? 4);
+    .slice(0, maxTotal);
 
-  return scored.map((s) => `[${s.row.memory_domain}] ${s.row.content.slice(0, 260)}`);
+  const semanticSnippets = scored.map((s) => `[${s.row.memory_domain}] ${s.row.content.slice(0, 260)}`);
+  return Array.from(new Set([...officialSnippets, ...semanticSnippets])).slice(0, maxTotal);
 }
 
 export async function upsertSelectiveStoreRagChunk(

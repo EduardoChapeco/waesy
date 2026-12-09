@@ -3,7 +3,7 @@ import {
   HeartPulse,
   FileText,
   CheckSquare,
-  Sparkles,
+  SlidersHorizontal,
   History,
   Printer,
   Copy,

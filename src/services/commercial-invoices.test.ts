@@ -36,6 +36,14 @@ const createQueryBuilder = () => {
     insert: vi.fn(() => builder),
     update: vi.fn(() => builder),
     eq: vi.fn(() => builder),
+    neq: vi.fn(() => builder),
+    in: vi.fn(() => builder),
+    is: vi.fn(() => builder),
+    not: vi.fn(() => builder),
+    or: vi.fn(() => builder),
+    ilike: vi.fn(() => builder),
+    gte: vi.fn(() => builder),
+    lte: vi.fn(() => builder),
     order: vi.fn(() => builder),
     range: vi.fn(() => Promise.resolve({ data: [], error: null, count: 0 })),
     single: mockSingle,
@@ -62,22 +70,91 @@ vi.mock("@/lib/supabase", () => ({
   },
 }));
 
+const { TEST_STAFF_ROLES } = vi.hoisted(() => ({
+  TEST_STAFF_ROLES: [
+    "owner",
+    "store_owner",
+    "proprietario",
+    "admin",
+    "manager",
+    "gerente",
+    "seller",
+    "cashier",
+    "finance",
+    "accounting",
+    "contador",
+    "contabilidade",
+    "rh",
+    "dp",
+    "operations",
+    "operacional",
+    "content",
+    "support",
+    "stock",
+    "waiter",
+    "driver",
+    "collaborator",
+  ] as const,
+}));
+
 vi.mock("@/lib/server-access", () => ({
+  STAFF_ROLES: TEST_STAFF_ROLES,
   requireStaff: vi.fn(() =>
     Promise.resolve({
       id: "usr-staff-1",
       store_id: "11111111-2222-3333-4444-555555555555",
       role: "owner",
+      memberships: [
+        { store_id: "11111111-2222-3333-4444-555555555555", role: "owner" },
+      ],
     }),
   ),
   getServerIdentity: vi.fn(() =>
     Promise.resolve({
       id: "usr-staff-1",
       store_id: "11111111-2222-3333-4444-555555555555",
+      role: "owner",
+      memberships: [
+        { store_id: "11111111-2222-3333-4444-555555555555", role: "owner" },
+      ],
     }),
+  ),
+  assertStoreAccess: vi.fn(
+    (
+      identity: any,
+      allowedRoles: readonly string[] | string[] = TEST_STAFF_ROLES,
+      targetStoreId?: string | null,
+    ) => {
+      if (!identity?.id) {
+        throw new Error("Unauthorized: User not authenticated.");
+      }
+      let resolvedRoles = allowedRoles;
+      let resolvedTargetStoreId = targetStoreId;
+      if (typeof allowedRoles === "string") {
+        resolvedTargetStoreId = allowedRoles;
+        resolvedRoles = TEST_STAFF_ROLES;
+      }
+      if (identity.role === "platform_admin" || identity.isPlatformAdmin) return;
+      const effectiveStoreId =
+        resolvedTargetStoreId || identity.store_id || identity.memberships?.[0]?.store_id;
+      if (!effectiveStoreId) {
+        throw new Error("Unauthorized: No active store context found.");
+      }
+      const membership = (identity.memberships || []).find(
+        (m: any) => m.store_id === effectiveStoreId,
+      );
+      const effectiveRole = membership?.role || identity.role;
+      if (
+        (!membership && identity.store_id !== effectiveStoreId) ||
+        !resolvedRoles.includes(effectiveRole)
+      ) {
+        throw new Error(`Unauthorized: Insufficient permissions for store ${effectiveStoreId}`);
+      }
+    },
   ),
 }));
 
+import { requireStaff } from "@/lib/server-access";
 import {
   getNextInvoiceSequence,
   getStoreCommercialPaymentConfig,
@@ -88,6 +165,9 @@ import {
 describe("Motor Canônico de Faturas Comerciais & Bloco de Orçamento (Waesy Enterprise)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockSingle.mockReset();
+    mockMaybeSingle.mockReset();
+    mockRpc.mockReset();
   });
 
   describe("1. Geração de Numeração Sequencial Contínua", () => {
@@ -239,6 +319,15 @@ describe("Motor Canônico de Faturas Comerciais & Bloco de Orçamento (Waesy Ent
       });
 
       // 2. Mock do INSERT em contracts
+      mockMaybeSingle.mockResolvedValueOnce({
+        data: {
+          id: "11111111-2222-3333-4444-555555555555",
+          primary_niche_id: "servicos",
+          settings: {},
+        },
+        error: null,
+      });
+
       mockSingle.mockResolvedValueOnce({
         data: {
           id: "contract-uuid-1",
@@ -274,6 +363,12 @@ describe("Motor Canônico de Faturas Comerciais & Bloco de Orçamento (Waesy Ent
 
     it("should load store payment configuration and methods from SSOT", async () => {
       const validStoreUuid = "550e8400-e29b-41d4-a716-446655440000";
+      vi.mocked(requireStaff).mockResolvedValueOnce({
+        id: "usr-staff-1",
+        store_id: validStoreUuid,
+        role: "owner",
+        memberships: [{ store_id: validStoreUuid, role: "owner" }],
+      } as any);
 
       // Mock do retorno da loja com settings de pagamento e chave Pix
       mockMaybeSingle.mockResolvedValueOnce({

@@ -14,7 +14,7 @@ import {
   Pause,
   Play,
   ListTodo,
-  Sparkles,
+  SlidersHorizontal,
   BookMarked,
   Paperclip,
   Headphones,
@@ -498,11 +498,11 @@ export function HelpdeskTriPaneWorkspace({
   ];
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 border border-border/60 rounded-xl bg-background overflow-hidden min-h-144">
+    <div className="grid grid-cols-1 lg:grid-cols-12 border border-border/60 rounded-xl bg-background overflow-hidden min-h-96 lg:h-vh-75">
       {/* ── PAINEL ESQUERDO (lg:col-span-3): Filas, Canais & Lista de Tickets ── */}
       <aside
         className={cn(
-          "lg:col-span-3 border-b lg:border-b-0 lg:border-r border-border/60 flex flex-col bg-muted/10",
+          "lg:col-span-3 border-b lg:border-b-0 lg:border-r border-border/60 flex flex-col min-h-0 overflow-hidden bg-muted/10",
           selectedTicketId ? "hidden lg:flex" : "flex",
         )}
       >
@@ -581,7 +581,7 @@ export function HelpdeskTriPaneWorkspace({
         </div>
 
         {/* Lista de Tickets */}
-        <div className="flex-1 overflow-y-auto no-scrollbar max-h-138 divide-y divide-border/50">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy max-h-138 lg:max-h-none divide-y divide-border/50">
           {filteredTickets.length === 0 ? (
             <div className="p-6 text-center text-xs text-muted-foreground">
               Nenhum chamado nesta fila.
@@ -642,7 +642,7 @@ export function HelpdeskTriPaneWorkspace({
       {/* ── PAINEL CENTRAL (lg:col-span-6): Thread Híbrida + Macros + IA + Multi-Anexos ── */}
       <section
         className={cn(
-          "lg:col-span-6 flex flex-col bg-background min-h-144",
+          "lg:col-span-6 flex flex-col bg-background min-h-96 lg:min-h-0 overflow-hidden",
           !selectedTicketId ? "hidden lg:flex" : "flex",
         )}
       >
@@ -846,7 +846,7 @@ export function HelpdeskTriPaneWorkspace({
             </div>
 
             {/* Thread Híbrida (Pública vs Nota Interna) */}
-            <div className="flex-1 overflow-y-auto no-scrollbar p-4 space-y-3 max-h-128">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy p-4 space-y-3 max-h-128 lg:max-h-none">
               {threadMessages.map((m) => {
                 const isInternal = isInternalSupportMessage(m);
                 const msgAtts: TaskAttachmentItem[] =
@@ -1041,7 +1041,7 @@ export function HelpdeskTriPaneWorkspace({
                     {loadingAiReply ? (
                       <Loader2 className="size-3 animate-spin motion-reduce:animate-none" />
                     ) : (
-                      <Sparkles className="size-3 text-primary" />
+                      <SlidersHorizontal className="size-3 text-primary" />
                     )}
                     <span>Sugerir IA</span>
                   </Button>
@@ -1062,7 +1062,7 @@ export function HelpdeskTriPaneWorkspace({
               </div>
 
               {showMacrosMenu && (
-                <div className="p-2 rounded-lg border border-border bg-background divide-y divide-border/50 max-h-44 overflow-y-auto no-scrollbar">
+                <div className="p-2 rounded-lg border border-border bg-background divide-y divide-border/50 max-h-44 overflow-y-auto overscroll-contain scrollbar-waesy">
                   {macros.map((mac) => (
                     <button
                       key={mac.id}
@@ -1124,7 +1124,7 @@ export function HelpdeskTriPaneWorkspace({
       </section>
 
       {/* ── PAINEL DIREITO (lg:col-span-3): Dossiê do Cliente & Operação ── */}
-      <aside className="lg:col-span-3 border-t lg:border-t-0 lg:border-l border-border/60 bg-muted/10 divide-y divide-border/50 overflow-y-auto no-scrollbar max-h-160">
+      <aside className="lg:col-span-3 border-t lg:border-t-0 lg:border-l border-border/60 bg-muted/10 divide-y divide-border/50 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy max-h-160 lg:max-h-none">
         {!activeTicket ? (
           <div className="p-6 text-xs text-muted-foreground text-center">
             Dossiê do cliente exibido ao selecionar um chamado.

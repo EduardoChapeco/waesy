@@ -160,9 +160,13 @@ export const syncCommissionOnOrderStatusChange = createServerFn({ method: "POST"
   )
   .handler(async ({ data: input }) => {
     const identity = await getServerIdentity();
-    if (!identity.id && !identity.store_id) {
+    if (!identity.id) {
       throw new Error("Unauthorized: Identidade requerida para sincronizar comissão.");
     }
+    const serverAccess: typeof import("@/lib/server-access") = await import("@/lib/server-access");
+    const assertStoreAccess: typeof serverAccess.assertStoreAccess = serverAccess.assertStoreAccess;
+    const { STAFF_ROLES } = serverAccess;
+    const { isPlatformAdminIdentity } = await import("@/lib/identity-core");
     const supabase = getServerClient();
 
     // 1. Busca comissões associadas a este pedido
@@ -176,6 +180,9 @@ export const syncCommissionOnOrderStatusChange = createServerFn({ method: "POST"
     }
 
     for (const comm of commissions) {
+      if (!isPlatformAdminIdentity(identity)) {
+        assertStoreAccess(identity, STAFF_ROLES, comm.store_id);
+      }
       // Pedido cancelado ou devolvido -> Clawback Méliuz imediato
       if (["cancelled", "refunded", "returned", "payment_failed"].includes(input.newStatus)) {
         const clawback = applyClawbackOnOrderCancellation({

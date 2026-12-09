@@ -1784,6 +1784,143 @@ export const sectionTemplates: Record<string, SectionTemplate> = {
  ],
  },
 
+ landing_hero_immersive_tpl: {
+ id: "landing_hero_immersive_tpl",
+ name: "Hero Imersivo (Wave / Card)",
+ description: "Hero de alta conversão com logo uploadável, foto desktop/mobile e divisor em onda.",
+ category: "conversion",
+ previewImageUrl: "",
+ nodes: [
+ { id: genId("section"), node_type: "section", block_type: "section", parent_id: null },
+ { id: genId("container"), node_type: "container", block_type: "container", parent_id: genId("section"), layout_rules: { maxWidth: "full" } },
+ {
+ id: genId("hero_imm"),
+ node_type: "composition",
+ block_type: "landing_hero_immersive",
+ parent_id: genId("container"),
+ content: {
+ variant: "full_bleed_wave",
+ brandName: "Sua Marca",
+ title: "Seja referência no seu mercado",
+ subtitle: "Atenda, venda e gerencie pedidos em um único lugar.",
+ primaryCtaLabel: "Começar agora",
+ primaryCtaHref: "#contato",
+ },
+ },
+ ],
+ },
+
+ landing_split_highlight_tpl: {
+ id: "landing_split_highlight_tpl",
+ name: "Destaque + Pilha de Benefícios",
+ description: "Card principal à esquerda e pilha de 3 cards com upload de imagem à direita.",
+ category: "conversion",
+ previewImageUrl: "",
+ nodes: [
+ { id: genId("section"), node_type: "section", block_type: "section", parent_id: null },
+ { id: genId("container"), node_type: "container", block_type: "container", parent_id: genId("section"), layout_rules: { maxWidth: "full" } },
+ {
+ id: genId("split_stack"),
+ node_type: "composition",
+ block_type: "landing_split_highlight_stack",
+ parent_id: genId("container"),
+ content: {
+ title: "Como funciona?",
+ subtitle: "Suporte completo em toda a jornada.",
+ highlightTitle: "Uma nova oportunidade para fazer seu negócio crescer",
+ items: [
+ { title: "Ativação rápida", description: "Configure em minutos." },
+ { title: "Operação integrada", description: "Centralize pedidos e atendimento." },
+ { title: "Resultados reais", description: "Acompanhe métricas em tempo real." },
+ ],
+ },
+ },
+ ],
+ },
+
+ landing_wave_dual_tpl: {
+ id: "landing_wave_dual_tpl",
+ name: "Seção Ondulada + 2 Cards Split",
+ description: "Superfície escura/clara com ondas SVG e 2 cards divididos com imagem.",
+ category: "conversion",
+ previewImageUrl: "",
+ nodes: [
+ { id: genId("section"), node_type: "section", block_type: "section", parent_id: null },
+ { id: genId("container"), node_type: "container", block_type: "container", parent_id: genId("section"), layout_rules: { maxWidth: "full" } },
+ {
+ id: genId("wave_dual"),
+ node_type: "composition",
+ block_type: "landing_wave_dual_cards",
+ parent_id: genId("container"),
+ content: {
+ surfaceTone: "dark",
+ waveEnabled: true,
+ title: "O que se encaixa melhor no seu negócio?",
+ cards: [
+ { title: "Operação Local", description: "Atenda clientes na sua loja física." },
+ { title: "Operação Digital", description: "Gerencie entregas e pedidos online." },
+ ],
+ ctaLabel: "Quero começar",
+ ctaHref: "#contato",
+ },
+ },
+ ],
+ },
+
+ landing_platform_tabs_tpl: {
+ id: "landing_platform_tabs_tpl",
+ name: "Abas da Plataforma + Stage",
+ description: "Abas em pílula com card de benefícios, checklist e área de mídia.",
+ category: "conversion",
+ previewImageUrl: "",
+ nodes: [
+ { id: genId("section"), node_type: "section", block_type: "section", parent_id: null },
+ { id: genId("container"), node_type: "container", block_type: "container", parent_id: genId("section"), layout_rules: { maxWidth: "full" } },
+ {
+ id: genId("plat_tabs"),
+ node_type: "composition",
+ block_type: "landing_platform_tabs",
+ parent_id: genId("container"),
+ content: {
+ surfaceTone: "dark",
+ title: "Uma plataforma. Tudo para vender.",
+ tabs: [
+ { label: "Loja Online", title: "Sua loja pronta hoje", highlights: ["Domínio próprio", "Checkout rápido"] },
+ { label: "Atendimento", title: "Canais integrados", highlights: ["Filas por setor", "Histórico completo"] },
+ ],
+ },
+ },
+ ],
+ },
+
+ landing_process_timeline_tpl: {
+ id: "landing_process_timeline_tpl",
+ name: "Timeline de Processo (5 Passos)",
+ description: "Linha do tempo horizontal no desktop e vertical no mobile.",
+ category: "conversion",
+ previewImageUrl: "",
+ nodes: [
+ { id: genId("section"), node_type: "section", block_type: "section", parent_id: null },
+ { id: genId("container"), node_type: "container", block_type: "container", parent_id: genId("section"), layout_rules: { maxWidth: "full" } },
+ {
+ id: genId("proc_tl"),
+ node_type: "composition",
+ block_type: "landing_process_timeline",
+ parent_id: genId("container"),
+ content: {
+ title: "Veja como é o processo",
+ steps: [
+ { title: "Cadastro", description: "Preencha seus dados." },
+ { title: "Validação", description: "Analisamos seu perfil." },
+ { title: "Configuração", description: "Envie sua logo e catálogo." },
+ { title: "Aprovação", description: "Assinatura digital." },
+ { title: "Início", description: "Comece a operar." },
+ ],
+ },
+ },
+ ],
+ },
+
 };
 
 export function getAllTemplates(): SectionTemplate[] {

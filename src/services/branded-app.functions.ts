@@ -331,6 +331,19 @@ export function resolveBrandedAppTemplateForNiche(nicheOrCategory?: string | nul
   ) {
     return "services_agenda";
   }
+  if (norm.includes("revista") || norm.includes("magazine")) {
+    return "digital_magazine";
+  }
+  if (
+    norm.includes("jornal") ||
+    norm.includes("notic") ||
+    norm.includes("news") ||
+    norm.includes("imprensa") ||
+    norm.includes("editorial") ||
+    norm.includes("portal")
+  ) {
+    return "news_portal";
+  }
   if (norm.includes("retail") || norm.includes("comerc") || norm.includes("moda") || norm.includes("ecomm")) {
     return "ecommerce_retail";
   }
@@ -514,6 +527,11 @@ export const getPublicBrandedAppBySlugFn = createServerFn({ method: "GET" })
       hotOffersRes,
       couponsRes,
       giftCardProductsRes,
+      newsArticlesRes,
+      magazineIssuesRes,
+      nextMagazineIssueRes,
+      subscriptionPlansRes,
+      sponsorsRes,
     ] = await Promise.all([
       db.from("store_pwa_configs").select("*").eq("store_id", storeId).maybeSingle(),
       db
@@ -697,6 +715,56 @@ export const getPublicBrandedAppBySlugFn = createServerFn({ method: "GET" })
         });
         return { data: [] };
       }),
+      Promise.resolve(
+        db
+          .from("news_articles")
+          .select(
+            "id, store_id, author_profile_id, author_name, title, slug, kicker, subtitle, content_sections, cover_media_url, cover_media_type, category, tags, city, state, reading_time_minutes, views_count, status, editorial_stage, is_members_only, published_at, created_at",
+          )
+          .eq("store_id", storeId)
+          .eq("status", "published")
+          .order("published_at", { ascending: false })
+          .limit(30),
+      ).catch(() => ({ data: [] })),
+      Promise.resolve(
+        db
+          .from("magazine_issues")
+          .select("*, magazine_issue_articles(id)")
+          .eq("store_id", storeId)
+          .eq("status", "published")
+          .order("year", { ascending: false })
+          .order("month", { ascending: false })
+          .order("edition_number", { ascending: false })
+          .limit(12),
+      ).catch(() => ({ data: [] })),
+      Promise.resolve(
+        db
+          .from("magazine_issues")
+          .select("id, store_id, edition_number, month, year, title, subtitle, slug, cover_image_url, teaser_headline, teaser_description, scheduled_publish_at, is_subscribers_only, status")
+          .eq("store_id", storeId)
+          .eq("is_next_issue_promo", true)
+          .in("status", ["draft", "published"])
+          .order("scheduled_publish_at", { ascending: true })
+          .limit(1)
+          .maybeSingle(),
+      ).catch(() => ({ data: null })),
+      Promise.resolve(
+        db
+          .from("news_subscription_plans")
+          .select("*")
+          .eq("store_id", storeId)
+          .eq("is_active", true)
+          .order("price_cents", { ascending: true }),
+      ).catch(() => ({ data: [] })),
+      Promise.resolve(
+        db
+          .from("sponsors")
+          .select("*")
+          .eq("store_id", storeId)
+          .eq("active", true)
+          .order("priority_weight", { ascending: false })
+          .limit(20),
+      ).catch(() => ({ data: [] })),
     ]);
 
     const brandKit = buildBrandKitSummary(brandDnaRes.data, brandKitRes.data);
@@ -895,11 +963,27 @@ export const getPublicBrandedAppBySlugFn = createServerFn({ method: "GET" })
       classifieds: classifiedsRes.data || [],
       tourismItems: tourismRes.data || [],
       events,
-      banners: bannersRes.data || [],
+      banners: (bannersRes.data || []).filter((b: any) => {
+        const nowMs = Date.now();
+        if (b.starts_at && new Date(b.starts_at).getTime() > nowMs) return false;
+        if (b.ends_at && new Date(b.ends_at).getTime() < nowMs) return false;
+        if (b.auto_archive_at && new Date(b.auto_archive_at).getTime() < nowMs) return false;
+        return true;
+      }),
       flyers: flyersRes.data || [],
       jobs: jobsRes.data || [],
       reviews: reviewsRes.data || [],
       posts: postsRes.data || [],
+      newsArticles: newsArticlesRes?.data || [],
+      magazineIssues: (magazineIssuesRes?.data || []).map((row: any) => ({
+        ...row,
+        articles_count: Array.isArray(row.magazine_issue_articles)
+          ? row.magazine_issue_articles.length
+          : 0,
+      })),
+      nextMagazineIssue: nextMagazineIssueRes?.data || null,
+      subscriptionPlans: subscriptionPlansRes?.data || [],
+      sponsors: sponsorsRes?.data || [],
       leadForms: (formsRes.data || []).map((f: any) => ({
         ...f,
         fields: Array.isArray(f.fields)
@@ -2427,6 +2511,11 @@ export const getWorkspaceBrandedAppSetupFn = createServerFn({ method: "GET" })
       hotOffersPreviewRes,
       couponsPreviewRes,
       giftCardProductsPreviewRes,
+      newsArticlesPreviewRes,
+      magazineIssuesPreviewRes,
+      nextMagazineIssuePreviewRes,
+      subscriptionPlansPreviewRes,
+      sponsorsPreviewRes,
     ] = await Promise.all([
       db
         .from("stores")
@@ -2574,6 +2663,56 @@ export const getWorkspaceBrandedAppSetupFn = createServerFn({ method: "GET" })
           .eq("is_active", true)
           .order("created_at", { ascending: false })
           .limit(12),
+      ).catch(() => ({ data: [] })),
+      Promise.resolve(
+        db
+          .from("news_articles")
+          .select(
+            "id, store_id, author_profile_id, author_name, title, slug, kicker, subtitle, content_sections, cover_media_url, cover_media_type, category, tags, city, state, reading_time_minutes, views_count, status, editorial_stage, is_members_only, published_at, created_at",
+          )
+          .eq("store_id", storeId)
+          .eq("status", "published")
+          .order("published_at", { ascending: false })
+          .limit(20),
+      ).catch(() => ({ data: [] })),
+      Promise.resolve(
+        db
+          .from("magazine_issues")
+          .select("*, magazine_issue_articles(id)")
+          .eq("store_id", storeId)
+          .eq("status", "published")
+          .order("year", { ascending: false })
+          .order("month", { ascending: false })
+          .order("edition_number", { ascending: false })
+          .limit(12),
+      ).catch(() => ({ data: [] })),
+      Promise.resolve(
+        db
+          .from("magazine_issues")
+          .select("id, store_id, edition_number, month, year, title, subtitle, slug, cover_image_url, teaser_headline, teaser_description, scheduled_publish_at, is_subscribers_only, status")
+          .eq("store_id", storeId)
+          .eq("is_next_issue_promo", true)
+          .in("status", ["draft", "published"])
+          .order("scheduled_publish_at", { ascending: true })
+          .limit(1)
+          .maybeSingle(),
+      ).catch(() => ({ data: null })),
+      Promise.resolve(
+        db
+          .from("news_subscription_plans")
+          .select("*")
+          .eq("store_id", storeId)
+          .eq("is_active", true)
+          .order("price_cents", { ascending: true }),
+      ).catch(() => ({ data: [] })),
+      Promise.resolve(
+        db
+          .from("sponsors")
+          .select("*")
+          .eq("store_id", storeId)
+          .eq("active", true)
+          .order("priority_weight", { ascending: false })
+          .limit(20),
       ).catch(() => ({ data: [] })),
     ]);
 
@@ -2723,6 +2862,16 @@ export const getWorkspaceBrandedAppSetupFn = createServerFn({ method: "GET" })
         jobs: jobsPreviewRes?.data || [],
         reviews: reviewsPreviewRes?.data || [],
         posts: postsPreviewRes?.data || [],
+        newsArticles: newsArticlesPreviewRes?.data || [],
+        magazineIssues: (magazineIssuesPreviewRes?.data || []).map((row: any) => ({
+          ...row,
+          articles_count: Array.isArray(row.magazine_issue_articles)
+            ? row.magazine_issue_articles.length
+            : 0,
+        })),
+        nextMagazineIssue: nextMagazineIssuePreviewRes?.data || null,
+        subscriptionPlans: subscriptionPlansPreviewRes?.data || [],
+        sponsors: sponsorsPreviewRes?.data || [],
         stories: mergeHotOffersIntoAppStories(
           storiesPreviewRes.data || [],
           hotOffersPreviewRes.data || [],
@@ -2787,6 +2936,10 @@ const SaveAppSectionSchema = z.object({
     "reviews_showcase",
     "news_feed",
     "gift_cards",
+    "magazine_issues_rail",
+    "magazine_subscription_cta",
+    "magazine_next_issue_promo",
+    "editorial_ad_banner",
   ]),
   title: z.string().nullable().optional(),
   is_active: z.boolean().default(true),
@@ -2810,6 +2963,7 @@ const SaveAppSectionSchema = z.object({
       "jobs",
       "reviews",
       "news",
+      "magazine",
     ])
     .default("all"),
   source_id: z.string().nullable().optional(),
@@ -2894,6 +3048,8 @@ export const saveBrandedAppConfigAndSectionsFn = createServerFn({ method: "POST"
         "events_sympla",
         "services_agenda",
         "ecommerce_retail",
+        "news_portal",
+        "digital_magazine",
       ]),
       isAppEnabled: z.boolean().default(true),
       isPublished: z.boolean().default(true),

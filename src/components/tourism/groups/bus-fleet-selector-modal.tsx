@@ -23,6 +23,73 @@ interface BusFleetSelectorModalProps {
   }) => void;
 }
 
+export function buildBusSeatsFromLayout(
+  selected: {
+    seat_map?: Array<{ type?: string; seat_number?: number; row?: number; column?: string; floor?: number }>;
+    total_capacity?: number;
+  },
+  currentSeats: BusSeatDTO[] = [],
+): BusSeatDTO[] {
+  const passengerMap = new Map<number, { name?: string | null; doc?: string | null; phone?: string | null; point?: string | null }>();
+  currentSeats.forEach((s) => {
+    if (s.passenger_name) {
+      passengerMap.set(s.seat_number, {
+        name: s.passenger_name,
+        doc: s.passenger_document,
+        phone: s.passenger_phone,
+        point: s.boarding_point,
+      });
+    }
+  });
+
+  const newSeats: BusSeatDTO[] = [];
+  const cols: Array<'A' | 'B' | 'C' | 'D'> = ['A', 'B', 'C', 'D'];
+  const rawSeatMap = Array.isArray(selected.seat_map) ? selected.seat_map : [];
+  const mappedSeats = rawSeatMap.filter((c) => c.type === 'seat');
+
+  if (mappedSeats.length > 0) {
+    mappedSeats.forEach((cell, idx) => {
+      const seatNum = Number(cell.seat_number || idx + 1);
+      const pass = passengerMap.get(seatNum);
+      newSeats.push({
+        seat_number: seatNum,
+        row: Number(cell.row || Math.floor(idx / 4) + 1),
+        column: (cell.column && cols.includes(cell.column as 'A' | 'B' | 'C' | 'D') ? cell.column : cols[idx % 4]) as 'A' | 'B' | 'C' | 'D',
+        floor: (Number(cell.floor) === 2 ? 2 : 1) as 1 | 2,
+        status: pass?.name ? 'reserved' : 'free',
+        passenger_name: pass?.name || null,
+        passenger_document: pass?.doc || null,
+        passenger_phone: pass?.phone || null,
+        boarding_point: pass?.point || null,
+      });
+    });
+  } else {
+    const cap = Number(selected.total_capacity || 44);
+    let seatNum = 1;
+    const totalRows = Math.ceil(cap / 4);
+    for (let r = 1; r <= totalRows; r++) {
+      for (const c of cols) {
+        if (seatNum > cap) break;
+        const pass = passengerMap.get(seatNum);
+        newSeats.push({
+          seat_number: seatNum,
+          row: r,
+          column: c,
+          floor: 1,
+          status: pass?.name ? 'reserved' : 'free',
+          passenger_name: pass?.name || null,
+          passenger_document: pass?.doc || null,
+          passenger_phone: pass?.phone || null,
+          boarding_point: pass?.point || null,
+        });
+        seatNum++;
+      }
+    }
+  }
+
+  return newSeats;
+}
+
 export function BusFleetSelectorModal({
   isOpen,
   open,
@@ -58,62 +125,7 @@ export function BusFleetSelectorModal({
     const selected = layouts.find((v: any) => v.id === effectiveSelectedId);
     if (!selected) return;
 
-    const passengerMap = new Map<number, { name?: string | null; doc?: string | null; phone?: string | null; point?: string | null }>();
-    currentSeats.forEach((s) => {
-      if (s.passenger_name) {
-        passengerMap.set(s.seat_number, {
-          name: s.passenger_name,
-          doc: s.passenger_document,
-          phone: s.passenger_phone,
-          point: s.boarding_point,
-        });
-      }
-    });
-
-    const newSeats: BusSeatDTO[] = [];
-    const cols: Array<'A' | 'B' | 'C' | 'D'> = ['A', 'B', 'C', 'D'];
-    const rawSeatMap = Array.isArray((selected as any).seat_map) ? (selected as any).seat_map : [];
-    const mappedSeats = rawSeatMap.filter((c: any) => c.type === 'seat');
-
-    if (mappedSeats.length > 0) {
-      mappedSeats.forEach((cell: any, idx: number) => {
-        const seatNum = Number(cell.seat_number || idx + 1);
-        const pass = passengerMap.get(seatNum);
-        newSeats.push({
-          seat_number: seatNum,
-          row: Number(cell.row || Math.floor(idx / 4) + 1),
-          column: (cols.includes(cell.column) ? cell.column : cols[idx % 4]) as 'A' | 'B' | 'C' | 'D',
-          floor: (Number(cell.floor) === 2 ? 2 : 1) as 1 | 2,
-          status: pass?.name ? 'reserved' : 'free',
-          passenger_name: pass?.name || null,
-          passenger_document: pass?.doc || null,
-          passenger_phone: pass?.phone || null,
-          boarding_point: pass?.point || null,
-        });
-      });
-    } else {
-      const cap = Number((selected as any).total_capacity || 44);
-      let seatNum = 1;
-      const totalRows = Math.ceil(cap / 4);
-      for (let r = 1; r <= totalRows; r++) {
-        for (const c of cols) {
-          if (seatNum > cap) break;
-          const pass = passengerMap.get(seatNum);
-          newSeats.push({
-            seat_number: seatNum,
-            row: r,
-            column: c,
-            floor: 1,
-            status: pass?.name ? 'reserved' : 'free',
-            passenger_name: pass?.name || null,
-            passenger_document: pass?.doc || null,
-            passenger_phone: pass?.phone || null,
-            boarding_point: pass?.point || null,
-          });
-          seatNum++;
-        }
-      }
-    }
+    const newSeats = buildBusSeatsFromLayout(selected as any, currentSeats);
 
     onSelectVehicle({
       busCompanyName: selected.name || 'Frota da Agência',

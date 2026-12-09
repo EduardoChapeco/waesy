@@ -9,7 +9,9 @@ export type BrandedAppTemplateId =
   | "delivery_ifood"
   | "events_sympla"
   | "services_agenda"
-  | "ecommerce_retail";
+  | "ecommerce_retail"
+  | "news_portal"
+  | "digital_magazine";
 
 export type AppSectionLayoutMode = "carousel" | "grid" | "list" | "bento" | "infinite";
 
@@ -30,6 +32,7 @@ export type AppSectionSourceType =
   | "omni"
   | "jobs"
   | "news"
+  | "magazine"
   | "reviews";
 
 export type BrandedAppSectionType =
@@ -58,6 +61,10 @@ export type BrandedAppSectionType =
   | "custom_domain_cta"
   | "jobs_board"
   | "news_feed"
+  | "magazine_issues_rail"
+  | "magazine_subscription_cta"
+  | "magazine_next_issue_promo"
+  | "editorial_ad_banner"
   | "reviews_showcase"
   | "gift_cards";
 
@@ -73,6 +80,7 @@ export type AppNavTabKind =
   | "profile"
   | "jobs"
   | "news"
+  | "magazine"
   | "about"
   | "field_rep"
   | "omni_match"
@@ -271,6 +279,11 @@ export interface BrandedAppRuntimeBundleDTO {
   jobs: any[];
   reviews: any[];
   posts: any[];
+  newsArticles?: any[];
+  magazineIssues?: any[];
+  nextMagazineIssue?: any | null;
+  subscriptionPlans?: any[];
+  sponsors?: any[];
   leadForms: any[];
   stories?: any[];
   hotOffers?: any[];

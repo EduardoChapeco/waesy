@@ -5,7 +5,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   TravelIntentCard,
 } from "@/design-system/travel";
-import { AirplaneTilt, MapPin, CalendarDots, Users, WhatsappLogo, CheckCircle, Clock, CurrencyCircleDollar, SuitcaseSimple, ShieldCheck, ChatCircleDots, FileText, Plus, PencilSimple, Trash, ChartLineUp, Funnel, Buildings, Columns, SquaresFour, CaretRight, CaretLeft } from "@phosphor-icons/react";
+import { AirplaneTilt, MapPin, CalendarDots, Users, WhatsappLogo, CheckCircle, XCircle, Clock, CurrencyCircleDollar, SuitcaseSimple, ShieldCheck, ChatCircleDots, FileText, Plus, PencilSimple, Trash, ChartLineUp, Funnel, Buildings, Columns, SquaresFour, CaretRight, CaretLeft } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
@@ -219,10 +219,11 @@ export default function AgencyQuotesPage() {
  const analyzingCount = list.filter((q: any) => q.status === "analyzing").length;
  const quotedCount = list.filter((q: any) => q.status === "quoted").length;
  const wonCount = list.filter((q: any) => q.status === "won").length;
+ const lostCount = list.filter((q: any) => q.status === "lost").length;
  const conversionRate = total > 0 ? Math.round((wonCount / total) * 100) : 0;
  const totalVolumeCents = list.reduce((acc: number, q: any) => acc + (q.quote_amount_cents || 0), 0);
 
- return { total, newCount, analyzingCount, quotedCount, wonCount, conversionRate, totalVolumeCents };
+ return { total, newCount, analyzingCount, quotedCount, wonCount, lostCount, conversionRate, totalVolumeCents };
  }, [quotes]);
 
  // Filtro na Lista
@@ -342,6 +343,7 @@ export default function AgencyQuotesPage() {
  special_notes: q.special_notes || null,
  agency_notes: q.agency_notes || null,
  source: "workspace",
+ metadata: { allow_duplicate: true },
  quote_amount_cents: typeof q.quote_amount_cents === "number" ? q.quote_amount_cents : null,
  status: "new",
  },
@@ -478,7 +480,7 @@ export default function AgencyQuotesPage() {
       }),
     onSuccess: () => {
       toast.success("Estágio do lead atualizado!");
-      queryClient.invalidateQueries({ queryKey: ["agency-travel-quotes"] });
+      invalidateAllQuoteCaches();
     },
     onError: (err: any) => toast.error(err?.message || "Erro ao atualizar estágio."),
   });
@@ -523,6 +525,7 @@ export default function AgencyQuotesPage() {
             { id: "analyzing", label: "Em Análise", icon: ChatCircleDots, count: metrics.analyzingCount },
             { id: "quoted", label: "Orçamentos", icon: CurrencyCircleDollar, count: metrics.quotedCount },
             { id: "won", label: "Fechadas", icon: CheckCircle, count: metrics.wonCount },
+            { id: "lost", label: "Perdidas", icon: XCircle, count: metrics.lostCount },
           ]}
           activeTab={selectedStatus}
           onTabChange={(id) => {
@@ -729,6 +732,7 @@ export default function AgencyQuotesPage() {
           <div className="flex-1 min-h-0 flex flex-col gap-3 sm:overflow-hidden">
             <KanbanStageNavigatorBar
               className="shrink-0"
+              showOnDesktop
               stages={QUOTE_KANBAN_STAGES.map((col) => ({
                 id: col.id,
                 label: col.title,
@@ -810,7 +814,7 @@ export default function AgencyQuotesPage() {
                     </div>
 
                     {/* Cards da Coluna (Scroll Vertical Independente no Desktop; Nativo no Mobile) */}
-                    <div className="flex-none sm:flex-1 sm:min-h-0 sm:overflow-y-auto sm:overscroll-contain scrollbar-waesy p-3 space-y-3">
+                    <div className="flex-none sm:flex-1 sm:min-h-0 sm:overflow-y-auto sm:overscroll-contain scrollbar-waesy p-3 space-y-3 min-w-0">
                     {colQuotes.length === 0 ? (
                       <div className="min-h-24 flex items-center justify-center text-xs text-muted-foreground/70 text-center py-6 px-3 select-none">
                         Sem cotações
@@ -824,7 +828,16 @@ export default function AgencyQuotesPage() {
                         return (
                           <Card
                             key={q.id}
+                            role="button"
+                            tabIndex={0}
                             draggable
+                            onClick={() => openManageModal(q)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                openManageModal(q);
+                              }
+                            }}
                             onDragStart={(e) => {
                               e.dataTransfer.setData("text/plain", q.id);
                               e.dataTransfer.effectAllowed = "move";
@@ -835,27 +848,50 @@ export default function AgencyQuotesPage() {
                               setDragOverQuoteCol(null);
                             }}
                             className={cn(
-                              "p-4 rounded-2xl bg-card space-y-3 transition-colors duration-150 flex flex-col justify-between select-none cursor-grab active:cursor-grabbing",
+                              "p-4 rounded-2xl bg-card space-y-3 transition-colors duration-150 flex flex-col justify-between select-none cursor-grab active:cursor-grabbing overflow-hidden min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                               draggingQuoteId === q.id && "opacity-50 ring-2 ring-primary/40"
                             )}
                           >
-                            <div className="space-y-2">
-                              <div className="flex items-center justify-between gap-1">
-                                <span className="text-xs font-mono font-bold px-2 py-1 rounded-md bg-muted text-foreground truncate max-w-44">
+                            <div className="space-y-2 min-w-0">
+                              <div className="flex items-center justify-between gap-2 min-w-0">
+                                <span className="text-xs font-mono font-bold px-2 py-1 rounded-md bg-muted text-foreground truncate min-w-0">
                                   {q.destination_city}
                                 </span>
-                                {q.quote_amount_cents && q.quote_amount_cents > 0 ? (
-                                  <span className="text-xs text-muted-foreground/75 font-mono font-black text-foreground">
-                                    {formatMoney(q.quote_amount_cents)}
-                                  </span>
-                                ) : null}
+                                <div
+                                  /* design-lint-ignore DL-15 reason:"Conteiner nao interativo; onClick apenas isola propagacao de evento" expiry:"2027-12-31" */
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="flex items-center gap-1 shrink-0"
+                                >
+                                  {q.quote_amount_cents && q.quote_amount_cents > 0 ? (
+                                    <span className="text-xs font-mono font-black text-foreground shrink-0 whitespace-nowrap tabular-nums">
+                                      {formatMoney(q.quote_amount_cents)}
+                                    </span>
+                                  ) : null}
+                                  <CrudActionsMenu
+                                    entityName="Cotação"
+                                    triggerClassName="size-11 min-h-11 min-w-11 sm:size-8 sm:min-h-8 sm:min-w-8"
+                                    onEdit={() => openManageModal(q)}
+                                    onDuplicate={() => duplicateQuoteMutation.mutate(q)}
+                                    onDelete={() => deleteQuoteMutation.mutate(q.id)}
+                                    deleteTitle="Excluir cotação?"
+                                    deleteDescription={`Remover permanentemente a cotação de ${q.contact_name} (${q.destination_city})?`}
+                                    customActions={[
+                                      {
+                                        id: "create-proposal",
+                                        label: "Criar Lâmina no Studio",
+                                        icon: FileText,
+                                        onClick: () => createProposalMutation.mutate(q),
+                                      },
+                                    ]}
+                                  />
+                                </div>
                               </div>
 
                               <div className="text-xs font-bold text-foreground truncate">
                                 {q.contact_name}
                               </div>
 
-                              <div className="text-xs text-muted-foreground/75 text-muted-foreground flex items-center gap-1 font-mono">
+                              <div className="text-xs text-muted-foreground flex items-center gap-1 font-mono min-w-0">
                                 <MapPin size={11} className="shrink-0" />
                                 <span className="truncate">{q.origin_city} → {q.destination_city}</span>
                               </div>
@@ -896,7 +932,11 @@ export default function AgencyQuotesPage() {
                               })()}
 
                               {(q.linked_proposals_count || 0) > 0 && Array.isArray(q.linked_proposals) && (
-                                <div className="mt-2 pt-2 border-t border-border/40 flex items-center justify-between gap-2">
+                                <div
+                                  /* design-lint-ignore DL-15 reason:"Conteiner nao interativo; onClick apenas isola propagacao de evento" expiry:"2027-12-31" */
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="mt-2 pt-2 border-t border-border/40 flex items-center justify-between gap-2"
+                                >
                                   <Link
                                     to="/workspace/turismo/propostas/$id"
                                     params={{ id: q.linked_proposals[0].id }}
@@ -931,9 +971,13 @@ export default function AgencyQuotesPage() {
                             </div>
 
                             {/* Ações Rápidas no Card */}
-                            <div className="pt-2 border-t border-border/40 flex items-center justify-between gap-1">
-                              {/* Mover para trás */}
-                              <div className="flex items-center gap-1">
+                            <div
+                              /* design-lint-ignore DL-15 reason:"Conteiner nao interativo; onClick apenas isola propagacao de evento" expiry:"2027-12-31" */
+                              onClick={(e) => e.stopPropagation()}
+                              className="pt-2 border-t border-border/40 flex flex-wrap items-center justify-between gap-2 min-w-0"
+                            >
+                              {/* Mover para trás / frente */}
+                              <div className="flex items-center gap-1 shrink-0">
                                 {col.id !== "new" && (
                                   <Button
                                     type="button"
@@ -950,7 +994,7 @@ export default function AgencyQuotesPage() {
                                       };
                                       quickMoveStageMutation.mutate({ id: q.id, nextStatus: prev[col.id] || "new" });
                                     }}
-                                    className="text-muted-foreground hover:text-foreground"
+                                    className="size-11 min-h-11 min-w-11 sm:size-8 sm:min-h-8 sm:min-w-8 text-muted-foreground hover:text-foreground"
                                   >
                                     <CaretLeft size={13} weight="bold" />
                                   </Button>
@@ -970,20 +1014,20 @@ export default function AgencyQuotesPage() {
                                       };
                                       quickMoveStageMutation.mutate({ id: q.id, nextStatus: next[col.id] || "won" });
                                     }}
-                                    className="text-muted-foreground hover:text-foreground"
+                                    className="size-11 min-h-11 min-w-11 sm:size-8 sm:min-h-8 sm:min-w-8 text-muted-foreground hover:text-foreground"
                                   >
                                     <CaretRight size={13} weight="bold" />
                                   </Button>
                                 )}
                               </div>
 
-                              <div className="flex items-center gap-1">
+                              <div className="flex flex-wrap items-center justify-end gap-1 min-w-0 ml-auto">
                                 {cleanWhatsapp && (
                                   <a
                                     href={`https://wa.me/55${cleanWhatsapp}?text=${waMessage}`}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="size-11 min-h-11 min-w-11 sm:size-8 sm:min-h-8 sm:min-w-8 rounded-lg border border-border/60 text-emerald-600 hover:bg-emerald-500/10 inline-flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                    className="size-11 min-h-11 min-w-11 sm:size-8 sm:min-h-8 sm:min-w-8 rounded-lg border border-border/60 text-emerald-600 hover:bg-emerald-500/10 inline-flex items-center justify-center shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                     title="WhatsApp"
                                     aria-label={`Conversar no WhatsApp com ${q.contact_name}`}
                                   >
@@ -995,7 +1039,7 @@ export default function AgencyQuotesPage() {
                                   variant="ghost"
                                   size="sm"
                                   onClick={() => createProposalMutation.mutate(q)}
-                                  className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-3 text-xs rounded-lg font-medium text-primary hover:bg-primary/10 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
+                                  className="h-11 min-h-11 sm:h-8 sm:min-h-8 sm:min-w-0 px-2 text-xs rounded-lg font-medium text-primary hover:bg-primary/10 shrink-0 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
                                   title="Criar Proposta no Studio"
                                 >
                                   Lâmina
@@ -1005,26 +1049,10 @@ export default function AgencyQuotesPage() {
                                   variant="outline"
                                   size="sm"
                                   onClick={() => openManageModal(q)}
-                                  className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-3 text-xs rounded-lg border-border/70 font-medium gap-1 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
+                                  className="h-11 min-h-11 sm:h-8 sm:min-h-8 sm:min-w-0 px-2 text-xs rounded-lg border-border/70 font-medium gap-1 shrink-0 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
                                 >
                                   Gerenciar
                                 </Button>
-                                <CrudActionsMenu
-                                  entityName="Cotação"
-                                  onEdit={() => openManageModal(q)}
-                                  onDuplicate={() => duplicateQuoteMutation.mutate(q)}
-                                  onDelete={() => deleteQuoteMutation.mutate(q.id)}
-                                  deleteTitle="Excluir cotação?"
-                                  deleteDescription={`Remover permanentemente a cotação de ${q.contact_name} (${q.destination_city})?`}
-                                  customActions={[
-                                    {
-                                      id: "create-proposal",
-                                      label: "Criar Lâmina no Studio",
-                                      icon: FileText,
-                                      onClick: () => createProposalMutation.mutate(q),
-                                    },
-                                  ]}
-                                />
                               </div>
                             </div>
                           </Card>

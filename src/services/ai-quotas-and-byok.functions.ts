@@ -56,16 +56,27 @@ export const getStoreAiQuotaStatus = createServerFn({ method: "GET" })
     const monthlyUsed = count || 0;
     const remainingQuota = Math.max(0, monthlyLimit - monthlyUsed);
 
-    // 3. Verificar se o lojista possui BYOK configurado no secret_vault
-    const { data: byokSecrets } = await supabase
-      .from("secret_vault")
-      .select("id, provider, is_active")
-      .eq("is_active", true)
-      .in("provider", ["openai", "gemini", "anthropic", "openrouter", "groq"])
-      .limit(1);
+    // 3. Verificar se o lojista possui BYOK configurado no secret_vault ou tenant_ai_providers (estrito por tenant)
+    const [vaultRes, tenantProvRes] = await Promise.all([
+      supabase
+        .from("secret_vault")
+        .select("id, provider, is_active, store_id")
+        .eq("store_id", targetStoreId)
+        .eq("is_active", true)
+        .in("provider", ["openai", "gemini", "anthropic", "openrouter", "groq", "deepseek"])
+        .limit(1),
+      supabase
+        .from("tenant_ai_providers")
+        .select("id, provider, is_active, store_id")
+        .eq("store_id", targetStoreId)
+        .eq("is_active", true)
+        .limit(1),
+    ]);
 
-    const hasByok = Boolean(byokSecrets && byokSecrets.length > 0);
-    const byokProvider = byokSecrets?.[0]?.provider || null;
+    const byokSecrets = Array.isArray(vaultRes?.data) ? vaultRes.data : [];
+    const byokTenantProviders = Array.isArray(tenantProvRes?.data) ? tenantProvRes.data : [];
+    const hasByok = byokSecrets.length > 0 || byokTenantProviders.length > 0;
+    const byokProvider = byokSecrets[0]?.provider || byokTenantProviders[0]?.provider || null;
 
     let activeEngineMode: "NATIVE_QUOTA" | "BYOK_FALLBACK" | "QUOTA_EXHAUSTED" = "NATIVE_QUOTA";
     if (remainingQuota === 0) {

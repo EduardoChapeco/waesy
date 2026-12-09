@@ -644,7 +644,7 @@ function WorkspaceAdvocaciaPage() {
  return (
  <div
  key={dl.id}
- className="rounded-2xl bg-card p-4 space-y-3 transition-colors"
+ className="rounded-2xl bg-card p-4 space-y-3 transition-colors overflow-hidden min-w-0"
  >
  <div className="flex items-start justify-between gap-2">
  <div className="min-w-0 flex-1 space-y-1">
@@ -669,7 +669,7 @@ function WorkspaceAdvocaciaPage() {
  <span className="font-bold text-foreground">{formatDate(dl.due_date)}</span>
  </div>
  </div>
- <div className="flex items-center justify-between gap-2 pt-1">
+ <div className="flex flex-wrap items-center justify-between gap-2 pt-1 min-w-0">
  <Badge variant="secondary" className="text-2xs font-mono capitalize bg-muted text-muted-foreground border-0">
  {dl.deadline_type}
  </Badge>

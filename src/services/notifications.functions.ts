@@ -180,7 +180,7 @@ export function formatNicheNotification(
   const name = meta?.customerName || terms.client;
   const item = meta?.itemName || terms.item;
 
-  if (nicheId === "clinica" || nicheId === "services") {
+  if (nicheId === "clinica" || nicheId === "healthcare" || nicheId === "services" || nicheId === "dental" || nicheId === "psychology") {
     switch (eventType) {
       case "order_confirmed":
         return {
@@ -250,7 +250,7 @@ export function formatNicheNotification(
     }
   }
 
-  if (nicheId === "creators") {
+  if (nicheId === "creators" || nicheId === "creator") {
     return {
       title: "Acesso Liberado",
       message: `Olá ${name}, seu acesso a ${item} foi liberado com sucesso. Bons estudos!`,
@@ -274,15 +274,28 @@ export function formatNicheNotification(
     };
   }
 
-  // Padrão Varejo / Comércio Geral
+  const PHYSICAL_RETAIL_NICHES = new Set(["retail", "supermarket", "market_perishables", "wholesale"]);
+  if (PHYSICAL_RETAIL_NICHES.has(nicheId)) {
+    return {
+      title: terms.notificationConfirmedTitle || "Pedido Confirmado",
+      message: `Seu pedido ${code} foi aprovado com sucesso e está em fase de separação.`,
+      emailSubject: `${terms.order} ${code} confirmado!`,
+      emailPreheader: `Obrigado por comprar conosco.`,
+      whatsappMessage: `Olá ${name}, seu pedido ${code} foi confirmado com sucesso!`,
+      actionLabel: "Ver Detalhes do Pedido",
+      actionUrl: "/conta/pedidos",
+    };
+  }
+
+  // Verticais especializadas (Turismo, Farmácia, Educação, Jurídico, Eventos, Locação, Entidades, Notícias, Pet, Auto)
   return {
-    title: "Pedido Confirmado",
-    message: `Seu pedido ${code} foi aprovado com sucesso e está em fase de separação.`,
-    emailSubject: `Pedido ${code} confirmado!`,
-    emailPreheader: `Obrigado por comprar conosco.`,
-    whatsappMessage: `Olá ${name}, seu pedido ${code} foi confirmado com sucesso!`,
-    actionLabel: "Ver Detalhes do Pedido",
-    actionUrl: "/conta/pedidos",
+    title: terms.notificationConfirmedTitle,
+    message: `${terms.notificationConfirmedBody} (${terms.order}: ${item}${code ? ` ${code}` : ""})`,
+    emailSubject: `${terms.notificationConfirmedTitle}: ${item}`,
+    emailPreheader: terms.notificationConfirmedBody,
+    whatsappMessage: `Olá ${name}, ${terms.notificationConfirmedBody.toLowerCase()}`,
+    actionLabel: `Ver ${terms.orders}`,
+    actionUrl: nicheId === "tourism" ? "/viajante" : "/conta",
   };
 }
 

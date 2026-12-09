@@ -29,6 +29,14 @@ import { PrometheeNewsFooterBlock } from "./blocks/PrometheeNewsFooterBlock";
 import { SiteHeaderBlock } from "./blocks/SiteHeaderBlock";
 import { SiteFooterBlock } from "./blocks/SiteFooterBlock";
 import { CmsCollectionGridBlock } from "./blocks/CmsCollectionGridBlock";
+import { LandingHeroImmersive } from "./blocks/LandingHeroImmersive";
+import { LandingSplitHighlightStack } from "./blocks/LandingSplitHighlightStack";
+import { LandingWaveDualCards } from "./blocks/LandingWaveDualCards";
+import { LandingProcessTimeline } from "./blocks/LandingProcessTimeline";
+import { LandingPlatformTabsShowcase } from "./blocks/LandingPlatformTabsShowcase";
+import { LandingIntroCarouselSplit } from "./blocks/LandingIntroCarouselSplit";
+import { LandingChecklistIllustration } from "./blocks/LandingChecklistIllustration";
+import { LandingConversionBanner } from "./blocks/LandingConversionBanner";
 import {
   VitrineMetamorphicBannerBlock,
   VitrineBentoTetrisBlock,
@@ -261,6 +269,14 @@ export const BLOCK_DATA_BINDING_MATRIX: Record<string, boolean> = {
   faq_clean_accordion: false,
   contact_form_direct: false,
   interactive_lead_quiz_flow: false,
+  landing_hero_immersive: false,
+  landing_split_highlight_stack: false,
+  landing_wave_dual_cards: false,
+  landing_process_timeline: false,
+  landing_platform_tabs: false,
+  landing_intro_carousel: false,
+  landing_checklist_illustration: false,
+  landing_conversion_banner: false,
   location_map_card: false,
   store_hours: false,
   store_contact: false,
@@ -1955,6 +1971,183 @@ const RAW_SITE_BUILDER_BLOCKS: SiteBuilderBlockDefinition[] = [
     } as SoftwareFeatureShowcaseBlockData,
   },
 
+  // ── 11B. BLOCOS CANÔNICOS DE LANDING PAGE (ML + WEASY CLEAN, BIDIRECIONAIS) ──
+  {
+    id: "landing_hero_immersive",
+    name: "Hero Imersivo (Wave ou Card)",
+    category: "hero",
+    description: "Hero bidirecional com upload de logo, imagem desktop/mobile, vídeo e divisor em onda ou card arredondado.",
+    capabilities: ["responsive", "media"],
+    component: LandingHeroImmersive,
+    defaultProps: {
+      variant: "full_bleed_wave",
+      logoUrl: null,
+      brandName: "Sua Marca",
+      badgeText: "Plataforma Completa",
+      title: "Seja referência no seu mercado com operação digital",
+      subtitle: "Atenda, venda e gerencie pedidos em um único lugar com identidade própria.",
+      desktopImageUrl: null,
+      mobileImageUrl: null,
+      videoUrl: null,
+      primaryCtaLabel: "Começar agora",
+      primaryCtaHref: "#contato",
+      topActionLabel: "Ajuda",
+      topActionHref: "#faq",
+    },
+  },
+  {
+    id: "landing_split_highlight_stack",
+    name: "Destaque + Pilha de Benefícios",
+    category: "services",
+    description: "Card principal em destaque à esquerda e pilha de 3 cards com imagem à direita.",
+    capabilities: ["responsive", "media"],
+    component: LandingSplitHighlightStack,
+    defaultProps: {
+      title: "Como funciona?",
+      subtitle: "Oferecemos suporte em toda a sua jornada.",
+      highlightTitle: "Uma nova oportunidade para fazer seu negócio crescer",
+      highlightImageUrl: null,
+      highlightTone: "accent",
+      items: [
+        { title: "Ativação rápida", description: "Configure sua operação em minutos sem complexidade.", imageUrl: null },
+        { title: "Operação integrada", description: "Centralize atendimento, catálogo e pedidos.", imageUrl: null },
+        { title: "Resultados reais", description: "Acompanhe métricas e recebimentos em tempo real.", imageUrl: null },
+      ],
+    },
+  },
+  {
+    id: "landing_wave_dual_cards",
+    name: "Seção Ondulada + 2 Cards Split",
+    category: "services",
+    description: "Superfície escura ou clara com ondas SVG orgânicas e 2 cards divididos com imagem.",
+    capabilities: ["responsive", "media"],
+    component: LandingWaveDualCards,
+    defaultProps: {
+      surfaceTone: "dark",
+      waveEnabled: true,
+      title: "O que se encaixa melhor no seu negócio?",
+      subtitle: "Escolha o formato ideal de acordo com a sua operação.",
+      cards: [
+        { title: "Operação de Loja Física", description: "Aumente o fluxo e atenda clientes locais com agilidade.", imageUrl: null },
+        { title: "Operação Digital & Delivery", description: "Gerencie pedidos online, entregas e equipe em tempo real.", imageUrl: null },
+      ],
+      ctaLabel: "Quero começar",
+      ctaHref: "#contato",
+    },
+  },
+  {
+    id: "landing_process_timeline",
+    name: "Timeline de Processo (Passos)",
+    category: "services",
+    description: "Linha do tempo horizontal no desktop e vertical no mobile com ícones ou imagens por etapa.",
+    capabilities: ["responsive", "media"],
+    component: LandingProcessTimeline,
+    defaultProps: {
+      title: "Veja como é o processo",
+      subtitle: "Etapas claras do início à operação ativa.",
+      steps: [
+        { title: "Cadastro", description: "Preencha seus dados iniciais.", imageUrl: null },
+        { title: "Validação", description: "Conferimos seu perfil e região.", imageUrl: null },
+        { title: "Configuração", description: "Personalize logo e catálogo.", imageUrl: null },
+        { title: "Ativação", description: "Publique no seu domínio.", imageUrl: null },
+        { title: "Operação", description: "Comece a receber clientes.", imageUrl: null },
+      ],
+    },
+  },
+  {
+    id: "landing_platform_tabs",
+    name: "Abas da Plataforma + Stage",
+    category: "services",
+    description: "Barra de abas em pílula com card de benefícios e área visual para print ou vídeo.",
+    capabilities: ["responsive", "media"],
+    component: LandingPlatformTabsShowcase,
+    defaultProps: {
+      surfaceTone: "dark",
+      title: "Uma plataforma. Tudo para vender.",
+      subtitle: "Menos tempo gerindo ferramentas soltas, mais tempo vendendo.",
+      tabs: [
+        {
+          label: "Loja Online",
+          title: "Sua loja com a sua marca, pronta hoje",
+          description: "Catálogo completo, checkout ágil e gestão de pedidos em um único painel.",
+          highlights: ["Domínio próprio", "Checkout rápido", "Catálogo ilimitado", "Cupons e ofertas"],
+          linkLabel: "Ver recursos",
+          linkHref: "#contato",
+          imageUrl: null,
+        },
+        {
+          label: "Atendimento",
+          title: "Canais integrados com sua equipe",
+          description: "Centralize conversas e acompanhe cada cliente do primeiro contato à entrega.",
+          highlights: ["Filas por setor", "Histórico completo", "Respostas ágeis", "Notificações"],
+          linkLabel: "Conhecer atendimento",
+          linkHref: "#contato",
+          imageUrl: null,
+        },
+      ],
+    },
+  },
+  {
+    id: "landing_intro_carousel",
+    name: "Carrossel com Intro Lateral",
+    category: "commerce",
+    description: "Introdução fixa à esquerda (ou cabeçalho com setas) e trilha de cards deslizante.",
+    capabilities: ["responsive", "media"],
+    component: LandingIntroCarouselSplit,
+    defaultProps: {
+      layout: "sticky_left",
+      title: "Explore todas as possibilidades",
+      subtitle: "Recursos adaptados ao perfil da sua empresa.",
+      ctaLabel: "Começar agora",
+      ctaHref: "#contato",
+      slides: [
+        { title: "Atendimento no balcão", description: "Retirada rápida e controle de pedidos.", imageUrl: null },
+        { title: "Gestão de entregas", description: "Rastreio em tempo real para o cliente.", imageUrl: null },
+        { title: "Pagamentos integrados", description: "Pix e cartões com baixa automática.", imageUrl: null },
+      ],
+    },
+  },
+  {
+    id: "landing_checklist_illustration",
+    name: "Checklist 2 Colunas + Ilustração",
+    category: "services",
+    description: "Lista de requisitos em 2 colunas com ícones, CTA, aviso legal e ilustração lateral.",
+    capabilities: ["responsive", "media"],
+    component: LandingChecklistIllustration,
+    defaultProps: {
+      title: "Requisitos para começar",
+      subtitle: "Confira o que você precisa para ativar sua operação.",
+      items: [
+        { title: "Cadastro comercial ou CNPJ ativo", imageUrl: null },
+        { title: "Logo e identidade da sua marca", imageUrl: null },
+        { title: "Catálogo ou serviços definidos", imageUrl: null },
+        { title: "Acesso à internet no celular ou PC", imageUrl: null },
+      ],
+      ctaLabel: "Criar solicitação",
+      ctaHref: "#contato",
+      disclaimerText: "Atendimento sujeito à validação cadastral.",
+      illustrationUrl: null,
+    },
+  },
+  {
+    id: "landing_conversion_banner",
+    name: "Banner Final de Conversão",
+    category: "cta_footer",
+    description: "Chamada final de alta conversão em faixa de acento ou layout centralizado com 2 CTAs.",
+    capabilities: ["responsive"],
+    component: LandingConversionBanner,
+    defaultProps: {
+      variant: "brand_notch",
+      badgeText: "Sem taxa de adesão",
+      title: "Tudo pronto para começar?",
+      subtitle: "Configure sua página e comece a operar hoje mesmo.",
+      primaryCtaLabel: "Começar agora",
+      primaryCtaHref: "#contato",
+      secondaryCtaLabel: "Falar com consultor",
+      secondaryCtaHref: "#faq",
+    },
+  },
+
   // ── 12. VITRINE & APP WAESY (PARIDADE 100% BIDIRECIONAL MOBILE / DESKTOP) ──
   {
     id: "vitrine_metamorphic_banner",
@@ -2634,6 +2827,14 @@ export const BLOCK_TO_WIX_CATEGORY: Record<string, WixBlockCategory> = {
   faq_clean_accordion: "faq",
   contact_form_direct: "faq",
   interactive_lead_quiz_flow: "faq",
+  landing_hero_immersive: "hero",
+  landing_split_highlight_stack: "services",
+  landing_wave_dual_cards: "services",
+  landing_process_timeline: "services",
+  landing_platform_tabs: "services",
+  landing_intro_carousel: "commerce",
+  landing_checklist_illustration: "services",
+  landing_conversion_banner: "faq",
   location_map_card: "faq",
   store_hours: "faq",
   store_contact: "faq",
@@ -2738,6 +2939,14 @@ const STATIC_NON_BINDABLE_IDS = new Set<string>([
   "before_after_slider",
   "size_guide_table",
   "routine_steps",
+  "landing_hero_immersive",
+  "landing_split_highlight_stack",
+  "landing_wave_dual_cards",
+  "landing_process_timeline",
+  "landing_platform_tabs",
+  "landing_intro_carousel",
+  "landing_checklist_illustration",
+  "landing_conversion_banner",
 ]);
 
 /**

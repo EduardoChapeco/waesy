@@ -15,7 +15,7 @@ import {
   Phone,
   MapPin,
   Calendar,
-  Sparkles,
+  SlidersHorizontal,
   Link2,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -275,7 +275,7 @@ function renderBiolinkIcon(iconName?: string) {
     case "calendar":
       return <Calendar className="size-4 shrink-0" />;
     case "sparkles":
-      return <Sparkles className="size-4 shrink-0" />;
+      return <SlidersHorizontal className="size-4 shrink-0" />;
     case "globe":
       return <Globe className="size-4 shrink-0" />;
     case "link":

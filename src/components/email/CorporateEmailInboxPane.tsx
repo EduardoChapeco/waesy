@@ -22,7 +22,7 @@ import {
   Search,
   Send,
   ShieldAlert,
-  Sparkles,
+  SlidersHorizontal,
   Star,
   Trash2,
   UserCheck,
@@ -786,7 +786,7 @@ export function CorporateEmailInboxPane({
               {triagingBatch ? (
                 <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
               ) : (
-                <Sparkles className="size-3.5 text-primary" />
+                <SlidersHorizontal className="size-3.5 text-primary" />
               )}
               <span>Triar IA</span>
             </Button>
@@ -1079,7 +1079,7 @@ export function CorporateEmailInboxPane({
                   {triagingThread ? (
                     <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
                   ) : (
-                    <Sparkles className="size-4 text-primary" />
+                    <SlidersHorizontal className="size-4 text-primary" />
                   )}
                   <span>Analisar IA</span>
                 </Button>
@@ -1247,7 +1247,7 @@ export function CorporateEmailInboxPane({
                         onClick={() => setReplyText(activeThread.ai_suggested_reply)}
                         className="h-11 min-h-11 text-xs gap-1"
                       >
-                        <Sparkles className="size-3.5" />
+                        <SlidersHorizontal className="size-3.5" />
                         <span>Usar Sugestão</span>
                       </Button>
                     )}
@@ -1403,7 +1403,7 @@ export function CorporateEmailInboxPane({
                     {generatingDraft ? (
                       <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
                     ) : (
-                      <Sparkles className="size-4 text-primary" />
+                      <SlidersHorizontal className="size-4 text-primary" />
                     )}
                     <span>Sugerir com IA</span>
                   </Button>

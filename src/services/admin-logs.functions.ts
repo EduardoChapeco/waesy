@@ -68,8 +68,9 @@ export const getSystemLogs = createServerFn({ method: "GET" })
     }
 
     if (filter?.search && filter.search.trim()) {
-      const s = filter.search.trim();
-      query = query.or(`route.ilike.%${s}%,error_message.ilike.%${s}%,contract_name.ilike.%${s}%`);
+      const { sanitizePostgrestFilterValue } = await import("@/lib/security/operator-url-guard");
+      const s = sanitizePostgrestFilterValue(filter.search.trim(), 100);
+      if (s) query = query.or(`route.ilike.%${s}%,error_message.ilike.%${s}%,contract_name.ilike.%${s}%`);
     }
 
     const { data, error } = await query;

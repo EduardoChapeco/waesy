@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { Link } from "@tanstack/react-router";
-import { ChevronLeft, ChevronRight, Layers, ArrowRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Layers, ArrowRight, Clock } from "lucide-react";
 import { sanitizeBrandedAppHref } from "@/lib/branded-app-links";
 import type { BannerDTO } from "@/services/banner.functions";
 
@@ -27,7 +27,27 @@ export function BannerHeroCarousel({
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(true);
   const [touchStartX, setTouchStartX] = useState<number | null>(null);
+  const [nowTick, setNowTick] = useState(() => Date.now());
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useEffect(() => {
+    const hasEndingBanner = (banners || []).some((b) => Boolean(b.ends_at));
+    if (!hasEndingBanner) return;
+    const id = setInterval(() => setNowTick(Date.now()), 60000);
+    return () => clearInterval(id);
+  }, [banners]);
+
+  const formatCountdown = (endsAt?: string | null): string | null => {
+    if (!endsAt) return null;
+    const diffMs = new Date(endsAt).getTime() - nowTick;
+    if (Number.isNaN(diffMs) || diffMs <= 0) return null;
+    const totalMinutes = Math.floor(diffMs / 60000);
+    const days = Math.floor(totalMinutes / (60 * 24));
+    const hours = Math.floor((totalMinutes % (60 * 24)) / 60);
+    const mins = totalMinutes % 60;
+    if (days > 0) return `${days}d ${hours}h`;
+    return `${hours}h ${mins}m`;
+  };
 
   const activeBanners = banners && banners.length > 0 ? banners : [];
 
@@ -207,6 +227,13 @@ export function BannerHeroCarousel({
                   <div className="inline-flex items-center gap-2 px-3 py-1 sm:px-3 sm:py-1 rounded-full bg-background/80 text-xs font-bold uppercase tracking-wider text-foreground border border-border/60">
                     <Layers className="size-3 text-warning-strong" />
                     <span>{currentBanner.badge_text}</span>
+                  </div>
+                )}
+
+                {formatCountdown(currentBanner.ends_at) && (
+                  <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-background/90 text-xs font-bold tabular-nums text-foreground border border-border/60">
+                    <Clock className="size-3 text-primary" />
+                    <span>Termina em {formatCountdown(currentBanner.ends_at)}</span>
                   </div>
                 )}
 

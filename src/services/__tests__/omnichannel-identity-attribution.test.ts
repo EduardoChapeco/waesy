@@ -182,7 +182,7 @@ describe("Identidade WhatsApp (Cliente & Grupo @g.us) e Atribuição Conectada (
     expect(ctx.isGroup).toBe(true);
     expect(ctx.groupJid).toBe(groupJid);
     expect(ctx.groupSubject).toBe("Excursão Bariloche Outubro");
-    expect(ctx.senderPhone).toBe("+554999887766");
+    expect(ctx.senderPhone).toBe("+5549999887766");
     expect(ctx.senderName).toBe("Mariana Silva");
   });
 
@@ -195,8 +195,9 @@ describe("Identidade WhatsApp (Cliente & Grupo @g.us) e Atribuição Conectada (
     expect(c11.variants).toContain("49991234567");
 
     const c10 = buildPhoneLookupCandidates("4991234567");
-    expect(c10.e164).toBe("+554991234567");
+    expect(c10.e164).toBe("+5549991234567");
     expect(c10.variants).toContain("+5549991234567");
+    expect(c10.variants).toContain("+554991234567");
   });
 
   it("extrai Click-to-WhatsApp (externalAdReply / referral), Ref Code Waesy e URLs com UTMs da mensagem recebida", () => {

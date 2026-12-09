@@ -32,15 +32,20 @@ import { RouteErrorFallback } from "@/components/state/route-error-fallback";
 export const Route = createFileRoute("/workspace/marketing/anuncios")({
   head: () => ({ meta: [{ title: "Campanhas | Workspace Waesy" }] }),
   loader: async () => {
-    const [campaigns, storeTargets, channelsSettings, tierStatus, roiMetrics, ltvMetrics] = await Promise.all([
-      listAdCampaigns(),
-      getStoreAdTargets(),
-      getStoreAdChannelsSettings(),
-      getStoreMarketingTierStatus(),
-      getMarketingRoiClosedLoopMetrics(),
-      calculateStoreLtvAndAdSpend().catch(() => null),
-    ]);
-    return { campaigns, storeTargets, channelsSettings, tierStatus, roiMetrics, ltvMetrics };
+    try {
+      const [campaigns, storeTargets, channelsSettings, tierStatus, roiMetrics, ltvMetrics] = await Promise.all([
+        listAdCampaigns(),
+        getStoreAdTargets(),
+        getStoreAdChannelsSettings(),
+        getStoreMarketingTierStatus(),
+        getMarketingRoiClosedLoopMetrics(),
+        calculateStoreLtvAndAdSpend().catch(() => null),
+      ]);
+      return { campaigns, storeTargets, channelsSettings, tierStatus, roiMetrics, ltvMetrics };
+    } catch (error) {
+      console.error("[loader:/workspace/marketing/anuncios]", error);
+      throw error;
+    }
   },
   errorComponent: ({ error, reset }) => (
     <RouteErrorFallback

@@ -17,6 +17,7 @@ export const saveSecretKey = createServerFn({ method: "POST" })
  "groq",
  "openai",
  "anthropic",
+ "deepseek",
  "firecrawl",
  "steel",
  "resend",
@@ -43,10 +44,14 @@ export const saveSecretKey = createServerFn({ method: "POST" })
     throw new Error("Não autorizado: Apenas administradores globais podem registrar segredos de escopo global.");
   }
 
+  let resolvedStoreId: string | null = null;
   if (input.scope === "organization") {
     const serverId = await getServerIdentity().catch(() => null);
     if (serverId) {
       assertStoreAccess(serverId, ["owner", "admin"]);
+      resolvedStoreId = serverId.store_id || serverId.memberships?.[0]?.store_id || null;
+    } else {
+      resolvedStoreId = (identity as any)?.store_id || null;
     }
   }
 
@@ -59,6 +64,7 @@ export const saveSecretKey = createServerFn({ method: "POST" })
   .insert({
   scope: input.scope,
   owner_id: identity.id,
+  store_id: input.scope === "organization" ? resolvedStoreId : null,
   provider: input.provider,
   label: input.label,
   encrypted_secret: encrypted,
@@ -68,7 +74,7 @@ export const saveSecretKey = createServerFn({ method: "POST" })
   last_verified_at: new Date().toISOString(),
   })
   .select(
-  "id, scope, provider, label, masked_suffix, is_active, daily_budget_cents, created_at",
+  "id, scope, store_id, provider, label, masked_suffix, is_active, daily_budget_cents, created_at",
   )
   .single();
 
@@ -115,13 +121,22 @@ export const listConfiguredSecrets = createServerFn({ method: "GET" }).handler(a
  const identity = await getIdentity();
  if (!identity?.id) throw new Error("Não autenticado");
 
- const { data, error } = await supabase
+ const serverId = await getServerIdentity().catch(() => null);
+ const storeId = serverId?.store_id || serverId?.memberships?.[0]?.store_id || null;
+
+ let query = supabase
  .from("secret_vault")
  .select(
- "id, scope, provider, label, masked_suffix, is_active, daily_budget_cents, last_verified_at, created_at",
- )
- .eq("owner_id", identity.id)
- .order("created_at", { ascending: false });
+ "id, scope, store_id, owner_id, provider, label, masked_suffix, is_active, daily_budget_cents, last_verified_at, created_at",
+ );
+
+ if (storeId) {
+  query = query.or(`owner_id.eq.${identity.id},store_id.eq.${storeId}`);
+ } else {
+  query = query.eq("owner_id", identity.id);
+ }
+
+ const { data, error } = await query.order("created_at", { ascending: false });
 
  if (error) {
  console.error("[secret-vault] listConfiguredSecrets error:", error);
@@ -131,23 +146,180 @@ export const listConfiguredSecrets = createServerFn({ method: "GET" }).handler(a
  return data || [];
 });
 
-export const getAICapabilityBindings = createServerFn({ method: "GET" }).handler(async () => {
- const identity = await getIdentity();
- if (!identity?.id) throw new Error("Não autenticado");
- const supabase = getServerClient();
+export interface AiCapabilityBindingItem {
+  id: string;
+  capability_key: string;
+  label: string;
+  description: string;
+  provider: string;
+  model_name: string;
+  is_enabled: boolean;
+  priority: number;
+  is_tenant_override?: boolean;
+}
 
- const { data, error } = await supabase
- .from("ai_capability_bindings")
- .select("*")
- .order("priority", { ascending: true });
+const CANONICAL_AI_CAPABILITIES: Array<Omit<AiCapabilityBindingItem, "id">> = [
+  {
+    capability_key: "contracts_legal",
+    label: "Assistente de Cláusulas e Contratos",
+    description: "Análise jurídica, sugestões de redação e conferência de riscos",
+    provider: "gemini",
+    model_name: "gemini-2.5-pro",
+    is_enabled: true,
+    priority: 1,
+  },
+  {
+    capability_key: "catalog_copywriter",
+    label: "Copywriter de Produtos e Ofertas",
+    description: "Geração e otimização de títulos, fichas técnicas e descrições",
+    provider: "gemini",
+    model_name: "gemini-2.5-flash",
+    is_enabled: true,
+    priority: 2,
+  },
+  {
+    capability_key: "vision_ocr",
+    label: "Visão Computacional e OCR de Documentos",
+    description: "Extração automática de comprovantes, vouchers e documentos",
+    provider: "gemini",
+    model_name: "gemini-2.5-flash",
+    is_enabled: true,
+    priority: 3,
+  },
+  {
+    capability_key: "omnichannel_sdr",
+    label: "Atendimento e Copiloto Omnichannel",
+    description: "Sugestões de resposta e qualificação de leads no atendimento",
+    provider: "groq",
+    model_name: "llama-3.3-70b-versatile",
+    is_enabled: true,
+    priority: 4,
+  },
+  {
+    capability_key: "whatsapp_autonomous",
+    label: "Agente Autônomo de Mensagens",
+    description: "Atendimento contínuo com Base de Conhecimento RAG e Brand Voice",
+    provider: "gemini",
+    model_name: "gemini-2.5-flash",
+    is_enabled: true,
+    priority: 5,
+  },
+];
 
- if (error) {
- console.error("[secret-vault] getAICapabilityBindings error:", error);
- throw new Error("Erro ao buscar mapeamento de IA.");
- }
+export const getAICapabilityBindings = createServerFn({ method: "GET" }).handler(
+  async (): Promise<AiCapabilityBindingItem[]> => {
+    const identity = await getIdentity();
+    if (!identity?.id) throw new Error("Não autenticado");
+    const supabase = getServerClient();
 
- return data || [];
-});
+    const serverId = await getServerIdentity().catch(() => null);
+    const storeId = serverId?.store_id || serverId?.memberships?.[0]?.store_id || null;
+
+    const [bindingsRes, storeRes] = await Promise.all([
+      supabase.from("ai_capability_bindings").select("*").order("priority", { ascending: true }),
+      storeId
+        ? supabase.from("stores").select("settings").eq("id", storeId).maybeSingle()
+        : Promise.resolve({ data: null, error: null }),
+    ]);
+
+    if (bindingsRes.error) {
+      console.error("[secret-vault] getAICapabilityBindings error:", bindingsRes.error);
+    }
+
+    const dbRows = Array.isArray(bindingsRes.data) ? bindingsRes.data : [];
+    const dbByKey = new Map<string, any>();
+    for (const row of dbRows) {
+      if (row?.capability_key && !dbByKey.has(row.capability_key)) {
+        dbByKey.set(row.capability_key, row);
+      }
+    }
+
+    const storeSettings = (storeRes?.data?.settings as Record<string, any>) || {};
+    const overrides = (storeSettings.ai_capability_overrides || {}) as Record<
+      string,
+      { provider?: string; model_name?: string; is_enabled?: boolean }
+    >;
+
+    const mergedKeys = Array.from(
+      new Set([
+        ...CANONICAL_AI_CAPABILITIES.map((c) => c.capability_key),
+        ...dbRows.map((r: any) => String(r.capability_key || "")).filter(Boolean),
+      ]),
+    );
+
+    return mergedKeys.map((key, idx) => {
+      const canonical = CANONICAL_AI_CAPABILITIES.find((c) => c.capability_key === key);
+      const dbRow = dbByKey.get(key);
+      const ov = overrides[key];
+      return {
+        id: dbRow?.id || `cap-${key}`,
+        capability_key: key,
+        label: canonical?.label || key,
+        description: canonical?.description || "Capacidade de IA configurada",
+        provider: ov?.provider || dbRow?.provider || canonical?.provider || "gemini",
+        model_name: ov?.model_name || dbRow?.model_name || canonical?.model_name || "gemini-2.5-flash",
+        is_enabled:
+          ov?.is_enabled !== undefined
+            ? Boolean(ov.is_enabled)
+            : dbRow?.is_enabled !== undefined
+              ? Boolean(dbRow.is_enabled)
+              : true,
+        priority: dbRow?.priority ?? canonical?.priority ?? idx + 1,
+        is_tenant_override: Boolean(ov),
+      };
+    });
+  },
+);
+
+export const saveAICapabilityBinding = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      capability_key: z.string().min(2).max(80),
+      provider: z.string().min(2).max(40),
+      model_name: z.string().min(2).max(120),
+      is_enabled: z.boolean().default(true),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const serverId = await getServerIdentity();
+    assertStoreAccess(serverId, ["owner", "admin"]);
+    const storeId = serverId.store_id || serverId.memberships?.[0]?.store_id;
+    if (!storeId) throw new Error("Loja não identificada para salvar roteamento.");
+
+    const supabase = getServerClient();
+    const { data: store, error: readErr } = await supabase
+      .from("stores")
+      .select("settings")
+      .eq("id", storeId)
+      .single();
+    if (readErr) throw new Error(`Falha ao carregar configurações da loja: ${readErr.message}`);
+
+    const currentSettings = (store?.settings as Record<string, any>) || {};
+    const prevOverrides = (currentSettings.ai_capability_overrides || {}) as Record<string, any>;
+    const nextOverrides = {
+      ...prevOverrides,
+      [data.capability_key]: {
+        provider: data.provider.trim(),
+        model_name: data.model_name.trim(),
+        is_enabled: data.is_enabled,
+        updated_at: new Date().toISOString(),
+      },
+    };
+
+    const { error: updateErr } = await supabase
+      .from("stores")
+      .update({
+        settings: {
+          ...currentSettings,
+          ai_capability_overrides: nextOverrides,
+        },
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", storeId);
+
+    if (updateErr) throw new Error(`Erro ao salvar roteamento de IA: ${updateErr.message}`);
+    return { success: true, capability_key: data.capability_key };
+  });
 
 /**
  * SERVER ONLY: Recupera e descriptografa a chave secreta ativa de um provedor
@@ -158,10 +330,27 @@ export async function getActiveSecretForProvider(
   ownerId?: string,
   storeId?: string,
 ): Promise<string | null> {
+  if (!ownerId && !storeId) return null;
+
+  const tryDecryptMaybePlaintext = (raw: string): string | null => {
+    const trimmed = String(raw || "").trim();
+    if (!trimmed) return null;
+    try {
+      const dec = decryptSecret(trimmed).trim();
+      if (dec.length > 0) return dec;
+    } catch {
+      // Fallback controlado somente para chaves legadas em texto claro (nunca v1: corrompido)
+      if (!trimmed.startsWith("v1:") && trimmed.length > 5) {
+        return trimmed;
+      }
+    }
+    return null;
+  };
+
   try {
     const supabase = getServerClient();
 
-    // 1. Tenta recuperar do cofre seguro central (secret_vault)
+    // 1. Tenta recuperar do cofre seguro central (secret_vault) com filtro estrito de dono/tenant
     try {
       let query: any = supabase
         .from("secret_vault")
@@ -173,7 +362,11 @@ export async function getActiveSecretForProvider(
       if (typeof query?.eq === "function") {
         query = query.eq("is_active", true);
       }
-      if (ownerId && typeof query?.eq === "function") {
+      if (storeId && ownerId && typeof query?.or === "function") {
+        query = query.or(`store_id.eq.${storeId},owner_id.eq.${ownerId}`);
+      } else if (storeId && typeof query?.eq === "function") {
+        query = query.eq("store_id", storeId);
+      } else if (ownerId && typeof query?.eq === "function") {
         query = query.eq("owner_id", ownerId);
       }
       if (typeof query?.order === "function") {
@@ -188,7 +381,6 @@ export async function getActiveSecretForProvider(
         : { data: null, error: null };
 
       if (!error && data?.encrypted_secret) {
-        // AES-256-GCM real — suporta legado base64 automaticamente via decryptSecret()
         const decrypted = decryptSecret(data.encrypted_secret);
         if (decrypted.trim().length > 0) return decrypted.trim();
       }
@@ -196,7 +388,7 @@ export async function getActiveSecretForProvider(
       // Ignora falhas em mocks de testes unitários
     }
 
-    // 2. Tenta recuperar de tenant_ai_providers se houver storeId ou ownerId
+    // 2. Tenta recuperar de tenant_ai_providers se houver storeId ou ownerId (descriptografando AES-256-GCM)
     try {
       let targetStoreId = storeId;
       if (!targetStoreId && ownerId) {
@@ -226,8 +418,9 @@ export async function getActiveSecretForProvider(
           ? await tQuery.maybeSingle()
           : { data: null, error: null };
 
-        if (!tenantErr && tenantKey?.api_key && tenantKey.api_key.trim().length > 5) {
-          return tenantKey.api_key.trim();
+        if (!tenantErr && tenantKey?.api_key) {
+          const decrypted = tryDecryptMaybePlaintext(tenantKey.api_key);
+          if (decrypted) return decrypted;
         }
       }
     } catch {
@@ -309,7 +502,7 @@ export async function getBatchActiveSecretsForProviders(
   try {
     const supabase = getServerClient();
 
-    if (ownerId) {
+    if (ownerId || storeId) {
       try {
         let query: any = supabase
           .from("secret_vault")
@@ -317,7 +510,13 @@ export async function getBatchActiveSecretsForProviders(
         if (typeof query?.in === "function") {
           query = query.in("provider", uniqueProviders);
           if (typeof query?.eq === "function") query = query.eq("is_active", true);
-          if (typeof query?.eq === "function") query = query.eq("owner_id", ownerId);
+          if (storeId && ownerId && typeof query?.or === "function") {
+            query = query.or(`store_id.eq.${storeId},owner_id.eq.${ownerId}`);
+          } else if (storeId && typeof query?.eq === "function") {
+            query = query.eq("store_id", storeId);
+          } else if (ownerId && typeof query?.eq === "function") {
+            query = query.eq("owner_id", ownerId);
+          }
           if (typeof query?.order === "function") {
             query = query.order("created_at", { ascending: false });
           }
@@ -371,8 +570,14 @@ export async function getBatchActiveSecretsForProviders(
           if (!tenantErr && Array.isArray(tenantRows)) {
             for (const row of tenantRows) {
               const p = String(row?.provider || "");
-              const key = typeof row?.api_key === "string" ? row.api_key.trim() : "";
-              if (p && !result[p] && key.length > 5) result[p] = key;
+              const rawKey = typeof row?.api_key === "string" ? row.api_key.trim() : "";
+              if (!p || result[p] || !rawKey) continue;
+              try {
+                const dec = decryptSecret(rawKey).trim();
+                if (dec.length > 0) result[p] = dec;
+              } catch {
+                if (!rawKey.startsWith("v1:") && rawKey.length > 5) result[p] = rawKey;
+              }
             }
           }
         }
@@ -432,6 +637,7 @@ export async function internalTestSecretKeyConnection(
     | "groq"
     | "openrouter"
     | "anthropic"
+    | "deepseek"
     | "firecrawl"
     | "steel"
     | "resend"
@@ -441,10 +647,14 @@ export async function internalTestSecretKeyConnection(
 ): Promise<{ success: boolean; message: string }> {
   const rawKey = cleanApiKey(secretKey || "");
   const identity = await getIdentity().catch(() => null);
+  const serverId = await getServerIdentity().catch(() => null);
+  const storeId = serverId?.store_id || serverId?.memberships?.[0]?.store_id || undefined;
   let keyToTest = rawKey;
 
-  if (!keyToTest && identity?.id) {
-    keyToTest = cleanApiKey((await getActiveSecretForProvider(provider, identity.id).catch(() => null)) || "");
+  if (!keyToTest && (identity?.id || storeId)) {
+    keyToTest = cleanApiKey(
+      (await getActiveSecretForProvider(provider, identity?.id || undefined, storeId).catch(() => null)) || "",
+    );
   }
 
   if (!keyToTest) {
@@ -504,6 +714,15 @@ export async function internalTestSecretKeyConnection(
       });
       if (res.ok) return { success: true, message: "Conexão com Anthropic Claude estabelecida com sucesso!" };
       return { success: false, message: `Chave Anthropic inválida (HTTP ${res.status}).` };
+    }
+
+    if (provider === "deepseek") {
+      const res = await fetch("https://api.deepseek.com/models", {
+        headers: { Authorization: `Bearer ${keyToTest}` },
+        signal: AbortSignal.timeout(6000),
+      });
+      if (res.ok) return { success: true, message: "Conexão com DeepSeek estabelecida com sucesso!" };
+      return { success: false, message: `Chave DeepSeek inválida (HTTP ${res.status}).` };
     }
 
     if (provider === "firecrawl") {
@@ -617,6 +836,7 @@ export const testSecretKeyConnection = createServerFn({ method: "POST" })
         "groq",
         "openrouter",
         "anthropic",
+        "deepseek",
         "firecrawl",
         "steel",
         "resend",
@@ -640,9 +860,35 @@ export const deleteSecretKey = createServerFn({ method: "POST" })
     if (!identity?.id) throw new Error("Não autenticado");
 
     const isPlatformAdmin = identity.role === "platform_admin" || identity.role === "master";
+    const serverId = await getServerIdentity().catch(() => null);
+    const activeStoreId = serverId?.store_id || serverId?.memberships?.[0]?.store_id || null;
+
+    if (!isPlatformAdmin) {
+      const { data: existingSecret } = await Promise.resolve(
+        supabase
+          .from("secret_vault")
+          .select("id, owner_id, store_id")
+          .eq("id", input.id)
+          .maybeSingle(),
+      ).catch(() => ({ data: null }));
+
+      if (existingSecret) {
+        const isOwner = existingSecret.owner_id === identity.id;
+        const isSameStoreOrg =
+          Boolean(existingSecret.store_id) &&
+          Boolean(activeStoreId) &&
+          existingSecret.store_id === activeStoreId;
+        if (!isOwner && !isSameStoreOrg) {
+          throw new Error("Acesso negado para remover esta credencial.");
+        }
+        if (isSameStoreOrg && !isOwner && serverId) {
+          assertStoreAccess(serverId, ["owner", "admin"], existingSecret.store_id);
+        }
+      }
+    }
 
     let query = supabase.from("secret_vault").delete().eq("id", input.id);
-    if (!isPlatformAdmin) {
+    if (!isPlatformAdmin && !activeStoreId) {
       query = query.eq("owner_id", identity.id);
     }
 

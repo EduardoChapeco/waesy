@@ -279,7 +279,7 @@ export function FinancialAccountsManagerPanel() {
           </DialogHeader>
 
           <form onSubmit={handleSave} className="space-y-4">
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <Label htmlFor="acc-name" className="text-xs font-semibold">Nome da Conta / Meio</Label>
               <Input
                 id="acc-name"
@@ -291,7 +291,7 @@ export function FinancialAccountsManagerPanel() {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 <Label className="text-xs font-semibold">Tipo de Conta</Label>
                 <Select
                   value={form.account_type}
@@ -317,7 +317,7 @@ export function FinancialAccountsManagerPanel() {
                 </Select>
               </div>
 
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 <Label className="text-xs font-semibold">Meio de Liquidação</Label>
                 <Select
                   value={form.settlement_channel}
@@ -336,7 +336,7 @@ export function FinancialAccountsManagerPanel() {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 <Label className="text-xs font-semibold">Custódia do Valor</Label>
                 <Select
                   value={form.custody_holder}
@@ -352,7 +352,7 @@ export function FinancialAccountsManagerPanel() {
                 </Select>
               </div>
 
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 <Label htmlFor="acc-bank" className="text-xs font-semibold">Banco / Instituição</Label>
                 <Input
                   id="acc-bank"
@@ -365,7 +365,7 @@ export function FinancialAccountsManagerPanel() {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 <Label htmlFor="acc-ag" className="text-xs font-semibold">Agência</Label>
                 <Input
                   id="acc-ag"
@@ -375,7 +375,7 @@ export function FinancialAccountsManagerPanel() {
                   className="h-11 text-xs"
                 />
               </div>
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 <Label htmlFor="acc-num" className="text-xs font-semibold">Conta</Label>
                 <Input
                   id="acc-num"
@@ -385,7 +385,7 @@ export function FinancialAccountsManagerPanel() {
                   className="h-11 text-xs"
                 />
               </div>
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 <Label htmlFor="acc-pix" className="text-xs font-semibold">Chave Pix</Label>
                 <Input
                   id="acc-pix"

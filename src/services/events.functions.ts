@@ -3605,7 +3605,19 @@ export const saveEventTicketBatch = createServerFn({ method: "POST" })
     })
   )
   .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
     const supabase = getServerClient();
+    const { data: evt, error: evtErr } = await supabase
+      .from("events")
+      .select("id, store_id")
+      .eq("id", data.eventId)
+      .maybeSingle();
+
+    if (evtErr || !evt?.store_id) {
+      throw new Error("Evento não encontrado.");
+    }
+    assertStoreAccess(identity, ["owner", "admin", "manager"], evt.store_id);
+
     const payload = {
       event_id: data.eventId,
       batch_name: data.batchName,
@@ -3622,6 +3634,7 @@ export const saveEventTicketBatch = createServerFn({ method: "POST" })
         .from("event_ticket_batches")
         .update(payload)
         .eq("id", data.id)
+        .eq("event_id", data.eventId)
         .select()
         .single();
       if (error) throw new Error("Erro ao atualizar lote de ingressos: " + error.message);
@@ -3667,7 +3680,19 @@ export const saveEventTicketAffiliate = createServerFn({ method: "POST" })
     })
   )
   .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
     const supabase = getServerClient();
+    const { data: evt, error: evtErr } = await supabase
+      .from("events")
+      .select("id, store_id")
+      .eq("id", data.eventId)
+      .maybeSingle();
+
+    if (evtErr || !evt?.store_id) {
+      throw new Error("Evento não encontrado.");
+    }
+    assertStoreAccess(identity, ["owner", "admin", "manager"], evt.store_id);
+
     const payload = {
       event_id: data.eventId,
       promoter_profile_id: data.promoterProfileId,
@@ -3683,6 +3708,7 @@ export const saveEventTicketAffiliate = createServerFn({ method: "POST" })
         .from("event_ticket_affiliates")
         .update(payload)
         .eq("id", data.id)
+        .eq("event_id", data.eventId)
         .select()
         .single();
       if (error) throw new Error("Erro ao atualizar afiliado: " + error.message);

@@ -19,6 +19,7 @@ import {
 import { buildBrazilPhoneVariants, sanitizePhoneDigits } from "@/lib/phone-match";
 import { executeUnifiedAiCall } from "@/services/api-orchestrator.functions";
 import { toolGetTourismAviationPolicies, toolLookupTourismPackages } from "@/services/whatsapp-ai-agent-tools.server";
+import { buildOperationalStoreAiBrief } from "@/services/store-knowledge.server";
 
 export type CopilotBuyerIntent = "hot" | "warm" | "cold" | "support" | "financial";
 
@@ -449,8 +450,30 @@ export async function buildMultiNicheCopilotContextAndReply(params: {
         .filter(Boolean)
         .slice(0, 8)
     : [];
-  const staticKb = typeof store?.ai_knowledge_base === "string" ? store.ai_knowledge_base.slice(0, 1200) : "";
-  const knowledgeBase = [staticKb, continuousEntries.length > 0 ? `Fatos aprendidos:\n- ${continuousEntries.join("\n- ")}` : ""]
+  const staticKb = typeof store?.ai_knowledge_base === "string" ? store.ai_knowledge_base.slice(0, 2600) : "";
+  const operationalBrief = await buildOperationalStoreAiBrief({
+    db,
+    storeId,
+    queryText,
+    includeRag: true,
+    maxRagChunks: 4,
+  }).catch(() => null);
+
+  const ragKnowledgeBlock =
+    operationalBrief && operationalBrief.ragHits.length > 0
+      ? `Conhecimento RAG relevante:\n${operationalBrief.ragHits
+          .map((h) => `- [${h.document_title}] ${h.content.slice(0, 420)}`)
+          .join("\n")}`
+      : "";
+
+  const knowledgeBase = [
+    operationalBrief?.brandVoiceText ? `Voz da Marca:\n${operationalBrief.brandVoiceText}` : "",
+    operationalBrief?.workingHoursText ? `Horários de Atendimento: ${operationalBrief.workingHoursText}` : "",
+    operationalBrief?.policiesText ? `Políticas Oficiais:\n${operationalBrief.policiesText}` : "",
+    operationalBrief?.knowledgeDirectives || staticKb,
+    ragKnowledgeBlock,
+    continuousEntries.length > 0 ? `Fatos aprendidos:\n- ${continuousEntries.join("\n- ")}` : "",
+  ]
     .filter(Boolean)
     .join("\n\n");
 

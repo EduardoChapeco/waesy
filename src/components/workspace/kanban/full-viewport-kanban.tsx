@@ -35,7 +35,7 @@ export interface FullViewportKanbanProps<T = any> {
 export function FullViewportKanban<T = any>({
   columns,
   className,
-  columnWidthClass = "min-w-72 flex-1",
+  columnWidthClass = "min-w-72 sm:min-w-80 flex-1",
   fitViewport = false,
   onDropItem,
 }: FullViewportKanbanProps<T>) {
@@ -58,6 +58,7 @@ export function FullViewportKanban<T = any>({
       )}
     >
       <KanbanStageNavigatorBar
+        showOnDesktop
         stages={columns.map((col) => ({
           id: col.id,
           label: col.title,
@@ -143,7 +144,7 @@ export function FullViewportKanban<T = any>({
             </div>
 
             {/* ── Área de Cards com Scroll Interno Independente ── */}
-            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy p-3 space-y-3">
+            <div className="min-w-0 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy p-3 space-y-3">
               {col.items.map((item, idx) => (
                 <React.Fragment key={(item as any)?.id || idx}>
                   {col.renderItem(item, idx)}

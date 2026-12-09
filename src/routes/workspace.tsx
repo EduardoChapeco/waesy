@@ -18,10 +18,12 @@ import { logSystemError } from "@/services/telemetry.functions";
 import { WorkspaceShell } from "@/components/workspace/workspace-shell";
 import { WorkspaceAccessDenied } from "@/components/workspace/workspace-access-denied";
 import { Button } from "@/components/ui/button";
-import { Store, AlertTriangle, ArrowLeft, RefreshCw, LogIn } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Store, AlertTriangle, ArrowLeft, RefreshCw, LogIn, ShieldAlert } from "lucide-react";
 import { WelcomeOnboardingModal } from "@/components/workspace/welcome-onboarding-modal";
 import { setClientContextCookies, getClientActiveTenant } from "@/lib/context-auth";
 import { isPlatformAdminSession } from "@/lib/identity-core";
+import { checkStoreVerticalAccess } from "@/lib/architecture/vertical-entitlement";
 
 function isPlatformAdminUser(session: any): boolean {
   return isPlatformAdminSession(session);
@@ -605,39 +607,6 @@ function WorkspaceLayout() {
     );
   }
 
-  // Fullscreen Immersion Mode para o Construtor Visual (Wix/Framer), Estúdio, App Studio e Studio de Propostas
-  if (isImmersiveEditor) {
-    const IMMERSION_ALLOWED_ROLES = [
-      "owner",
-      "admin",
-      "proprietario",
-      "manager",
-      "gerente",
-      "content",
-      "specialist",
-      "profissional",
-    ];
-    if (!isStandaloneVerticalApp && !isPlatformAdmin && !IMMERSION_ALLOWED_ROLES.includes(effectiveRole)) {
-      return (
-        <div className="min-h-screen bg-background flex items-center justify-center p-4">
-          <WorkspaceAccessDenied
-            role={effectiveRole}
-            path={pathname}
-            storeName={activeMembership?.name}
-          />
-        </div>
-      );
-    }
-    if (isStandaloneVerticalApp) {
-      return (
-        <div className="h-dvh w-full overflow-hidden flex flex-col bg-background text-foreground">
-          <Outlet />
-        </div>
-      );
-    }
-    return <Outlet />;
-  }
-
   const hasStore =
     (session?.memberships && session.memberships.length > 0) ||
     Boolean(session?.store_id) ||
@@ -669,7 +638,7 @@ function WorkspaceLayout() {
 
   if (isBlockedByMasterGovernance) {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center p-4">
+      <div className="min-h-dvh bg-background flex items-center justify-center p-4">
         <div className="max-w-md w-full rounded-xl border border-border bg-card p-6 space-y-4">
           <div className="flex items-center gap-3">
             <AlertTriangle className="size-6 text-warning shrink-0" />
@@ -683,16 +652,160 @@ function WorkspaceLayout() {
               : `A empresa "${activeMembership?.name || "selecionada"}" está com aprovação "${membershipApproval}" ou inativa pelo Admin Master.`}
           </p>
           <div className="flex flex-wrap gap-2 pt-2">
-            <Button asChild variant="outline" className="h-11 min-h-11">
+            <Button
+              asChild
+              variant="outline"
+              className="h-11 min-h-11 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            >
               <Link to="/workspace/configuracoes/sessoes">Minhas Sessões</Link>
             </Button>
-            <Button asChild variant="outline" className="h-11 min-h-11">
+            <Button
+              asChild
+              variant="outline"
+              className="h-11 min-h-11 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            >
               <Link to="/auth/portal-selector">Voltar ao Portal</Link>
             </Button>
           </div>
         </div>
       </div>
     );
+  }
+
+  // Fullscreen Immersion Mode para o Construtor Visual (Wix/Framer), Estúdio, App Studio e Studio de Propostas
+  if (isImmersiveEditor) {
+    const IMMERSION_ALLOWED_ROLES = [
+      "owner",
+      "admin",
+      "proprietario",
+      "manager",
+      "gerente",
+      "content",
+      "specialist",
+      "profissional",
+    ];
+    if (!isStandaloneVerticalApp && !isPlatformAdmin && !IMMERSION_ALLOWED_ROLES.includes(effectiveRole)) {
+      return (
+        <div className="min-h-dvh bg-background flex items-center justify-center p-4">
+          <WorkspaceAccessDenied
+            role={effectiveRole}
+            path={pathname}
+            storeName={activeMembership?.name}
+          />
+        </div>
+      );
+    }
+
+    const rawStoreEntity = activeMembership?.store || activeMembership;
+    const verticalAccess = checkStoreVerticalAccess(rawStoreEntity, {
+      host: typeof window !== "undefined" ? window.location.host : undefined,
+      pathname,
+      isPlatformAdmin,
+    });
+    if (!verticalAccess.allowed) {
+      return (
+        <div className="min-h-dvh flex items-center justify-center bg-background p-4">
+          <div className="max-w-md w-full rounded-2xl border border-border bg-card p-6 sm:p-8 text-center space-y-4">
+            <div className="size-12 rounded-xl bg-warning/15 text-warning-strong flex items-center justify-center mx-auto">
+              <ShieldAlert className="size-6" />
+            </div>
+            <div className="space-y-2">
+              <Badge variant="outline" className="text-2xs font-mono">
+                {verticalAccess.storePlanLabel}
+              </Badge>
+              <h1 className="text-lg font-bold text-foreground">
+                Plano não ativo em {verticalAccess.targetLabel}
+              </h1>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                {verticalAccess.reason}
+              </p>
+            </div>
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-2 pt-2">
+              <Button
+                asChild
+                variant="default"
+                className="w-full sm:w-auto h-11 min-h-11 px-5 text-xs font-semibold focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              >
+                <Link to="/workspace/configuracoes/planos">Ativar Waesy Pro</Link>
+              </Button>
+              <Button
+                asChild
+                variant="outline"
+                className="w-full sm:w-auto h-11 min-h-11 px-4 text-xs font-semibold focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              >
+                <Link to="/workspace">Ir para meu Painel</Link>
+              </Button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    const disabledModuleKeys: string[] = Array.isArray(
+      loaderData?.ecosystemConfig?.disabledModuleKeys,
+    )
+      ? loaderData.ecosystemConfig.disabledModuleKeys
+      : [];
+    const userDisabledModules: string[] = Array.isArray(session?.profile?.disabled_modules)
+      ? session.profile.disabled_modules.map((k: unknown) => String(k).toLowerCase())
+      : [];
+    const globalDisabledSet = new Set([
+      ...disabledModuleKeys.map((k) => String(k).toLowerCase()),
+      ...userDisabledModules,
+    ]);
+    const immersiveModuleCandidates: string[] = [];
+    if (verticalAccess.targetVertical && verticalAccess.targetVertical !== "all") {
+      immersiveModuleCandidates.push(String(verticalAccess.targetVertical).toLowerCase());
+    }
+    if (isProposalStudio) {
+      immersiveModuleCandidates.push("crm_turismo", "tourism-commercial");
+    } else if (isVoucherStudio) {
+      immersiveModuleCandidates.push("crm_turismo", "tourism-trips");
+    } else if (isChatFullPage) {
+      immersiveModuleCandidates.push("master-inbox");
+    } else if (pathname.startsWith("/workspace/copilot")) {
+      immersiveModuleCandidates.push("intelligence-squads", "squad_content");
+    } else if (isStudio) {
+      immersiveModuleCandidates.push("marketing-studio", "marketing_studio");
+    } else if (isBuilder) {
+      immersiveModuleCandidates.push("builder", "omnibuilder");
+    } else if (isAppStudio) {
+      immersiveModuleCandidates.push("pwa");
+    } else if (isStandaloneVerticalApp && pathname.startsWith("/workspace/pdv")) {
+      if (verticalAccess.targetVertical === "gastronomy") {
+        immersiveModuleCandidates.push("kds_gastronomy", "gastro-orders");
+      } else {
+        immersiveModuleCandidates.push("pdv", "pdv_pos", "retail-sales");
+      }
+    } else if (isStandaloneVerticalApp && pathname.startsWith("/workspace/pedidos/gestor")) {
+      immersiveModuleCandidates.push(
+        verticalAccess.targetVertical === "gastronomy" ? "gastro-orders" : "retail-sales",
+      );
+    }
+
+    if (
+      !isPlatformAdmin &&
+      immersiveModuleCandidates.some((key) => globalDisabledSet.has(key))
+    ) {
+      return (
+        <div className="min-h-dvh bg-background flex items-center justify-center p-4">
+          <WorkspaceAccessDenied
+            role={effectiveRole}
+            path={pathname}
+            storeName={activeMembership?.name}
+          />
+        </div>
+      );
+    }
+
+    if (isStandaloneVerticalApp) {
+      return (
+        <div className="h-dvh w-full overflow-hidden flex flex-col bg-background text-foreground">
+          <Outlet />
+        </div>
+      );
+    }
+    return <Outlet />;
   }
 
   return (

@@ -13,7 +13,6 @@ const ALLOWED_MIME_TYPES = new Set([
   "image/png",
   "image/webp",
   "image/gif",
-  "image/svg+xml",
   "image/avif",
   "image/bmp",
   "video/mp4",
@@ -53,7 +52,6 @@ const ALLOWED_MIME_TYPES = new Set([
   "application/vnd.rar",
   "application/x-rar-compressed",
   "application/x-7z-compressed",
-  "application/octet-stream",
 ]);
 
 const PRIVATE_SIGNED_BUCKETS = new Set([
@@ -64,6 +62,9 @@ const PRIVATE_SIGNED_BUCKETS = new Set([
   "order-receipts",
   "identity-vault",
   "copilot-uploads",
+  "viability-reports",
+  "task-attachments",
+  "support-attachments",
 ]);
 
 const ALLOWED_BFF_BUCKETS = new Set([
@@ -184,6 +185,7 @@ export const getSignedUploadUrl = createServerFn({ method: "POST" })
         "recipes",
         "social",
         "copilot-uploads",
+        "viability-reports",
         "task-attachments",
         "support-attachments",
       ]),
@@ -199,7 +201,8 @@ export const getSignedUploadUrl = createServerFn({ method: "POST" })
       const ext = extensionForMime(normalizedType, fileName);
 
       const { getServerIdentity } = await import("@/lib/server-access");
-      const { store_id, id: userId, role } = await getServerIdentity();
+      const identity = await getServerIdentity();
+      const { store_id, id: userId, role } = identity;
       if (!userId) throw new Error("Faça login para enviar arquivos.");
 
       enforceRateLimit(userId, "media_upload");
@@ -209,7 +212,11 @@ export const getSignedUploadUrl = createServerFn({ method: "POST" })
         "home-categories",
       ]);
       const isStaffUser = role !== "customer" && Boolean(store_id);
-      const isMasterRole = role === "platform_admin" || role === "master";
+      const isMasterRole =
+        Boolean(identity.isPlatformAdmin) ||
+        Boolean((identity as any).isMaster) ||
+        role === "platform_admin" ||
+        role === "master";
       if (adminOnlyBuckets.has(bucket) && !isMasterRole) {
         throw new Error("Bucket restrito à administração da plataforma.");
       }
@@ -238,15 +245,7 @@ export const getSignedUploadUrl = createServerFn({ method: "POST" })
         signedUrl: result.data.signedUrl,
         token: result.data.token,
         path: result.data.path,
-        publicUrl: ![
-          "payment-proofs",
-          "rma-proofs",
-          "legal-documents",
-          "receipts",
-          "order-receipts",
-          "copilot-uploads",
-          "identity-vault",
-        ].includes(bucket)
+        publicUrl: !PRIVATE_SIGNED_BUCKETS.has(bucket)
           ? urlData.publicUrl
           : null,
       };
@@ -286,7 +285,8 @@ export const getPostMediaSignedUrl = createServerFn({ method: "POST" })
     enforceRateLimit(identity.id, "media_upload");
 
     const BUCKET = "post-media";
-    const ext = fileName.split(".").pop() || contentType.split("/")[1] || "bin";
+    const normalizedType = resolveNormalizedMimeType(contentType, fileName);
+    const ext = extensionForMime(normalizedType, fileName);
     const uniqueName = `${identity.id}/${Date.now()}-${Math.random().toString(36).substring(2, 9)}.${ext}`;
 
     let result = await supabase.storage.from(BUCKET).createSignedUploadUrl(uniqueName);
@@ -335,7 +335,8 @@ export const uploadStoreMedia = createServerFn({ method: "POST" })
       enforceRateLimit(identity.id, "media_upload");
 
       const supabase = getServerClient();
-      const ext = fileName.split(".").pop() || "png";
+      const normalizedType = resolveNormalizedMimeType(fileType, fileName);
+      const ext = extensionForMime(normalizedType, fileName);
       const folder = storeId || identity.store_id || identity.id;
       const uniqueName = `stores/${folder}/${Date.now()}-${Math.random().toString(36).substring(2, 9)}.${ext}`;
 
@@ -403,7 +404,8 @@ export const uploadPostMedia = createServerFn({ method: "POST" })
       if (!identity.id) throw new Error("Faça login para enviar fotos ou vídeos.");
 
       const supabase = getServerClient();
-      const ext = fileName.split(".").pop() || "jpg";
+      const normalizedType = resolveNormalizedMimeType(fileType, fileName);
+      const ext = extensionForMime(normalizedType, fileName);
       const uniqueName = `${identity.id}/${Date.now()}-${Math.random().toString(36).substring(2, 9)}.${ext}`;
       const bucket = "post-media";
 
@@ -560,22 +562,22 @@ export const uploadAdminMedia = createServerFn({ method: "POST" })
   )
   .handler(async ({ data: { fileName, fileType, base64Data, folder } }) => {
     try {
-      const { requireAdmin } = await import("@/lib/server-access");
-      const identity = await requireAdmin();
-      if (identity.role !== "platform_admin") {
-        throw new Error("Acesso restrito ao Administrador Master Global.");
-      }
+      const normalizedType = resolveNormalizedMimeType(fileType, fileName);
+      validateMimeType(normalizedType);
+
+      const { requirePlatformAdmin } = await import("@/lib/server-access");
+      await requirePlatformAdmin();
 
       const supabase = getServerClient();
-      const ext = fileName.split(".").pop() || "png";
-      const uniqueName = `${folder}/${Date.now()}-${Math.random().toString(36).substring(2, 9)}.${ext}`;
+      const ext = extensionForMime(normalizedType, fileName);
+      const safeFolder = folder.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 60) || "platform";
+      const uniqueName = `${safeFolder}/${Date.now()}-${Math.random().toString(36).substring(2, 9)}.${ext}`;
       const bucket = "cms-media";
 
-      const base64Content = base64Data.includes(",") ? base64Data.split(",")[1] : base64Data;
-      const buffer = Buffer.from(base64Content, "base64");
+      const buffer = decodeInlineUpload(base64Data);
 
       let { error: uploadError } = await supabase.storage.from(bucket).upload(uniqueName, buffer, {
-        contentType: fileType,
+        contentType: normalizedType,
         upsert: true,
       });
 

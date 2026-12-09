@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from '@tanstack/react-router';
-import { Send, Copy, Download, Image as ImageIcon, Check, Phone, TrendingUp, ArrowRight, Sparkles, AlertTriangle, Loader2, RefreshCw } from 'lucide-react';
+import { Send, Copy, Download, Image as ImageIcon, Check, Phone, TrendingUp, ArrowRight, SlidersHorizontal, AlertTriangle, Loader2, RefreshCw } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -478,7 +478,7 @@ export function ProposalShareWhatsappModal({
      onClick={handleGenerateWithAI}
      className="h-11 sm:h-8 px-3 text-xs font-semibold gap-2 border-primary/40 text-primary hover:bg-primary/10 focus-visible:ring-2 focus-visible:ring-ring"
    >
-     {isGeneratingAi ? <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" /> : <Sparkles className="size-3.5" />}
+     {isGeneratingAi ? <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" /> : <SlidersHorizontal className="size-3.5" />}
      {isGeneratingAi ? 'Gerando...' : 'Gerar com IA'}
    </Button>
    <Button

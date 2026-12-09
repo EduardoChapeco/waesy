@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from "react";
-import { Brain, Building2, UserCheck, Plus, Trash2, Save } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { Brain, Building2, UserCheck, Plus, Trash2, Save, ArrowUpRight } from "lucide-react";
 import {
   Sheet,
   SheetContent,
@@ -230,9 +231,24 @@ export function CopilotMemorySettingsSheet({
             <p className="text-xs text-muted-foreground">Carregando memórias persistidas...</p>
           ) : activeTab === "brand" ? (
             <form onSubmit={(e) => void handleSaveBrandVoice(e)} className="space-y-4 text-xs">
-              {!storeId && (
+              {!storeId ? (
                 <div className="p-3 rounded-xl border border-border/50 bg-muted/30 text-muted-foreground">
                   Modo pessoal ativo. Acesse via Workspace corporativo para editar a voz da empresa.
+                </div>
+              ) : (
+                <div className="p-3 rounded-xl border border-border/50 bg-muted/30 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-muted-foreground">
+                    Sincronizado com Brand Kit & Base de Conhecimento da Empresa.
+                  </span>
+                  <Link
+                    to="/workspace/configuracoes"
+                    search={{ tab: "marca" }}
+                    onClick={() => onOpenChange(false)}
+                    className="font-semibold text-primary hover:underline inline-flex items-center gap-1 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                  >
+                    <span>Gerenciar Brand Kit & Base</span>
+                    <ArrowUpRight className="size-3.5" />
+                  </Link>
                 </div>
               )}
               <div className="space-y-1">

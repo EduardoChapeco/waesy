@@ -20,7 +20,7 @@ import {
   Package,
   Palette,
   Send,
-  Sparkles,
+  SlidersHorizontal,
   Trash2,
   Upload,
 } from "lucide-react";
@@ -876,7 +876,7 @@ export function EditorialComposerDialog({
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                         <div className="space-y-1 min-w-0">
                           <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-foreground">
-                            <Sparkles className="size-3.5 text-primary shrink-0" />
+                            <SlidersHorizontal className="size-3.5 text-primary shrink-0" />
                             <span>Brand DNA</span>
                             {brandDna?.configured && brandDna.archetype && (
                               <Badge variant="secondary" className="text-xs rounded-md">
@@ -907,7 +907,7 @@ export function EditorialComposerDialog({
                             {isGeneratingCopy ? (
                               <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
                             ) : (
-                              <Sparkles className="size-3.5 text-primary" />
+                              <SlidersHorizontal className="size-3.5 text-primary" />
                             )}
                             <span>Gerar Copy</span>
                           </Button>

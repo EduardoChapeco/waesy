@@ -53,6 +53,14 @@ export const CANONICAL_BUILDER_BLOCK_IDS = [
   "site_header",
   "site_footer",
   "cms_collection_grid",
+  "landing_hero_immersive",
+  "landing_split_highlight_stack",
+  "landing_wave_dual_cards",
+  "landing_process_timeline",
+  "landing_platform_tabs",
+  "landing_intro_carousel",
+  "landing_checklist_illustration",
+  "landing_conversion_banner",
 ] as const;
 
 export type CanonicalBuilderBlockId = (typeof CANONICAL_BUILDER_BLOCK_IDS)[number];

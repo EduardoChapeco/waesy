@@ -33,11 +33,13 @@ function createInMemoryCrmDb(storeId: string) {
       op: "select" | "insert" | "update";
       payload: any;
       eqFilters: Array<[string, any]>;
+      isFilters: Array<[string, any]>;
       orExpr: string | null;
     } = {
       op: "select",
       payload: null,
       eqFilters: [],
+      isFilters: [],
       orExpr: null,
     };
 
@@ -51,6 +53,13 @@ function createInMemoryCrmDb(storeId: string) {
     const matches = (row: Record<string, any>) => {
       for (const [k, v] of state.eqFilters) {
         if (row[k] !== v) return false;
+      }
+      for (const [k, v] of state.isFilters) {
+        if (v === null) {
+          if (row[k] !== null && row[k] !== undefined) return false;
+        } else if (row[k] !== v) {
+          return false;
+        }
       }
       if (state.orExpr && table === "leads_crm") {
         const digits = String(row.phone_normalized_digits || row.phone || "").replace(/\D/g, "");
@@ -111,6 +120,15 @@ function createInMemoryCrmDb(storeId: string) {
         state.eqFilters.push([k, v]);
         return chain;
       },
+      is: (k: string, v: any) => {
+        state.isFilters.push([k, v]);
+        return chain;
+      },
+      not: () => chain,
+      in: () => chain,
+      ilike: () => chain,
+      gte: () => chain,
+      lte: () => chain,
       or: (expr: string) => {
         state.orExpr = expr;
         return chain;

@@ -9,7 +9,7 @@ import {
   Play,
   RefreshCw,
   Save,
-  Sparkles,
+  SlidersHorizontal,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -111,7 +111,7 @@ export function CorporateEmailAutomationsPane({ storeId }: CorporateEmailAutomat
   const getRuleIcon = (triggerType: string) => {
     if (triggerType.includes("birthday")) return Cake;
     if (triggerType.includes("travel") || triggerType.includes("return")) return Plane;
-    return Sparkles;
+    return SlidersHorizontal;
   };
 
   return (

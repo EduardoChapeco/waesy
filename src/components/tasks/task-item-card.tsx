@@ -121,7 +121,7 @@ export function TaskItemCard({
       }}
       onClick={() => onClick(task)}
       className={cn(
-        "group relative flex items-start justify-between gap-2 p-4 rounded-2xl bg-card border border-border/60 hover:border-border transition-colors motion-reduce:transition-none cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "group relative flex items-start justify-between gap-2 p-4 rounded-2xl bg-card border border-border/60 hover:border-border transition-colors motion-reduce:transition-none cursor-pointer select-none overflow-hidden min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         draggableCard && "active:cursor-grabbing",
         isDone && "opacity-60",
         className

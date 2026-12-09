@@ -27,6 +27,11 @@ import {
   getOperatorBillingSummaryFn,
   reconcileOperatorReceivableFn,
 } from "@/services/travel-operator-billing.functions";
+import {
+  listStoreFinancialAccountsFn,
+  type StoreFinancialAccountDTO,
+} from "@/services/financial-accounts.functions";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 interface OperatorBillingPanelProps {
   competenceMonth: string;
@@ -51,6 +56,8 @@ export function OperatorBillingPanel({
   );
   const [notesInput, setNotesInput] = useState("");
   const [saving, setSaving] = useState(false);
+  const [agencyAccounts, setAgencyAccounts] = useState<StoreFinancialAccountDTO[]>([]);
+  const [selectedAccountId, setSelectedAccountId] = useState("");
 
   const [batchOperator, setBatchOperator] = useState<any | null>(null);
   const [batchNfse, setBatchNfse] = useState("");
@@ -65,10 +72,20 @@ export function OperatorBillingPanel({
     setLoading(true);
     setError(null);
     try {
-      const res = await getOperatorBillingSummaryFn({
-        data: { competenceMonth: competenceMonth || undefined },
-      });
+      const [res, accounts] = await Promise.all([
+        getOperatorBillingSummaryFn({
+          data: { competenceMonth: competenceMonth || undefined },
+        }),
+        listStoreFinancialAccountsFn().catch(() => []),
+      ]);
       setData(res);
+      const onlyAgency = (Array.isArray(accounts) ? accounts : []).filter(
+        (a) => a.is_active && a.custody_holder === "agency",
+      );
+      setAgencyAccounts(onlyAgency);
+      if (onlyAgency.length > 0 && !selectedAccountId) {
+        setSelectedAccountId(onlyAgency[0].id);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Falha ao carregar operadoras.");
     } finally {
@@ -100,6 +117,7 @@ export function OperatorBillingPanel({
         data: {
           sheetId: reconcileTarget.id,
           receivedCents: Math.max(0, normalizedCents),
+          financialAccountId: selectedAccountId || undefined,
           actualReceiptDate: receiptDateInput,
           invoiceNumber: invoiceNumberInput.trim() || undefined,
           notes: notesInput.trim() || undefined,
@@ -428,6 +446,21 @@ export function OperatorBillingPanel({
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="rec-account">Conta / Banco Pré-Configurado de Entrada</Label>
+              <Select value={selectedAccountId} onValueChange={setSelectedAccountId}>
+                <SelectTrigger id="rec-account" className="h-11">
+                  <SelectValue placeholder="Selecione a conta de recebimento" />
+                </SelectTrigger>
+                <SelectContent>
+                  {agencyAccounts.map((acc) => (
+                    <SelectItem key={acc.id} value={acc.id}>
+                      {acc.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
             <div className="space-y-2">
               <Label htmlFor="rec-amount">Valor Recebido (R$)</Label>
               <Input

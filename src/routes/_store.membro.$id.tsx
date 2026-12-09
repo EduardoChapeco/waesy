@@ -31,6 +31,7 @@ import { ProfessionalLicenseEditSheet, ExperienceEditSheet } from "@/components/
 import { RichBioContent } from "@/components/profile/RichBioContent";
 import { ProfileInPageEditor } from "@/components/profile/ProfileInPageEditor";
 import { TetrisActionGrid } from "@/components/layout/tetris-action-grid";
+import { RouteErrorFallback } from "@/components/state/route-error-fallback";
 
 export type MembroSearchParams = {
  modo?: "social" | "profissional" | "comercial";
@@ -64,13 +65,26 @@ export const Route = createFileRoute("/_store/membro/$id")({
  };
  },
  loader: async ({ params }): Promise<{ data: any }> => {
- const data = await getPublicMemberProfile({ data: { profileId: params.id } }).catch(() => null);
- return { data };
+   try {
+     const data = await getPublicMemberProfile({ data: { profileId: params.id } });
+     return { data };
+   } catch (error) {
+     console.error("[loader:/_store/membro/$id]", error);
+     return { data: null };
+   }
  },
+ errorComponent: ({ error, reset }) => (
+   <RouteErrorFallback
+     error={error}
+     reset={reset}
+     title="Falha ao carregar perfil"
+     description="Não foi possível carregar os dados deste perfil no momento."
+   />
+ ),
  component: MemberPublicProfilePage,
 });
 
-export default function MemberPublicProfilePage() {
+function MemberPublicProfilePage() {
  const { data } = ((Route.useLoaderData?.() as any) || {});
  const search = Route.useSearch();
  const defaultMode = data?.isBrandPersonaView ? "comercial" : "social";

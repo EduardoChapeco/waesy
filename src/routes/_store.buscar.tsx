@@ -15,6 +15,7 @@ import { PageSkeleton } from "@/components/state/loading";
 import { formatMoney } from "@/lib/money";
 import { toast } from "sonner";
 import { DiscoveryControlBar, type ViewModeType, type FilterChipOption } from "@/components/commerce/discovery-control-bar";
+import { useWindowSizeClass } from "@/hooks/use-mobile";
 import { MapLibreCanvas, type MapMarkerItem } from "@/components/mobility/maplibre-canvas";
 
 const SearchSchema = z.object({
@@ -432,8 +433,9 @@ function SearchPage() {
     userAffinities = [],
   } = ((Route.useLoaderData() as any) || {});
   const navigate = useNavigate();
+  const { isCompact } = useWindowSizeClass();
   const [input, setInput] = useState(initialQuery ?? "");
-  const debounceRef = useRef<NodeJS.Timeout | null>(null);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [recentSearches, setRecentSearches] = useState<string[]>(() => {
     try {
@@ -976,18 +978,19 @@ function SearchPage() {
         count={filteredStores.length}
         icon={Store}
       >
-        {/* Mobile: WhatsApp Minimalist List */}
-        <div className="block sm:hidden divide-y divide-border/30 rounded-lg border border-border/40 bg-card overflow-hidden">
-          {filteredStores.map((store) => (
-            <StoreCard key={store.id} store={store} isMobileList />
-          ))}
-        </div>
-        {/* Desktop: Grid */}
-        <div className="hidden sm:grid sm:grid-cols-2 gap-2">
-          {filteredStores.map((store) => (
-            <StoreCard key={store.id} store={store} />
-          ))}
-        </div>
+        {isCompact ? (
+          <div className="divide-y divide-border/30 rounded-lg border border-border/40 bg-card overflow-hidden">
+            {filteredStores.map((store) => (
+              <StoreCard key={store.id} store={store} isMobileList />
+            ))}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {filteredStores.map((store) => (
+              <StoreCard key={store.id} store={store} />
+            ))}
+          </div>
+        )}
       </ResultSection>
 
       {/* Seção de Produtos */}
@@ -1017,18 +1020,19 @@ function SearchPage() {
         count={filteredClassifieds.length}
         icon={Tag}
       >
-        {/* Mobile: WhatsApp Minimalist List */}
-        <div className="block sm:hidden divide-y divide-border/30 rounded-lg border border-border/40 bg-card overflow-hidden">
-          {filteredClassifieds.map((classified) => (
-            <ClassifiedCard key={classified.id} classified={classified} isMobileList />
-          ))}
-        </div>
-        {/* Desktop: Grid */}
-        <div className="hidden sm:grid sm:grid-cols-2 gap-3">
-          {filteredClassifieds.map((classified) => (
-            <ClassifiedCard key={classified.id} classified={classified} />
-          ))}
-        </div>
+        {isCompact ? (
+          <div className="divide-y divide-border/30 rounded-lg border border-border/40 bg-card overflow-hidden">
+            {filteredClassifieds.map((classified) => (
+              <ClassifiedCard key={classified.id} classified={classified} isMobileList />
+            ))}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {filteredClassifieds.map((classified) => (
+              <ClassifiedCard key={classified.id} classified={classified} />
+            ))}
+          </div>
+        )}
       </ResultSection>
 
       
@@ -1038,18 +1042,19 @@ function SearchPage() {
         count={filteredRecipes.length}
         icon={CookingPot}
       >
-        {/* Mobile: WhatsApp Minimalist List */}
-        <div className="block sm:hidden divide-y divide-border/30 rounded-lg border border-border/40 bg-card overflow-hidden">
-          {filteredRecipes.map((recipe) => (
-            <RecipeCard key={recipe.id} recipe={recipe} isMobileList />
-          ))}
-        </div>
-        {/* Desktop: Grid */}
-        <div className="hidden sm:grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {filteredRecipes.map((recipe) => (
-            <RecipeCard key={recipe.id} recipe={recipe} />
-          ))}
-        </div>
+        {isCompact ? (
+          <div className="divide-y divide-border/30 rounded-lg border border-border/40 bg-card overflow-hidden">
+            {filteredRecipes.map((recipe) => (
+              <RecipeCard key={recipe.id} recipe={recipe} isMobileList />
+            ))}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {filteredRecipes.map((recipe) => (
+              <RecipeCard key={recipe.id} recipe={recipe} />
+            ))}
+          </div>
+        )}
       </ResultSection>
 
       {/* Seção de Eventos */}
@@ -1058,18 +1063,19 @@ function SearchPage() {
         count={filteredEvents.length}
         icon={Calendar}
       >
-        {/* Mobile: WhatsApp Minimalist List */}
-        <div className="block sm:hidden divide-y divide-border/30 rounded-lg border border-border/40 bg-card overflow-hidden">
-          {filteredEvents.map((event) => (
-            <EventCard key={event.id} event={event} isMobileList />
-          ))}
-        </div>
-        {/* Desktop: Grid */}
-        <div className="hidden sm:grid sm:grid-cols-2 gap-2">
-          {filteredEvents.map((event) => (
-            <EventCard key={event.id} event={event} />
-          ))}
-        </div>
+        {isCompact ? (
+          <div className="divide-y divide-border/30 rounded-lg border border-border/40 bg-card overflow-hidden">
+            {filteredEvents.map((event) => (
+              <EventCard key={event.id} event={event} isMobileList />
+            ))}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {filteredEvents.map((event) => (
+              <EventCard key={event.id} event={event} />
+            ))}
+          </div>
+        )}
       </ResultSection>
     </div>
   )}

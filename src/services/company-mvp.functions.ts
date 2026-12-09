@@ -780,6 +780,8 @@ export const FastRegisterCompanySchema = z.object({
       "events_sympla",
       "services_agenda",
       "ecommerce_retail",
+      "news_portal",
+      "digital_magazine",
       "standard_catalog",
     ])
     .optional(),

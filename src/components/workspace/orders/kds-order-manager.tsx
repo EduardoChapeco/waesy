@@ -1038,11 +1038,11 @@ export function KDSPage({
         setSelectedOrder(order);
       }
     }}
-    className="bg-card rounded-2xl p-4 flex flex-col gap-3 cursor-pointer hover:bg-card/90 transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+    className="bg-card rounded-2xl p-4 flex flex-col gap-3 cursor-pointer hover:bg-card/90 transition-colors duration-200 overflow-hidden min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
     onClick={() => setSelectedOrder(order)}
   >
- <div className="flex justify-between items-start gap-2">
- <div className="space-y-1">
+ <div className="flex justify-between items-start gap-2 min-w-0">
+ <div className="space-y-1 min-w-0 flex-1">
  <div className="flex items-center gap-2">
  <span className="text-xs font-bold text-muted-foreground font-mono">
  #{order.id.split("-")[0].toUpperCase()}
@@ -1060,7 +1060,7 @@ export function KDSPage({
  </span>
  </div>
 
- <h4 className="font-bold text-sm leading-tight text-foreground">
+ <h4 className="font-bold text-sm leading-tight text-foreground truncate">
  {order.customer_snapshot?.name ||
  order.customer?.name ||
  "Cliente Avulso"}
@@ -1104,7 +1104,7 @@ export function KDSPage({
  </div>
  </div>
 
- <Badge variant="outline" className="font-mono bg-muted/40 border-border/80 text-xs font-bold">
+ <Badge variant="outline" className="font-mono bg-muted/40 border-border/80 text-xs font-bold shrink-0">
  {formatMoney(order.total_cents)}
  </Badge>
  </div>
@@ -1135,14 +1135,14 @@ export function KDSPage({
  </div>
 
  {/* Ações Rápidas Diretas no Card */}
- <div className="flex items-center gap-2 pt-1">
+ <div className="flex flex-wrap items-center gap-2 pt-1 min-w-0">
  {/* Botão Impressão Térmica Rápida 80mm */}
  <Button
  type="button"
  variant="outline"
  size="icon"
  title="Imprimir comanda térmica (80mm)"
- className="h-11 min-h-11 min-w-11 sm:h-9 sm:min-h-9 sm:min-w-9 size-11 sm:size-9 rounded-lg text-foreground/80 border-border/80 hover:bg-muted cursor-pointer shrink-0"
+ className="h-11 min-h-11 min-w-11 sm:h-8 sm:min-h-8 sm:min-w-8 size-11 sm:size-8 rounded-lg text-foreground/80 border-border/80 hover:bg-muted cursor-pointer shrink-0"
  onClick={(e) => {
  e.stopPropagation();
  setSelectedOrder(order);
@@ -1158,7 +1158,7 @@ export function KDSPage({
  variant="outline"
  size="icon"
  title="Imprimir Recibo"
- className="h-11 min-h-11 min-w-11 sm:h-9 sm:min-h-9 sm:min-w-9 size-11 sm:size-9 rounded-lg text-foreground/80 border-border/80 hover:bg-muted cursor-pointer shrink-0"
+ className="h-11 min-h-11 min-w-11 sm:h-8 sm:min-h-8 sm:min-w-8 size-11 sm:size-8 rounded-lg text-foreground/80 border-border/80 hover:bg-muted cursor-pointer shrink-0"
  onClick={(e) => {
  e.stopPropagation();
  window.open(`/workspace/pedidos/${order.id}/recibo`, "_blank");
@@ -1174,7 +1174,7 @@ export function KDSPage({
  variant="outline"
  size="icon"
  title="Avisar cliente no WhatsApp"
- className="h-11 min-h-11 min-w-11 sm:h-9 sm:min-h-9 sm:min-w-9 size-11 sm:size-9 rounded-lg text-primary border-primary/30 hover:bg-primary/10 cursor-pointer shrink-0"
+ className="h-11 min-h-11 min-w-11 sm:h-8 sm:min-h-8 sm:min-w-8 size-11 sm:size-8 rounded-lg text-primary border-primary/30 hover:bg-primary/10 cursor-pointer shrink-0"
  onClick={(e) => handleNotifyCustomerWhatsApp(order, e)}
  >
  <MessageCircle className="size-4" />
@@ -1185,7 +1185,7 @@ export function KDSPage({
  type="button"
  variant="outline"
  size="sm"
- className="flex-1 h-11 sm:h-9 rounded-lg text-xs font-bold text-rose-500 border-rose-500/20 hover:bg-rose-500/10 cursor-pointer"
+ className="flex-1 min-w-0 h-11 sm:h-8 sm:min-h-8 px-2 rounded-lg text-xs font-bold text-rose-500 border-rose-500/20 hover:bg-rose-500/10 cursor-pointer"
  onClick={(e) => {
  e.stopPropagation();
  handleStatusChange(e, order.id, "cancelled");
@@ -1198,7 +1198,7 @@ export function KDSPage({
  <Button
  type="button"
  size="sm"
- className="flex-1 h-11 sm:h-9 rounded-lg text-xs font-bold bg-primary text-primary-foreground hover:bg-primary/90 shadow-2xs cursor-pointer"
+ className="flex-1 min-w-0 h-11 sm:h-8 sm:min-h-8 px-2 rounded-lg text-xs font-bold bg-primary text-primary-foreground hover:bg-primary/90 shadow-2xs cursor-pointer"
  onClick={(e) => {
    if (col.id === "processing") {
      e.stopPropagation();

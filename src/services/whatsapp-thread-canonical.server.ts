@@ -286,10 +286,12 @@ export async function upsertCanonicalChatThreadSafe(
     }
     if (!isGroup && phoneVariantSet.size > 0) {
       const candPhone = String(cand.primary_phone_e164 || "").toLowerCase();
+      const candGuestPhone = String(cand.guest_phone || "").toLowerCase();
       const candEnt = String(cand.entity_id || "").toLowerCase();
       const candEntHead = candEnt.endsWith("@s.whatsapp.net") ? candEnt.split("@")[0] : candEnt;
       if (
         (candPhone && phoneVariantSet.has(candPhone)) ||
+        (candGuestPhone && phoneVariantSet.has(candGuestPhone)) ||
         (candEnt && (phoneVariantSet.has(candEnt) || phoneVariantSet.has(candEntHead)))
       ) {
         return true;
@@ -340,6 +342,7 @@ export async function upsertCanonicalChatThreadSafe(
     }
     if (!isGroup && phoneVariants.length > 0) {
       queries.push(safeQuery((q) => q.in("primary_phone_e164", phoneVariants)));
+      queries.push(safeQuery((q) => q.in("guest_phone", phoneVariants)));
       queries.push(safeQuery((q) => q.in("entity_id", phoneEntityVariants)));
     }
     if (lid) {

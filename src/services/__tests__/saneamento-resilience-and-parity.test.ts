@@ -80,19 +80,26 @@ describe("Operação Saneamento Total — Resiliência, Zero Consumo Ocioso & Pa
 
   describe("EARS-RES-01: Zero Consumo Ocioso em Workers de Cron", () => {
     it("handleCronWorker ignora disparos autônomos de pg_cron sem flag manualTrigger", async () => {
-      const req = new Request("http://localhost/api/cron/mining-worker", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: "Bearer waesy_omni_cron_key_v2026",
-        },
-        body: JSON.stringify({ jobType: "rss-fetcher", source: "pg_cron" }),
-      });
-      const res = await handleCronWorker(req);
-      expect(res.status).toBe(200);
-      const json = (await res.json()) as any;
-      expect(json.skipped).toBe(true);
-      expect(json.reason).toBe("autonomous_mining_disabled_ears_res_01");
+      const prev = process.env.WAESY_CRON_TOKEN;
+      process.env.WAESY_CRON_TOKEN = "test-worker-token-saneamento";
+      try {
+        const req = new Request("http://localhost/api/cron/mining-worker", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer test-worker-token-saneamento",
+          },
+          body: JSON.stringify({ jobType: "rss-fetcher", source: "pg_cron" }),
+        });
+        const res = await handleCronWorker(req);
+        expect(res.status).toBe(200);
+        const json = (await res.json()) as any;
+        expect(json.skipped).toBe(true);
+        expect(json.reason).toBe("autonomous_mining_disabled_ears_res_01");
+      } finally {
+        if (prev === undefined) delete process.env.WAESY_CRON_TOKEN;
+        else process.env.WAESY_CRON_TOKEN = prev;
+      }
     });
 
     it("handleCronWhatsAppSync ignora disparos autônomos sem opt-in ou disparo manual", async () => {

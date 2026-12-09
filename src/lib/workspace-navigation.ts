@@ -80,19 +80,28 @@ const GROUP_MASTER_TASKS: NavGroup = {
 
 const GROUP_AGENTIC_INTELLIGENCE: NavGroup = {
   id: "intelligence-squads",
-  label: "Inteligência",
+  label: "Agentes & IA",
   icon: Bot,
   section: "master",
   items: [
     { path: "/workspace/copilot", label: "Copilot", icon: Bot, externalNewTab: true },
     { path: "/workspace/squads", label: "Squads", icon: Bot },
     { path: "/workspace/skills", label: "Skills", icon: Zap },
+    { path: "/workspace/tokens", label: "Créditos IA", icon: Coins },
+  ],
+};
+
+const GROUP_MARKET_INTELLIGENCE: NavGroup = {
+  id: "market-intelligence",
+  label: "Inteligência de Mercado",
+  icon: Target,
+  section: "master",
+  items: [
     { path: "/workspace/inteligencia/radar", label: "Radar", icon: Target },
     { path: "/workspace/viabilidade", label: "Viabilidade", icon: Target },
     { path: "/workspace/simlab/focus-group", label: "SimLab", icon: Users },
     { path: "/workspace/simulacao", label: "Simulações", icon: Sliders },
     { path: "/workspace/mining", label: "Mineração de Oportunidades", icon: Layers },
-    { path: "/workspace/tokens", label: "Créditos IA", icon: Coins },
   ],
 };
 
@@ -469,24 +478,34 @@ const GROUP_TURISMO_STRATEGY: NavGroup = {
     { path: "/workspace/marketing/canvas-bmc", label: "Modelo BMC", icon: Layers },
     { path: "/workspace/marketing/canvas-pecados", label: "Canvas Pecados", icon: Layers },
     { path: "/workspace/marketing/swot", label: "Matriz SWOT", icon: Target },
+    { path: "/workspace/marketing/briefing", label: "Briefing IA", icon: Bot },
+    { path: "/workspace/cms/calendario", label: "Calendário Editorial", icon: Calendar },
   ],
 };
 
 const GROUP_TURISMO_MARKETING: NavGroup = {
   id: "tourism-marketing",
-  label: "Vitrine & App",
+  label: "App & Páginas",
   icon: LayoutTemplate,
   section: "corporate",
   items: [
     { path: "/workspace/configuracoes/pwa", label: "App Oficial", icon: LayoutGrid },
     { path: "/workspace/builder", label: "Páginas (OmniBuilder)", icon: LayoutTemplate },
-    { path: "/workspace/cms/bio", label: "Bio Link", icon: Link2 },
-    { path: "/workspace/marketing/brand-kit", label: "Brand Kit", icon: Palette },
     { path: "/workspace/marketing/vitrine", label: "Páginas e Vitrines", icon: LayoutTemplate },
     { path: "/workspace/marketing/hotpages", label: "Hotpages", icon: LayoutTemplate },
+    { path: "/workspace/cms/bio", label: "Bio Link", icon: Link2 },
+    { path: "/workspace/marketing/brand-kit", label: "Brand Kit", icon: Palette },
     { path: "/workspace/cms/paginas", label: "Páginas CMS", icon: FileText },
     { path: "/workspace/cms/navegacao", label: "Navegação", icon: Navigation },
-    { path: "/workspace/cms/calendario", label: "Calendário Editorial", icon: Calendar },
+  ],
+};
+
+const GROUP_VITRINE_CONTENT: NavGroup = {
+  id: "vitrine-content",
+  label: "Conteúdo da Vitrine",
+  icon: Newspaper,
+  section: "corporate",
+  items: [
     { path: "/workspace/cms/stories", label: "Stories", icon: Flame },
     { path: "/workspace/marketing/publicacoes", label: "Publicações", icon: Newspaper },
     { path: "/workspace/mural/novo", label: "Novo no Mural", icon: PenTool },
@@ -494,30 +513,47 @@ const GROUP_TURISMO_MARKETING: NavGroup = {
   ],
 };
 
-const GROUP_TURISMO_GROWTH: NavGroup = {
-  id: "tourism-growth",
-  label: "Marketing & Campanhas",
-  icon: TrendingUp,
+const GROUP_TURISMO_CAMPAIGNS: NavGroup = {
+  id: "tourism-campaigns",
+  label: "Campanhas & Aquisição",
+  icon: Megaphone,
   section: "corporate",
   items: [
     { path: "/workspace/marketing/anuncios", label: "Marketing & Anúncios", icon: Megaphone },
+    { path: "/workspace/marketing/pixels", label: "Pixels", icon: Target },
+    { path: "/workspace/marketing/telemetria", label: "Telemetria", icon: Target },
+    { path: "/workspace/marketing/formularios", label: "Formulários", icon: FileText },
+    { path: "/workspace/marketing/social", label: "Social", icon: Share2 },
+    { path: "/workspace/marketing/afiliados", label: "Afiliados", icon: Coins },
+    { path: "/workspace/marketing/patrocinadores", label: "Patrocinadores", icon: Megaphone },
+  ],
+};
+
+const GROUP_MARKETING_STUDIO: NavGroup = {
+  id: "marketing-studio",
+  label: "Estúdio & Criativos",
+  icon: Palette,
+  section: "corporate",
+  items: [
     { path: "/workspace/estudio", label: "Estúdio Criativo", icon: Palette },
     { path: "/workspace/marketing/studio", label: "Studio de Artes", icon: Palette },
     { path: "/workspace/marketing/stories", label: "Stories de Marketing", icon: Flame },
     { path: "/workspace/marketing/banners", label: "Banners", icon: ImageIcon },
     { path: "/workspace/marketing/encartes", label: "Encartes", icon: Flame },
+  ],
+};
+
+const GROUP_TURISMO_PROMOTIONS: NavGroup = {
+  id: "tourism-promotions",
+  label: "Promoções & Fidelidade",
+  icon: Flame,
+  section: "corporate",
+  items: [
     { path: "/workspace/marketing/promocoes", label: "Ofertas", icon: Flame },
     { path: "/workspace/marketing/concursos", label: "Sorteios", icon: Ticket },
     { path: "/workspace/match-time", label: "MatchTime", icon: Flame },
-    { path: "/workspace/marketing/afiliados", label: "Afiliados", icon: Coins },
-    { path: "/workspace/marketing/patrocinadores", label: "Patrocinadores", icon: Megaphone },
     { path: "/workspace/marketing/fidelidade", label: "Fidelidade", icon: Award },
     { path: "/workspace/marketing/gift-cards", label: "Gift Cards", icon: Gift },
-    { path: "/workspace/marketing/pixels", label: "Pixels", icon: Target },
-    { path: "/workspace/marketing/telemetria", label: "Telemetria", icon: Target },
-    { path: "/workspace/marketing/formularios", label: "Formulários", icon: FileText },
-    { path: "/workspace/marketing/briefing", label: "Briefing IA", icon: Bot },
-    { path: "/workspace/marketing/social", label: "Social", icon: Share2 },
   ],
 };
 
@@ -670,7 +706,7 @@ const GROUP_COMMERCIAL_SALES: NavGroup = {
 
 const GROUP_MARKETING_VITRINE: NavGroup = {
   id: "marketing",
-  label: "Vitrine & App",
+  label: "App & Páginas",
   icon: LayoutTemplate,
   section: "corporate",
   items: [
@@ -679,43 +715,41 @@ const GROUP_MARKETING_VITRINE: NavGroup = {
     { path: "/workspace/builder", label: "Construtor Avançado (Omni)", icon: LayoutTemplate },
     { path: "/workspace/marketing/brand-kit", label: "Brand Kit", icon: Palette },
     { path: "/workspace/cms/paginas", label: "Páginas", icon: FileText },
-    { path: "/workspace/cms/stories", label: "Stories", icon: Flame },
-    { path: "/workspace/cms/avaliacoes", label: "Avaliações", icon: Star },
     { path: "/workspace/cms/navegacao", label: "Navegação", icon: Navigation },
     { path: "/workspace/marketing/hotpages", label: "Hotpages", icon: LayoutTemplate },
     { path: "/workspace/cms/bio", label: "Link Bio", icon: Link2 },
-    { path: "/workspace/marketing/publicacoes", label: "Publicações", icon: Newspaper },
-    { path: "/workspace/mural/novo", label: "Novo no Mural", icon: PenTool },
   ],
 };
 
-const GROUP_MARKETING_GLOBAL: NavGroup = {
-  id: "marketing-growth",
-  label: "Marketing & Campanhas",
-  icon: TrendingUp,
+const GROUP_MARKETING_CAMPAIGNS: NavGroup = {
+  id: "marketing-campaigns",
+  label: "Campanhas & Aquisição",
+  icon: Megaphone,
   section: "corporate",
   items: [
     { path: "/workspace/marketing/anuncios", label: "Anúncios", icon: Megaphone },
-    { path: "/workspace/estudio", label: "Estúdio Criativo", icon: Palette },
-    { path: "/workspace/marketing/studio", label: "Studio de Artes", icon: Palette },
-    { path: "/workspace/cms/calendario", label: "Calendário Editorial", icon: Calendar },
-    { path: "/workspace/marketing/stories", label: "Stories de Marketing", icon: Flame },
-    { path: "/workspace/marketing/banners", label: "Banners", icon: ImageIcon },
-    { path: "/workspace/marketing/encartes", label: "Encartes", icon: Flame },
-    { path: "/workspace/marketing/carrinhos", label: "Abandonos", icon: ShoppingCart },
-    { path: "/workspace/marketing/promocoes", label: "Promoções", icon: Flame },
-    { path: "/workspace/marketing/concursos", label: "Sorteios", icon: Ticket },
-    { path: "/workspace/match-time", label: "MatchTime", icon: Flame },
-    { path: "/workspace/marketing/afiliados", label: "Afiliados", icon: Coins },
-    { path: "/workspace/marketing/patrocinadores", label: "Patrocinadores", icon: Megaphone },
-    { path: "/workspace/marketing/fidelidade", label: "Fidelidade", icon: Award },
-    { path: "/workspace/marketing/gift-cards", label: "Gift Cards", icon: Gift },
     { path: "/workspace/marketing/pixels", label: "Pixels", icon: Target },
     { path: "/workspace/marketing/telemetria", label: "Telemetria", icon: Target },
     { path: "/workspace/marketing/formularios", label: "Formulários", icon: FileText },
-    { path: "/workspace/marketing/briefing", label: "Briefing IA", icon: Bot },
-    { path: "/workspace/integracoes/marketplaces", label: "Canais de Venda Externos", icon: Globe },
     { path: "/workspace/marketing/social", label: "Social", icon: Share2 },
+    { path: "/workspace/marketing/afiliados", label: "Afiliados", icon: Coins },
+    { path: "/workspace/marketing/patrocinadores", label: "Patrocinadores", icon: Megaphone },
+    { path: "/workspace/integracoes/marketplaces", label: "Canais de Venda Externos", icon: Globe },
+  ],
+};
+
+const GROUP_MARKETING_PROMOTIONS: NavGroup = {
+  id: "marketing-promotions",
+  label: "Promoções & Fidelidade",
+  icon: Flame,
+  section: "corporate",
+  items: [
+    { path: "/workspace/marketing/promocoes", label: "Promoções", icon: Flame },
+    { path: "/workspace/marketing/concursos", label: "Sorteios", icon: Ticket },
+    { path: "/workspace/match-time", label: "MatchTime", icon: Flame },
+    { path: "/workspace/marketing/fidelidade", label: "Fidelidade", icon: Award },
+    { path: "/workspace/marketing/gift-cards", label: "Gift Cards", icon: Gift },
+    { path: "/workspace/marketing/carrinhos", label: "Abandonos", icon: ShoppingCart },
   ],
 };
 
@@ -990,7 +1024,7 @@ const GROUP_SETTINGS: NavGroup = {
     { path: "/workspace/configuracoes/privacidade-loja", label: "Privacidade", icon: Lock },
     { path: "/workspace/configuracoes/conformidade", label: "Conformidade Fiscal", icon: ShieldCheck },
     { path: "/workspace/configuracoes/ai", label: "Chaves IA (BYOK)", icon: Zap },
-    { path: "/workspace/configuracoes/inteligencia-artificial", label: "Governança de IA", icon: Bot },
+    { path: "/workspace/configuracoes/inteligencia-artificial", label: "Agentes de IA", icon: Bot },
     { path: "/workspace/configuracoes/sessoes", label: "Sessões e Acessos", icon: ShieldCheck },
     { path: "/workspace/automacoes", label: "Automações", icon: Zap },
     { path: "/workspace/configuracoes/parceiros", label: "Parceiros", icon: Building2 },
@@ -1015,6 +1049,7 @@ export function resolveWorkspaceNavigation(
       GROUP_MASTER_INBOX,
       GROUP_WHATSAPP_AUTOMATIONS,
       GROUP_AGENTIC_INTELLIGENCE,
+      GROUP_MARKET_INTELLIGENCE,
       GROUP_TURISMO_INTELLIGENCE,
       GROUP_COMMERCIAL_SALES,
       GROUP_B2B_PROCUREMENT,
@@ -1049,8 +1084,11 @@ export function resolveWorkspaceNavigation(
       GROUP_EDUCATION,
       GROUP_WHOLESALE,
       GROUP_MARKETING_VITRINE,
-      GROUP_MARKETING_GLOBAL,
+      GROUP_VITRINE_CONTENT,
       GROUP_TURISMO_STRATEGY,
+      GROUP_MARKETING_CAMPAIGNS,
+      GROUP_MARKETING_STUDIO,
+      GROUP_MARKETING_PROMOTIONS,
       GROUP_LOGISTICS_EXPEDITION,
       GROUP_LOCAL_DELIVERY,
       GROUP_SUPERMARKET_DELIVERY,
@@ -1138,8 +1176,11 @@ export function resolveWorkspaceNavigation(
       GROUP_MASTER_TASKS,
       GROUP_CRM_CLIENTS,
       GROUP_MARKETING_VITRINE,
-      GROUP_MARKETING_GLOBAL,
+      GROUP_VITRINE_CONTENT,
       GROUP_TURISMO_STRATEGY,
+      GROUP_MARKETING_CAMPAIGNS,
+      GROUP_MARKETING_STUDIO,
+      GROUP_MARKETING_PROMOTIONS,
       GROUP_COMMERCIAL_SALES,
       GROUP_MASTER_INBOX,
       GROUP_FINANCE_CLEAN,
@@ -1180,8 +1221,11 @@ export function resolveWorkspaceNavigation(
       GROUP_B2B_PROCUREMENT,
       GROUP_CONTRACTS_GLOBAL,
       GROUP_MARKETING_VITRINE,
-      GROUP_MARKETING_GLOBAL,
+      GROUP_VITRINE_CONTENT,
       GROUP_TURISMO_STRATEGY,
+      GROUP_MARKETING_CAMPAIGNS,
+      GROUP_MARKETING_STUDIO,
+      GROUP_MARKETING_PROMOTIONS,
       GROUP_FLEET_OPERATIONS,
       GROUP_SUPPORT_DESK,
       GROUP_FINANCE_CLEAN,
@@ -1202,8 +1246,11 @@ export function resolveWorkspaceNavigation(
       GROUP_B2B_PROCUREMENT,
       GROUP_CONTRACTS_GLOBAL,
       GROUP_MARKETING_VITRINE,
-      GROUP_MARKETING_GLOBAL,
+      GROUP_VITRINE_CONTENT,
       GROUP_TURISMO_STRATEGY,
+      GROUP_MARKETING_CAMPAIGNS,
+      GROUP_MARKETING_STUDIO,
+      GROUP_MARKETING_PROMOTIONS,
       GROUP_SUPPORT_DESK,
       GROUP_FINANCE_CLEAN,
       GROUP_FISCAL_ACCOUNTING,
@@ -1228,7 +1275,10 @@ export function resolveWorkspaceNavigation(
         GROUP_FISCAL_ACCOUNTING,
         GROUP_TURISMO_STRATEGY,
         GROUP_TURISMO_MARKETING,
-        GROUP_TURISMO_GROWTH,
+        GROUP_VITRINE_CONTENT,
+        GROUP_TURISMO_CAMPAIGNS,
+        GROUP_MARKETING_STUDIO,
+        GROUP_TURISMO_PROMOTIONS,
         GROUP_SUPPORT_DESK,
         GROUP_AGENTIC_INTELLIGENCE,
         GROUP_TURISMO_INTELLIGENCE,
@@ -1248,8 +1298,11 @@ export function resolveWorkspaceNavigation(
         GROUP_GASTRO_CATALOG,
         GROUP_GASTRO_ORDERS,
         GROUP_MARKETING_VITRINE,
-      GROUP_MARKETING_GLOBAL,
+      GROUP_VITRINE_CONTENT,
       GROUP_TURISMO_STRATEGY,
+      GROUP_MARKETING_CAMPAIGNS,
+      GROUP_MARKETING_STUDIO,
+      GROUP_MARKETING_PROMOTIONS,
         GROUP_LOCAL_DELIVERY,
         GROUP_SUPPORT_DESK,
         GROUP_FINANCE_CLEAN,
@@ -1273,8 +1326,11 @@ export function resolveWorkspaceNavigation(
         GROUP_B2B_PROCUREMENT,
         GROUP_CONTRACTS_GLOBAL,
         GROUP_MARKETING_VITRINE,
-      GROUP_MARKETING_GLOBAL,
+      GROUP_VITRINE_CONTENT,
       GROUP_TURISMO_STRATEGY,
+      GROUP_MARKETING_CAMPAIGNS,
+      GROUP_MARKETING_STUDIO,
+      GROUP_MARKETING_PROMOTIONS,
         GROUP_SERVICES_SUPPLIES,
         GROUP_SUPPORT_DESK,
         GROUP_FINANCE_CLEAN,
@@ -1298,8 +1354,11 @@ export function resolveWorkspaceNavigation(
         GROUP_B2B_PROCUREMENT,
         GROUP_CONTRACTS_GLOBAL,
         GROUP_MARKETING_VITRINE,
-      GROUP_MARKETING_GLOBAL,
+      GROUP_VITRINE_CONTENT,
       GROUP_TURISMO_STRATEGY,
+      GROUP_MARKETING_CAMPAIGNS,
+      GROUP_MARKETING_STUDIO,
+      GROUP_MARKETING_PROMOTIONS,
         GROUP_LEGAL_DEADLINES,
         GROUP_SUPPORT_DESK,
         GROUP_FINANCE_CLEAN,
@@ -1322,8 +1381,11 @@ export function resolveWorkspaceNavigation(
         GROUP_COMMERCIAL_SALES,
         GROUP_CONTRACTS_GLOBAL,
         GROUP_MARKETING_VITRINE,
-      GROUP_MARKETING_GLOBAL,
+      GROUP_VITRINE_CONTENT,
       GROUP_TURISMO_STRATEGY,
+      GROUP_MARKETING_CAMPAIGNS,
+      GROUP_MARKETING_STUDIO,
+      GROUP_MARKETING_PROMOTIONS,
         GROUP_OPERATIONS_SUPPORT,
         GROUP_SUPPORT_DESK,
         GROUP_FINANCE_CLEAN,
@@ -1345,8 +1407,11 @@ export function resolveWorkspaceNavigation(
         GROUP_COMMERCIAL_SALES,
         GROUP_CONTRACTS_GLOBAL,
         GROUP_MARKETING_VITRINE,
-      GROUP_MARKETING_GLOBAL,
+      GROUP_VITRINE_CONTENT,
       GROUP_TURISMO_STRATEGY,
+      GROUP_MARKETING_CAMPAIGNS,
+      GROUP_MARKETING_STUDIO,
+      GROUP_MARKETING_PROMOTIONS,
         GROUP_LOCAL_DELIVERY,
         GROUP_SUPPORT_DESK,
         GROUP_FINANCE_CLEAN,
@@ -1369,8 +1434,11 @@ export function resolveWorkspaceNavigation(
         GROUP_B2B_PROCUREMENT,
         GROUP_CONTRACTS_GLOBAL,
         GROUP_MARKETING_VITRINE,
-      GROUP_MARKETING_GLOBAL,
+      GROUP_VITRINE_CONTENT,
       GROUP_TURISMO_STRATEGY,
+      GROUP_MARKETING_CAMPAIGNS,
+      GROUP_MARKETING_STUDIO,
+      GROUP_MARKETING_PROMOTIONS,
         GROUP_LOGISTICS_EXPEDITION,
         GROUP_SUPPORT_DESK,
         GROUP_FINANCE_CLEAN,
@@ -1392,8 +1460,11 @@ export function resolveWorkspaceNavigation(
         GROUP_COMMERCIAL_SALES,
         GROUP_CONTRACTS_GLOBAL,
         GROUP_MARKETING_VITRINE,
-      GROUP_MARKETING_GLOBAL,
+      GROUP_VITRINE_CONTENT,
       GROUP_TURISMO_STRATEGY,
+      GROUP_MARKETING_CAMPAIGNS,
+      GROUP_MARKETING_STUDIO,
+      GROUP_MARKETING_PROMOTIONS,
         GROUP_PROPERTY_INSPECTIONS,
         GROUP_SUPPORT_DESK,
         GROUP_FINANCE_CLEAN,
@@ -1416,8 +1487,11 @@ export function resolveWorkspaceNavigation(
         GROUP_COMMERCIAL_SALES,
         GROUP_CONTRACTS_GLOBAL,
         GROUP_MARKETING_VITRINE,
-      GROUP_MARKETING_GLOBAL,
+      GROUP_VITRINE_CONTENT,
       GROUP_TURISMO_STRATEGY,
+      GROUP_MARKETING_CAMPAIGNS,
+      GROUP_MARKETING_STUDIO,
+      GROUP_MARKETING_PROMOTIONS,
         GROUP_SERVICES_SUPPLIES,
         GROUP_SUPPORT_DESK,
         GROUP_FINANCE_CLEAN,
@@ -1439,8 +1513,11 @@ export function resolveWorkspaceNavigation(
         GROUP_COMMERCIAL_SALES,
         GROUP_CONTRACTS_GLOBAL,
         GROUP_MARKETING_VITRINE,
-      GROUP_MARKETING_GLOBAL,
+      GROUP_VITRINE_CONTENT,
       GROUP_TURISMO_STRATEGY,
+      GROUP_MARKETING_CAMPAIGNS,
+      GROUP_MARKETING_STUDIO,
+      GROUP_MARKETING_PROMOTIONS,
         GROUP_LOCAL_DELIVERY,
         GROUP_SUPPORT_DESK,
         GROUP_FINANCE_CLEAN,
@@ -1462,8 +1539,11 @@ export function resolveWorkspaceNavigation(
         GROUP_COMMERCIAL_SALES,
         GROUP_CONTRACTS_GLOBAL,
         GROUP_MARKETING_VITRINE,
-      GROUP_MARKETING_GLOBAL,
+      GROUP_VITRINE_CONTENT,
       GROUP_TURISMO_STRATEGY,
+      GROUP_MARKETING_CAMPAIGNS,
+      GROUP_MARKETING_STUDIO,
+      GROUP_MARKETING_PROMOTIONS,
         GROUP_SUPERMARKET_DELIVERY,
         GROUP_SUPPORT_DESK,
         GROUP_FINANCE_CLEAN,
@@ -1486,8 +1566,11 @@ export function resolveWorkspaceNavigation(
         GROUP_COMMERCIAL_SALES,
         GROUP_CONTRACTS_GLOBAL,
         GROUP_MARKETING_VITRINE,
-      GROUP_MARKETING_GLOBAL,
+      GROUP_VITRINE_CONTENT,
       GROUP_TURISMO_STRATEGY,
+      GROUP_MARKETING_CAMPAIGNS,
+      GROUP_MARKETING_STUDIO,
+      GROUP_MARKETING_PROMOTIONS,
         GROUP_EVENTS_OPERATIONS,
         GROUP_SUPPORT_DESK,
         GROUP_FINANCE_CLEAN,
@@ -1510,8 +1593,11 @@ export function resolveWorkspaceNavigation(
         GROUP_B2B_PROCUREMENT,
         GROUP_CONTRACTS_GLOBAL,
         GROUP_MARKETING_VITRINE,
-      GROUP_MARKETING_GLOBAL,
+      GROUP_VITRINE_CONTENT,
       GROUP_TURISMO_STRATEGY,
+      GROUP_MARKETING_CAMPAIGNS,
+      GROUP_MARKETING_STUDIO,
+      GROUP_MARKETING_PROMOTIONS,
         GROUP_FLEET_OPERATIONS,
         GROUP_SUPPORT_DESK,
         GROUP_FINANCE_CLEAN,
@@ -1534,8 +1620,11 @@ export function resolveWorkspaceNavigation(
         GROUP_B2B_PROCUREMENT,
         GROUP_CONTRACTS_GLOBAL,
         GROUP_MARKETING_VITRINE,
-      GROUP_MARKETING_GLOBAL,
+      GROUP_VITRINE_CONTENT,
       GROUP_TURISMO_STRATEGY,
+      GROUP_MARKETING_CAMPAIGNS,
+      GROUP_MARKETING_STUDIO,
+      GROUP_MARKETING_PROMOTIONS,
         GROUP_PROPERTY_INSPECTIONS,
         GROUP_SUPPORT_DESK,
         GROUP_FINANCE_CLEAN,
@@ -1557,8 +1646,11 @@ export function resolveWorkspaceNavigation(
         GROUP_COMMERCIAL_SALES,
         GROUP_CONTRACTS_GLOBAL,
         GROUP_MARKETING_VITRINE,
-      GROUP_MARKETING_GLOBAL,
+      GROUP_VITRINE_CONTENT,
       GROUP_TURISMO_STRATEGY,
+      GROUP_MARKETING_CAMPAIGNS,
+      GROUP_MARKETING_STUDIO,
+      GROUP_MARKETING_PROMOTIONS,
         GROUP_OPERATIONS_SUPPORT,
         GROUP_SUPPORT_DESK,
         GROUP_FINANCE_CLEAN,
@@ -1580,8 +1672,11 @@ export function resolveWorkspaceNavigation(
         GROUP_COMMERCIAL_SALES,
         GROUP_CONTRACTS_GLOBAL,
         GROUP_MARKETING_VITRINE,
-      GROUP_MARKETING_GLOBAL,
+      GROUP_VITRINE_CONTENT,
       GROUP_TURISMO_STRATEGY,
+      GROUP_MARKETING_CAMPAIGNS,
+      GROUP_MARKETING_STUDIO,
+      GROUP_MARKETING_PROMOTIONS,
         GROUP_OPERATIONS_SUPPORT,
         GROUP_SUPPORT_DESK,
         GROUP_FINANCE_CLEAN,
@@ -1605,8 +1700,11 @@ export function resolveWorkspaceNavigation(
         GROUP_B2B_PROCUREMENT,
         GROUP_CONTRACTS_GLOBAL,
         GROUP_MARKETING_VITRINE,
-      GROUP_MARKETING_GLOBAL,
+      GROUP_VITRINE_CONTENT,
       GROUP_TURISMO_STRATEGY,
+      GROUP_MARKETING_CAMPAIGNS,
+      GROUP_MARKETING_STUDIO,
+      GROUP_MARKETING_PROMOTIONS,
         GROUP_LOGISTICS_EXPEDITION,
         GROUP_SUPPORT_DESK,
         GROUP_FINANCE_CLEAN,
@@ -1628,15 +1726,41 @@ export function resolveWorkspaceNavigation(
     ];
   }
 
-  // Garante existência global dos setores Marketing & Campanhas e Estratégia (BMC/SWOT) em todos os nichos com Vitrine
-  if (rawGroups.some((g) => g.id === "marketing") && !rawGroups.some((g) => g.id === "marketing-growth")) {
-    rawGroups = [...rawGroups, GROUP_MARKETING_GLOBAL];
+  // Expande grupos legados de Marketing em subgrupos semânticos ordenados
+  rawGroups = rawGroups.flatMap((g) => {
+    if (g.id === "tourism-growth") {
+      return [GROUP_TURISMO_CAMPAIGNS, GROUP_MARKETING_STUDIO, GROUP_TURISMO_PROMOTIONS];
+    }
+    if (g.id === "marketing-growth") {
+      return [GROUP_MARKETING_CAMPAIGNS, GROUP_MARKETING_STUDIO, GROUP_MARKETING_PROMOTIONS];
+    }
+    return [g];
+  });
+
+  // Garante existência global dos setores Conteúdo da Vitrine, Marketing & Campanhas, Estratégia (BMC/SWOT) e Inteligência de Mercado
+  if (
+    (rawGroups.some((g) => g.id === "marketing") || rawGroups.some((g) => g.id === "tourism-marketing")) &&
+    !rawGroups.some((g) => g.id === "vitrine-content")
+  ) {
+    rawGroups = [...rawGroups, GROUP_VITRINE_CONTENT];
+  }
+  if (
+    rawGroups.some((g) => g.id === "marketing") &&
+    !rawGroups.some((g) => g.id === "marketing-campaigns" || g.id === "tourism-campaigns")
+  ) {
+    rawGroups = [...rawGroups, GROUP_MARKETING_CAMPAIGNS, GROUP_MARKETING_STUDIO, GROUP_MARKETING_PROMOTIONS];
   }
   if (
     (rawGroups.some((g) => g.id === "marketing") || rawGroups.some((g) => g.id === "tourism-marketing")) &&
     !rawGroups.some((g) => g.id === "tourism-strategy")
   ) {
     rawGroups = [...rawGroups, GROUP_TURISMO_STRATEGY];
+  }
+  if (
+    rawGroups.some((g) => g.id === "intelligence-squads") &&
+    !rawGroups.some((g) => g.id === "market-intelligence")
+  ) {
+    rawGroups = [...rawGroups, GROUP_MARKET_INTELLIGENCE];
   }
 
   // ── ENRIQUECIMENTO E FILTRAGEM MODULAR DINÂMICA ─────────────────────────────
@@ -1661,6 +1785,7 @@ export function resolveWorkspaceNavigation(
         group.id === "master-inbox" ||
         group.id === "whatsapp-automations" ||
         group.id === "intelligence-squads" ||
+        group.id === "market-intelligence" ||
         group.id === "contracts-global" ||
         group.id === "tourism-contracts" ||
         group.id === "tourism-finance" ||
@@ -1671,7 +1796,13 @@ export function resolveWorkspaceNavigation(
         group.id.startsWith("logistics") ||
         group.id === "settings" ||
         group.id === "team-rh" ||
+        group.id === "vitrine-content" ||
         group.id === "tourism-strategy" ||
+        group.id === "tourism-campaigns" ||
+        group.id === "marketing-campaigns" ||
+        group.id === "marketing-studio" ||
+        group.id === "tourism-promotions" ||
+        group.id === "marketing-promotions" ||
         group.id === "tourism-growth" ||
         group.id === "marketing-growth" ||
         group.id.startsWith(semantics.nicheId)
@@ -1748,7 +1879,7 @@ export function resolveWorkspaceNavigation(
       finalGroups.splice(finalGroups.length - 2, 0, GROUP_EDUCATION);
     }
     if ((enabledModules.includes("mining") || enabledModules.includes("intelligence")) && !finalGroups.some((g) => g.id === "intelligence-squads")) {
-      finalGroups.splice(finalGroups.length - 2, 0, GROUP_AGENTIC_INTELLIGENCE);
+      finalGroups.splice(finalGroups.length - 2, 0, GROUP_AGENTIC_INTELLIGENCE, GROUP_MARKET_INTELLIGENCE);
     }
 
     resolvedGroups = finalGroups;
@@ -1859,11 +1990,19 @@ export function resolveWorkspaceNavigation(
       "activation",
       "settings",
       "marketing",
+      "vitrine-content",
+      "tourism-strategy",
+      "tourism-campaigns",
+      "marketing-campaigns",
+      "marketing-studio",
+      "tourism-promotions",
+      "marketing-promotions",
       "tourism-finance",
       "tourism-marketing",
       "fiscal-accounting",
       "accounting",
       "intelligence-squads",
+      "market-intelligence",
       "tourism-intelligence",
       "hr",
       "team-rh",
@@ -2184,9 +2323,9 @@ const MASTER_PILLAR_DEFINITIONS: MasterPillarDefinition[] = [
     id: "overview",
     label: "Início",
     shortLabel: "Início",
-    description: "Visão Geral, Relatórios e Estratégia (BMC/SWOT)",
+    description: "Visão Geral e Relatórios da operação",
     icon: LayoutDashboard,
-    groupIds: ["overview", "tourism-strategy"],
+    groupIds: ["overview"],
   },
   {
     id: "ativacao",
@@ -2306,15 +2445,24 @@ const MASTER_PILLAR_DEFINITIONS: MasterPillarDefinition[] = [
     shortLabel: "Vitrine",
     description: "App Oficial, OmniBuilder, Bio Link, Brand Kit e anúncios",
     icon: LayoutTemplate,
-    groupIds: ["tourism-marketing", "marketing"],
+    groupIds: ["tourism-marketing", "marketing", "vitrine-content"],
   },
   {
     id: "marketing",
     label: "Marketing",
     shortLabel: "Marketing",
-    description: "Campanhas, Estúdio, Banners, Ofertas, Fidelidade, Afiliados e Pixels",
+    description: "Estratégia (BMC/SWOT), Campanhas, Estúdio, Ofertas, Fidelidade e Pixels",
     icon: TrendingUp,
-    groupIds: ["tourism-growth", "marketing-growth"],
+    groupIds: [
+      "tourism-strategy",
+      "tourism-campaigns",
+      "marketing-campaigns",
+      "marketing-studio",
+      "tourism-promotions",
+      "marketing-promotions",
+      "tourism-growth",
+      "marketing-growth",
+    ],
   },
   {
     id: "inteligencia",
@@ -2322,7 +2470,7 @@ const MASTER_PILLAR_DEFINITIONS: MasterPillarDefinition[] = [
     shortLabel: "Copilot",
     description: "Copilot, Squads & Skills, Radar, Viabilidade, SimLab e Créditos",
     icon: Bot,
-    groupIds: ["intelligence-squads", "tourism-intelligence"],
+    groupIds: ["intelligence-squads", "market-intelligence", "tourism-intelligence"],
   },
   {
     id: "configuracoes",
@@ -2694,7 +2842,9 @@ export function getMasterSidebarPillars(
   const pillars: MasterPillar[] = [];
 
   for (const def of orderedDefinitions) {
-    const matchedGroups = filteredInputGroups.filter((g) => def.groupIds.includes(g.id));
+    const matchedGroups = filteredInputGroups
+      .filter((g) => def.groupIds.includes(g.id))
+      .sort((a, b) => def.groupIds.indexOf(a.id) - def.groupIds.indexOf(b.id));
     for (const mg of matchedGroups) {
       assignedGroupIds.add(mg.id);
     }

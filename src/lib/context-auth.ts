@@ -1,3 +1,5 @@
+import { clearAllChatClientCache } from "@/lib/chat-client-cache";
+
 /**
  * context-auth.ts — Governança Canônica de Alternância de Contextos & Cookies
  *
@@ -103,4 +105,56 @@ export function getClientActiveCreator(): string | null {
   const lastMatch = matches[matches.length - 1];
   const val = decodeURIComponent(lastMatch[1].trim());
   return val || null;
+}
+
+const CONTEXT_SESSION_STORAGE_KEYS = [
+  "waesy_preview_payload",
+  "waesy_ai_prefill",
+  "active_store_id",
+  "waesy_active_store_id",
+  "waesy.chat.copilotOpen",
+  "waesy.chat.toolsBarOpen",
+  "waesy.proposals.viewMode",
+  "waesy_ad_session_v1",
+];
+
+const SIGN_OUT_KEY_PREFIXES = [
+  "waesy_app_portal_token:",
+  "store_unlocked_",
+  "waesy_draft_classified_",
+  "brand-kit-",
+];
+
+/**
+ * Purga resíduos de sessão (B7) ao alternar contexto (Civil/Loja/Criador/Condutor) ou sair.
+ * Limpa cache de atendimento ao vivo, rascunhos transitórios e chaves de tenant no browser.
+ */
+export function purgeClientSessionResidue(options?: { fullSignOut?: boolean }): void {
+  try {
+    clearAllChatClientCache();
+    if (typeof window === "undefined") return;
+
+    for (const key of CONTEXT_SESSION_STORAGE_KEYS) {
+      window.sessionStorage?.removeItem(key);
+      window.localStorage?.removeItem(key);
+    }
+
+    if (options?.fullSignOut) {
+      for (const store of [window.sessionStorage, window.localStorage]) {
+        if (!store) continue;
+        const toDelete: string[] = [];
+        for (let i = 0; i < store.length; i++) {
+          const k = store.key(i);
+          if (k && SIGN_OUT_KEY_PREFIXES.some((prefix) => k.startsWith(prefix))) {
+            toDelete.push(k);
+          }
+        }
+        for (const k of toDelete) {
+          store.removeItem(k);
+        }
+      }
+    }
+  } catch {
+    /* storage indisponível no ambiente */
+  }
 }

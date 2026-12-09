@@ -154,7 +154,7 @@ export function CardapioVerticalPage() {
   };
 
   return (
-    <div className="min-h-screen bg-background text-foreground pb-24 md:pb-16 select-none">
+    <div className="min-h-dvh bg-background text-foreground pb-24 md:pb-16 select-none">
       {/* ── 1. Header do Cardápio ── */}
       <header className="sticky top-0 z-20 bg-background border-b border-border/40 px-4 py-3 space-y-3">
         <div className="flex items-center justify-between gap-3 max-w-4xl mx-auto">

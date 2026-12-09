@@ -301,7 +301,20 @@ export const submitAuditReview = createServerFn({ method: "POST" })
       throw new Error("Missão de auditoria não encontrada.");
     }
 
-    const oldPayload = targetLog.payload_snapshot || {};
+    const oldPayload = (targetLog.payload_snapshot || {}) as Record<string, unknown>;
+    const assignedAuditorId =
+      (oldPayload.auditor_user_id as string | undefined) ||
+      (oldPayload.shopper_id as string | undefined) ||
+      (targetLog as any).user_id;
+
+    if (
+      !identity.isPlatformAdmin &&
+      identity.role !== "platform_admin" &&
+      identity.role !== "master" &&
+      assignedAuditorId !== identity.id
+    ) {
+      throw new Error("Acesso negado: esta auditoria de cliente oculto pertence a outro avaliador.");
+    }
     const updatedPayload = {
       ...oldPayload,
       status: "reviewed",

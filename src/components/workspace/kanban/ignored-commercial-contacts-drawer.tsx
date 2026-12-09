@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { EyeOff, RotateCcw, Search, ShieldCheck, Sparkles, UserCheck, Users } from "lucide-react";
+import { EyeOff, RotateCcw, Search, ShieldCheck, SlidersHorizontal, UserCheck, Users } from "lucide-react";
 import { toast } from "sonner";
 import {
   Sheet,
@@ -128,7 +128,7 @@ export function IgnoredCommercialContactsDrawer({
               onClick={handleCleanup}
               className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-xl gap-2 text-xs font-semibold focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <Sparkles className="size-4 text-primary" />
+              <SlidersHorizontal className="size-4 text-primary" />
               <span>{cleaning ? "Higienizando..." : "Limpar Equipe e Duplicados"}</span>
             </Button>
           </div>

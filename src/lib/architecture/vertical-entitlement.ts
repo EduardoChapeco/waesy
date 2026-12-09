@@ -184,17 +184,40 @@ const BRAND_OR_SUBSYSTEM_TO_SCOPE: Record<string, VerticalAccessScope> = {
   wowbook: "services",
   services: "services",
   servicos: "services",
+  beauty_salon: "services",
+  barbershop: "services",
+  aesthetics_clinic: "services",
+  healthcare: "services",
+  clinica: "services",
+  dental: "services",
+  psychology: "services",
+  pet: "services",
+  vet_petshop: "services",
+  education: "services",
+  organizations: "services",
+  creator: "services",
+  creators: "services",
   waesy_salon_beauty: "services",
   waesy_barbershop: "services",
   waesy_health_clinic: "services",
+  law_firm: "legal",
+  accounting: "legal",
   oficinas: "automotive",
   autocenter: "automotive",
   automotive: "automotive",
+  vehicles: "automotive",
+  tech_repair: "automotive",
   waesy_automotive_workshop: "automotive",
   store: "retail",
   retail: "retail",
+  varejo: "retail",
   mercado: "retail",
+  supermarket: "retail",
+  market_perishables: "retail",
+  wholesale: "retail",
+  pharmacy: "retail",
   waesy_retail_commerce: "retail",
+  rental: "real_estate",
   noticias: "news",
   waesy_news: "news",
   news: "news",
@@ -225,13 +248,23 @@ export function resolveStorePlanScope(store: Record<string, any> | null | undefi
   const brand = String(raw.brand_origin || settings.brand_origin || "")
     .trim()
     .toLowerCase();
-  const niche = String(raw.niche || raw.primary_niche || raw.primary_niche_id || settings.niche || "")
+  const niche = String(
+    raw.niche ||
+      raw.primary_niche ||
+      raw.primary_niche_id ||
+      settings.primary_niche_id ||
+      settings.niche ||
+      settings.segment ||
+      "",
+  )
     .trim()
     .toLowerCase();
 
-  // Somente plano Enterprise, SKU All-in-One (waesy_bundle_pro) ou Pro da vertical raiz/studio libera tudo
-  const isDedicatedVerticalBrand = Boolean(
-    brand && brand !== "waesy" && brand !== "waesy_studio" && brand !== "pro",
+  // Somente plano Enterprise, SKU All-in-One (waesy_bundle_pro) ou Pro sem trava de vertical/nicho único libera tudo
+  const isDedicatedVerticalScope = Boolean(
+    (brand && brand !== "waesy" && brand !== "waesy_studio" && brand !== "pro") ||
+    (sku && sku !== "waesy_bundle_pro" && sku !== "waesy_enterprise" && sku !== "waesy_max") ||
+    (niche && niche !== "pro" && niche !== "generic" && niche !== "all"),
   );
 
   if (
@@ -239,7 +272,7 @@ export function resolveStorePlanScope(store: Record<string, any> | null | undefi
     sku === "waesy_bundle_pro" ||
     brand === "waesy_studio" ||
     brand === "pro" ||
-    (PROFESSIONAL_TIERS.has(tier) && !isDedicatedVerticalBrand)
+    (PROFESSIONAL_TIERS.has(tier) && !isDedicatedVerticalScope)
   ) {
     return { scope: "all", hasAllAccess: true, label: VERTICAL_LABELS.pro };
   }
@@ -298,15 +331,25 @@ export function resolveTargetVerticalFromPath(pathname: string): VerticalAccessS
   ) {
     return "copilot";
   }
-  if (p.startsWith("/workspace/gastronomia") || p.startsWith("/workspace/cozinha") || p.startsWith("/workspace/mesas")) {
+  if (
+    p.startsWith("/workspace/gastronomia") ||
+    p.startsWith("/workspace/cozinha") ||
+    p.startsWith("/workspace/mesas") ||
+    p.startsWith("/workspace/pdv/cozinha") ||
+    p.startsWith("/workspace/pdv/comandas") ||
+    p.startsWith("/workspace/conteudo/receitas") ||
+    p.startsWith("/workspace/relatorios/gastronomia") ||
+    p.startsWith("/workspace/reservas")
+  ) {
     return "gastronomy";
   }
+  if (p.startsWith("/workspace/noticias") || p.startsWith("/workspace/imprensa")) return "news";
   if (p.startsWith("/workspace/eventos")) return "events";
   if (p.startsWith("/workspace/advocacia")) return "legal";
   if (p.startsWith("/workspace/empregos")) return "jobs";
   if (p.startsWith("/workspace/imoveis")) return "real_estate";
   if (p.startsWith("/workspace/oficina") || p.startsWith("/workspace/veiculos")) return "automotive";
-  if (p.startsWith("/workspace/agenda")) return "services";
+  if (p.startsWith("/workspace/agenda") || p.startsWith("/workspace/pacotes")) return "services";
   if (p.startsWith("/workspace/pdv") || p.startsWith("/workspace/catalogo") || p.startsWith("/workspace/estoque") || p.startsWith("/workspace/pedidos")) {
     return "retail";
   }
@@ -339,21 +382,22 @@ export function checkStoreVerticalAccess(
   }
 
   const plan = resolveStorePlanScope(store);
+  const raw = unwrapStoreSubject(store);
 
-  // Determina a vertical exigida pelo host OU pelo caminho
-  let targetVertical: VerticalAccessScope | null = null;
-  if (opts.targetSubsystemId) {
-    targetVertical = BRAND_OR_SUBSYSTEM_TO_SCOPE[opts.targetSubsystemId.toLowerCase()] || null;
-  }
-  if (!targetVertical && opts.host) {
+  const explicitSubVertical = opts.targetSubsystemId
+    ? BRAND_OR_SUBSYSTEM_TO_SCOPE[opts.targetSubsystemId.toLowerCase()] || null
+    : null;
+  const pathVertical = opts.pathname ? resolveTargetVerticalFromPath(opts.pathname) : null;
+  let hostVertical: VerticalAccessScope | null = null;
+  if (opts.host) {
     const sub = resolveSubsystemFromHost(opts.host);
     if (sub && sub.id !== "waesy" && (sub.category === "vertical_workspace" || sub.category === "saas_brand")) {
-      targetVertical = BRAND_OR_SUBSYSTEM_TO_SCOPE[sub.id.toLowerCase()] || null;
+      hostVertical = BRAND_OR_SUBSYSTEM_TO_SCOPE[sub.id.toLowerCase()] || null;
     }
   }
-  if (!targetVertical && opts.pathname) {
-    targetVertical = resolveTargetVerticalFromPath(opts.pathname);
-  }
+
+  const targetVertical: VerticalAccessScope | null =
+    explicitSubVertical || pathVertical || (hostVertical && hostVertical !== "all" ? hostVertical : null) || hostVertical;
 
   if (!targetVertical || targetVertical === "all") {
     return {
@@ -366,76 +410,105 @@ export function checkStoreVerticalAccess(
     };
   }
 
-  // Waesy Pro (All-in-One) acessa qualquer vertical
-  if (plan.hasAllAccess) {
+  if (!raw) {
     return {
-      allowed: true,
-      requiresProUpgrade: false,
+      allowed: false,
+      requiresProUpgrade: true,
       storeScope: plan.scope,
       targetVertical,
       storePlanLabel: plan.label,
-      targetLabel: VERTICAL_LABELS[targetVertical],
+      targetLabel: VERTICAL_LABELS[targetVertical] || targetVertical,
+      reason:
+        "Nenhuma empresa ativa encontrada com plano habilitado para " +
+        (VERTICAL_LABELS[targetVertical] || targetVertical) +
+        ".",
     };
   }
 
-  // Copilot / Inteligência (Squads, Skills, Radar) sempre liberado em planos Pro/Professional/Enterprise ou Licença Master
-  if (targetVertical === "copilot") {
-    const raw = unwrapStoreSubject(store);
-    const rawSettings = (raw?.settings && typeof raw.settings === "object" ? raw.settings : {}) as Record<string, any>;
-    const effectiveTier = resolveEffectiveStoreTier(raw);
-    const sku = String(raw?.vertical_sku || rawSettings.vertical_sku || "").trim().toLowerCase();
-    const isFreeTier = effectiveTier === "free" || effectiveTier === "free_mvp";
-
-    if (
-      isMasterLicenseStore(raw) ||
-      ENTERPRISE_TIERS.has(effectiveTier) ||
-      PROFESSIONAL_TIERS.has(effectiveTier) ||
-      (!isFreeTier && COPILOT_INCLUSIVE_SKUS.has(sku)) ||
-      hasExplicitCopilotModuleAddon(raw)
-    ) {
+  const evaluateSingleVertical = (vertical: VerticalAccessScope): VerticalAccessCheckResult => {
+    // Waesy Pro (All-in-One) acessa qualquer vertical
+    if (plan.hasAllAccess) {
       return {
         allowed: true,
         requiresProUpgrade: false,
         storeScope: plan.scope,
-        targetVertical,
+        targetVertical: vertical,
         storePlanLabel: plan.label,
-        targetLabel: VERTICAL_LABELS[targetVertical],
+        targetLabel: VERTICAL_LABELS[vertical],
       };
     }
 
-    if (isFreeTier || !raw) {
-      return {
-        allowed: false,
-        requiresProUpgrade: true,
-        storeScope: plan.scope,
-        targetVertical,
-        storePlanLabel: plan.label,
-        targetLabel: VERTICAL_LABELS[targetVertical],
-        reason:
-          "O Waesy Copilot e os módulos de Inteligência (Squads, Skills e Radar) estão disponíveis nos planos Professional, Enterprise ou Licença Master. Faça upgrade para liberar o acesso.",
-      };
+    // Copilot / Inteligência (Squads, Skills, Radar) sempre liberado em planos Pro/Professional/Enterprise ou Licença Master
+    if (vertical === "copilot") {
+      const rawSettings = (raw?.settings && typeof raw.settings === "object" ? raw.settings : {}) as Record<string, any>;
+      const effectiveTier = resolveEffectiveStoreTier(raw);
+      const sku = String(raw?.vertical_sku || rawSettings.vertical_sku || "").trim().toLowerCase();
+      const isFreeTier = effectiveTier === "free" || effectiveTier === "free_mvp";
+
+      if (
+        isMasterLicenseStore(raw) ||
+        ENTERPRISE_TIERS.has(effectiveTier) ||
+        PROFESSIONAL_TIERS.has(effectiveTier) ||
+        (!isFreeTier && COPILOT_INCLUSIVE_SKUS.has(sku)) ||
+        hasExplicitCopilotModuleAddon(raw)
+      ) {
+        return {
+          allowed: true,
+          requiresProUpgrade: false,
+          storeScope: plan.scope,
+          targetVertical: vertical,
+          storePlanLabel: plan.label,
+          targetLabel: VERTICAL_LABELS[vertical],
+        };
+      }
+
+      if (isFreeTier || !raw) {
+        return {
+          allowed: false,
+          requiresProUpgrade: true,
+          storeScope: plan.scope,
+          targetVertical: vertical,
+          storePlanLabel: plan.label,
+          targetLabel: VERTICAL_LABELS[vertical],
+          reason:
+            "O Waesy Copilot e os módulos de Inteligência (Squads, Skills e Radar) estão disponíveis nos planos Professional, Enterprise ou Licença Master. Faça upgrade para liberar o acesso.",
+        };
+      }
+    }
+
+    // Compatibilidade intra-domínio: Gastronomia (Wider) opera cardápio/pedidos/PDV além de KDS/Mesas.
+    const COMPATIBLE_VERTICALS: Partial<Record<VerticalAccessScope, VerticalAccessScope[]>> = {
+      gastronomy: ["gastronomy", "retail"],
+    };
+    const allowedTargets = COMPATIBLE_VERTICALS[plan.scope] || [plan.scope];
+    const allowed = allowedTargets.includes(vertical);
+    const targetLabel = VERTICAL_LABELS[vertical] || vertical;
+
+    return {
+      allowed,
+      requiresProUpgrade: !allowed,
+      storeScope: plan.scope,
+      targetVertical: vertical,
+      storePlanLabel: plan.label,
+      targetLabel,
+      reason: allowed
+        ? undefined
+        : `Sua empresa possui plano ativo apenas para ${plan.label}. Para operar no ${targetLabel}, ative esta vertical ou faça upgrade para o Waesy Pro.`,
+    };
+  };
+
+  if (hostVertical && hostVertical !== "all" && pathVertical && hostVertical !== pathVertical) {
+    const hostCheck = evaluateSingleVertical(hostVertical);
+    if (!hostCheck.allowed) {
+      return hostCheck;
+    }
+    const pathCheck = evaluateSingleVertical(pathVertical);
+    if (!pathCheck.allowed) {
+      return pathCheck;
     }
   }
 
-  // Compatibilidade intra-domínio: Gastronomia (Wider) opera cardápio/pedidos/PDV além de KDS/Mesas.
-  const COMPATIBLE_VERTICALS: Partial<Record<VerticalAccessScope, VerticalAccessScope[]>> = {
-    gastronomy: ["gastronomy", "retail"],
-  };
-  const allowedTargets = COMPATIBLE_VERTICALS[plan.scope] || [plan.scope];
-  const allowed = allowedTargets.includes(targetVertical);
-  const targetLabel = VERTICAL_LABELS[targetVertical] || targetVertical;
-
-  return {
-    allowed,
-    requiresProUpgrade: !allowed,
-    storeScope: plan.scope,
-    targetVertical,
-    storePlanLabel: plan.label,
-    targetLabel,
-    reason: allowed
-      ? undefined
-      : `Sua empresa possui plano ativo apenas para ${plan.label}. Para operar no ${targetLabel}, ative esta vertical ou faça upgrade para o Waesy Pro.`,
-  };
+  return evaluateSingleVertical(targetVertical);
 }
 
 /**

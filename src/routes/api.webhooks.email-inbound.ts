@@ -68,9 +68,17 @@ export async function handleInboundEmailWebhook(request: Request): Promise<Respo
   const hasStaticAuth = Boolean(secretToken && headerSecret === secretToken);
   const hasWorkerAuth = hasValidWorkerToken(request);
   const hasSvixAuth = svixSecret ? await verifySvixHmacSignature(request, rawBodyText, svixSecret) : false;
+  const hasConfiguredWebhookSecret = Boolean(secretToken || svixSecret);
 
-  if ((secretToken || svixSecret) && !hasStaticAuth && !hasWorkerAuth && !hasSvixAuth) {
-    return Response.json({ error: "Assinatura de webhook inválida." }, { status: 401 });
+  if (!hasStaticAuth && !hasWorkerAuth && !hasSvixAuth) {
+    return Response.json(
+      {
+        error: hasConfiguredWebhookSecret
+          ? "Assinatura de webhook inválida."
+          : "Webhook de e-mail sem segredo ou token de worker configurado.",
+      },
+      { status: hasConfiguredWebhookSecret ? 401 : 503 },
+    );
   }
 
   let rawBody: Record<string, any> | null = null;

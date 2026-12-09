@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { AtendimentoSubmoduleHeader } from "@/components/atendimento/AtendimentoSubmoduleHeader";
+import { RouteErrorFallback } from "@/components/state/route-error-fallback";
 import { ProspectingCsvCampaignPanel } from "@/components/atendimento/ProspectingCsvCampaignPanel";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -170,16 +171,29 @@ const TEMPLATE_CATEGORIES = [
 export const Route = createFileRoute("/workspace/whatsapp/automacoes")({
   head: () => ({ meta: [{ title: "WhatsApp · Automações | Waesy" }] }),
   loader: async () => {
-    const store = await getStoreSettings().catch(() => null);
-    const [flows, campaigns, instances, templates, autoQuoteSettings] = await Promise.all([
-      listWhatsAppFlows().catch(() => []),
-      listWhatsAppCampaigns().catch(() => []),
-      listWorkspaceWhatsAppInstances({ data: { store_id: store?.id } }).catch(() => []),
-      listStoreQuickAnswers({ data: { storeId: store?.id } }).catch(() => []),
-      getAgencyWhatsAppAutoQuoteSettings().catch(() => null),
-    ]);
-    return { store, flows, campaigns, instances, templates, autoQuoteSettings };
+    try {
+      const store = await getStoreSettings().catch(() => null);
+      const [flows, campaigns, instances, templates, autoQuoteSettings] = await Promise.all([
+        listWhatsAppFlows().catch(() => []),
+        listWhatsAppCampaigns().catch(() => []),
+        listWorkspaceWhatsAppInstances({ data: { store_id: store?.id } }).catch(() => []),
+        listStoreQuickAnswers({ data: { storeId: store?.id } }).catch(() => []),
+        getAgencyWhatsAppAutoQuoteSettings().catch(() => null),
+      ]);
+      return { store, flows, campaigns, instances, templates, autoQuoteSettings };
+    } catch (error) {
+      console.error("[loader:/workspace/whatsapp/automacoes]", error);
+      throw error;
+    }
   },
+  errorComponent: ({ error, reset }) => (
+    <RouteErrorFallback
+      error={error}
+      reset={reset}
+      title="Falha ao carregar automações"
+      description="Não foi possível carregar as configurações de automação do WhatsApp."
+    />
+  ),
   component: WhatsAppAutomationPage,
 });
 

@@ -232,8 +232,18 @@ export function MapLibreCanvas({
  isSelected ? "scale-125 border-foreground ring-2 ring-foreground/20 z-30" : "z-10"
  }`;
 
- if (m.avatar_url || m.image_url) {
- el.innerHTML = `<img src="${m.avatar_url || m.image_url}" class="size-full rounded-lg object-cover" alt="${m.title}" />`;
+ const mediaUrl = m.avatar_url || m.image_url;
+ const isSafeMediaUrl =
+   typeof mediaUrl === "string" &&
+   (mediaUrl.startsWith("https://") ||
+     mediaUrl.startsWith("http://") ||
+     mediaUrl.startsWith("/"));
+ if (isSafeMediaUrl) {
+ const img = document.createElement("img");
+ img.src = mediaUrl;
+ img.className = "size-full rounded-lg object-cover";
+ img.alt = String(m.title || "");
+ el.replaceChildren(img);
  } else {
  el.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="text-foreground"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>`;
  }

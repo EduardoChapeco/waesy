@@ -56,7 +56,7 @@ describe("DEC-577 — Workspace Supermodules, Auto-Hiding Activation & Zero-404 
     const activationPillar = incompletePillars.find((p) => p.id === "ativacao");
     expect(activationPillar).toBeDefined();
     expect(activationPillar?.badge).toBe("60%");
-    expect(incompletePillars.length).toBe(11); // 10 supermódulos + Ativação temporária
+    expect(incompletePillars.length).toBe(CANONICAL_SUPERMODULE_IDS.length + 1); // 12 supermódulos + Ativação temporária
 
     // 1. Oculta ao atingir 100% (onboarding_progress >= 100)
     const progress100Store = {
@@ -69,7 +69,7 @@ describe("DEC-577 — Workspace Supermodules, Auto-Hiding Activation & Zero-404 
       progress100Store,
     );
     expect(completedPillars.some((p) => p.id === "ativacao")).toBe(false);
-    expect(completedPillars.length).toBe(10);
+    expect(completedPillars.length).toBe(CANONICAL_SUPERMODULE_IDS.length);
 
     // 2. Oculta quando marcado onboarding_completed = true
     const flagCompletedStore = {
@@ -95,7 +95,7 @@ describe("DEC-577 — Workspace Supermodules, Auto-Hiding Activation & Zero-404 
       dismissedStore,
     );
     expect(dismissedPillars.some((p) => p.id === "ativacao")).toBe(false);
-    expect(dismissedPillars.length).toBe(10);
+    expect(dismissedPillars.length).toBe(CANONICAL_SUPERMODULE_IDS.length);
 
     // 4. Preserva acesso discreto a /workspace/onboarding dentro de Configurações
     const settingsPillar = dismissedPillars.find((p) => p.id === "configuracoes");
@@ -122,7 +122,25 @@ describe("DEC-577 — Workspace Supermodules, Auto-Hiding Activation & Zero-404 
     expect(comercialPaths).toContain("/workspace/turismo/propostas");
     expect(comercialPaths).toContain("/workspace/orcamentos");
     expect(comercialPaths).toContain("/workspace/relatorios/metas");
-    expect(comercialPaths).toContain("/workspace/turismo/comissoes");
+
+    const financeiro = pillars.find((p) => p.id === "financeiro");
+    expect(financeiro?.items.map((i) => i.path)).toContain("/workspace/turismo/comissoes");
+
+    // Início (overview) permanece limpo sem módulos de Estratégia & Planejamento
+    const overview = pillars.find((p) => p.id === "overview");
+    const overviewPaths = overview?.items.map((i) => i.path) ?? [];
+    expect(overviewPaths).not.toContain("/workspace/marketing/canvas-bmc");
+    expect(overviewPaths).not.toContain("/workspace/marketing/canvas-pecados");
+    expect(overviewPaths).not.toContain("/workspace/marketing/swot");
+
+    // Marketing agrupa os 4 subgrupos semânticos ordenados
+    const marketing = pillars.find((p) => p.id === "marketing");
+    expect(marketing?.groups.map((g) => g.label)).toEqual([
+      "Estratégia & Planejamento",
+      "Campanhas & Aquisição",
+      "Estúdio & Criativos",
+      "Promoções & Fidelidade",
+    ]);
 
     // Operação do Turismo: Viagens & Embarques
     const operacao = pillars.find((p) => p.id === "operacao");
@@ -180,8 +198,8 @@ describe("DEC-577 — Workspace Supermodules, Auto-Hiding Activation & Zero-404 
       };
       const pillars = getMasterSidebarPillars(getSidebarConfig(store), store);
 
-      // Máximo de 10 supermódulos principais quando Ativação concluída
-      expect(pillars.length, `Nicho "${niche}" excedeu 10 supermódulos`).toBeLessThanOrEqual(10);
+      // Máximo de 12 supermódulos principais quando Ativação concluída
+      expect(pillars.length, `Nicho "${niche}" excedeu ${CANONICAL_SUPERMODULE_IDS.length} supermódulos`).toBeLessThanOrEqual(CANONICAL_SUPERMODULE_IDS.length);
       expect(pillars.map((p) => p.id)).toEqual([...CANONICAL_SUPERMODULE_IDS]);
 
       for (const pillar of pillars) {

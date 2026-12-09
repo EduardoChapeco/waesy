@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Tag, Plus, X, Sparkles, Check } from "lucide-react";
+import { Tag, Plus, X, SlidersHorizontal, Check } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";

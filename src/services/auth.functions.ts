@@ -232,15 +232,18 @@ export const checkIdentifierExists = createServerFn({ method: "POST" })
 
  // CPF / telefone / @username → busca em profiles
  const cleanDigits = raw.replace(/\D/g, "");
- const cleanUser = raw.startsWith("@") ? raw.slice(1) : raw;
+ const { sanitizePostgrestFilterValue } = await import("@/lib/security/operator-url-guard");
+ const cleanUser = sanitizePostgrestFilterValue(raw.startsWith("@") ? raw.slice(1) : raw, 80);
 
  let q = db.from("profiles").select("id");
  if (cleanDigits.length >= 10) {
  q = q.or(
- `cpf.eq.${cleanDigits},phone.eq.${cleanDigits},username.eq.${cleanUser}`,
+ `cpf.eq.${cleanDigits},phone.eq.${cleanDigits}${cleanUser ? `,username.eq.${cleanUser}` : ""}`,
  );
- } else {
+ } else if (cleanUser) {
  q = q.or(`username.eq.${cleanUser},phone.eq.${cleanUser}`);
+ } else {
+ return { exists: false };
  }
 
  const { data } = await q.limit(1).maybeSingle();
@@ -306,13 +309,16 @@ export const signInWithPassword = createServerFn({ method: "POST" })
  const cleanUser = targetEmail.startsWith("@") ? targetEmail.slice(1) : targetEmail;
  const cleanDigits = targetEmail.replace(/\D/g, "");
 
+ const { sanitizePostgrestFilterValue } = await import("@/lib/security/operator-url-guard");
+ const safeCleanUser = sanitizePostgrestFilterValue(cleanUser, 80);
+
  let profileQuery = adminDb.from("profiles").select("id");
  if (cleanDigits.length >= 10) {
  profileQuery = profileQuery.or(
- `cpf.eq.${cleanDigits},tax_id.eq.${cleanDigits},phone.eq.${cleanDigits},username.eq.${cleanUser}`,
+ `cpf.eq.${cleanDigits},tax_id.eq.${cleanDigits},phone.eq.${cleanDigits}${safeCleanUser ? `,username.eq.${safeCleanUser}` : ""}`,
  );
- } else {
- profileQuery = profileQuery.or(`username.eq.${cleanUser},phone.eq.${cleanUser}`);
+ } else if (safeCleanUser) {
+ profileQuery = profileQuery.or(`username.eq.${safeCleanUser},phone.eq.${safeCleanUser}`);
  }
 
  const { data: matchedProfile, error: profileLookupError } = await profileQuery.limit(1).maybeSingle();

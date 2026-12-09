@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/state/states";
 
 import { listAbandonedCarts, markRecoveryAttempt, scanAbandonedCarts } from "@/services/marketing.functions";
+import { updateAbandonedCartStatus } from "@/services/marketing-engagement.functions";
 import { formatMoney } from "@/lib/money";
 import { formatDateTime } from "@/lib/datetime";
 
@@ -72,6 +73,16 @@ function AbandonedCartsPage() {
  } catch (e: unknown) {
  toast.error(e instanceof Error ? e.message : "Erro ao registrar tentativa.");
  }
+ };
+
+ const handleUpdateCartStatus = async (id: string, status: "recovered" | "lost") => {
+   try {
+     await updateAbandonedCartStatus({ data: { id, status } });
+     toast.success(status === "recovered" ? "Carrinho marcado como recuperado" : "Carrinho arquivado");
+     router.invalidate();
+   } catch (e: unknown) {
+     toast.error(e instanceof Error ? e.message : "Erro ao atualizar status do carrinho.");
+   }
  };
 
  const getStatusBadge = (status: string) => {
@@ -176,6 +187,7 @@ function AbandonedCartsPage() {
  <TableCell className="text-center font-mono">{c.recoveryAttempts}x</TableCell>
  <TableCell className="text-center">{getStatusBadge(c.status)}</TableCell>
  <TableCell className="text-right">
+ <div className="inline-flex items-center justify-end gap-1">
  <Button
  size="sm"
  variant="ghost"
@@ -185,6 +197,25 @@ function AbandonedCartsPage() {
  <Send className="mr-2 size-3.5 text-primary" />
  Recuperar
  </Button>
+ {c.status !== "recovered" && (
+ <Button
+ size="sm"
+ variant="outline"
+ onClick={() => handleUpdateCartStatus(c.id, "recovered")}
+ >
+ Concluir
+ </Button>
+ )}
+ {c.status !== "lost" && c.status !== "recovered" && (
+ <Button
+ size="sm"
+ variant="ghost"
+ onClick={() => handleUpdateCartStatus(c.id, "lost")}
+ >
+ Arquivar
+ </Button>
+ )}
+ </div>
  </TableCell>
  </TableRow>
  );

@@ -13,18 +13,19 @@ const COOKIE_MAX_AGE = 60 * 60 * 24 * 30; // 30 days
  */
 export function getOrCreateGuestSession(): string {
  const request = getRequest();
- let session = readCookieFromRequest(request, GUEST_SESSION_COOKIE);
- if (!session) {
- session = crypto.randomUUID();
- appendResponseCookie(getResponseHeaders(), GUEST_SESSION_COOKIE, session, {
- maxAge: COOKIE_MAX_AGE,
- path: "/",
- httpOnly: true,
- secure: import.meta.env.PROD,
- sameSite: "lax",
- });
+ const existingSession = readCookieFromRequest(request, GUEST_SESSION_COOKIE);
+ if (existingSession) {
+  return existingSession;
  }
- return session;
+ const newSession = crypto.randomUUID();
+ appendResponseCookie(getResponseHeaders() as unknown as Headers, GUEST_SESSION_COOKIE, newSession, {
+  maxAge: COOKIE_MAX_AGE,
+  path: "/",
+  httpOnly: true,
+  secure: import.meta.env.PROD,
+  sameSite: "lax",
+ });
+ return newSession;
 }
 
 /**
@@ -39,7 +40,7 @@ export function getGuestSession(): string | null {
  * for the next visit or preventing cart cross-contamination after logout.
  */
 export function clearGuestSession(): void {
- appendResponseCookie(getResponseHeaders(), GUEST_SESSION_COOKIE, "", {
+ appendResponseCookie(getResponseHeaders() as unknown as Headers, GUEST_SESSION_COOKIE, "", {
  maxAge: 0,
  path: "/",
  httpOnly: true,
@@ -51,7 +52,7 @@ export function clearGuestSession(): void {
 const SELLER_REF_COOKIE = "waesy_seller_ref";
 
 export function setSellerRefCookie(sellerId: string): void {
- appendResponseCookie(getResponseHeaders(), SELLER_REF_COOKIE, sellerId, {
+ appendResponseCookie(getResponseHeaders() as unknown as Headers, SELLER_REF_COOKIE, sellerId, {
  maxAge: COOKIE_MAX_AGE,
  path: "/",
  httpOnly: true,

@@ -19,7 +19,7 @@ export interface BrazilCityRecord {
 export const GLOBAL_BRAZIL_CITIES_CATALOG: BrazilCityRecord[] = [
   // ── SANTA CATARINA ──
   {
-    ibge_code: "4217203",
+    ibge_code: "4217204",
     name: "São Miguel do Oeste",
     state: "SC",
     region: "Sul",

@@ -3693,9 +3693,228 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
       },
     ],
   },
+  {
+    id: "template_landing_ml_partner",
+    name: "Landing Parceiros & Conversão (Estilo Clean Wave)",
+    niche: "services",
+    description: "Estrutura de alta conversão com hero imersivo ondulado, destaque + pilha, seção escura, checklist 2x3, timeline 5 passos, FAQ e banner final.",
+    badge: "Conversão B2B",
+    blocks: [
+      {
+        type: "landing_hero_immersive",
+        config: {
+          variant: "full_bleed_wave",
+          logoUrl: null,
+          brandName: "Sua Marca",
+          badgeText: "Programa de Parceiros",
+          title: "Seja referência no seu bairro com a força da nossa marca",
+          subtitle: "Receba, atenda e escale sua operação com suporte completo.",
+          desktopImageUrl: null,
+          mobileImageUrl: null,
+          primaryCtaLabel: "Quero ser parceiro",
+          primaryCtaHref: "#contato",
+          topActionLabel: "Ajuda",
+          topActionHref: "#faq",
+        },
+      },
+      {
+        type: "landing_split_highlight_stack",
+        config: {
+          title: "Como funciona?",
+          subtitle: "Oferecemos suporte durante toda a sua jornada como parceiro.",
+          highlightTitle: "Uma nova oportunidade para fazer seu negócio crescer",
+          highlightImageUrl: null,
+          highlightTone: "accent",
+          items: [
+            { title: "Fluxo contínuo de clientes", description: "Receba demandas direcionadas para a sua unidade.", imageUrl: null },
+            { title: "Operação simples no balcão", description: "Atenda e gerencie entregas em um único painel.", imageUrl: null },
+            { title: "Ganhos extras sem investimento inicial", description: "Receba repasses automáticos e benefícios exclusivos.", imageUrl: null },
+          ],
+        },
+      },
+      {
+        type: "landing_wave_dual_cards",
+        config: {
+          surfaceTone: "dark",
+          waveEnabled: true,
+          title: "O que se encaixa melhor no que você quer fazer?",
+          subtitle: "Avaliamos seu perfil e oferecemos os serviços ideais para sua região.",
+          cards: [
+            { title: "Aumentar visitas e ganhos", description: "Ideal para quem tem ponto físico e quer ampliar o movimento.", imageUrl: null },
+            { title: "Gerenciar sua própria operação", description: "Estrutura completa para quem já opera entregas e equipe.", imageUrl: null },
+          ],
+          ctaLabel: "Quero ser parceiro",
+          ctaHref: "#contato",
+        },
+      },
+      {
+        type: "landing_checklist_illustration",
+        config: {
+          title: "Requisitos para criar sua solicitação",
+          subtitle: "Confira os requisitos básicos para começar.",
+          items: [
+            { title: "Ponto comercial ou operação ativa", imageUrl: null },
+            { title: "CNPJ para receber pagamentos", imageUrl: null },
+            { title: "Emissão fiscal regularizada", imageUrl: null },
+            { title: "Dispositivo conectado à internet", imageUrl: null },
+          ],
+          ctaLabel: "Criar solicitação",
+          ctaHref: "#contato",
+          disclaimerText: "Atender aos requisitos inicia a análise de disponibilidade na região.",
+          illustrationUrl: null,
+        },
+      },
+      {
+        type: "landing_process_timeline",
+        config: {
+          title: "Veja como é o processo de seleção",
+          subtitle: "Preencha o formulário e nossa equipe cuida do resto.",
+          steps: [
+            { title: "Criar solicitação", description: "Preencha o formulário.", imageUrl: null },
+            { title: "Avaliação", description: "Analisamos seu perfil e área.", imageUrl: null },
+            { title: "Contato", description: "Alinhamos os detalhes.", imageUrl: null },
+            { title: "Aprovação", description: "Validação e contrato digital.", imageUrl: null },
+            { title: "Início", description: "Comece a operar.", imageUrl: null },
+          ],
+        },
+      },
+      {
+        type: "faq_clean_accordion",
+        sectionAnchorId: "faq",
+        config: {
+          variant: "dark_dividers",
+          title: "Perguntas Frequentes",
+          items: [
+            { id: "faq-1", question: "Quanto posso faturar como parceiro?", answer: "Os ganhos variam conforme o volume operacional e a demanda da sua região." },
+            { id: "faq-2", question: "Existe taxa de adesão?", answer: "Não cobramos taxa inicial para cadastrar sua solicitação." },
+          ],
+        },
+      },
+      {
+        type: "landing_conversion_banner",
+        config: {
+          variant: "brand_notch",
+          title: "Tudo pronto para começar essa parceria?",
+          subtitle: "Cadastre sua empresa sem custo inicial.",
+          primaryCtaLabel: "Quero ser parceiro",
+          primaryCtaHref: "#contato",
+        },
+      },
+    ],
+  },
+  {
+    id: "template_landing_weasy_saas",
+    name: "Landing SaaS & Loja Clean (Estilo Modular)",
+    niche: "generic",
+    description: "Landing page clean com hero em card arredondado, abas de plataforma, carrossel de canais, FAQ suave e banner final.",
+    badge: "SaaS & IA",
+    blocks: [
+      {
+        type: "site_header",
+        config: {
+          brandName: "Sua Marca",
+          logoUrl: null,
+          ctaLabel: "Começar",
+          ctaHref: "#contato",
+        },
+      },
+      {
+        type: "landing_hero_immersive",
+        config: {
+          variant: "rounded_card",
+          logoUrl: null,
+          brandName: "Sua Marca",
+          badgeText: "Plataforma All-in-One",
+          title: "A plataforma completa para vender e operar online.",
+          subtitle: "Crie sua vitrine, venda em todos os canais e gerencie pedidos e clientes em um só lugar.",
+          desktopImageUrl: null,
+          mobileImageUrl: null,
+          primaryCtaLabel: "Comece grátis",
+          primaryCtaHref: "#contato",
+          secondaryCtaLabel: "Ver planos",
+          secondaryCtaHref: "#planos",
+        },
+      },
+      {
+        type: "landing_platform_tabs",
+        config: {
+          surfaceTone: "dark",
+          title: "Uma plataforma. Tudo para vender.",
+          subtitle: "Para passar menos tempo gerindo ferramentas e mais tempo vendendo.",
+          tabs: [
+            {
+              label: "Loja Online",
+              title: "Sua loja, com a sua marca. Pronta hoje.",
+              description: "Catálogo ilimitado, checkout rápido e gestão completa de pedidos.",
+              highlights: ["Domínio próprio", "Checkout rápido", "Catálogo ilimitado", "Cupons e ofertas"],
+              linkLabel: "Ver como funciona",
+              linkHref: "#contato",
+              imageUrl: null,
+            },
+            {
+              label: "Atendimento",
+              title: "Canais conectados com sua equipe.",
+              description: "Atenda clientes pelo WhatsApp e acompanhe cada pedido sem sair do painel.",
+              highlights: ["Filas organizadas", "Histórico do cliente", "Notificações automáticas", "Multi-atendentes"],
+              linkLabel: "Explorar atendimento",
+              linkHref: "#contato",
+              imageUrl: null,
+            },
+          ],
+        },
+      },
+      {
+        type: "landing_intro_carousel",
+        config: {
+          layout: "header_controls",
+          title: "Mais visitas, vindas de todos os canais.",
+          subtitle: "Estrutura otimizada para descoberta orgânica e velocidade.",
+          slides: [
+            { title: "Rápida por natureza", description: "Carregamento imediato no mobile e desktop.", imageUrl: null },
+            { title: "Otimizada para busca", description: "Estrutura semântica pronta para ranquear.", imageUrl: null },
+            { title: "Local por defeito", description: "Conectada ao público da sua cidade.", imageUrl: null },
+          ],
+        },
+      },
+      {
+        type: "faq_clean_accordion",
+        sectionAnchorId: "faq",
+        config: {
+          variant: "soft_cards",
+          title: "Ainda tem dúvidas?",
+          items: [
+            { id: "w-faq-1", question: "Posso usar meu próprio domínio?", answer: "Sim, você pode conectar seu domínio próprio diretamente pelo painel." },
+            { id: "w-faq-2", question: "Funciona no celular e no computador?", answer: "Sim, todas as páginas e o painel de gestão são 100% responsivos." },
+          ],
+        },
+      },
+      {
+        type: "landing_conversion_banner",
+        config: {
+          variant: "centered_pill",
+          badgeText: "Implantação guiada",
+          title: "Venda em todo o lado. Gira num só sítio.",
+          subtitle: "Comece hoje com a sua identidade visual e dados em tempo real.",
+          primaryCtaLabel: "Começar agora",
+          primaryCtaHref: "#contato",
+          secondaryCtaLabel: "Ver planos",
+          secondaryCtaHref: "#planos",
+        },
+      },
+      {
+        type: "site_footer",
+        config: {
+          brandName: "Sua Marca",
+          logoUrl: null,
+        },
+      },
+    ],
+  },
 ];
 
-export const VERTICAL_SYSTEMS_SAAS_TEMPLATES: NicheTemplateDefinition[] = NICHE_TEMPLATE_MATRIX.slice(-4);
+export const VERTICAL_SYSTEMS_SAAS_TEMPLATES: NicheTemplateDefinition[] = NICHE_TEMPLATE_MATRIX.filter(
+  (t) => t.id.startsWith("template_saas_") || t.id.startsWith("template_landing_"),
+);
 
 export interface TourismWixAppPageTemplate extends NicheTemplateDefinition {
   slug: string;

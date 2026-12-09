@@ -106,10 +106,11 @@ function normalizedPhone(value: unknown): string | null {
 function remotePhone(value: unknown): string | null {
   const text = firstString(value);
   if (!text) return null;
-  if (text.includes("@lid") || text.includes("@g.us") || text.includes("@newsletter")) return null;
-  const raw = text.replace(/@.*$/, "");
-  const canonical = canonicalizeWhatsAppPhoneE164(raw);
+  const lowerText = text.toLowerCase();
+  if (lowerText.includes("@lid") || lowerText.includes("@g.us") || lowerText.includes("@newsletter") || lowerText.includes("@broadcast")) return null;
+  const canonical = canonicalizeWhatsAppPhoneE164(text);
   if (canonical) return canonical;
+  const raw = text.replace(/@.*$/, "");
   const digits = raw.replace(/\D/g, "");
   return digits.length >= 7 && digits.length <= 13 ? `+${digits}` : null;
 }
@@ -1573,12 +1574,12 @@ export function verifyUnofficialWebhookAuth(params: {
     return verification.ok;
   }
 
-  // Fail-closed whenever a secret or masterApiKey exists; only permit unsigned webhooks if explicitly configured or local dev
+  // Fail-closed: exige segredo/apikey válido, ou opt-in explícito em allowUnsigned
   if (
     params.provider === "evolution_api" &&
     !params.secret &&
     !params.masterApiKey &&
-    (params.allowUnsigned === true || process.env.NODE_ENV !== "production")
+    params.allowUnsigned === true
   ) {
     return true;
   }

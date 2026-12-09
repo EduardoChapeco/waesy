@@ -11,7 +11,7 @@ import {
   Plus,
   Presentation,
   Search,
-  Sparkles,
+  SlidersHorizontal,
   Table2,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -194,7 +194,7 @@ function renderKindIcon(previewKind: BuilderArtifactPreviewKind) {
     case "table":
       return <Table2 className="size-4 text-primary shrink-0" />;
     case "social":
-      return <Sparkles className="size-4 text-primary shrink-0" />;
+      return <SlidersHorizontal className="size-4 text-primary shrink-0" />;
     default:
       return <FileText className="size-4 text-primary shrink-0" />;
   }

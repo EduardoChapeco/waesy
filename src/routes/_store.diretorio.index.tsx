@@ -3,6 +3,7 @@ import { Tag } from "lucide-react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useWindowSizeClass } from "@/hooks/use-mobile";
 import { Button } from "@/components/ui/button";
 import { PlacesHighlightBadge } from "@/components/shell/places-highlight-badge";
 import { Badge } from "@/components/ui/badge";
@@ -80,6 +81,7 @@ export function DirectoryPage() {
   const [selectedCategory, setSelectedCategory] = useState("todos");
   const [viewMode, setViewMode] = useState<ViewModeType>("feed");
   const [searchQuery, setSearchQuery] = useState("");
+  const { isCompact } = useWindowSizeClass();
   const navigate = useNavigate();
 
  const { data: listings, isLoading } = useQuery({
@@ -126,7 +128,7 @@ export function DirectoryPage() {
   if (surfaceExperience?.mode === "omni_published" && surfaceExperience.document) {
     const live = surfaceExperience.liveData || {};
     return (
-      <main className="min-h-screen bg-background pb-14">
+      <main className="min-h-dvh bg-background pb-14">
         <OmniPageRenderer
           document={surfaceExperience.document}
           stores={live.stores?.length ? live.stores : listings || []}
@@ -235,21 +237,21 @@ export function DirectoryPage() {
       </h2>
     </div>
 
-    {/* Mobile: WhatsApp Minimalist List */}
-    <div className="block sm:hidden divide-y divide-border rounded-lg border border-border bg-card overflow-hidden">
-      {filteredListings.map((item) => (
-        <DirectoryMobileWhatsAppItem key={item.id} item={item} />
-      ))}
-    </div>
-
-    {/* Desktop: Grid Canônico */}
-    <div className="hidden sm:grid sm:grid-cols-2 gap-4 items-stretch">
-      {filteredListings.map((item) => (
-        <div key={item.id} className="h-full flex flex-col">
-          <DirectoryBusinessCard item={item} />
-        </div>
-      ))}
-    </div>
+    {isCompact ? (
+      <div className="divide-y divide-border rounded-lg border border-border bg-card overflow-hidden">
+        {filteredListings.map((item) => (
+          <DirectoryMobileWhatsAppItem key={item.id} item={item} />
+        ))}
+      </div>
+    ) : (
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-stretch">
+        {filteredListings.map((item) => (
+          <div key={item.id} className="h-full flex flex-col">
+            <DirectoryBusinessCard item={item} />
+          </div>
+        ))}
+      </div>
+    )}
   </div>
 
   {filteredListings.length === 0 && !isLoading && (
@@ -281,22 +283,21 @@ export function DirectoryPage() {
               <EmptyState title="Nenhuma empresa encontrada com estes filtros." />
             </div>
           ) : (
-            <>
-              {/* Mobile: WhatsApp Minimalist List */}
-              <div className="block sm:hidden divide-y divide-border rounded-lg border border-border bg-card overflow-hidden">
+            isCompact ? (
+              <div className="divide-y divide-border rounded-lg border border-border bg-card overflow-hidden">
                 {filteredListings.map((item) => (
                   <DirectoryMobileWhatsAppItem key={item.id} item={item} />
                 ))}
               </div>
-              {/* Desktop: Grid Canônico */}
-              <div className="hidden sm:grid sm:grid-cols-2 gap-4 sm:gap-5 items-stretch">
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5 items-stretch">
                 {filteredListings.map((item) => (
                   <div key={item.id} className="h-full flex flex-col">
                     <DirectoryBusinessCard item={item} />
                   </div>
                 ))}
               </div>
-            </>
+            )
           )}
         </div>
       )}

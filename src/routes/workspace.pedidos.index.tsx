@@ -460,9 +460,9 @@ function AdminOrdersPage() {
       {/* ── MODO 1: KANBAN DE EMISSÕES & VIAGENS (TURISMO) ── */}
  {viewMode === "emissions" && isTourism ? (
  <div className="space-y-4">
- <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 items-stretch">
+ <div className="flex gap-4 overflow-x-auto sm:overflow-y-hidden scroll-area-kanban waesy-kanban-strip pb-2 items-stretch">
  {/* Coluna 1: Novas Reservas & Pendentes de Pagamento */}
- <div className="rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 min-h-144 flex flex-col overflow-hidden">
+ <div className="flex-none w-full sm:w-80 rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 min-h-80 max-h-vh-75 xl:h-vh-70 flex flex-col overflow-hidden">
  <div className="flex items-center justify-between px-4 py-3 border-b border-border/40 shrink-0">
  <div className="flex items-center gap-2">
  <span className="size-2 rounded-full bg-warning animate-pulse motion-reduce:animate-none" />
@@ -473,7 +473,7 @@ function AdminOrdersPage() {
  </Badge>
  </div>
 
- <div className="p-3 space-y-3 flex-1 overflow-y-auto overscroll-contain scrollbar-waesy">
+ <div className="p-3 space-y-3 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy">
  {newOrders.length === 0 ? (
  <div className="min-h-24 flex items-center justify-center py-6 px-3 text-center text-xs text-muted-foreground/70 select-none">
  Sem novas reservas
@@ -487,19 +487,19 @@ function AdminOrdersPage() {
  return (
  <div
  key={order.id}
- className="p-4 rounded-2xl bg-card space-y-3 transition-colors"
+ className="p-4 rounded-2xl bg-card space-y-3 transition-colors overflow-hidden min-w-0"
  >
- <div className="flex items-start justify-between gap-2">
- <div>
- <div className="flex items-center gap-2">
+ <div className="flex items-start justify-between gap-2 min-w-0">
+ <div className="min-w-0 flex-1">
+ <div className="flex flex-wrap items-center gap-2">
  <span className="font-mono font-black text-sm text-foreground">
  {order.order_number || ("#" + (order.public_token || order.id.slice(0, 6)))}
  </span>
- <Badge variant="outline" className="text-xs font-bold">
+ <Badge variant="outline" className="text-xs font-bold shrink-0">
  {order.payment_method?.toUpperCase() || "PIX / RESERVA"}
  </Badge>
  </div>
- <p className="font-bold text-xs text-foreground mt-1">
+ <p className="font-bold text-xs text-foreground mt-1 truncate">
  {order.customer_snapshot?.name || "Passageiro Titular"}
  </p>
  <p className="text-xs text-muted-foreground line-clamp-1 mt-1">
@@ -507,8 +507,8 @@ function AdminOrdersPage() {
  </p>
  </div>
 
- <div className="text-right">
- <span className="text-xs font-black text-foreground">
+ <div className="text-right shrink-0">
+ <span className="text-xs font-black text-foreground whitespace-nowrap tabular-nums">
  {formatMoney(order.total_cents)}
  </span>
  <div className="flex items-center justify-end gap-1 text-xs text-muted-foreground mt-1">
@@ -518,12 +518,12 @@ function AdminOrdersPage() {
  </div>
  </div>
 
- <div className="flex items-center gap-2 pt-2 border-t border-border/40">
+ <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border/40 min-w-0">
  <Button
  size="sm"
  onClick={() => handleQuickApprove(order.id)}
  disabled={isProcessing}
- className="flex-1 rounded-lg font-bold bg-foreground text-background text-xs h-11 min-h-11"
+ className="flex-1 min-w-0 rounded-lg font-bold bg-foreground text-background text-xs h-11 min-h-11 sm:h-9 sm:min-h-9"
  >
  Confirmar Reserva
  </Button>
@@ -564,7 +564,7 @@ function AdminOrdersPage() {
  </div>
 
  {/* Coluna 2: Em Emissão (Aéreo & Hospedagem) */}
- <div className="rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 min-h-144 flex flex-col overflow-hidden">
+ <div className="flex-none w-full sm:w-80 rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 min-h-80 max-h-vh-75 xl:h-vh-70 flex flex-col overflow-hidden">
  <div className="flex items-center justify-between px-4 py-3 border-b border-border/40 shrink-0">
  <div className="flex items-center gap-2">
  <span className="size-2 rounded-full bg-primary" />
@@ -575,7 +575,7 @@ function AdminOrdersPage() {
  </Badge>
  </div>
 
- <div className="p-3 space-y-3 flex-1 overflow-y-auto overscroll-contain scrollbar-waesy">
+ <div className="p-3 space-y-3 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy">
  {processingOrders.length === 0 ? (
  <div className="min-h-24 flex items-center justify-center py-6 px-3 text-center text-xs text-muted-foreground/70 select-none">
  Sem viagens em emissão
@@ -588,19 +588,19 @@ function AdminOrdersPage() {
  return (
  <div
  key={order.id}
- className="p-4 rounded-2xl bg-card space-y-3 transition-colors"
+ className="p-4 rounded-2xl bg-card space-y-3 transition-colors overflow-hidden min-w-0"
  >
- <div className="flex items-start justify-between gap-2">
- <div>
- <div className="flex items-center gap-2">
+ <div className="flex items-start justify-between gap-2 min-w-0">
+ <div className="min-w-0 flex-1">
+ <div className="flex flex-wrap items-center gap-2">
  <span className="font-mono font-black text-sm text-foreground">
  #{order.public_token || order.id.slice(0, 6)}
  </span>
- <span className="inline-block px-2 py-1 rounded-md text-xs font-bold bg-muted text-foreground uppercase">
+ <span className="inline-block px-2 py-1 rounded-md text-xs font-bold bg-muted text-foreground uppercase shrink-0">
  Emitindo Bilhetes
  </span>
  </div>
- <p className="font-bold text-xs text-foreground mt-1">
+ <p className="font-bold text-xs text-foreground mt-1 truncate">
  {order.customer_snapshot?.name || "Passageiro"}
  </p>
  <p className="text-xs text-muted-foreground line-clamp-1 mt-1">
@@ -608,17 +608,17 @@ function AdminOrdersPage() {
  </p>
  </div>
 
- <span className="text-xs font-black text-foreground">
+ <span className="text-xs font-black text-foreground shrink-0 whitespace-nowrap tabular-nums">
  {formatMoney(order.total_cents)}
  </span>
  </div>
 
- <div className="flex items-center gap-2 pt-2 border-t border-border/40">
+ <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border/40 min-w-0">
  <Button
  size="sm"
  onClick={() => handleStatusChange(order.id, "ready_for_pickup")}
  disabled={isProcessing}
- className="flex-1 rounded-lg font-bold bg-primary text-primary-foreground text-xs h-11 min-h-11 gap-1"
+ className="flex-1 min-w-0 rounded-lg font-bold bg-primary text-primary-foreground text-xs h-11 min-h-11 sm:h-9 sm:min-h-9 gap-1"
  >
  <span>Liberar Voucher</span>
  <ArrowRight className="size-4" />
@@ -643,7 +643,7 @@ function AdminOrdersPage() {
  </div>
 
  {/* Coluna 3: Vouchers Emitidos & Prontos p/ Embarque */}
- <div className="rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 min-h-144 flex flex-col overflow-hidden">
+ <div className="flex-none w-full sm:w-80 rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 min-h-80 max-h-vh-75 xl:h-vh-70 flex flex-col overflow-hidden">
  <div className="flex items-center justify-between px-4 py-3 border-b border-border/40 shrink-0">
  <div className="flex items-center gap-2">
  <span className="size-2 rounded-full bg-success" />
@@ -654,7 +654,7 @@ function AdminOrdersPage() {
  </Badge>
  </div>
 
- <div className="p-3 space-y-3 flex-1 overflow-y-auto overscroll-contain scrollbar-waesy">
+ <div className="p-3 space-y-3 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy">
  {readyOrders.length === 0 ? (
  <div className="min-h-24 flex items-center justify-center py-6 px-3 text-center text-xs text-muted-foreground/70 select-none">
  Sem vouchers pendentes
@@ -663,35 +663,35 @@ function AdminOrdersPage() {
  readyOrders.map((order) => (
  <div
  key={order.id}
- className="p-4 rounded-2xl bg-card space-y-3"
+ className="p-4 rounded-2xl bg-card space-y-3 overflow-hidden min-w-0"
  >
- <div className="flex items-start justify-between gap-2">
- <div>
- <div className="flex items-center gap-2">
+ <div className="flex items-start justify-between gap-2 min-w-0">
+ <div className="min-w-0 flex-1">
+ <div className="flex flex-wrap items-center gap-2">
  <span className="font-mono font-black text-sm text-foreground">
  #{order.public_token || order.id.slice(0, 6)}
  </span>
- <span className="inline-block px-2 py-1 rounded-md text-xs font-bold bg-muted text-success-strong uppercase">
+ <span className="inline-block px-2 py-1 rounded-md text-xs font-bold bg-muted text-success-strong uppercase shrink-0">
  Pronto p/ Embarque
  </span>
  </div>
- <p className="font-bold text-xs text-foreground mt-1">
+ <p className="font-bold text-xs text-foreground mt-1 truncate">
  {order.customer_snapshot?.name || "Passageiro"}
  </p>
  </div>
 
- <span className="text-xs font-black text-foreground">
+ <span className="text-xs font-black text-foreground shrink-0 whitespace-nowrap tabular-nums">
  {formatMoney(order.total_cents)}
  </span>
  </div>
 
- <div className="flex items-center gap-2 pt-2 border-t border-border/40">
+ <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border/40 min-w-0">
  <Button
  size="sm"
  variant="outline"
  onClick={() => handleStatusChange(order.id, "delivered")}
  disabled={isProcessing}
- className="flex-1 rounded-lg font-bold text-xs h-11 min-h-11 border-success/40 text-success hover:bg-success/10"
+ className="flex-1 min-w-0 rounded-lg font-bold text-xs h-11 min-h-11 sm:h-9 sm:min-h-9 border-success/40 text-success hover:bg-success/10"
  >
  <CheckCircle2 className="size-4 mr-1" />
  Concluir Viagem
@@ -715,7 +715,7 @@ function AdminOrdersPage() {
  </div>
 
  {/* Coluna 4: Viagens Concluídas & Pós-Venda */}
- <div className="rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 min-h-144 flex flex-col overflow-hidden">
+ <div className="flex-none w-full sm:w-80 rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 min-h-80 max-h-vh-75 xl:h-vh-70 flex flex-col overflow-hidden">
  <div className="flex items-center justify-between px-4 py-3 border-b border-border/40 shrink-0">
  <div className="flex items-center gap-2">
  <span className="size-2 rounded-full bg-primary" />
@@ -726,7 +726,7 @@ function AdminOrdersPage() {
  </Badge>
  </div>
 
- <div className="p-3 space-y-3 flex-1 overflow-y-auto overscroll-contain scrollbar-waesy">
+ <div className="p-3 space-y-3 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy">
  {completedOrders.length === 0 ? (
  <div className="min-h-24 flex items-center justify-center py-6 px-3 text-center text-xs text-muted-foreground/70 select-none">
  Sem viagens concluídas
@@ -735,18 +735,18 @@ function AdminOrdersPage() {
  completedOrders.slice(0, 5).map((order) => (
  <div
  key={order.id}
- className="p-4 rounded-2xl bg-card space-y-2 opacity-90 hover:opacity-100 transition-opacity"
+ className="p-4 rounded-2xl bg-card space-y-2 opacity-90 hover:opacity-100 transition-opacity overflow-hidden min-w-0"
  >
- <div className="flex items-start justify-between gap-2">
- <div>
+ <div className="flex items-start justify-between gap-2 min-w-0">
+ <div className="min-w-0 flex-1">
  <span className="font-mono font-bold text-xs text-muted-foreground">
  {order.order_number || ("#" + (order.public_token || order.id.slice(0, 6)))}
  </span>
- <p className="font-bold text-xs text-foreground mt-1">
+ <p className="font-bold text-xs text-foreground mt-1 truncate">
  {order.customer_snapshot?.name || "Passageiro"}
  </p>
  </div>
- <span className="text-xs font-black text-foreground">
+ <span className="text-xs font-black text-foreground shrink-0 whitespace-nowrap tabular-nums">
  {formatMoney(order.total_cents)}
  </span>
  </div>
@@ -868,7 +868,7 @@ function AdminOrdersPage() {
  </div>
  </div>
 
- <div className="space-y-2 max-h-60 overflow-y-auto no-scrollbar pr-1">
+ <div className="space-y-2 max-h-60 overflow-y-auto overscroll-contain scrollbar-waesy pr-1">
  {items.length > 0 ? (
  items.map((item: any, idx: number) => {
  const itemKey = `${order.id}-${idx}`;

@@ -107,7 +107,7 @@ export function UniversalKanbanCard({
         }
       }}
       className={cn(
-        "rounded-2xl bg-card p-4 text-left transition-colors cursor-pointer select-none space-y-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "rounded-2xl bg-card p-4 text-left transition-colors cursor-pointer select-none space-y-3 overflow-hidden min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         className
       )}
     >

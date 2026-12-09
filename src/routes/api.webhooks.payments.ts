@@ -14,7 +14,12 @@ function verifyMercadoPagoSignature(rawBody: string, headers: Headers, secret?: 
   }));
   const ts = parts.ts;
   const v1 = parts.v1;
-  const body = JSON.parse(rawBody) as Record<string, any>;
+  let body: Record<string, any>;
+  try {
+    body = JSON.parse(rawBody) as Record<string, any>;
+  } catch {
+    return false;
+  }
   const dataId = String(body.data?.id || body.id || "").toLowerCase();
   if (!ts || !v1 || !dataId) return false;
   if (Math.abs(Math.floor(Date.now() / 1000) - Number(ts)) > 300) return false;

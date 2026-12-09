@@ -243,7 +243,7 @@ export function VitrineButtonsDock({
     const IconComp =
       (item.iconName &&
         (VITRINE_BUTTON_ICONS[item.iconName] ??
-          ((item.iconName as string) === "Sparkles" ? Star : undefined))) ||
+          ((item.iconName as string) === "SlidersHorizontal" ? Star : undefined))) ||
       ShoppingBag;
     const shape = item.shape || defaultShape;
     const shapeRadius =

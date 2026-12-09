@@ -15,7 +15,7 @@ import {
   Check,
   Folder,
   FolderOpen,
-  Sparkles,
+  SlidersHorizontal,
   Layers,
   Tag,
   Copy,

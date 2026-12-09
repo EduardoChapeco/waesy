@@ -1874,7 +1874,7 @@ export const generateAiAdCreativeFromCatalog = createServerFn({ method: "POST" }
 
     const { data: store, error: storeError } = await supabase
       .from("stores")
-      .select("name, slug, city")
+      .select("name, slug, city, state, address, settings")
       .eq("id", identity.store_id)
       .maybeSingle();
     if (storeError || !store) {
@@ -1929,8 +1929,31 @@ export const generateAiAdCreativeFromCatalog = createServerFn({ method: "POST" }
 
     try {
       const { executeUnifiedAiCall } = await import("./api-orchestrator.functions");
-      const observedCity = typeof store.city === "string" && store.city.trim() ? ` Cidade cadastrada: ${store.city.trim()}.` : "";
-      const prompt = `Crie somente uma sugestão de copy publicitária em JSON estrito com as chaves: headline (máx. 38 caracteres), bodyCopy (máx. 200 caracteres), callToActionLabel (máx. 18 caracteres), badgeText (máx. 16 caracteres) e targetInterests (array de 3 strings). Use apenas os dados comprovados abaixo; não invente benefícios, disponibilidade, urgência, descontos, atendimento, localização ou resultados, nem prometa conversão. Se a informação não estiver nos dados, omita-a. A copy é rascunho para revisão humana. Item: "${title}". Descrição cadastrada: "${description}". Preço cadastrado: ${priceFormatted}.${observedCity}`;
+      const { resolveNicheStrategicScope } = await import("@/lib/ai/niche-strategic-scopes");
+      const nicheScope = resolveNicheStrategicScope(store);
+      const { data: dnaRow } = await supabase
+        .from("brand_dna_profiles")
+        .select("tone_of_voice, forbidden_words")
+        .eq("store_id", identity.store_id)
+        .maybeSingle();
+
+      const locationParts = [store.address, store.city, store.state].filter(
+        (v): v is string => typeof v === "string" && v.trim().length > 0,
+      );
+      const observedLocation =
+        locationParts.length > 0 ? ` Localização cadastrada: ${locationParts.join(" - ")}.` : "";
+      const toneNote =
+        dnaRow?.tone_of_voice ? ` Tom de voz da marca: ${dnaRow.tone_of_voice}.` : "";
+      const forbiddenNote =
+        Array.isArray(dnaRow?.forbidden_words) && dnaRow.forbidden_words.length > 0
+          ? ` Palavras proibidas: ${dnaRow.forbidden_words.join(", ")}.`
+          : "";
+      const complianceNote =
+        nicheScope.copyComplianceRules.length > 0
+          ? ` Regras do nicho (${nicheScope.nicheLabel}): ${nicheScope.copyComplianceRules.join(" | ")}.`
+          : "";
+
+      const prompt = `Crie somente uma sugestão de copy publicitária em JSON estrito com as chaves: headline (máx. 38 caracteres), bodyCopy (máx. 200 caracteres), callToActionLabel (máx. 18 caracteres), badgeText (máx. 16 caracteres) e targetInterests (array de 3 strings). Use apenas os dados comprovados abaixo; não invente benefícios, disponibilidade, urgência, descontos, atendimento, localização ou resultados, nem prometa conversão. Se a informação não estiver nos dados, omita-a. A copy é rascunho para revisão humana. Empresa: "${store.name || ""}". Nicho: "${nicheScope.nicheLabel}".${complianceNote}${toneNote}${forbiddenNote} Item: "${title}". Descrição cadastrada: "${description}". Preço cadastrado: ${priceFormatted}.${observedLocation}`;
       const aiResult = await executeUnifiedAiCall({
         feature: "marketing_ad_copy",
         taskType: "fast_json",

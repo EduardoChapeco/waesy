@@ -377,6 +377,13 @@ export const listApprovedCuratedContentForAI = createServerFn({ method: "POST" }
     })
   )
   .handler(async ({ data: input }): Promise<CuratedContentDTO[]> => {
+    const serverAccess: typeof import("@/lib/server-access") = await import("@/lib/server-access");
+    const assertStoreAccess: typeof serverAccess.assertStoreAccess = serverAccess.assertStoreAccess;
+    const { getServerIdentity, STAFF_ROLES } = serverAccess;
+    const identity = await getServerIdentity();
+    if (!identity?.id) throw new Error("Unauthorized");
+    assertStoreAccess(identity, STAFF_ROLES, input.storeId);
+
     const supabase = getServerClient();
 
     // Regra Dura: A IA só cita conteúdo com status 'approved'
@@ -500,6 +507,26 @@ export const saveBrandVoiceSettings = createServerFn({ method: "POST" })
     if (error) {
       console.error("[ai-memory] Erro ao salvar diretrizes de voz da marca:", error);
       throw new Error("Falha ao salvar configurações de tom de voz da marca.");
+    }
+
+    // Espelhar termos proibidos em brand_dna_profiles (SSOT unificado) sem sobrescrever ativos visuais
+    try {
+      const { data: existingDna } = await supabase
+        .from("brand_dna_profiles")
+        .select("id")
+        .eq("store_id", identity.store_id)
+        .maybeSingle();
+      if (existingDna?.id) {
+        await supabase
+          .from("brand_dna_profiles")
+          .update({
+            forbidden_words: input.forbidden_terms,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", existingDna.id);
+      }
+    } catch {
+      // Não bloqueia salvamento de voz
     }
 
     const formattedPrompt = formatBrandVoicePrompt({

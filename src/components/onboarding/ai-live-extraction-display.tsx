@@ -15,7 +15,7 @@ import {
   Phone,
   Mail,
   Palette,
-  Sparkles,
+  SlidersHorizontal,
   ChevronDown,
   ChevronUp,
   Monitor,
